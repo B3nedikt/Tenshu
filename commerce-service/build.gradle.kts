@@ -28,6 +28,7 @@ kotlin {
 dependencies {
     implementation(project(":core-common"))             // Ed25519Backend, BouncyCastleEd25519Backend
     implementation(project(":identity-service"))         // EntitlementSignature.message(...) + publicKeyFor
+    implementation(project(":sync-service-common"))      // RealmDeletion: the bytes a stopped share's release verifies (§8.2)
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)

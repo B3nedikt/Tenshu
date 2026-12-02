@@ -114,11 +114,18 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     /// The page size the base frame was fitted for.
     private var fittedFor: CGSize = .zero
-    /// The point at the page's centre, as a fraction of the photograph — recorded only while the page
-    /// is the size its layout was fitted for, so a resize's own offset adjustment cannot overwrite it.
+    /// The point at the page's centre, as a fraction of the photograph — the point the USER chose.
+    /// ⚠⚠ Recorded only from a gesture. One rotation passes through several page sizes (iOS 27.2:
+    /// 750×200, 750×242, 750×246), and at a small one the photograph is clamped or centred; recorded
+    /// from that offset, the clamp would replace the user's point for every size after it.
     private var lastFocus: CGPoint?
+    /// ⚠ A flick can still be decelerating through a rotation: the offsets `refit` sets are clamped
+    /// to the new page and are never the user's point, whatever the gesture flags say.
+    private var refitting = false
 
     private func recordFocus() {
+        guard !refitting else { return }
+        guard isDragging || isDecelerating || isZooming || isZoomBouncing else { return }
         guard bounds.size == fittedFor, contentSize.width > 0, contentSize.height > 0 else { return }
         lastFocus = CGPoint(
             x: (contentOffset.x + bounds.width / 2) / contentSize.width,
@@ -152,6 +159,8 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate, UIGestureReco
 
     /// Refit the base frame for the current page while magnified, keeping the zoom and the focal point.
     private func refit() {
+        refitting = true
+        defer { refitting = false }
         let zoom = zoomScale
         let oldBase = imageView.bounds.size
         // Where the OLD page's centre sat in the photograph, as a fraction of it. ⚠⚠ The old page's

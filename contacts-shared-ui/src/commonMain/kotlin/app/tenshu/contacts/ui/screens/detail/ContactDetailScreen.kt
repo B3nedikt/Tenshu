@@ -40,6 +40,8 @@ import app.tenshu.contacts.model.displayFingerprint
 import app.tenshu.contacts.shared.resources.Res
 import app.tenshu.contacts.shared.resources.contacts_detail_claimed_name
 import app.tenshu.contacts.shared.resources.contacts_detail_info_title
+import app.tenshu.contacts.shared.resources.contacts_detail_load_failed_body
+import app.tenshu.contacts.shared.resources.contacts_detail_load_failed_title
 import app.tenshu.contacts.shared.resources.contacts_detail_keyring_title
 import app.tenshu.contacts.shared.resources.contacts_detail_note
 import app.tenshu.contacts.shared.resources.contacts_detail_organisation
@@ -286,6 +288,11 @@ fun ContactDetailScreen(
         state.errorCopyKey?.let { key -> ErrorBanner(key.contactsLabel()) }
 
         when {
+            !state.loaded && state.loadFailed -> AppEmptyState(
+                title = stringResource(Res.string.contacts_detail_load_failed_title),
+                body = stringResource(Res.string.contacts_detail_load_failed_body),
+            )
+
             !state.loaded -> AppLoadingIndicator(Modifier.padding(MaterialTheme.spacing.xxl))
 
             contact == null -> AppEmptyState(

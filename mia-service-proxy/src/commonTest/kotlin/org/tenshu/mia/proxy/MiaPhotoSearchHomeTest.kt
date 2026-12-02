@@ -27,11 +27,16 @@ class MiaPhotoSearchHomeTest {
             assertFalse("this device" in line, "$reason still says this device: $line")
             assertFalse("Control" in line, "$reason names Control, which Control-on-iOS does not have: $line")
             assertTrue(line != semanticUnavailableText(reason, MiaPhotoSearchHome.THIS_DEVICE), "$reason has one wording for both")
+            // ⚠ Public copy: no em dashes.
+            assertFalse('—' in line, "$reason carries an em dash: $line")
         }
         // ⚠ The consent line keeps what §14.2 made it say: a separate permission, and its label.
         val consent = semanticUnavailableText(SemanticSearchUnavailable.Reasons.NO_CONSENT, MiaPhotoSearchHome.PHOTOS_APP)
         assertTrue("separate permission" in consent && "Search photos by description" in consent, consent)
         assertFalse(consent.contains("in Settings", ignoreCase = true), consent)
+        // ⚠⚠ Never "download its model": Mia cannot see whether Photos already holds one.
+        val noBackend = semanticUnavailableText(SemanticSearchUnavailable.Reasons.NO_BACKEND, MiaPhotoSearchHome.PHOTOS_APP)
+        assertFalse(noBackend.contains("download", ignoreCase = true), noBackend)
     }
 
     @Test

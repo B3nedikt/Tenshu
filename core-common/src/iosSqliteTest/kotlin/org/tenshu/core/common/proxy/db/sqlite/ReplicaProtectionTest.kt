@@ -631,6 +631,41 @@ class ReplicaProtectionTest {
         assertNotNull(s.store.getObject(2))
     }
 
+    /**
+     * What a main-thread wait on something a parked thread holds relies on
+     * (`SharedReplicaLifecycle.protectNow`, the system session mint's wait step,
+     * `sync-runtime-process-owner.md` "As built (P2c)"): the main thread's request for the
+     * implicit token reopens the gate while the process is latched, and the parked thread runs
+     * on. From any other thread the request is refused and the thread stays parked.
+     */
+    @Test
+    fun aThreadParkedWhileLatched_isUnparkedByTheMainThreadsRequestForTheImplicitToken() {
+        val s = Setup(isForeground = false)
+        assertNotNull(s.protection.acquire("wake"))
+        s.write(1)
+        s.assertions.expire("wake")
+        assertTrue(s.protection.isLatched)
+        val parked = OnAnotherThread { s.write(2) }
+        // Only bounds a claim that the thread is still parked: a slow machine makes it pass without
+        // the thread having reached the gate, never fail. The alternative it rules out is a write
+        // that is not parked at all, which ends well inside this time.
+        // wall-clock: a one-sided wait for a negative claim, see above.
+        usleep(1_300_000u)
+        assertFalse(parked.isDone, "parked")
+
+        assertFalse(OnAnotherThread { s.protection.protect() }.await(), "the implicit token was granted off the main thread while latched")
+        // wall-clock: the same one-sided claim, for the refused request: it can pass vacuously, never fail.
+        usleep(300_000u)
+        assertFalse(parked.isDone, "a request from a thread that is not the main one unparked it")
+
+        // On a thread standing in for the main one, as the tests around this one do.
+        s.onMainThread = true
+        assertTrue(OnAnotherThread { s.protection.protect() }.await(), "the main thread was refused the implicit token")
+
+        parked.await()
+        assertNotNull(s.store.getObject(2))
+    }
+
     @Test
     fun theMainThreadNeverParksItAsksAgainEvery250Ms() {
         val s = Setup(isForeground = false)

@@ -37,6 +37,11 @@ class DeviceRevocation(
      * only there. ⚠⚠ Without this a `Device` tombstone authored *before* that admission but
      * delivered inside the window would find nothing on record, apply, write the removal ledger, and
      * the delivery would then refuse the device for good. Default: nothing pending.
+     *
+     * ⚠⚠ Production wires `routing.queuedAdmissionStamp`, which leaves out a delegated (A33)
+     * admission of a device that is already registered: counting it let a member device queue
+     * admissions of itself, or of an accomplice, and so outrun every removal authored before the
+     * latest one (threat model T-K-02, *Amended 2026-11-25*).
      */
     private val pendingAdmittedAt: (ownerId: String, deviceId: String) -> HlcStamp? = { _, _ -> null },
     // Last, so a trailing lambda at the call site stays the transaction.

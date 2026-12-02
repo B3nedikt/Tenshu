@@ -187,6 +187,87 @@ class HubOfferRoutingTest {
         assertEquals(HttpStatusCode.BadRequest, post.status)
     }
 
+    // -- anonymous and stored: every field at its exact shape, and the store capped (T-P-18) ------
+
+    private fun rawBody(
+        pairingSecretHash: String = hash,
+        deviceId: String = "hub-device",
+        ephemeral: ByteArray = ephemeralKey,
+        sig: ByteArray = signature,
+    ): String = """
+        {"pairingSecretHash":"$pairingSecretHash","deviceId":"$deviceId",
+         "ephemeralPublicKey":"${b64.encodeToString(ephemeral)}",
+         "sealedDeviceName":"${b64.encodeToString(sealed(1))}",
+         "signature":"${b64.encodeToString(sig)}"}
+    """.trimIndent()
+
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.postOffer(body: String) =
+        client.post("/sync/pairing/hub-offer") {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+    @Test
+    fun aKeyOrSignatureOfTheWrongLength_isRefused_notStored() = testApplication {
+        val store = HubOfferStore()
+        application { testModule(hubOfferStore = store) }
+        val wrong = listOf(
+            rawBody(ephemeral = ByteArray(31)),
+            rawBody(ephemeral = ByteArray(33)),
+            // The attack this closes: megabytes parked in the relay's heap by an anonymous caller.
+            rawBody(ephemeral = ByteArray(100 * 1024)),
+            rawBody(sig = ByteArray(63)),
+            rawBody(sig = ByteArray(65)),
+            rawBody(sig = ByteArray(100 * 1024)),
+        )
+        for (body in wrong) assertEquals(HttpStatusCode.BadRequest, postOffer(body).status)
+        assertEquals(HubOfferRegistry.Fetch.NotFound, store.consume(hash), "a refused post stores nothing")
+    }
+
+    @Test
+    fun aKeyThatIsNotASecretHash_isRefused_notStored() = testApplication {
+        val store = HubOfferStore()
+        application { testModule(hubOfferStore = store) }
+        // Caller-chosen keys are what made "one entry per key" no bound at all.
+        for (key in listOf("x", "B".repeat(64), "b".repeat(63), "b".repeat(65), "g".repeat(64), "b".repeat(64) + "\\n")) {
+            assertEquals(HttpStatusCode.BadRequest, postOffer(rawBody(pairingSecretHash = key)).status, "key: $key")
+        }
+        assertEquals(0, store.gcSweep(nowMs = Long.MAX_VALUE), "nothing was stored to sweep")
+    }
+
+    @Test
+    fun aDeviceIdOutsideTheIdAlphabet_isRefused() = testApplication {
+        application { testModule() }
+        for (id in listOf("", "hub device", "a".repeat(257), "hub/../device")) {
+            assertEquals(HttpStatusCode.BadRequest, postOffer(rawBody(deviceId = id)).status, "id: $id")
+        }
+    }
+
+    @Test
+    fun aFullStore_refusesANewHub_andStillLetsAHeldOneReArm() = testApplication {
+        application { testModule(hubOfferStore = HubOfferStore(maxLiveOffers = 2)) }
+        val first = "1".repeat(64)
+        assertEquals(HttpStatusCode.OK, postOffer(rawBody(pairingSecretHash = first)).status)
+        assertEquals(HttpStatusCode.OK, postOffer(rawBody(pairingSecretHash = "2".repeat(64))).status)
+
+        assertEquals(HttpStatusCode.ServiceUnavailable, postOffer(rawBody(pairingSecretHash = "3".repeat(64))).status)
+        // Re-arming replaces an entry, so it adds nothing: the cap must not lock a label out.
+        assertEquals(HttpStatusCode.OK, postOffer(rawBody(pairingSecretHash = first)).status)
+    }
+
+    @Test
+    fun theCapCountsLiveOffers_expiredOnesAreReclaimedBeforeRefusing() {
+        val store = HubOfferStore(maxLiveOffers = 2)
+        val offer = HubOfferRegistry.HubOffer(ephemeralKey, "hub-device", sealed(1), signature)
+        assertTrue(store.post("1".repeat(64), offer, expiresAtMs = 1_000L, nowMs = 0L))
+        assertTrue(store.post("2".repeat(64), offer, expiresAtMs = 1_000L, nowMs = 0L))
+        assertEquals(false, store.post("3".repeat(64), offer, expiresAtMs = 1_000L, nowMs = 500L), "both still live")
+
+        // A flood that stopped must not keep hubs out until the hourly sweep.
+        assertTrue(store.post("3".repeat(64), offer, expiresAtMs = 9_000L, nowMs = 2_000L))
+        assertEquals(HubOfferRegistry.Fetch.NotFound, store.consume("1".repeat(64), nowMs = 2_000L))
+    }
+
     @Test
     fun expiredOffer_servesNotFound_andGcSweepDropsIt() {
         // Store-level expiry semantics (no clock control through the route layer).

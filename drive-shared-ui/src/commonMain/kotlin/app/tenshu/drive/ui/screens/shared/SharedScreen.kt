@@ -1,5 +1,30 @@
 package app.tenshu.drive.ui.screens.shared
 
+import app.tenshu.drive.data.ShareAvailabilityModel
+import org.tenshu.core.common.util.TimestampUtil
+import org.tenshu.core.common.util.formatTimestamp
+import app.tenshu.drive.data.EndedShareModel
+import app.tenshu.drive.shared.resources.shared_ended_notice
+import app.tenshu.drive.shared.resources.shared_ended_notice_dismiss
+import app.tenshu.drive.shared.resources.shared_ended_notice_unnamed
+import app.tenshu.drive.shared.resources.shared_ended_notice_stopped
+import app.tenshu.drive.shared.resources.shared_ended_notice_stopped_unnamed
+import app.tenshu.drive.shared.resources.shared_ended_notice_left
+import app.tenshu.drive.shared.resources.shared_ended_notice_left_unnamed
+import app.tenshu.drive.shared.resources.shared_with_me_leave
+import app.tenshu.drive.shared.resources.shared_with_me_leave_title
+import app.tenshu.drive.shared.resources.shared_with_me_leave_body
+import app.tenshu.drive.shared.resources.shared_with_me_leave_cancel
+import app.tenshu.drive.shared.resources.shared_with_me_leave_error
+import app.tenshu.drive.shared.resources.shared_with_me_closing
+import app.tenshu.drive.shared.resources.shared_with_me_unavailable
+import app.tenshu.drive.shared.resources.shared_with_me_remove_from_device
+import app.tenshu.drive.shared.resources.shared_with_me_remove_title
+import app.tenshu.drive.shared.resources.shared_with_me_remove_body
+import app.tenshu.drive.shared.resources.shared_with_me_remove_cancel
+import app.tenshu.drive.shared.resources.shared_with_me_remove_error
+import app.tenshu.ui.chrome.AppDialog
+import org.tenshu.identity.EndedShare
 import app.tenshu.ui.feedback.AppLoadingIndicator
 import app.tenshu.drive.shared.resources.my_shares_error_title
 import app.tenshu.drive.shared.resources.shared_with_me_needs_account
@@ -31,6 +56,7 @@ import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,6 +137,8 @@ fun SharedScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var overflowOpen by remember { mutableStateOf(false) }
+    // SL-7: a closure or an erasure learnt while this screen is open shows without leaving it.
+    LaunchedEffect(viewModel) { viewModel.watchShareAvailability() }
 
     // Use the same chrome pattern as Control's screens (and Drive's own
     // SharedBrowseScreen): a Scaffold + AppTopAppBar. The top app bar consumes the
@@ -219,7 +247,16 @@ fun SharedScreen(
                     pendingGrants = uiState.pendingGrants,
                     acceptInProgress = uiState.acceptInProgress,
                     needsAccountToJoin = uiState.needsAccountToJoin,
+                    endedShares = uiState.endedShares,
+                    onDismissEndedShare = viewModel::onEndedShareDismissed,
                     onOpenSharedFolder = onOpenSharedFolder,
+                    leavingRealmId = uiState.leavingRealmId,
+                    leaveError = uiState.leaveError,
+                    onLeave = viewModel::onLeaveRequested,
+                    shareAvailability = uiState.shareAvailability,
+                    removingRealmId = uiState.removingRealmId,
+                    removeError = uiState.removeError,
+                    onRemoveFromDevice = viewModel::onRemoveFromDeviceRequested,
                     onAcceptClicked = viewModel::onAcceptFromContactClicked,
                     onAcceptPendingGrant = viewModel::onAcceptPendingGrant,
                     onDeclinePendingGrant = viewModel::onDeclinePendingGrant,
@@ -243,6 +280,33 @@ fun SharedScreen(
             viewModel = promptViewModel,
             onDismiss = viewModel::onContactPromptDismissed,
         )
+    }
+
+    uiState.pendingLeave?.let { realm ->
+        val name = realm.name ?: stringResource(Res.string.shared_with_me_unnamed)
+        AppDialog(
+            title = stringResource(Res.string.shared_with_me_leave_title, name),
+            onDismissRequest = viewModel::onLeaveDismissed,
+            confirmLabel = stringResource(Res.string.shared_with_me_leave),
+            onConfirm = viewModel::onLeaveConfirmed,
+            dismissLabel = stringResource(Res.string.shared_with_me_leave_cancel),
+        ) {
+            Text(stringResource(Res.string.shared_with_me_leave_body))
+        }
+    }
+
+    // SL-7 (§7.2): the folder is gone at the relay. ⚠ Only the user's confirmation removes this device's copy.
+    uiState.pendingRemoval?.let { realm ->
+        val name = realm.name ?: stringResource(Res.string.shared_with_me_unnamed)
+        AppDialog(
+            title = stringResource(Res.string.shared_with_me_remove_title, name),
+            onDismissRequest = viewModel::onRemoveFromDeviceDismissed,
+            confirmLabel = stringResource(Res.string.shared_with_me_remove_from_device),
+            onConfirm = viewModel::onRemoveFromDeviceConfirmed,
+            dismissLabel = stringResource(Res.string.shared_with_me_remove_cancel),
+        ) {
+            Text(stringResource(Res.string.shared_with_me_remove_body))
+        }
     }
 
     if (uiState.showAcceptPicker) {
@@ -322,15 +386,43 @@ private fun SharedWithMeContent(
     pendingGrants: List<PendingGrantCard>,
     acceptInProgress: Boolean,
     needsAccountToJoin: Boolean,
+    endedShares: List<EndedShareModel>,
+    onDismissEndedShare: (realmId: String) -> Unit,
     onOpenSharedFolder: (realmId: String, name: String) -> Unit,
+    leavingRealmId: String?,
+    leaveError: String?,
+    onLeave: (realmId: String) -> Unit,
+    shareAvailability: Map<String, ShareAvailabilityModel>,
+    removingRealmId: String?,
+    removeError: String?,
+    onRemoveFromDevice: (realmId: String) -> Unit,
     onAcceptClicked: () -> Unit,
     onAcceptPendingGrant: (fingerprint: String) -> Unit,
     onDeclinePendingGrant: (fingerprint: String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
+        leaveError?.let { message ->
+            Text(
+                text = stringResource(Res.string.shared_with_me_leave_error, message),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        removeError?.let { message ->
+            Text(
+                text = stringResource(Res.string.shared_with_me_remove_error, message),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
         // An accepted folder the relay will not let this member join without an account (402): say so, and
         // offer the way to make one. Never a silent wait — the acceptance is retried meanwhile.
         if (needsAccountToJoin) NeedsAccountCard()
+        endedShares.forEach { ended ->
+            EndedShareCard(ended = ended, onDismiss = { onDismissEndedShare(ended.realmId) })
+        }
         // GR-6: discovered pending grants (the inbound poll) — a card per quarantined
         // grant with explicit Accept / Decline. Rendered above the inbound list.
         pendingGrants.forEach { card ->
@@ -372,7 +464,44 @@ private fun SharedWithMeContent(
                 ResumedRedemptionRowItem(row)
             }
             items(realms, key = { "inbound:${it.sharedRealmId}" }) { realm ->
-                InboundRealmRowItem(realm = realm, onOpenSharedFolder = onOpenSharedFolder)
+                InboundRealmRowItem(
+                    realm = realm,
+                    leaving = leavingRealmId == realm.sharedRealmId,
+                    onOpenSharedFolder = onOpenSharedFolder,
+                    onLeave = { onLeave(realm.sharedRealmId) },
+                    availability = shareAvailability[realm.sharedRealmId],
+                    removing = removingRealmId == realm.sharedRealmId,
+                    onRemoveFromDevice = { onRemoveFromDevice(realm.sharedRealmId) },
+                )
+            }
+        }
+    }
+}
+
+/** Access to a folder ended on this device. ⚠ Says what happened here, and never that the files are gone everywhere. */
+@Composable
+private fun EndedShareCard(ended: EndedShareModel, onDismiss: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = when (ended.reason) {
+                    EndedShare.Reason.STOPPED -> ended.name?.let { stringResource(Res.string.shared_ended_notice_stopped, it) }
+                        ?: stringResource(Res.string.shared_ended_notice_stopped_unnamed)
+                    EndedShare.Reason.LEFT -> ended.name?.let { stringResource(Res.string.shared_ended_notice_left, it) }
+                        ?: stringResource(Res.string.shared_ended_notice_left_unnamed)
+                    else -> ended.name?.let { stringResource(Res.string.shared_ended_notice, it) }
+                        ?: stringResource(Res.string.shared_ended_notice_unnamed)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(Res.string.shared_ended_notice_dismiss))
+                }
             }
         }
     }
@@ -431,7 +560,7 @@ private fun ResumedRedemptionRowItem(row: ResumedRedemption) {
             stringResource(Res.string.redeem_invite_waiting_row)
         AwaitInviteAck.Result.ACCEPTED -> stringResource(
             Res.string.redeem_invite_accepted_title,
-        ) + " — " + ack.peerName.ifEmpty { stringResource(Res.string.contact_prompt_unnamed) }
+        ) + ": " + ack.peerName.ifEmpty { stringResource(Res.string.contact_prompt_unnamed) }
         AwaitInviteAck.Result.REJECTED -> stringResource(Res.string.redeem_invite_rejected)
         else -> stringResource(Res.string.redeem_invite_gone)
     }
@@ -451,18 +580,53 @@ private fun ResumedRedemptionRowItem(row: ResumedRedemption) {
 @Composable
 private fun InboundRealmRowItem(
     realm: InboundSharedRealm,
+    leaving: Boolean,
     onOpenSharedFolder: (realmId: String, name: String) -> Unit,
+    onLeave: () -> Unit,
+    availability: ShareAvailabilityModel? = null,
+    removing: Boolean = false,
+    onRemoveFromDevice: () -> Unit = {},
 ) {
     // The name is read from the realm's wrapper-root SharedFile (3d.2b-i); until
     // that node has synced in it's null, so show a neutral fallback label.
     val displayName = realm.name ?: stringResource(Res.string.shared_with_me_unnamed)
-    Text(
-        text = displayName,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onOpenSharedFolder(realm.sharedRealmId, displayName) },
-    )
+    // SL-7 (§7.2): the relay erased the folder. Its copy stays here until the user removes it.
+    if (availability?.unavailable == true) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(Res.string.shared_with_me_unavailable, displayName),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.clickable { onOpenSharedFolder(realm.sharedRealmId, displayName) },
+            )
+            TextButton(onClick = onRemoveFromDevice, enabled = !removing) {
+                Text(stringResource(Res.string.shared_with_me_remove_from_device))
+            }
+        }
+        return
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { onOpenSharedFolder(realm.sharedRealmId, displayName) },
+            )
+            // §6.1: a member can always leave. Disabled while it runs, so a second tap cannot leave twice.
+            TextButton(onClick = onLeave, enabled = !leaving) {
+                Text(stringResource(Res.string.shared_with_me_leave))
+            }
+        }
+        // SL-7 (§7.2): the owner's account closed; the date comes from a closure record Control verified.
+        availability?.erasesAt?.let { erasesAt ->
+            Text(
+                text = stringResource(Res.string.shared_with_me_closing, TimestampUtil.formatTimestamp(erasesAt)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
@@ -614,7 +778,7 @@ private fun MyShareRowItem(
 /** "Create a free account to join this folder", with a way to Control, where accounts are made. */
 @Composable
 private fun NeedsAccountCard() {
-    val openControl = app.tenshu.ui.storage.rememberControlServicesLauncher()
+    val openControl = app.tenshu.ui.topics.rememberStorageSetupAction()
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         shape = MaterialTheme.shapes.medium,

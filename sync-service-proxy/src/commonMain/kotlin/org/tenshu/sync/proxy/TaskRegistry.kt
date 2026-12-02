@@ -133,7 +133,7 @@ class TaskRegistry(
     /**
      * Self-contained sweep ticker (no `SyncScheduler` coupling): checks every
      * [leaseMs]/2 and hands expired task ids to [onExpired] (production:
-     * `SyncObserver.closeSyncLane`). Started by `initSyncService`.
+     * `SessionSyncObservers.closeLane`). Started by `initSyncService`.
      */
     fun startLeaseSweep(scope: CoroutineScope, onExpired: suspend (String) -> Unit) {
         scope.launch {

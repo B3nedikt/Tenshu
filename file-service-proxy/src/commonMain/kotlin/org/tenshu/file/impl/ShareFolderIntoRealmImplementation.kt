@@ -1,16 +1,22 @@
 package org.tenshu.file.impl
 
+import org.tenshu.sync.common.EmitWaitResult
+import org.tenshu.sync.common.awaitEmitIdleResult
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
+import org.tenshu.core.GenericError
 import org.tenshu.core.NotFoundError
+import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
+import org.tenshu.core.collection.list.TList
+import org.tenshu.core.collection.list.toList
+import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.read
-import org.tenshu.core.common.util.generateId
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.optionalFieldValue
 import org.tenshu.core.entity.Entity
@@ -24,7 +30,9 @@ import org.tenshu.core.schema.isSubtypeOf
 import org.tenshu.core.schema.propertyRef
 import org.tenshu.storage.proxy.StorageCapacityHolder
 import org.tenshu.storage.proxy.ensureCapacity
+import org.tenshu.sync.common.ContentResolvability
 import org.tenshu.sync.common.SyncBlockEmitterHolder
+import org.tenshu.sync.common.derivedSharedFileId
 
 /**
  * Phase 3a/3b.2 of `docs/proposals/drive-shared-realm-file-model.md` (additive
@@ -33,7 +41,7 @@ import org.tenshu.sync.common.SyncBlockEmitterHolder
  *
  * **3a — structure:** the shared folder itself becomes a single **wrapper root**
  * [SharedFile] at [SharedFile.ROOT_PARENT] (carrying the folder's `name`,
- * `isFolder = true`); then mint a stable `fileId` per descendant and save a [SharedFile]
+ * `isFolder = true`); then give each descendant its `fileId` ([fileIdFor]) and save a [SharedFile]
  * for it under the wrapper (direct children under the wrapper's `fileId`; deeper
  * descendants under their parent's `fileId`). The wrapper is what carries the folder's
  * human-readable name into the realm so a joiner — who only sees realm content, never the
@@ -50,11 +58,21 @@ import org.tenshu.sync.common.SyncBlockEmitterHolder
  * fetches every descendant's bytes first and refuses the share if any can't be
  * materialised. The recipient-side reassembly + on-demand read is Phase 3b.2b.
  *
- * Ordering (ADR 0015, mirroring `UploadFileImplementation`): the `SharedFile`
- * entity blocks are *enqueued* async by `saveData`, so we `awaitEmitIdle()` once
- * after the whole subtree is saved — guaranteeing every `SharedFile` entity block
- * is HLC-ordered ahead of its bytes (the joiner's `FileBytesPropertyWriter` drops
- * bytes that arrive before their entity).
+ * ⚠⚠ Ordering (`shared-realm-lifecycle.md` R3): **content first, then the rows that name it.**
+ * A reader fetches a manifest by the row's `contentId`, so content that lands early is simply
+ * waiting, while a row whose copy failed is a file nobody can ever open. A failed copy therefore
+ * fails the share with no row written.
+ *
+ * ⚠⚠ The relay is asked for **every** file before the first copy, so a share that was never going to
+ * finish (one file still parked behind the Wi-Fi gate, say) writes nothing into the realm. ⚠ The realm
+ * itself already holds its first shared-folder allowance: an owner device reserves it as it creates the
+ * realm (`SharedRealmBootstrapper`, `shared-realm-lifecycle.md` §13.1).
+ *
+ * ⚠⚠ **Safe to run again** for the same folder and realm, after a run that finished or one that stopped partway. A
+ * row's `fileId` is not random: it is the id of the row already at that place, or else derived from the place itself
+ * ([fileIdFor]), so every run addresses the same rows and writes each one again as the folder holds it now. Nothing
+ * records that a run happened, so a half-finished run cannot be mistaken for a finished one. ⚠ The op only writes
+ * rows for what the folder holds: removing a row whose file is gone stays with the live folder (`ShareReconciler`).
  *
  * Pure `:file-service`: it takes an already-bootstrapped `realmId` (the caller
  * runs `SyncService.createSharedRealm()` first), so realm bootstrap stays in
@@ -111,61 +129,105 @@ internal class ShareFolderIntoRealmImplementation(
         // realm-name lives in the file domain (a SharedFile), not on the generic
         // `SharedRealmMembership`. See drive-shared-realm-file-model.md §6 (3d.2b).
         //
-        // Pass 1 — save every SharedFile (the wrapper + the tree), collecting the
-        // per-*file* byte emits as (SharedFile DataId, host personal path) pairs.
+        // Pass 1 — plan every SharedFile (the wrapper + the tree), saving none yet.
         val folderName = folderPath.get().substringAfterLast("/").ifEmpty { folderPath.get() }
-        val rootFileId = generateId()
-        executionContext.saveData(
-            Entity.create<SharedFile>(
+        val existing = ExistingRows(executionContext, realmId.get())
+        val rootFileId = fileIdFor(
+            existing, realmId.get(), SharedFile.ROOT_PARENT, folderName, isFolder = true, contentId = "",
+        )
+        val rows = mutableListOf(
+            SharedFile.create(
                 context = executionContext.context,
-                composite = SharedFile.create(
-                    context = executionContext.context,
-                    realmId = realmId.get(),
-                    fileId = rootFileId,
-                    parentFileId = SharedFile.ROOT_PARENT,
-                    name = folderName,
-                    isFolder = true,
-                ),
-            )
+                realmId = realmId.get(),
+                fileId = rootFileId,
+                parentFileId = SharedFile.ROOT_PARENT,
+                name = folderName,
+                isFolder = true,
+            ),
         )
 
         // A non-folder / missing path simply places nothing under the wrapper (the SDK
         // caller validates folder-ness; typed not-found errors are a follow-up).
         // Each leaf file contributes its personal `contentId` for the content re-share.
-        val contentShares = mutableListOf<String>()
+        val contentShares = mutableListOf<ContentShare>()
         placeChildren(
             executionContext = executionContext,
             parentFolderDataId = folderDataId,
             realmId = realmId.get(),
             parentFileId = rootFileId,
+            existing = existing,
+            rows = rows,
             contentShares = contentShares,
         )
 
         // Pass 2 — content re-share into the realm (§3.4.1 3-2b). No plaintext, no
         // re-encrypt: each file's per-content key is re-wrapped to the realm's volume key
         // and its already-encrypted chunk blobs are copied by ref from the relay-backed
-        // personal store into the realm's content store. One drain barrier first so the
-        // wrapper/tree entity blocks are HLC-ordered ahead of the content.
+        // personal store into the realm's content store.
         val fileContentEmitter = syncBlockEmitterHolder?.fileContentEmitter
-        if (fileContentEmitter != null && contentShares.isNotEmpty()) {
-            syncBlockEmitterHolder.emitter?.awaitEmitIdle()
-            contentShares.forEach { contentId ->
-                fileContentEmitter.shareContentToRealm(
-                    contentId = contentId,
+        fileContentEmitter?.let { emitter ->
+            contentShares.forEach { share ->
+                if (emitter.contentResolvability(share.fileId, share.contentId) != ContentResolvability.RESOLVABLE) {
+                    // Nothing was shared: a file's content is not on the relay yet. ⚠ Typed so the app can say "wait for the
+                    // upload to finish" (`ShareFolderIntoRealm.Refusal.isContentNotUploaded`, SL-8's D1).
+                    throw TenshuException(
+                        org.tenshu.core.InvalidParameter.create(
+                            context = executionContext.context,
+                            name = ShareFolderIntoRealm.Params.FOLDER_PATH,
+                            reason = org.tenshu.core.InvalidParameter.Reasons.NOT_READY,
+                        ),
+                    )
+                }
+            }
+            val copies = contentShares.map { share ->
+                emitter.copyContentToRealm(
+                    contentId = share.contentId,
                     targetRealmOwnerId = realmId.get(),
                     targetPropertyId = SharedFile.DATA_PROPERTY_ID,
+                ) ?: throw TenshuException(
+                    GenericError.create(
+                        context = executionContext.context,
+                        message = "Cannot share this folder: a file's content could not be copied " +
+                            "into the shared folder. Nothing was shared. Try again.",
+                    ),
                 )
+            }
+            // ⚠ R3 includes the description (`shared-realm-lifecycle.md` §4.2): in a realm whose rows push content
+            // edges, a row naming undescribed content would stall the realm's byte drain.
+            if (!emitter.admitRealmRows(realmId.get(), copies)) {
+                throw TenshuException(
+                    GenericError.create(
+                        context = executionContext.context,
+                        message = "Cannot share this folder: the shared folder's storage did not confirm a file. " +
+                            "Nothing was shared. Try again.",
+                    ),
+                )
+            }
+        }
+
+        // Pass 3 — every content is in the realm, so the rows may name it. Parents before children.
+        // ⚠ Every row is saved, one that already reads the same included: an earlier run may have saved it
+        // without it ever being sealed (below), and only a save sends it.
+        rows.forEach { row ->
+            executionContext.saveData(Entity.create<SharedFile>(context = executionContext.context, composite = row))
+        }
+        if (fileContentEmitter != null && contentShares.isNotEmpty()) {
+            // ⚠⚠ The rows are saved, and this call succeeds whatever the wait says. Failing here would
+            // report a share that is stored (and, on a wait that only looked gone, sent) as not made.
+            // ⚠ A consumer that is gone sealed none of the rows: they are on this device and in no
+            // outbound queue. Running the share again saves every row again, under the same ids, and
+            // that sends them. ⚠⚠ Without that, `ShareReconciler` re-sends only part of them. Its next
+            // pass adopts each row (none has a publication) and saves again only a file's row, and only
+            // in a realm whose rows push content edges (an adopted row counts as unedged). A folder's
+            // row, the wrapper's included, already matches and is not saved again: it goes at its next change.
+            if (syncBlockEmitterHolder.awaitEmitIdleResult(executionContext) == EmitWaitResult.ConsumerGone) {
+                println("ShareFolderIntoRealm -> this session's emit consumer is gone; the share's rows are saved and were not sealed")
             }
         }
 
         return null as T
     }
 
-    /**
-     * Mint a [SharedFile] for each child of [parentFolderDataId], recursing into
-     * subfolders. Each non-folder child's (SharedFile DataId, host personal path) is
-     * appended to [byteEmits] for the content fan-out pass.
-     */
     /**
      * Refuse the share (before minting any `SharedFile`) if any leaf file isn't
      * content-addressed — i.e. has no `File.contentId`. That id is what 3-2b re-wraps
@@ -234,12 +296,18 @@ internal class ShareFolderIntoRealmImplementation(
         }
     }
 
+    /**
+     * Plan a [SharedFile] for each child of [parentFolderDataId] into [rows], recursing into
+     * subfolders. Each file's `contentId` is appended to [contentShares] for the content pass.
+     */
     private fun placeChildren(
         executionContext: ExecutionContext,
         parentFolderDataId: DataId,
         realmId: String,
         parentFileId: String,
-        contentShares: MutableList<String>,
+        existing: ExistingRows,
+        rows: MutableList<SharedFile>,
+        contentShares: MutableList<ContentShare>,
     ) {
         val folder = executionContext.database.getData(parentFolderDataId, asEntity = true)
         if (!isFolder(executionContext, folder)) return
@@ -264,33 +332,126 @@ internal class ShareFolderIntoRealmImplementation(
             // handle 3-2b re-wraps the CEK + copies the encrypted chunk blobs against.
             val contentId = if (childIsFolder) "" else contentIdOf(executionContext, childEntity)
 
-            val fileId = generateId()
-            executionContext.saveData(
-                Entity.create<SharedFile>(
-                    context = executionContext.context,
-                    composite = SharedFile.create(
-                        context = executionContext.context,
-                        realmId = realmId,
-                        fileId = fileId,
-                        parentFileId = parentFileId,
-                        name = name,
-                        isFolder = childIsFolder,
-                        contentId = contentId,
-                    ),
-                ),
+            val fileId = fileIdFor(existing, realmId, parentFileId, name, childIsFolder, contentId)
+            rows += SharedFile.create(
+                context = executionContext.context,
+                realmId = realmId,
+                fileId = fileId,
+                parentFileId = parentFileId,
+                name = name,
+                isFolder = childIsFolder,
+                contentId = contentId,
             )
 
             if (childIsFolder) {
-                placeChildren(executionContext, childId, realmId, fileId, contentShares)
+                placeChildren(executionContext, childId, realmId, fileId, existing, rows, contentShares)
             } else {
                 // A file: schedule its content for cross-realm re-share by contentId. The
                 // guard (requireContentAddressed) already refused an empty contentId, so
                 // this is non-empty; the belt-and-braces filter keeps a stray legacy row
                 // from emitting a no-op share rather than crashing.
-                if (contentId.isNotEmpty()) contentShares += contentId
+                if (contentId.isNotEmpty()) contentShares += ContentShare(childId, contentId)
             }
         }
     }
+
+    /**
+     * The `fileId` of the row for [name] in folder [parentFileId] of [realmId], the same on every run:
+     *
+     * 1. The live row already at that place (same folder, name and kind), whatever its id. This keeps the row of a
+     *    file whose content changed since it was shared, and a row whose id is not a derived one.
+     * 2. Else the id derived from the place and the content ([derivedSharedFileId], the rule `ShareReconciler` adds
+     *    rows by), so a run that stopped partway, a second run, and another owner device's run all write one row.
+     *    A deleted row found at that id under the same name is written again rather than left beside a new one.
+     * 3. ⚠ A derived id held by a row that now sits somewhere else (it was moved or renamed, and an identical file
+     *    was added in its place) is not written over: the next id in the derived sequence is taken.
+     */
+    private fun fileIdFor(
+        existing: ExistingRows,
+        realmId: String,
+        parentFileId: String,
+        name: String,
+        isFolder: Boolean,
+        contentId: String,
+    ): String = existing.liveAt(parentFileId, name, isFolder)
+        ?: derivedSharedFileId(realmId, parentFileId, name, if (isFolder) null else contentId) { candidate ->
+            existing.heldByAnotherRow(candidate, parentFileId, name, isFolder)
+        }
+
+    /** The realm's rows as this device holds them when the run starts. */
+    private class ExistingRows(private val executionContext: ExecutionContext, private val realmId: String) {
+
+        private class Row(val fileId: String, val parent: String, val name: String, val isFolder: Boolean)
+
+        private val liveByParent = mutableMapOf<String, List<Row>>()
+
+        /** The lowest id among the live rows named [name], of kind [isFolder], whose current folder is [parentFileId]. */
+        fun liveAt(parentFileId: String, name: String, isFolder: Boolean): String? =
+            liveByParent.getOrPut(parentFileId) { liveChildren(parentFileId) }
+                .filter { it.name == name && it.isFolder == isFolder }
+                .minOfOrNull { it.fileId }
+
+        /**
+         * Whether [fileId] names a row that is not the one for [name] in [parentFileId]. A deleted row
+         * ([SharedFile.REMOVED_PARENT]) of that name and kind is that one.
+         */
+        fun heldByAnotherRow(fileId: String, parentFileId: String, name: String, isFolder: Boolean): Boolean {
+            val row = row(fileId) ?: return false
+            val samePlace = row.parent == parentFileId || row.parent == SharedFile.REMOVED_PARENT
+            return !(samePlace && row.name == name && row.isFolder == isFolder)
+        }
+
+        /**
+         * ⚠ The children array is where to look and the row is what decides: the array keeps a row that was moved
+         * away or deleted, and holds the copy saved at the time.
+         */
+        private fun liveChildren(parentFileId: String): List<Row> {
+            val array = ArrayDatabaseReference(
+                arrayId = DataId.EntityPropertyDataId.create(
+                    context = executionContext.context,
+                    type = TList.ID,
+                    parentEntity = idOf(parentFileId),
+                    propertyId = SharedFile.CHILDREN_RELATION_ID,
+                ),
+                isEntity = false,
+                elementSchemaId = SharedFile.ID,
+            )
+            return (executionContext.getArrayData(array)?.toList() ?: emptyList())
+                .mapNotNull { text(it, SharedFile.Field.FILE_ID) }
+                .distinct()
+                .mapNotNull(::row)
+                .filter { it.parent == parentFileId }
+        }
+
+        private fun row(fileId: String): Row? {
+            val data = executionContext.database.getData(idOf(fileId), asEntity = true) ?: return null
+            return Row(
+                fileId = fileId,
+                parent = text(data, SharedFile.Field.PARENT_FILE_ID) ?: return null,
+                name = text(data, SharedFile.Field.NAME) ?: return null,
+                isFolder = when (data) {
+                    is Entity<*> -> data.getFieldValue<TBoolean>(SharedFile.Field.IS_FOLDER).get()
+                    is Composite -> data.getField<TBoolean>(SharedFile.Field.IS_FOLDER).get()
+                    else -> return null
+                },
+            )
+        }
+
+        private fun idOf(fileId: String): DataId.StringDataId = DataId.StringDataId.create(
+            context = executionContext.context,
+            type = SharedFile.ID,
+            keyValue = SharedFile.compositeKey(realmId, fileId),
+        )
+
+        private fun text(row: Data, fieldId: String): String? = when (row) {
+            is Entity<*> -> row.getFieldValue<TString>(fieldId).get()
+            is Composite -> row.getField<TString>(fieldId).get()
+            else -> null
+        }
+    }
+
+    /** A file to copy into the realm: its personal row, which routes the relay check, and its content. */
+    private data class ContentShare(val fileId: DataId, val contentId: String)
 
     private fun isFolder(executionContext: ExecutionContext, data: Data?): Boolean {
         if (data !is Entity<*>) return false

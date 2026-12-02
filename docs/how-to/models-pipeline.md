@@ -130,8 +130,8 @@ ignores. `contentTagging`, `semanticImageSearch`, `textInImages`, `faceClusterin
 (IN-D13). `onnx` on JVM and Android; `onnx+mediapipe` (IN-6's face pair, `FaceModel.RUNTIME`) on
 Android only, so desktop filters that entry out by construction; `coreml+vision` (AuraFace on iOS:
 Vision detects, Core ML embeds, `ios-face-grouping.md` FD4) on no build at all until that plan's F5;
-`coreml` on no shipped build. In
-the repository, Photos on iOS contributes it since 2026-10-11, **behind a build flag that is off**
+`coreml` on Photos for iOS alone:
+it contributes it since 2026-10-11, **behind a build flag, on since 2026-11-27**
 and two static gates (`ios-on-device-inference.md` §3.1, §14.11); every other iOS app, and Photos
 with the flag off, contributes nothing.
 
@@ -508,10 +508,9 @@ costs it nothing. `CoreMlCatalogEntryTest` and `SignedCatalogRoundTripTest` pin 
 **The condition:** no shipped build may contribute `coreml` alongside `onnx`. None does. If that ever
 changes, the two entries need two ids first.
 
-⚠ **Until an iOS build contributes `coreml`, publishing changes nothing on any device.** The entry
-is then on the CDN and nobody is offered it. ⚠ As of 2026-10-11 the code that contributes it exists
-(Photos on iOS, `ios-on-device-inference.md` §14.11) and its build flag is off, so this still holds
-for every build anyone has: nothing shipped is offered the entry.
+⚠ **A `coreml` entry reaches only Photos on iOS** (26+, enough memory), the one build that contributes
+`coreml` (`ios-on-device-inference.md` §14.11), and only since its build flag turned on on 2026-11-27.
+Publishing a replacement therefore reaches real phones: every one of them re-runs its preflight.
 
 ⚠⚠ **A ranged request to the text archive is not always answered with the range** (2026-10-11,
 `ios-on-device-inference.md` §14.12): `curl -r 1000-1999` was answered `200` with all

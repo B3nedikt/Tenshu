@@ -7,8 +7,8 @@ import app.tenshu.photos.model.NamingOutcome
  * SwiftUI person page say the same words (`ios-face-grouping.md` F7).
  *
  * ⚠⚠ Naming is ADDITIVE: it writes "this photograph shows X" and removes nothing, so on a named
- * card the action adds a SECOND person and is never labelled Rename — the data layer cannot rename
- * (a person-wide rename is F6c's, `photos-people-and-pets.md` §6a), and there is no clearing a name.
+ * card the naming action adds a SECOND person and is never labelled Rename. Renaming is its own
+ * action (F6c-1, `renamePerson`), offered only on a named person. There is no clearing a name.
  */
 object PersonPageCopy {
     const val UNNAMED: String = "Unnamed"
@@ -79,6 +79,35 @@ object PersonPageCopy {
         else "$count photos matched by face on this device — not yet named $name."
     const val CONFIRM: String = "Confirm"
     fun notThem(name: String): String = "Not $name"
+
+    /** IN-6 F6c-1: a named person's own action, beside "Add another person". */
+    const val RENAME: String = "Rename"
+    const val RENAME_TITLE: String = "Rename this person"
+
+    /** ⚠⚠ Says what a rename DOES: the old name goes from every photo, on every device. */
+    const val RENAME_SYNCS: String = "The new name replaces the old one on all of this person's photos, on all your devices."
+
+    /** F6c.4: a rename onto a name someone already has merges them, and a second rename cannot split them. */
+    fun mergeQuestion(target: app.tenshu.photos.ui.screens.collections.MergeTarget): String =
+        "Merge ${target.fromName} into ${target.intoName}?"
+    const val MERGE_EXPLAINED: String = "Their photos become one person on all your devices. Renaming them again won't separate them."
+    const val MERGE: String = "Merge"
+
+    fun renameFailureTitle(outcome: NamingOutcome): String =
+        if (outcome == NamingOutcome.PartiallySaved) "Only some photos were renamed" else "That name wasn't changed"
+
+    fun renameFailureText(outcome: NamingOutcome): String = when (outcome) {
+        NamingOutcome.NoConsent -> "People is switched off for this device, so the name could not be changed."
+        NamingOutcome.PartiallySaved -> "Some photos still have the old name. Rename again to finish."
+        else -> "The name could not be changed. Please try again."
+    }
+
+    /**
+     * F6c.10: a named person whose name looks like one in the user's contacts. ⚠⚠ A question: nothing
+     * changes until Yes, and Yes renames the person to the contact's name. No link to the contact is kept.
+     */
+    fun contactQuestion(contactName: String): String = "Is this $contactName from your contacts?"
+    const val CONTACT_EXPLAINED: String = "Saying yes renames this person to match your contact, on all your devices."
 
     /** Google Photos' "[face] +": narrow to photographs of both. */
     const val WITH: String = "With…"

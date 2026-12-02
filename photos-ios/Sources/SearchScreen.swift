@@ -109,7 +109,7 @@ struct SearchScreen: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(layout.notes, id: \.self) { note in
-                        Text(note)
+                        Text(PhotosWords.say(note))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -118,8 +118,10 @@ struct SearchScreen: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("searchNotes")
                 Spacer(minLength: 0)
+                // ST-4: the screen that fixes it, Photos' own Settings → Models.
+                ModelsSetupButton(visible: layout.hasSetup, capability: layout.setupCapability)
                 if layout.retryInNotes {
-                    Button(PhotoSearchCopy.shared.RETRY) { model.viewModel.retry() }
+                    Button(PhotosWords.say(PhotoSearchCopy.shared.RETRY)) { model.viewModel.retry() }
                         .font(.footnote)
                 }
             }
@@ -143,12 +145,12 @@ struct SearchScreen: View {
             // the way to look again is right here. ⚠ Hand-rolled — the floor is iOS 16 (PIO-D11), and
             // `ContentUnavailableView` is 17+.
             VStack(spacing: 16) {
-                Text(failed.text)
+                Text(PhotosWords.say(failed.text))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("searchStatus")
-                Button(PhotoSearchCopy.shared.RETRY) { model.viewModel.retry() }
+                Button(PhotosWords.say(PhotoSearchCopy.shared.RETRY)) { model.viewModel.retry() }
                     .buttonStyle(.bordered)
             }
             .padding(32)
@@ -156,7 +158,7 @@ struct SearchScreen: View {
         case .results(let results):
             // ⚠ The badges come from the hits by path: one row per photograph (`PhotoHit`).
             let badges = Dictionary(
-                results.hits.compactMap { hit in PhotoSearchCopy.shared.badge(hit: hit).map { (hit.photo.path, $0) } },
+                results.hits.compactMap { hit in PhotoSearchCopy.shared.badge(hit: hit).map { (hit.photo.path, PhotosWords.say($0)) } },
                 uniquingKeysWith: { first, _ in first }
             )
             PhotoGrid(
@@ -169,7 +171,7 @@ struct SearchScreen: View {
     }
 
     private func message(_ text: String) -> some View {
-        Text(text)
+        Text(PhotosWords.say(text))
             .font(.body)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
@@ -190,12 +192,12 @@ private struct SearchBar: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.0, *) {
-                content.searchable(text: $text, prompt: PhotoSearchCopy.shared.PROMPT)
+                content.searchable(text: $text, prompt: PhotosWords.say(PhotoSearchCopy.shared.PROMPT))
             } else {
                 content.searchable(
                     text: $text,
                     placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: PhotoSearchCopy.shared.PROMPT
+                    prompt: PhotosWords.say(PhotoSearchCopy.shared.PROMPT)
                 )
             }
         }

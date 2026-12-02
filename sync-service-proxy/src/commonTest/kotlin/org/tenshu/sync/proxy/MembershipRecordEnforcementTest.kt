@@ -76,6 +76,7 @@ class MembershipRecordEnforcementTest {
             cryptoManager = crypto,
             tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             realmKeys = realmKeys,
+            realmId = realmId,
         )
     }
 

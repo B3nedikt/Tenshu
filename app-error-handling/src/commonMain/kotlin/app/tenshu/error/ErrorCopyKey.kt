@@ -100,6 +100,12 @@ data class ErrorCopyKey(val value: String) {
         val INVITE_CODE_NOT_SHOWN: ErrorCopyKey = ErrorCopyKey("${PREFIX}invite_code_not_shown")
 
         /**
+         * Sharing a folder was refused because a file's upload has not finished (`ShareFolderIntoRealm.Refusal`): nothing
+         * was shared, and trying again once the upload is done works. Same carrier as [INVITE_RESPONSE_CHANGED].
+         */
+        val SHARE_CONTENT_UPLOADING: ErrorCopyKey = ErrorCopyKey("${PREFIX}share_content_uploading")
+
+        /**
          * Keys minted by app code for states that are not `TError`s.
          *
          * ⚠⚠ Declared here rather than written as literals at call sites so the catalogue guard can
@@ -113,6 +119,7 @@ data class ErrorCopyKey(val value: String) {
             CONTENT_UNAVAILABLE,
             INVITE_RESPONSE_CHANGED,
             INVITE_CODE_NOT_SHOWN,
+            SHARE_CONTENT_UPLOADING,
         )
     }
 }

@@ -1,6 +1,7 @@
 package org.tenshu.file.proxy
 
 import org.tenshu.core.entity.DataId
+import org.tenshu.core.toTByteArray
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.Data
 import org.tenshu.core.file.File
@@ -164,5 +165,59 @@ class FileBytesPropertyWriterTest {
             writer.resolveExternalPath(proxy.executionContext, missing, SharedFile.DATA_PROPERTY_ID),
             "an unsynced entity resolves to null (entity-before-bytes tolerance)",
         )
+    }
+
+    /** `drive-streaming-preview.md` §3.6: only a shared file's content keeps a verified-copy record. */
+    @Test
+    fun onlyASharedFile_hasAVerifiedCopyRecord() {
+        val proxy = createFileProxy()
+        val writer = FileBytesPropertyWriter(proxy.fileDatabase)
+        val shared = saveSharedFile(proxy, "realm-1", "file-1")
+        proxy.executionContext.saveData(
+            Entity.create<File>(context = proxy.tContext, composite = File.create(proxy.tContext, "/photos/a.jpg")),
+        )
+        val personal = DataId.StringDataId.create(proxy.tContext, File.ID, "/photos/a.jpg")
+
+        assertEquals(
+            "/.shared/realm-1/file-1.tenshu-verified",
+            writer.verifiedCopyRecordPath(proxy.executionContext, shared, SharedFile.DATA_PROPERTY_ID),
+        )
+        assertNull(writer.verifiedCopyRecordPath(proxy.executionContext, personal, File.Data.id), "a personal file")
+    }
+
+    /** ⚠⚠ Bytes written without the in-order gate must not stand under a record that vouched for others. */
+    @Test
+    fun writingAnEntityBlocksBytes_dropsTheRecord() {
+        val proxy = createFileProxy()
+        val writer = FileBytesPropertyWriter(proxy.fileDatabase)
+        val shared = saveSharedFile(proxy, "realm-1", "file-1")
+        proxy.fileDatabase.writeRawByteArray("/.shared/realm-1/file-1.tenshu-verified", byteArrayOf(1))
+
+        writer.write(
+            proxy.executionContext,
+            shared,
+            SharedFile.DATA_PROPERTY_ID,
+            byteArrayOf(9, 9).toTByteArray(proxy.tContext),
+        )
+
+        assertNull(proxy.fileDatabase.readBytes("/.shared/realm-1/file-1.tenshu-verified"))
+        assertEquals(2, proxy.fileDatabase.readBytes("/.shared/realm-1/file-1")?.get()?.size)
+    }
+
+    private fun saveSharedFile(proxy: org.tenshu.core.common.TestProxy, realmId: String, fileId: String): DataId {
+        proxy.executionContext.saveData(
+            Entity.create<SharedFile>(
+                context = proxy.tContext,
+                composite = SharedFile.create(
+                    context = proxy.tContext,
+                    realmId = realmId,
+                    fileId = fileId,
+                    name = "cat.jpg",
+                    isFolder = false,
+                    contentId = "content-1",
+                ),
+            )
+        )
+        return DataId.StringDataId.create(proxy.tContext, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
     }
 }

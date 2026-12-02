@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import org.tenshu.core.common.security.peekEntitlementTokenExpiresAtSec
+import org.tenshu.core.common.security.peekEntitlementTokenOwnerId
 import org.tenshu.core.common.util.runCatchingCancellable
 
 /**
@@ -101,7 +102,8 @@ class CachingEntitlementTokenProvider(
     // no record visible ⇒ no tier comparison ⇒ the cache behaves as it always has.
     private val recordTierProvider: suspend () -> String? = { null },
 ) {
-    private class Cached(val ownerId: String, val token: String, val expiresAtSec: Long)
+    /** [token] is `null` while commerce can only mint for another owner: there is nothing to present. */
+    private class Cached(val ownerId: String, val token: String?, val expiresAtSec: Long)
 
     private val mutex = Mutex()
     private var cached: Cached? = null
@@ -148,9 +150,28 @@ class CachingEntitlementTokenProvider(
 
             val fresh = fetcher.fetchToken(owner, emailProvider())
             if (fresh == null) {
-                // Fetch failed — keep a still-valid cached token (e.g. transient commerce outage)
-                // rather than drop a credential the relay would still accept; otherwise give up.
-                cached?.let { c -> if (c.ownerId == owner && now < c.expiresAtSec) return c.token }
+                cached?.takeIf { it.ownerId == owner }?.let { c ->
+                    // Still minted-for-someone-else as far as we know. Without re-arming, every write
+                    // of a queue draining through the record would POST `/token`.
+                    if (c.token == null) {
+                        cached = foreignOwnerHold(owner, now)
+                        return null
+                    }
+                    // Fetch failed — keep a still-valid cached token (e.g. transient commerce outage)
+                    // rather than drop a credential the relay would still accept.
+                    if (now < c.expiresAtSec) return c.token
+                }
+                return null
+            }
+
+            // ⚠⚠ Commerce mints for the account's LIVE owner, and a sign-in from a new realm moves it
+            // while this device stays in the old one with its session intact. The relay answers such a
+            // token with a final `403` and never reads the proof header, so sending it would lock out
+            // a device whose signed record is still good. Checked against `sub` because the cache key
+            // is only the owner this device asked for. No `sub` is a blinded token, which is fine.
+            val tokenOwner = peekEntitlementTokenOwnerId(fresh)
+            if (tokenOwner != null && tokenOwner != owner) {
+                cached = foreignOwnerHold(owner, now)
                 return null
             }
 
@@ -162,12 +183,19 @@ class CachingEntitlementTokenProvider(
         }
     }
 
+    /** Nothing to present until the next ask, [FOREIGN_OWNER_RECHECK_SEC] from [now]. */
+    private fun foreignOwnerHold(owner: String, now: Long) =
+        Cached(owner, token = null, expiresAtSec = now + FOREIGN_OWNER_RECHECK_SEC + refreshSkewSec)
+
     companion object {
         /** Refresh this many seconds before `exp` so a write never presents an about-to-expire token. */
         const val DEFAULT_REFRESH_SKEW_SEC: Long = 300L
 
         /** Hold time when a token has no parseable `exp` (defensive; the issuer always sets one). */
         const val FALLBACK_TTL_SEC: Long = 600L
+
+        /** How long to wait before asking again after commerce minted for a different owner. */
+        const val FOREIGN_OWNER_RECHECK_SEC: Long = 600L
     }
 }
 

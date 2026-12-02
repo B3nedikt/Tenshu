@@ -269,6 +269,21 @@ final class PhotosAppDelegate: NSObject, UIApplicationDelegate {
         if !PhotosLocalRuntime.shared.modelDownloadsOffered() { ModelDownload.shared.drain() }
     }
 
+    /// Route URL delivery through a **scene** delegate (`control-cross-app-open.md` §5i.7), as Drive
+    /// does. ⚠⚠ With a `UIApplicationDelegateAdaptor` present, SwiftUI's `.onOpenURL` was measured
+    /// not to run in Drive, and the pre-scene `application(_:open:options:)` is never called for a
+    /// scene-based app; an explicit scene delegate is the path that does not depend on that bridge.
+    /// It creates no window: SwiftUI still owns the scene's content.
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = PhotosOpenUrlSceneDelegate.self
+        return configuration
+    }
+
     /// ⚠⚠ A swipe-away from the app switcher of a Photos that was still running: the scene went
     /// only to `.inactive`, which is not a leaving (ios-on-device-inference.md §14.5 item 0), so
     /// this is where the scene's record says the user ended it. iOS calls it for a running app
@@ -277,3 +292,16 @@ final class PhotosAppDelegate: NSObject, UIApplicationDelegate {
         PhotosLocalRuntime.shared.modelTransfersSettleNow(inForeground: false)
     }
 }
+
+/// Receives Photos' `tenshu-photos://` URLs (settings topics, `control-settings-topics.md` ST-4).
+final class PhotosOpenUrlSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        // ⚠ The cold start: this is the only delivery a launching URL gets.
+        connectionOptions.urlContexts.forEach { PhotosModelsRequest.shared.open(url: $0.url) }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        URLContexts.forEach { PhotosModelsRequest.shared.open(url: $0.url) }
+    }
+}
+

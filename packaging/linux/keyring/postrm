@@ -1,0 +1,11 @@
+#!/bin/sh
+# tenshu-archive-keyring: purging it stops using Tenshu's repository, so the key and the source the
+# download page set up go with it (docs/proposals/desktop-linux-port.md §15.4). A plain remove keeps
+# them, as Debian expects of configuration.
+set -e
+case "$1" in
+    purge)
+        rm -f /etc/apt/keyrings/tenshu-archive-keyring.gpg /etc/apt/sources.list.d/tenshu.sources
+        ;;
+esac
+exit 0

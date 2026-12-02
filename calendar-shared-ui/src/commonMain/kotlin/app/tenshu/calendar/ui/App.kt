@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
-import app.tenshu.calendar.ui.components.RealmStorageBannerHost
 import androidx.compose.runtime.collectAsState
 import app.tenshu.reachability.UnreachableReason
 import app.tenshu.reachability.UpdateTarget
@@ -70,6 +69,7 @@ import app.tenshu.calendar.data.resolveReminderLink
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 // ⚠ `InteropProblem` and `CalendarInteropViewModel` are used below without an import:
@@ -81,6 +81,10 @@ import app.tenshu.calendar.ui.screens.CalendarSidebar
 import app.tenshu.calendar.ui.screens.CalendarInteropSheet
 import app.tenshu.calendar.ui.screens.CalendarSidebarWidth
 import app.tenshu.calendar.ui.screens.CalendarScreen
+import app.tenshu.calendar.ui.external.rememberDeviceCalendarAccess
+import app.tenshu.calendar.ui.screens.CalendarAddActions
+import app.tenshu.calendar.ui.screens.CalendarAddMenuButton
+import app.tenshu.calendar.ui.screens.CalendarSettingsScreen
 import app.tenshu.calendar.ui.screens.CalendarsScreen
 import app.tenshu.calendar.ui.screens.EventEditorScreen
 import app.tenshu.ui.chrome.AppTopAppBar
@@ -97,11 +101,10 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import org.tenshu.calendar.common.recurrence.ResolvedOccurrence
-import app.tenshu.ui.legal.OpenSourceLicencesListItem
 import app.tenshu.ui.legal.OpenSourceLicencesScreen
-import app.tenshu.ui.legal.AppPrivacyPolicyListItem
 import app.tenshu.calendar.shared.resources.calendar_app_title
 import app.tenshu.calendar.shared.resources.calendar_calendars
+import app.tenshu.calendar.shared.resources.calendar_settings
 import app.tenshu.calendar.shared.resources.calendar_new_event
 
 /**
@@ -331,6 +334,7 @@ fun App(
                     onCreateAt = { date, time -> push(Destination.Editor.New(date, time)) },
                     onOpen = { openOccurrence(it) },
                     onManageCalendars = { push(Destination.Calendars) },
+                    onOpenSettings = { push(Destination.Settings) },
                 )
             }
 
@@ -338,6 +342,12 @@ fun App(
                 CalendarsPane(
                     interopViewModel = interopViewModel,
                     onClose = { pop() },
+                )
+            }
+
+            entry<Destination.Settings> {
+                CalendarSettingsScreen(
+                    onBack = { pop() },
                     onOpenLicences = { push(Destination.Licences) },
                 )
             }
@@ -465,8 +475,7 @@ private fun ControlBannerFor(reason: UnreachableReason?) {
 /**
  * ⚠ Its `CalendarViewModel` resolves against the **entry's** `ViewModelStore`. This destination is
  * the root of the back stack and never leaves it, so the view model lives as long as the app —
- * which matters because it freezes `today` in its constructor (`CalendarModules`): an app left
- * open across midnight keeps yesterday's today.
+ * which is why [FollowToday] has to keep its `today` current.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -475,11 +484,13 @@ private fun CalendarPane(
     onCreateAt: (LocalDate, LocalTime) -> Unit,
     onOpen: (ResolvedOccurrence) -> Unit,
     onManageCalendars: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: CalendarViewModel = koinViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val nowMinute by rememberCurrentMinute()
+    FollowToday(viewModel)
 
     // ⚠⚠ A FAB is a phone affordance and a desktop window has no idiom for one —
     // a circle hovering over the bottom-right corner of a calendar is the tell
@@ -531,12 +542,14 @@ private fun CalendarPane(
                             Icon(Icons.Default.DateRange, contentDescription = stringResource(Res.string.calendar_calendars))
                         }
                     }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Outlined.Settings, contentDescription = stringResource(Res.string.calendar_settings))
+                    }
                 },
             )
             SuiteSyncBanner(
                 problem = syncProblem,
                 controlBanner = { ControlBannerFor(it) },
-                storageBanner = { RealmStorageBannerHost(it) },
             )
           }
         },
@@ -592,36 +605,53 @@ private fun CalendarPane(
 private fun CalendarsPane(
     interopViewModel: CalendarInteropViewModel,
     onClose: () -> Unit,
-    onOpenLicences: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: CalendarManagementViewModel = koinViewModel()
     // ⚠ Resolved here, unlike the interop one: its sheet is drawn by this pane's own screen, so
     // the entry's `ViewModelStore` is the right owner.
     val externalCopyViewModel: app.tenshu.calendar.ui.ExternalCopyViewModel = koinViewModel()
+    val deviceCalendars = rememberDeviceCalendarAccess()
+    val copyFromDevice = externalCopyViewModel.takeIf { it.supported && deviceCalendars.supported }
+    val addActions = CalendarAddActions(
+        onNew = viewModel::startCreating,
+        onSubscribe = viewModel::startSubscribing,
+        onCopyFromDevice = copyFromDevice?.let { copy ->
+            {
+                // ⚠⚠ The permission is asked for here, at the choice that needs it, and nowhere
+                // else (§4.4, the Contacts `READ_CONTACTS` precedent).
+                deviceCalendars.requestRead { granted ->
+                    if (granted) copy.open() else copy.permissionDenied()
+                }
+            }
+        },
+        deviceKind = deviceCalendars.deviceKind,
+    )
+    // ⚠ The same breakpoint as `CalendarPane`'s FAB-to-toolbar switch.
+    val wide = LocalWindowWidthSizeClass.current >= WindowWidthSizeClass.Medium
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             Column {
-                AppTopAppBar(title = stringResource(Res.string.calendar_calendars), onBack = onClose)
+                AppTopAppBar(
+                    title = stringResource(Res.string.calendar_calendars),
+                    onBack = onClose,
+                    actions = { if (wide) CalendarAddMenuButton(addActions) },
+                )
                 ControlBanner()
             }
         },
     ) { padding ->
-        // ⚠ Calendar has no settings screen; this management pane is the nearest thing, so the
-        // legal entries sit under its list, below the FABs: the in-app privacy policy (App Store
-        // 5.1.1(i), Play User Data policy), then the open-source notices (docs/oss-licences.md).
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            CalendarsScreen(
-                viewModel = viewModel,
-                interopViewModel = interopViewModel,
-                externalCopyViewModel = externalCopyViewModel,
-                modifier = Modifier.weight(1f),
-            )
-            AppPrivacyPolicyListItem()
-            OpenSourceLicencesListItem(onClick = onOpenLicences)
-        }
+        CalendarsScreen(
+            viewModel = viewModel,
+            addActions = addActions,
+            deviceCalendars = deviceCalendars,
+            showAddFab = !wide,
+            interopViewModel = interopViewModel,
+            externalCopyViewModel = copyFromDevice,
+            modifier = Modifier.padding(padding),
+        )
     }
 }
 

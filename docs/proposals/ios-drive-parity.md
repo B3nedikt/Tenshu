@@ -1833,3 +1833,50 @@ reference (an inline value cannot become a child row at read time, and a dynamic
 on demand anyway, so the leftover eager copy is superseded garbage). Read-side only — no schema,
 wire, or store-shape change, so no version bump is owed. Verified on the phone: **0 exceptions**
 (was 90/launch), `backfill handover — live tail jumps 500 → 791312`, store 2 692 → 16 891 objects.
+
+## 31. As-built (2026-11-24) — photo backup re-sent its newest photo for ever
+
+Found capturing the store screenshots: on a 14-photo library the capsule climbed "Uploading 101 of
+101", 246, 592 … 1116, Settings' total jumped 4 → 33 → 61, and the relay took ~800
+`POST /sync/push` in two minutes after the 14 photos had arrived. Reproduced on a clone of that
+simulator with the master build: **1 129 pushes in ~2½ minutes, "Uploading 828 of 828", nothing to
+back up.** No photo bytes were re-sent (every re-offer was skipped or held); the pushes were all
+cursor writes.
+
+Three links, each fixed, because each one alone closes the loop:
+
+1. ⚠⚠ **The cursor was not the date it filtered on.** `IosMediaSourceProvider` stored
+   `creationDate` as truncated epoch-millis under a `creationDate > cursor` predicate, and real
+   creation dates carry sub-millisecond digits, so the newest asset sat *after* its own cursor and
+   every drain offered it again (and `run.total` grew by it each time — the runaway counter). The
+   cursor is now `ref:<timeIntervalSinceReferenceDate>|<localIdentifier>` (`IosPhotoCursor`): the
+   exact date, plus the asset's id, because ⚠⚠ Photos' *Duplicate* and edited copies keep the
+   original's `creationDate` to the bit — a date-only `>` would lose the second of a pair for good
+   once the first advanced the cursor and the second failed (the cursor freezes there). The fetch
+   bounds by `>=` the date; `IosPhotoCursor.newerThan` orders by (date, id) and drops what is passed.
+   An undated asset sorts before every date (not at `0.0`, which is 2001 and would skip every older
+   scan). A stored millisecond cursor still decodes as `>` that instant, so an upgraded device
+   re-offers its newest asset once; the destination-path skip (or the PH-6 content gate) catches it,
+   and the cursor written after it is the new kind. Pinned by `IosPhotoCursorTest` — the predicate
+   evaluated in memory, not PhotoKit's own query, and ⚠ only under `iosTestCheck` (macOS), not
+   `run-gate.sh`.
+2. **An unchanged cursor was re-written.** `BackupCursors` is a *synced* device setting, so every
+   write is a block and a push. `BackupCursors.withCursor` returns `null` for a no-op and
+   `setCursor` writes nothing (`BackupLogicTest`).
+3. **A push re-triggered the drain.** `storageStatus()` is joined with sync health, so it re-emits an
+   identical model on every push; the controller's storage trigger is now `distinctUntilChanged`
+   (`SyncedFolderControllerTest.anUnchangedStorageFigure_doesNotStartAnotherDrain`).
+
+Same pass, the two UI defects beside it:
+
+- **"Photos to back up: None" during a backup.** The row read the scope once, on appear, while
+  backup was still off — no bucket stored, which reads as "per-album, nothing picked". It now
+  observes the selection (`PhotoBackupModel`), so it reads "All Photos" the moment the toggle's
+  write lands. ⚠ `DriveBackupSurface`'s preference observers resolve through a flow of the serving
+  graph's preferences, as `observeBackupState` does through `controllerFlow`: bound at subscribe
+  time, a screen from before a rebuild showed the fallback for good (`DriveBackupRebuildTest`).
+- **"1 files" on a folder holding one subfolder.** `Folder.FileCount` counts every direct child.
+  Telling folders from files would need a second proxy-side count (a schema change, version-skewed
+  across Control and its apps), so every surface now says **items** — "1 item" / "3 items", German
+  "1 Element" / "3 Elemente" — as the web app already did. iOS words it from `childCount` through
+  the String Catalog instead of the English `subLine`.

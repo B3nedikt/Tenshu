@@ -267,7 +267,11 @@ class ContinuedIndexing(
         scope.launch(start = CoroutineStart.ATOMIC) {
             var success = false
             try {
-                success = awaitOutcome(owned.pass, once) == PassOutcome.COMPLETED
+                val outcome: PassOutcome? = awaitOutcome(owned.pass, once)
+                success = outcome == PassOutcome.COMPLETED
+                // ⚠ Diagnostic: `setTaskCompleted(success:)` is all the system shows ("Tasks failed"),
+                // and only this line says which ending, or which missing pass, it came from.
+                println("ContinuedIndexing -> task $identifier for pass ${owned.pass} ended: ${outcome ?: "no such pass"}")
             } finally {
                 // ⚠⚠ The ending read while the claim still holds, then released,
                 // and only then the task completed: the owner's stop opens its background window

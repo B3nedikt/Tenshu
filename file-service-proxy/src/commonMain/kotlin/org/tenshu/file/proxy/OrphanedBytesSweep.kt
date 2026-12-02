@@ -9,6 +9,7 @@ import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
 import org.tenshu.core.file.sync.OrphanedBytesCandidates
 import org.tenshu.core.file.sync.OrphanedBytesPolicy
+import org.tenshu.core.file.system.hasDotSegment
 import org.tenshu.preference.StringListAdapter
 
 /**
@@ -62,6 +63,11 @@ class OrphanedBytesSweep(
         var dropped = 0
 
         for (candidate in candidates) {
+            // ⚠⚠ A dot-segment key never held bytes of its own, so there is nothing here to drop.
+            if (hasDotSegment(candidate.path)) {
+                finished += candidate.path
+                continue
+            }
             val rowId = DataId.StringDataId.create(
                 context = executionContext.context,
                 type = File.ID,

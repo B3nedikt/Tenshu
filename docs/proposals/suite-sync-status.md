@@ -251,9 +251,13 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
   the 30 s wait — a device offline while the scheduler kept retrying never said so (review fix,
   pinned in `SuiteSyncProblemTest`).
 - **Strip:** `SuiteSyncBanner` + `rememberSuiteSyncProblem` (`ui-core/.../feedback/SuiteSyncBanner.kt`),
-  copy `suite_sync_*` in `:ui-core` (en + de). ⚠ **Control and storage keep each app's own
-  banners** (`controlBanner` / `storageBanner` slots): their copy names the app and its install and
-  update routes, and moving it is a separate step. What every app gained is the health half —
+  copy `suite_sync_*` in `:ui-core` (en + de). ⚠ **Control keeps each app's own banner**
+  (`controlBanner`): its copy names the app and its install and update routes. ⚠⚠ The storage
+  strip did too until 2026-11-24, eight copies of one composable whose German had drifted three
+  ways; it names no app, so it is now `:ui-core`'s `RealmStorageStrip` (copy `realm_storage_*`) and
+  `storageBanner`'s default. On Compose only Drive, which words storage as files, still passes its
+  own. iOS's `stripText` (`tenshu-sdk-ios-core`) speaks the same sentences word for word, and Drive
+  on iOS shows that shared strip too, so there it says "your data" like every other app. What every app gained is the health half —
   locked, device not recognised, needs attention, offline, and the relay's `507` before the storage
   row catches up — plus one-at-a-time.
 - **Mounted** in Photos, Fit, Timeline, Maps, Calendar (main screen; ⚠ its Calendars pane still

@@ -3,7 +3,6 @@ package org.tenshu.commerce.routing
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.log
 import io.ktor.server.html.respondHtml
-import io.ktor.server.request.receiveParameters
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -33,11 +32,10 @@ import org.tenshu.commerce.stripe.FakeStripeClient
  * "checkout" page standing in for Stripe Checkout, and a confirm action that emits a genuine signed
  * webhook into the **real** handler.
  *
- * ⚠⚠ **The email field is not decoration.** With real Stripe, *Stripe* collects the customer's
- * email and the webhook is the only thing that tells us who paid — `grantFromEvent` creates-or-finds
- * the account from `customer_email`. A fake rail that skipped it would quietly bypass the single
- * most load-bearing field in the whole money path, and the first live Stripe run would be the first
- * time that code ever ran with a real value in it.
+ * ⚠⚠ **The page collects no email, as the real one does not.** Every checkout is bought signed in,
+ * so real Stripe shows the account's address pinned, and the webhook grants by the account id the
+ * checkout put in the metadata (threat model T-CB-16). Both events here carry that id exactly where
+ * Stripe echoes it: the session's `metadata`, and the invoice's subscription snapshot.
  *
  * ⚠ Mounted **only** when the fake rail is selected, which `CommerceConfig.validate()` permits only
  * in dev mode — so these routes cannot exist in a real deployment.
@@ -66,8 +64,6 @@ fun Route.configureFakeStripeRouting(
 
     post("${FakeStripeClient.CHECKOUT_PATH}/{sessionId}/confirm") {
         val sessionId = call.parameters["sessionId"].orEmpty()
-        val parameters = call.receiveParameters()
-        val typedEmail = parameters["email"]
         // Consume the session up front: a reload of the confirm POST must not mint a second event.
         // (Webhook-side idempotency by event id would also catch it, but each retry would carry a
         // *fresh* event id, so this layer is where a double-confirm is actually stopped.)
@@ -77,13 +73,8 @@ fun Route.configureFakeStripeRouting(
             call.respondText("Unknown or already-completed checkout session.", status = HttpStatusCode.NotFound)
             return@post
         }
-        // A signed-in buyer's email is pinned by the session, as Stripe pins `customer_email`: the
-        // form's value is ignored, so the fake cannot bind the purchase to a second account either.
-        val email = (checkout.customerEmail ?: typedEmail)?.let(::normaliseEmail)
-        if (email == null) {
-            call.respondText("A valid email is required.", status = HttpStatusCode.BadRequest)
-            return@post
-        }
+        // Pinned at checkout, as Stripe pins `customer_email`: nothing the form posts is read.
+        val email = checkout.customerEmail
 
         // Recorded before delivery: once paid, the subscription exists at Stripe whether or not
         // our webhook hears about it.
@@ -125,6 +116,9 @@ fun Route.configureFakeStripeRouting(
  * A Stripe-shaped `checkout.session.completed` event. Only the fields `StripeObject` actually reads
  * are populated; `ignoreUnknownKeys` means a real Stripe payload simply carries more.
  *
+ * ⚠ `payment_status` is `paid` because the fake confirms like a card: the webhook grants from a
+ * session on no other value (T-CB-17), so leaving it out would make this event a silent no-op.
+ *
  * ⚠ Values are hand-assembled JSON rather than a serializer because this must be **raw bytes we
  * control**: the HMAC covers the exact payload string, so any re-encoding between signing and
  * verifying would break the signature — the same reason the webhook route reads `receiveText()`
@@ -148,10 +142,11 @@ internal fun fakeCheckoutCompletedEvent(
            "customer_email":"$email",
            "customer_details":{"email":"$email","address":{"country":"DE"}},
            "client_reference_id":"${checkout.ownerId}",
+           "payment_status":"paid",
            "amount_total":$gross,
            "currency":"eur",
            "tax":$vat,
-           "metadata":{"product_id":"${checkout.productId}","owner_id":"${checkout.ownerId}"${ackMetadata(checkout)}},
+           "metadata":{"product_id":"${checkout.productId}","owner_id":"${checkout.ownerId}","account_id":"${checkout.accountId}"${ackMetadata(checkout)}},
            "current_period_end":$periodEndSeconds
          }}}
     """.trimIndent().replace("\n", "").replace("  ", "")
@@ -197,7 +192,7 @@ internal fun fakeInvoicePaidEvent(
            "currency":"eur",
            "tax":$vat,
            "metadata":{},
-           "parent":{"subscription_details":{"metadata":{"product_id":"${checkout.productId}","owner_id":"${checkout.ownerId}"}}},
+           "parent":{"subscription_details":{"metadata":{"product_id":"${checkout.productId}","owner_id":"${checkout.ownerId}","account_id":"${checkout.accountId}"}}},
            "lines":{"data":[{"period":{"end":$periodEndSeconds}}]},
            "payments":{"data":[{"payment":{"payment_intent":"pi_fake_${checkout.sessionId}","charge":null}}]},
            "period_start":${nowMs / 1000},
@@ -237,14 +232,10 @@ private fun kotlinx.html.HTML.renderCheckout(checkout: FakeStripeClient.PendingC
             }
             form(action = "${FakeStripeClient.CHECKOUT_PATH}/${checkout.sessionId}/confirm", method = FormMethod.post) {
                 encType = FormEncType.applicationXWwwFormUrlEncoded
-                label { +"Email (Stripe would collect this — it is what the webhook binds the account to)" }
+                label { +"Email (your account's; Stripe shows it pinned, and it cannot be changed here)" }
                 input(type = InputType.email, name = "email") {
-                    required = true
-                    placeholder = "you@example.com"
-                    checkout.customerEmail?.let {
-                        value = it
-                        readonly = true
-                    }
+                    value = checkout.customerEmail
+                    readonly = true
                 }
                 hiddenInput(name = "sessionId") { value = checkout.sessionId }
                 button(type = ButtonType.submit) { +"Pay" }

@@ -50,9 +50,9 @@ typealias FolderUploadNotificationHandle = LivenessNotificationHandle
  *   empty before the first file is reported).
  * - terminal `Completed(n)`: `Uploaded {n} files` (append ` · {failed}
  *   failed` when `failed > 0`).
- * - terminal `Cancelled`: `Upload cancelled — {completed} of {total}
+ * - terminal `Cancelled`: `Upload cancelled: {completed} of {total}
  *   uploaded`.
- * - terminal `Failed`: `Upload finished — {completed} of {total} uploaded,
+ * - terminal `Failed`: `Upload finished: {completed} of {total} uploaded,
  *   {failed} failed`.
  *
  * The §5d terminal copy is a single self-contained summary line, so it is
@@ -89,15 +89,18 @@ fun folderUploadNotificationContent(
 
         is FolderUploadOutcome.Cancelled -> {
             val partial = outcome.partial
-            "Upload cancelled — ${partial.completed} of ${partial.total} uploaded"
+            "Upload cancelled: ${partial.completed} of ${partial.total} uploaded"
         }
 
         FolderUploadOutcome.Failed ->
-            "Upload finished — ${progress.completed} of ${progress.total} " +
+            "Upload finished: ${progress.completed} of ${progress.total} " +
                 "uploaded, ${failedCount(progress)} failed"
 
         FolderUploadOutcome.InsufficientStorage ->
             "Not enough storage to upload this folder"
+
+        FolderUploadOutcome.RefusedOwnDrive ->
+            "This folder is already in Tenshu Drive"
     }
     return FolderUploadNotificationContent(
         title = title,

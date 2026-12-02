@@ -1,4 +1,5 @@
 import { useRef, type ChangeEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Menu, MenuItem } from '@tenshu/web-tokens/ui'
 import type { UploadProgress } from '../lib/useUploader'
 
@@ -16,6 +17,7 @@ export function NewMenu({
   progress: UploadProgress | null
   busy: boolean
 }) {
+  const { t } = useTranslation()
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
 
@@ -27,9 +29,9 @@ export function NewMenu({
 
   const label = busy
     ? progress && progress.total > 1
-      ? `Uploading ${progress.done}/${progress.total}…`
-      : 'Uploading…'
-    : '+ New'
+      ? t('newMenu.uploadingCount', { done: progress.done, total: progress.total })
+      : t('newMenu.uploading')
+    : t('newMenu.new')
 
   return (
     <>
@@ -45,9 +47,9 @@ export function NewMenu({
           </button>
         }
       >
-        <MenuItem onSelect={onNewFolder}>New folder</MenuItem>
-        <MenuItem onSelect={() => filesInput.current?.click()}>Upload files</MenuItem>
-        <MenuItem onSelect={() => folderInput.current?.click()}>Upload folder</MenuItem>
+        <MenuItem onSelect={onNewFolder}>{t('newMenu.newFolder')}</MenuItem>
+        <MenuItem onSelect={() => filesInput.current?.click()}>{t('newMenu.uploadFiles')}</MenuItem>
+        <MenuItem onSelect={() => folderInput.current?.click()}>{t('newMenu.uploadFolder')}</MenuItem>
       </Menu>
       <input ref={filesInput} type="file" multiple hidden data-testid="upload-files" onChange={onPick} />
       {/* `webkitdirectory` is the only way to pick a directory from an <input>; React does not

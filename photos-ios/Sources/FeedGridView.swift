@@ -413,7 +413,7 @@ struct FeedGridView: UIViewRepresentable {
             model.scrubber.viewport(
                 progress: atEnd ? 1 : CGFloat(drawn.progressAt(line: Int32(line), withinLine: Float(scrolledPast))),
                 scrollable: scrollable,
-                bubble: self.model.binding.labelAt(line: Int32(line), layout: drawn)
+                bubble: self.model.binding.localizedLabel(line: line, layout: drawn)
             )
             // ⚠⚠ While a section's own header is FULLY on screen it IS the header; a copy over it
             // reads as a duplicate (`photos-app.md` §29.2 — the same rule as Compose's overlay). ⚠
@@ -421,7 +421,7 @@ struct FeedGridView: UIViewRepresentable {
             // Pro sim), so an exact `>=` would put the copy over the header at the very top of the
             // feed.
             let headerFullyOnScreen = frame.minY >= top - 0.5 && layout.get(line: Int32(line)) is FeedLineHeader
-            onStickyLabel(headerFullyOnScreen ? nil : model.binding.labelAt(line: Int32(line), layout: layout), top > 0.5)
+            onStickyLabel(headerFullyOnScreen ? nil : model.binding.localizedLabel(line: line, layout: layout), top > 0.5)
             reportVisibleVideos()
         }
 
@@ -749,7 +749,7 @@ private struct FeedLineContent: View {
 
     var body: some View {
         if line is FeedLineHeader {
-            Text(binding.labelAt(line: Int32(lineIndex), layout: layout) ?? "")
+            Text(binding.localizedLabel(line: lineIndex, layout: layout) ?? "")
                 .font(.headline)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(.horizontal, 16)

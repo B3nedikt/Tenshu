@@ -166,8 +166,8 @@ interface MailboxStore : OwnerScopedStore {
     ): PairingResponseInbox.PostResult
     fun getPairingResponse(pairingSecretHash: String): PairingResponseInbox.Delivery?
     fun ackPairingResponse(pairingSecretHash: String)
-    /** [PairingResponseInbox.pendingAdmittedAt] — a queued join-flow admission's stamp. */
-    fun pendingPairingAdmittedAt(ownerId: String, deviceId: String): org.tenshu.core.common.util.HlcStamp?
+    /** [PairingResponseInbox.pendingRegistrations] — the join-flow admissions queued for a device. */
+    fun pendingPairingRegistrations(ownerId: String, deviceId: String): List<PairingResponseInbox.PendingRegistration>
     /** `true` while an acked [pairingSecretHash] is retired — checked before admission side effects. */
     fun isPairingResponseConsumed(pairingSecretHash: String): Boolean
 

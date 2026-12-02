@@ -64,11 +64,14 @@ class CheckoutRoutingTest {
 
     @Test
     fun checkout_knownProduct_returnsUrl() {
+        val account = store.createAccount("buyer@b.com", Rail.Free, FIXED_NOW)
+        val token = "buyer-session"
+        store.createSession(SessionTokens.hash(token), account.id, FIXED_NOW, FIXED_NOW + 100_000)
         val fake = FakeStripeClient()
         appTest(support(fake)) { client ->
             val response = client.post("/commerce/checkout") {
                 contentType(ContentType.Application.Json)
-                setBody("""{"ownerId":"owner-1","productId":"${ProductCatalog.BASIC}","withdrawalAcknowledged":true,"tosVersion":"2026-08-06"}""")
+                setBody("""{"ownerId":"owner-1","productId":"${ProductCatalog.BASIC}","withdrawalAcknowledged":true,"tosVersion":"2026-08-06","sessionToken":"$token"}""")
             }
             assertEquals(HttpStatusCode.OK, response.status)
             assertEquals(
@@ -77,6 +80,43 @@ class CheckoutRoutingTest {
             )
             assertEquals("price_basic", fake.lastCheckout?.priceId)
             assertEquals("owner-1", fake.lastCheckout?.ownerId)
+            // The webhook grants by this, and the address on the hosted page is the account's own.
+            assertEquals(account.id, fake.lastCheckout?.accountId)
+            assertEquals("buyer@b.com", fake.lastCheckout?.customerEmail)
+        }
+    }
+
+    /**
+     * T-CB-16: no checkout without a signed-in buyer, native included. A session-less checkout let
+     * Stripe collect a free-typed address, and the webhook then granted to whoever owned it.
+     */
+    @Test
+    fun checkout_withoutASession_isUnauthorized_andNothingReachesStripe() {
+        val fake = FakeStripeClient()
+        appTest(support(fake)) { client ->
+            for (session in listOf("", ",\"sessionToken\":\"\"", ",\"sessionToken\":\"not-a-session\"")) {
+                val response = client.post("/commerce/checkout") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"ownerId":"owner-1","productId":"${ProductCatalog.BASIC}","withdrawalAcknowledged":true,"tosVersion":"2026-08-06"$session}""")
+                }
+                assertEquals(HttpStatusCode.Unauthorized, response.status, "body suffix: $session")
+            }
+            assertEquals(null, fake.lastCheckout)
+        }
+    }
+
+    @Test
+    fun checkout_withAnExpiredSession_isUnauthorized() {
+        val account = store.createAccount("late@b.com", Rail.Free, FIXED_NOW - 10_000)
+        store.createSession(SessionTokens.hash("old-session"), account.id, FIXED_NOW - 10_000, FIXED_NOW - 1)
+        val fake = FakeStripeClient()
+        appTest(support(fake)) { client ->
+            val response = client.post("/commerce/checkout") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"ownerId":"owner-1","productId":"${ProductCatalog.BASIC}","withdrawalAcknowledged":true,"tosVersion":"2026-08-06","sessionToken":"old-session"}""")
+            }
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+            assertEquals(null, fake.lastCheckout)
         }
     }
 

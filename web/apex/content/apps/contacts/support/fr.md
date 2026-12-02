@@ -176,13 +176,11 @@ et configuré, puis revenez dans Contacts.
 :::
 
 ::: ios
-### Contacts affiche « Not syncing — this device has no storage plan »
+### Contacts affiche « Not syncing. This device has no storage plan »
 
-(« Pas de synchronisation — cet appareil n’a pas d’offre de stockage ».) Le bandeau en haut de
-Contacts indique que vos fichiers restent sur cet appareil : sur iPhone et iPad, il est formulé de
-la même façon dans toutes les apps Tenshu, et ici il s’agit de vos contacts. Ils sont en
-sécurité, mais ne peuvent pas encore atteindre vos autres appareils. Touchez **Manage storage**
-(Gérer le stockage) pour ouvrir Tenshu Control, puis choisissez une offre de stockage (voir
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Le bandeau en haut de
+Contacts indique que vos données restent sur cet appareil, c’est-à-dire vos contacts. Ils sont en
+sécurité, mais ne peuvent pas encore atteindre vos autres appareils. Touchez **Set up storage** (Configurer le stockage) pour ouvrir Tenshu Control, puis choisissez une offre de stockage (voir
 ci-dessous).
 
 ### Contacts affiche « Storage full »
@@ -202,9 +200,9 @@ adresse e-mail vérifiée. Un code d’activation fonctionne sans.
 :::
 
 ::: android
-### Contacts affiche « Not syncing — this device has no storage plan »
+### Contacts affiche « Not syncing. This device has no storage plan »
 
-(« Pas de synchronisation — cet appareil n’a pas d’offre de stockage ».) Vos contacts sont en
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Vos contacts sont en
 sécurité sur cet appareil, mais ne peuvent pas encore atteindre vos autres appareils. Touchez
 **Set up storage** (Configurer le stockage), ou ouvrez Tenshu Control et choisissez une offre de
 stockage dans **Services**. L’offre gratuite demande une adresse e-mail vérifiée. Un code

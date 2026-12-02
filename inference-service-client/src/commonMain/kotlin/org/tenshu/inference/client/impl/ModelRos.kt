@@ -113,3 +113,19 @@ internal class StartMediaIndexPassRo(
         ) as RequestObject
     }
 }
+
+/** `drive-content-search.md` §17 — "Index my documents now". No params, for [StartMediaIndexPassRo]'s reason. */
+internal class StartDocumentIndexPassRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), org.tenshu.inference.StartDocumentIndexPass {
+
+    override fun startDocumentIndexPass(): RequestObject {
+        val nextChain = requestChain.addArray(OperationDto(params = emptyMap(), schema = schema))
+        return context.roProvider().createRequestObject<Data>(
+            type = Data.Schema.toType(),
+            requestChain = nextChain,
+            context = context,
+        ) as RequestObject
+    }
+}

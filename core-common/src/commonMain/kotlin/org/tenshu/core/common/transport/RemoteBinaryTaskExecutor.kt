@@ -11,6 +11,8 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.Operation
@@ -56,7 +58,12 @@ class RemoteBinaryTaskExecutor(
     private val parser: BinaryParser,
     private val transport: TaskTransport,
     private val context: TContext,
-    private val externalScope: CoroutineScope? = null
+    private val externalScope: CoroutineScope? = null,
+    /**
+     * How long a round trip may stay unanswered before it is reported as [CallOutcome.Overdue] —
+     * once, while it is still outstanding (`core-client-resubscription.md` §4.10).
+     */
+    private val callOverdueMs: Long = CALL_OVERDUE_MS,
 ) : CancellableRemoteTaskExecutor, CancellableReadTaskExecutor, ReconnectingTaskExecutor {
 
     private var binderJob: Job? = null
@@ -300,6 +307,10 @@ class RemoteBinaryTaskExecutor(
 
     override suspend fun controlInstalled(): Boolean? = transport.controlInstalled()
 
+    override suspend fun ping(): Boolean? = transport.ping()
+
+    override fun bindPending(): Boolean = transport.bindPending()
+
     override fun bind() {
         if (externalScope == null) {
             if (binderJob == null || binderJob?.isCompleted == true) {
@@ -485,7 +496,7 @@ class RemoteBinaryTaskExecutor(
         // and the call: convert the transport's not-connected throw into a Failure
         // so an IPC race can never crash a caller.
         val responseBytes = try {
-            invoke(requestBytes)
+            watchedForOverdue { invoke(requestBytes) }
         } catch (e: CancellationException) {
             // ⚠ Must precede the IllegalStateException arm: on JVM `CancellationException` IS an
             // `IllegalStateException`, so the arm below would swallow every cancellation and
@@ -524,6 +535,35 @@ class RemoteBinaryTaskExecutor(
         return SendResult.Answered(result)
     }
 
+    /**
+     * Runs one round trip and reports [CallOutcome.Overdue] if it is still outstanding after
+     * [callOverdueMs] — the only report a call to a Control that is **alive and bound but not
+     * answering** can produce: its channel stays up, so nothing else ever classifies it.
+     *
+     * ⚠⚠ A timer *beside* the call, never a timeout *around* it. A Binder transaction blocks an IO
+     * thread that no cancellation reaches, so a `withTimeout` here would wait for the very call it
+     * gives up on; and abandoning a call is not this layer's decision — a long upload is allowed to
+     * take minutes. The report is evidence for `ControlReachability`, whose deadline-bounded probe
+     * decides whether Control is answering at all.
+     *
+     * ⚠ Nothing is armed while no one listens, so a client without a reachability engine pays no
+     * coroutine per call.
+     */
+    private suspend fun <T> watchedForOverdue(call: suspend () -> T): T {
+        val report = onCallOutcome ?: return call()
+        return coroutineScope {
+            val watch = launch {
+                delay(callOverdueMs)
+                report(CallOutcome.Overdue)
+            }
+            try {
+                call()
+            } finally {
+                watch.cancel()
+            }
+        }
+    }
+
     /** Reports and logs the answer the caller gets. A refusal that was resent is never reported. */
     private fun answered(task: TList<Data>, result: TResult<Data>): TResult<Data> {
         // ⚠⚠ The result, not just the parse. A refused session answers with a readable typed
@@ -554,5 +594,14 @@ class RemoteBinaryTaskExecutor(
             context = context,
             error = GenericError.create(context, detail ?: "Proxy not connected"),
         )
+    }
+
+    companion object {
+        /**
+         * The bound past which an unanswered round trip is reported [CallOutcome.Overdue]. An
+         * ordinary local read is milliseconds; five seconds of silence is worth a re-check, and a
+         * re-check is all it buys — a slow call to a healthy Control costs one probe.
+         */
+        const val CALL_OVERDUE_MS: Long = 5_000L
     }
 }

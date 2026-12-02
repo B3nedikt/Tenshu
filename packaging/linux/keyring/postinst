@@ -1,0 +1,15 @@
+#!/bin/sh
+# tenshu-archive-keyring: keeps the key apt checks Tenshu's repository with, in /etc/apt/keyrings/,
+# the same as the copy this package carries (docs/proposals/desktop-linux-port.md §15.4).
+#
+# The first copy came from the download page, by hand. From then on every release can change it: a
+# new signing subkey, or a revoked one, reaches every machine with the next upgrade, authenticated by
+# the key the machine already trusts.
+set -e
+case "$1" in
+    configure)
+        install -d -m 755 /etc/apt/keyrings
+        install -m 644 /usr/share/tenshu-archive-keyring/tenshu-archive-keyring.gpg /etc/apt/keyrings/tenshu-archive-keyring.gpg
+        ;;
+esac
+exit 0

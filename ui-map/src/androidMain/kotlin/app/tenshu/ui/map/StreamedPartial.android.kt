@@ -1,8 +1,7 @@
 package app.tenshu.ui.map
 
 import app.tenshu.vectortile.PmtilesDirectory
-import android.content.Context
-import android.util.Log
+import java.io.File
 import java.util.zip.GZIPInputStream
 
 /**
@@ -23,9 +22,8 @@ import java.util.zip.GZIPInputStream
  * then the bundled demo — the surface never blanks).
  */
 internal suspend fun buildStreamedPartial(
-    context: Context,
+    cacheRoot: File,
     source: RegionStreamSource,
-    label: String,
     selectRanges: (
         header: PmtilesDirectory.Header,
         rootDir: List<PmtilesDirectory.Entry>,
@@ -35,10 +33,8 @@ internal suspend fun buildStreamedPartial(
     fun gunzip(b: ByteArray, compression: Int): ByteArray =
         if (compression == 2) GZIPInputStream(b.inputStream()).use { it.readBytes() } else b
 
-    // cacheDir, not filesDir: these bytes are re-fetchable, so the OS may reclaim them and the user's
-    // "clear cache" button should reach them (see RegionRangeCache.open).
-    val cache = RegionRangeCache.open(context.cacheDir, source.id, source.totalSize)
-    val residentBefore = cache.residentBytes()
+    // A cache location, never app data: these bytes are re-fetchable (see RegionRangeCache.open).
+    val cache = RegionRangeCache.open(cacheRoot, source.id, source.totalSize)
 
     // Header → root directory → leaf-directory section, all *through* the cache: after the first launch
     // these are on disk, so a re-open decodes the directories with no network at all.
@@ -68,30 +64,19 @@ internal suspend fun buildStreamedPartial(
     }
 
     val ranges = selectRanges(header, rootDir, readLeaf)
-    val fetched = cache.ensure(ranges, source.readRange) ?: return null
-    val resident = cache.residentBytes()
-
-    Log.d(
-        "MapStream",
-        "region=${source.id} $label archive=${source.totalSize} ranges=${ranges.size} " +
-            "fetched=$fetched cached=$residentBefore resident=$resident " +
-            "(${pct(resident, source.totalSize)}% of archive)",
-    )
+    cache.ensure(ranges, source.readRange) ?: return null
     return cache.dataFile.absolutePath
 }
 
-private fun pct(part: Long, whole: Long): Long = if (whole > 0) 100 * part / whole else 0
-
 /** Streamed partial for a single-point snippet (`OfflineBasemap`) centred on ([lon], [lat]). */
 internal suspend fun buildStreamedPartial(
-    context: Context,
+    cacheRoot: File,
     source: RegionStreamSource,
     lon: Double,
     lat: Double,
 ): String? = buildStreamedPartial(
-    context = context,
+    cacheRoot = cacheRoot,
     source = source,
-    label = "point",
 ) { header, rootDir, readLeaf ->
     PmtilesDirectory.coveringRanges(header, rootDir, lon, lat, marginTiles = 1, readLeaf = readLeaf)
 }
@@ -102,26 +87,24 @@ internal suspend fun buildStreamedPartial(
  * corridor would exceed the tile cap is dropped (§7.1 track 1b) — and **logged**, never dropped silently.
  */
 internal suspend fun buildStreamedPartialForRoute(
-    context: Context,
+    cacheRoot: File,
     source: RegionStreamSource,
     points: List<Pair<Double, Double>>,
-): String? = buildStreamedPartial(
-    context = context,
-    source = source,
-    label = "route(${points.size}pts)",
-) { header, rootDir, readLeaf ->
-    PmtilesDirectory.coveringRangesForRoute(
-        header = header,
-        rootDir = rootDir,
-        points = points,
-        marginTiles = 1,
-        readLeaf = readLeaf,
-        onZoomDropped = { zoom, tiles ->
-            Log.w(
-                "MapStream",
-                "route too spread for z$zoom ($tiles tiles > ${PmtilesDirectory.DEFAULT_MAX_TILES_PER_ZOOM} " +
-                    "cap) — dropping that zoom; MapLibre overzooms the parent tiles instead",
-            )
-        },
-    )
+): String? {
+    val dropped = sortedSetOf<Int>()
+    val path = buildStreamedPartial(
+        cacheRoot = cacheRoot,
+        source = source,
+    ) { header, rootDir, readLeaf ->
+        PmtilesDirectory.coveringRangesForRoute(
+            header = header,
+            rootDir = rootDir,
+            points = points,
+            marginTiles = 1,
+            readLeaf = readLeaf,
+            onZoomDropped = { zoom, _ -> dropped += zoom },
+        )
+    }
+    reportDroppedZooms(source.id, dropped)
+    return path
 }

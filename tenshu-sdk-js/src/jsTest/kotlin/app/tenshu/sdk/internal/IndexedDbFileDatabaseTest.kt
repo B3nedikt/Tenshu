@@ -7,6 +7,7 @@ import kotlin.js.Date
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 // `deleteFile` on the browser store. It used to inherit `FileDatabase`'s no-op default, so a deleted
 // path stayed in both the cache and IndexedDB, and `UploadFile`'s transient unsent-content marker
@@ -31,6 +32,21 @@ class IndexedDbFileDatabaseTest {
         val second = IndexedDbFileDatabase.open(dbName, scope)
         assertNull(second.readBytes("/gone.bin"), "and so does IndexedDB")
         assertContentEquals(byteArrayOf(1, 2, 3), second.readBytes("/keep.bin")?.get())
+    }
+
+    /** ⚠⚠ A removed member's cleanup must not be recorded done while a delete was refused. */
+    @Test
+    fun aDeleteThatDidNotCommit_isReported() = runTest {
+        val dbName = "test-files-fenced-${Date.now().toLong()}"
+        val scope = CoroutineScope(Dispatchers.Default)
+        val stale = IndexedDbFileDatabase.open(dbName, scope)
+        stale.writeRawByteArray("/.shared/realm/file", byteArrayOf(1))
+        stale.flush()
+        IndexedDbFileDatabase.open(dbName, scope) // another tab claims the database
+
+        stale.deleteTree("/.shared/realm")
+
+        assertTrue(runCatching { stale.awaitWrites() }.isFailure, "a refused delete reads as done")
     }
 
     @Test

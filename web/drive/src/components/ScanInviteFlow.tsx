@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   awaitInviteAck,
   pendingRedemptions,
@@ -24,6 +25,7 @@ type Step =
   | { kind: 'error'; message: string }
 
 export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { t } = useTranslation()
   const [step, setStep] = useState<Step>({ kind: 'scan' })
   const [name, setName] = useState(readOwnDisplayName())
 
@@ -41,10 +43,10 @@ export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDon
         kind: 'error',
         message:
           result.outcome === 'alreadyUsed'
-            ? 'This invite has already been used. Ask for a fresh one.'
+            ? t('scan.used')
             : result.outcome === 'gone'
-              ? 'This invite has expired or been cancelled.'
-              : "Couldn't redeem this invite.",
+              ? t('scan.gone')
+              : t('scan.failed'),
       })
       return
     }
@@ -67,7 +69,7 @@ export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDon
   }
 
   return (
-    <Dialog title="Scan an invite" onClose={onClose}>
+    <Dialog title={t('scan.title')} onClose={onClose}>
       {step.kind === 'scan' && (
         <QrScanner
           onResult={(text) => setStep({ kind: 'name', link: text })}
@@ -77,12 +79,12 @@ export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDon
 
       {step.kind === 'name' && (
         <form onSubmit={redeem} className="space-y-4">
-          <p className="text-sm text-text-2">Enter the name they&rsquo;ll see for you.</p>
+          <p className="text-sm text-text-2">{t('scan.enterName')}</p>
           <input
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
-            aria-label="Your name"
+            aria-label={t('scan.yourName')}
             className="w-full rounded-lg border border-line px-3 py-1.5 text-sm outline-none focus:border-line-strong"
           />
           <div className="flex justify-end">
@@ -91,13 +93,13 @@ export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDon
               disabled={!name.trim()}
               className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
             >
-              Connect
+              {t('scan.connect')}
             </button>
           </div>
         </form>
       )}
 
-      {step.kind === 'redeeming' && <p className="text-sm text-text-3">Connecting…</p>}
+      {step.kind === 'redeeming' && <p className="text-sm text-text-3">{t('scan.connecting')}</p>}
 
       {step.kind === 'sas' && (
         <SasConfirmPanel
@@ -109,21 +111,19 @@ export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDon
       )}
 
       {step.kind === 'awaiting' && (
-        <p className="text-sm text-text-3">Waiting for them to confirm…</p>
+        <p className="text-sm text-text-3">{t('scan.awaiting')}</p>
       )}
 
       {step.kind === 'done' && (
         <div className="space-y-3">
           <p className="text-sm text-text">
-            {step.status === 'ACCEPTED' ? (
-              <>
-                You&rsquo;re connected{step.peerName ? <> with <strong>{step.peerName}</strong></> : null}.
-              </>
-            ) : step.status === 'REJECTED' ? (
-              'They declined the connection.'
-            ) : (
-              'Your response was sent. You’ll be connected once they confirm.'
-            )}
+            {step.status === 'ACCEPTED'
+              ? step.peerName
+                ? t('scan.connectedWith', { name: step.peerName })
+                : t('scan.connected')
+              : step.status === 'REJECTED'
+                ? t('scan.rejected')
+                : t('scan.sent')}
           </p>
           <div className="flex justify-end">
             <button
@@ -131,7 +131,7 @@ export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDon
               onClick={onDone}
               className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
             >
-              Done
+              {t('common.done')}
             </button>
           </div>
         </div>
@@ -146,7 +146,7 @@ export function ScanInviteFlow({ onClose, onDone }: { onClose: () => void; onDon
               onClick={onClose}
               className="rounded-lg px-3 py-1.5 text-sm font-medium text-text-2 hover:bg-surface-3"
             >
-              Close
+              {t('common.close')}
             </button>
           </div>
         </div>

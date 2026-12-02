@@ -184,7 +184,7 @@ Everything in that line is real except the payment processor.
 **D1 — Mock Stripe at the `StripeClient` seam; keep the webhook path real.**
 The fake rail's `createCheckoutSession` returns a URL to a commerce-hosted confirm page which, on
 *Confirm*, posts a **correctly HMAC-signed** event to the real `POST /commerce/webhook/stripe`. So
-signature verification, idempotency, account create-or-find, owner rebinding, the entitlement
+signature verification, idempotency, binding the event to the buying account, owner rebinding, the entitlement
 ledger and the statutory invoice row all execute unchanged, and the later Stripe swap is a config
 flip rather than a different code path.
 *Rejected:* granting directly from `/checkout` and skipping the webhook — it would leave the money
@@ -299,11 +299,10 @@ per-email on `/verify`, all wired through the compose file and the `fromEnv` tab
 
 **As built, worth knowing:**
 
-- ⚠⚠ **The confirm page collects an email, and that is not decoration.** With real Stripe it is
-  *Stripe* that collects it, and the webhook's `customer_email` is the only thing telling us who
-  paid — `grantFromEvent` creates-or-finds the account from it. A rail that skipped the field would
-  bypass the single most load-bearing value in the money path, and the first live Stripe run would
-  be the first time that code ever saw a real one.
+- ⚠⚠ **The confirm page collects no email** (superseded 2026-11-25; it used to, and the webhook
+  found the account by it). Every checkout is bought signed in, the page shows the account's
+  address pinned as real Stripe does, and both events carry the buying account's id where Stripe
+  echoes our metadata, which is what the webhook grants by (threat model T-CB-16).
 - The rail signs `t=<unix>,v1=<hmac over "t.payload">` and POSTs it to its **own**
   `/commerce/webhook/stripe` over real HTTP — not an internal call — so the replay window, the HMAC
   comparison, idempotency-by-event-id, owner rebinding, the ledger and the statutory invoice row all
@@ -319,7 +318,8 @@ per-email on `/verify`, all wired through the compose file and the `fromEnv` tab
   number the processor did not charge.
 
 **Verified live** against a running service: checkout → hosted page → confirm → real webhook `200`
-→ admin console shows the account created from the collected email, `rail=Stripe`,
+→ admin console shows the account (⚠ created from the collected email at the time; since
+2026-11-25 the buyer signs in first, T-CB-16), `rail=Stripe`,
 `tier=tenshu.drive.premium`, owner bound. Then registering **the same email** and signing in
 returns a session whose `/token` asserts **Premium / 2 TiB** and whose `/mint` returns
 `tenshu.drive.premium` — i.e. the paid tier is not displaced by the Free ledger row that `/verify`
@@ -487,11 +487,11 @@ it, so §5.2 governs.
   `withdrawalAcknowledged=true` *and* a non-blank `tosVersion` (`400 acknowledgement_required`);
   absent and explicitly-`false` behave identically, because a defaulted field is exactly what a
   waiver may never be.
-- ⚠⚠ **The acknowledgement rides as Stripe `metadata`, not as a column** — at checkout time there
-  is **no account to attach it to**. The account is created from the email *the rail collects*
-  (CE-3's load-bearing field), so the only carrier that survives the gap between "purchase started"
-  and "purchaser known" is metadata echoed back on the event. The webhook then writes an
-  `Acceptance` row of the new kind `PurchaseWithdrawalWaiver` against the account it just resolved.
+- ⚠⚠ **The acknowledgement rides as Stripe `metadata`, not as a column.** Metadata echoed back on
+  the event is the carrier that makes the waiver a record of a purchase that *completed*: the
+  webhook writes an `Acceptance` row of the new kind `PurchaseWithdrawalWaiver` against the account
+  the event is bound to. (When this was built there was also no account at checkout time; since
+  2026-11-25 there always is, T-CB-16.)
 - ⚠ **A renewal carries no acknowledgement and must not manufacture one.** Absence on
   `invoice.paid` is correct, not a gap — a renewal is not a new contract. Pinned by a test, since
   "write an acceptance whenever money arrives" is the obvious wrong simplification.

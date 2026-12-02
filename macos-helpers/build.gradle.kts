@@ -88,10 +88,16 @@ val imageHelperOutDir = layout.buildDirectory.dir("image-helper").get().asFile
 // would make each other's outputs stale and re-run forever.
 val mapHelperOutDir = layout.buildDirectory.dir("map-helper").get().asFile
 
+// The live full-screen Apple map (`ios-apple-maps-option.md` §8.6): a dylib, not an executable, because
+// an `MKMapView` has to live in the app's own process and window. ⚠ A release bundle must not load the
+// jar copy: `embedMasNativeLibraries` stages and signs it, or library validation refuses it.
+val mapViewBridgeOutDir = layout.buildDirectory.dir("map-view-bridge").get().asFile
+
 sourceSets {
     named("main") {
         resources.srcDir(imageHelperOutDir)
         resources.srcDir(mapHelperOutDir)
+        resources.srcDir(mapViewBridgeOutDir)
     }
 }
 
@@ -137,8 +143,29 @@ if (System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true)) 
         )
     }
 
+    val mapViewBridgeSwift = file("src/main/swift/map-view-bridge.swift")
+    val mapViewBridgeLib = mapViewBridgeOutDir.resolve("libtenshu-map-view.dylib")
+
+    val compileMapViewBridge by tasks.registering(Exec::class) {
+        group = "macos"
+        description = "Compiles the live MKMapView bridge (map-view-bridge.swift) into a dylib with swiftc."
+        inputs.file(mapViewBridgeSwift)
+        inputs.property("macosDeploymentTarget", project.property("tenshu.macosDeploymentTarget").toString())
+        outputs.file(mapViewBridgeLib)
+        // ⚠ `xcrun --sdk macosx`: a daemon started from an Xcode iOS build keeps an iPhoneOS SDKROOT.
+        // No entitlements, for the reason on the snapshot helper above.
+        commandLine(
+            "sh", "-c",
+            "mkdir -p '${mapViewBridgeOutDir.absolutePath}' && " +
+                "xcrun --sdk macosx swiftc -O -emit-library -module-name TenshuMapViewBridge " +
+                "-target arm64-apple-macos${project.property("tenshu.macosDeploymentTarget")} " +
+                "'${mapViewBridgeSwift.absolutePath}' -o '${mapViewBridgeLib.absolutePath}' " +
+                "-framework MapKit -framework AppKit",
+        )
+    }
+
     tasks.named("processResources") {
-        dependsOn(compileImageDecodeHelper, compileMapSnapshotHelper)
+        dependsOn(compileImageDecodeHelper, compileMapSnapshotHelper, compileMapViewBridge)
     }
 
     // Not a jar resource: only a signed bundle can claim the container, so only the bundle copy

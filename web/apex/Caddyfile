@@ -232,6 +232,16 @@
 	}
 	redir @windowsDownloadNeutral /apps/{re.windowsdl.1}/download/windows/{legal_lang} 302
 
+	# The Linux download pages (support-pages/linuxDownload.ts LINUX_APPS) the same way:
+	# /apps/<app>/download/linux → /apps/<app>/download/linux/<lang>.
+	# ⚠ List an app here when it joins LINUX_APPS (caddyfile.test.ts holds the two together).
+	@linuxDownloadNeutral path_regexp linuxdl ^/apps/(control|drive|maps|home|calendar|timeline|mia|photos|fit|contacts)/download/linux/?$
+	header @linuxDownloadNeutral {
+		Vary Accept-Language
+		Cache-Control no-store
+	}
+	redir @linuxDownloadNeutral /apps/{re.linuxdl.1}/download/linux/{legal_lang} 302
+
 	# Vite emits content-hashed asset filenames, so they're safe to cache forever.
 	@assets path /assets/*
 	header @assets Cache-Control "public, immutable, max-age=31536000"

@@ -163,7 +163,7 @@ class PhotosOnDeviceAiTest {
     )
 
     private val eightGigabytes = 8L * 1024 * 1024 * 1024
-    private val admittedPhone = PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = true, osMajorVersion = 17, physicalMemoryBytes = eightGigabytes)
+    private val admittedPhone = PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = true, osMajorVersion = 26, physicalMemoryBytes = eightGigabytes)
 
     /**
      * This test's phone's shared replica, one per test: a relaunch is on the same store. ⚠ Its
@@ -280,10 +280,10 @@ class PhotosOnDeviceAiTest {
     }
 
     @Test
-    fun belowIos17NothingIsBoundAndSearchIsNotBuilt() = runBlocking {
+    fun belowIos26NothingIsBoundAndSearchIsNotBuilt() = runBlocking {
         assertNothingIsBound(
-            photos(onDeviceAi = PhotosLocalRuntime.OnDeviceAiInputs(true, osMajorVersion = 16, physicalMemoryBytes = eightGigabytes)),
-            "iOS 16",
+            photos(onDeviceAi = PhotosLocalRuntime.OnDeviceAiInputs(true, osMajorVersion = 25, physicalMemoryBytes = eightGigabytes)),
+            "iOS 25",
         )
     }
 

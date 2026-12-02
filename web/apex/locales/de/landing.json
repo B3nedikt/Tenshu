@@ -50,7 +50,8 @@
   },
   "block1": {
     "heading": "Deine Apps. Deine Daten. Deine Kontrolle.",
-    "lede": "Tenshu ist ein Open-Source-App-Ökosystem, in dem du die Kontrolle hast.",
+    "lede": "Tenshu ist ein App-Ökosystem, in dem du die Kontrolle hast.",
+    "ledeTags": "Ende-zu-Ende-verschlüsselt · Open Source",
     "ledeLine2": "Privatsphäre als Standard.",
     "learnMore": "Mehr erfahren",
     "appsLabel": "Tenshu-Apps",
@@ -63,29 +64,65 @@
     "heading": "So funktioniert Big Tech heute.",
     "body1": "Jede App auf deinem Handy spricht mit einem Server. Der Server behält eine Kopie von allem. Deine Fotos, deine Nachrichten, dein Standort. Die Anbieter könnten diese Daten verkaufen, ihre KI damit trainieren oder sie auf andere Weise nutzen, die du vielleicht nicht willst. Und womöglich erfährst du nie davon.",
     "body2": "Big Tech hat Apps und Dienste so gestaltet, dass sie standardmäßig in deine Privatsphäre eingreifen.",
-    "bridge": "So sollte es sein"
+    "bridge": "So sollte es sein",
+    "labels": {
+      "phone": "Dein Smartphone",
+      "cloud": "Dein Cloud-Anbieter",
+      "computer": "Dein Computer"
+    }
   },
   "block3": {
     "heading": "So sollte es sein.",
-    "body": "Mit Tenshu sprechen deine Apps mit dir, nicht mit einem Server. Eine Proxy-App auf deinem Gerät legt die Regeln für jede App fest. Deine Daten bleiben auf all deinen Geräten verschlüsselt, und der Relay-Server dazwischen sieht immer nur verschlüsselte Daten.",
+    "body1": "Mit Tenshu sprechen deine Apps mit der App Tenshu Control auf deinem Gerät, nicht mit einem Server. Control hält all deine Daten zwischen deinen Geräten synchron, und nur du hast die Kontrolle darüber.",
+    "body2": "Die gesamte Synchronisation ist Ende-zu-Ende-verschlüsselt, daher sieht der Relay-Server dazwischen immer nur verschlüsselte Daten.",
+    "labels": {
+      "phone": "Dein Smartphone",
+      "relay": "Tenshu Relay Server",
+      "computer": "Dein Computer"
+    },
+    "legend": {
+      "control": {
+        "name": "Tenshu Control",
+        "body": "Hält all deine Daten zwischen deinen Geräten synchron. Deine anderen Tenshu-Apps sprechen nur mit Control."
+      },
+      "drive": {
+        "name": "Tenshu Drive",
+        "body": "Deine Dateien auf jedem Gerät, synchronisiert über Tenshu Control."
+      }
+    },
     "bridgeAriaLabel": "Weiter zu deinem Realm"
   },
   "block4": {
     "heading": "Dein Realm.",
     "subhead": "Alles, was dir gehört, verschlüsselt auf jedem deiner Geräte.",
     "body1": "Deine Dateien, deine Fotos, deine Geräte, sogar das, was du besitzt, etwa dein Speicher: All das lebt in einem privaten Raum, den Tenshu dein <em>Realm</em> nennt. Es ist das Gesamtbild deines digitalen Lebens, und es gehört nur dir.",
-    "body2": "Dein Realm wird über das Relay von Tenshu zwischen deinen Geräten synchronisiert, aber nur deine Geräte haben die Schlüssel. Das Relay transportiert immer nur verschlüsselte Daten. Würden die Server von Tenshu kompromittiert, gäbe es darauf nichts zu lesen.",
-    "body3": "Geräte können jederzeit zu deinem Realm hinzugefügt und wieder daraus entfernt werden."
-  },
-  "block5": {
-    "heading": "Ehrlich, was die Grenzen angeht.",
-    "body1": "Kein System ist vollkommen privat, und wir tun auch nicht so. Das Relay von Tenshu sieht deine Daten nie, wohl aber <em>Metadaten</em>: wie oft deine Geräte synchronisieren, ungefähr wie groß jeder verschlüsselte Block ist und welche deiner Geräte miteinander kommunizieren.",
-    "body2": "Tenshu ist so gebaut, dass das alles ist, was es überhaupt sehen könnte. Überall, wo Tenshu einen Server betreiben muss, ist er nach einer Grundannahme entworfen: Ihn zu knacken, ändert nichts. Ein kompromittierter Tenshu-Dienst gibt nur verschlüsselte Daten und Zeitinformationen preis. Niemals deine Inhalte, niemals deine Schlüssel. Er ist eine Komfortschicht, nichts, dem du vertrauen musst.",
-    "body3": "Wir sagen dir genau, was nach außen dringt, und gestalten jeden Teil von Tenshu so, dass möglichst wenig davon nach außen gelangt. <threatModel>Lies unser Bedrohungsmodell.</threatModel>"
+    "points": {
+      "e2ee": {
+        "title": "Ende-zu-Ende-verschlüsselt",
+        "summary": "Nur deine Geräte haben die Schlüssel zu deinen Daten.",
+        "body": "Dein Realm wird über das Relay von Tenshu zwischen deinen Geräten synchronisiert, aber nur deine Geräte haben die Schlüssel. Das Relay transportiert immer nur verschlüsselte Daten."
+      },
+      "servers": {
+        "title": "Zero-Knowledge-Server",
+        "summary": "Würden die Server von Tenshu kompromittiert, gäbe es darauf nichts zu lesen.",
+        "body": "Überall, wo Tenshu einen Server betreiben muss, ist er nach einer Grundannahme entworfen: Ihn zu knacken, ändert nichts. Ein kompromittierter Tenshu-Dienst gibt nur verschlüsselte Daten und Zeitinformationen preis. Niemals deine Inhalte, niemals deine Schlüssel. Er ist eine Komfortschicht, nichts, dem du vertrauen musst."
+      },
+      "devices": {
+        "title": "Deine Geräte, dein Realm",
+        "summary": "Füge jederzeit Geräte hinzu oder entferne sie.",
+        "body": "Geräte können jederzeit zu deinem Realm hinzugefügt und wieder daraus entfernt werden. Ein neues Gerät kommt nur hinzu, wenn eines deiner bisherigen Geräte zustimmt, daher kann nicht einmal Tenshu ohne dich eines hinzufügen."
+      },
+      "limits": {
+        "title": "Klare Grenzen",
+        "summary": "Das Relay sieht Metadaten, etwa wann deine Geräte synchronisieren, nie deine Inhalte.",
+        "body1": "Kein System ist vollkommen privat, und wir tun auch nicht so. Das Relay von Tenshu sieht deine Daten nie, wohl aber <em>Metadaten</em>: wie oft deine Geräte synchronisieren, ungefähr wie groß jeder verschlüsselte Block ist und welche deiner Geräte miteinander kommunizieren.",
+        "body2": "Tenshu ist so gebaut, dass das alles ist, was es überhaupt sehen könnte. Wir sagen dir genau, was nach außen dringt, und gestalten jeden Teil von Tenshu so, dass möglichst wenig davon nach außen gelangt. <threatModel>Lies unser Bedrohungsmodell.</threatModel>"
+      }
+    }
   },
   "block6": {
     "heading": "Läuft überall.",
-    "lede": "Ein Ende-zu-Ende-verschlüsselter Kern, einmal gebaut und für jedes deiner Geräte ausgeliefert. Dein Realm sieht gleich aus und funktioniert gleich, ob auf dem Handy, auf dem Laptop oder im Web.",
+    "lede": "Dieselben Apps und dieselben Daten auf deinem Smartphone, deinem Computer und im Web.",
     "platforms": {
       "android": {
         "name": "Android",
@@ -169,15 +206,24 @@
       }
     }
   },
-  "developers": {
-    "heading": "Private Apps in Monaten bauen, nicht in Jahren.",
-    "body1": "Ende-zu-Ende-Verschlüsselung, Synchronisation über mehrere Geräte, Teilen und Wiederherstellung richtig hinzubekommen, ist jahrelange Arbeit. Deshalb haben so wenige Apps all das. Die SDKs von Tenshu werden dir das alles direkt mitliefern, für Android, iOS, Desktop und das Web, und so einfach, dass ein KI-Coding-Agent sie genauso leicht nutzen kann wie du.",
-    "body2": "Dahinter steht eine Idee: alles nur einmal beschreiben. Deine Daten, deine Dienste, die Berechtigungen, die deine App anfordert, und das Übertragungsformat kommen alle aus einer Sprache, der Tenshu IDL, statt Protobuf hier, REST dort und einem Berechtigungsmanifest, das nur ungefähr zum Code passt. Was ein Nutzer erlaubt, ist deshalb genau das, was deine App tun kann, und Control kann es durchsetzen."
-  },
-  "publishing": {
-    "heading": "Überall veröffentlichen, überall vertrauenswürdig.",
-    "body1": "Heute erreicht eine App ihre Nutzer über einen von zwei Stores, zu deren Bedingungen und nach deren Prüfung. Tenshu wird dir mehr als einen Weg geben. Über die Tenshu App Console veröffentlichst du einmal und erreichst viele Kanäle, vom Tenshu Store bis zu den App Stores, die du schon nutzt.",
-    "body2": "Das Vertrauen reist mit deiner App. Tenshu Rei hält fest, wer sie signiert hat und was unabhängige Prüfer über sie bestätigt haben, in offenen Einträgen, die niemand allein kontrolliert. So können Nutzer deiner App vertrauen, wo immer sie sie finden, und was sie in einem Store kaufen, kann auch in einem anderen funktionieren."
+  "open": {
+    "heading": "Offen und erweiterbar.",
+    "lede": "Tenshu wird so gebaut, dass jeder Entwickler private Apps bauen und zu den Menschen bringen kann, ohne einen einzigen Torwächter.",
+    "visionLink": "Mehr dazu in unserer Vision",
+    "points": {
+      "build": {
+        "title": "Private Apps in Monaten bauen, nicht in Jahren.",
+        "summary": "Verschlüsselung, Synchronisation, Teilen und Wiederherstellung direkt mitgeliefert.",
+        "body1": "Ende-zu-Ende-Verschlüsselung, Synchronisation über mehrere Geräte, Teilen und Wiederherstellung richtig hinzubekommen, ist jahrelange Arbeit. Deshalb haben so wenige Apps all das. Die SDKs von Tenshu werden dir das alles direkt mitliefern, für Android, iOS, Desktop und das Web, und so einfach, dass ein KI-Coding-Agent sie genauso leicht nutzen kann wie du.",
+        "body2": "Dahinter steht eine Idee: alles nur einmal beschreiben. Deine Daten, deine Dienste, die Berechtigungen, die deine App anfordert, und das Übertragungsformat kommen alle aus einer Sprache, der Tenshu IDL, statt Protobuf hier, REST dort und einem Berechtigungsmanifest, das nur ungefähr zum Code passt. Was ein Nutzer erlaubt, ist deshalb genau das, was deine App tun kann, und Control kann es durchsetzen."
+      },
+      "publish": {
+        "title": "Überall veröffentlichen, überall vertrauenswürdig.",
+        "summary": "Einmal veröffentlichen, viele Stores erreichen, mit Vertrauen, das mit deiner App reist.",
+        "body1": "Heute erreicht eine App ihre Nutzer über einen von zwei Stores, zu deren Bedingungen und nach deren Prüfung. Tenshu wird dir mehr als einen Weg geben. Über die Tenshu App Console veröffentlichst du einmal und erreichst viele Kanäle, vom Tenshu Store bis zu den App Stores, die du schon nutzt.",
+        "body2": "Das Vertrauen reist mit deiner App. Tenshu Rei hält fest, wer sie signiert hat und was unabhängige Prüfer über sie bestätigt haben, in offenen Einträgen, die niemand allein kontrolliert. So können Nutzer deiner App vertrauen, wo immer sie sie finden, und was sie in einem Store kaufen, kann auch in einem anderen funktionieren."
+      }
+    }
   },
   "block8": {
     "heading": "Eigene Hardware.",

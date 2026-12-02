@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import jsQR from 'jsqr'
+import { useTranslation } from 'react-i18next'
 
 // Camera QR scanner (drive-web-mode-b-sharing.md §4, MB-5). Opens the camera via
 // getUserMedia (HTTPS only — drive.tenshu.app already is), decodes frames with
@@ -12,6 +13,7 @@ export function QrScanner({
   onResult: (text: string) => void
   onError?: (message: string) => void
 }) {
+  const { t } = useTranslation()
   const videoRef = useRef<HTMLVideoElement>(null)
   const [status, setStatus] = useState<'starting' | 'scanning' | 'error'>('starting')
 
@@ -48,7 +50,7 @@ export function QrScanner({
     }
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      fail('This browser has no camera access.')
+      fail(t('scan.noCamera'))
       return
     }
 
@@ -67,14 +69,14 @@ export function QrScanner({
           raf = requestAnimationFrame(tick)
         }
       })
-      .catch(() => fail("Couldn't open the camera. Check permissions and try again."))
+      .catch(() => fail(t('scan.cameraFailed')))
 
     return () => {
       doneRef.current = true
       cancelAnimationFrame(raf)
       stream?.getTracks().forEach((t) => t.stop())
     }
-  }, [onResult, onError])
+  }, [onResult, onError, t])
 
   return (
     <div className="space-y-2">
@@ -88,10 +90,10 @@ export function QrScanner({
       </div>
       <p className="text-center text-xs text-text-3">
         {status === 'starting'
-          ? 'Starting camera…'
+          ? t('scan.starting')
           : status === 'error'
-            ? 'Camera unavailable.'
-            : 'Point the camera at the invite QR code.'}
+            ? t('scan.unavailable')
+            : t('scan.point')}
       </p>
     </div>
   )

@@ -739,6 +739,13 @@ cask does not open for a normal user (§2.1).
   published one refuses to publish until the store Control and Drive of the same version are live
   (read from App Store Connect with the existing API key). `--allow-ahead-of-store` overrides it.
   Until then R1 is a rule the maintainer follows by hand.
+  ⚠ **Recorded exception, 1.0.2 (2026-11-21, maintainer's call):** it carries Mia service v2 and
+  publishes ahead of the store. R1 guards a store Control lagging a newer Developer ID app, and no
+  Mac store copy of Control or Drive was live (both 1.0 `PREPARE_FOR_SUBMISSION`). Once one is
+  live, R1 applies again.
+  ⚠ **Same exception, 1.0.5 (2026-11-28):** it carries Mia service v3, and App Store Connect still
+  showed every Mac store app as 1.0 `PREPARE_FOR_SUBMISSION`. The number skips 1.0.3 and 1.0.4 to
+  match the Android release of the same day.
 - **H7. Built 2026-11-06: the download page.** `/apps/<app>/download/macos/<lang>`
   (`web/apex/support-pages/macosDownload.ts`): the `.dmg`, version, size, sha256, macOS 14+, Apple
   silicon, the `brew install` line, how to check the signer, and "keep a Mac App Store Control".

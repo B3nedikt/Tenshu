@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Calendar
+Comment=Private, encrypted calendar
+Comment[de]=Dein verschlüsselter Kalender
+Exec=/opt/tenshu/calendar/bin/TenshuCalendar
+TryExec=/opt/tenshu/calendar/bin/TenshuCalendar
+Icon=app.tenshu.calendar
+Terminal=false
+Categories=Office;Calendar;
+StartupWMClass=app-tenshu-calendar-MainKt

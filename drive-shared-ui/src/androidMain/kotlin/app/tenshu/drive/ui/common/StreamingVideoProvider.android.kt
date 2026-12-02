@@ -26,8 +26,8 @@ import java.util.concurrent.ConcurrentHashMap
  * about the stream leaves the app this way (threat-model A5 — no new exposure beyond the in-app
  * decrypted bytes the player already sees).
  *
- * The proxy fd's `onRelease` owns the proxy-side session close (fires when the player releases its
- * fd); [unregister] only drops the lookup entry. Registry keyed by the handle's own opaque id.
+ * The ViewModel that opened the stream owns its close; [unregister] only drops the lookup entry.
+ * Registry keyed by the handle's own opaque id.
  */
 internal class StreamingVideoProvider : ContentProvider() {
 
@@ -78,7 +78,7 @@ internal class StreamingVideoProvider : ContentProvider() {
             return Uri.parse("content://${context.packageName}.$AUTHORITY_SUFFIX/${handle.handle}")
         }
 
-        /** Drop the lookup entry. The proxy fd's `onRelease` owns the session close. */
+        /** Drop the lookup entry. The ViewModel that opened the stream closes it. */
         fun unregister(uri: Uri) {
             uri.lastPathSegment?.let { registry.remove(it) }
         }

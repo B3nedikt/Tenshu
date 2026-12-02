@@ -7,9 +7,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.tenshu.core.common.entitlement.StorageTiers
 import org.tenshu.core.common.security.Ed25519Backend
+import org.tenshu.core.common.security.EntitlementTokenClaims
 import org.tenshu.core.common.security.EntitlementTokenVerifier
 import org.tenshu.identity.EntitlementSignature
 import org.tenshu.sync.relay.RelayConfig
+import org.tenshu.sync.relay.routing.authenticatedDeviceId
 
 /**
  * The relay's entitlement check (`commerce-billing-plane.md` §8 / D2): verifies a presented
@@ -47,7 +49,51 @@ import org.tenshu.sync.relay.RelayConfig
 class RelayEntitlementVerifier(
     private val verifier: EntitlementTokenVerifier,
     private val proofVerifiers: Map<String, ProofVerifier>,
+    private val accountWitnesses: AccountWitnessRecorder? = null,
+    private val credentialIssuance: CredentialIssuanceRecorder? = null,
 ) {
+    /**
+     * Note whose account a verified token belongs to, for a later closure (T-CB-15), and when it was issued (§7.4).
+     * ⚠ The caller has checked that the token names [ownerId] (or no owner).
+     */
+    fun observeAccountWitness(call: ApplicationCall, ownerId: String, claims: EntitlementTokenClaims) {
+        accountWitnesses?.observe(ownerId, call.authenticatedDeviceId, claims)
+        observeTokenIssuance(call, ownerId, claims)
+    }
+
+    /**
+     * Only [observeAccountWitness]'s §7.4 half, for `GET /sync/usage`: a read is no evidence of whose account writes
+     * here, but it is of a credential issued to this realm's devices. ⚠⚠ Only a token that names [ownerId]: a blinded
+     * one says nothing about whose account is in use here.
+     */
+    fun observeTokenIssuance(call: ApplicationCall, ownerId: String, claims: EntitlementTokenClaims) {
+        if (claims.ownerId != ownerId) return
+        credentialIssuance?.observe(ownerId, call.authenticatedDeviceId, claims.issuedAtSec * 1_000)
+    }
+
+    /**
+     * A verified record proof naming [ownerId] was presented (`shared-realm-lifecycle.md` §7.4): a session-less paired
+     * device holds the synced record, not a token. ⚠ The caller has checked that the proof names [ownerId].
+     */
+    fun observeProof(call: ApplicationCall, ownerId: String, proof: ProofResult.Valid) {
+        if (proof.ownerId != ownerId) return
+        proof.issuedAtMs?.let { credentialIssuance?.observe(ownerId, call.authenticatedDeviceId, it) }
+    }
+
+    /** [observeAccountWitness] and [observeProof] on a relay that gates nothing, so the credential is not verified yet. */
+    fun observeUngatedToken(call: ApplicationCall, ownerId: String) {
+        if (accountWitnesses == null && credentialIssuance == null) return
+        val token = tokenHeader(call)
+        if (token != null) {
+            val valid = verifyHeader(token) as? EntitlementTokenVerifier.Result.Valid ?: return
+            val sub = valid.claims.ownerId
+            if (sub == null || sub == ownerId) observeAccountWitness(call, ownerId, valid.claims)
+            return
+        }
+        val proof = proofHeader(call)?.let(::verifyProof) as? ProofResult.Valid ?: return
+        observeProof(call, ownerId, proof)
+    }
+
     /**
      * Verify the raw [ENTITLEMENT_HEADER] value **as a bearer token**. `null`/blank → `null` (no
      * token presented — not an error here; the credential is optional). Otherwise the typed verify
@@ -106,7 +152,12 @@ class RelayEntitlementVerifier(
          * `null` remains reachable only for a proof *type* that genuinely carries no quota claim;
          * no such type is registered today.
          */
-        data class Valid(val ownerId: String, val quotaBytes: Long?) : ProofResult
+        data class Valid(
+            val ownerId: String,
+            val quotaBytes: Long?,
+            /** When commerce issued the credential (a record's `validFrom`), by commerce's clock; `null` if unknown. */
+            val issuedAtMs: Long? = null,
+        ) : ProofResult
 
         /** Unknown proof type, malformed payload, wrong signature, or expired/not-yet-valid. */
         data object Invalid : ProofResult
@@ -178,6 +229,8 @@ class RelayEntitlementVerifier(
             ed25519: Ed25519Backend,
             nowSec: () -> Long = { System.currentTimeMillis() / 1000 },
             nowMs: () -> Long = { System.currentTimeMillis() },
+            accountWitnesses: AccountWitnessRecorder? = null,
+            credentialIssuance: CredentialIssuanceRecorder? = null,
         ): RelayEntitlementVerifier? {
             val b64 = config.entitlementIssuerPublicKeyB64 ?: return null
             val publicKey = Base64.Default.decode(b64.trim())
@@ -189,7 +242,7 @@ class RelayEntitlementVerifier(
             val proofVerifiers = mapOf(
                 SIGNED_RECORD_PROOF_TYPE to signedRecordProofVerifier(ed25519, publicKey, nowMs),
             )
-            return RelayEntitlementVerifier(verifier, proofVerifiers)
+            return RelayEntitlementVerifier(verifier, proofVerifiers, accountWitnesses, credentialIssuance)
         }
 
         /**
@@ -230,12 +283,19 @@ class RelayEntitlementVerifier(
             // Metering is unaffected — an expired record is metered at FREE_BYTES, so the
             // second-device bypass D8 closes stays closed. Same principle as an unknown productId
             // in [quotaForProduct]: never unlimited, never a wall.
+            //
+            // ⚠⚠ A shared realm's allowance is the exception. Free is a floor per PERSON; a realm is
+            // free to create, so flooring its lapsed record would hand out 5 GiB per realm for
+            // nothing. A lapsed owner's share stops taking writes and stays readable.
+            if (now > record.validUntil && StorageTiers.isSharedRealmAllowance(record.productId)) {
+                return@ProofVerifier ProofResult.Invalid
+            }
             val quota = if (now > record.validUntil) {
                 StorageTiers.FREE_BYTES
             } else {
                 quotaForProduct(record.productId)
             }
-            ProofResult.Valid(ownerId = record.ownerId, quotaBytes = quota)
+            ProofResult.Valid(ownerId = record.ownerId, quotaBytes = quota, issuedAtMs = record.validFrom)
         }
 
         /**

@@ -415,7 +415,7 @@ class NewArrivalsIndexingTest {
         runner.start(Device(this).proxy.executionContext, manual = true)
         assertTrue(runner.isRunning())
 
-        wipeDerivedInferenceState(runner, embeddings, faces, queue)
+        wipeDerivedInferenceState(runner, embeddings, faces, queue, textIndex = null)
 
         assertFalse(runner.isRunning(), "the pass is stopped first")
         assertEquals(0, embeddings.size())
@@ -446,8 +446,15 @@ class NewArrivalsIndexingTest {
         val ios = File("src/iosMain/kotlin/app/tenshu/control/di/PlatformProxyModule.kt").readText()
         listOf("android" to android, "desktop" to desktop, "ios" to ios).forEach { (platform, text) ->
             assertTrue(
-                Regex("""onLocalStoreWiped = \{\s*(//[^\n]*\n\s*)*app\.tenshu\.control\.inference\.wipeDerivedInferenceState\(""").containsMatchIn(text),
+                // ⚠ `try {` allowed: the root folder's re-seed sits in its `finally` (RootFolderAfterWipeTest).
+                Regex("""onLocalStoreWiped = \{\s*(try \{\s*)?(//[^\n]*\n\s*)*app\.tenshu\.control\.inference\.wipeDerivedInferenceState\(""").containsMatchIn(text),
                 "$platform: the realm wipe does not go through wipeDerivedInferenceState — the arrived paths survive it",
+            )
+            // ⚠ Not iOS: its wipe fences the replica handle, and the rebuilt graph's start seeds the root.
+            if (platform != "ios") assertTrue(
+                Regex("""\} finally \{\s*(//[^\n]*\n\s*)*get<org\.tenshu\.file\.proxy\.RootFolderSeed>\(\)\.reseed\(\)""").containsMatchIn(text) &&
+                    "get<org.tenshu.file.proxy.RootFolderSeed>().bind(this)" in text,
+                "$platform: the realm wipe does not put the root folder back — every listing fails until a restart",
             )
         }
         val owned = File("src/iosMain/kotlin/app/tenshu/control/di/OwnedInferenceStores.kt").readText()

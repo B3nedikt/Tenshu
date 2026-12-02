@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { privacyPolicyLabel, privacyPolicyUrl } from '@tenshu/web-tokens/legal'
 import { APEX, storageStatus } from '../lib/proxy'
 import { formatBytes } from '../lib/paths'
@@ -10,38 +11,35 @@ import { queryKeys } from '../lib/queryKeys'
 // so this page is intentionally thin: what the app is, where it's connected,
 // and a hand-off to the apex for account management.
 export function SettingsView() {
+  const { t, i18n } = useTranslation()
+  const language = i18n.resolvedLanguage ?? i18n.language
   return (
     <div className="space-y-5">
-      <Section title="About">
-        <p className="text-sm text-text-2">
-          Drive stores your files end-to-end encrypted. Only your devices can read them — the
-          relay only ever sees ciphertext.
-        </p>
-        {/* The in-app privacy policy (the native apps link it from Settings too). Web Drive has
-            no translations, so the browser's language picks the page and the label alike. */}
+      <Section title={t('settings.about')}>
+        <p className="text-sm text-text-2">{t('settings.aboutBody')}</p>
+        {/* The in-app privacy policy (the native apps link it from Settings too), in the UI's
+            language: the page and the label alike. */}
         <a
-          href={privacyPolicyUrl(browserLanguage())}
+          href={privacyPolicyUrl(language)}
           target="_blank"
           rel="noreferrer"
           className="mt-3 inline-block text-sm font-medium text-text underline-offset-4 hover:underline"
         >
-          {privacyPolicyLabel(browserLanguage())}
+          {privacyPolicyLabel(language)}
         </a>
       </Section>
 
       <StorageSection />
 
-      <Section title="Account">
-        <p className="text-sm text-text-2">
-          Your account, devices, and recovery phrase are managed in Tenshu.
-        </p>
+      <Section title={t('settings.account')}>
+        <p className="text-sm text-text-2">{t('settings.accountBody')}</p>
         <a
           href={APEX}
           target="_blank"
           rel="noreferrer"
           className="mt-3 inline-block rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-3"
         >
-          Manage account in Tenshu
+          {t('settings.manageAccount')}
         </a>
       </Section>
     </div>
@@ -53,22 +51,21 @@ export function SettingsView() {
 // real entitlement. `hasStorage: false` (a device with no storage plan) shows a
 // hand-off to the apex; a bound plan shows "used of limit".
 function StorageSection() {
+  const { t } = useTranslation()
   const { data, isPending, isError } = useQuery({
     queryKey: queryKeys.storageStatus(),
     queryFn: () => storageStatus(),
   })
 
   return (
-    <Section title="Storage">
+    <Section title={t('settings.storage')}>
       {isPending ? (
-        <p className="text-sm text-text-2">Checking…</p>
+        <p className="text-sm text-text-2">{t('settings.checking')}</p>
       ) : isError || !data || !data.hasStorage ? (
-        <p className="text-sm text-text-2">
-          No storage plan on this device. Manage your plan in Tenshu.
-        </p>
+        <p className="text-sm text-text-2">{t('settings.noPlan')}</p>
       ) : (
         <p className="text-sm text-text">
-          {formatBytes(data.usedBytes)} of {formatBytes(data.limitBytes)} used
+          {t('settings.usage', { used: formatBytes(data.usedBytes), limit: formatBytes(data.limitBytes) })}
         </p>
       )}
     </Section>
@@ -84,8 +81,4 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       {children}
     </section>
   )
-}
-
-function browserLanguage(): string | null {
-  return typeof navigator === 'undefined' ? null : navigator.language
 }

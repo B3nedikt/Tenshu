@@ -410,6 +410,7 @@ internal object SyncPlugin : JsRuntimePlugin {
         // ever read them, and the same null also denied this device the applier that
         // writes an *incoming* file's bytes down. See [RuntimeContext.contentBlobStore]
         // for both severed directions and why neither showed up as an error.
+        runtime.sharedRealmEntitlements.bind(executionContext)
         val components = executionContext.initSyncService(
             syncManager = runtime.syncManager,
             cryptoManager = runtime.syncCryptoManager,
@@ -431,6 +432,8 @@ internal object SyncPlugin : JsRuntimePlugin {
             // The browser's device-local pause switch (`web-apex-home.md` §4.7): closed, no tick
             // runs and no content uploads until the user resumes.
             pauseGate = SyncPause.gate,
+            // A web owner session does not reconcile its shared folders (`shared-realm-lifecycle.md` §3.1).
+            liveFolders = false,
         )
         // Resuming should sync now, not after the rest of a tick. `notifyForegrounded` is the
         // gate-respecting wake: it also re-tries a waiting content plane and bypasses nothing.

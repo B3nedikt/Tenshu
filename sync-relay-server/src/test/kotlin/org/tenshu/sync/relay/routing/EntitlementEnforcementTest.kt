@@ -6,6 +6,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
@@ -199,6 +200,8 @@ class EntitlementEnforcementTest {
             setBody(ciphertext)
         }
         assertEquals(HttpStatusCode.Forbidden, response.status)
+        // Clients classify this refusal as a doomed write from these exact bytes.
+        assertEquals("""{"error":"entitlement_owner_mismatch"}""", response.bodyAsText().replace(" ", ""))
     }
 
     @Test
@@ -261,6 +264,41 @@ class EntitlementEnforcementTest {
         }
         assertNotEquals(HttpStatusCode.PaymentRequired, response.status)
         assertTrue(response.status.isSuccess(), "expected success, got ${response.status}")
+    }
+
+    @Test
+    fun enforceOn_expiredSharedRealmAllowance_put402_notFloored() = testApplication {
+        // ⚠⚠ Pins the exception to the floor above. A realm is free to create, so flooring its lapsed
+        // record would grant 5 GiB per realm to anyone (`commerce-billing-plane.md` §10).
+        application { testModule(config = config(enforce = true), ed25519 = ed) }
+        val now = System.currentTimeMillis()
+        val response = client.put("/sync/content/$ref") {
+            contentType(ContentType.Application.OctetStream)
+            header("X-Dev-Owner", "realm")
+            header(
+                PROOF_HEADER,
+                recordProof(
+                    ownerId = "realm",
+                    validFromMs = now - 7_200_000,
+                    validUntilMs = now - 60_000,
+                    productId = "tenshu.drive.shared#bytes=1073741824",
+                ),
+            )
+            setBody(ciphertext)
+        }
+        assertEquals(HttpStatusCode.PaymentRequired, response.status)
+    }
+
+    @Test
+    fun enforceOn_liveSharedRealmAllowance_put204() = testApplication {
+        application { testModule(config = config(enforce = true), ed25519 = ed) }
+        val response = client.put("/sync/content/$ref") {
+            contentType(ContentType.Application.OctetStream)
+            header("X-Dev-Owner", "realm")
+            header(PROOF_HEADER, recordProof(ownerId = "realm", productId = "tenshu.drive.shared#bytes=1073741824"))
+            setBody(ciphertext)
+        }
+        assertEquals(HttpStatusCode.NoContent, response.status)
     }
 
     @Test

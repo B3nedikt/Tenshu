@@ -50,7 +50,7 @@ kotlin {
                 api(project(":sync-service"))
                 api(project(":identity-service"))
                 api(project(":core-proxy"))
-                // `SyncRuntimeHolder`'s election lock — the lock primitives only, no plugin.
+                // `SyncEngineHolder`'s election lock — the lock primitives only, no plugin.
                 implementation(libs.kotlinx.atomicfu)
                 // EPC rendezvous client/shared types (RendezvousRelayClient et al.),
                 // extracted in Phase 6b so the iOS umbrella can export them without
@@ -103,6 +103,13 @@ kotlin {
                 // PlaceMergeTest (timeline-recognition-and-place-naming.md §9.2) — same harness.
                 implementation(project(":place-service"))
                 implementation(project(":place-service-proxy"))
+            }
+        }
+        getByName("jvmTest") {
+            dependencies {
+                // ContainerGateCostBenchmarkTest prices an absent-key read as the iOS replica pays
+                // it: one real SQLite point read, which the JVM store answers from memory.
+                implementation(libs.androidx.sqlite.bundled)
             }
         }
         getByName("androidMain") {

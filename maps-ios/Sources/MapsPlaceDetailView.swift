@@ -3,8 +3,8 @@ import TenshuSdk
 
 // Place detail (`maps-app.md` §6 / handoff §1.2) — the SwiftUI twin of `PlaceDetailScreen` +
 // `PlaceDetailContent`, in the same order: map hero, the offline honesty line, the contextual
-// "keep this area offline" row, identity, action pills, visit history, the Directions hand-off
-// note, photos, and the "Trips through here → Timeline" cross-link (routes belong to Timeline, D1).
+// "keep this area offline" row, identity, a Save pill (not on your own places), visit history,
+// photos, and the "Trips through here → Timeline" cross-link (routes belong to Timeline, D1).
 //
 // Retains the `PlaceDetailViewModel` — not just its state flow — so every action (`setSaved`,
 // `keepOffline`) reaches the same instance the screen observes.
@@ -28,6 +28,8 @@ private final class MapsPlaceDetailModel: ObservableObject {
 
 struct MapsPlaceDetailView: View {
     @StateObject private var model: MapsPlaceDetailModel
+    /// The renderer election: the on-device line under the map is false while Apple draws it.
+    @ObservedObject private var election = MapRendererControl.shared
     private let today = MapsSurface.shared.today()
 
     init(placeId: String) {
@@ -57,10 +59,6 @@ struct MapsPlaceDetailView: View {
                 identity(place)
                 actions(place)
                 history(place)
-                MapsNote(
-                    systemImage: "location.north.line",
-                    text: "Directions hand off to your navigation app. Tenshu doesn't route — and doesn't watch you travel."
-                )
                 if !place.photos.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         MapsEyebrow(text: "Photos")
@@ -97,13 +95,16 @@ struct MapsPlaceDetailView: View {
             } else {
                 NoCoordinateHero()
             }
-            HStack(spacing: 5) {
-                Image(systemName: "lock").font(.system(size: 10))
-                Text("This map is drawn on your device from map data you hold. Nothing about this place leaves it.")
-                    .font(.caption2)
+            // ⚠ Not while Apple draws the map: Apple then sees this place, so the line would be false.
+            if election.renderer != .mapKit {
+                HStack(spacing: 5) {
+                    Image(systemName: "lock").font(.system(size: 10))
+                    Text("This map is drawn on your device from map data you hold. Nothing about this place leaves it.")
+                        .font(.caption2)
+                }
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             }
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
 
             // The contextual "keep this area offline" trigger, directly under the map it is about.
             // Shown only when a region actually covers this place.
@@ -141,19 +142,16 @@ struct MapsPlaceDetailView: View {
         }
     }
 
+    /// ⚠ Only what works: Edit, Directions and Share had no action, and a tap that does nothing is worse
+    /// than no control (CO-D7). Renaming lives in Timeline; a navigation hand-off is deferred with the
+    /// Navigate tab (`maps-app.md` §4.4).
     @ViewBuilder private func actions(_ place: MapsPlace) -> some View {
-        HStack(spacing: 8) {
-            if place.section == .yours {
-                ActionPill(systemImage: "pencil", label: "Edit") {}
-            } else {
-                ActionPill(
-                    systemImage: place.saved ? "bookmark.fill" : "bookmark",
-                    label: place.saved ? "Saved" : "Save",
-                    filled: true
-                ) { model.setSaved(!place.saved) }
-            }
-            ActionPill(systemImage: "location.north.line", label: "Directions") {}
-            ActionPill(systemImage: "square.and.arrow.up", label: "Share") {}
+        if place.section != .yours {
+            ActionPill(
+                systemImage: place.saved ? "bookmark.fill" : "bookmark",
+                label: place.saved ? "Saved" : "Save",
+                filled: true
+            ) { model.setSaved(!place.saved) }
         }
     }
 

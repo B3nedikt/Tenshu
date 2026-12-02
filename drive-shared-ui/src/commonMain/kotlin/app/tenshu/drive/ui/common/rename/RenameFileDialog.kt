@@ -19,6 +19,7 @@ import app.tenshu.drive.shared.resources.Res
 import app.tenshu.drive.shared.resources.rename_file_dialog_confirm
 import app.tenshu.drive.shared.resources.rename_file_dialog_dismiss
 import app.tenshu.drive.shared.resources.rename_file_dialog_error_failed
+import app.tenshu.drive.shared.resources.rename_file_dialog_error_name_reserved
 import app.tenshu.drive.shared.resources.rename_file_dialog_error_name_separator
 import app.tenshu.drive.shared.resources.rename_file_dialog_error_name_taken
 import app.tenshu.drive.shared.resources.rename_file_dialog_error_still_syncing
@@ -110,6 +111,9 @@ fun RenameFileDialogContent(
 
                         RenameFileDialogViewModel.ERROR_NAME_HAS_SEPARATOR ->
                             stringResource(Res.string.rename_file_dialog_error_name_separator)
+
+                        RenameFileDialogViewModel.ERROR_NAME_IS_RESERVED ->
+                            stringResource(Res.string.rename_file_dialog_error_name_reserved)
 
                         RenameFileDialogViewModel.ERROR_STILL_SYNCING ->
                             stringResource(Res.string.rename_file_dialog_error_still_syncing)

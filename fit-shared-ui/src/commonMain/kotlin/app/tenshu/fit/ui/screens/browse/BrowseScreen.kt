@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import app.tenshu.fit.ui.components.FollowToday
 import app.tenshu.fit.model.CategoryId
 import app.tenshu.fit.model.CategorySummary
 import app.tenshu.fit.shared.resources.Res
@@ -54,6 +55,7 @@ fun BrowseScreen(
     onImport: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    FollowToday(viewModel, viewModel::followToday)
     // Whether the unavailable banner may claim to be retrying (§8.6) — same rule as Home.
     val waitingWillFix by viewModel.waitingWillFix.collectAsState()
     // ⚠ Gated on LOADED. The prompt asks the user to go connect a data source because categories

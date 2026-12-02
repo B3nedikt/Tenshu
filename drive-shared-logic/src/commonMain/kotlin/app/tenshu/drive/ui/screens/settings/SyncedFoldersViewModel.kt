@@ -11,6 +11,8 @@ import app.tenshu.ingest.backup.MediaAccessProvider
 import app.tenshu.ingest.backup.MediaSourceProvider
 import app.tenshu.ingest.backup.BackupConstraint
 import app.tenshu.ingest.backup.BackupState
+import app.tenshu.ingest.backup.HostedBackupProblem
+import app.tenshu.ingest.backup.HostedBackupStatus
 import app.tenshu.ingest.backup.GALLERY_SOURCE_ID
 import app.tenshu.ingest.backup.SyncedFolderController
 import app.tenshu.ingest.backup.documentTreeDisplayName
@@ -29,7 +31,8 @@ import org.tenshu.core.common.util.runCatchingCancellable
  * and reacts, so the screen never drives the loop directly.
  *
  * Default-on rule (§3.7): the first time the master switch is enabled with no
- * prior selection, every detected (image) bucket defaults selected.
+ * prior selection, every detected (image) bucket defaults selected — only where
+ * [MediaSourceProvider.selectsAllBucketsByDefault] says the buckets are a gallery.
  */
 class SyncedFoldersViewModel(
     private val controller: SyncedFolderController,
@@ -38,14 +41,22 @@ class SyncedFoldersViewModel(
     private val filesRepository: FilesRepository,
     private val backupFolderGrants: BackupFolderGrants,
     private val mediaAccess: MediaAccessProvider = FullMediaAccessProvider,
+    // Where the drain runs in another process (desktop: Control's FolderWatcher), the footer reads
+    // that process's ingest row: [controller] only registers the source and stays idle.
+    private val hostedStatus: HostedBackupStatus? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        SyncedFoldersUiState(canBackUpNow = controller.runsDrainInProcess),
+        SyncedFoldersUiState(
+            canBackUpNow = controller.runsDrainInProcess,
+            foldersAreChosenExplicitly = !mediaSource.selectsAllBucketsByDefault,
+        ),
     )
     val uiState: StateFlow<SyncedFoldersUiState> = _uiState.asStateFlow()
 
     private var selectedIds: Set<String> = emptySet()
+    /** ⚠ The selection flow emits an empty seed first, which must not read as "nothing chosen". */
+    private var selectionKnown = false
     private var includeVideo = false
 
     init {
@@ -57,6 +68,11 @@ class SyncedFoldersViewModel(
         viewModelScope.launch {
             preferences.observeSelectedBuckets().collect { ids ->
                 selectedIds = ids.toSet()
+                if (!selectionKnown) {
+                    selectionKnown = ids.isNotEmpty() ||
+                        runCatchingCancellable { preferences.readSelectedBuckets().isEmpty() }
+                            .getOrDefault(false)
+                }
                 // The desktop MAS picker adds a grant that was not present in the last
                 // bucket snapshot. Reload the provider so the new row appears immediately.
                 refreshBuckets()
@@ -109,7 +125,13 @@ class SyncedFoldersViewModel(
             }
         }
         viewModelScope.launch {
-            controller.state.collect { state -> _uiState.update { it.copy(backupState = state) } }
+            if (!controller.runsDrainInProcess && hostedStatus != null) {
+                hostedStatus.state().collect { hosted ->
+                    _uiState.update { it.copy(backupState = hosted.state, hostedProblem = hosted.problem) }
+                }
+            } else {
+                controller.state.collect { state -> _uiState.update { it.copy(backupState = state) } }
+            }
         }
         refreshBuckets()
     }
@@ -118,8 +140,8 @@ class SyncedFoldersViewModel(
         _uiState.update { it.copy(enabled = enabled) }
         viewModelScope.launch {
             preferences.setEnabled(enabled)
-            // §3.7: enabling with no prior selection defaults every bucket on.
-            if (enabled && selectedIds.isEmpty()) {
+            // §3.7: on a gallery, enabling with no prior selection defaults every bucket on.
+            if (enabled && selectedIds.isEmpty() && mediaSource.selectsAllBucketsByDefault) {
                 val all = mediaSource.listBuckets(includeVideo).map { it.id }
                 if (all.isNotEmpty()) preferences.setSelectedBuckets(all)
             }
@@ -290,6 +312,7 @@ class SyncedFoldersViewModel(
                             id = b.id,
                             name = b.displayName,
                             itemCount = b.itemCount,
+                            itemCountKnown = b.itemCountKnown,
                             thumbnailUri = b.sampleThumbnailUri,
                             selected = b.id in selectedIds,
                         )
@@ -301,7 +324,10 @@ class SyncedFoldersViewModel(
 
     private fun recomputeRows() {
         _uiState.update { state ->
-            state.copy(buckets = state.buckets.map { it.copy(selected = it.id in selectedIds) })
+            state.copy(
+                buckets = state.buckets.map { it.copy(selected = it.id in selectedIds) },
+                noFolderSelected = selectionKnown && selectedIds.isEmpty(),
+            )
         }
     }
 }
@@ -327,6 +353,8 @@ data class SyncedFoldersUiState(
     val grantedBucketIds: Set<String> = emptySet(),
     val documentFolders: List<DocumentFolderRow> = emptyList(),
     val backupState: BackupState = BackupState.Disabled,
+    /** A problem a hosted drain's row reports that [backupState] cannot say (desktop only). */
+    val hostedProblem: HostedBackupProblem? = null,
     /** Whether *Back up now* is offered — only where this process owns the drain
      *  (see [SyncedFolderController.runsDrainInProcess]). */
     val canBackUpNow: Boolean = false,
@@ -335,7 +363,14 @@ data class SyncedFoldersUiState(
      * constraints for one run ("Use mobile data this once?"). Never written to the settings.
      */
     val backUpNowConfirmation: Set<BackupConstraint>? = null,
-)
+    /** Turning backup on selects nothing here, so the user has to pick a folder (§3.7). */
+    val foldersAreChosenExplicitly: Boolean = false,
+    val noFolderSelected: Boolean = false,
+) {
+    /** Backup is on and has nothing to do until the user chooses a folder. */
+    val needsFolderChoice: Boolean
+        get() = enabled && foldersAreChosenExplicitly && noFolderSelected
+}
 
 /** A user-added SAF document-tree folder backed up via the doc-tree source (3b). */
 data class DocumentFolderRow(
@@ -349,4 +384,5 @@ data class BucketRow(
     val itemCount: Int,
     val thumbnailUri: String?,
     val selected: Boolean,
+    val itemCountKnown: Boolean = true,
 )

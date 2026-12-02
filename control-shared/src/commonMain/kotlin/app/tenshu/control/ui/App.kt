@@ -90,6 +90,12 @@ import app.tenshu.control.ui.screens.settings.errors.ErrorsScreen
 import app.tenshu.control.ui.screens.settings.errors.ErrorsViewModel
 import app.tenshu.control.ui.screens.models.ModelFeatureScreen
 import org.tenshu.inference.InferenceCapability
+import org.tenshu.core.common.app.SettingsTopic
+import app.tenshu.control.topics.ControlTopics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.tenshu.ui.navigation.enterFromAnotherApp
+import app.tenshu.ui.navigation.rememberAppExit
 import app.tenshu.control.ui.screens.models.ModelsScreen
 import app.tenshu.control.ui.screens.models.ModelsViewModel
 import app.tenshu.control.ui.screens.offlinemaps.OfflineMapsScreen
@@ -118,9 +124,9 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /**
- * @param deepLink optional target to open directly — e.g. Drive's "set up
- *   storage" CTA deep-links to [Destination.Services]
- *   (`docs/proposals/storage-capacity-gating.md` §4). Applied only
+ * @param deepLink optional target to open directly, from one of Control's own
+ *   notifications (the notification center, the Sync surface). ⚠ Another app's
+ *   page request is a settings topic instead (`ControlTopics`). Applied only
  *   when the app resolves to its Active landing (Home); a Locked / FirstTime
  *   state takes precedence so a deep-link can't bypass unlock or onboarding.
  *   `null` on desktop and on a normal launch.
@@ -172,6 +178,95 @@ internal fun resolveStartDestination(landing: Destination, deepLink: Destination
 internal fun appLockGateActive(showNav: Boolean, backStack: List<Destination>): Boolean =
     showNav && !backStack.contains(Destination.Welcome)
 
+/**
+ * The page a settings topic opens on Android and desktop (`control-settings-topics.md` ST-D2).
+ *
+ * ⚠ A capability this build does not know opens Models rather than a feature page with nothing to
+ * show: that page's own fallback is a pop, and a topic's page is the only entry on the stack.
+ * `maps.offline/<regionId>` pins that region at the top of the page (ST-5).
+ */
+internal fun topicDestination(topic: SettingsTopic): Destination = when (topic) {
+    SettingsTopic.OfflineMaps -> Destination.OfflineMaps
+    is SettingsTopic.OfflineMapsRegion -> Destination.OfflineMapsRegion(topic.regionId)
+    SettingsTopic.Models -> Destination.Models
+    is SettingsTopic.ModelCapability ->
+        if (InferenceCapability.entries.any { it.id == topic.capabilityId }) {
+            Destination.ModelFeature(topic.capabilityId)
+        } else {
+            Destination.Models
+        }
+    SettingsTopic.Storage -> Destination.Services
+}
+
+/**
+ * Flows a topic must not cut short: entering a topic clears the stack (CO-D11), and dropping the user
+ * out of a pairing, a checkout or an account deletion half-way is worse than making the topic wait.
+ */
+private val flowsATopicWaitsFor: Set<Destination> = setOf(
+    Destination.PairingWizard,
+    Destination.EpcPairing,
+    Destination.SettingsEncryptSetup,
+    Destination.SettingsUnlock,
+    Destination.AccountPicker,
+    Destination.ReiKey,
+    Destination.AccountDeletion,
+    Destination.DisconnectConfirm,
+)
+
+/**
+ * Whether a waiting topic may be entered now (ST-D7). ⚠⚠ Never over the hard lock, onboarding or the
+ * recovery-phrase screens, so a topic cannot skip unlock or interrupt setup, and never in the middle
+ * of a flow the user started ([flowsATopicWaitsFor]). The soft app-lock still covers the page it opens.
+ */
+internal fun topicMayEnter(showNav: Boolean, backStack: List<Destination>): Boolean =
+    appLockGateActive(showNav, backStack) &&
+        backStack.none { it in flowsATopicWaitsFor || it is Destination.Checkout || it is Destination.FreeAccountSignup }
+
+/** What to do with a waiting topic right now. */
+internal sealed interface TopicStep {
+    data class Enter(val destination: Destination) : TopicStep
+    data object Drop : TopicStep
+    data object Wait : TopicStep
+}
+
+/**
+ * The decision the navigation applies to a waiting topic (ST-D7). ⚠ Pure, so each guard is tested:
+ * a topic that is not on the allowlist or has waited too long is dropped, and one that may not enter
+ * yet waits.
+ */
+internal fun nextTopicStep(
+    topic: SettingsTopic?,
+    stale: Boolean,
+    showNav: Boolean,
+    backStack: List<Destination>,
+    sensitiveDialogOpen: Boolean = false,
+    claimed: Boolean = true,
+): TopicStep = when {
+    topic == null || stale -> TopicStep.Drop
+    // ⚠⚠ Control has not come up for it (`ControlTopics`): never enter a topic nobody raised Control for.
+    !claimed -> TopicStep.Wait
+    // ⚠⚠ The forget-this-device confirmation shows the recovery phrase and lives outside the back
+    // stack, so replacing the stack under it would leave it over an unrelated page.
+    sensitiveDialogOpen || !topicMayEnter(showNav, backStack) -> TopicStep.Wait
+    else -> TopicStep.Enter(topicDestination(topic))
+}
+
+/**
+ * Back from a page another app opened (CO-D11). With more than one entry, a plain pop. With one,
+ * leave the app so the system returns the user to the caller (Android), or fall back to Home where
+ * there is no such move (desktop), because popping the last entry crashes `NavDisplay`.
+ */
+internal fun MutableList<Destination>.backOrLeave(exitApp: (() -> Unit)?) {
+    when {
+        size > 1 -> removeAt(lastIndex)
+        exitApp != null -> exitApp()
+        else -> {
+            clear()
+            add(Destination.Home)
+        }
+    }
+}
+
 @Composable
 private fun AppContent(initialDestination: Destination) {
     // ForgetThisDevice — a confirmation, not a destination, so it lives as screen-level state.
@@ -210,6 +305,7 @@ private fun AppContent(initialDestination: Destination) {
     val pairingApprovalError by pairingMonitor.approvalError.collectAsState()
     val backStack = remember { mutableStateListOf<Destination>(initialDestination) }
     val currentDestination = backStack.lastOrNull()
+    val exitApp = rememberAppExit()
 
     val showNav = currentDestination != null &&
             currentDestination != Destination.RecoveryPhrase &&
@@ -218,6 +314,42 @@ private fun AppContent(initialDestination: Destination) {
             currentDestination != Destination.Recovery &&
             currentDestination != Destination.Locked &&
             currentDestination != Destination.SetupUnlock
+
+    // Settings topics (control-settings-topics.md ST-D7): another app asked for one of these pages.
+    // ⚠⚠ Entered as the only screen (CO-D11), so back returns the user to that app, and only once
+    // the active app is up: a topic that arrives while Control is locked or onboarding waits here.
+    val controlTopics: ControlTopics = koinInject()
+    val pendingTopic by controlTopics.pending.collectAsState()
+    // ⚠⚠ Only a STARTED screen takes a topic. Measured 2026-11-24: Android can stack a second Control
+    // activity over the first, both collect the one process-wide inbox, and the hidden one consumed the
+    // topic while the visible one stayed on Home.
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val visible = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    // Tells the inbox a screen is up, which claims a fresh topic and refuses new ones meanwhile.
+    androidx.compose.runtime.DisposableEffect(visible) {
+        if (visible) controlTopics.onScreenVisible(true)
+        onDispose { if (visible) controlTopics.onScreenVisible(false) }
+    }
+    LaunchedEffect(pendingTopic, currentDestination, showNav, showForgetDialog, visible) {
+        if (!visible) return@LaunchedEffect
+        val target = pendingTopic ?: return@LaunchedEffect
+        val step = nextTopicStep(
+            topic = SettingsTopic.parse(target),
+            stale = controlTopics.isStale(),
+            showNav = showNav,
+            backStack = backStack,
+            sensitiveDialogOpen = showForgetDialog,
+            claimed = controlTopics.isClaimed(),
+        )
+        when (step) {
+            is TopicStep.Enter -> {
+                backStack.enterFromAnotherApp(step.destination)
+                controlTopics.consume(target)
+            }
+            TopicStep.Drop -> controlTopics.consume(target)
+            TopicStep.Wait -> Unit
+        }
+    }
 
     val topLevelDestinations = remember {
         listOf(
@@ -538,26 +670,33 @@ private fun AppContent(initialDestination: Destination) {
                 entry<Destination.OfflineMaps> { _ ->
                     OfflineMapsScreen(
                         viewModel = koinViewModel<OfflineMapsViewModel>(),
-                        onBack = { backStack.removeLastOrNull() },
+                        onBack = { backStack.backOrLeave(exitApp) },
+                    )
+                }
+                entry<Destination.OfflineMapsRegion> { destination ->
+                    OfflineMapsScreen(
+                        viewModel = koinViewModel<OfflineMapsViewModel>(),
+                        onBack = { backStack.backOrLeave(exitApp) },
+                        focusRegionId = destination.regionId,
                     )
                 }
                 entry<Destination.Models> { _ ->
                     ModelsScreen(
                         viewModel = koinViewModel<ModelsViewModel>(),
                         onOpenFeature = { backStack.add(Destination.ModelFeature(it.id)) },
-                        onBack = { backStack.removeLastOrNull() },
+                        onBack = { backStack.backOrLeave(exitApp) },
                     )
                 }
                 entry<Destination.ModelFeature> { destination ->
                     // ⚠ An id this build does not know has no screen to show; go back.
                     val capability = InferenceCapability.entries.firstOrNull { it.id == destination.capabilityId }
                     if (capability == null) {
-                        LaunchedEffect(Unit) { backStack.removeLastOrNull() }
+                        LaunchedEffect(Unit) { backStack.backOrLeave(exitApp) }
                     } else {
                         ModelFeatureScreen(
                             viewModel = koinViewModel<ModelsViewModel>(qualifier = app.tenshu.control.di.MODEL_FEATURE_VIEW_MODEL),
                             capability = capability,
-                            onBack = { backStack.removeLastOrNull() },
+                            onBack = { backStack.backOrLeave(exitApp) },
                         )
                     }
                 }

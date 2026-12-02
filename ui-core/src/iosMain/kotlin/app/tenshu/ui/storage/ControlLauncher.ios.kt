@@ -6,8 +6,10 @@ import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 
 /**
- * Open Control on its **Services** screen from another first-party iOS app — the route
- * [RealmStorageBanner]'s action needs, and the one platform where it did not exist at all.
+ * Open Control from another first-party iOS app, the route [RealmStorageBanner]'s action needs.
+ *
+ * ⚠ The URL names no page: Control on iOS has no `onOpenURL`, so every `tenshu-control://` URL
+ * lands on the same screen (`control-settings-topics.md` §3), and a path would only pretend.
  *
  * ## ⚠⚠ iOS can do this; the standing summary is too strong
  *
@@ -24,11 +26,12 @@ import platform.UIKit.UIApplication
  * That entry belongs in each app's **`project.yml`** — `Info.plist` is generated and gitignored.
  */
 @Composable
-actual fun rememberControlServicesLauncher(): (() -> Unit)? {
-    val url = remember { NSURL.URLWithString("tenshu-control://$CONTROL_SERVICES_DEEPLINK") }
+actual fun rememberControlLauncher(): (() -> Unit)? {
+    val url = remember { NSURL.URLWithString("tenshu-control://") }
     val reachable = remember(url) {
         url != null && UIApplication.sharedApplication.canOpenURL(url)
     }
     if (!reachable || url == null) return null
     return remember(url) { { UIApplication.sharedApplication.openURL(url) } }
 }
+

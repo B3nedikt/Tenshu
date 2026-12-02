@@ -1,5 +1,7 @@
 package app.tenshu.fit
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -23,6 +25,8 @@ import app.tenshu.fit.di.fitClientModule
 import app.tenshu.fit.di.fitModules
 import app.tenshu.fit.di.platformClientModule
 import app.tenshu.fit.ui.App
+import app.tenshu.ui.map.LocalBasemapWindow
+import app.tenshu.ui.map.installDesktopDiagnostics
 import app.tenshu.ui.theme.TenshuTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +55,9 @@ import java.io.File
 // and import it through the repository's streaming importFiles (parser → shared HealthImportWriter,
 // reported via importStatus). The reactive projector flows re-emit as rows land — no manual refresh.
 fun main() {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
+    installDesktopDiagnostics()
     // Fit's data graph over the Control-desktop proxy (UDS): `:health-service` is the app's store,
     // MapRegionService is the best-effort basemap source (maps-region-delivery.md §7). Control-desktop
     // must be running — health reads/writes go there and nowhere else (fit-app.md §10). fitDesktopModule
@@ -76,9 +83,12 @@ fun main() {
                 LocalViewModelStoreOwner provides viewModelStoreOwner,
                 LocalSavedStateRegistryOwner provides savedStateRegistryOwner,
                 LocalLifecycleOwner provides savedStateRegistryOwner,
+                LocalBasemapWindow provides window,
             ) {
                 TenshuTheme {
-                    App()
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App()
+                    }
                 }
             }
         }

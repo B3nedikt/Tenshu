@@ -90,7 +90,7 @@ struct ContactDetailView: View {
                 .disabled(state?.verifying?.hasSas != true)
         } message: {
             if let prompt = state?.verifying, prompt.hasSas {
-                Text("Read these six digits to them — over a call, or in person. They see the same six on their side. Only confirm if they match.\n\n\(prompt.sas)")
+                Text("Read these six digits to them over a call or in person. They see the same six on their side. Only confirm if they match.\n\n\(prompt.sas)")
             } else {
                 // No digits: still loading, or the realm is locked. Either way there is nothing to
                 // compare, and confirm stays disabled above.
@@ -125,10 +125,10 @@ private struct TrustSummaryView: View {
     // whose members are types rather than cases. See `TrustBadgeView` for the full note.
     private var label: String {
         switch onEnum(of: trust) {
-        case .verified: return "Verified"
-        case .needsReverification: return "Key changed"
-        case .unverified: return "Not verified"
-        case .notConnected: return "Not connected"
+        case .verified: return String(localized: "Verified")
+        case .needsReverification: return String(localized: "Key changed")
+        case .unverified: return String(localized: "Not verified")
+        case .notConnected: return String(localized: "Not connected")
         }
     }
 }

@@ -95,7 +95,7 @@ val timelineSchemaConfigs: List<ModuleConfiguration> = listOf(
     // never show it; the on-device read is the gate.
     fileServiceCommonModule,
     fileServiceClientModule,
-    // Realm storage, for `RealmStorageBannerHost`. ⚠⚠ Registration is the load-bearing
+    // Realm storage, for `rememberRealmStorageState`. ⚠⚠ Registration is the load-bearing
     // half: without it the read fails at DISPATCH on a device, not at compile, and every
     // caller catches — so the banner would simply never appear. Control hosts
     // :storage-service-proxy and Drive already registers this pair, so declaring it here

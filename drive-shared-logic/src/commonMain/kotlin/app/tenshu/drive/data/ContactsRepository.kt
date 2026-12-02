@@ -13,6 +13,8 @@ import org.tenshu.contact.AwaitInviteAck
 import org.tenshu.contact.ContactInvite
 import org.tenshu.contact.InviteAckResult
 import org.tenshu.contact.Person
+import org.tenshu.contact.PersonAvatar
+import org.tenshu.contact.imageData
 import org.tenshu.contact.RedeemContactInvite
 import org.tenshu.contact.TenshuIdentity
 import org.tenshu.contact.fingerprint
@@ -40,12 +42,14 @@ import org.tenshu.core.GenericError
 import org.tenshu.core.TError
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.fields
+import org.tenshu.core.collection.list.filter
 import org.tenshu.core.collection.list.flow
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.select
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.fold
+import org.tenshu.core.oneOf
 import org.tenshu.core.getOrNull
 import org.tenshu.preference.OwnerPreferences
 import org.tenshu.preference.client.preferenceService
@@ -86,6 +90,24 @@ interface ContactsRepository {
      * because both the grant and the accept address derivation need that seed.
      */
     suspend fun connectedContacts(): RepositoryResult<List<ContactModel>>
+
+    /**
+     * The photo on the user's **own** Contacts card for each of [personIds] that has one, keyed by
+     * `personId` — how the Share screen draws a person the way the platforms' share sheets do
+     * (`drive-manage-access-ux.md` §10.4). A person missing from the map has no photo and is drawn
+     * as a monogram.
+     *
+     * ⚠⚠ Local only, and never anyone's *own* picture: these are the `PersonAvatar` rows the user's
+     * Contacts app holds (an imported card's `PHOTO`, or one they set), read from this device's
+     * replica. Nothing is fetched from the person, and the invitation handshake carries no photo
+     * (threat model A24/A25), so a contact made only by a handshake has none until the user gives
+     * their card one.
+     *
+     * Reads only the asked-for rows (`personId oneOf …`), so a large address book's photos never
+     * cross the wire for a screen that shows three people. A failed read is an [RepositoryResult.Error],
+     * not an empty map, so a caller can tell "no photos" from "could not look" and try again.
+     */
+    suspend fun contactPhotos(personIds: Set<String>): RepositoryResult<Map<String, ByteArray>>
 
     /** Issue an invite; returns the one-session messaging link (never persisted). */
     suspend fun createInvite(intentKind: String, intentLabel: String): RepositoryResult<String>
@@ -170,6 +192,11 @@ data class ContactModel(
     val displayName: String,
     val fingerprint: String,
     val grantable: Boolean,
+    /**
+     * Every key fingerprint linked to this contact, [fingerprint] among them. A merged contact has more than one, and a
+     * member may have joined with any of them, so the Share screen resolves a member by all of them.
+     */
+    val keys: Set<String> = setOf(fingerprint),
 )
 
 data class InviteAckModel(
@@ -314,9 +341,26 @@ class TenshuContactsRepository(
                 displayName = person.displayName.get(),
                 fingerprint = primary.fingerprint.get(),
                 grantable = grantableIdentity != null,
+                keys = keyring.map { it.fingerprint.get() }.toSet(),
             )
         }
         return RepositoryResult.Success(models)
+    }
+
+    override suspend fun contactPhotos(personIds: Set<String>): RepositoryResult<Map<String, ByteArray>> {
+        // `oneOf` over nothing is false, but skipping the read says so without a round trip.
+        if (personIds.isEmpty()) return RepositoryResult.Success(emptyMap())
+        val wanted = personIds.toList()
+        val rows = client.contactService.avatars
+            .filter<PersonAvatar> { this.personId oneOf wanted }
+            .select { fields(PersonAvatar.Field.PERSON_ID, PersonAvatar.Field.IMAGE_DATA) }
+            .getAll()
+            .getOrNull()
+            ?.toList()
+            ?: return RepositoryResult.Error(RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED))
+        return RepositoryResult.Success(
+            contactPhotosOf(rows.map { it.personId.get() to it.imageData.get() }),
+        )
     }
 
     override suspend fun createInvite(
@@ -432,6 +476,18 @@ class TenshuContactsRepository(
     )
 
 }
+
+/**
+ * The drawable photos among [rows] (`personId` → image bytes): never an empty image, and never one
+ * over [PersonAvatar.MAX_IMAGE_BYTES] — a row above the service's own write cap did not come through
+ * `SetPersonAvatar`, and decoding it per row is not worth a list glyph. What is left out is drawn as a
+ * monogram.
+ *
+ * ⚠ It does not narrow to the asked-for people: the read's `oneOf` filter does that, and a second
+ * filter here would hide that one breaking (`ContactPhotosTest` asserts on what the chain returns).
+ */
+internal fun contactPhotosOf(rows: List<Pair<String, ByteArray>>): Map<String, ByteArray> =
+    rows.filter { (_, bytes) -> bytes.isNotEmpty() && bytes.size <= PersonAvatar.MAX_IMAGE_BYTES }.toMap()
 
 /**
  * The catalogue key for a failed `CompleteContactHandshake`.

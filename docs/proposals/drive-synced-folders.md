@@ -261,6 +261,12 @@ unselect individually" plan while keeping the *first* step a deliberate opt-in.
 The reasoning is recorded here because the default is a consent decision, not a
 UI preference.
 
+⚠⚠ **The default-on is for OS galleries only.** A desktop bucket is a real directory, so
+"every bucket" would be the user's whole Pictures folder: there, enabling selects nothing and
+the screen asks for a folder. `MediaSourceProvider.selectsAllBucketsByDefault` carries the rule
+and is `false` unless a provider claims it (Android). iOS applies its own default in
+`DriveBackupSurface.setEnabled`, which selects the user library alone.
+
 ### 3.8 Network / charging policy reuses the `ConstraintSpec` vocabulary
 
 "Back up over Wi-Fi only" and "Only while charging" are two new **device-scoped**
@@ -499,7 +505,7 @@ too large to inline under the existing toggles). Layout, top to bottom:
 4. **"Back up new folders automatically"** (`BackupNewFolders`) — Google Photos
    parity.
 5. **Folder list** — one row per `MediaBucket`: thumbnail, name, item count, a
-   trailing switch. All image buckets default selected (§3.7). This is the
+   trailing switch. On a gallery, all image buckets default selected (§3.7). This is the
    Google-Photos per-folder model the user asked for.
 6. **Status footer** — current backup state from `SyncedFolderController.state`
    ("Backing up 12 of 40…", "Up to date", "Paused — on cellular", "Out of

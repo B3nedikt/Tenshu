@@ -115,61 +115,59 @@ func vGap(_ height: CGFloat) -> some View {
 
 // MARK: - Canonical strings (mirror the CMP string resources)
 
+// ⚠ Every value goes through `String(localized:)` (`NSLocalizedString` where it is a format): the
+// views show these through `Text(String)`, which is verbatim, so a bare literal stays English in
+// German. A new entry needs the same, plus its German in `Resources/Localizable.xcstrings`.
 enum OnboardingStrings {
     // Welcome
-    static let welcomeTitle = "Welcome to Tenshu"
-    static let welcomeBody =
-        "Tenshu is a private place for your files. Everything is encrypted on this device, so nobody else can read it, including us."
-    static let welcomeStartFresh = "Start fresh on this device"
-    static let welcomeExistingDevice = "I have Tenshu on another device"
-    static let welcomeRecoverPhrase = "Recover from a recovery phrase"
+    static let welcomeTitle = String(localized: "Welcome to Tenshu")
+    static let welcomeBody = String(localized: "Tenshu is a private place for your files. Everything is encrypted on this device, so nobody else can read it, including us.")
+    static let welcomeStartFresh = String(localized: "Start fresh on this device")
+    static let welcomeExistingDevice = String(localized: "I have Tenshu on another device")
+    static let welcomeRecoverPhrase = String(localized: "Recover from a recovery phrase")
 
     // New user — device-protection default (control-keep-device-unlocked.md §4.1)
-    static let protectTitle = "Protected by your device"
-    static let protectBody =
-        "Tenshu secures your keys with this device's secure storage, so your files start syncing right away, even after a restart, with no passphrase to remember."
-    static let protectAddLock = "Add a passphrase for extra security"
-    static let protectBack = "Use device protection instead"
+    static let protectTitle = String(localized: "Protected by your device")
+    static let protectBody = String(localized: "Tenshu secures your keys with this device's secure storage, so your files start syncing right away, even after a restart, with no passphrase to remember.")
+    static let protectAddLock = String(localized: "Add a passphrase for extra security")
+    static let protectBack = String(localized: "Use device protection instead")
 
     // New user — passphrase setup (the expert opt-in; no biometric delegate on iOS yet)
-    static let setupUnlockTitle = "Lock Tenshu when you're not using it"
-    static let setupUnlockPassphraseBody =
-        "Pick a passphrase to seal your realm on this device. You'll enter it when Tenshu locks."
-    static let setupUnlockPassphraseLabel = "Passphrase"
-    static let setupUnlockConfirmLabel = "Confirm passphrase"
-    static let setupUnlockSettingUp = "Setting up…"
-    static let setupUnlockSetPassphrase = "Set passphrase"
+    static let setupUnlockTitle = String(localized: "Lock Tenshu when you're not using it")
+    static let setupUnlockPassphraseBody = String(localized: "Pick a passphrase to seal your realm on this device. You'll enter it when Tenshu locks.")
+    static let setupUnlockPassphraseLabel = String(localized: "Passphrase")
+    static let setupUnlockConfirmLabel = String(localized: "Confirm passphrase")
+    static let setupUnlockSettingUp = String(localized: "Setting up…")
+    static let setupUnlockSetPassphrase = String(localized: "Set passphrase")
 
     // New user — bootstrapping + success
-    static let newUserRegistering = "Registering your realm"
-    static let newUserYoureSetUp = "You're set up"
+    static let newUserRegistering = String(localized: "Registering your realm")
+    static let newUserYoureSetUp = String(localized: "You're set up")
     // ⚠⚠ "Your realm is ready." was true of the realm and misleading about the outcome: a realm
     // created here is held local-only by `StorageSyncGate` until an account is bound, so a user who
     // taps straight through gets a Tenshu that will never reach their other devices and is never
     // told so (ios-services-status-and-purchase.md §3.5). Local-first is the design (ADR 0019), so
     // this states it as the fact it is rather than as a warning — and `newUserTurnOnSync` beside it
     // is the way to change it. Mirrors the CMP `new_user_youre_set_up_body`.
-    static let newUserYoureSetUpBody =
-        "Your realm is ready on this device. Until you turn on sync, everything stays here. Nothing leaves this device."
-    static let newUserTurnOnSync = "Turn on sync"
-    static let newUserContinue = "Continue"
+    static let newUserYoureSetUpBody = String(localized: "Your realm is ready on this device. Until you turn on sync, everything stays here. Nothing leaves this device.")
+    /// Replaces [newUserYoureSetUpBody] once an account is bound (sign-in pops back here).
+    static let newUserYoureSetUpSignedInBody = String(localized: "You're signed in, so sync is on. Everything is encrypted on this device before it leaves.")
+    static let newUserTurnOnSync = String(localized: "Turn on sync")
+    static let newUserContinue = String(localized: "Continue")
 
     // Recovery — entry
-    static let recoveryEntryTitle = "Recover your realm"
-    static let recoveryEntryBody =
-        "If you've lost access to all your devices, enter your 24-word recovery phrase below to recover your realm."
-    static let recoveryEntrySlowNote =
-        "This is a slow operation by design: it takes a few seconds to derive your master key from your recovery phrase. That delay is what protects your phrase from brute-force guessing."
-    static let recoveryEntryWarning = "Don't share this phrase with anyone, including Tenshu."
-    static let recoveryEntryRecover = "Recover"
-    static let recoveryEntryPaste = "Paste from clipboard"
-    static func recoveryWordCount(_ n: Int) -> String { "\(n) of 24 words" }
+    static let recoveryEntryTitle = String(localized: "Recover your realm")
+    static let recoveryEntryBody = String(localized: "If you've lost access to all your devices, enter your 24-word recovery phrase below to recover your realm.")
+    static let recoveryEntrySlowNote = String(localized: "This is a slow operation by design: it takes a few seconds to derive your master key from your recovery phrase. That delay is what protects your phrase from brute-force guessing.")
+    static let recoveryEntryWarning = String(localized: "Don't share this phrase with anyone, including Tenshu.")
+    static let recoveryEntryRecover = String(localized: "Recover")
+    static let recoveryEntryPaste = String(localized: "Paste from clipboard")
+    static func recoveryWordCount(_ n: Int) -> String { String(localized: "\(n) of 24 words") }
 
     // Recovery — processing + success
-    static let recoveryProcessingHeading = "Recovering your realm…"
-    static let recoveryProcessingBody = "This may take 5–10 seconds."
-    static let recoverySuccessHeading = "Welcome back"
-    static let recoverySuccessBody =
-        "Your realm is recovered. This device is now your only realm device. If you find your other devices later, you'll need to re-pair them."
-    static let recoverySuccessContinue = "Continue"
+    static let recoveryProcessingHeading = String(localized: "Recovering your realm…")
+    static let recoveryProcessingBody = String(localized: "This may take 5–10 seconds.")
+    static let recoverySuccessHeading = String(localized: "Welcome back")
+    static let recoverySuccessBody = String(localized: "Your realm is recovered. This device is now your only realm device. If you find your other devices later, you'll need to re-pair them.")
+    static let recoverySuccessContinue = String(localized: "Continue")
 }

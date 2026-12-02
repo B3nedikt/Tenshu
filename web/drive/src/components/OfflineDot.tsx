@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { hasLocalData } from '../lib/proxy'
 import { queryKeys } from '../lib/queryKeys'
 import { useInView } from '../lib/useInView'
@@ -14,6 +15,7 @@ import { useInView } from '../lib/useInView'
 // ⚠ Silent when the bytes ARE local: the common case earns no ink. Only the cloud state — the
 // one with a consequence, namely "this needs the network" — gets a mark.
 export function OfflineDot({ path, isFolder }: { path: string; isFolder: boolean }) {
+  const { t } = useTranslation()
   const [ref, inView] = useInView<HTMLSpanElement>()
 
   const { data: local } = useQuery({
@@ -30,7 +32,7 @@ export function OfflineDot({ path, isFolder }: { path: string; isFolder: boolean
   return (
     <span ref={ref} className="inline-flex w-4 shrink-0 justify-center" aria-hidden={local !== false}>
       {local === false && (
-        <span title="Not on this device — opening will download it" className="text-xs text-text-3">
+        <span title={t('offline.notOnDevice')} className="text-xs text-text-3">
           ☁
         </span>
       )}

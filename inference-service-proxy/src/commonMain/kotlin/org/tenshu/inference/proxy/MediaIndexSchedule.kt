@@ -122,3 +122,48 @@ private suspend fun ExecutionContext.scheduleMediaIndexPass(periodMs: Long) {
         ),
     )
 }
+
+const val DOCUMENT_INDEX_DEDUP_KEY = "tenshu/inference/documentIndexPass"
+
+/**
+ * Registers the periodic document pass (`drive-content-search.md` §14) — [registerMediaIndexSchedule]'s
+ * twin, under the same constraints and period, with its own dedup key so the two are two rows.
+ *
+ * ⚠ Never throws: a failure is logged and the pass simply never runs, as for the image pass.
+ */
+suspend fun ExecutionContext.registerDocumentIndexSchedule(
+    periodMs: Long = MEDIA_INDEX_PERIOD_MS,
+) {
+    try {
+        executeAsync<Data>(
+            operationId = Schedule.ID,
+            caller = null,
+            params = mapOf(
+                Schedule.Params.OP_ID to org.tenshu.inference.DocumentIndexPass.ID.toTString(context),
+                Schedule.Params.SCHEDULE_SPEC to ScheduleSpec.create(
+                    context = context,
+                    kind = ScheduleSpec.KIND_PERIODIC,
+                    minPeriodMs = periodMs,
+                ),
+                Schedule.Params.CONSTRAINT_SPEC to ConstraintSpec.create(
+                    context = context,
+                    network = ConstraintSpec.NETWORK_NONE,
+                    power = ConstraintSpec.POWER_CHARGING,
+                    idle = ConstraintSpec.IDLE_DEVICE_IDLE,
+                    battery = ConstraintSpec.BATTERY_NOT_LOW,
+                ),
+                Schedule.Params.RETRY_POLICY to RetryPolicy.create(
+                    context = context,
+                    backoff = RetryPolicy.BACKOFF_LINEAR,
+                    initialBackoffMs = MEDIA_INDEX_RETRY_MS,
+                ),
+                Schedule.Params.DEDUP_KEY to DOCUMENT_INDEX_DEDUP_KEY.toTString(context),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        println("DocumentIndexPass -> schedule registration failed, document indexing will not run: $e")
+    }
+}
+

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.tenshu.timeline</id>
+  <name>Tenshu Timeline</name>
+  <summary>Where you went, kept private</summary>
+  <summary xml:lang="de">Wo du warst, privat gehalten</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="app.tenshu">
+    <name>Tenshu</name>
+  </developer>
+  <description>
+    <p>Tenshu Timeline shows where you went. Your location history is encrypted before it syncs.</p>
+    <p>Tenshu Timeline needs Tenshu Control, which holds your keys and connects your devices. It is installed with Timeline.</p>
+  </description>
+  <launchable type="desktop-id">app.tenshu.timeline.desktop</launchable>
+  <url type="homepage">https://tenshu.app</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

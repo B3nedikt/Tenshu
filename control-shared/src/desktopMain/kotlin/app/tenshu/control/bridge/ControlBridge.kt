@@ -125,8 +125,35 @@ fun NativeBridgeServer.registerControlMethods(
     /** Wall clock for the divergence recency bound; injectable so tests need no live proxy. */
     nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
-    val syncManager = koin.get<SyncManager>()
-    val syncHealthHolder = koin.get<SyncHealthHolder>()
+    val syncState = ControlSyncState(koin, nowMs)
+
+    register("getSyncState") { _ -> syncState.read() }
+
+    // The tray's Pause/Resume-sync action (§5.3). Sets the shared device-local
+    // pause switch, which the in-process scheduler's gate honours on its next
+    // tick. `paused` param defaults to true so a bare call pauses.
+    register("setSyncPaused") { params ->
+        val paused = params["paused"]?.toBooleanStrictOrNull() ?: true
+        val state = syncState.pauseState()
+        state?.setPaused(paused)
+        mapOf("ok" to true, "paused" to (state?.isPaused() ?: false))
+    }
+}
+
+/**
+ * What `getSyncState` answers, built from the proxy graph in [koin].
+ *
+ * A class of its own because two callers read it: the bridge method, for the macOS and Windows tray
+ * agents, and the Linux tray, which lives in this process and has no bridge client. Both get the
+ * same map, so the three trays cannot disagree about the state.
+ */
+class ControlSyncState(
+    private val koin: Koin,
+    /** Wall clock for the divergence recency bound; injectable so tests need no live proxy. */
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+) {
+    private val syncManager = koin.get<SyncManager>()
+    private val syncHealthHolder = koin.get<SyncHealthHolder>()
     // Peer *name* for a divergence warning. Resolved here rather than carried on
     // `DivergenceWarning` on purpose: a security-detector type has no business holding
     // presentation data, and the tray cannot name a device from an opaque UUID.
@@ -134,7 +161,7 @@ fun NativeBridgeServer.registerControlMethods(
     // ⚠ Only ever called when a warning exists, which is rare — `getSyncState` is on the tray's
     // poll path and this reads through the proxy. ⚠ Bounded and total: a slow or missing
     // repository degrades to the short device id, never to a hung tray refresh.
-    val deviceNameLookup: (String) -> String? = lookup@{ deviceId ->
+    private val deviceNameLookup: (String) -> String? = lookup@{ deviceId ->
         val repository = koin.getOrNull<SyncRepository>() ?: return@lookup null
         runCatching {
             runBlocking {
@@ -156,7 +183,7 @@ fun NativeBridgeServer.registerControlMethods(
     // Pinned by ControlBridgePauseTest.
     fun pauseState(): SyncPauseState? = koin.getOrNull<SyncPauseState>()
 
-    register("getSyncState") { _ ->
+    fun read(): Map<String, Any?> {
         val unlock = syncManager.getUnlockStatus()
         val enabled = syncManager.isEnabled()
         val health = syncHealthHolder.current()
@@ -187,7 +214,7 @@ fun NativeBridgeServer.registerControlMethods(
             syncing = health.isSyncing,
             pendingBlockCount = health.pendingBlockCount,
         )
-        mapOf(
+        return mapOf(
             "state" to state.name,
             "enabled" to enabled,
             "setUp" to unlock.isSetUp,
@@ -219,16 +246,6 @@ fun NativeBridgeServer.registerControlMethods(
             "schemaFenced" to fencedServiceIds?.isNotEmpty(),
             "schemaFencedServiceIds" to fencedServiceIds.orEmpty().joinToString(","),
         )
-    }
-
-    // The tray's Pause/Resume-sync action (§5.3). Sets the shared device-local
-    // pause switch, which the in-process scheduler's gate honours on its next
-    // tick. `paused` param defaults to true so a bare call pauses.
-    register("setSyncPaused") { params ->
-        val paused = params["paused"]?.toBooleanStrictOrNull() ?: true
-        val state = pauseState()
-        state?.setPaused(paused)
-        mapOf("ok" to true, "paused" to (state?.isPaused() ?: false))
     }
 }
 

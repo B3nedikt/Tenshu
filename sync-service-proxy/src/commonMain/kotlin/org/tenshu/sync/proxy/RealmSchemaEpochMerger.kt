@@ -3,6 +3,7 @@ package org.tenshu.sync.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
+import org.tenshu.core.TString
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.schema.ServiceVersion
@@ -39,28 +40,25 @@ import org.tenshu.sync.common.SemanticMerger
  * to last-writer-wins, which would *erase* a peer's bump of a different
  * service.
  *
- * ⚠ **Known bound, inherited from the merge seam:** `SyncProcessor` only
- * consults a merger when the incoming block is HLC-*newer* than the last
- * ingested state for the row; a strictly older block is dropped before reaching
- * here. So an epoch bump that loses the HLC race can be missed even though its
- * vector was not dominated. This can only *delay* fencing, never fence
- * wrongly — and it self-heals through ordinary use, because the bump trigger is
- * a **write**: the next time that device writes the service's data it finds its
- * own row behind and re-bumps (§7.2). Closing it properly means max-merging on
- * the stale branch too, which is a change to the shared conflict path rather
- * than to this merger.
+ * ⚠ **[mergesOlderStates]:** a bump that loses the HLC race is still merged in on every
+ * device, so a vector entry is never missed because of the order two bumps reached the relay.
+ * The merged row keeps the key of the row it was merged into, so a shared realm's epoch stays
+ * that realm's.
  */
 class RealmSchemaEpochMerger : SemanticMerger {
 
     override val typeId: String = RealmSchemaEpoch.ID
 
+    /** MAX per entry is a join, and the row holds nothing else but its key. */
+    override val mergesOlderStates: Boolean get() = true
+
     override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
         val existingVector = vectorOf(executionContext, existing)
         val incomingVector = vectorOf(executionContext, incoming)
         // A malformed side (no readable vector) must not erase the other's:
-        // fall back to whichever we can read, else the incoming value verbatim.
-        if (existingVector == null) return incoming
+        // fall back to whichever we can read, else keep the stored value.
         if (incomingVector == null) return existing
+        if (existingVector == null) return incoming
 
         val merged = LinkedHashMap<String, Int>()
         (existingVector.toMap().entries + incomingVector.toMap().entries).forEach { (id, version) ->
@@ -69,6 +67,8 @@ class RealmSchemaEpochMerger : SemanticMerger {
 
         return RealmSchemaEpoch.create(
             context = executionContext.context,
+            // The key is the same on both sides by construction, and names the realm.
+            epochId = epochIdOf(existing) ?: epochIdOf(incoming) ?: RealmSchemaEpoch.SINGLETON_KEY,
             versions = VersionVector.create(
                 context = executionContext.context,
                 coreVersion = maxOf(
@@ -83,6 +83,13 @@ class RealmSchemaEpochMerger : SemanticMerger {
             ),
         )
     }
+
+    private fun epochIdOf(data: Data): String? = when (data) {
+        is RealmSchemaEpoch -> data.epochId
+        is Entity<*> -> data.getFieldValue<TString>(RealmSchemaEpoch.Fields.EPOCH_ID)
+        is Composite -> data.getOptionalField<TString>(RealmSchemaEpoch.Fields.EPOCH_ID)
+        else -> null
+    }?.get()
 
     /**
      * The row's decoded vector, whether it arrived as a plain composite (the

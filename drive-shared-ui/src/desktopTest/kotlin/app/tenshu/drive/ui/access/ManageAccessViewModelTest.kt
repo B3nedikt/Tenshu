@@ -12,11 +12,15 @@ import app.tenshu.drive.ui.FakeContactsRepository
 import app.tenshu.drive.ui.FakeFilesRepository
 import app.tenshu.drive.ui.FakeMembershipRepository
 import org.tenshu.viewmodel.test.vmTest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
 import org.tenshu.contact.ContactInvite
 import kotlin.test.AfterTest
@@ -247,6 +251,157 @@ class ManageAccessViewModelTest {
 
         assertNull(vm.uiState.value.removingMemberId)
         assertNotNull(vm.uiState.value.removeError)
+    }
+
+    @Test
+    fun removingAsksFirst_andNothingHappensUntilConfirmed() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository(
+            membersResult = RepositoryResult.Success(
+                listOf(MemberModel("m1", "", "fp-bob", role = "member"))
+            )
+        )
+        val contacts = FakeContactsRepository().apply {
+            connectedContactsResult = RepositoryResult.Success(
+                listOf(ContactModel("p1", "Bob", "fp-bob", grantable = true))
+            )
+        }
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), contacts, membership, "/Holiday"))
+        advanceUntilIdle()
+
+        vm.onRemoveMemberRequested("m1")
+        advanceUntilIdle()
+
+        assertEquals(PendingMemberRemoval("m1", "Bob", hasAccepted = true), vm.uiState.value.pendingRemoval)
+        assertTrue(membership.removeCalls.isEmpty(), "a tap alone removes nobody")
+
+        vm.onRemoveMemberConfirmed()
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.pendingRemoval)
+        assertEquals(listOf(FakeMembershipRepository.RemoveCall("r1", "m1")), membership.removeCalls)
+    }
+
+    @Test
+    fun dismissingTheConfirmationRemovesNobody() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository(
+            membersResult = RepositoryResult.Success(
+                listOf(MemberModel("m1", "Bob", "fp-bob", role = "member"))
+            )
+        )
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        advanceUntilIdle()
+
+        vm.onRemoveMemberRequested("m1")
+        vm.onRemoveMemberDismissed()
+        vm.onRemoveMemberConfirmed()
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.pendingRemoval)
+        assertTrue(membership.removeCalls.isEmpty())
+    }
+
+    @Test
+    fun removingSomeoneStillInvitedSaysTheyHaveNotJoined() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository().apply {
+            invitationsResult = RepositoryResult.Success(listOf(InvitationModel("m2", "fp-carol")))
+        }
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        runCurrent()
+
+        vm.onRemoveMemberRequested("m2")
+
+        assertEquals(false, vm.uiState.value.pendingRemoval?.hasAccepted)
+    }
+
+    @Test
+    fun anInvitedRowBecomesAMemberWhileTheScreenIsOpen() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository().apply {
+            invitationsResult = RepositoryResult.Success(listOf(InvitationModel("m1", "fp-bob")))
+        }
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        runCurrent()
+        assertEquals(listOf("m1"), vm.uiState.value.invited.map { it.memberId })
+
+        membership.membersResult = RepositoryResult.Success(
+            listOf(MemberModel("m1", "Bob", "fp-bob", role = "member"))
+        )
+        membership.invitationsResult = RepositoryResult.Success(emptyList())
+        advanceTimeBy(6_000L)
+        runCurrent()
+
+        assertEquals(listOf("m1"), vm.uiState.value.members.map { it.memberId })
+        assertTrue(vm.uiState.value.invited.isEmpty())
+
+        val pollsWhenSettled = membership.pollCount
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(pollsWhenSettled, membership.pollCount, "nothing is polled once nobody is waiting")
+    }
+
+    @Test
+    fun aSlowRosterReadCannotBringBackSomeoneJustRemoved() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository(
+            membersResult = RepositoryResult.Success(listOf(MemberModel("m1", "Bob", "fp-bob", role = "member")))
+        ).apply {
+            invitationsResult = RepositoryResult.Success(listOf(InvitationModel("m2", "fp-carol")))
+        }
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        runCurrent()
+
+        val slowRead = CompletableDeferred<Unit>()
+        membership.holdMembersRead = slowRead
+        advanceTimeBy(6_000L)
+        runCurrent() // the watch has read a roster that still holds Bob, and its reply is on the way
+        membership.holdMembersRead = null
+        membership.membersResult = RepositoryResult.Success(emptyList())
+
+        vm.onRemoveMember("m1")
+        runCurrent()
+        slowRead.complete(Unit)
+        runCurrent()
+
+        assertTrue(vm.uiState.value.members.isEmpty(), "the older reply must not win")
+    }
+
+    @Test
+    fun aHostThatLeavesStopsTheAcceptanceWatch() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository().apply {
+            invitationsResult = RepositoryResult.Success(listOf(InvitationModel("m1", "fp-bob")))
+        }
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        runCurrent()
+
+        vm.stopWatchingForAcceptance()
+        val pollsWhenLeft = membership.pollCount
+        advanceTimeBy(60_000L)
+        runCurrent()
+
+        assertEquals(pollsWhenLeft, membership.pollCount)
+    }
+
+    @Test
+    fun waitingForAnAcceptanceIsBounded() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository().apply {
+            invitationsResult = RepositoryResult.Success(listOf(InvitationModel("m1", "fp-bob")))
+        }
+        vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        runCurrent()
+
+        advanceTimeBy(24 * 60 * 60 * 1000L)
+        runCurrent()
+        val pollsAfterADay = membership.pollCount
+        advanceTimeBy(60 * 60 * 1000L)
+        runCurrent()
+
+        assertTrue(pollsAfterADay in 2..200, "polled a bounded number of times, was $pollsAfterADay")
+        assertEquals(pollsAfterADay, membership.pollCount)
     }
 
     @Test
@@ -526,10 +681,110 @@ class ManageAccessViewModelTest {
         advanceUntilIdle()
 
         assertEquals(emptyList(), membership.grantCalls)
-        assertNotNull(vm.uiState.value.shareError)
-        assertNotNull(vm.uiState.value.grantError)
+        assertEquals(app.tenshu.error.ErrorCopyKey.UNEXPECTED, vm.uiState.value.shareError)
+        assertEquals(app.tenshu.error.ErrorCopyKey.UNEXPECTED, vm.uiState.value.grantError)
         assertTrue(vm.uiState.value.showGrantPicker)
         assertFalse(vm.uiState.value.sharing)
         assertNull(vm.uiState.value.sharedRealmId)
+    }
+
+    // ---- SL-8's D5 and D6: an open screen keeps up -------------------------------------------------------------
+
+    /** ⚠⚠ D5: a member who left, and a share erased at the end of its hold, show without reopening the screen. */
+    @Test
+    fun anOpenScreen_followsALeave_andAnErasure() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository(
+            membersResult = RepositoryResult.Success(listOf(MemberModel("m1", "Bob", "fp-bob", role = "member"))),
+        )
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        advanceUntilIdle()
+        assertEquals(listOf("m1"), vm.uiState.value.members.map { it.memberId })
+        val screen = backgroundScope.launch { vm.watchWhileShown() }
+
+        membership.membersResult = RepositoryResult.Success(emptyList())
+        testScheduler.advanceTimeBy(ManageAccessViewModel.SCREEN_RECHECK_MS + 1)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.members.isEmpty(), "the member who left")
+
+        membership.stoppedResult = RepositoryResult.Success(
+            listOf(app.tenshu.drive.data.StoppedShareModel("r1", 0L, org.tenshu.identity.RealmStop.State.RELEASED)),
+        )
+        testScheduler.advanceTimeBy(ManageAccessViewModel.SCREEN_RECHECK_MS + 1)
+        testScheduler.runCurrent()
+        assertNull(vm.uiState.value.stopped, "no \"Sharing stopped … Undo\" once the share is erased")
+        assertNull(vm.uiState.value.sharedRealmId, "the folder is simply not shared any more")
+        screen.cancel()
+    }
+
+    /** D5: a handshake completed while the screen is open offers its contact for *Grant access*. */
+    @Test
+    fun aHandshakeCompletedWhileOpen_offersItsContact() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val contacts = FakeContactsRepository()
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), contacts, FakeMembershipRepository(), "/Holiday"))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.grantableContacts.isEmpty())
+
+        contacts.connectedContactsResult = RepositoryResult.Success(listOf(ContactModel("p1", "Bob", "fp-bob", grantable = true)))
+        contacts.invites.value = listOf(invite("i1", status = ContactInvite.Status.COMPLETED))
+        advanceUntilIdle()
+
+        assertEquals(listOf("p1"), vm.uiState.value.grantableContacts.map { it.personId })
+    }
+
+    /** D6: an invitee who has not accepted is listed once, not also by their completed invite. */
+    @Test
+    fun aPendingInvitee_isListedOnce() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val contacts = FakeContactsRepository()
+        contacts.invites.value = listOf(invite("i1", status = ContactInvite.Status.COMPLETED).copy(claimedFingerprint = "fp-bob"))
+        val membership = FakeMembershipRepository().apply {
+            invitationsResult = RepositoryResult.Success(listOf(app.tenshu.drive.data.InvitationModel("m-bob", "fp-bob")))
+        }
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), contacts, membership, "/Holiday"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("m-bob"), vm.uiState.value.invited.map { it.memberId })
+        assertTrue(vm.uiState.value.invites.isEmpty(), "⚠ the completed invite of the same person is not listed again")
+    }
+
+    /**
+     * ⚠⚠ SL-8's D1: a share refused because an upload is still running says so, in the catalogue's words, and never as the
+     * error object turned into a string ("Unknown(copyKey=…)").
+     */
+    @Test
+    fun aShareRefusedForARunningUpload_saysSo() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val files = FakeFilesRepository().also {
+            it.shareFolderResult = RepositoryResult.Error(
+                app.tenshu.drive.data.RepositoryError.Unknown(app.tenshu.error.ErrorCopyKey.SHARE_CONTENT_UPLOADING),
+            )
+        }
+        val vm = vms.own(ManageAccessViewModel(files, bob(), FakeMembershipRepository(), "/Holiday"))
+        advanceUntilIdle()
+
+        vm.onGrantAccessClicked()
+        vm.onGrantToContact("p1")
+        advanceUntilIdle()
+
+        assertEquals(app.tenshu.error.ErrorCopyKey.SHARE_CONTENT_UPLOADING, vm.uiState.value.shareError)
+        assertEquals(app.tenshu.error.ErrorCopyKey.SHARE_CONTENT_UPLOADING, vm.uiState.value.grantError, "and in the picker")
+    }
+
+    /** ⚠ The review of D1: a failed removal says why in the catalogue's words too, never as the error object's string. */
+    @Test
+    fun aFailedRemoval_isCatalogueCopy() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val membership = FakeMembershipRepository(
+            membersResult = RepositoryResult.Success(listOf(MemberModel("m1", "Bob", "fp-bob", role = "member"))),
+        ).apply { removeResult = FakeMembershipRepository.error(app.tenshu.error.ErrorCopyKey.CONTROL_NOT_RUNNING) }
+        val vm = vms.own(ManageAccessViewModel(backedFiles(), FakeContactsRepository(), membership, "/Holiday"))
+        advanceUntilIdle()
+
+        vm.onRemoveMember("m1")
+        advanceUntilIdle()
+
+        assertEquals(app.tenshu.error.ErrorCopyKey.CONTROL_NOT_RUNNING, vm.uiState.value.removeError)
     }
 }

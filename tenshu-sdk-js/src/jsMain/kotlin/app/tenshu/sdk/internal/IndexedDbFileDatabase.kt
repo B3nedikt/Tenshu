@@ -60,7 +60,29 @@ internal class IndexedDbFileDatabase private constructor(
     // commits readwrite transactions on one store in creation order.
     override fun deleteFile(filePath: String) {
         cache.remove(filePath)
-        writeScope.launch { fence.report(deleteBytes(db, fenceToken, filePath)) }
+        writeScope.launch {
+            val deleted = try {
+                deleteBytes(db, fenceToken, filePath).also(fence::report)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (deleted) unconfirmedDeletes.remove(filePath) else unconfirmedDeletes.add(filePath)
+        }
+    }
+
+    /**
+     * Paths whose delete did not commit (aborted, or fenced out by another tab). The cache has already forgotten them,
+     * so this is what lets a later [deleteTree] issue them again, and [awaitWrites] report them.
+     */
+    private val unconfirmedDeletes = HashSet<String>()
+
+    override fun deleteTree(directoryPath: String): Boolean {
+        val directory = directoryPath.trimEnd('/')
+        if (directory.isEmpty()) return false
+        (cache.keys + unconfirmedDeletes).filter { it.startsWith("$directory/") }.toSet().forEach(::deleteFile)
+        return true
     }
 
     override fun readBytes(filePath: String): TByteArray? {
@@ -68,8 +90,18 @@ internal class IndexedDbFileDatabase private constructor(
         return TByteArrayDto(bytes)
     }
 
-    // Suspends until every queued IDB write has committed. Tests use this
-    // to guarantee bytes are on disk before reopening the database.
+    // Suspends until every queued IDB write has committed. ⚠⚠ Throws while a delete did not commit: a removed
+    // member's cleanup must stay unfinished, and resume, rather than record "done" over bytes still on disk.
+    override suspend fun awaitWrites() {
+        flush()
+        // Once more for any that did not commit, so one transient abort does not hold a cleanup forever.
+        if (unconfirmedDeletes.isNotEmpty()) {
+            unconfirmedDeletes.toList().forEach(::deleteFile)
+            flush()
+        }
+        check(unconfirmedDeletes.isEmpty()) { "${unconfirmedDeletes.size} byte delete(s) did not commit" }
+    }
+
     suspend fun flush() {
         val pending = writeScope.coroutineContext[Job]?.children?.toList().orEmpty()
         pending.joinAll()

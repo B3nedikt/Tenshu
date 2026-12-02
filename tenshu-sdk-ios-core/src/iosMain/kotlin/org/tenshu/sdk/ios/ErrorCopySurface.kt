@@ -63,13 +63,14 @@ object ErrorCopySurface {
         "error_recovery_phrase_unreadable" -> "This device can't read its saved recovery phrase, so unlocking can't succeed. Use “Add This Device” from another device that is still signed in."
         "error_device_already_set_up" -> "This device is already set up with a different realm. To recover another realm here, first use “Forget this device”, then try again."
         "error_semantic_search_unavailable" -> "Smart search is not available on this device."
+        "error_content_search_unavailable" -> "Searching inside files is not available on this device."
         "error_face_groups_unavailable" -> "People is not available on this device."
         "error_model_unavailable" -> "This model isn’t available on this device."
         "error_index_pass_refused" -> "Photo indexing couldn’t start on this device."
         "error_already_exists" -> "An item with that name already exists."
         "error_insufficient" -> "There is not enough storage left."
         "error_no_storage" -> "This realm has no storage yet."
-        "error_metered_network_refused" -> "Not downloaded — you are on a metered connection."
+        "error_metered_network_refused" -> "Not downloaded: you are on a metered connection."
         // ⚠ Deliberately not "no longer available": an absent manifest is equally a reclaimed
         // content, an upload in flight, an unpushed peer or a transient failure, and three of
         // those come back (`drive-upload-stop-and-reclamation.md` §4.19).
@@ -91,6 +92,9 @@ object ErrorCopySurface {
             "The reply to this invite changed after it was shown, so nothing was saved. Decline this invite and send a new one."
         "error_invite_code_not_shown" ->
             "There is no code to confirm for this invite yet. Try again in a moment."
+        // Minted by Drive's share (`ShareFolderIntoRealm.Refusal`, SL-8's D1): nothing was shared, and waiting works.
+        "error_share_content_uploading" ->
+            "Some files in this folder are still uploading. Wait until they finish, then share again."
         else -> UNEXPECTED
     }
 

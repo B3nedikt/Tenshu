@@ -17,6 +17,8 @@ import org.tenshu.core.common.request.TaskExecutor
 import org.tenshu.file.client.fileServiceClientModule
 import org.tenshu.file.common.fileServiceCommonModule
 import org.tenshu.identity.client.identityServiceClientModule
+import org.tenshu.inference.client.inferenceServiceClientModule
+import org.tenshu.inference.common.inferenceServiceCommonModule
 import org.tenshu.identity.common.identityServiceCommonModule
 import org.tenshu.ingest.client.ingestServiceClientModule
 import org.tenshu.ingest.common.ingestServiceCommonModule
@@ -72,7 +74,10 @@ val driveSchemaConfigs: List<ModuleConfiguration> = listOf(
         storageServiceCommonModule,
         storageServiceClientModule,
         contactServiceCommonModule,
-        contactServiceClientModule
+        contactServiceClientModule,
+        // `photosLike`, for picture hits in file search (`TenshuPictureSearch`).
+        inferenceServiceCommonModule,
+        inferenceServiceClientModule,
     )
 
 val tenshuClientModule = module {

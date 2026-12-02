@@ -210,10 +210,6 @@
     <string name="fit_record_offline_cue">Keine Play-Dienste · zeichnet offline auf</string>
     <string name="fit_record_autostart_cue">Dein Telefon hat schon einmal eine Aufzeichnung beendet – tippe hier, um die Hintergrundeinstellungen zu öffnen</string>
     <string name="fit_record_battery_cue">Die Akkuoptimierung kann eine Aufzeichnung vorzeitig beenden – tippe, um die Ausführung im Hintergrund zu erlauben</string>
-    <string name="fit_storage_no_plan_text">Keine Synchronisierung – dieses Gerät hat keinen Speicherplan, daher bleiben deine Daten auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren.</string>
-    <string name="fit_storage_full_text">Speicher voll – %1$s von %2$s belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst.</string>
-    <string name="fit_storage_action">Speicher verwalten</string>
-    <string name="fit_storage_setup_action">Speicher einrichten</string>
     <string name="fit_control_unreachable_text">Tenshu Control ist nicht erreichbar – deine Gesundheitsdaten können nicht geladen werden. Stelle sicher, dass Control installiert ist und läuft.</string>
     <string name="fit_control_open_action">Control öffnen</string>
     <string name="fit_control_not_installed">Tenshu Control ist auf diesem Gerät nicht installiert. Fit speichert und synchronisiert deine Gesundheitsdaten über Control, daher gibt es nichts anzuzeigen, bis es installiert ist.</string>

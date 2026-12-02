@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Preview } from '../lib/preview'
 
 // Full-width lightbox over a single decrypted file. Escape or the backdrop
@@ -16,6 +17,7 @@ export function FilePreview({
   onDownloadOriginal?: () => void
   downloading?: boolean
 }) {
+  const { t } = useTranslation()
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose()
@@ -52,7 +54,7 @@ export function FilePreview({
                 disabled={downloading}
                 className="shrink-0 rounded-lg border border-line px-3 py-1 text-sm font-medium text-text hover:bg-surface-3 disabled:opacity-60"
               >
-                {downloading ? 'Downloading…' : 'Download'}
+                {downloading ? t('common.downloading') : t('common.download')}
               </button>
             ) : (
               <a
@@ -60,13 +62,13 @@ export function FilePreview({
                 download={preview.name}
                 className="shrink-0 rounded-lg border border-line px-3 py-1 text-sm font-medium text-text hover:bg-surface-3"
               >
-                Download
+                {t('common.download')}
               </a>
             ))}
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close preview"
+            aria-label={t('viewer.closePreview')}
             className="shrink-0 rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text-2"
           >
             ✕

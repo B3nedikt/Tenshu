@@ -99,7 +99,7 @@ class FolderUploadLivenessTest {
         assertEquals(
             listOf(
                 Event.Active("Uploading file 1 of 1"),
-                Event.Terminal("Upload cancelled — 0 of 1 uploaded"),
+                Event.Terminal("Upload cancelled: 0 of 1 uploaded"),
                 Event.Active("Uploading file 1 of 2"),
             ),
             rec.events,

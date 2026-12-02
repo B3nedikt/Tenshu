@@ -3,6 +3,7 @@ package app.tenshu.home.model
 import org.tenshu.core.common.format.LocaleNumbers
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
@@ -147,9 +148,15 @@ fun formatAsOfTime(
     epochMs: Long,
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
     timeZone: TimeZone = TimeZone.currentSystemDefault(),
-): String {
+): String = formatAsOfTime(
+    epochMs = epochMs,
+    today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date,
+    timeZone = timeZone,
+)
+
+/** [formatAsOfTime] against a [today] the caller keeps current, so a screen left open re-dates it. */
+fun formatAsOfTime(epochMs: Long, today: LocalDate, timeZone: TimeZone): String {
     val local = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone)
-    val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
     val time = "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
     return if (local.date == today) time else "${local.date} $time"
 }

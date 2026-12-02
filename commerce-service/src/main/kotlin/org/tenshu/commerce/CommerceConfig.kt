@@ -147,6 +147,29 @@ data class CommerceConfig(
     /** How often the closure sweep runs (`ACCOUNT_CLOSURE_SWEEP_MINUTES`). */
     val accountClosureSweepMinutes: Long = DEFAULT_ACCOUNT_CLOSURE_SWEEP_MINUTES,
     /**
+     * What a `realm_closure_due` row's closure time is rounded up to (`ACCOUNT_CLOSURE_DUE_ROUNDING_MS`, ms): a day, so the
+     * row cannot be joined back to the pseudonymous account row (`shared-realm-lifecycle.md` §7.5). ⚠⚠ **Honoured in
+     * dev mode only**, for a local stack that shortens the grace and must see its erasure the same day (SL-8's D14); any
+     * other value outside dev mode is the day. Never more than a day.
+     */
+    val accountClosureDueRoundingMs: Long = org.tenshu.commerce.store.ErasedAccounts.DAY_MS,
+    /**
+     * Absolute URL of the relay's `POST /sync/realm/delete` (`REALM_RELEASE_RELAY_URL`), where commerce re-posts a
+     * stopped share's deletion to learn whether the realm is erased before releasing its allowance
+     * (`shared-realm-lifecycle.md` §8.2). Unset: derived from [accountClosureRelayUrl] on the same relay; with
+     * neither, a release stays marked and frees nothing. ⚠ It deletes nothing itself: it only asks.
+     */
+    val realmReleaseRelayUrl: String? = null,
+    /**
+     * Mint a **contested** closure record when an open account is bound to the closed account's owner
+     * (`ACCOUNT_CLOSURE_CONTESTED_MINT`, `shared-realm-lifecycle.md` §7.4). Off: such an owner gets no record, as before.
+     *
+     * ⚠⚠ **Off until every relay commerce posts to understands the contested hold.** A relay without it ignores the
+     * record's `held` claim and erases on it like any closure, so a stranger's open account would no longer hold
+     * anything: deploy the relay, then turn this on.
+     */
+    val accountClosureContestedMint: Boolean = false,
+    /**
      * Outbound SMTP transport for the OTP email (`commerce-end-to-end-dry-run.md` CE-2 / D3). Null
      * → the dev [LoggingEmailSender], which prints the code to the server log; [validate] refuses
      * that combination when `!devMode`.
@@ -418,6 +441,8 @@ data class CommerceConfig(
             "stripePriceIds=$stripePriceIds, checkoutSuccessUrl=$checkoutSuccessUrl, checkoutCancelUrl=$checkoutCancelUrl, " +
             "portalReturnUrl=$portalReturnUrl, stripeApiBase=$stripeApiBase, webAppOrigin=$webAppOrigin, " +
             "accountClosureRelayUrl=$accountClosureRelayUrl, accountClosureSweepMinutes=$accountClosureSweepMinutes, " +
+            "accountClosureDueRoundingMs=$accountClosureDueRoundingMs, " +
+            "realmReleaseRelayUrl=$realmReleaseRelayUrl, accountClosureContestedMint=$accountClosureContestedMint, " +
             "smtp=$smtp, otpSendPerIpPerHour=$otpSendPerIpPerHour, otpSendPerEmailPerHour=$otpSendPerEmailPerHour, " +
             "otpSendGlobalPerDay=$otpSendGlobalPerDay, " +
             "otpVerifyPerEmailPerHour=$otpVerifyPerEmailPerHour, otpFailedPerEmailPerDay=$otpFailedPerEmailPerDay, " +
@@ -470,6 +495,9 @@ data class CommerceConfig(
             webAppOrigin == other.webAppOrigin &&
             accountClosureRelayUrl == other.accountClosureRelayUrl &&
             accountClosureSweepMinutes == other.accountClosureSweepMinutes &&
+            accountClosureDueRoundingMs == other.accountClosureDueRoundingMs &&
+            realmReleaseRelayUrl == other.realmReleaseRelayUrl &&
+            accountClosureContestedMint == other.accountClosureContestedMint &&
             smtp == other.smtp &&
             otpSendPerIpPerHour == other.otpSendPerIpPerHour &&
             otpSendPerEmailPerHour == other.otpSendPerEmailPerHour &&
@@ -515,6 +543,9 @@ data class CommerceConfig(
         result = 31 * result + (webAppOrigin?.hashCode() ?: 0)
         result = 31 * result + (accountClosureRelayUrl?.hashCode() ?: 0)
         result = 31 * result + accountClosureSweepMinutes.hashCode()
+        result = 31 * result + accountClosureDueRoundingMs.hashCode()
+        result = 31 * result + (realmReleaseRelayUrl?.hashCode() ?: 0)
+        result = 31 * result + accountClosureContestedMint.hashCode()
         result = 31 * result + (smtp?.hashCode() ?: 0)
         result = 31 * result + otpSendPerIpPerHour
         result = 31 * result + otpSendPerEmailPerHour
@@ -589,6 +620,9 @@ data class CommerceConfig(
          * within an hour of becoming due, cheap enough to be a no-op query on a store with no
          * closed accounts (the normal case).
          */
+        private const val CLOSURE_ROUTE = "/sync/account/closure"
+        private const val REALM_DELETE_ROUTE = "/sync/realm/delete"
+
         const val DEFAULT_ACCOUNT_CLOSURE_SWEEP_MINUTES = 60L
 
         /** Stripe REST base. Injectable via `STRIPE_API_BASE` so tests point it at a stub. */
@@ -708,6 +742,8 @@ data class CommerceConfig(
          * | `STRIPE_API_BASE`      | `https://api.stripe.com` | Stripe REST base (stub in tests).       |
          * | `ACCOUNT_CLOSURE_RELAY_URL` | _(unset)_       | Relay closure endpoint; unset = no delivery.|
          * | `ACCOUNT_CLOSURE_SWEEP_MINUTES` | `60`        | Closure re-delivery sweep interval.         |
+         * | `REALM_RELEASE_RELAY_URL` | _(derived)_       | Relay `/sync/realm/delete`; derived from the closure URL. |
+         * | `ACCOUNT_CLOSURE_CONTESTED_MINT` | `false` | ⚠⚠ Mint contested closure records (§7.4). Only once the relay holds them. |
          * | `SMTP_HOST`            | _(unset)_            | SMTP server; with `SMTP_FROM` enables real mail. |
          * | `SMTP_FROM`            | _(unset)_            | Sender address; **required when `SMTP_HOST` is set**. |
          * | `SMTP_PORT`            | `587`                | Submission port (STARTTLS).                 |
@@ -772,6 +808,14 @@ data class CommerceConfig(
                 accountClosureRelayUrl = getenv("ACCOUNT_CLOSURE_RELAY_URL")?.takeIf { it.isNotBlank() },
                 accountClosureSweepMinutes = getenv("ACCOUNT_CLOSURE_SWEEP_MINUTES")?.toLongOrNull()
                     ?: DEFAULT_ACCOUNT_CLOSURE_SWEEP_MINUTES,
+                // ⚠⚠ Dev mode only: in production the day's rounding is what keeps the due row unlinkable.
+                accountClosureDueRoundingMs = getenv("ACCOUNT_CLOSURE_DUE_ROUNDING_MS")?.toLongOrNull()
+                    ?.takeIf { devMode && it in 1L..org.tenshu.commerce.store.ErasedAccounts.DAY_MS }
+                    ?: org.tenshu.commerce.store.ErasedAccounts.DAY_MS,
+                realmReleaseRelayUrl = getenv("REALM_RELEASE_RELAY_URL")?.takeIf { it.isNotBlank() }
+                    ?: getenv("ACCOUNT_CLOSURE_RELAY_URL")?.takeIf { it.endsWith(CLOSURE_ROUTE) }
+                        ?.let { it.removeSuffix(CLOSURE_ROUTE) + REALM_DELETE_ROUTE },
+                accountClosureContestedMint = getenv("ACCOUNT_CLOSURE_CONTESTED_MINT")?.toBooleanStrictOrNull() ?: false,
                 smtp = parseSmtp(
                     getenv,
                     ttlMinutes = getenv("OTP_TTL_MINUTES")?.toLongOrNull() ?: DEFAULT_OTP_TTL_MINUTES,

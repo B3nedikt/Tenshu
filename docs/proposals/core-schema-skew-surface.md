@@ -1,6 +1,6 @@
 # Telling the user their device is out of step
 
-**Status:** v0.7 — **SK-1…SK-4 all shipped** (§8–§8.7; the identity row is per-writer, §8.7; SK-2 was rebuilt as `RuntimeIdentity`
+**Status:** v0.8 — **on iOS route 1 each app reads its own fence verdict, never the shared row** (§8.9). v0.7 — **SK-1…SK-4 all shipped** (§8–§8.7; the identity row is per-writer, §8.7; SK-2 was rebuilt as `RuntimeIdentity`
 in §8.4, SK-4 landed 2026-08-25 and is wired in all three `PlatformProxyModule`s). Control
 surfaces its own fence (§8.8).
 ⚠⚠ **§1 and §3.2 describe the pre-build state in the present tense and are superseded by
@@ -718,3 +718,46 @@ Rules this keeps, each pinned by a test:
   HR 9 bump. When it lands, the fence must outrank it in both UIs.
 - **No update button** inside Control's own home banner. §8.5's *Update* action is wired into the
   apps' banners only.
+
+## 8.9 Correction — on route 1 each app reads its own fence verdict (2026-11-27)
+
+§8.7 made the `RuntimeIdentity` row per-writer because the iOS replica is shared. The fence row has
+the same problem and was missed: every route-1 runtime runs its own `SchemaPullFence` and writes the
+one singleton `SchemaFenceStatus` row into the shared replica, each judged against **its own**
+declared versions. The row is therefore whichever sibling wrote last. Seen on a real iPhone
+(`mia-query-layer.md` §26.1), where apps update one at a time:
+
+- an updated Control writes "not fenced" while an older Fit is still behind, and Fit's banner stays
+  silent;
+- an outdated sibling writes "fenced" over a current app, which then tells the user to update
+  itself.
+
+**Fixed without a schema change.** `FirstPartyLocalRuntime.Base.ownSchemaFence()` reads the verdict
+this process's `SchemaPullFence` hands its own `SyncHealthHolder` (the SS-1b split the sync strip's
+health already uses), and the Fit, Maps, Contacts, Timeline and Mia runtimes feed their surfaces
+from it.
+
+- ⚠ **Unknown is silent, and for longer than one tick.** The holder is `null` until this process's
+  scheduler reaches `SchemaPullFence.evaluate()`, and `tickOnce` returns before it while sync is
+  disabled, paused or the realm locked. A fenced app in those states now shows no banner, where the
+  persisted row used to survive them. Accepted: that row was as likely a sibling's verdict, and a
+  banner on someone else's evidence is the defect this fixes.
+
+- ⚠⚠ **Never `syncService.schemaFence()` in route-1 code.** `RouteOneOwnSchemaFenceWiringTest`
+  (`:control-shared-proxy`, source text, since the iOS test compile skips `-proxy` modules) fails on
+  any such call under `tenshu-sdk-ios-*`, and requires each of the five runtimes to call
+  `base.ownSchemaFence()`.
+- ⚠ Election is per process ("one scheduler per process"), which is what makes the holder
+  trustworthy: each app's own console logs its own `fence ENGAGED`.
+- The row stays right where one proxy serves the app: Android and desktop, where Control hosts it.
+- ⚠⚠ **Latent: shared logic still reads the row.** iOS Drive builds the real `FilesScreenViewModel`,
+  whose `syncBanner` reads `FilesRepository.schemaFence()` (the row). No Swift renders it today; the
+  day an iOS Drive banner is wired, it must be fed `ownSchemaFence()` instead. The wiring test scans
+  `tenshu-sdk-ios-*` only, so it cannot see that path. It also checks that the iOS `initSyncService`
+  passes the graph's own `SyncHealthHolder`: without it the scheduler builds a private holder and
+  every route-1 banner goes silent while every other test stays green.
+
+**Verified:** `SchemaFenceSharedReplicaTest` (iOS simulator) opens two apps over one replica whose
+verdicts disagree and writes the shared row for one of them; each app's `ownSchemaFence()` follows
+its own verdict in both directions (mutation-checked: reading the row fails both). The wiring guard
+was mutation-checked by putting Maps back on the row.

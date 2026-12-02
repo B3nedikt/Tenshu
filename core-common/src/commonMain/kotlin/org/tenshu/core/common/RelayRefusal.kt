@@ -61,6 +61,19 @@ object RelayRefusal {
     const val DEVICE_NOT_REGISTERED: String = "device-not-registered"
 
     /**
+     * The `403` of a gated write whose bearer token names a different owner (T-CB-02). The same token
+     * would be refused again, so a client must treat it as a doomed write and not retry at tick cadence.
+     *
+     * ⚠ Sent as the JSON `{"error":"…"}` of the entitlement gate rather than through [body], so it is
+     * read with [isEntitlementOwnerMismatch] and not [matches].
+     */
+    const val ENTITLEMENT_OWNER_MISMATCH: String = "entitlement_owner_mismatch"
+
+    /** True when a refusal body carries [ENTITLEMENT_OWNER_MISMATCH]. */
+    fun isEntitlementOwnerMismatch(body: String?): Boolean =
+        body?.contains("\"$ENTITLEMENT_OWNER_MISMATCH\"") == true
+
+    /**
      * Body text for a refusal: the machine token, then the sentence a human reading a log needs.
      * ⚠ The token must stay **first** — consumers match a prefix so a later sentence edit (or a
      * localisation of it, which is where this is heading) cannot break the match.

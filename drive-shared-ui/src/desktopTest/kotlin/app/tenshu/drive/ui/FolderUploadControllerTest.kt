@@ -78,6 +78,21 @@ class FolderUploadControllerTest {
     }
 
     @Test
+    fun tenshusOwnLocation_surfacesAsItsOwnRefusal() = vmTest { vms ->
+        val repo = FakeFilesRepository { _, _, _ ->
+            RepositoryResult.Error(RepositoryError.OwnDriveLocation)
+        }
+        val controller = FolderUploadController(
+            repo, vms.ownScope(CoroutineScope(StandardTestDispatcher(testScheduler)))
+        )
+
+        controller.uploadFolder("uri", "/dest")
+        runCurrent()
+
+        assertEquals(FolderUploadOutcome.RefusedOwnDrive, controller.state.value?.outcome)
+    }
+
+    @Test
     fun applyToAll_resolvesSubsequentConflictsWithoutResurfacing() = vmTest { vms ->
         val resolutions = mutableListOf<ConflictResolution>()
         val repo = FakeFilesRepository { _, onConflict, _ ->

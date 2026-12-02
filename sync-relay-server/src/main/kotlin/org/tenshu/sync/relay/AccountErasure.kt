@@ -32,7 +32,10 @@ import org.tenshu.sync.relay.mailbox.requireErasableOwner
  * | `removed_device` | delete | F2′ never-return ledger — moot once the realm can never return. |
  * | `admission_revocation` | delete | A33 revocations — same. |
  * | `member_revocation` (`realm_id` = this owner) | delete | Revoked member authorities — same. |
+ * | `account_witness` | delete | Which accounts this owner's devices used (T-CB-15). |
+ * | `owner_credential_issued` | delete | The newest credential issue time this owner's devices presented (`shared-realm-lifecycle.md` §7.4). |
  * | `erased_realm` | **write, keep** | The one row an erased owner leaves ([KEPT_TABLES]). |
+ * | `realm_end_record` | **keep** | A share's *Stop sharing* record (`shared-realm-lifecycle.md` §6.2): the master-signed deletion that scheduled this very erasure. A member that reconnects after the hold reads it to delete its copy, and a re-posted deletion keeps answering "erased" ([KEPT_TABLES]; ⚖️ kept while the service runs, decision 12.6). |
  * | `share_takedown` | **keep** | The operator's append-only record of acting on an abuse notice (acceptable-use §3): opaque ids, a reason code, the operator's note. Closure must not erase the evidence that a notice was handled ([KEPT_TABLES]; kept 3 years from the takedown, `take-down-a-share-link.md`). |
  *
  * ⚠⚠ **Why one tombstone replaces the three revocation fences.** `ownerId = sha256(masterPub)`, and
@@ -92,7 +95,7 @@ class AccountErasure(
          * The table names [AccountErasure] deliberately leaves behind for an erased owner. Pinned here so
          * the schema-enumeration test (`AccountErasureSchemaTest`) and this KDoc cannot disagree.
          */
-        val KEPT_TABLES: Set<String> = setOf("erased_realm", "share_takedown")
+        val KEPT_TABLES: Set<String> = setOf("erased_realm", "share_takedown", "realm_end_record")
     }
 }
 
@@ -119,10 +122,13 @@ fun ownerScopedStoresOf(
     rendezvousStore: org.tenshu.sync.relay.mailbox.RendezvousRegistry,
     pairingOfferStore: org.tenshu.sync.relay.mailbox.PairingOfferRegistry,
     admissionRevocationStore: org.tenshu.sync.relay.mailbox.AdmissionRevocationRegistry,
+    accountWitnessStore: org.tenshu.sync.relay.mailbox.AccountWitnessRegistry,
+    credentialIssuanceStore: org.tenshu.sync.relay.mailbox.CredentialIssuanceRegistry,
 ): List<OwnerScopedStore> = listOf(
     knownDevices, realmStore, hlcTipStore,
     syncMailbox, contentEdgeStore, contentRefStore, contentFreeing, contentBlobStore, shareStore,
     inviteStore, grantStore, membershipStore, rendezvousStore, pairingOfferStore, admissionRevocationStore,
+    accountWitnessStore, credentialIssuanceStore,
 )
 
 /** The row-phase transaction for a SQLite relay: every store's deletes commit or roll back together. */

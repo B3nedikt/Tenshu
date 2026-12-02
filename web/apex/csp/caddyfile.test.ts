@@ -10,6 +10,7 @@ import { APP_PAGES } from '../support-pages/appPages.ts'
 import { ANDROID_APPS } from '../support-pages/androidDownload.ts'
 import { MACOS_APPS } from '../support-pages/macosDownload.ts'
 import { WINDOWS_APPS } from '../support-pages/windowsDownload.ts'
+import { LINUX_APPS } from '../support-pages/linuxDownload.ts'
 
 const caddyfile = readFileSync(join(APEX_DIR, 'Caddyfile'), 'utf8')
 const live = caddyfile
@@ -194,6 +195,16 @@ describe('the Caddyfile language redirects', () => {
     expect(re.test('/apps/control/download/windows')).toBe(true)
     expect(re.test('/apps/control/download/windows/')).toBe(true)
     expect(re.test('/apps/control/download/windows/en')).toBe(false)
+  })
+
+  it('sends /apps/<app>/download/linux to its language for exactly the Linux apps (support-pages/linuxDownload.ts)', () => {
+    expect(live).toContain(`@linuxDownloadNeutral path_regexp linuxdl ^/apps/(${LINUX_APPS.join('|')})/download/linux/?$`)
+    expect(live).toContain('redir @linuxDownloadNeutral /apps/{re.linuxdl.1}/download/linux/{legal_lang} 302')
+    expect(live).toMatch(/header @linuxDownloadNeutral \{\s*Vary Accept-Language\s*Cache-Control no-store\s*\}/)
+    const re = new RegExp(/@linuxDownloadNeutral path_regexp linuxdl (\S+)/.exec(live)![1]!)
+    expect(re.test('/apps/control/download/linux')).toBe(true)
+    expect(re.test('/apps/control/download/linux/')).toBe(true)
+    expect(re.test('/apps/control/download/linux/en')).toBe(false)
   })
 })
 

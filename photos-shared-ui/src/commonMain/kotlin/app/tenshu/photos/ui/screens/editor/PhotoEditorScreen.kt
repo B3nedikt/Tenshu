@@ -1,5 +1,7 @@
 package app.tenshu.photos.ui.screens.editor
 
+import app.tenshu.photos.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -232,7 +234,7 @@ fun PhotoEditorScreen(
             if (state.storedEditUnreadable) {
                 // ED-D9: the edit came from a newer version — said, and the original is what is open.
                 Text(
-                    "This photo was edited in a newer version of Photos. You're editing the original; saving replaces that edit.",
+                    stringResource(Res.string.photos_editor_newer_edit),
                     color = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag(EDITOR_NEWER_EDIT_TAG),
                 )
@@ -242,17 +244,17 @@ fun PhotoEditorScreen(
                 val bitmap = preview
                 when {
                     state.source == EditorSource.UNREADABLE -> Text(
-                        "This photo can't be edited on this device.",
+                        stringResource(Res.string.photos_editor_unreadable),
                         color = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.padding(32.dp),
                     )
                     state.source == EditorSource.EDIT_UNKNOWN -> Text(
-                        "Your edits to this photo couldn't be loaded, so it can't be edited right now. Try again in a moment.",
+                        stringResource(Res.string.photos_editor_edit_unknown),
                         color = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.padding(32.dp),
                     )
                     state.source == EditorSource.UNAVAILABLE -> Text(
-                        "This photo hasn't been downloaded to this device, so it can't be edited here yet.",
+                        stringResource(Res.string.photos_editor_unavailable),
                         color = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.padding(32.dp),
                     )
@@ -293,10 +295,10 @@ fun PhotoEditorScreen(
     if (state.confirmingDiscard) {
         AlertDialog(
             onDismissRequest = onKeepEditing,
-            title = { Text("Discard your edits?") },
-            text = { Text("Your changes to this photo haven’t been saved.") },
-            confirmButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = onKeepEditing) { Text("Keep editing") } },
+            title = { Text(stringResource(Res.string.photos_editor_discard_title)) },
+            text = { Text(stringResource(Res.string.photos_editor_discard_body)) },
+            confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(Res.string.photos_editor_discard)) } },
+            dismissButton = { TextButton(onClick = onKeepEditing) { Text(stringResource(Res.string.photos_editor_keep_editing)) } },
         )
     }
     state.labelDraft?.let { draft ->
@@ -304,7 +306,7 @@ fun PhotoEditorScreen(
         var text by remember(draft) { mutableStateOf(draft.text) }
         AlertDialog(
             onDismissRequest = markup.onCancelLabel,
-            title = { Text(if (draft.id == null) "Add text" else "Edit text") },
+            title = { Text(if (draft.id == null) stringResource(Res.string.photos_editor_add_text) else stringResource(Res.string.photos_editor_edit_text)) },
             text = {
                 OutlinedTextField(
                     value = text,
@@ -314,14 +316,14 @@ fun PhotoEditorScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { markup.onCommitLabel(text) }, modifier = Modifier.testTag(LABEL_DONE_TAG)) { Text("Done") }
+                TextButton(onClick = { markup.onCommitLabel(text) }, modifier = Modifier.testTag(LABEL_DONE_TAG)) { Text(stringResource(Res.string.photos_editor_done)) }
             },
             dismissButton = {
                 Row {
                     if (draft.id != null) {
-                        TextButton(onClick = markup.onDeleteLabel, modifier = Modifier.testTag(LABEL_DELETE_TAG)) { Text("Delete") }
+                        TextButton(onClick = markup.onDeleteLabel, modifier = Modifier.testTag(LABEL_DELETE_TAG)) { Text(stringResource(Res.string.photos_editor_delete)) }
                     }
-                    TextButton(onClick = markup.onCancelLabel) { Text("Cancel") }
+                    TextButton(onClick = markup.onCancelLabel) { Text(stringResource(Res.string.photos_cancel)) }
                 }
             },
         )
@@ -329,9 +331,9 @@ fun PhotoEditorScreen(
     if (state.saveFailed) {
         AlertDialog(
             onDismissRequest = onDismissSaveFailure,
-            title = { Text("Couldn’t save") },
-            text = { Text("Tenshu couldn’t save your edit. Your original is unchanged. Try again in a moment.") },
-            confirmButton = { TextButton(onClick = onDismissSaveFailure) { Text("OK") } },
+            title = { Text(stringResource(Res.string.photos_editor_save_failed_title)) },
+            text = { Text(stringResource(Res.string.photos_editor_save_failed)) },
+            confirmButton = { TextButton(onClick = onDismissSaveFailure) { Text(stringResource(Res.string.photos_ok)) } },
         )
     }
 }
@@ -343,7 +345,7 @@ private fun EditorTopBar(state: PhotoEditorUiState, onClose: () -> Unit, onSave:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose, enabled = !state.saving, modifier = Modifier.testTag(EDITOR_CLOSE_TAG)) {
-            Icon(Icons.Filled.Close, contentDescription = "Close editor", tint = Color.White)
+            Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.photos_editor_close), tint = Color.White)
         }
         Spacer(Modifier.weight(1f))
         if (state.saving) {
@@ -357,15 +359,15 @@ private fun EditorTopBar(state: PhotoEditorUiState, onClose: () -> Unit, onSave:
                 onClick = onSave,
                 enabled = state.canSave,
                 modifier = Modifier.testTag(EDITOR_SAVE_TAG),
-            ) { Text("Save") }
+            ) { Text(stringResource(Res.string.photos_editor_save)) }
             var menuOpen by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag(EDITOR_MORE_TAG)) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Color.White)
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(Res.string.photos_editor_more), tint = Color.White)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("Save as copy") },
+                        text = { Text(stringResource(Res.string.photos_editor_save_copy)) },
                         enabled = state.canSaveAsCopy,
                         onClick = {
                             menuOpen = false
@@ -393,14 +395,14 @@ private fun TransformStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onRotate, enabled = enabled) {
-            Icon(Icons.Outlined.Rotate90DegreesCcw, contentDescription = "Rotate", tint = Color.White)
+            Icon(Icons.Outlined.Rotate90DegreesCcw, contentDescription = stringResource(Res.string.photos_editor_rotate), tint = Color.White)
         }
         IconButton(onClick = onMirror, enabled = enabled) {
-            Icon(Icons.Outlined.Flip, contentDescription = "Mirror", tint = Color.White)
+            Icon(Icons.Outlined.Flip, contentDescription = stringResource(Res.string.photos_editor_mirror), tint = Color.White)
         }
         Spacer(Modifier.weight(1f))
         if (state.dirty) {
-            TextButton(onClick = onReset, enabled = enabled) { Text("Reset", color = Color.White) }
+            TextButton(onClick = onReset, enabled = enabled) { Text(stringResource(Res.string.photos_editor_reset), color = Color.White) }
         }
     }
 }
@@ -426,7 +428,7 @@ private fun ToolPanel(
                         // ⚠ A ratio needs the frame's shape; until the preview is decoded only
                         // Freeform can be honoured.
                         enabled = enabled && (state.sourceKnown || preset == AspectPreset.FREEFORM),
-                        label = { Text(preset.label) },
+                        label = { Text(aspectLabel(preset)) },
                         colors = FilterChipDefaults.filterChipColors(
                             labelColor = Color.White,
                             selectedContainerColor = Color.White,
@@ -436,7 +438,7 @@ private fun ToolPanel(
                 }
             }
             TransformTool.STRAIGHTEN -> AngleDial(
-                label = "Straighten",
+                label = stringResource(Res.string.photos_editor_straighten),
                 value = state.edit.viewStraightenDegrees,
                 range = TransformEdit.MAX_STRAIGHTEN_DEGREES,
                 format = { "${(it * 10).roundToInt() / 10f}°" },
@@ -447,7 +449,7 @@ private fun ToolPanel(
                 val (x, y) = state.edit.viewPerspective
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AngleDial(
-                        label = "Vertical",
+                        label = stringResource(Res.string.photos_editor_vertical),
                         value = y * 100f,
                         range = 100f,
                         format = { "${it.roundToInt()}" },
@@ -456,7 +458,7 @@ private fun ToolPanel(
                         onChange = { onPerspective(x, it / 100f) },
                     )
                     AngleDial(
-                        label = "Horizontal",
+                        label = stringResource(Res.string.photos_editor_horizontal),
                         value = x * 100f,
                         range = 100f,
                         format = { "${it.roundToInt()}" },
@@ -476,11 +478,11 @@ private fun ToolRow(selected: TransformTool, enabled: Boolean, onSelect: (Transf
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        ToolButton("Crop", Icons.Outlined.Crop, selected == TransformTool.CROP, enabled) { onSelect(TransformTool.CROP) }
-        ToolButton("Straighten", Icons.Outlined.Straighten, selected == TransformTool.STRAIGHTEN, enabled) {
+        ToolButton(stringResource(Res.string.photos_editor_tab_crop), Icons.Outlined.Crop, selected == TransformTool.CROP, enabled) { onSelect(TransformTool.CROP) }
+        ToolButton(stringResource(Res.string.photos_editor_straighten), Icons.Outlined.Straighten, selected == TransformTool.STRAIGHTEN, enabled) {
             onSelect(TransformTool.STRAIGHTEN)
         }
-        ToolButton("Perspective", Icons.Outlined.Transform, selected == TransformTool.PERSPECTIVE, enabled) {
+        ToolButton(stringResource(Res.string.photos_editor_perspective), Icons.Outlined.Transform, selected == TransformTool.PERSPECTIVE, enabled) {
             onSelect(TransformTool.PERSPECTIVE)
         }
     }
@@ -512,7 +514,7 @@ private fun TabRow(tabs: List<EditorTab>, current: EditorTab, enabled: Boolean, 
                 enabled = enabled,
                 modifier = Modifier.testTag(editorTabTag(tab)).semantics { selected = on },
                 colors = ButtonDefaults.textButtonColors(contentColor = tint),
-            ) { Text(tab.label, color = tint, style = MaterialTheme.typography.labelLarge) }
+            ) { Text(stringResource(tab.title), color = tint, style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
@@ -542,7 +544,7 @@ private fun AdjustPanel(
                         selected = value != 0,
                         onClick = { onSelectTool(tool) },
                         enabled = enabled,
-                        label = { Text(if (value == 0) tool.label else "${tool.label}  ${signed(value)}") },
+                        label = { Text(stringResource(tool.title).let { if (value == 0) it else "$it  ${signed(value)}" }) },
                         modifier = Modifier.testTag(adjustToolTag(tool)),
                         colors = editorChipColors(),
                     )
@@ -551,7 +553,7 @@ private fun AdjustPanel(
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 AngleDial(
-                    label = open.label,
+                    label = stringResource(open.title),
                     value = state.recipe.adjust[open].toFloat(),
                     range = AdjustEdit.MAX.toFloat(),
                     format = { signed(it.roundToInt()) },
@@ -561,11 +563,11 @@ private fun AdjustPanel(
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { onReset(open) }, enabled = enabled && state.recipe.adjust[open] != 0) {
-                        Text("Reset", color = Color.White)
+                        Text(stringResource(Res.string.photos_editor_reset), color = Color.White)
                     }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { onSelectTool(null) }, modifier = Modifier.testTag(ADJUST_DONE_TAG)) {
-                        Text("Done", color = Color.White)
+                        Text(stringResource(Res.string.photos_editor_done), color = Color.White)
                     }
                 }
             }
@@ -589,7 +591,7 @@ private fun FilterPanel(
     ) {
         if (filter != null) {
             AngleDial(
-                label = "Intensity",
+                label = stringResource(Res.string.photos_editor_intensity),
                 value = filter.intensity.toFloat(),
                 range = FilterEdit.FULL.toFloat(),
                 floor = 0f,
@@ -609,7 +611,7 @@ private fun FilterPanel(
                     selected = filter == null,
                     onClick = { onSelectLook(null) },
                     enabled = enabled,
-                    label = { Text("Original") },
+                    label = { Text(stringResource(Res.string.photos_editor_original)) },
                     modifier = Modifier.testTag(filterLookTag(null)),
                     colors = editorChipColors(),
                 )
@@ -643,6 +645,7 @@ private fun MarkupPanel(state: PhotoEditorUiState, enabled: Boolean, actions: Ma
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (color in InkColor.entries) {
                     val on = brush.color == color
+                    val colorName = stringResource(color.title)
                     Box(
                         Modifier
                             .size(28.dp)
@@ -653,18 +656,19 @@ private fun MarkupPanel(state: PhotoEditorUiState, enabled: Boolean, actions: Ma
                             .background(Color(color.argb), CircleShape)
                             .clickable(enabled = enabled) { actions.onColor(color) }
                             .testTag(inkColorTag(color))
-                            .semantics { contentDescription = color.label; selected = on },
+                            .semantics { contentDescription = colorName; selected = on },
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 for (width in InkWidth.entries) {
                     val on = brush.width == width
+                    val widthName = stringResource(width.title)
                     Box(
                         Modifier
                             .size(30.dp)
                             .clickable(enabled = enabled) { actions.onWidth(width) }
                             .testTag(inkWidthTag(width))
-                            .semantics { contentDescription = width.label; selected = on },
+                            .semantics { contentDescription = widthName; selected = on },
                         contentAlignment = Alignment.Center,
                     ) {
                         val dot = when (width) { InkWidth.THIN -> 6.dp; InkWidth.MEDIUM -> 11.dp; InkWidth.THICK -> 17.dp }
@@ -677,19 +681,19 @@ private fun MarkupPanel(state: PhotoEditorUiState, enabled: Boolean, actions: Ma
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when (state.markupTool) {
-                    MarkupTool.PEN, MarkupTool.HIGHLIGHTER -> "Draw on the photo."
-                    MarkupTool.REDACT -> "Drag a box over what to hide. It’s blacked out in the saved copy."
-                    MarkupTool.TEXT -> "Tap to add text. Tap a label to edit it, drag to move it."
+                    MarkupTool.PEN, MarkupTool.HIGHLIGHTER -> stringResource(Res.string.photos_editor_hint_draw)
+                    MarkupTool.REDACT -> stringResource(Res.string.photos_editor_hint_redact)
+                    MarkupTool.TEXT -> stringResource(Res.string.photos_editor_hint_text)
                 },
                 color = Color.White.copy(alpha = 0.75f),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = actions.onUndo, enabled = enabled && state.canUndo, modifier = Modifier.testTag(MARKUP_UNDO_TAG)) {
-                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (state.canUndo) Color.White else Color.Gray)
+                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = stringResource(Res.string.photos_editor_undo), tint = if (state.canUndo) Color.White else Color.Gray)
             }
             IconButton(onClick = actions.onRedo, enabled = enabled && state.canRedo, modifier = Modifier.testTag(MARKUP_REDO_TAG)) {
-                Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", tint = if (state.canRedo) Color.White else Color.Gray)
+                Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = stringResource(Res.string.photos_editor_redo), tint = if (state.canRedo) Color.White else Color.Gray)
             }
         }
     }
@@ -707,7 +711,7 @@ private fun MarkupToolRow(selected: MarkupTool, enabled: Boolean, onSelect: (Mar
                 MarkupTool.TEXT -> Icons.Outlined.TextFields
             }
             Box(Modifier.testTag(markupToolTag(tool)).semantics { this.selected = selected == tool }) {
-                ToolButton(tool.label, icon, selected == tool, enabled) { onSelect(tool) }
+                ToolButton(stringResource(tool.title), icon, selected == tool, enabled) { onSelect(tool) }
             }
         }
     }

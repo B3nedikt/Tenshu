@@ -175,6 +175,19 @@ data class OwnProfile(
 )
 
 /**
+ * The own-profile read's outcome: [app.tenshu.liststate.ListLoadState]'s rule for one value.
+ *
+ * ⚠ A failed read is [Failed], never `OwnProfile()`: the default profile has no name, so folding
+ * a failure into it tells someone with a saved name that they have none.
+ */
+sealed interface OwnProfileRead {
+    data class Loaded(val profile: OwnProfile) : OwnProfileRead
+
+    /** Carries no error, as [app.tenshu.liststate.ListLoadState.Failed] does not; the read retries itself. */
+    data object Failed : OwnProfileRead
+}
+
+/**
  * Display form of a full-hex identity fingerprint: the leading 15 hex chars as
  * `XXXXX-YYYYY-ZZZZZ` (uppercased) — the convention pinned in
  * `contact-invitation-handshake.md` §5.3 and `drive-manage-access-ux.md` §2.3. The stored

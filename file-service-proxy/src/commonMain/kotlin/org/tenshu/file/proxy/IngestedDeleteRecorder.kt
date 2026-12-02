@@ -5,6 +5,8 @@ import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.Data
 import org.tenshu.core.file.File
+import org.tenshu.core.file.system.hasDotSegment
+import org.tenshu.core.file.system.normalizedDotSegmentPath
 
 /**
  * Notes the paths an **ingested** delete strands plaintext at.
@@ -29,6 +31,10 @@ fun interface OrphanedBytesRecorder {
  * ⚠ A **move** made elsewhere reaches here identically, because `DataIdMigrator` retires the old
  * path with a real tombstone. That is not an edge case to tolerate — it is most of the traffic this
  * will ever see.
+ *
+ * ⚠ A row keyed with a `.` or `..` segment is the exception, from any origin: its delete drops no
+ * bytes. Its canonical path is recorded instead, and the sweep collects it only if no row claims
+ * that path by then.
  */
 internal class IngestedDeleteRecorder(
     private val recorder: OrphanedBytesRecorder,
@@ -37,11 +43,15 @@ internal class IngestedDeleteRecorder(
     override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
-        if (origin != WriteOrigin.SYNC_INGEST) return
         val fileId = dataId as? DataId.StringDataId ?: return
         if (fileId.type.get() != File.ID) return
-        val path = runCatching { fileId.keyValue.get() }.getOrNull() ?: return
-        if (path.isBlank()) return
+        val key = runCatching { fileId.keyValue.get() }.getOrNull() ?: return
+        val path = when {
+            hasDotSegment(key) -> normalizedDotSegmentPath(key)
+            origin == WriteOrigin.SYNC_INGEST -> key
+            else -> null
+        }
+        if (path.isNullOrBlank()) return
         // ⚠ Runs inside sync ingest's observer fanout, where an escaping throw takes down the whole
         // tick — the lesson `DeletedFolderSubtreeReaper` already carries. A lost note is disk; a
         // failed ingest is sync.

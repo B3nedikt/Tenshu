@@ -1,5 +1,7 @@
 package org.tenshu.contact.proxy
 
+import org.tenshu.sync.common.EmitWaitResult
+import org.tenshu.sync.common.awaitEmitIdleResult
 import org.tenshu.contact.ContactSource
 import org.tenshu.contact.ContentId
 import org.tenshu.contact.Photos
@@ -147,7 +149,11 @@ internal suspend fun writeContactSource(
                     // Entity-before-bytes (ADR 0015): `saveData` only enqueues the row's block. ⚠ Bounded:
                     // under NonCancellable a wedged emit consumer would otherwise hold the save for ever;
                     // on a timeout the journal below still records the intent, which is the bytes.
-                    withTimeoutOrNull(components.emitIdleBoundMs) { holder?.emitter?.awaitEmitIdle() }
+                    // ⚠ A consumer that is gone is treated as the timeout is: the journal still records the intent.
+                    val sealed = withTimeoutOrNull(components.emitIdleBoundMs) { holder.awaitEmitIdleResult(executionContext) }
+                    if (sealed == EmitWaitResult.ConsumerGone) {
+                        println("ContactPhotoStorage -> this session's emit consumer is gone; the source's row was not sealed ahead of its photo")
+                    }
                     // ⚠⚠ The durable intent, inside the span — see the KDoc. ⚠⚠ Bound to the id this save
                     // COMMITTED: a peer's row ingested during the wait may already name other content,
                     // and the unbound call reads the id off the row.

@@ -11,7 +11,7 @@ import XCTest
 ///
 /// ⚠⚠ A lookup matches the English label OR its translation, never the translation alone: a string
 /// can be in the catalogue and still reach the screen in English — a `String` (not a
-/// `LocalizedStringKey`) passed to `Text`/`Label`, e.g. `model.copied ? "Copied" : "Copy Link"`, or
+/// `LocalizedStringKey`) passed to `Text`/`Label`, e.g. a ternary between two literals, or
 /// a label the Kotlin layer builds. A label with no translation is the English one, which is what
 /// such a screen shows.
 enum ShotStrings {

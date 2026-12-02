@@ -18,17 +18,17 @@ struct PhotosEmptyState: View {
             Image(systemName: systemImage)
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
-            Text(title)
+            Text(PhotosWords.say(title))
                 .font(.title3.bold())
             if let description {
-                Text(description)
+                Text(PhotosWords.say(description))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             }
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
+                Button(PhotosWords.say(actionTitle), action: action)
                     .buttonStyle(.bordered)
                     .padding(.top, 4)
             }

@@ -11,6 +11,8 @@ import org.tenshu.core.Lowercase
 import org.tenshu.core.SubstringAfterLast
 import org.tenshu.core.IfEmptyError
 import org.tenshu.core.collection.list.Count
+import org.tenshu.core.collection.list.ExtremumOf
+import org.tenshu.core.collection.list.SumOf
 import org.tenshu.core.collection.list.Drop
 import org.tenshu.core.common.proxy.ListCountImplementation
 import org.tenshu.core.collection.list.EndStream
@@ -53,6 +55,8 @@ import org.tenshu.core.common.proxy.SearchAllImplementation
 import org.tenshu.core.common.proxy.SearchImplementation
 import org.tenshu.core.common.proxy.SelectImplementation
 import org.tenshu.core.common.proxy.SortByImplementation
+import org.tenshu.core.common.proxy.SumOfImplementation
+import org.tenshu.core.common.proxy.ExtremumOfImplementation
 import org.tenshu.core.common.proxy.TraverseImplementation
 import org.tenshu.core.entity.GetStringDataId
 import org.tenshu.core.entity.ResolveEntityDataId
@@ -83,6 +87,8 @@ fun implementationFactory(
         Drop.ID -> ListDropImplementation()
         Count.ID -> ListCountImplementation()
         SortBy.ID -> SortByImplementation()
+        SumOf.ID -> SumOfImplementation()
+        ExtremumOf.ID -> ExtremumOfImplementation()
         EqualTo.ID -> EqualToImplementation()
         OneOf.ID -> OneOfImplementation()
         Contains.ID -> ContainsImplementation()

@@ -14,7 +14,7 @@ import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.proxy.db.sqlite.DamagedSnapshotOutcome
 import org.tenshu.core.common.proxy.db.sqlite.ReplicaBuild
 import org.tenshu.core.common.proxy.db.sqlite.SharedReplicaDamagedCopies
-import org.tenshu.sync.proxy.SyncRuntimeHolder
+import org.tenshu.sync.proxy.SyncEngineHolder
 import kotlin.coroutines.CoroutineContext
 import kotlin.native.HiddenFromObjC
 
@@ -124,7 +124,7 @@ class ControlSharedReplica internal constructor(
     /** Rule P's loops: the runtime's scheduler and schedule drain, once Control's graph exists, and only over the SQLite store. */
     fun bindLoops(koin: Koin) {
         if (!boundSqlite) return
-        binding().bindLoops { koin.getOrNull<SyncRuntimeHolder>()?.runtime?.components }
+        binding().bindLoops { koin.getOrNull<SyncEngineHolder>()?.engine?.components }
     }
 
     /** A wake (Control's background refresh): the worker's trigger. Nothing before the binding is installed. */
@@ -230,6 +230,17 @@ class ControlSharedReplica internal constructor(
 
     companion object {
         private const val FINISHED = "finished"
+
+        /**
+         * One step of a wait for Control's system session mint (`ClientRegistry.systemMintWait`):
+         * the process's binding's ([SharedReplicaBinding.systemMintWaitStep], which has the main
+         * thread ask for the store's protection). A process that made no binding (a test's
+         * graph) has no gate to reopen and only pauses.
+         */
+        fun systemMintWaitStep() {
+            SharedReplicaBinding.processOrNull()?.systemMintWaitStep()
+                ?: platform.Foundation.NSThread.sleepForTimeInterval(MINT_WAIT_MS / 1000.0)
+        }
 
         /** The worker's wipe is about 40 ms per 1,000 rows (§5.1); a large store takes seconds. */
         const val FORGET_WAIT_MS: Long = 120_000L

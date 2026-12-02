@@ -12,6 +12,7 @@ import org.tenshu.core.file.ContentId
 import org.tenshu.core.file.File
 import org.tenshu.core.file.Folder
 import org.tenshu.core.file.system.MoveNeedsLocalBytesError
+import org.tenshu.core.file.system.hasDotSegment
 import org.tenshu.core.schema.propertyRef
 
 /**
@@ -95,7 +96,8 @@ internal object MoveNeedsLocalBytes {
             // A file with no content id references nothing (an empty upload in flight, say): there
             // is nothing to lose.
             if (contentId.isNullOrBlank()) continue
-            if (fileDatabase.fileSize(path) == null) return path
+            // ⚠ A dot-segment key holds no bytes of its own.
+            if (hasDotSegment(path) || fileDatabase.fileSize(path) == null) return path
         }
         return null
     }

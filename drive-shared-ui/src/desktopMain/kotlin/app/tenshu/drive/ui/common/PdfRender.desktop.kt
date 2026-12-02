@@ -39,3 +39,9 @@ actual fun openPdfDocument(bytes: ByteArray): PdfDocument? = try {
 } catch (e: Throwable) {
     null
 }
+
+actual fun openPdfDocumentFile(path: String): PdfDocument? = try {
+    PdfDocument(Loader.loadPDF(java.io.File(path)))
+} catch (e: Throwable) {
+    null
+}

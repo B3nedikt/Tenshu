@@ -1,14 +1,19 @@
 package app.tenshu.drive.backup
 
+import app.tenshu.ingest.backup.BackupPreferences
+import app.tenshu.ingest.backup.MediaBucket
+import app.tenshu.ingest.backup.NoopBackupPreferences
 import app.tenshu.ingest.backup.MediaType
 import app.tenshu.drive.data.DesktopMediaSourceProvider
 import kotlinx.coroutines.test.runTest
+import org.tenshu.core.ingest.SecurityScopedFolderGrant
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** End-to-end desktop source adapter over a temp directory tree. */
@@ -34,6 +39,48 @@ class DesktopMediaSourceProviderTest {
     }
 
     private fun provider() = DesktopMediaSourceProvider(roots = listOf(root.absolutePath))
+
+    @Test
+    fun aGrantedFolder_showsTheCountControlReports() = runTest {
+        val bucket = grantedBucket(count = 11)
+        assertEquals(11, bucket.itemCount)
+        assertTrue(bucket.itemCountKnown)
+    }
+
+    @Test
+    fun aGrantedFolderControlCannotCount_isUnknown_notZeroItems() = runTest {
+        assertFalse(grantedBucket(count = null).itemCountKnown)
+    }
+
+    // Control is busy uploading the very folder it is asked to count. One failed count used to
+    // throw out of listBuckets, and the screen showed "No folders" for the folder being backed up.
+    @Test
+    fun aCountThatFails_keepsTheFolder_asUnknown() = runTest {
+        val bucket = grantedBucket(countGrantedMedia = { error("Control did not answer") })
+        assertEquals("Stock", bucket.displayName)
+        assertFalse(bucket.itemCountKnown)
+    }
+
+    @Test
+    fun aCountThatNeverAnswers_keepsTheFolder_asUnknown() = runTest {
+        val bucket = grantedBucket(countGrantedMedia = { kotlinx.coroutines.awaitCancellation() })
+        assertFalse(bucket.itemCountKnown)
+    }
+
+    private suspend fun grantedBucket(count: Int?): MediaBucket =
+        grantedBucket(countGrantedMedia = { count })
+
+    private suspend fun grantedBucket(countGrantedMedia: suspend (String) -> Int?): MediaBucket {
+        val grant = SecurityScopedFolderGrant.encode("a".repeat(32), "Stock")
+        val preferences = object : BackupPreferences by NoopBackupPreferences {
+            override suspend fun readGrantedBuckets() = listOf(grant)
+        }
+        return DesktopMediaSourceProvider(
+            roots = emptyList(),
+            preferences = preferences,
+            countGrantedMedia = { if (it == grant) countGrantedMedia(it) else null },
+        ).listBuckets().single()
+    }
 
     @Test
     fun listBuckets_returnsRootAndSubdirsWithMedia_skipsNonMedia() = runTest {

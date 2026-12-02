@@ -133,7 +133,7 @@ class PhotosFaceModelTest {
         inferenceRoot = root,
         deviceRealmOwner = { "owner-a" },
         replicaEpoch = { 1L },
-        onDeviceAi = PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = true, osMajorVersion = 17, physicalMemoryBytes = 8L shl 30, facesBuildFlag = faces),
+        onDeviceAi = PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = true, osMajorVersion = 26, physicalMemoryBytes = 8L shl 30, facesBuildFlag = faces),
         // ⚠⚠ No catalog: a Models source here would otherwise ask the real CDN.
         onDeviceAiOverrides = noCatalogThen(stand_ins()),
     )

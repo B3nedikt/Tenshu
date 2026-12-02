@@ -178,9 +178,9 @@ Cloudflare that is a silent failure: a clean apply, records in a zone nobody que
 symptom is that nothing resolves. The default is false for exactly this reason.
 
 ⚠⚠ **Every record here is DNS-only — leave the orange cloud OFF.** Proxying would put Cloudflare in
-the TLS path that Caddy terminates, push its ACME validation through the proxy, and cap request
-bodies at 100 MB — the relay's content-plane chunks are multi-MB ciphertext and its Caddyfile allows
-256 MB. `deploy/cloudflare-dns`'s header records the same rule for production, and it is the one
+the TLS path that Caddy terminates and push its ACME validation through the proxy. (Its 100 MB
+request-body cap is no longer the binding one: the relay's own largest limit is 64 MiB, threat model
+T-R-15.) `deploy/cloudflare-dns`'s header records the same rule for production, and it is the one
 Cloudflare setting that will silently break this plane.
 
 ⚠ This does **not** use production's DNS machinery, and that is deliberate. `tenshu.app`'s records
@@ -450,7 +450,8 @@ production-shaped and is not wired to this box.)
 **Stripe test mode instead of the fake rail.** Wanted when the point is Stripe's own Checkout page
 and webhook payloads. In the Stripe **sandbox**: two recurring Prices, and a webhook endpoint at
 `https://commerce.<dev_domain>/commerce/webhook/stripe` subscribed to `checkout.session.completed`,
-`invoice.paid`, `customer.subscription.deleted`, `charge.refunded` and `charge.dispute.closed`. Then
+`checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `invoice.paid`,
+`customer.subscription.deleted`, `charge.refunded` and `charge.dispute.closed`. Then
 store `dev-stripe-secret-key` and `dev-stripe-webhook-secret` in the Keychain (`tf.sh` has the
 commands) and set `stripe_price_ids` in the tfvars. ⚠⚠ Test keys only — the plan refuses a live one,
 because commerce runs `DEV_MODE=true` here and would not.

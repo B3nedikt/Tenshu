@@ -11,7 +11,7 @@ import app.tenshu.photos.ui.components.LocalPreviewWakes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
-import app.tenshu.photos.shared.resources.Res
+import app.tenshu.photos.shared.resources.*
 import app.tenshu.photos.shared.resources.photos_control_fenced_update_app
 import app.tenshu.photos.shared.resources.photos_control_fenced_update_both
 import app.tenshu.photos.shared.resources.photos_control_fenced_update_control
@@ -48,7 +48,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.collectAsState
-import app.tenshu.photos.ui.components.RealmStorageBannerHost
 import app.tenshu.reachability.UnreachableReason
 import app.tenshu.reachability.UpdateTarget
 import app.tenshu.ui.feedback.ControlBannerAction
@@ -109,6 +108,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import app.tenshu.photos.ui.setup.FeatureOfferCard
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tenshu.photos.data.PhotosRepository
@@ -124,6 +127,8 @@ import app.tenshu.photos.ui.components.isMotionPlaybackSupported
 import app.tenshu.photos.ui.screens.albumdetail.AlbumDetailScreen
 import app.tenshu.photos.ui.screens.albumdetail.AlbumDetailUiState
 import app.tenshu.photos.ui.screens.collections.personPage
+import app.tenshu.photos.ui.screens.collections.mergeTarget
+import app.tenshu.photos.ui.screens.albumdetail.PersonPageCopy
 import app.tenshu.photos.ui.screens.albumdetail.NameSuggestionPrompt
 import app.tenshu.photos.ui.screens.albumdetail.AlbumDetailViewModel
 import app.tenshu.photos.ui.screens.collections.CollectionSectionScreen
@@ -542,31 +547,44 @@ fun App(modifier: Modifier = Modifier) {
                                 )
                             },
                         ) { padding ->
-                            PhotosFeedScreen(
-                                items = feedItems,
-                                loadPreview = loadPreview,
-                                onPhotoClick = { photo ->
-                                    push(
-                                        Destination.Viewer(
-                                            collection = PhotoCollection.Feed,
-                                            index = feedPhotos.indexOfPath(photo),
-                                        ),
-                                    )
-                                },
-                                onAddToAlbum = { pendingAlbumFor = it },
-                                onRetry = feedItems::refresh,
-                                reason = unreachableReason,
-                                modifier = Modifier.padding(padding),
-                                sectionLabel = { d, ms -> PhotoDates.sectionLabel(d, ms, dateWords) },
-                                density = feedDensity,
-                                yearMarks = feedYearMarks,
-                                selected = feedSelection.keys,
-                                onToggleSelection = feedViewModel::toggleSelection,
-                                motion = motionTurn,
-                                onVisibleVideos = feedViewModel.motion::setVisible,
-                                onMotionFinished = feedViewModel.motion::turnFinished,
-                                gridState = feedGridState,
-                            )
+                            // ST-3: the room the offer card takes, so the last rows and the scrubber stay clear of it.
+                            var offerHeight by remember { mutableStateOf(0.dp) }
+                            Box(Modifier.padding(padding)) {
+                                PhotosFeedScreen(
+                                    items = feedItems,
+                                    loadPreview = loadPreview,
+                                    onPhotoClick = { photo ->
+                                        push(
+                                            Destination.Viewer(
+                                                collection = PhotoCollection.Feed,
+                                                index = feedPhotos.indexOfPath(photo),
+                                            ),
+                                        )
+                                    },
+                                    onAddToAlbum = { pendingAlbumFor = it },
+                                    onRetry = feedItems::refresh,
+                                    reason = unreachableReason,
+                                    modifier = Modifier.fillMaxSize(),
+                                    sectionLabel = { d, ms -> PhotoDates.sectionLabel(d, ms, dateWords) },
+                                    density = feedDensity,
+                                    yearMarks = feedYearMarks,
+                                    selected = feedSelection.keys,
+                                    onToggleSelection = feedViewModel::toggleSelection,
+                                    motion = motionTurn,
+                                    onVisibleVideos = feedViewModel.motion::setVisible,
+                                    onMotionFinished = feedViewModel.motion::turnFinished,
+                                    gridState = feedGridState,
+                                    bottomInset = offerHeight,
+                                )
+                                // ST-3 (control-settings-topics.md §13): the first-run feature offer, OVER the grid and above
+                                // the navigation, never in the grid's layout: it arrives after a catalog read, and a card
+                                // that pushed the photographs down would move them under the user's finger.
+                                FeatureOfferCard(
+                                    show = feedItems.itemCount > 0 && feedSelection.isEmpty(),
+                                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalNavBarClearance.current),
+                                    onHeight = { offerHeight = it },
+                                )
+                            }
                         }
                         }
                     }
@@ -578,7 +596,7 @@ fun App(modifier: Modifier = Modifier) {
                         // unnecessary — on desktop there is no system Back to fall back on.
                         TabScaffold(
                             syncProblem = syncProblemState,
-                            topBar = { PushedTopAppBar(title = "Settings", onBack = { pop() }) },
+                            topBar = { PushedTopAppBar(title = stringResource(Res.string.photos_feed_settings), onBack = { pop() }) },
                         ) { padding ->
                             SettingsScreen(
                                 state = settingsState,
@@ -799,6 +817,29 @@ fun App(modifier: Modifier = Modifier) {
                                     onNo = { collectionsViewModel.rejectSuggestion(id) },
                                 )
                             },
+                            // IN-6 F6c-1: rename (merge onto an existing name), on the resolved id.
+                            renameFrom = personPage.renameFrom,
+                            onRename = personPage.nameId?.let { id ->
+                                { typed: String -> collectionsViewModel.renamePerson(id, typed) }
+                            },
+                            mergeTargetFor = { typed ->
+                                personPage.nameId?.let { id -> collectionsState.mergeTarget(id, typed) }
+                            },
+                            renameFailed = personPage.renameFailed,
+                            // F6c.10: the contact question, on a named person.
+                            contactPrompt = personPage.nameId?.let { id ->
+                                personPage.contactMatch?.let { contact ->
+                                    NameSuggestionPrompt(
+                                        text = PersonPageCopy.contactQuestion(contact),
+                                        detail = PersonPageCopy.CONTACT_EXPLAINED,
+                                        yes = PersonPageCopy.SUGGESTION_YES,
+                                        no = PersonPageCopy.SUGGESTION_NO,
+                                        failed = false,
+                                        onYes = { collectionsViewModel.acceptContactMatch(id) },
+                                        onNo = { collectionsViewModel.declineContactMatch(id) },
+                                    )
+                                }
+                            },
                         )
                     }
 
@@ -981,8 +1022,8 @@ fun App(modifier: Modifier = Modifier) {
     revertingPhoto?.let { (photo, viewer) ->
         AlertDialog(
             onDismissRequest = { revertingPhoto = null },
-            title = { Text("Revert to original?") },
-            text = { Text("Your edits to this photo will be removed. This can’t be undone.") },
+            title = { Text(stringResource(Res.string.photos_revert_title)) },
+            text = { Text(stringResource(Res.string.photos_revert_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -997,18 +1038,18 @@ fun App(modifier: Modifier = Modifier) {
                         }
                     },
                     modifier = Modifier.testTag(REVERT_CONFIRM_TAG),
-                ) { Text("Revert") }
+                ) { Text(stringResource(Res.string.photos_revert_action)) }
             },
-            dismissButton = { TextButton(onClick = { revertingPhoto = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { revertingPhoto = null }) { Text(stringResource(Res.string.photos_cancel)) } },
         )
     }
 
     if (createAlbumRefused) {
         AlertDialog(
             onDismissRequest = { createAlbumRefused = false },
-            title = { Text("Couldn’t create the album") },
-            text = { Text("Tenshu couldn’t save the album right now. Try again in a moment.") },
-            confirmButton = { TextButton(onClick = { createAlbumRefused = false }) { Text("OK") } },
+            title = { Text(stringResource(Res.string.photos_album_create_failed_title)) },
+            text = { Text(stringResource(Res.string.photos_album_create_failed)) },
+            confirmButton = { TextButton(onClick = { createAlbumRefused = false }) { Text(stringResource(Res.string.photos_ok)) } },
         )
     }
 
@@ -1068,15 +1109,15 @@ private fun PhotosSelectionTopAppBar(
         title = { Text("$selectedCount selected") },
         navigationIcon = {
             IconButton(onClick = onClear) {
-                Icon(Icons.Default.Close, contentDescription = "Clear selection")
+                Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.photos_selection_clear))
             }
         },
         actions = {
             IconButton(onClick = onAddToAlbum, enabled = !acting, modifier = Modifier.testTag(SELECTION_ADD_TAG)) {
-                Icon(Icons.Default.Add, contentDescription = "Add to album")
+                Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.photos_album_add_to))
             }
             IconButton(onClick = onTrash, enabled = !acting, modifier = Modifier.testTag(SELECTION_TRASH_TAG)) {
-                Icon(Icons.Default.Delete, contentDescription = "Move to trash")
+                Icon(Icons.Default.Delete, contentDescription = stringResource(Res.string.photos_selection_trash))
             }
         },
         modifier = Modifier.testTag(SELECTION_BAR_TAG),
@@ -1097,7 +1138,7 @@ private fun BulkOutcomeDialog(outcome: BulkOutcome, onDismiss: () -> Unit) {
         // ⚠ The copy is `BulkOutcome`'s, shared with the iOS shell.
         title = { Text(outcome.title) },
         text = { Text(outcome.message, modifier = Modifier.testTag(BULK_OUTCOME_TEXT_TAG)) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.photos_ok)) } },
         modifier = Modifier.testTag(BULK_OUTCOME_TAG),
     )
 }
@@ -1116,7 +1157,7 @@ internal fun PhotosFeedTopAppBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     TopAppBar(
-        title = { Text("Photos") },
+        title = { Text(stringResource(Res.string.photos_nav_photos)) },
         scrollBehavior = scrollBehavior,
         actions = {
             // ⚠⚠ One button that CYCLES rather than three that pick. Three segments cost the width
@@ -1149,7 +1190,7 @@ internal fun PushedTopAppBar(title: String, onBack: () -> Unit) {
         title = { Text(title) },
         navigationIcon = {
             IconButton(onClick = onBack, modifier = Modifier.testTag(PUSHED_BACK_TAG)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.photos_back))
             }
         },
     )
@@ -1174,18 +1215,18 @@ private fun NameAlbumDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) 
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New album") },
+        title = { Text(stringResource(Res.string.photos_album_new)) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                label = { Text("Name") },
+                label = { Text(stringResource(Res.string.photos_album_name)) },
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { TextButton(onClick = { onConfirm(name) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onConfirm(name) }) { Text(stringResource(Res.string.photos_album_create)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.photos_cancel)) } },
     )
 }
 
@@ -1202,13 +1243,13 @@ private fun AddToAlbumDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to album") },
+        title = { Text(stringResource(Res.string.photos_album_add_to)) },
         text = {
             Column {
                 if (albums.isEmpty()) {
                     // ⚠ "Collections", not "Albums": the sentence must name the tab as the nav
                     // labels it, and no test asserts app copy against the nav's own labels.
-                    Text("You haven't made an album yet. Make one on the Collections tab.")
+                    Text(stringResource(Res.string.photos_album_none_yet))
                 } else {
                     albums.forEach { album ->
                         TextButton(onClick = { onPick(album.albumId) }) { Text(album.name) }
@@ -1217,7 +1258,7 @@ private fun AddToAlbumDialog(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.photos_cancel)) } },
     )
 }
 
@@ -1276,7 +1317,6 @@ internal fun TabScaffold(
                 SuiteSyncBanner(
                     problem = syncProblem.value,
                     controlBanner = { ControlBanner(it) },
-                    storageBanner = { RealmStorageBannerHost(it) },
                 )
             }
         },

@@ -35,6 +35,18 @@ object PhotosPreferences {
         default = true,
         adapter = BooleanAdapter,
     )
+
+    /**
+     * Whether the first-run feature offer has been answered on this device, either way
+     * (`control-settings-topics.md` ST-3). ⚠ DEVICE-scoped, because the feature page's switch is per
+     * device too: answering on a phone says nothing about the desktop.
+     */
+    val FeatureOfferAnswered = Preference(
+        id = "photos.onboarding.featureOfferAnswered",
+        scope = PreferenceScope.DEVICE,
+        default = false,
+        adapter = BooleanAdapter,
+    )
 }
 
 /** The feed's motion switch, read and written on this device's own row. */

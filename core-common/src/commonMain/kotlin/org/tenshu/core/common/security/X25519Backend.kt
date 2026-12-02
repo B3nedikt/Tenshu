@@ -44,7 +44,10 @@ interface X25519Backend {
      * the protocol's key-derivation step) before encrypting.
      *
      * Throws [IllegalArgumentException] when either input is not
-     * exactly [X25519_KEY_SIZE] bytes.
+     * exactly [X25519_KEY_SIZE] bytes, or when [otherPublicKey] is a
+     * low-order point (the secret would be all zero). ⚠ Every backend
+     * throws exactly that type: untrusted-input callers catch
+     * `Exception`, and a raw JS `Error` is not one.
      */
     fun calculateSharedSecret(privateKey: ByteArray, otherPublicKey: ByteArray): ByteArray
 

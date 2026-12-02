@@ -378,8 +378,8 @@ class SqliteSyncMailbox(
     override fun getPairingResponse(pairingSecretHash: String): org.tenshu.sync.relay.PairingResponseInbox.Delivery? =
         pairingResponses.peek(pairingSecretHash)
 
-    override fun pendingPairingAdmittedAt(ownerId: String, deviceId: String) =
-        pairingResponses.pendingAdmittedAt(ownerId, deviceId)
+    override fun pendingPairingRegistrations(ownerId: String, deviceId: String) =
+        pairingResponses.pendingRegistrations(ownerId, deviceId)
 
     override fun ackPairingResponse(pairingSecretHash: String) {
         pairingResponses.ack(pairingSecretHash)

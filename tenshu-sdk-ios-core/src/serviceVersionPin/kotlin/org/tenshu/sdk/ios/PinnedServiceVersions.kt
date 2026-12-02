@@ -2,6 +2,7 @@ package org.tenshu.sdk.ios
 
 import org.koin.core.Koin
 import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
+import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.schema.migration.CORE_SERVICE_ID
 import org.tenshu.core.common.schema.migration.StoreSchemaMigrations
 import kotlin.test.fail
@@ -50,11 +51,15 @@ object PinnedServiceVersions {
         "tenshu/identity" to 2,
         // v2: the four pet operations (Pets PT-3b, `photos-pets.md` §10.10); empty migration step.
         // v3: `peopleIndexChanges`, People & pets' revision stream (`photos-pets.md` §10.19); empty step.
-        "tenshu/inference/service" to 3,
+        // v4: `renamePerson`, person-wide rename and merge (`photos-people-and-pets.md` F6c.4); empty step.
+        // v5: `filesContaining` and the scheduled `documentIndexPass` (`drive-content-search.md` §14); empty step.
+        // v6: `startDocumentIndexPass`, *Index now* for documents (`drive-content-search.md` §17); empty step.
+        "tenshu/inference/service" to 7,
         "tenshu/ingest/service" to 1,
         "tenshu/logging/service" to 1,
+        "tenshu/mail/service" to 1,
         "tenshu/mapRegion/service" to 1,
-        "tenshu/mia/service" to 2,
+        "tenshu/mia/service" to 3,
         "tenshu/notification/service" to 1,
         // v2: ED-3 `PhotoEdit` (`photos-editing.md` §12).
         "tenshu/photo/service" to 2,
@@ -102,6 +107,37 @@ fun assertDeclaresPinnedServiceVersions(app: String, koin: Koin) {
                 problems.joinToString("\n") { "  - $it" } +
                 "\nDeclared by $app:\n" +
                 declared.entries.sortedBy { it.key }.joinToString("\n") { "        \"${it.key}\" to ${it.value}," },
+        )
+    }
+    assertSystemSessionChoice(app, koin)
+}
+
+/** The one app whose graph mints the proxy's own session ([assertSystemSessionChoice]). */
+const val APP_WITH_A_SYSTEM_SESSION = "Control"
+
+/**
+ * ⚠⚠ Control's graph mints the proxy's own session and **no route-1 app's does**
+ * (`docs/proposals/sync-runtime-process-owner.md` §5 and "As built (P2c)"). Every app assembles the
+ * same platform module, so the choice is one binding in Control's own module; here it is read off
+ * the registry each app's graph builds, in every app's guard.
+ *
+ * A route-1 process has one session, which builds its sync engine, and nothing outlives it. With
+ * a system session there, that session would run a second initialisation at every launch and the
+ * app's own session would stop installing the process's work.
+ */
+fun assertSystemSessionChoice(app: String, koin: Koin) {
+    val mints = koin.get<ClientRegistry>().mintSystemSession
+    val expected = app == APP_WITH_A_SYSTEM_SESSION
+    if (mints != expected) {
+        fail(
+            if (expected) {
+                "$app's graph no longer mints the proxy's own session: its sync engine would sit on " +
+                    "whichever session initialises first (sync-runtime-process-owner.md, \"As built (P2c)\")."
+            } else {
+                "$app's graph mints a system session. Only Control's may: bind MINT_SYSTEM_SESSION in " +
+                    "Control's own module, never in the platform module every route-1 app assembles " +
+                    "(sync-runtime-process-owner.md §5)."
+            },
         )
     }
 }

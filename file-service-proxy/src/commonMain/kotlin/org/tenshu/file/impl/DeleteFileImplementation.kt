@@ -42,6 +42,10 @@ internal class DeleteFileImplementation(
     ): T {
         val path: TString = params.read(DeleteFile.Params.PATH)
 
+        // ⚠⚠ Before anything is read or removed: a delete of the root would cascade over the whole
+        // tree and emit a tombstone that refuses every older file block on every device.
+        executionContext.refuseStructuralFolder(DeleteFile.Params.PATH, path.get())
+
         val parentPath = path.get()
             .substringBeforeLast("/")
             .takeIf { it.isNotEmpty() }
@@ -90,7 +94,7 @@ internal class DeleteFileImplementation(
         // of every *entity* it walks, so this only matters when the entity is
         // already gone from the DB but its plaintext isn't. `deleteFile` is a no-op
         // when there is nothing there.
-        fileDatabase.deleteFile(path.get())
+        fileDatabase.deleteBytesOfRow(path.get())
 
         // 4. Notify. `Notification` is `Syncable`; saving via `ExecutionContext.saveData`
         // fires `SyncObserver` (outbound block) and `NotificationRelationMaintainer`
@@ -173,7 +177,7 @@ internal class DeleteFileImplementation(
             // are what fills a device up.
             runCatching { data.optionalFieldValue<TString>(File.Field.PATH)?.get() }
                 .getOrNull()
-                ?.let { fileDatabase.deleteFile(it) }
+                ?.let { fileDatabase.deleteBytesOfRow(it) }
         }
         executionContext.deleteData(dataId)
         removedEntities.add(dataId)

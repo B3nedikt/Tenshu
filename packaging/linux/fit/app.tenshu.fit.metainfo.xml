@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.tenshu.fit</id>
+  <name>Tenshu Fit</name>
+  <summary>Workouts and health, private</summary>
+  <summary xml:lang="de">Trainings &amp; Gesundheit, privat</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="app.tenshu">
+    <name>Tenshu</name>
+  </developer>
+  <description>
+    <p>Tenshu Fit keeps your workouts and health data encrypted and in sync across your devices. You can import workouts from GPX, TCX and FIT files.</p>
+    <p>Tenshu Fit needs Tenshu Control, which holds your keys and connects your devices. It is installed with Fit.</p>
+  </description>
+  <launchable type="desktop-id">app.tenshu.fit.desktop</launchable>
+  <url type="homepage">https://tenshu.app</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

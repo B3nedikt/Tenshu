@@ -111,7 +111,7 @@ struct FileDetailView: View {
             if let newPath { onFileRenamed?(newPath) }
         }
         .sheet(isPresented: $showingMove) {
-            MovePickerView(sourcePath: path, onMoved: { dismissDeadPath() })
+            MovePickerView(sourcePath: path, onMoved: { _ in dismissDeadPath() })
         }
         .sheet(isPresented: $showingShareLink) {
             CreateShareLinkSheet(filePath: path)

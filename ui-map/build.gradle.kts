@@ -78,6 +78,9 @@ kotlin {
         }
         val jvmMain = create("jvmMain") {
             dependsOn(commonMain)
+            dependencies {
+                implementation(project(":diagnostics"))
+            }
         }
         val androidMain = getByName("androidMain") {
             dependsOn(jvmMain)
@@ -100,6 +103,8 @@ kotlin {
                 // bundled `map-snapshot-helper`. ⚠ A *runtime* capability — absent on Windows and
                 // Linux, where `isAvailable()` is false and the schematic stands.
                 implementation(project(":macos-helpers"))
+                // The per-app location of the streamed-tile cache (`DesktopAppPaths`).
+                implementation(project(":core-common"))
             }
         }
         val iosMain = getByName("iosMain") {
@@ -116,6 +121,7 @@ kotlin {
         getByName("desktopTest") {
             dependencies {
                 implementation(libs.kotlin.test)
+                implementation(libs.kotlinx.coroutines.test)
                 implementation(project(":vector-tile"))
             }
         }

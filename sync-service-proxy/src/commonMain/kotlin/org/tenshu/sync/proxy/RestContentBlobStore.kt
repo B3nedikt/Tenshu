@@ -1,5 +1,7 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.core.common.util.runCatchingCancellable
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.call.body
@@ -110,6 +112,19 @@ class RestContentBlobStore(
                         "$ENTITLEMENT_REJECTION_MARKER: content PUT rejected (${response.status})"
                     )
                 )
+            } else if (response.status == HttpStatusCode.Forbidden &&
+                runCatchingCancellable { response.bodyAsText() }.getOrNull()
+                    ?.contains(ENTITLEMENT_OWNER_MISMATCH_BODY) == true
+            ) {
+                // ⚠ By body, never by status: the relay's other 403s are not about the credential.
+                TResult.Failure.create(
+                    context,
+                    GenericError.create(
+                        context,
+                        "$ENTITLEMENT_REJECTION_MARKER: content PUT rejected " +
+                            "(${response.status} $ENTITLEMENT_OWNER_MISMATCH_BODY)"
+                    )
+                )
             } else if (response.status == HttpStatusCode.InsufficientStorage) {
                 // Per-owner quota (commerce-billing-plane.md §8 Phase 2b): the owner is at their
                 // tier ceiling, so this blob cannot land until bytes are freed or the tier rises.
@@ -125,7 +140,14 @@ class RestContentBlobStore(
                     context,
                     GenericError.create(
                         context,
-                        "$STORAGE_REJECTION_MARKER: content PUT rejected (${response.status})"
+                        "$STORAGE_REJECTION_MARKER: content PUT rejected (${response.status})" +
+                            if (runCatchingCancellable { response.bodyAsText() }.getOrNull()
+                                    ?.contains(OWNER_QUOTA_REFUSAL_CODE) == true
+                            ) {
+                                " $OWNER_QUOTA_REFUSAL_MARKER"
+                            } else {
+                                ""
+                            }
                     )
                 )
             } else {
@@ -310,6 +332,9 @@ class RestContentBlobStore(
         }
     }
 }
+
+/** The relay's refusal code for a token bound to another owner, quoted as it appears in the JSON body. */
+private const val ENTITLEMENT_OWNER_MISMATCH_BODY = "\"entitlement_owner_mismatch\""
 
 /** The describe form of `/sync/content/declare` — the only form left after CR-2 B3. */
 @kotlinx.serialization.Serializable

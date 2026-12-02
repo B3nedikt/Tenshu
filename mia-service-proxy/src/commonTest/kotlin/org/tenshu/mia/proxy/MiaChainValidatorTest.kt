@@ -6,7 +6,11 @@ import org.tenshu.core.Contains
 import org.tenshu.core.Data
 import org.tenshu.core.OneOf
 import org.tenshu.core.Operation
+import org.tenshu.core.collection.list.ExtremumOf
 import org.tenshu.core.collection.list.Filter
+import org.tenshu.core.collection.list.Select
+import org.tenshu.core.collection.list.SortBy
+import org.tenshu.core.collection.list.SumOf
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.Take
 import org.tenshu.core.collection.list.toList
@@ -16,6 +20,8 @@ import org.tenshu.core.core.dataFactory
 import org.tenshu.core.file.File
 import org.tenshu.core.file.Folder
 import org.tenshu.core.file.Name
+import org.tenshu.core.file.Size
+import org.tenshu.core.toTBoolean
 import org.tenshu.core.timeline.Moment
 import org.tenshu.mia.MiaSource
 import org.tenshu.mia.proxy.MiaChainValidator.FieldUse
@@ -224,6 +230,95 @@ class MiaChainValidatorTest {
             MiaChainValidator.validate(chain, QueryPlanLowering.policyFor(all - MiaSource.CALENDAR)),
         )
         assertTrue(refused.reason.startsWith("operation not allowed"), refused.reason)
+    }
+
+    // ---- check 3, aggregate keys (`core-chain-aggregates.md` A1) ---------------
+
+    /**
+     * The name search's rows, then [step] in place of its projection: `…take(n).sumOf(File.Size)`.
+     * Built from OperationDtos so the step is exactly what the aggregate ROs record.
+     */
+    private suspend fun aggregateChain(proxy: org.tenshu.core.common.TestProxy, step: Operation): List<Data> =
+        nameSearchChain(proxy).takeWhile { !(it is Operation && it.schema.id.get() == Select.ID) } + step
+
+    private fun org.tenshu.core.common.TestProxy.propertyKey() =
+        tContext.dataFactory().createList<Data>(listOf(File.Size.selector()))
+
+    private fun org.tenshu.core.common.TestProxy.sumOfSize() =
+        OperationDto(params = mapOf(SumOf.Params.SELECTOR to propertyKey()), schema = SumOf.Schema)
+
+    private fun org.tenshu.core.common.TestProxy.maxOfSize() = OperationDto(
+        params = mapOf(ExtremumOf.Params.SELECTOR to propertyKey(), ExtremumOf.Params.MAX to true.toTBoolean(tContext)),
+        schema = ExtremumOf.Schema,
+    )
+
+    @Test
+    fun anAggregateKeyIsRefusedUntilItIsGrantedForAggregation() = runTest {
+        val proxy = createMiaProxy(backgroundScope)
+        for (step in listOf(proxy.sumOfSize(), proxy.maxOfSize())) {
+            val chain = aggregateChain(proxy, step)
+
+            // Allowing the ops opens no field: nothing grants AGGREGATE today.
+            assertEquals(
+                "aggregate key not allowed: ${File.Size.id}",
+                assertIs<MiaChainValidator.Verdict.Refused>(MiaChainValidator.validate(chain, policy)).reason,
+            )
+            // ⚠ A sort grant is not an aggregate grant: `maxOf` hands back the value itself.
+            val sortOnly = policy.copy(fieldUses = policy.fieldUses + (File.Size.id to setOf(FieldUse.SORT)))
+            assertIs<MiaChainValidator.Verdict.Refused>(MiaChainValidator.validate(chain, sortOnly))
+
+            val granted = policy.copy(fieldUses = policy.fieldUses + (File.Size.id to setOf(FieldUse.AGGREGATE)))
+            assertEquals(MiaChainValidator.Verdict.Allowed, MiaChainValidator.validate(chain, granted))
+        }
+    }
+
+    @Test
+    fun anAggregateOpOutsideTheAllowlistIsRefused() = runTest {
+        val proxy = createMiaProxy(backgroundScope)
+        val granted = policy.copy(fieldUses = policy.fieldUses + (File.Size.id to setOf(FieldUse.AGGREGATE)))
+
+        val refused = assertIs<MiaChainValidator.Verdict.Refused>(
+            MiaChainValidator.validate(
+                aggregateChain(proxy, proxy.sumOfSize()),
+                granted.copy(allowedOperationIds = granted.allowedOperationIds - SumOf.ID),
+            ),
+        )
+        assertEquals("operation not allowed: ${SumOf.ID}", refused.reason)
+    }
+
+    @Test
+    fun anAggregateReadsEveryRow_soItsChainStillNeedsABound() = runTest {
+        val proxy = createMiaProxy(backgroundScope)
+        val granted = policy.copy(fieldUses = policy.fieldUses + (File.Size.id to setOf(FieldUse.AGGREGATE)))
+        val chain = aggregateChain(proxy, proxy.sumOfSize())
+            .filterNot { it is Operation && it.schema.id.get() == Take.ID }
+
+        val refused = assertIs<MiaChainValidator.Verdict.Refused>(MiaChainValidator.validate(chain, granted))
+        assertTrue(refused.reason.contains("unbounded"), refused.reason)
+    }
+
+    /**
+     * ⚠⚠ A property-handle key is a relation composite, not a reference, and the walk used to take
+     * it for a literal: `sortBy(File.Size)` passed with no entry for `File.Size` at all.
+     */
+    @Test
+    fun aPropertyHandleSortKeyIsCheckedLikeAFieldKey() = runTest {
+        val proxy = createMiaProxy(backgroundScope)
+        val sortBySize = OperationDto(
+            params = mapOf(
+                SortBy.Params.SELECTOR to proxy.propertyKey(),
+                SortBy.Params.DESCENDING to false.toTBoolean(proxy.tContext),
+            ),
+            schema = SortBy.Schema,
+        )
+        val chain = nameSearchChain(proxy).flatMap { step ->
+            if (step is Operation && step.schema.id.get() == Take.ID) listOf(sortBySize, step) else listOf(step)
+        }
+
+        val refused = assertIs<MiaChainValidator.Verdict.Refused>(MiaChainValidator.validate(chain, policy))
+        assertEquals("sort key not allowed: ${File.Size.id}", refused.reason)
+        val granted = policy.copy(fieldUses = policy.fieldUses + (File.Size.id to setOf(FieldUse.SORT)))
+        assertEquals(MiaChainValidator.Verdict.Allowed, MiaChainValidator.validate(chain, granted))
     }
 
     // ---- check 4: cost bounds --------------------------------------------------

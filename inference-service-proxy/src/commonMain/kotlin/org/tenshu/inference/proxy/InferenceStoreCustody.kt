@@ -198,6 +198,14 @@ class InferenceStoreCustody(
      * where they do. `null` for a graph without pets.
      */
     private val pets: FaceTemplateStore? = null,
+    /**
+     * The document text index (`drive-content-search.md` CS-1), where the graph keeps one: a
+     * plaintext copy of the realm's documents (threat model A47), so it leaves with the realm on a
+     * realm change, a reset and a relinquish, exactly where the vectors do. `null` for a graph
+     * without one — every iOS graph today. ⚠ The day iOS binds an index, the owner's custody must
+     * be handed it here, and `eraseAtRest`'s caller its file.
+     */
+    private val textIndex: TextIndex? = null,
 ) : InferenceStoreGate {
 
     override suspend fun open(fromPass: Boolean): Boolean = ensureCurrentRealm(fromPass)
@@ -264,6 +272,7 @@ class InferenceStoreCustody(
                 embeddings.clear()
                 faces.clear()
                 pets?.clear()
+                textIndex?.clear()
                 arrivals?.clear()
                 osUpdateClear.value = false
             } catch (cancellation: CancellationException) {
@@ -288,6 +297,7 @@ class InferenceStoreCustody(
                 embeddings.clear()
                 faces.clear()
                 pets?.clear()
+                textIndex?.clear()
                 arrivals?.clear()
                 osUpdateClear.value = false
                 files.writeRawByteArray(stampPath, json.encodeToString(InferenceRealm.serializer(), now).encodeToByteArray())
@@ -380,6 +390,7 @@ class InferenceStoreCustody(
             attempt { embeddings.clear() },
             attempt { faces.clear() },
             attempt { pets?.clear() },
+            attempt { textIndex?.clear() },
             attempt { arrivals?.clear() },
         )
         failures.firstOrNull()?.let { throw it }

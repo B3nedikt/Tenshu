@@ -51,9 +51,16 @@ class NobleX25519Backend : X25519Backend {
         require(otherPublicKey.size == X25519Backend.X25519_KEY_SIZE) {
             "X25519 public key must be ${X25519Backend.X25519_KEY_SIZE} bytes; got ${otherPublicKey.size}"
         }
-        return NobleX25519.x25519
-            .getSharedSecret(privateKey.toUint8Array(), otherPublicKey.toUint8Array())
-            .toByteArray()
+        // @noble rejects a low-order peer key (an all-zero shared secret) with a raw JS `Error`,
+        // which is not a Kotlin `Exception`: a caller's `catch (e: Exception)` lets it escape on
+        // JS alone. Rethrow as the contract's IllegalArgumentException, as JVM and iOS do.
+        return try {
+            NobleX25519.x25519
+                .getSharedSecret(privateKey.toUint8Array(), otherPublicKey.toUint8Array())
+                .toByteArray()
+        } catch (t: Throwable) {
+            throw IllegalArgumentException("X25519 shared secret: peer public key rejected (${t.message})")
+        }
     }
 }
 

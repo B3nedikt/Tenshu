@@ -44,7 +44,9 @@ struct CreateShareLinkSheet: View {
                         Button {
                             model.copy()
                         } label: {
-                            Label(model.copied ? "Copied" : "Copy Link", systemImage: model.copied ? "checkmark" : "doc.on.doc")
+                            model.copied
+                                ? Label("Copied", systemImage: "checkmark")
+                                : Label("Copy Link", systemImage: "doc.on.doc")
                         }
                     }
                 } else {

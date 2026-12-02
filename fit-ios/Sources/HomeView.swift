@@ -35,6 +35,7 @@ struct HomeView: View {
                     .frame(height: 0)
             }
             .task { await model.observe() }
+            .followsToday { await model.followToday() }
     }
 
     /// The page header: "Home", then the TODAY eyebrow and the date once a day has loaded — the twin
@@ -267,7 +268,7 @@ struct HomeView: View {
                     Image(systemName: workout.activityType.sfSymbol).foregroundStyle(workout.activityType.tint)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(workout.title).font(.body.weight(.medium))
+                    Text(workout.displayTitle).font(.body.weight(.medium))
                     Text(workoutSubtitle(workout)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -560,6 +561,8 @@ final class HomeModel: ObservableObject {
     func observe() async {
         for await value in vm.uiState { state = value }
     }
+
+    func followToday() async { try? await vm.followToday() }
 
     /// Re-runs the import behind the attention banner (`ImportStatusBanner`'s Try again). On a
     /// platform with a permission prompt bound the VM asks for the grant instead; iOS binds none,

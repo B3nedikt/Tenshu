@@ -2,8 +2,10 @@
 
 **Status:** v0.2 — design settled 2026-07-24 (session with the maintainer, following
 the H1–H4 hub prototype track + the Home storage-tile slice). **HD-1 + HD-2 IMPLEMENTED
-2026-07-25** (as-built notes inline in §3; HD-2's Pi/bulb pass is the outstanding
-verification). HD-3 (Android runtime) is next. This is the doc
+2026-07-25, HD-3 (Android runtime) and control from Home 2026-07-26** (as-built notes inline
+in §3). ⚠ **HD-2's Pi/bulb pass is still the outstanding verification** — no real radio has
+been driven. HD-4 (relay long-poll) is not started: it waits on `sync-relay-api.md` Phase 5,
+so a command still rides the sync poll. This is the doc
 that `home-and-mia-apps.md` §"Not in scope" promised for "the smart-home device service
 protocol".
 

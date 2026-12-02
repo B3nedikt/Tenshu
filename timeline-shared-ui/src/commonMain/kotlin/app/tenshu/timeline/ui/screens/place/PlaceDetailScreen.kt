@@ -132,6 +132,8 @@ private fun PlaceContent(
                 regionStream = state.regionStream,
                 overlayPill = "Place",
             )
+            // The first-use map question (control-settings-topics.md §7a), under the map it is about.
+            app.tenshu.ui.map.MapChoicePrompt(appName = "Timeline", modifier = Modifier.padding(16.dp))
         } else {
             DetailHero(place.cover, overlayPill = "Place")
         }

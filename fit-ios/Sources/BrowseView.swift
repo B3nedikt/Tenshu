@@ -52,6 +52,7 @@ struct BrowseView: View {
         }
         .navigationTitle("Browse")
         .task { await model.observe() }
+        .followsToday { await model.followToday() }
     }
 }
 
@@ -78,26 +79,26 @@ private struct CategoryCard: View {
 
     private var teaserText: String {
         switch onEnum(of: summary.teaser) {
-        case .activeMinutesToday(let t): return "\(Int(t.minutes)) active min today"
+        case .activeMinutesToday(let t): return String(localized: "\(Int(t.minutes)) active min today")
         case .weight(let t): return "\(FitUnitFormat.oneDecimal(t.kg)) kg"
-        case .restingHeartRate(let t): return "\(Int(t.bpm)) bpm resting"
-        case .bloodOxygen(let t): return "\(Int(t.percent))% blood oxygen"
-        case .respiratoryRate(let t): return "\(FitUnitFormat.oneDecimal(t.perMinute)) breaths/min"
+        case .restingHeartRate(let t): return String(localized: "\(Int(t.bpm)) bpm resting")
+        case .bloodOxygen(let t): return String(localized: "\(Int(t.percent))% blood oxygen")
+        case .respiratoryRate(let t): return String(localized: "\(FitUnitFormat.oneDecimal(t.perMinute)) breaths/min")
         case .sleepDuration(let t): return FitUnitFormat.duration(Int(t.minutes) * 60)
-        case .energy(let t): return "\(FitUnitFormat.energy(Int(t.kj))) today"
-        case .cycleDay(let t): return "Cycle day \(Int(t.day))"
-        case .recordCount(let t): return "\(Int(t.count)) records"
-        case .noEntries: return "No entries yet"
-        case .notSetUp: return "Not set up"
+        case .energy(let t): return String(localized: "\(FitUnitFormat.energy(Int(t.kj))) today")
+        case .cycleDay(let t): return String(localized: "Cycle day \(Int(t.day))")
+        case .recordCount(let t): return String(localized: "\(Int(t.count)) records")
+        case .noEntries: return String(localized: "No entries yet")
+        case .notSetUp: return String(localized: "Not set up")
         @unknown default: return ""
         }
     }
 
     private var updatedText: String {
         switch onEnum(of: summary.updated) {
-        case .today: return "Updated today"
-        case .daysAgo(let u): return u.days == 1 ? "1 day ago" : "\(Int(u.days)) days ago"
-        case .imported: return "Imported"
+        case .today: return String(localized: "Updated today")
+        case .daysAgo(let u): return u.days == 1 ? String(localized: "1 day ago") : String(localized: "\(Int(u.days)) days ago")
+        case .imported: return String(localized: "Imported")
         case .never: return ""
         @unknown default: return ""
         }
@@ -109,4 +110,5 @@ final class BrowseModel: ObservableObject {
     @Published var state: BrowseUiState?
     private let vm = FitSurface.shared.browseViewModel()
     func observe() async { for await v in vm.uiState { state = v } }
+    func followToday() async { try? await vm.followToday() }
 }

@@ -21,21 +21,26 @@ import kotlin.test.assertTrue
  */
 class AndroidFileDatabaseMoveTest {
 
-    private val root: File = File.createTempFile("android-file-db", "").let {
+    private val dataDir: File = File.createTempFile("android-file-db", "").let {
         it.delete()
         it.mkdirs()
         it
     }
 
+    private val filesDir: File = File(dataDir, "files").apply { mkdirs() }
+
     private val db = AndroidFileDatabaseImpl(
         object : ContextWrapper(null) {
-            override fun getFilesDir(): File = root
+            override fun getFilesDir(): File = this@AndroidFileDatabaseMoveTest.filesDir
+            override fun getDataDir(): File = this@AndroidFileDatabaseMoveTest.dataDir
         }
     )
 
+    private val root: File = db.contentRoot()
+
     @AfterTest
     fun cleanUp() {
-        root.deleteRecursively()
+        dataDir.deleteRecursively()
     }
 
     private fun write(path: String, bytes: ByteArray) {

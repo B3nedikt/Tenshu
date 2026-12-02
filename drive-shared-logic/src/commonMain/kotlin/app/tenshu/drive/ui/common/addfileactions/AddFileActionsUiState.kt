@@ -74,4 +74,7 @@ sealed interface FolderUploadOutcome {
      * so the bar can show a "not enough storage" message.
      */
     data object InsufficientStorage : FolderUploadOutcome
+
+    /** The picked folder is Tenshu Drive's own location, so nothing was uploaded. */
+    data object RefusedOwnDrive : FolderUploadOutcome
 }

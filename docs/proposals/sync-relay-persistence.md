@@ -78,6 +78,11 @@ an in-place edit of v1 has to move `BASELINE_MARKER` again (as `-b` did), and th
 database already cut at `-b` (the dev lab, local relays) and forces their wipe, while an appended step
 costs nothing on the empty production volume either way.
 
+Appended after the 2026-11-05 re-cut: `v2` (`account_witness`, T-CB-15) and `v3` (`realm_end_record`, SL-6's
+*Stop sharing* record: master key, `deleted_at`, signature, `erases_at`, `state`, `cancelled_through`,
+`erased_at`). ⚠ `realm_end_record` is **kept** when its realm is erased (`AccountErasure.KEPT_TABLES`), like
+`erased_realm`, and is not an `OwnerScopedStore`. Its hold is `REALM_STOP_HOLD_MS` (7 d).
+
 ⚠ `device.admitted_hlc_*` stays **nullable** — not for old clients: recovery re-admission, the shared-realm
 membership grant *and* `SharedRealmDeviceAdmitter` on `/sync/admit-device` all register without a stamp.
 

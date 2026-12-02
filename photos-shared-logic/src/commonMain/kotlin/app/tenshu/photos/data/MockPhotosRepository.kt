@@ -499,6 +499,32 @@ class MockPhotosRepository(
         return NamingOutcome.Saved
     }
 
+    /** Every (from, to) the caller asked to rename, in order. */
+    val renames = mutableListOf<Pair<String, String>>()
+
+    /** What [renamePerson] answers. ⚠ Settable for the reason [namingOutcome] is. */
+    var renameOutcome: NamingOutcome = NamingOutcome.Saved
+
+    override suspend fun renamePerson(from: String, to: String): NamingOutcome {
+        renames += from to to
+        // ⚠ The labels move as the proxy moves them, so the next read sees the person under the new name.
+        if (renameOutcome == NamingOutcome.Saved) {
+            // ⚠ An index loop, not `replaceAll`: that is JVM-only and does not compile on Kotlin/Native.
+            for (index in labels.indices) {
+                val row = labels[index]
+                if (row.capability == org.tenshu.inference.InferenceCapability.FACE_CLUSTERING.id && row.label.equals(from, ignoreCase = true)) {
+                    labels[index] = row.copy(label = to)
+                }
+            }
+        }
+        return renameOutcome
+    }
+
+    /** The address book [contactNames] answers; `null` is a read that failed. */
+    var contacts: List<String>? = emptyList()
+
+    override suspend fun contactNames(): List<String>? = contacts
+
     /**
      * The device-local "No"s (IN-6 F6c name suggestions). ⚠ A successful empty read by default, as a
      * device that has never been asked; set [rejectionsReadable] `false` for the failed read.

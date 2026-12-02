@@ -90,6 +90,13 @@ class BundledAppManifestSource : AppManifestSource {
                     humanLabel = "Choose folders to back up",
                 ),
                 AppPermission(
+                    serviceId = "tenshu/ingest/service",
+                    operationId = "tenshu/ingest/service/countSecurityScopedFolderMedia",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Show how many photos a chosen folder holds",
+                ),
+                AppPermission(
                     serviceId = "tenshu/file/system",
                     operationId = "tenshu/file/system/createFolder",
                     capabilityClass = CapabilityClass.Picker,
@@ -116,6 +123,27 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Picker,
                     gesture = GestureRequirement.RequiresExplicitConfirmation,
                     humanLabel = "Delete files",
+                ),
+                // Picture hits in file search (`drive-content-search.md` CS-0). ⚠ The inference
+                // service's own two-switch consent is the gate; this line is where the user is
+                // told Drive asks a model about their pictures at all. Dispatched on Android and
+                // desktop only — the iOS shell is handed `PictureSearchSource.NotBuiltHere`.
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/photosLike",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Find pictures by describing them",
+                ),
+                // Document hits in file search (`drive-content-search.md` §15): passages of the
+                // user's own documents, read from this device's index. ⚠ The same two-switch
+                // consent gates it in the proxy; this line is where the user is told Drive asks.
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/filesContaining",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Find documents by the words in them",
                 ),
             ),
         )
@@ -410,6 +438,9 @@ class BundledAppManifestSource : AppManifestSource {
         const val CALENDAR_APP_ID = "app.tenshu.calendar"
         const val CONTACTS_APP_ID = "app.tenshu.contacts"
 
+        /** Mail's `appId`; must match `MAIL_APP_ID` in `MailClientModule` and `:mail-desktop`'s `bundleID`. */
+        const val MAIL_APP_ID = "app.tenshu.mail"
+
         /**
          * ⚠ Same contract as the two above: must match `wireSchemaAnnounce(appId = …)` in
          * `PhotosClientModule` and the `bundleID` pinned in `:photos-desktop`'s
@@ -451,11 +482,12 @@ class BundledAppManifestSource : AppManifestSource {
         )
 
         /**
-         * Mia (`mia-query-layer.md` MQ-1). ⚠ The declared permission is the **query
-         * layer**, not the services it reads: `AskMia` is the only op Mia invokes, and
-         * every cross-service read happens inside Control (MQ-D2). Naming file-service
-         * here would describe a call Mia never makes and would misstate the boundary the
-         * MQ-D10 validator actually enforces.
+         * Mia (`mia-query-layer.md` MQ-1). ⚠ The declared permissions are the **query
+         * layer's**, not the services it reads: Mia invokes only Mia's ops, and every
+         * cross-service read happens inside Control (MQ-D2). Naming file-service here would
+         * describe a call Mia never makes and would misstate the boundary the MQ-D10
+         * validator actually enforces. ⚠ `previewMiaHit` (§27) is the one that returns
+         * content bytes, scoped proxy-side to photos an answer cited.
          */
         val MIA_MANIFEST = AppManifest(
             appId = MIA_APP_ID,
@@ -470,6 +502,13 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Ambient,
                     gesture = GestureRequirement.None,
                     humanLabel = "Answer questions about your files",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mia/service",
+                    operationId = "tenshu/mia/service/previewMiaHit",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Show thumbnails of the photos it found",
                 ),
             ),
         )
@@ -549,6 +588,87 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Picker,
                     gesture = GestureRequirement.RequiresExplicitConfirmation,
                     humanLabel = "Delete contacts",
+                ),
+            ),
+        )
+
+        /**
+         * Mail (`mail-private-email-service.md` §3.9): every `:mail-service` operation
+         * `mail-shared-logic` dispatches. ⚠ Reading the mailbox and the contact names goes through
+         * the chain DSL, which has no operation id to list ([CALENDAR_MANIFEST] records why).
+         *
+         * ⚠⚠ **Desktop only, and in no release.** Mail has no Android or iOS shell, so its
+         * catalogue entry carries a Mac binding alone.
+         */
+        val MAIL_MANIFEST = AppManifest(
+            appId = MAIL_APP_ID,
+            name = "Mail",
+            iconName = "mail",
+            version = "1.0.0",
+            shortDescription = "End-to-end encrypted mail between you and your contacts.",
+            permissions = listOf(
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/saveMailDraft",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Write drafts",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/addMailAttachment",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Attach files to a draft",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/removeMailAttachment",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Remove attachments from a draft",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/sendMailMessage",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Send mail to your contacts",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/moveMailMessage",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "File mail into folders",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/setMailMessageRead",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Mark mail read or unread",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/deleteMailMessage",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresExplicitConfirmation,
+                    humanLabel = "Delete mail for good",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/getMailAttachmentData",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Open attachments",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/syncMail",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Deliver and collect mail",
                 ),
             ),
         )
@@ -653,6 +773,15 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Ambient,
                     gesture = GestureRequirement.RequiresUserGesture,
                     humanLabel = "Name the people in your photos",
+                ),
+                // IN-6 F6c-1: rename (and merge) a person on every photograph — writes and DELETES
+                // the typed-name rows, so it asks for a gesture as naming does (A40 *Label edits*).
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/renamePerson",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Rename the people in your photos",
                 ),
                 // IN-6 F6c name suggestions: the device-local "No" and its read.
                 AppPermission(

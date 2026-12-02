@@ -63,6 +63,8 @@ class AccountErasureInMemoryTest {
             inviteStore = invites, grantStore = grants, membershipStore = membership,
             rendezvousStore = rendezvous, pairingOfferStore = offers,
             admissionRevocationStore = admissions,
+            accountWitnessStore = org.tenshu.sync.relay.mailbox.AccountWitnessStore(),
+            credentialIssuanceStore = org.tenshu.sync.relay.mailbox.CredentialIssuanceStore(),
         ),
     )
 

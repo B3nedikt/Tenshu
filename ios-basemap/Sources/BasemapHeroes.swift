@@ -26,6 +26,9 @@ struct TenshuRouteMap<Fallback: View>: View {
     /// `false` (the hero default) disables every gesture — a pannable map inside a vertically
     /// scrolling detail page would compete with the page scroll for the same drag.
     let interactive: Bool
+    /// Offers the elected Apple map full screen (`ios-apple-maps-option.md` D6). ⚠ Only for a user who
+    /// elected MapKit: the default renderer's hero is unchanged.
+    let expandsWhenElected: Bool
     private let fallback: () -> Fallback
 
     @Environment(\.colorScheme) private var colorScheme
@@ -36,12 +39,14 @@ struct TenshuRouteMap<Fallback: View>: View {
         colorHex: String,
         regionBundlePath: String? = nil,
         interactive: Bool = false,
+        expandsWhenElected: Bool = false,
         @ViewBuilder fallback: @escaping () -> Fallback
     ) {
         self.route = route
         self.colorHex = colorHex
         self.regionBundlePath = regionBundlePath
         self.interactive = interactive
+        self.expandsWhenElected = expandsWhenElected
         self.fallback = fallback
     }
 
@@ -52,10 +57,14 @@ struct TenshuRouteMap<Fallback: View>: View {
         // ⚠ MapKit needs **no archive**: it streams Apple's own tiles, so the `regionBundlePath`
         // arm and its "no region ⇒ fallback" branch simply do not apply here. That asymmetry is the
         // feature — §2.2's coverage gap is exactly where an elected user stops seeing a squiggle.
-        // ⚠ And no ``BasemapAttributionChip``: it says "Offline · © OpenStreetMap", which would be false,
+        // ⚠ And no ``BasemapAttributionChip``: it credits OpenStreetMap, which would be false here,
         // and MapKit draws Apple's own logo and legal link which may not be obscured (§6.4).
         if election.renderer == .mapKit, route.count >= 2 {
-            MapKitRouteMap(route: route, colorHex: colorHex, interactive: interactive)
+            if expandsWhenElected {
+                MapKitExpandableRoute(route: route, colorHex: colorHex)
+            } else {
+                MapKitRouteMap(route: route, colorHex: colorHex, interactive: interactive)
+            }
         } else if route.count >= 2,
            let style = BasemapStyle.route(
                route,
@@ -127,7 +136,7 @@ struct TenshuPointMap<Fallback: View>: View {
 
     var body: some View {
         // Same two asymmetries as the route hero: MapKit needs no archive, and carries Apple's own
-        // attribution rather than our "Offline · © OpenStreetMap" chip (§6.4). The pin is shared, so the
+        // attribution rather than our "© OpenStreetMap" chip (§6.4). The pin is shared, so the
         // one piece of chrome the user looks at cannot drift between engines.
         if election.renderer == .mapKit {
             MapKitPointMap(center: center)

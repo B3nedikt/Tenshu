@@ -548,7 +548,7 @@ final class TrayModel: ObservableObject {
     private static let firstPartyAppIds: Set<String> = [
         "app.tenshu.control", "app.tenshu.drive", "app.tenshu.maps", "app.tenshu.home",
         "app.tenshu.calendar", "app.tenshu.timeline", "app.tenshu.mia", "app.tenshu.photos",
-        "app.tenshu.fit", "app.tenshu.contacts",
+        "app.tenshu.fit", "app.tenshu.contacts", "app.tenshu.mail",
     ]
 
     private static func macOSBundleId(for appId: String) -> String {

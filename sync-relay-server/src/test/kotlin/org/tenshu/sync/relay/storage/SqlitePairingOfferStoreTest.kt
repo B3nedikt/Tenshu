@@ -153,6 +153,53 @@ class SqlitePairingOfferStoreTest {
         }
     }
 
+    /**
+     * `routing.queuedAdmissionStamp` tells a delegated admission from an A1-signed one by the chain a
+     * queued registration carries. ⚠⚠ A backend that returned it without the chain would make every
+     * delegated admission read as A1-signed, and the stamp rule would be inert on that backend.
+     */
+    @Test
+    fun pendingRegistrations_carryTheStampAndTheChain_onlyWhileServed_parityAcrossBackends() {
+        val t0 = 2_000_000L
+        for ((name, store) in backends()) {
+            fun queue(hash: String, device: String, stamp: HlcStamp?, chain: ByteArray?, expiresAtMs: Long) =
+                store.post(
+                    hash,
+                    PairingOfferRegistry.OfferResponse(
+                        ownerId = "owner-1",
+                        status = "approved",
+                        publicKeyA = ByteArray(32) { it.toByte() },
+                        payload = byteArrayOf(9),
+                        registration = PairingResponseInbox.PendingRegistration(
+                            ownerId = "owner-1",
+                            deviceId = device,
+                            publicKey = byteArrayOf(5, 6, 7),
+                            admittedAt = stamp,
+                            admissionCertChain = chain,
+                        ),
+                    ),
+                    expiresAtMs = expiresAtMs,
+                    nowMs = t0,
+                )
+            val chainBytes = ByteArray(300) { (it * 3).toByte() }
+            queue("delegated-$name", "offerer", HlcStamp(42L, 7L, "responder"), chainBytes, t0 + 60_000)
+            queue("master-$name", "offerer", HlcStamp(50L, 0L, "owner"), chain = null, t0 + 60_000)
+            queue("stampless-$name", "offerer", stamp = null, chainBytes, t0 + 60_000)
+            queue("expired-$name", "offerer", HlcStamp(99L, 0L, "responder"), chainBytes, t0 + 10)
+            queue("other-$name", "someone-else", HlcStamp(77L, 0L, "responder"), chainBytes, t0 + 60_000)
+            store.post("denied-$name", response(null), expiresAtMs = t0 + 60_000, nowMs = t0)
+
+            val pending = store.pendingRegistrations("owner-1", "offerer", nowMs = t0 + 100)
+            assertEquals(3, pending.size, "$name: the expired, the other device's and the denial are not pending")
+            val delegated = pending.single { it.admittedAt == HlcStamp(42L, 7L, "responder") }
+            assertContentEquals(chainBytes, delegated.admissionCertChain, "$name: a delegated admission keeps its chain")
+            assertContentEquals(byteArrayOf(5, 6, 7), delegated.publicKey, name)
+            assertNull(pending.single { it.admittedAt == HlcStamp(50L, 0L, "owner") }.admissionCertChain, name)
+            assertNotNull(pending.single { it.admittedAt == null }.admissionCertChain, name)
+            assertEquals(emptyList(), store.pendingRegistrations("another-owner", "offerer", nowMs = t0 + 100), name)
+        }
+    }
+
     @Test
     fun sqlite_consumedMarkerSurvivesReopen() {
         val t0 = 5_000_000L

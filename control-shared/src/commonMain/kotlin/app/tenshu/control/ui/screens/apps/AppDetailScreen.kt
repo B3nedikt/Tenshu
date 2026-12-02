@@ -201,8 +201,9 @@ private fun AppDetailBody(
 private fun AppHeader(detail: AppDetail) {
     val app = detail.app
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (app.shortDescription.isNotBlank()) {
-            Text(app.shortDescription, style = MaterialTheme.typography.bodyMedium)
+        val description = appShortDescription(app)
+        if (description.isNotBlank()) {
+            Text(description, style = MaterialTheme.typography.bodyMedium)
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,

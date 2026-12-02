@@ -76,6 +76,9 @@ dependencies {
     // common module reports every one of that service's element types as unregistered —
     // `ElementRequestObjectRegistrationTest` then flags a type its client module does register.
     implementation(project(":inference-service-client"))
+    // ⚠ And the proxy: `renamePerson` deletes typed names through a tombstone, which only two
+    // stores syncing over a relay can show reaching the peer (`RenamePersonSyncSystemTest`).
+    implementation(project(":inference-service-proxy"))
     implementation(project(":mia-service-common"))
     implementation(project(":mia-service-client"))
     implementation(project(":mia-service-proxy"))
@@ -88,6 +91,10 @@ dependencies {
     implementation(project(":contact-service-client"))
     implementation(project(":contact-service-proxy"))
     implementation(project(":contact-service-test-utils"))
+    implementation(project(":mail-service"))
+    implementation(project(":mail-service-common"))
+    implementation(project(":mail-service-client"))
+    implementation(project(":mail-service-proxy"))
     implementation(project(":sync-service"))
     implementation(project(":sync-service-common"))
     implementation(project(":sync-service-client"))

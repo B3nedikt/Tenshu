@@ -33,6 +33,11 @@ kotlin {
         getByName("jvmMain") {
             dependencies {
                 implementation(project(":timeline-shared-ui"))
+                implementation(project(":ui-map"))
+                // The live map: macOS only for now (`docs/proposals/desktop-basemap-renderer.md`).
+                if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+                    runtimeOnly(project(":ui-map-maplibre"))
+                }
                 implementation(project(":ui-core"))
                 // DesktopViewModelStoreOwner / DesktopSavedStateRegistryOwner.
                 implementation(project(":core-common"))
@@ -83,6 +88,8 @@ tasks.withType<JavaExec> {
             // Dev run is not a release build: A16 developer mode lets it reach a dev-run Control, an
             // unsigned `java` process (`ControlServerCheck`).
             add("-Dtenshu.release=false")
+            // Keeps the Apple Maps election per app in a dev run too (`ios-apple-maps-option.md` D10).
+            add("-Dtenshu.appId=timeline-dev")
             // A Skiko UnsatisfiedLinkError fix on macOS only: METAL is not a Windows/Linux renderer.
             if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
                 add("-Dskiko.renderApi=METAL")
@@ -105,13 +112,23 @@ compose.desktop {
         ffmRuntime?.let { javaHome = it }
         // The packaged twin of the `run` args: see PEER_GATE_JVM_ARGS.
         jvmArgs += PEER_GATE_JVM_ARGS
+        // Linux packages only: no JVM Attach API, which the Linux peer gate cannot see (see drive-desktop).
+        if (System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) {
+            jvmArgs += "-XX:+DisableAttachMechanism"
+        }
+        // A trackpad pinch on the map: Compose does not report one (`MacPinchGesture`).
+        if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+            jvmArgs += listOf("--add-exports", "java.desktop/com.apple.eawt.event=ALL-UNNAMED")
+        }
         mainClass = "app.tenshu.timeline.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuTimeline"
-            packageVersion = "1.0.1"
+            packageVersion = "1.0.5"
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/timeline.ico")) }
+            // The 1024 px tile scripts/linux-package.sh cuts the hicolor set from (see drive-desktop).
+            linux { iconFile.set(project.file("icons/linux/timeline.png")) }
             macOS {
                 // Pin the CFBundleIdentifier explicitly — the desktop IPC gate
                 // authenticates on the signed identifier, so it must not be left to the

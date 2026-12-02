@@ -25,6 +25,8 @@ data class OfflineMapsUiState(
     val downloadedBytes: Long? = null,
     /** @see OfflineMapsSnapshot.catalogUnavailable */
     val catalogUnavailable: Boolean = false,
+    /** @see OfflineMapsSnapshot.listFromLastCheck */
+    val listFromLastCheck: Boolean = false,
     /**
      * The list filter. Held here rather than in the composable so it survives configuration change and
      * a re-`refresh()`, and so a test can drive it — but it is only ever *applied* by the pure
@@ -65,6 +67,7 @@ class OfflineMapsViewModel(
                     loading = false,
                     regions = snapshot.regions,
                     catalogUnavailable = snapshot.catalogUnavailable,
+                    listFromLastCheck = snapshot.listFromLastCheck,
                 )
             }
         }

@@ -175,12 +175,11 @@ dass Tenshu Control installiert und eingerichtet ist. Kehre dann zu Contacts zur
 :::
 
 ::: ios
-### Contacts zeigt „Not syncing — this device has no storage plan“
+### Contacts zeigt „Not syncing. This device has no storage plan“
 
-(„Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“.) Der Hinweis oben in Contacts
-sagt, dass deine Dateien auf diesem Gerät bleiben: Auf dem iPhone und iPad steht er in jeder
-Tenshu-App gleich da, und hier sind deine Kontakte gemeint. Sie sind sicher, können deine
-anderen Geräte aber noch nicht erreichen. Tippe auf **Speicher verwalten**, um Tenshu Control zu
+(„Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“.) Der Hinweis oben in Contacts
+sagt, dass deine Daten auf diesem Gerät bleiben, hier also deine Kontakte. Sie sind sicher, können deine
+anderen Geräte aber noch nicht erreichen. Tippe auf **Speicher einrichten**, um Tenshu Control zu
 öffnen, und wähle dort einen Speicherplan (siehe unten).
 
 ### Contacts zeigt „Storage full“
@@ -199,7 +198,7 @@ Ein Einlösecode funktioniert auch ohne.
 :::
 
 ::: android
-### Contacts zeigt „Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“
+### Contacts zeigt „Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“
 
 Deine Kontakte sind auf diesem Gerät sicher, können deine anderen Geräte aber noch nicht
 erreichen. Tippe auf **Speicher einrichten** oder öffne Tenshu Control und wähle unter **Dienste**

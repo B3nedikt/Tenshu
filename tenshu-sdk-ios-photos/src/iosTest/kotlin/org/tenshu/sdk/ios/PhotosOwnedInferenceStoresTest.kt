@@ -945,7 +945,8 @@ class PhotosOwnedInferenceStoresTest {
         // The vector log becomes something no write can replace: a directory with a file in it.
         val log = "$root/inference/embeddings.log"
         assertTrue(files.removeItemAtPath(log, error = null))
-        assertTrue(files.createDirectoryAtPath("$log/occupied", withIntermediateDirectories = true, attributes = null, error = null))
+        assertTrue(files.createDirectoryAtPath(log, withIntermediateDirectories = true, attributes = null, error = null))
+        assertTrue(files.createFileAtPath("$log/occupied", contents = null, attributes = null))
 
         deviceOwner = "owner-b"
         val relaunched = photos(root, graphOwner = "owner-b")

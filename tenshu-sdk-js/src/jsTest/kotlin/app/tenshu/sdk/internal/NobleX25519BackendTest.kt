@@ -5,6 +5,7 @@ import org.tenshu.core.common.security.X25519Backend
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
 // RFC 7748 §6.1 X25519 test vectors against the @noble/curves backend.
@@ -44,6 +45,21 @@ class NobleX25519BackendTest {
         assertContentEquals(sharedAB, sharedBA)
         assertEquals(X25519Backend.X25519_SHARED_SECRET_SIZE, sharedAB.size)
         assertNotEquals(a.privateKey.toList(), b.privateKey.toList())
+    }
+
+    /**
+     * ⚠⚠ The type matters. @noble rejects a low-order peer key with a raw JS `Error`, and a raw JS
+     * `Error` is not a Kotlin `Exception`. Untrusted-input callers (`openMail`, grant unseals) refuse
+     * a bad blob with `catch (e: Exception)`, so before this fix the error escaped them on JS alone.
+     */
+    @Test
+    fun calculateSharedSecret_lowOrderPeerKey_throwsIllegalArgument() {
+        val me = backend.generateKeyPair()
+        for (lowOrder in listOf(ByteArray(32), ByteArray(32).also { it[0] = 1 })) {
+            assertFailsWith<IllegalArgumentException>("u = ${lowOrder[0]}") {
+                backend.calculateSharedSecret(me.privateKey, lowOrder)
+            }
+        }
     }
 }
 

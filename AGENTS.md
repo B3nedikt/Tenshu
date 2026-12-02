@@ -53,7 +53,7 @@ as-built notes**. Rows are capped at one line — see *Keeping this file small* 
 | Commerce accounts & sessions — registration, self-MoR billing | [`commerce-accounts-and-sessions.md`](docs/proposals/commerce-accounts-and-sessions.md) | As-built §9, decisions D1–D15 §8. ⚖️ Ph4b IAP gated on counsel + Apple. |
 | Retention & quota model — durable content vs local cache | [`retention-quota-model.md`](docs/proposals/retention-quota-model.md) | ⚠⚠ §2's three-tier taxonomy is the load-bearing part: conflating durable content with the delivery log deletes user data. ⚠⚠ **P3 is LIVE**: a closed account's realm is deleted after 30 d unless an open one holds it. ⚖️ Owes counsel sign-off. |
 | iOS Drive parity — productize route-1 | [`ios-drive-parity.md`](docs/proposals/ios-drive-parity.md) | In-process runtime over the shared replica, durable custody, preview, background drain (as-built §6–§24.5). ⚠ **P7** — App Attest, real-device signing, TestFlight — is the ship gate; runbook §19. |
-| iOS parity for Fit, Timeline and Maps | [`ios-fit-timeline-maps-parity.md`](docs/proposals/ios-fit-timeline-maps-parity.md) | ⚠ MapKit is never the *default* renderer (A35) — [election-only](docs/proposals/ios-apple-maps-option.md). Standing rules D1–D12 in §8. |
+| iOS parity for Fit, Timeline and Maps | [`ios-fit-timeline-maps-parity.md`](docs/proposals/ios-fit-timeline-maps-parity.md) | ⚠ MapKit is never the *default* renderer (A35) — [election-only](docs/proposals/ios-apple-maps-option.md). Standing rules D1–D13 in §8. |
 | Timeline movement capture — the *trip* between dwells | [`timeline-movement-capture.md`](docs/proposals/timeline-movement-capture.md) | ⚠⚠ **§32 is the live-defect list, and §32.8 falsifies two of §32.4's entries — read §32.8 first.** Classifier v14, tier stamps 20/23/24 (⚠ retired 10/12/22 never reused, §32.15/§39). |
 | Control-on-iOS — notification center + shares | [`ios-control-notifications-and-shares.md`](docs/proposals/ios-control-notifications-and-shares.md) | ⚠⚠ Plist keys live in **`project.yml`** — `Info.plist` is generated + gitignored. ⚠⚠ Not-connected is a **failure, never an empty success**; fakes are opt-in, never a default. |
 | Ordered-window fusion — top-N pushdown | [`core-ordered-window-fusion.md`](docs/proposals/core-ordered-window-fusion.md) | Four key kinds fuse (§8). ⚠⚠ A sorted listing observes the **projected** chain: a bare `Folder.files` diff sees `path` alone, so an overwrite is never served (§6). |
@@ -89,7 +89,7 @@ Done, but each left behind a rule a later PR could break. Read the doc before ch
 | iOS first-party route-1 migration | [`ios-first-party-route-1-migration.md`](docs/proposals/ios-first-party-route-1-migration.md) | Drive, Fit, Timeline and Maps are all on route 1 (§9 is canonical); EPC stays for third-party + remote proxy (§8). ⚠ Decision C — first-party apps are realm co-owners on iOS, no inter-app least privilege — is recorded in the threat model at A4. |
 | Client resubscription after a proxy restart | [`core-client-resubscription.md`](docs/proposals/core-client-resubscription.md) | Reactive IPC reads (listings, storage, sync health, membership) survive a proxy restart, and this is the reference for `TaskTransport` connection semantics. Open: Q3 thundering herd, Q4, Q6. |
 | Paged listings keep their place — `cachedIn` | [`core-paging-scroll-restoration.md`](docs/proposals/core-paging-scroll-restoration.md) | ⚠⚠ The three reactivity guards are the live contract: **one goes red ⇒ the ban is back — put `cachedIn` away rather than weaken the test.** ⚠⚠ On K/N `viewModelScope` is `Main.immediate` (§3.1). |
-| Apple Maps as a user-elected iOS renderer | [`ios-apple-maps-option.md`](docs/proposals/ios-apple-maps-option.md) | ⚠⚠ MapKit renders the **three heroes only**, behind the off-by-default election, per **app** not per device (D9/D10) — never the region picker or Android. ⚠ macOS needs no Maps entitlement; claiming one is the SIGKILL (§8.1). ⚠ Both renderers share `BASEMAP_MAX_ZOOM` — never spell it twice (§8.2 F5). |
+| Apple Maps as a user-elected iOS renderer | [`ios-apple-maps-option.md`](docs/proposals/ios-apple-maps-option.md) | ⚠⚠ MapKit renders **heroes + full-screen route only**, behind the off-by-default election, per **app** (D9/D10) — never the region picker or Android. ⚠ macOS needs no Maps entitlement; claiming one is the SIGKILL (§8.1). ⚠ Both renderers share `BASEMAP_MAX_ZOOM` — never spell it twice (§8.2 F5). |
 | Forward-to-Control surface — one route back | [ADR 0025](docs/adr/0025-forward-to-control-surface.md) | Widens [ADR 0022](docs/adr/0022-ios-forward-to-control-surface.md) off iOS. ⚠⚠ Posture follows the **reason**, never the platform. ⚠⚠ Presence and store route are both tri-state — silence read as absence tells users to install what they have, and a store link is offered only to a copy that came from that store. |
 | Merger field reads — the lazy-vs-materialised seam | [ADR 0024](docs/adr/0024-merger-field-resolution.md) | A `SemanticMerger` reads a collection field with `resolveListField`, **never** `getField` — `merge`'s two sides arrive in different representations, so a direct read silently drops members. ⚠ Settles the read only; removal still comes from `purgeDeadMembers` + tombstones. |
 | Content-plane transfer concurrency | [`content-plane-transfer-concurrency.md`](docs/proposals/content-plane-transfer-concurrency.md) | Chunk `PUT`s overlap (`mapChunksBounded`, N=4) because a serial loop against the single-region relay is RTT-bound. ⚠ Emit residency is now `O(N × CHUNK)`; `chunkTransferConcurrency = 1` is the kill-switch. |
@@ -337,11 +337,11 @@ Drive/
   # Platform core (KMP)
   core/, core-common/, core-client/, core-proxy/, core-paging/, core-aidl/, core-test-utils/
 
-  # Feature services — TWENTY, each split [name] / -common / -client / -proxy / -test-utils.
+  # Feature services — 21, each split [name] / -common / -client / -proxy / -test-utils.
   # Table: README.md#feature-services   Only four have a *-agent.md (docs/agent.md §1).
 
   # Servers (JVM/Ktor)
-  sync-relay-server/, commerce-service/, hub/          # + deploy/ for their images & Terraform
+  sync-relay-server/, commerce-service/, mail-server/, hub/ # + deploy/ for their images & Terraform
 
   # Shared UI primitives (Compose Multiplatform)
   ui-core/, ui-map/, basemap-core/, vector-tile/

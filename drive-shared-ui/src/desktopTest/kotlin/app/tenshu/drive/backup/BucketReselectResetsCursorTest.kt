@@ -157,7 +157,7 @@ class BucketReselectResetsCursorTest {
     }
 
     /** Records the ORDER of writes — the ordering is the contract, not just the end state. */
-    private class RecordingPrefs(
+    internal class RecordingPrefs(
         val cursors: MutableMap<String, String> = mutableMapOf(),
     ) : BackupPreferences {
         val calls = mutableListOf<String>()

@@ -129,6 +129,29 @@ class DriveBackupRebuildTest {
         }
     }
 
+    @Test
+    fun aScopeObserverFromBeforeTheGraph_followsTheGraphThatServes() = runBlocking {
+        // ios-drive-parity.md §31: Settings' "Photos to back up" observes these flows. Bound to the
+        // preferences of the moment it subscribed, an observer from before `start` (or from before a
+        // rebuild) showed the fallback for good.
+        val seen = kotlinx.coroutines.flow.MutableStateFlow<List<String>?>(null)
+        val observer = launch(kotlinx.coroutines.Dispatchers.Default) {
+            DriveBackupSurface.observeSelectedAlbumIds().collect { seen.value = it }
+        }
+        try {
+            val a = assembly()
+            DriveBackupSurface.start(a.client.tenshuClient, a.client.filesRepository)
+            started = a
+            app.tenshu.ingest.backup.TenshuBackupPreferences(a.client.tenshuClient)
+                .setSelectedBuckets(listOf("album-1"))
+            eventually("the observer saw the serving graph's selection, got ${seen.value}") {
+                seen.value == listOf("album-1")
+            }
+        } finally {
+            observer.cancel()
+        }
+    }
+
     private suspend fun selectedIn(a: DriveLocalRuntime.Assembly): List<String> =
         app.tenshu.ingest.backup.TenshuBackupPreferences(a.client.tenshuClient).readSelectedBuckets()
 

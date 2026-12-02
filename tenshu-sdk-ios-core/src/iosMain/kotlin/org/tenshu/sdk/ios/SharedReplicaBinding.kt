@@ -646,9 +646,19 @@ internal class SharedReplicaBinding(
         return installed.lifecycle.protectTask(reason, onExpired)
     }
 
+    /**
+     * One step of a wait for the system session's mint (`ClientRegistry.systemMintWait`): see
+     * [mintWaitStep]. Before [installAtLaunch] there is no gate to reopen, so it only pauses.
+     */
+    fun systemMintWaitStep() = mintWaitStep(
+        isMainThread = NSThread.isMainThread,
+        protect = { locked { adapter }?.lifecycle?.protectNow() ?: true },
+        pause = { ms -> NSThread.sleepForTimeInterval(ms / 1000.0) },
+    )
+
     /** The runtime's loops (the sync scheduler and the schedule drain), once the graph exists. */
     fun bindLoops(components: () -> SyncProxyComponents?) {
-        loops.bind(SyncRuntimeLoops.of(components))
+        loops.bind(SyncEngineLoops.of(components))
     }
 
     /** Test seam: the last outcome told for this store. */
@@ -969,6 +979,28 @@ internal fun replicaBuildOfThisBuild(): ReplicaBuild {
 }
 
 /**
+ * ⚠⚠ **One step of a wait for a lock that a thread parked at the store's gate may hold** (the
+ * system session's mint, `sync-runtime-process-owner.md` "As built (P2c)").
+ *
+ * A worker inside the system session's initialisation parks at the gate when the process loses
+ * its protection, holding the mint. The gate is reopened by the foreground notification, which
+ * is delivered on the main thread, so a main thread blocked on the mint would never reopen it.
+ * The main thread's step therefore does what its own refused access does (`awaitAdmission`): it
+ * asks for the implicit token, which reopens the gates, and pauses; with none to be had it
+ * pauses longer and asks again. Any other thread only pauses: it may not take the token while
+ * the process is latched, and it is not the thread the gate waits for.
+ */
+internal fun mintWaitStep(isMainThread: Boolean, protect: () -> Boolean, pause: (ms: Long) -> Unit) {
+    if (isMainThread && !protect()) pause(MINT_WAIT_UNPROTECTED_MS) else pause(MINT_WAIT_MS)
+}
+
+/** The pause of a [mintWaitStep] while the holder can run. */
+internal const val MINT_WAIT_MS = 10L
+
+/** The pause after the main thread was refused the token: the gate's own main-thread retry interval. */
+internal const val MINT_WAIT_UNPROTECTED_MS = 250L
+
+/**
  * The loops rule P drives, empty until the graph exists. Handed to `install` at launch, before any
  * loop does: a foreground launch's `start()` then finds nothing, and the runtime's own start (its
  * election) starts them as today. ⚠ Every call is made under the protection's lock: none blocks.
@@ -1066,8 +1098,8 @@ internal class DeferredReplicaLoops : SharedReplicaLoops {
 
 /**
  * One loop rule P stops and starts: a `start()`, a `stop()` that only cancels, and ⚠ (B.15 (205))
- * the loop's own `stopAndAwait()`, which [SyncRuntimeLoops] runs instead of [stop] when it is
- * given, so that [SyncRuntimeLoops.awaitStopped] can wait for the tick it cancelled.
+ * the loop's own `stopAndAwait()`, which [SyncEngineLoops] runs instead of [stop] when it is
+ * given, so that [SyncEngineLoops.awaitStopped] can wait for the tick it cancelled.
  */
 internal class RuntimeLoop(
     val name: String,
@@ -1077,7 +1109,7 @@ internal class RuntimeLoop(
 )
 
 /**
- * The sync runtime's loops, the scheduler and the schedule drain (Appendix B.13 (169)).
+ * The sync engine's loops, the scheduler and the schedule drain (Appendix B.13 (169)).
  *
  * - **stop**: each loop's `stop()` (a cancel, never a wait), and remembered.
  * - **start**: only after a stop of this object's: a runtime that was never started (or one
@@ -1092,7 +1124,7 @@ internal class RuntimeLoop(
  * A throw from a loop or from [resolve] is logged and never leaves: the protection calls these
  * under its lock. [resolve] answers null while no runtime is published.
  */
-internal class SyncRuntimeLoops(
+internal class SyncEngineLoops(
     /** Where a loop's `stopAndAwait` runs once it suspends. A test seam. */
     private val joinScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val resolve: () -> List<RuntimeLoop>?,
@@ -1161,7 +1193,7 @@ internal class SyncRuntimeLoops(
     private fun loops(): List<RuntimeLoop>? = try {
         resolve()
     } catch (t: Throwable) {
-        println("[replica-binding] resolving the sync runtime threw: ${t.message}")
+        println("[replica-binding] resolving the sync engine threw: ${t.message}")
         null
     }
 
@@ -1184,7 +1216,7 @@ internal class SyncRuntimeLoops(
 
     companion object {
         /** The published runtime's scheduler and schedule drain, or null while none is published. */
-        fun of(components: () -> SyncProxyComponents?): SyncRuntimeLoops = SyncRuntimeLoops {
+        fun of(components: () -> SyncProxyComponents?): SyncEngineLoops = SyncEngineLoops {
             components()?.let { runtime ->
                 listOf(
                     RuntimeLoop("scheduler", runtime.scheduler::start, runtime.scheduler::stop, runtime.scheduler::stopAndAwait),

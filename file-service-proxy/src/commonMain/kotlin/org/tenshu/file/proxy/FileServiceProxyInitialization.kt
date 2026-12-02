@@ -7,6 +7,7 @@ import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.FileDatabase
+import org.tenshu.core.common.proxy.StagedDeleteCascade
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.relation.installRelationMaintainer
@@ -18,13 +19,16 @@ import org.tenshu.core.file.File
 import org.tenshu.core.file.FileModification
 import org.tenshu.core.file.FileService
 import org.tenshu.core.file.Folder
+import org.tenshu.core.file.isStructuralFolderId
 import org.tenshu.core.file.sync.FileSyncPreferences
 import org.tenshu.core.file.sync.FileSyncSetting
 import org.tenshu.core.file.sync.PathSyncOverrideSetAdapter
 import org.tenshu.core.file.sync.SyncPolicy
 import org.tenshu.core.id
 import org.tenshu.core.schema.CompositeSchema
+import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.core.time.Instant
+import org.tenshu.file.impl.deleteBytesOfRow
 import org.tenshu.preference.DeviceSetting
 import org.tenshu.preference.Setting
 import org.tenshu.core.common.util.compare
@@ -94,19 +98,7 @@ fun ExecutionContext.initFileService(
      */
     sweepExamineLimit: Int? = null,
 ): OrphanedFileSweeper? {
-    val rootId = DataId.StringDataId.create(context = this.context, type = File.ID, keyValue = "/")
-    if (database.getData(rootId) == null) {
-        saveData(
-            Entity.create<Folder>(
-                context = this.context,
-                composite = Folder.create(this.context, path = "/", files = emptyList()),
-            ) {
-                set(File.Size, 0L)
-                set(File.LastModifiedAt, 0L)
-                set(File.CreatedAt, 0L)
-            }
-        )
-    }
+    ensureRootFolder()
     installRelationMaintainer()
     addDataObserver(FileHistoryPolicyObserver(this, tombstoneEmitterHolder))
     addDataObserver(DeletedFolderSubtreeReaper(this, fileDatabase, objectStore, tombstoneEmitterHolder))
@@ -204,6 +196,14 @@ fun ExecutionContext.initFileService(
  * ⚠⚠ Reaping every descendant whatever its version, each device at its own "now", makes devices
  * disagree about late blocks (one keeps a child another refuses), and lets the relay free content a
  * device still shows. With no ordering (no sync on this runtime) the cascade reaps every descendant.
+ *
+ * ## ⭐ Bounded slices ahead of a pulled delete ([StagedDeleteCascade])
+ *
+ * Run from [onDataDeleted] alone, the whole subtree goes in the folder delete's one transaction,
+ * and each reaped subfolder recurses inside it. A pulled tombstone for a big `/Backup` folder then
+ * ran past `HOLD_MAX` on the iOS replica and fenced the store on every pull. [drainAhead] reaps the
+ * same rows by the same rules, deepest first, a bounded slice per transaction, while the folder row
+ * is still there. [onDataDeleted] then finds only what the slices kept.
  */
 private class DeletedFolderSubtreeReaper(
     private val executionContext: ExecutionContext,
@@ -215,22 +215,50 @@ private class DeletedFolderSubtreeReaper(
     private val objectStore: ObjectStore?,
     /** Source of the [SubtreeReapOrdering]; null, or an emitter without one, reaps every descendant. */
     private val tombstoneEmitterHolder: TombstoneEmitterHolder? = null,
-) : DataObserver {
+) : DataObserver, StagedDeleteCascade {
 
-    override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
+    /**
+     * ⚠ A save to a drained folder, or to anything directly in it, voids what the drain knows about its
+     * list: the delete then reads the list again, the old way. Only a lookup while a drain is pending.
+     */
+    override fun onDataSaved(data: Data, origin: WriteOrigin) {
+        if (drains.isEmpty()) return
+        val id = executionContext.getDataId(data) as? DataId.StringDataId ?: return
+        if (id.type.get() != File.ID) return
+        val path = id.keyValue.get()
+        drains.remove(path)
+        drains.remove(path.substringBeforeLast('/', missingDelimiterValue = "").ifEmpty { "/" })
+    }
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
         val fileId = dataId as? DataId.StringDataId ?: return
         if (fileId.type.get() != File.ID) return
+        // ⚠⚠ The root is never a deleted container: whatever removed its row, the library under it
+        // stays. With no deletion point to keep newer members by, this would reap every row.
+        if (isStructuralFolderId(fileId)) return
 
-        val arrayId = DataId.EntityFieldDataId.create(
-            context = executionContext.context,
-            type = TList.ID,
-            parentEntity = fileId as DataId.EntityDataId,
-            fieldRef = Folder.Fields.FILES,
-        )
+        val arrayId = filesArrayOf(fileId)
+        val drained = drains.remove(fileId.keyValue.get())
+        if (drained != null && drained.complete) {
+            // ⭐ The drain already judged every member, and the list is exactly the members it left: no
+            // need to read and judge them all again inside this transaction.
+            val hashes = runCatching { executionContext.database.getArrayMemberHashes(childrenOf(arrayId)) }.getOrNull()
+            if (hashes != null && hashes.size == drained.survivors) {
+                executionContext.deleteData(arrayId)
+                if (drained.kept > 0) {
+                    println("DeletedFolderSubtreeReaper: kept ${drained.kept} descendant(s) newer than the delete; sweep re-armed")
+                    objectStore?.clearOrphanedFileSweepCursor()
+                }
+                return
+            }
+        }
         val children = readChildren(arrayId)
-        if (children.isEmpty()) return
+        if (children.isEmpty()) {
+            // ⚠ A folder [drainAhead] emptied still has its array, which the branch below would have
+            // deleted with the members. A missing one is a no-op delete.
+            if (drained != null) executionContext.deleteData(arrayId)
+            return
+        }
 
         val ordering = tombstoneEmitterHolder?.emitter?.reapOrdering
         // T: the deleted folder's tombstone HLC, or — for a subfolder reaped in this same cascade — the
@@ -252,7 +280,7 @@ private class DeletedFolderSubtreeReaper(
             }
             // Bytes first: a leaf's plaintext is what actually fills the device, and after
             // the entity is gone nothing else knows the path. A no-op for folders.
-            fileDatabase?.deleteFile(childId.keyValue.get())
+            fileDatabase?.deleteBytesOfRow(childId.keyValue.get())
             executionContext.deleteData(childId)
         }
         // The array object is not reachable from anything now that the folder row is gone.
@@ -263,6 +291,200 @@ private class DeletedFolderSubtreeReaper(
             println("DeletedFolderSubtreeReaper: kept $kept descendant(s) newer than the delete; sweep re-armed")
             objectStore?.clearOrphanedFileSweepCursor()
         }
+    }
+
+    /**
+     * At most [maxRows] units of what [onDataDeleted] would do for [dataId], deepest first, with the
+     * folder row left in place: a unit is a member examined or a row deleted. A subfolder is reaped only
+     * once everything reapable below it is gone, so its own delete never cascades further.
+     *
+     * ⚠⚠ Same rows, same rules as [onDataDeleted]: each folder's members judged against that folder's
+     * own deletion point (its tombstone, else the reap point its parent gave it), a member newer than
+     * it kept with its subtree, the reap point recorded before the delete, bytes before the row, the
+     * caller's default origin. Only the timing differs.
+     *
+     * ⚠⚠ Kept members are charged too. A folder whose members are mostly newer than its tombstone
+     * (a device that kept uploading into it) was otherwise walked whole in one slice, and then judged
+     * whole again by the delete. Each folder resumes at its [ListAnchor], and a folder judged to the end
+     * lets its delete skip the second reading ([DrainState]).
+     *
+     * ⚠ Safe across slices because the folder's tombstone is already recorded: a block for anything
+     * below it at or below T is refused by the ancestor walk in sync's gate, and one above T arrives as
+     * a member this drain keeps.
+     */
+    override fun drainAhead(dataId: DataId, origin: WriteOrigin, maxRows: Int): Int {
+        val folderId = dataId as? DataId.StringDataId ?: return 0
+        if (folderId.type.get() != File.ID) return 0
+        // As in [onDataDeleted]: nothing is ever reaped from under the root.
+        if (isStructuralFolderId(folderId)) return 0
+        val ordering = tombstoneEmitterHolder?.emitter?.reapOrdering
+        val slice = Slice(left = maxRows, ordering = ordering)
+        drainBelow(folderId, ordering?.deletionPointOf(folderId), slice)
+        return maxRows - slice.left
+    }
+
+    /**
+     * What a drain knows about one folder's list, by path, until the folder's own delete. Touched only
+     * under the database lock (inside a slice's transaction or the delete's).
+     *
+     * [survivors] counts the members it left in place (kept, dangling, unresolvable) and [kept] the
+     * kept ones among them; [complete] is set once it has judged the list to the end, against [point].
+     * ⚠ In memory only: a restart, a save that voids it ([onDataSaved]), a read that failed, or a later
+     * drain at another point leaves the delete, or that drain, to read the list itself.
+     */
+    private class DrainState(val point: HybridLogicalClock?) {
+        val anchor = ListAnchor()
+        var survivors = 0
+        var kept = 0
+        var complete = false
+    }
+
+    private val drains = mutableMapOf<String, DrainState>()
+
+    private class Slice(var left: Int, val ordering: SubtreeReapOrdering?)
+
+    /**
+     * Reaps what [folderId]'s subtree holds that is not kept, judged against [point], while [slice]
+     * lasts.
+     *
+     * ⚠⚠ Walks **raw positions**, not returned members. A window read skips a member whose row is gone
+     * (a dangling hash); each returned member is placed at its raw position by hash, so a dangling one is
+     * stepped past rather than read as the end of the list.
+     *
+     * @return [Below.KEPT] when members were kept below [folderId], [Below.MORE] when the slice ran
+     *   out first, [Below.DONE] otherwise. A list with no hash list (a leaf, or a store without one) is
+     *   [Below.DONE] at once: its delete's own cascade does the rest, as before.
+     */
+    private fun drainBelow(folderId: DataId.StringDataId, point: HybridLogicalClock?, slice: Slice): Below {
+        val arrayId = filesArrayOf(folderId)
+        val reference = childrenOf(arrayId)
+        val path = folderId.keyValue.get()
+        while (true) {
+            if (slice.left == 0) return Below.MORE
+            val hashes = runCatching { executionContext.database.getArrayMemberHashes(reference) }.getOrNull()
+                ?: return Below.DONE
+            val state = drains[path]?.takeIf { it.point == point } ?: DrainState(point).also { drains[path] = it }
+            val start = state.anchor.resumeIndex(hashes)
+            if (state.anchor.restarted) {
+                state.survivors = 0
+                state.kept = 0
+                state.complete = false
+            }
+            if (start >= hashes.size) {
+                state.complete = true
+                return if (state.kept > 0) Below.KEPT else Below.DONE
+            }
+            val covered = minOf(slice.left, hashes.size - start)
+            val window = readChildrenWindow(arrayId, offset = start, limit = covered) ?: run {
+                // ⚠⚠ A failed read is not "all dangling": counting it as survivors would let the delete
+                // skip re-reading members nobody judged. Forget the list, and leave it to the delete.
+                drains.remove(path)
+                return Below.DONE
+            }
+            if (window.isEmpty()) {
+                // Every member in range is dangling (its row gone), or unreadable: step past them.
+                state.anchor.at(start + covered - 1, hashes[start + covered - 1])
+                state.survivors += covered
+                // ⚠ Charged per position: each is a read that missed, and `covered` never exceeds the budget.
+                slice.left -= covered
+                continue
+            }
+            var raw = start
+            var reaped = 0
+            for (child in window) {
+                if (slice.left == 0) return Below.MORE
+                val anyId = executionContext.getDataId(child)
+                val hash = anyId?.getDataIdHash()
+                val from = raw
+                while (hash != null && raw < start + covered && hashes[raw] != hash) raw++
+                if (hash == null || raw >= start + covered) {
+                    // ⚠ Cannot place it, so cannot step past it: leave the rest to the delete's own
+                    // cascade (unbounded, as before) rather than loop.
+                    println("WARN DeletedFolderSubtreeReaper: cannot place a member of $path; left to the delete")
+                    drains.remove(path)
+                    return Below.DONE
+                }
+                if (raw > from) {
+                    // Dangling members stepped past on the way: survivors, charged, and the anchor moves
+                    // past them. The window never covers more positions than the budget left.
+                    state.survivors += raw - from
+                    slice.left -= raw - from
+                    state.anchor.at(raw - 1 - reaped, hashes[raw - 1])
+                }
+                val position = raw - reaped
+                raw++
+                slice.left--
+                val childId = anyId as? DataId.StringDataId
+                if (childId == null || isKept(childId, point, slice.ordering)) {
+                    state.anchor.at(position, hash)
+                    state.survivors++
+                    if (childId != null) state.kept++
+                    continue
+                }
+                if (child.isFolder()) {
+                    // ⚠ Recorded before its members are judged: its own point is what they are kept
+                    // against, as when [onDataDeleted] reaps it and then cascades into it.
+                    var childPoint = point
+                    slice.ordering?.let { ordering ->
+                        point?.let { ordering.recordReap(childId, it) }
+                        childPoint = ordering.deletionPointOf(childId)
+                    }
+                    if (drainBelow(childId, childPoint, slice) == Below.MORE || slice.left == 0) {
+                        // Charged as examined; the next slice examines it again and carries on below it.
+                        return Below.MORE
+                    }
+                    // Its own delete finds [drains] says what is left, and deletes its array.
+                    reap(childId, recordPoint = null)
+                } else {
+                    reap(childId, recordPoint = point?.takeIf { slice.ordering != null })
+                }
+                reaped++
+            }
+        }
+    }
+
+    /** [onDataDeleted]'s per-member steps: the reap point first, then the bytes, then the row. */
+    private fun reap(childId: DataId.StringDataId, recordPoint: HybridLogicalClock?) {
+        val ordering = tombstoneEmitterHolder?.emitter?.reapOrdering
+        if (ordering != null && recordPoint != null) ordering.recordReap(childId, recordPoint)
+        fileDatabase?.deleteBytesOfRow(childId.keyValue.get())
+        executionContext.deleteData(childId)
+    }
+
+    private enum class Below { DONE, KEPT, MORE }
+
+    private fun Data.isFolder(): Boolean = this is Folder || (this is Entity<*> && type.get() == Folder.ID)
+
+    /** [onDataDeleted]'s keep rule: a member written after the delete, by a device that had not seen it. */
+    private fun isKept(childId: DataId.StringDataId, point: HybridLogicalClock?, ordering: SubtreeReapOrdering?): Boolean {
+        if (ordering == null || point == null) return false
+        val version = ordering.versionOf(childId) ?: return false
+        return version.compare(point) > 0
+    }
+
+    private fun childrenOf(arrayId: DataId.ReferencedDataId) =
+        ArrayDatabaseReference(arrayId = arrayId, isEntity = false, elementSchemaId = File.ID)
+
+    private fun filesArrayOf(fileId: DataId.StringDataId): DataId.EntityFieldDataId =
+        DataId.EntityFieldDataId.create(
+            context = executionContext.context,
+            type = TList.ID,
+            parentEntity = fileId as DataId.EntityDataId,
+            fieldRef = Folder.Fields.FILES,
+        )
+
+    /** One window of [arrayId]'s members, or null when the read failed (never confused with empty). */
+    private fun readChildrenWindow(arrayId: DataId.ReferencedDataId, offset: Int, limit: Int): List<Data>? = runCatching {
+        executionContext.database.getArrayDataWindow(
+            childrenOf(arrayId),
+            offset = offset,
+            limit = limit,
+        )?.toList().orEmpty()
+    }.getOrElse {
+        // ⚠ Unlike [readChildren], nothing is stranded here: the folder row is still live, and its
+        // delete's own cascade reads the array again (the caller drops its state) by its own rule.
+        println("WARN DeletedFolderSubtreeReaper: unreadable children window (${it.message}); left to the delete")
+        null
     }
 
     /**
@@ -618,4 +840,56 @@ private class FileSyncSettingsRelationMaintainer(
         is Composite -> runCatching { data.getField<TString>(fieldId).get() }.getOrNull()
         else -> null
     }
+}
+
+/**
+ * Saves the root folder `/` if this store has none, and answers whether it did.
+ *
+ * ⚠⚠ The root is seeded here and never arrives by sync, so every listing of the library walks from a
+ * row this device made. A store wiped while the process runs (joining another realm, forgetting this
+ * device) loses it, and nothing else puts it back: every listing then fails with "Entity not found"
+ * for `/` until the next start. [RootFolderSeed] re-runs this after the wipe.
+ *
+ * @param origin the start's seed keeps [WriteOrigin.USER], the origin it always had. ⚠⚠ A re-seed
+ *   passes [WriteOrigin.DERIVED]: the wipe runs inside *Forget this device*, between the outbound
+ *   purge and the new identity, and a broadcast root there would reach the realm being left.
+ */
+fun ExecutionContext.ensureRootFolder(origin: WriteOrigin = WriteOrigin.USER): Boolean {
+    val rootId = DataId.StringDataId.create(context = this.context, type = File.ID, keyValue = "/")
+    if (database.getData(rootId) != null) return false
+    saveData(
+        Entity.create<Folder>(
+            context = this.context,
+            composite = Folder.create(this.context, path = "/", files = emptyList()),
+        ) {
+            set(File.Size, 0L)
+            set(File.LastModifiedAt, 0L)
+            set(File.CreatedAt, 0L)
+        },
+        origin = origin,
+    )
+    return true
+}
+
+/**
+ * The [ensureRootFolder] a store wipe owes, for a caller that holds no [ExecutionContext]: the sync
+ * manager's `onLocalStoreWiped` is built before the context exists, so the context is bound here
+ * once it does, and the wipe hook calls [reseed].
+ *
+ * ⚠ Before [bind], [reseed] does nothing and says so: a wipe that ran before the file service started
+ * leaves the root to that start, which seeds it anyway.
+ *
+ * ⚠ Android and desktop only. On iOS the wipe fences its replica handle (reads answer absent,
+ * writes throw), and the graph rebuilt over the next handle runs [initFileService], which seeds it.
+ */
+class RootFolderSeed {
+    @kotlin.concurrent.Volatile
+    private var context: ExecutionContext? = null
+
+    fun bind(context: ExecutionContext) {
+        this.context = context
+    }
+
+    /** Puts `/` back after a wipe. Answers whether it saved one; `false` also when nothing is bound. */
+    fun reseed(): Boolean = context?.ensureRootFolder(WriteOrigin.DERIVED) ?: false
 }

@@ -122,7 +122,7 @@ class JvmFileDatabaseTest {
 
     @Test
     fun pathTraversal_isRejected() {
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<RefusedFilePathException> {
             db().writeRawByteArray("/../escape.bin", byteArrayOf(1))
         }
         assertFailsWith<IllegalArgumentException> { db().readBytes("/a/../../escape.bin") }

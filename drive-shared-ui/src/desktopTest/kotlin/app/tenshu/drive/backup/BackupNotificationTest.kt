@@ -25,6 +25,14 @@ class BackupNotificationTest {
     }
 
     @Test
+    fun backingUp_withEveryFileHandedOff_neverCountsPastTheTotal() {
+        // The frame the engine publishes between drains of one run: all three handed off, the run
+        // not yet ended. `completed + 1` rendered it as "Backing up 4 of 3".
+        val content = notification(BackupState.BackingUp(completed = 3, total = 3, currentFileName = ""))
+        assertEquals("Backing up 3 of 3", content?.title)
+    }
+
+    @Test
     fun justFinished_singularPluralAndFailed() {
         assertEquals("Backed up 1 file", notification(BackupState.JustFinished(1, 0))?.title)
         assertEquals("Backed up 4 files", notification(BackupState.JustFinished(4, 0))?.title)

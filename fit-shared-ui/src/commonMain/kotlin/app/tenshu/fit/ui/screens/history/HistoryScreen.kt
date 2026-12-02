@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import app.tenshu.fit.ui.components.FollowToday
 import app.tenshu.ui.layout.LocalPrimaryActionClearance
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -82,6 +83,8 @@ fun HistoryScreen(
     onOpenWorkout: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    FollowToday(viewModel, viewModel::followToday)
+    val today by viewModel.today.collectAsState()
     val workouts = viewModel.workouts.collectAsLazyPagingItems()
     // §18.15: the headline is a real bar now, so it owns its own status-bar inset and shifts to
     // `surfaceContainer` once the feed is under it.
@@ -134,7 +137,7 @@ fun HistoryScreen(
                     val next = if (index + 1 < workouts.itemCount) workouts.peek(index + 1) else null
                     HistoryRow(
                         workout = workout,
-                        today = viewModel.today,
+                        today = today,
                         // A day header is emitted when this row's date differs from its
                         // predecessor's — the paged equivalent of grouping, and the only form of
                         // grouping that survives a day straddling a page boundary.

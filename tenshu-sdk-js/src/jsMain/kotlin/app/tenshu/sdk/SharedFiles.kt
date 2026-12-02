@@ -19,6 +19,7 @@ import org.tenshu.core.file.system.listSharedFolder
 import org.tenshu.core.file.system.mountSharedRealm
 import org.tenshu.core.file.system.readSharedFile
 import org.tenshu.core.file.system.shareFolderIntoRealm
+import org.tenshu.file.client.FolderShareAttempts
 import org.tenshu.core.fold
 import org.tenshu.core.getOrNull
 import org.tenshu.file.client.fileService
@@ -131,21 +132,35 @@ object SharedFiles {
      * way for them or us to know a realm was now sitting there. Naming the step does not clean
      * it up, but it stops the partial state being invisible.
      */
+    private val folderShareAttempts = FolderShareAttempts()
+
     fun shareFolder(folderPath: String): Promise<dynamic> =
         GlobalScope.promise {
             JsRuntime.awaitReady()
             val client = JsRuntime.tenshuClient
-            val realmId = (client.syncService.createSharedRealm().getOrNull() as? TString)?.get()
-                ?: return@promise failureResult("realm", "could not create a shared realm")
-
             // shareFolderIntoRealm is Shape A (null on success) — only a Failure is an error.
-            val shareResult = client.fileService.defaultFileSystem
-                .shareFolderIntoRealm(folderPath = folderPath, realmId = realmId)
-            if (shareResult is TResult.Failure) {
-                return@promise failureResult(
+            val attempt = folderShareAttempts.attempt(
+                folderPath = folderPath,
+                ownedRealmIds = {
+                    (client.identityService.getSharedRealmMemberships() as? TResult.Success)?.value?.toList()
+                        ?.filter { it.role.get() == SharedRealmMembership.Role.OWNER }
+                        ?.map { it.sharedRealmId.get() }
+                        ?.toSet()
+                },
+                createRealm = { (client.syncService.createSharedRealm().getOrNull() as? TString)?.get() },
+                shareInto = { realmId ->
+                    client.fileService.defaultFileSystem
+                        .shareFolderIntoRealm(folderPath = folderPath, realmId = realmId) !is TResult.Failure
+                },
+            )
+            val realmId = when (attempt) {
+                FolderShareAttempts.Outcome.NoRealm ->
+                    return@promise failureResult("realm", "could not create a shared realm")
+                is FolderShareAttempts.Outcome.ShareFailed -> return@promise failureResult(
                     "share",
-                    "realm $realmId was created but the folder could not be shared into it",
+                    "realm ${attempt.realmId} was created but the folder could not be shared into it",
                 )
+                is FolderShareAttempts.Outcome.Shared -> attempt.realmId
             }
 
             val name = folderPath.substringAfterLast('/').ifEmpty { folderPath }

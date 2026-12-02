@@ -1,13 +1,15 @@
 # Photos — People (and, later, pets)
 
-**Status:** v0.5 — **F1–F4 shipped on Android (§12.12); desktop owes its detector; iOS has the whole
-pipeline built behind `TENSHU_PHOTOS_FACES` = `NO`, awaiting its device pass and flag flip
-([`ios-face-grouping.md`](ios-face-grouping.md) F8); web shows NAMED people read-only
+**Status:** v0.5 — **F1–F4 shipped on Android (§12.12); desktop owes its detector; iOS ships People
+since 2026-11-29 (`TENSHU_PHOTOS_FACES` = `YES` after the F8 device pass,
+[`ios-face-grouping.md`](ios-face-grouping.md) §17.7); web shows NAMED people read-only
 (`photos-app.md` §42.7).**
 F6a/F6b built; **F6c designed 2026-09-30, not built** ([§6a](#f6c--design-2026-09-30)), with
 maintainer decisions D1–D11 owed — ⭐ except its **name-suggestion slice, F6c-s, built 2026-11-11**
 ([as built](#f6c-s--name-suggestions-as-built-2026-11-11)): label-anchored *"Is this Anna?"* and a
-display-only fold, with device-local rejections (D2 taken as recommended).
+display-only fold, with device-local rejections (D2 taken as recommended). ⭐ **F6c-1's rename and
+merge built 2026-11-29**, with a contact-name question beside it (F6c.10) —
+[as built](#f6c-1--rename-merge-and-the-contact-question-as-built-2026-11-29).
 Embedder AuraFace int8, calibration 0.44 re-checked for it (§12.8c). ⚖️ Published before counsel
 answered, by maintainer decision (2026-09-24); the counsel packet is still owed. The seam, the shared alignment, the clustering and the device-local template store
 are in (F2); the device harness has run the whole chain over a real camera roll and the result is
@@ -902,6 +904,64 @@ survive a reopen, `clear` deletes the file, `forget`/`remove` drop them, the bou
 template, a clear or forget interrupted half way is finished by the next, an unreadable file is an
 error and never written over), `NameSuggestionScreenTest` (Compose),
 `CollectionsUITests.testAnUnsureGroupIsAskedAndASureOneIsFoldedUntilNo` (iOS, `-photosPeople suggest`).
+
+### F6c-1 — rename, merge and the contact question, as built (2026-11-29)
+
+Asked for by the maintainer during the iOS F8 pass: a typo in a name could not be fixed, and a name
+like *"Anna"* never met the *"Anna Schmidt"* in Contacts. Decided the same day: build rename/merge
+and a contact-name **question**, keep the stored link (D10) deferred.
+
+**The op.** `renamePerson(from, to)` (`:inference-service`, v3 → v4, empty migration step), exactly
+F6c.4's shape: two strings; the proxy reads the `LABELS` relation for `faceClustering` rows whose name
+equals `from` **ignoring case** (People groups that way, so "Anna" and "anna" are one card) and whose
+stamp is `User`; writes every `(path, to)` row, copying stamp and confidence, **then** tombstones and
+deletes the old rows in one `emitAll` batch. It returns how many photographs **still carry `from`**:
+`0` is done, anything else is a torn run the same rename finishes. The device's "not Anna" rejections
+are renamed in place (D6, `FaceRejections.rename`). Consent: realm ∧ device (D9).
+- ⭐ **The tombstone emitter reached the inference proxy** — `inferenceServiceProxyImplementationFactory`
+  takes `tombstoneEmitter: () -> TombstoneEmitter?`, read at call time from the same holder the file
+  service reads, on Android, desktop and iOS. P0f-b S2 reuses it rather than adding a second.
+- ⚠⚠ An emitter that answers `null` deletes nothing (the rows could not be named for the wire), so a
+  locked realm leaves both names visible; `{ null }` (no sync plane at all: tests) deletes locally.
+
+**What it did not build, on purpose.**
+- `removePersonFromPhotos` — the other half of F6c-1's row; nothing asked for it yet.
+- `UnfinishedRename` — a torn rename leaves the old name on screen as its own person, so the same
+  gesture on that card finishes it; the failure dialog says so ("Some photos still have the old name.
+  Rename again to finish.").
+- `withTask` around the call — peers may see the new rows before the old ones' tombstones: a transient
+  superset, the safe direction (F6c.4).
+- Pets: `renamePerson` touches `faceClustering` rows only. A pet rename is a second op, not a flag.
+- ⭐ **The two-device test F6c-1's gate names exists**: `RenamePersonSyncSystemTest` (two stores over
+  a relay) shows the old names leave the peer and stay gone; wired with `{ null }` it goes red.
+
+**The screen.** A named person (never a pet, never while narrowed) gets **Rename** beside *Add another
+person*. The dialog starts from the current name. A name another person already has (ignoring case) is
+a merge and is asked about first: *"Merge Anna into Anne?"* — ⚠ without the photo counts F6c.4
+sketched, because a counted sentence does not survive iOS's pattern translation.
+
+⚠⚠ **A rename re-keys the person** (`person:name:Ana` → `person:name:Anna`), so the page open on them
+would fall back to its last copy, old name and no Rename (seen on the iPhone the day it shipped).
+`CollectionsUiState.renamedTo` maps every address of a renamed person to the new name and
+`smartAlbumFor` follows it once the ids miss; `PersonRenameTest` pins it.
+
+**F6c.10 — the contact question.** For a named person, Photos reads its user's contact display names
+(`contactService.persons`, display name only) and `ContactNameMatch` picks one loosely: same name once
+case, accents and spacing are ignored; else every typed word begins the contact's words in order
+(first word whole: "Anna" → "Anna Schmidt", "Anna S" too); else one typo in a name of four letters or
+more. ⚠⚠ Two contacts at the deciding tier ask **nothing**, and a name identical to a contact's asks
+nothing. The page then asks *"Is this Anna Schmidt from your contacts?"*; **Yes is an ordinary rename
+to the contact's name**, No hides the question.
+- ⚠⚠ **No link is stored** (D10 stays deferred), so a later rename in Contacts does not follow.
+- ⚠ **A No lasts for that run of Photos only.** Photos has no device-local store a No could live in
+  without syncing, and "this person is not that contact" is not realm data. A device-local store for
+  it is a follow-up.
+- ⚠ Chain reads have no op id, so no manifest entry gates the read (Mail's precedent); the threat
+  model records it under A40 *Contact names*.
+
+Tests: `RenamePersonOperationTest` (new-before-old, tombstones, merge, case, model rows untouched,
+stamp copied, a refused batch keeps both and the rerun finishes, consent), `RenamePersonSyncSystemTest`,
+`FaceRejectionsRenameTest`, `ContactNameMatchTest`, `PersonRenameTest`. ⚠ No device run yet.
 
 ## 7. The UI, in the shape Photos already has
 

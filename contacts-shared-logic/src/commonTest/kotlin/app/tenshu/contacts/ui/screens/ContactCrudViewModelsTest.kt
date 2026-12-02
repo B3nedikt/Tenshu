@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui.screens
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.MockContactsRepository
 import app.tenshu.contacts.model.TrustState
 import app.tenshu.contacts.ui.screens.detail.ContactDetailViewModel
@@ -42,7 +43,7 @@ class ContactCrudViewModelsTest {
         assertTrue(vm.uiState.value.canSaveNew)
         vm.onAddConfirmed()
 
-        val added = repository.contacts().first().single()
+        val added = repository.loadedContacts().first().single()
         assertEquals("Dad", added.displayName, "trimmed on save")
         assertEquals(TrustState.NotConnected, added.trust)
         assertFalse(vm.uiState.value.addingContact, "the dialog closes on success")
@@ -58,7 +59,7 @@ class ContactCrudViewModelsTest {
         assertFalse(vm.uiState.value.canSaveNew)
 
         vm.onAddConfirmed()
-        assertTrue(repository.contacts().first().isEmpty())
+        assertTrue(repository.loadedContacts().first().isEmpty())
         assertTrue(vm.uiState.value.addingContact, "and the dialog stays open")
     }
 
@@ -71,7 +72,7 @@ class ContactCrudViewModelsTest {
         vm.onDraftNameChanged("Dad")
         vm.onAddDismissed()
 
-        assertTrue(repository.contacts().first().isEmpty())
+        assertTrue(repository.loadedContacts().first().isEmpty())
         assertEquals("", vm.uiState.value.draftName)
     }
 
@@ -87,7 +88,7 @@ class ContactCrudViewModelsTest {
         vm.onDraftNameChanged("Mira O")
         vm.onRenameConfirmed()
 
-        val renamed = repository.contacts().first().single { it.personId == "person-mira" }
+        val renamed = repository.loadedContacts().first().single { it.personId == "person-mira" }
         assertEquals("Mira O", renamed.displayName)
         // The name the key asserted is evidence, not identity — a rename must not touch it.
         assertEquals("Mira", renamed.identities.single().selfAssertedName)
@@ -106,7 +107,7 @@ class ContactCrudViewModelsTest {
         vm.onRenameConfirmed()
         assertEquals(
             "Mira Okonkwo",
-            repository.contacts().first().single { it.personId == "person-mira" }.displayName,
+            repository.loadedContacts().first().single { it.personId == "person-mira" }.displayName,
         )
     }
 
@@ -123,7 +124,7 @@ class ContactCrudViewModelsTest {
         assertTrue(vm.uiState.value.confirmingDelete, "delete is always confirmed, never immediate")
         vm.onDeleteConfirmed()
 
-        assertNull(repository.contacts().first().firstOrNull { it.personId == "person-sara" })
+        assertNull(repository.loadedContacts().first().firstOrNull { it.personId == "person-sara" })
         assertTrue(vm.uiState.value.deleted, "the screen signals the host to pop")
     }
 
@@ -135,7 +136,7 @@ class ContactCrudViewModelsTest {
         vm.onDeleteClicked()
         vm.onDeleteDismissed()
 
-        assertNotNull(repository.contacts().first().firstOrNull { it.personId == "person-sara" })
+        assertNotNull(repository.loadedContacts().first().firstOrNull { it.personId == "person-sara" })
         assertFalse(vm.uiState.value.deleted)
     }
 
@@ -168,7 +169,7 @@ class ContactCrudViewModelsTest {
         assertNotNull(vm.uiState.value.confirmingUnlink, "dropping a key is confirmed too")
         vm.onUnlinkConfirmed()
 
-        val sara = repository.contacts().first().single { it.personId == "person-sara" }
+        val sara = repository.loadedContacts().first().single { it.personId == "person-sara" }
         assertEquals(1, sara.identities.size)
         assertEquals(TrustState.Unverified, sara.trust)
     }
@@ -182,7 +183,7 @@ class ContactCrudViewModelsTest {
         vm.onUnlinkClicked("3ab19c7f2e08d641b5c0aa93e77f10d2846bc5e1")
         vm.onUnlinkConfirmed()
 
-        val mira = repository.contacts().first().single { it.personId == "person-mira" }
+        val mira = repository.loadedContacts().first().single { it.personId == "person-mira" }
         assertTrue(mira.identities.isEmpty())
         assertEquals(TrustState.NotConnected, mira.trust)
     }

@@ -616,6 +616,10 @@ diverge.
 
 ## 4. Threat-model duties
 
+⚠ **Recorded 2026-11-24 as threat model T-C-22**, with the settings-topic amendment
+(`control-settings-topics.md` §11). The gesture rule is enforced there for topics only; on desktop a row
+target can still be raised without one.
+
 Per House Rule #2, when the slice lands:
 
 - **A new cross-app control channel.** Control gains the ability to launch and steer other apps on

@@ -53,6 +53,11 @@ import org.tenshu.contact.proxy.PendingRedemptionStore
 import org.tenshu.contact.proxy.RestInviteRelayClient
 import org.tenshu.contact.proxy.contactServiceProxyImplementationFactory
 import org.tenshu.contact.proxy.initContactService
+import org.tenshu.mail.proxy.MailAttachmentStore
+import org.tenshu.mail.proxy.MailMessageMerger
+import org.tenshu.mail.proxy.MailProxyComponents
+import org.tenshu.mail.proxy.initMailService
+import org.tenshu.mail.proxy.mailServiceProxyImplementationFactory
 import org.tenshu.preference.proxy.preferenceServiceProxyImplementationFactory
 import org.tenshu.sync.common.SemanticMergerRegistry
 import org.tenshu.sync.common.SyncManager
@@ -111,7 +116,7 @@ fun systemTestPlatformModule(
      */
     startBackgroundLoops: Boolean = true,
     /**
-     * The sync runtime's clock: `initSyncService(nowMs)`, which drives the scheduler's
+     * The sync engine's clock: `initSyncService(nowMs)`, which drives the scheduler's
      * `RejectionBackoff` windows, relay reachability and the health row's stamps. Real time by
      * default; a stepped system passes its [org.tenshu.systemtest.TestSyncClock], so a backoff window
      * elapses only when the test advances it. ⚠ Only this clock: JWTs, HLCs, entitlement proofs and
@@ -134,6 +139,8 @@ fun systemTestPlatformModule(
      * the token half of the two-carrier design was untested anywhere.
      */
     entitlementTokenProvider: suspend () -> String? = { null },
+    /** Builds the commerce client a shared realm's owner uses (`commerce-billing-plane.md` §10). */
+    realmEntitlementIssuer: ((SyncCryptoManager) -> org.tenshu.sync.proxy.RealmEntitlementIssuer)? = null,
     /**
      * Wraps the implementation this device resolves for an operation — the identity by default.
      * For a test that needs one device to behave like an older build or a less capable platform
@@ -194,6 +201,8 @@ fun systemTestPlatformModule(
             // dismissal that a concurrent snooze cannot undo.
             register(EventMerger())
             register(ReminderStateMerger())
+            // As production: without it two devices' copies of a message are last-writer-wins.
+            register(MailMessageMerger())
         }
     }
 
@@ -208,6 +217,12 @@ fun systemTestPlatformModule(
     // which is the ONLY credential a session-less device (every paired joiner, and every
     // harness client) can present. Fed by `initEntitlementStorageReader` below.
     single { EntitlementRecordCredentialProvider() }
+    single {
+        org.tenshu.sync.proxy.SharedRealmEntitlements(
+            issuer = realmEntitlementIssuer?.invoke(get()),
+            nowMs = { System.currentTimeMillis() },
+        )
+    }
 
     single<SyncRelay> {
         val syncManager: SyncManager = get()
@@ -354,6 +369,7 @@ fun systemTestPlatformModule(
 
     single<ExecutionContext.() -> Unit>(named("platformProxyInitialization")) {
         val init: ExecutionContext.() -> Unit = {
+            get<org.tenshu.sync.proxy.SharedRealmEntitlements>().bind(this)
             val syncManager = get<SyncManager>()
             val cryptoManager = get<SyncCryptoManager>()
             val mergerRegistry = get<SemanticMergerRegistry>()
@@ -387,6 +403,7 @@ fun systemTestPlatformModule(
             initHomeDeviceService()
             initRoutineService()
             initContactService { get<org.tenshu.core.common.proxy.FileDatabase>() }
+            initMailService()
             // Mirrors the reader half of production's `initEntitlementStorage` (the writer half is
             // commerce-side minting, which the harness has no analogue of — tests seed the signed
             // `Entitlement` row directly). The `recordSink` lambda is the same one-liner production
@@ -419,6 +436,7 @@ fun systemTestPlatformModule(
                         context = context,
                         cryptoManager = cryptoManager,
                         realm = realmContext,
+                        entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
                         nowEpochSec = { System.currentTimeMillis() / 1000 },
                     )
                 }
@@ -479,6 +497,7 @@ fun systemTestPlatformModule(
                     context = context,
                     syncManager = syncManager,
                     cryptoManager = cryptoManager,
+                    entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
                     nowEpochSec = { System.currentTimeMillis() / 1000 },
                 ),
                 grantedRelayFactory = grantedRelayFactory,
@@ -491,6 +510,11 @@ fun systemTestPlatformModule(
             components.scheduler.addSyncCycleHook { invitePickup.checkOnce() }
             // Same assignment production's init hook makes — see the `SyncSchedulerHolder` single.
             get<org.tenshu.sync.proxy.SyncSchedulerHolder>().scheduler = components.scheduler
+            // SL-6: a stopped share releases its allowance through the same commerce client (§8.2).
+            components.realmRegistry.sharedRealmEntitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>()
+            components.scheduler.addSyncCycleHook {
+                get<org.tenshu.sync.proxy.SharedRealmEntitlements>().renewDue(components.realmRegistry.sharedRealms())
+            }
             emitterHolder.emitter = components.tombstoneEmitter
             blockEmitterHolder.emitter = components.syncBlockEmitter
             // SR-file-model 3c.1d: the two-plane content emitter (host side) — without
@@ -547,6 +571,7 @@ fun systemTestPlatformModule(
                     context = grantContext,
                     cryptoManager = cryptoManager,
                     realm = realmContext,
+                    entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
                     nowEpochSec = { System.currentTimeMillis() / 1000 },
                 )
             }
@@ -625,6 +650,15 @@ fun systemTestPlatformModule(
                     photoSearch = org.tenshu.mia.proxy.MiaPhotoSearchHome.THIS_DEVICE,
                     newId = { org.tenshu.core.common.util.generateId() },
                 )
+                // People's naming and rename, as production wires them: no backend and no template
+                // store (a JVM test runs no model), but the SAME tombstone holder the file service reads.
+                ?: org.tenshu.inference.proxy.inferenceServiceProxyImplementationFactory(
+                    id = operationType,
+                    registry = org.tenshu.inference.proxy.InferenceBackendRegistry(emptyList()),
+                    embeddings = org.tenshu.inference.proxy.InMemoryEmbeddingStore(),
+                    deviceId = syncManager.currentDeviceId,
+                    tombstoneEmitter = { emitterHolder.emitter },
+                )
                 ?: routineServiceProxyImplementationFactory(
                     operationType,
                     nowEpochMs = { System.currentTimeMillis() },
@@ -634,6 +668,15 @@ fun systemTestPlatformModule(
                     tombstoneEmitter = emitterHolder.emitter,
                 )
                 ?: contactServiceProxyImplementationFactory(operationType, get<ContactProxyComponents>())
+                // Mail as production wires it, minus the two servers: no mail server and no share
+                // plane in a system test, so the rows sync and nothing is exchanged.
+                ?: mailServiceProxyImplementationFactory(operationType) {
+                    MailProxyComponents(
+                        nowEpochMs = { System.currentTimeMillis() },
+                        tombstoneEmitter = emitterHolder.emitter,
+                        attachments = MailAttachmentStore(fileDatabase = get<org.tenshu.core.common.proxy.FileDatabase>()),
+                    )
+                }
                 ?: error("No executor found for operation $operationType")
         ) }
         factory

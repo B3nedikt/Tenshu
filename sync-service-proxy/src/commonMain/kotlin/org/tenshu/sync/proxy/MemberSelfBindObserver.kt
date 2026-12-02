@@ -1,8 +1,10 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.tenshu.core.Data
+import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
@@ -34,10 +36,8 @@ import org.tenshu.sync.common.membershipCapabilityFromStored
  * itself in `SharedRealmGrantManager.accept` (a `USER`-origin write), so it must not
  * re-bind. Fires on either the authority key or the membership row arriving and
  * proceeds once **both** are present (arrival order is non-deterministic). Registers
- * the realm with the per-realm key (overwriting any prior personal-key registration
- * the plain join observer made — `RealmRegistry.register` is idempotent-overwrite),
- * then admits this device. A once-per-realm in-memory guard avoids re-binding within
- * a session.
+ * the realm with the per-realm key this device keeps at rest, then admits it unless the
+ * relay already has. A once-per-realm in-memory guard avoids re-binding within a session.
  */
 @OptIn(ExperimentalStdlibApi::class)
 class MemberSelfBindObserver(
@@ -52,6 +52,8 @@ class MemberSelfBindObserver(
 ) : DataObserver {
 
     private val boundRealms = mutableSetOf<String>()
+    private val boundAuthority = HashMap<String, ByteArray>()
+    private val boundAtEnd = HashMap<String, Long>()
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
         if (origin != WriteOrigin.SYNC_INGEST) return
@@ -61,10 +63,36 @@ class MemberSelfBindObserver(
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
 
-    private fun selfBind(realmId: String) {
-        if (realmId in boundRealms) return
-
+    /**
+     * Register [realmId] under this device's kept per-realm key, and admit it unless the relay
+     * already has. ⚠ Also how a member's realm comes back after a restart ([SharedRealmRestorer]).
+     */
+    internal fun selfBind(realmId: String) {
+        // ⚠ Before anything mints a key: one stored now would outlive the identity being forgotten.
+        if (realmRegistry.isForgetting) return
+        // ⚠⚠ Access ended here, and the rows are mid-cleanup: binding would undo it.
+        if (realmRegistry.isEnded(realmId)) return
+        // ⚠ A binding from before an end says nothing about the access that follows it: a re-invitation accepted on
+        // this device must not look like another device's new key, or it would be rebound under a fresh device key.
+        val endCount = realmRegistry.endCount(realmId)
+        if (boundAtEnd[realmId] != endCount) {
+            boundRealms.remove(realmId)
+            boundAuthority.remove(realmId)
+            boundAtEnd[realmId] = endCount
+        }
         val authority = readAuthority(realmId) ?: return
+        // A new key got past the check above, so any notice about the old one no longer applies here.
+        realmRegistry.sharedRealmEnder?.onRejoined(realmId)
+        // ⚠⚠ Another of this user's devices accepted a new invitation. The relay ties a device id to the
+        // authority that admitted it, so this device joins again under a new per-realm key.
+        val previous = boundAuthority[realmId]
+        if (previous != null && !previous.contentEquals(authority.publicKey.get())) {
+            realmRegistry.unregister(realmId)
+            syncManager.removeRealmDeviceKey(realmId)
+            boundRealms.remove(realmId)
+        }
+        if (realmId in boundRealms && realmRegistry.isRegistered(realmId)) return
+
         val membership = readMembership(realmId) ?: return
         val myEnc = syncManager.getRealmEncryptionKeyPair() ?: return
 
@@ -74,46 +102,75 @@ class MemberSelfBindObserver(
             return // wrapped to a different member — not for us
         }
         boundRealms.add(realmId)
+        boundAuthority[realmId] = authority.publicKey.get()
 
+        val stored = syncManager.realmDeviceKeyOrMint(
+            cryptoManager,
+            realmId,
+            personalPublicKey = syncManager.getDeviceSigningKeyPair().publicKey,
+        )
+        val deviceKey = stored.keyPair
+        val running = realmRegistry.runtimeFor(realmId)
+        // The plain join observer may have registered this same key a moment ago, for the same save.
+        val realmContext =
+            running?.context?.takeIf { it.deviceSigningKeyPair.publicKey.contentEquals(deviceKey.publicKey) }
+                ?: RealmContext(
+                    ownerId = realmId,
+                    deviceId = deviceIdForPublicKey(deviceKey.publicKey),
+                    derivedKeys = cryptoManager.deriveSharedRealmKeys(kr),
+                    deviceSigningKeyPair = deviceKey,
+                    masterKeyPair = null,
+                    retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey),
+                ).also { realmRegistry.register(it, grantedRelayFactory(it)) }
+
+        if (!stored.admitted) admit(realmContext, authority)
+    }
+
+    /** Admit this device again under its kept key, after the relay refused its token. */
+    internal fun readmit(realmId: String) {
+        val realm = realmRegistry.runtimeFor(realmId)?.context ?: return
+        if (realm.masterKeyPair != null) return
+        admit(realm, readAuthority(realmId) ?: return)
+    }
+
+    /**
+     * Over the per-realm relay (admitMember is unauthenticated: the capability chain is the
+     * credential). Suspend, so launched. A failure (offline) releases the guard and leaves the key
+     * marked unadmitted, so the next synced save or restart retries.
+     */
+    private fun admit(realm: RealmContext, authority: MemberAuthorityKey) {
+        val realmId = realm.ownerId
+        val relay = realmRegistry.runtimeFor(realmId)?.relay
         val authorityPub = authority.publicKey.get()
         val capability = membershipCapabilityFromStored(realmId, authorityPub, authority.capability.get())
-
-        // Register with a fresh per-realm device key (overwriting the personal-key
-        // registration the plain join observer may have made for this realm).
-        val deviceKey = cryptoManager.generateDeviceSigningKeyPair()
-        val deviceId = deviceIdForPublicKey(deviceKey.publicKey)
-        val realmContext = RealmContext(
-            ownerId = realmId,
-            deviceId = deviceId,
-            derivedKeys = cryptoManager.deriveSharedRealmKeys(kr),
-            deviceSigningKeyPair = deviceKey,
-            masterKeyPair = null,
-            retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey),
-        )
-        val realmRelay = grantedRelayFactory(realmContext)
-        realmRegistry.register(realmContext, realmRelay)
-
         val boundAt = nowMs()
         val binding = MemberDeviceBinding(
             realmId = realmId,
-            deviceId = deviceId,
-            perRealmDevicePublicKey = deviceKey.publicKey,
+            deviceId = realm.deviceId,
+            perRealmDevicePublicKey = realm.deviceSigningKeyPair.publicKey,
             boundAt = boundAt,
             signature = cryptoManager.signEd25519(
                 authority.privateKey.get(),
-                MemberDeviceBinding.message(realmId, deviceId, deviceKey.publicKey, boundAt),
+                MemberDeviceBinding.message(realmId, realm.deviceId, realm.deviceSigningKeyPair.publicKey, boundAt),
             ),
         )
-        // Admit over the per-realm relay (admitMember is unauthenticated — the capability
-        // chain is the credential). Suspend, so launch it; a failure (offline) releases
-        // the guard so the next synced save retries.
         coroutineScope.launch {
-            try {
-                realmRelay?.admitMember(
+            val admitted = try {
+                relay?.admitMember(
                     realmId, capability, binding,
                     admittedAtHlc = realmRegistry.admissionStampFor(realmId, executionContext.context),
-                )
+                ) is TResult.Success<*>
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
+                false
+            }
+            if (admitted) {
+                // ⚠ Only flips the entry it finds: this reply can land after "Forget this device".
+                runCatching {
+                    syncManager.markRealmDeviceKeyAdmitted(realmId, realm.deviceSigningKeyPair.publicKey)
+                }
+            } else {
                 boundRealms.remove(realmId)
             }
         }

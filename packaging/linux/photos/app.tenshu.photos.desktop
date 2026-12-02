@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Photos
+Comment=Your encrypted photo library
+Comment[de]=Deine verschlüsselte Mediathek
+Exec=/opt/tenshu/photos/bin/TenshuPhotos
+TryExec=/opt/tenshu/photos/bin/TenshuPhotos
+Icon=app.tenshu.photos
+Terminal=false
+Categories=Graphics;Photography;
+StartupWMClass=app-tenshu-photos-MainKt

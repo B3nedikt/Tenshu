@@ -22,7 +22,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.tenshu.ui.feedback.ControlBannerAction
 import app.tenshu.ui.feedback.rememberControlBannerAction
-import app.tenshu.drive.data.StorageSetupLauncher
+import app.tenshu.ui.storage.rememberControlLauncher
+import app.tenshu.ui.topics.rememberStorageSetupAction
 import app.tenshu.drive.data.formatByteSize
 import app.tenshu.drive.domain.SyncBannerState
 import app.tenshu.reachability.UnreachableReason
@@ -56,7 +57,6 @@ import app.tenshu.drive.shared.resources.sync_banner_stop_backup_action
 import app.tenshu.drive.shared.resources.sync_banner_uploading_retrying_text
 import app.tenshu.drive.shared.resources.sync_banner_uploading_text
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 
 /**
  * Persistent, account-wide sync-status banner (local-first reframe, ADR 0019;
@@ -65,12 +65,10 @@ import org.koin.compose.koinInject
  * a non-null [SyncBannerState]:
  *
  *  - [SyncBannerState.Locked] — Control's realm is sealed; the action opens Control
- *    (where the unlock screen lives) via the platform [StorageSetupLauncher], whose
- *    Android implementation is exactly "launch Control". ⚠ The desktop implementation
- *    is a v1 no-op, so there the button is inert and the *text* carries the
- *    instruction — the same limitation [SyncBannerState.LocalOnly] already has.
+ *    (where the unlock screen lives) with a plain launch. ⚠ Where there is no route to
+ *    Control (desktop) the button is omitted and the *text* carries the instruction.
  *  - [SyncBannerState.LocalOnly] — no storage subscription; the action routes to
- *    storage setup via the platform [StorageSetupLauncher].
+ *    Control → Services through the `storage` settings topic (`control-settings-topics.md`).
  *  - [SyncBannerState.NeedsUpdate] — this device's schema is behind the realm, so the
  *    proxy has paused pulling (`core-schema-evolution.md` §7.3). Informational: the fix
  *    is an app-store update, which no in-app button can perform, so the text carries
@@ -78,7 +76,7 @@ import org.koin.compose.koinInject
  *    upload (push stays allowed while pulls are fenced).
  *  - [SyncBannerState.Disconnected] — Control itself is unreachable; informational, no action.
  *  - [SyncBannerState.DeviceUnrecognized] — the relay holds no registration for this device;
- *    the action opens Control (where pairing lives) via the same [StorageSetupLauncher].
+ *    the action opens Control (where pairing lives) with the same plain launch as [SyncBannerState.Locked].
  *  - [SyncBannerState.Offline] — relay unreachable; informational, no action.
  *  - [SyncBannerState.Syncing] — an outbound backlog is uploading; informational.
  *
@@ -96,7 +94,8 @@ fun SyncStatusBanner(
      * no queue to resume, so the same word there would mean something else.
      */
     onStopBackup: (() -> Unit)? = null,
-    launcher: StorageSetupLauncher = koinInject(),
+    openStorage: (() -> Unit)? = rememberStorageSetupAction(),
+    openControl: (() -> Unit)? = rememberControlLauncher(),
 ) {
     val icon: ImageVector = when (state) {
         SyncBannerState.LocalOnly,
@@ -211,30 +210,34 @@ fun SyncStatusBanner(
             // "Sync now over cellular" one-shot override (when a handler is wired). The
             // other states (Offline/Syncing/NeedsAttention) are transient/self-resolving.
             when (state) {
-                is SyncBannerState.Locked ->
-                    TextButton(onClick = { launcher.openStorageSetup() }) {
+                is SyncBannerState.Locked -> if (openControl != null) {
+                    TextButton(onClick = openControl) {
                         Text(stringResource(Res.string.sync_banner_locked_action))
                     }
-                is SyncBannerState.LocalOnly ->
-                    TextButton(onClick = { launcher.openStorageSetup() }) {
+                }
+                is SyncBannerState.LocalOnly -> if (openStorage != null) {
+                    TextButton(onClick = openStorage) {
                         Text(stringResource(Res.string.sync_banner_local_only_action))
                     }
+                }
                 // Same destination as [LocalOnly] — Control's Services screen, which is the only
                 // surface that shows the plan alongside the real fill level. ⚠ Deliberately NOT an
                 // inline "upgrade" CTA: there is no purchase rail on iOS (IAP is unbuilt, and the
                 // commerce targets are Android + Desktop), and the user who is out of space may
                 // want to delete rather than buy. Services lets them see the position and choose.
-                is SyncBannerState.StorageFull ->
-                    TextButton(onClick = { launcher.openStorageSetup() }) {
+                is SyncBannerState.StorageFull -> if (openStorage != null) {
+                    TextButton(onClick = openStorage) {
                         Text(stringResource(Res.string.sync_banner_storage_full_action))
                     }
-                // Re-pairing lives in Control, so this reuses the same launcher [Locked] does —
-                // "launch Control" on Android. ⚠ Inert on desktop (v1 no-op), which is why the
-                // text above carries the whole instruction rather than relying on the button.
-                is SyncBannerState.DeviceUnrecognized ->
-                    TextButton(onClick = { launcher.openStorageSetup() }) {
+                }
+                // Re-pairing lives in Control, so this is the same plain launch [Locked] uses. ⚠ No
+                // button where there is no route (desktop), which is why the text above carries the
+                // whole instruction rather than relying on the button.
+                is SyncBannerState.DeviceUnrecognized -> if (openControl != null) {
+                    TextButton(onClick = openControl) {
                         Text(stringResource(Res.string.sync_banner_device_unrecognized_action))
                     }
+                }
                 is SyncBannerState.Deferred ->
                     if (onSyncNow != null) {
                         TextButton(onClick = onSyncNow) {

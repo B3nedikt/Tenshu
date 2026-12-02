@@ -152,7 +152,7 @@ class PostgresCommerceSchemaTest {
             c.createStatement().use { st ->
                 st.executeQuery("SELECT MAX(version) FROM schema_version").use { rs ->
                     rs.next()
-                    assertEquals(2, rs.getInt(1))
+                    assertEquals(4, rs.getInt(1))
                 }
             }
         }

@@ -7,15 +7,18 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ContentStreamOpening
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.common.proxy.externalPropertyWriter
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.common.SyncRelay
+import org.tenshu.sync.proxy.RealmRegistry
 import org.tenshu.sync.proxy.RealmRegistryHolder
 import org.tenshu.sync.proxy.StreamingContentRegistry
 import org.tenshu.sync.proxy.SyncProcessor
 import org.tenshu.sync.proxy.SyncProcessorHolder
+import org.tenshu.sync.proxy.VerifiedCopyTarget
 
 /**
  * Concrete [OnDemandResolution] for `Syncable(OnDemand)`-marked relations:
@@ -91,8 +94,23 @@ class OnDemandResolutionImpl(
      * relay + processor. `null` when no processor is available. Shared by [resolve] (reassemble)
      * and [openContentStream] (stream) so both route identically.
      */
-    private fun routeRuntime(entityId: DataId): Pair<SyncRelay, SyncProcessor>? {
+    private fun routeRuntime(entityId: DataId): Pair<SyncRelay, SyncProcessor>? =
+        route(entityId)?.let { it.relay to it.processor }
+
+    /**
+     * [relay] and [processor] serve [entityId]. [ownRealm] is `false` only for a shared-realm entity that fell
+     * back to the personal runtime because its realm has none here, which no local read may trust: the personal
+     * processor does not know when that realm's access ends.
+     */
+    private class Route(val relay: SyncRelay, val processor: SyncProcessor, val ownRealm: Boolean)
+
+    private fun route(entityId: DataId): Route? {
         val registry = realmRegistryHolder?.realmRegistry
+        // A device unlocked since the last tick: restore first, or this read goes to the personal relay.
+        val namespace = (entityId as? DataId.StringDataId)?.keyValue?.get()?.let(RealmRegistry::namespaceOf)
+        if (registry != null && !namespace.isNullOrEmpty() && !registry.isRegistered(namespace)) {
+            registry.restoreMissingRealms()
+        }
         val realm = registry?.realmForDataId(entityId)
         val runtime =
             if (registry != null && realm != null && !registry.isPersonal(realm)) {
@@ -104,7 +122,7 @@ class OnDemandResolutionImpl(
         val effectiveRelay: SyncRelay = if (useRealm) runtime!!.relay!! else relay
         val processor = (if (useRealm) runtime!!.processor else syncProcessorHolder.processor)
             ?: return null
-        return effectiveRelay to processor
+        return Route(effectiveRelay, processor, ownRealm = useRealm || namespace.isNullOrEmpty())
     }
 
     override suspend fun resolve(
@@ -202,22 +220,51 @@ class OnDemandResolutionImpl(
     ): ContentStreamOpening? {
         // Same realm-routed fetch as resolve(), but capture the manifest into a streaming
         // session instead of reassembling the whole file to disk (drive-streaming-preview.md §3.5).
-        val (effectiveRelay, processor) = routeRuntime(entityId) ?: return null
+        val route = route(entityId) ?: return null
+        val effectiveRelay = route.relay
+        val processor = route.processor
+        if (!processor.admitsContentStream(entityId, propertyId)) return null
         // Content addressing: stream from the content-plane manifest by contentId
         // (stable across a move); fall back to the entity-id block fetch for a
         // non-content-addressed (shared-realm / legacy) file.
-        val contentId = executionContext.context.externalPropertyWriter()
-            ?.resolveContentId(executionContext, entityId, propertyId)
+        val writer = executionContext.context.externalPropertyWriter()
+        val contentId = writer?.resolveContentId(executionContext, entityId, propertyId)
+        // ⭐ A verified copy on this device first, so the file opens with no relay; the relay stream is the
+        // fallback, and keeps a copy when it is read whole (drive-streaming-preview.md §3.6).
+        val keepAt = if (route.ownRealm) verifiedCopyTarget(executionContext, writer, entityId, propertyId, contentId) else null
+        keepAt?.let(processor::openVerifiedCopy)?.let { local ->
+            return ContentStreamOpening(handle = contentStreams.open(local), totalSize = local.totalSize)
+        }
         val session = if (contentId != null) {
-            processor.openContentStreamByContentId(contentId, propertyId)
+            processor.openContentStreamByContentId(contentId, propertyId, keepAt)
         } else {
             val wireId = processor.wireIdOf(entityId) ?: return null
             val blocks = (effectiveRelay.fetchEntityBlocks(wireId) as? TResult.Success)?.value
                 ?.toList() ?: return null
-            processor.openContentStream(blocks, propertyId)
+            processor.openContentStream(blocks, propertyId, wireId)
         } ?: return null
+        // An empty file is never read, so its one empty chunk is taken now, while the relay is here, to keep its copy.
+        session.takeEmptyFile()
         val handle = contentStreams.open(session)
         return ContentStreamOpening(handle = handle, totalSize = session.totalSize)
+    }
+
+    private fun verifiedCopyTarget(
+        executionContext: ExecutionContext,
+        writer: ExternalPropertyWriter?,
+        entityId: DataId,
+        propertyId: String,
+        contentId: String?,
+    ): VerifiedCopyTarget? {
+        if (writer == null || contentId == null) return null
+        val recordPath = writer.verifiedCopyRecordPath(executionContext, entityId, propertyId) ?: return null
+        val path = writer.resolveExternalPath(executionContext, entityId, propertyId) ?: return null
+        return VerifiedCopyTarget(
+            path = path,
+            recordPath = recordPath,
+            contentId = contentId,
+            isCurrent = { writer.resolveContentId(executionContext, entityId, propertyId) == contentId },
+        )
     }
 
     override suspend fun readContentRange(handle: String, offset: Long, length: Int): ByteArray? =

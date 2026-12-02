@@ -10,6 +10,7 @@ import TenshuSdk
 // `MessageBodyConfirmation` arrives; adding a button here would be a button over nothing.
 struct ChatView: View {
     @StateObject private var model = ChatModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,6 +24,12 @@ struct ChatView: View {
         .navigationTitle("Mia")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.observe() }
+        // ⚠⚠ iOS never clears this screen's view model, so nothing else would stop a dictation
+        // when the user switches tab or leaves the app: the mic would stay open behind them.
+        .onDisappear { model.stopListening() }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { model.stopListening() }
+        }
     }
 
     private var greeting: some View {
@@ -31,7 +38,7 @@ struct ChatView: View {
             Text("Hi, I'm Mia").font(.title2.weight(.semibold))
             // ⚠ Names only what this build answers. "…or to control your home" stood here and is
             // the one thing Mia on iPhone will not do.
-            Text("Ask me about your photos, files, places, workouts and calendar — I'll show you what I found.")
+            Text("Ask me about your photos, files, places, workouts and calendar, and I'll show you what I found.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -67,6 +74,19 @@ struct ChatView: View {
             TextField("Ask Mia…", text: $model.input)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { model.send() }
+                // AV-1: read-only while listening, so the recogniser and the keyboard never write
+                // the field at once.
+                .disabled(model.state?.listening == true)
+            // ⚠⚠ Only where recognition stays on the device (`MiaSurface.installSpeech`); elsewhere
+            // there is no mic, and Settings says why (IN-D11).
+            if model.canListen {
+                Button(action: model.toggleListening) {
+                    Image(systemName: model.state?.listening == true ? "mic.fill" : "mic")
+                        .foregroundStyle(model.state?.listening == true ? Color.red : Color.accentColor)
+                }
+                .accessibilityLabel(model.state?.listening == true ? "Stop listening" : "Speak")
+                .disabled(model.state?.replying == true)
+            }
             Button(action: model.send) {
                 Image(systemName: "paperplane.fill")
             }
@@ -147,9 +167,7 @@ private struct CitationsCell: View {
                 .foregroundStyle(.secondary)
             ForEach(Array(citations.hits.enumerated()), id: \.offset) { _, hit in
                 HStack(spacing: 10) {
-                    Image(systemName: Self.symbol(for: hit.typeId))
-                        .foregroundStyle(.tint)
-                        .frame(width: 24)
+                    CitationLeading(hit: hit, symbol: Self.symbol(for: hit.typeId))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(hit.title).font(.body)
                         if !hit.subtitle.isEmpty {
@@ -178,6 +196,40 @@ private struct CitationsCell: View {
     }
 }
 
+/// A cited photo's thumbnail, or the row's glyph (mia-query-layer.md §27). The SwiftUI twin of
+/// the Compose `CitationLeading`.
+///
+/// ⚠ The glyph shows until the bytes arrive and stays when none do: a refusal, a missing thumbnail
+/// and a failed decode all look like the row did before thumbnails existed. `.task(id:)` keys the
+/// load on the row's target, so a reused row never shows the previous row's photo.
+private struct CitationLeading: View {
+    let hit: Hit
+    let symbol: String
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                Image(systemName: symbol)
+                    .foregroundStyle(.tint)
+                    .frame(width: 24)
+            }
+        }
+        .task(id: hit.description) {
+            thumbnail = nil
+            if let data = try? await MiaSurface.shared.citationThumbnail(hit: hit) {
+                thumbnail = UIImage(data: data)
+            }
+        }
+    }
+}
+
 // Mock photo tiles until real Drive thumbnails ride the grid.
 private struct FlowGrid: View {
     let labels: [String]
@@ -202,11 +254,31 @@ private struct FlowGrid: View {
 final class ChatModel: ObservableObject {
     @Published var state: ChatUiState?
     @Published var input: String = "" {
-        didSet { vm.setInput(text: input) }
+        didSet {
+            vm.setInput(text: input)
+            // A keyboard edit takes the field back from the recogniser.
+            if !applyingVoice { dictating = false }
+        }
     }
     private let vm = MiaSurface.shared.chatViewModel()
     /// The text handed to the VM by the last `send()`, until its clear comes back.
     private var sending: String?
+    /// AV-1: the recogniser owns the field from the mic tap until the user types or sends.
+    private var dictating = false
+    /// True while the field is being set from the recogniser rather than the keyboard.
+    private var applyingVoice = false
+
+    var canListen: Bool { vm.canListen }
+
+    func toggleListening() {
+        dictating = true
+        vm.toggleListening()
+    }
+
+    /// Ends a dictation if one is running; what was heard still lands in the field.
+    func stopListening() {
+        if state?.listening == true { vm.toggleListening() }
+    }
 
     func observe() async {
         for await v in vm.uiState {
@@ -214,16 +286,23 @@ final class ChatModel: ObservableObject {
             // ⚠⚠ Only the VM's clear on send comes back into the field — never its echo of what was
             // typed. Copying every differing emission raced the keyboard: the echo of one keystroke
             // landed after the next and erased it, so fast typing dropped letters (the store walk
-            // sent "Sho me my tax fles", 2026-10-30). On iOS nothing else writes the VM's input:
-            // there is no voice composer here.
+            // sent "Sho me my tax fles", 2026-10-30). The one other writer is the recogniser (AV-1),
+            // and only while dictating: from the mic tap until the user types or sends.
             if v.input.isEmpty, let sent = sending, input == sent {
                 input = ""
                 sending = nil
+            }
+            if v.listening { dictating = true }
+            if dictating, sending == nil, !v.input.isEmpty, v.input != input {
+                applyingVoice = true
+                input = v.input
+                applyingVoice = false
             }
         }
     }
 
     func send() {
+        dictating = false
         sending = input
         vm.send()
     }

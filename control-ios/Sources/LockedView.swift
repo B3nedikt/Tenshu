@@ -218,21 +218,24 @@ struct LockedView: View {
 }
 
 // Canonical copy mirrors `control-shared/.../ui/screens/locked/LockedScreen.kt`.
+// ⚠ Every value goes through `String(localized:)` (`NSLocalizedString` where it is a format): the
+// views show these through `Text(String)`, which is verbatim, so a bare literal stays English in
+// German. A new entry needs the same, plus its German in `Resources/Localizable.xcstrings`.
 enum LockedStrings {
-    static let welcomeBack = "Welcome back"
-    static let passphraseBody = "Your Tenshu realm is locked. Enter your unlock passphrase to continue."
-    static let biometricBody = "Your Tenshu realm is locked. Unlock with Face ID to continue."
-    static let passphraseLabel = "Passphrase"
-    static let unlock = "Unlock"
-    static let unlockWithFaceId = "Unlock with Face ID"
-    static let usePassphrase = "Use passphrase instead"
-    static let unlocking = "Unlocking…"
-    static let tooManyTries = "Too many tries. Recovery from your phrase is the cleanest path."
+    static let welcomeBack = String(localized: "Welcome back")
+    static let passphraseBody = String(localized: "Your Tenshu realm is locked. Enter your unlock passphrase to continue.")
+    static let biometricBody = String(localized: "Your Tenshu realm is locked. Unlock with Face ID to continue.")
+    static let passphraseLabel = String(localized: "Passphrase")
+    static let unlock = String(localized: "Unlock")
+    static let unlockWithFaceId = String(localized: "Unlock with Face ID")
+    static let usePassphrase = String(localized: "Use passphrase instead")
+    static let unlocking = String(localized: "Unlocking…")
+    static let tooManyTries = String(localized: "Too many tries. Recovery from your phrase is the cleanest path.")
 
     // "Forget this device" escape hatch — clears this device's local realm custody and returns
     // to onboarding (see LockedView).
-    static let forgetDevice = "Forget this device"
-    static let forgetConfirmTitle = "Forget this device?"
-    static let forgetConfirmMessage = "This removes this device's access to your Tenshu realm. You'll need your recovery phrase, or another device that's still signed in, to get back in. Downloaded files on this device will be cleared. This can't be undone."
-    static let forgetCancel = "Cancel"
+    static let forgetDevice = String(localized: "Forget this device")
+    static let forgetConfirmTitle = String(localized: "Forget this device?")
+    static let forgetConfirmMessage = String(localized: "This removes this device's access to your Tenshu realm. You'll need your recovery phrase, or another device that's still signed in, to get back in. Downloaded files on this device will be cleared. This can't be undone.")
+    static let forgetCancel = String(localized: "Cancel")
 }

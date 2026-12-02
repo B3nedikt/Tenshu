@@ -34,12 +34,33 @@ object DesktopMapRendererControl {
     private const val KEY = "renderer"
     private const val MAPKIT = "mapKit"
 
+    /** Set once the first-use question (`MapChoicePrompt`) is answered, by either map or *Decide later*. */
+    private const val CHOICE_KEY = "choiceAsked"
+
     /**
      * Compose-observable so a toggle updates every visible hero at once. Seeded from the store at
      * first touch; writes go through [select], which persists before it publishes.
      */
     var usesAppleMaps: Boolean by mutableStateOf(node.get(KEY, null) == MAPKIT)
         private set
+
+    /**
+     * Whether the first-use question is settled (`control-settings-topics.md` §7a). ⚠ A user who already
+     * elected Apple Maps has answered it.
+     */
+    var choiceAsked: Boolean by mutableStateOf(node.getBoolean(CHOICE_KEY, false) || usesAppleMaps)
+        private set
+
+    /**
+     * The first-use answer: `true` for Apple Maps, `false` for Tenshu Maps, `null` for *Decide later*,
+     * which keeps Tenshu Maps (D1) and does not ask again.
+     */
+    fun answerChoice(appleMaps: Boolean?) {
+        if (appleMaps != null) select(appleMaps)
+        node.putBoolean(CHOICE_KEY, true)
+        node.flush()
+        choiceAsked = true
+    }
 
     /** Record the user's choice. Persists first, so a crash cannot leave the UI ahead of the store. */
     fun select(appleMaps: Boolean) {
@@ -54,7 +75,7 @@ object DesktopMapRendererControl {
      * so a shared key would silently make one election serve them all, which is the "per device"
      * claim D9 rejects.
      */
-    private fun appId(): String {
+    fun appId(): String {
         val launcher = ProcessHandle.current().info().command().orElse(null)
             ?.substringAfterLast('/')
             ?.takeIf { it.isNotBlank() && !it.startsWith("java") }

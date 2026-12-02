@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.map
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TResult
+import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.flow
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.toList
@@ -15,6 +16,7 @@ import org.tenshu.preference.DeviceSetting
 import org.tenshu.preference.Preference
 import org.tenshu.preference.PreferenceScope
 import org.tenshu.preference.PreferenceService
+import org.tenshu.preference.RealmSetting
 import org.tenshu.preference.clearSetting
 import org.tenshu.preference.writeSetting
 
@@ -124,10 +126,20 @@ suspend fun <T> PreferenceService.clearOverride(
  */
 fun <T> PreferenceService.read(pref: Preference<T>): Flow<T> =
     realmSettings.flow().map { result ->
-        val row = (result as? TResult.Success)?.value?.toList()
-            ?.firstOrNull { it.preferenceId.get() == pref.id }
-        pref.adapter.fromData(row?.value) ?: pref.default
+        ((result as? TResult.Success)?.value ?: return@map pref.default).valueOf(pref)
     }
+
+/**
+ * [pref]'s effective value in an answered read of the realm-settings relation; [Preference.default]
+ * when the row is absent or undecodable.
+ *
+ * For a caller that folds the `TResult` itself because a **failed** read must not become the
+ * default, which is what [read] does.
+ */
+fun <T> TList<RealmSetting>.valueOf(pref: Preference<T>): T {
+    val row = toList().firstOrNull { it.preferenceId.get() == pref.id }
+    return pref.adapter.fromData(row?.value) ?: pref.default
+}
 
 /**
  * **One-shot snapshot** of [pref]'s realm value — what [read] cannot give you.

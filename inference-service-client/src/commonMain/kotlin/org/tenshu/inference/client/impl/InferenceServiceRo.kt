@@ -5,6 +5,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.impl.ServiceRo
 import org.tenshu.core.core.TContext
 import org.tenshu.core.request.RequestChain
+import org.tenshu.inference.AmountMention
 import org.tenshu.inference.InferenceService
 import org.tenshu.inference.MediaLabel
 
@@ -18,4 +19,7 @@ internal class InferenceServiceRo(
 
     override val labels: TList<MediaLabel>
         get() = serviceRelation(InferenceService.Relations.LABELS, MediaLabel.Schema)
+
+    override val amountMentions: TList<AmountMention>
+        get() = serviceRelation(InferenceService.Relations.AMOUNT_MENTIONS, AmountMention.Schema)
 }

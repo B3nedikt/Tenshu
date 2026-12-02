@@ -18,6 +18,11 @@ import kotlinx.coroutines.withContext
  */
 class TerminusRegionBundleResolver(
     private val terminus: RegionTerminus,
+    /** Whether this platform can open Control's Offline maps at all; see [missingRegionIds]. */
+    private val opensTopics: () -> Boolean = {
+        org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<org.tenshu.core.common.app.SettingsTopicOpener>() != null
+    },
 ) : RegionBundleResolver {
 
     override suspend fun bundlePath(route: List<GeoCoord>): String? {
@@ -41,6 +46,16 @@ class TerminusRegionBundleResolver(
             totalSize = handle.totalSize,
             readRange = handle.readRange,
         )
+    }
+
+    /**
+     * Regions under the route that no downloaded region covers (`control-settings-topics.md` ST-5).
+     * ⚠ Asks nothing where no button could be drawn (no [SettingsTopicOpener] bound: Windows, iOS, a
+     * preview), because each answer is a catalog fetch. `null` (unknown) offers nothing.
+     */
+    override suspend fun missingRegionIds(route: List<GeoCoord>): List<String>? {
+        if (!opensTopics()) return null
+        return terminus.missingForRoute(route.map { LatLng(it.latitude, it.longitude) })
     }
 }
 

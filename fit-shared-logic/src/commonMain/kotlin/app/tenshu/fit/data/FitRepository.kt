@@ -35,6 +35,7 @@ import app.tenshu.reachability.UnreachableReason
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
@@ -100,7 +101,14 @@ interface FitRepository {
     val today: LocalDate
 
     /**
-     * Daily aggregates, oldest first, ending at [today].
+     * [today] as a stream: the date now, then each change. A fixture's date never moves, so the
+     * default emits once; the real repository follows the clock.
+     */
+    fun todayUpdates(): Flow<LocalDate> = flow { emit(today) }
+
+    /**
+     * Daily aggregates, oldest first, covering only the days that have data: the newest row is
+     * **not** necessarily [today].
      *
      * ⚠ Carries [ListLoadState] rather than a bare list, and the two other reads Home and Browse
      * stand on ([categories], [goals]) are reached through it. Folding a failed read to

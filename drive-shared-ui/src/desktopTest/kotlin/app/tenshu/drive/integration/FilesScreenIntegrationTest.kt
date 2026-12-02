@@ -178,6 +178,30 @@ class FilesScreenIntegrationTest {
     }
 
     /**
+     * File search over the real graph (`drive-content-search.md` CS-0): the view model Koin builds,
+     * the picture source it is handed, Drive's client schema and the proxy's `photosLike`.
+     *
+     * ⚠⚠ The assertion is the line under the results. This proxy has no model, as on every device
+     * before Settings → Models is visited, and the screen must say that rather than show the name
+     * match alone — which is what a picture search that was never wired would also look like.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun testSearchSaysWhyPicturesCouldNotBeSearched() = composeDesktopVmTest { vms ->
+        seed("mock://cat.jpg", "cat.jpg")
+        startApp(vms)
+        openFilesTab()
+
+        onNodeWithText("Search").performClick()
+        onNodeWithText("Search").performTextReplacement("cat")
+
+        // ⚠ Condition waits: the debounce and the picture search run on the view model's scope,
+        // which no idling resource covers.
+        awaitUi { onAllNodesWithText("needs a model on this device", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Pictures that look like this").assertDoesNotExist()
+    }
+
+    /**
      * Until the realm read answers there is no shell, so there is nothing to click — which is why
      * every test here goes through [openFilesTab] rather than clicking after `setContent`.
      */
@@ -315,9 +339,9 @@ class FilesScreenIntegrationTest {
     /**
      * Opening a second photo shows the second photo's image, not the first's. Two things must
      * hold on desktop: `KmpNavHost.desktop.kt` gives each backstack entry its own
-     * `LocalViewModelStoreOwner`, and `LocalImagePreviewViewModelFactory`'s
+     * `LocalViewModelStoreOwner`, and `filePreviewViewModel`'s
      * `koinViewModel(parameters = …)` is keyed per file — otherwise Compose returns the cached
-     * `ImagePreviewViewModel` (still holding the *first* file's bitmap) on the second
+     * `FilePreviewViewModel` (still holding the *first* file's bytes) on the second
      * `Destination.FilePreview` navigation.
      *
      * The mock delegate generates valid PNGs whose dimensions encode the
@@ -342,7 +366,7 @@ class FilesScreenIntegrationTest {
         awaitUi { onAllNodesWithTag(previewImageTestTag(2, 2)).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag(previewImageTestTag(2, 2)).assertIsDisplayed()
 
-        // 2. Back to the list and open the second. A cached `ImagePreviewViewModel` would still
+        // 2. Back to the list and open the second. A cached `FilePreviewViewModel` would still
         // hold `filePath="/first.jpg"` and show the *first* file's bitmap (2x2).
         onNodeWithContentDescription("Back").performClick()
         onNodeWithText("second.jpg").performClick()
@@ -359,7 +383,7 @@ class FilesScreenIntegrationTest {
  *
  * - [openFilesTab]: the realm read that gates the shell is answered through Control's
  *   reachability state, which no repository call carries.
- * - The detail screen's bitmap: `ImagePreviewViewModel` decodes on `Dispatchers.Default`.
+ * - The detail screen's bitmap: `FilePreviewScreen` decodes on `Dispatchers.Default`.
  */
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.awaitUi(condition: () -> Boolean) =

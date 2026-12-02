@@ -339,6 +339,10 @@ never "now": re-minting the same closure on every sweep must not push the relay'
   (`{blobsDropped, bytesFreed}`). ⚠ Typed response classes, not `mapOf(...)`: a heterogeneous map has
   no kotlinx serializer and 500s at runtime, which on this route reads as "the relay is broken"
   rather than "not yet due" — caught by the route tests, not by the compiler.
+- *SL-7* (`shared-realm-lifecycle.md` §7.5): **202 `not_witnessed`**, **202 `no_master_proof`** (a shared-realm record
+  whose master proof this relay does not accept, or an unknown `scope`) and **202 `contested_held`** (`heldUntil`, null
+  while a newer credential holds it). All keep the data; commerce simply re-posts. A `200` for a shared-realm record
+  releases its allowance at commerce.
 
 ⚠⚠ **Two independent opt-ins, one on each side.** Commerce needs `ACCOUNT_CLOSURE_RELAY_URL`; the
 relay needs `ACCOUNT_CLOSURE_RECLAIM`. Content is deleted only when **both** are set, so the decision
@@ -425,6 +429,25 @@ pseudonymous, Art. 6(1)(f), and kept while the service runs. (*What survives* ab
 to match on the same day.) **Open, the maintainer's call:** blob-mirror pruning (`MIRROR_PRUNE`) is still off, so a closed
 account's mirrored bytes stay indefinitely, and the notice says so. Restores do not re-apply erasures
 (`tech-debt.md`). The one-off lawyer review before the paid launch still covers all of it.
+
+### 3.3b A closure must come from the realm's own account — as built (2026-11-22)
+
+⚠⚠ Commerce takes `ownerId` on the client's word, so before this slice anyone could sign up naming a
+realm, close the account and have that realm erased (threat model T-CB-15, reproduced by
+`AccountClosureOwnershipSystemTest`). A proof at sign-in was not an option: paired devices never hold the
+master key, and installed apps cannot be changed.
+
+**As built.** Entitlement tokens and closure records carry an opaque per-account, per-owner value. The relay
+records it with the device that presented it, once that device has authenticated as the owner. A closure
+erases only if a **still-admitted** device presented its value, and never for a realm that has had members.
+Otherwise it answers `202 not_witnessed`. No client changes. ⚠ Deploy the relay first: until commerce mints
+the value too, **every** closure is held.
+
+⚠⚠ **The failure direction is deliberate: an unproven closure keeps the data.** That can overrun the 30 days
+in the privacy notice for an account closed before rollout, or one whose devices never wrote with a new
+token. `ACCOUNT_CLOSURE_RELEASED_OWNERS` releases reviewed owners one at a time
+(`erasure-request-runbook.md`). ⚠⚠ **Open:** a stranger's open account naming a realm still suppresses that
+realm's closure record (T-CB-15 residual 2).
 
 ### 3.4 Per-file reclamation, as it stands (2026-10-23)
 
@@ -544,8 +567,12 @@ the mode `off` or absent, no line is logged and nothing is freed.
   never runs (`core-schema-evolution.md` §8.3.7). `delete_block` rows, holder watermarks and
   `content_freed` rows (opaque ids and times) are never deleted. Relay DB snapshots (index and log, no blob bytes) are kept 30 days
   (`deploy/scaleway-relay-backups/variables.tf:39-47`).
-- **Shared-realm content.** `SharedFile` emits no edges (B2 audit Q6, `content-plane-cr2-quorumless.md`
-  §10.12 `:1243`), so G4 keeps it out of the sweep: a leak, never a loss.
+- **Shared-realm content.** ⚠ Since SL-4 (`shared-realm-lifecycle.md` §4, as built §4.7) a `SharedFile` pushes its
+  content edge once its realm's `RealmReclaim` marker allows it, and its content is described from the personal
+  manifest, so the sweep frees a deleted shared file's bytes T after its last edge, like personal content. A realm the
+  marker holds `OFF` (one row has no personal source) pushes no edge and describes nothing, so G4 still keeps it out of
+  the sweep: a leak, never a loss. Before SL-4 every shared realm was in that state (B2 audit Q6,
+  `content-plane-cr2-quorumless.md` §10.12).
 - **Content with no edge history** (G4): the losing chunk sets of duplicate emits (one content emitted repeatedly under fresh keys), legacy entity-keyed
   emits, and relation-slice snapshots — `SliceSnapshotWriter` declares no edge, and the ref is
   deterministic (`RelationSliceSnapshot.kt:101`), so a re-seal overwrites it in place

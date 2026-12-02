@@ -15,7 +15,6 @@ import app.tenshu.photos.data.DuplicateGroup
 import app.tenshu.photos.model.Photo
 import app.tenshu.photos.ui.components.PHOTO_TILE_TAG
 import app.tenshu.photos.ui.screens.duplicates.DuplicatesConfirmation
-import app.tenshu.photos.ui.screens.duplicates.DuplicatesReport
 import app.tenshu.photos.ui.screens.duplicates.DuplicatesScreen
 import app.tenshu.photos.ui.screens.duplicates.DuplicatesUiState
 import app.tenshu.photos.ui.screens.feed.FeedError
@@ -70,7 +69,7 @@ class DuplicatesScreenTest {
         waitUntil {
             onAllNodesWithText(
                 "No duplicates.\nWe compared 812 files. " +
-                    "Edited or re-encoded copies aren't counted — they're different files.",
+                    "Edited or re-encoded copies aren't counted because they're different files.",
             ).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -80,7 +79,7 @@ class DuplicatesScreenTest {
         setContent(screen(DuplicatesUiState(groups = listOf(group), loading = false, filesScanned = 2)))
 
         waitUntil {
-            onAllNodesWithText("2 identical copies — tap the one to keep")
+            onAllNodesWithText("2 identical copies. Choose the one to keep.")
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -163,7 +162,7 @@ class DuplicatesScreenTest {
 
         waitUntil {
             onAllNodesWithText(
-                "Can't reach Tenshu Control.\nYour photos are safe — Control just isn't running.",
+                "Can't reach Tenshu Control.\nYour photos are safe. Control just isn't running.",
             ).fetchSemanticsNodes().isNotEmpty()
         }
         onNodeWithText("Try Again").performClick()
@@ -177,7 +176,7 @@ class DuplicatesScreenTest {
         setContent(screen(DuplicatesUiState(groups = listOf(group), loading = false, error = FeedError.Failed("boom"))))
 
         waitUntil {
-            onAllNodesWithText("Couldn't look for duplicates.\nNothing was compared — that doesn't mean there are none.")
+            onAllNodesWithText("Couldn't look for duplicates.\nNothing was compared, so there may still be some.")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         onNodeWithText("Try Again").assertIsDisplayed()
@@ -201,13 +200,15 @@ class DuplicatesScreenTest {
                 DuplicatesUiState(
                     groups = listOf(group),
                     loading = false,
-                    report = DuplicatesReport("Couldn't Move Every Copy to the Trash", "1 copy of 1 couldn't be moved to the trash."),
+                    report = app.tenshu.photos.ui.screens.duplicates.DuplicatesCopy.keepReport(
+                        total = 1, refused = 1, unconfirmed = 0, notTried = 0, unfileable = 0, permanently = false,
+                    ),
                 ),
                 onDismissReport = { dismissed = true },
             ),
         )
         waitUntil { onAllNodesWithText("Couldn't Move Every Copy to the Trash").fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithText("1 copy of 1 couldn't be moved to the trash.").assertIsDisplayed()
+        onNodeWithText("1 copy of 1 couldn't be moved to the trash.", substring = true).assertIsDisplayed()
         onNodeWithText("OK").performClick()
         waitForIdle()
         assertTrue(dismissed)

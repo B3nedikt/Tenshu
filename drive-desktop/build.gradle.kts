@@ -104,7 +104,7 @@ kotlin {
 // would only reach the Gradle daemon, never the forked app — hence a `-P` the build forwards
 // explicitly.
 val qrImpl: String? = (project.findProperty("tenshu.qr.impl") as String?)?.takeIf { it.isNotBlank() }
-val desktopMarketingVersion = "1.0.1"
+val desktopMarketingVersion = "1.0.5"
 
 // Windows MSIX (desktop-windows-port.md §5.2, D1): `:drive-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
@@ -190,6 +190,14 @@ compose.desktop {
     application {
         // The packaged twin of the `run` args: see PEER_GATE_JVM_ARGS.
         jvmArgs += PEER_GATE_JVM_ARGS
+        // Linux packages only: the JVM Attach API loads an agent into a running JVM of the same user
+        // with no ptrace, which the Linux peer gate cannot see (desktop-linux-port.md §3.1, §12.3).
+        // ⚠ Only on a Linux build host, so the other desktops' packages are as they were. It reaches
+        // a Linux `run` too (the run task takes this list): a debugger over JDWP still attaches, the
+        // Attach API tools (jcmd, jstack) do not.
+        if (System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) {
+            jvmArgs += "-XX:+DisableAttachMechanism"
+        }
         qrImpl?.let { jvmArgs += "-Dtenshu.qr.impl=$it" }
         ffmRuntime?.let { javaHome = it }
         mainClass = "app.tenshu.drive.MainKt"
@@ -199,6 +207,9 @@ compose.desktop {
             packageVersion = desktopMarketingVersion
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/drive.ico")) }
+            // The 1024 px tile. jpackage puts it beside the launcher, and scripts/linux-package.sh cuts the
+            // hicolor set from it; without it the package ships the toolkit's default icon.
+            linux { iconFile.set(project.file("icons/linux/drive.png")) }
             macOS {
                 // Reuse Drive's iOS bundle ID so this macOS target can share one
                 // App Store Connect record and remain eligible for Universal Purchase.

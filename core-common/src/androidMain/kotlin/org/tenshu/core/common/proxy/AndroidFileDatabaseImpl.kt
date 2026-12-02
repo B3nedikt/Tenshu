@@ -15,13 +15,40 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
         private const val TAG = "FileDatabaseImpl"
     }
 
-    override fun writeRawByteArray(filePath: String, bytes: ByteArray) {
-        if (filePath.isBlank()) {
-            throw IllegalArgumentException("File path cannot be blank.")
-        }
+    private val contentDirectory = AndroidContentRoot.of(context)
 
-        val internalFilesDir: File = context.filesDir
-        val file = File(internalFilesDir, filePath)
+    override fun contentRootLocation(): File = contentDirectory.location()
+
+    /** The root with the move finished. @throws IOException if it cannot finish yet. */
+    internal fun contentRoot(): File = contentDirectory.ready()
+
+    /**
+     * Maps a logical path onto a file strictly inside the content root, or `null` when it names
+     * none: blank, carrying a NUL, outside the root once normalised, or the root itself (which is
+     * a directory, never a file). The single resolver behind every entry point here, and the
+     * returned path is the normalised one, so what was checked is what gets opened.
+     *
+     * A refused path follows the side of the contract it is on. A reader answers as for an absent
+     * file and [deleteFile] has nothing to do, so one bad row cannot abort a sweep over many. A
+     * writer, and the destination of [moveFile], raises through [resolveForWrite], because its
+     * caller goes on to believe the bytes landed.
+     */
+    private fun resolve(filePath: String): File? {
+        if (filePath.isBlank() || '\u0000' in filePath) return null
+        val root = contentRoot().normalize()
+        return File(root, filePath).normalize().takeIf { it.isStrictlyInside(root) }
+    }
+
+    private fun resolveForWrite(filePath: String): File {
+        require(filePath.isNotBlank()) { "File path cannot be blank." }
+        return resolve(filePath) ?: throw RefusedFilePathException(filePath)
+    }
+
+    private fun File.isStrictlyInside(root: File): Boolean =
+        path.startsWith(root.path + File.separator)
+
+    override fun writeRawByteArray(filePath: String, bytes: ByteArray) {
+        val file = resolveForWrite(filePath)
 
         try {
             // Check if the target path already exists and is a directory
@@ -77,6 +104,9 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
     }
 
     override fun writeByteArray(filePath: String, bytes: TByteArray) {
+        // Checked here as well: a payload of another type writes nothing below, and a refused path
+        // must still say so.
+        resolveForWrite(filePath)
 
         if (bytes is TByteArrayDto) {
             writeRawByteArray(filePath, bytes.get())
@@ -88,17 +118,12 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
             throw IllegalArgumentException("File path cannot be blank.")
         }
 
-        val internalFilesDir: File = context.filesDir
-        val internalFilePath = File(internalFilesDir, filePath).path
-
-        val file = getFile(internalFilePath) ?: return null
+        val file = resolve(filePath)?.let { getFile(it.path) } ?: return null
         return FileByteArrayDto(file)
     }
 
     override fun fileSize(filePath: String): Long? {
-        if (filePath.isBlank()) return null
-        val internalFilesDir: File = context.filesDir
-        val file = File(internalFilesDir, filePath)
+        val file = resolve(filePath) ?: return null
         return if (file.exists() && file.isFile) file.length() else null
     }
 
@@ -112,9 +137,7 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
      * smoke-test ask.
      */
     override fun readBytesRange(filePath: String, offset: Long, length: Int): ByteArray? {
-        if (filePath.isBlank()) return null
-        val internalFilesDir: File = context.filesDir
-        val file = File(internalFilesDir, filePath)
+        val file = resolve(filePath) ?: return null
         if (!file.exists() || !file.isFile) return null
         return try {
             java.io.RandomAccessFile(file, "r").use { raf ->
@@ -146,11 +169,7 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
      * per the PR's smoke-test ask.
      */
     override fun writeBytesRange(filePath: String, offset: Long, bytes: ByteArray) {
-        if (filePath.isBlank()) {
-            throw IllegalArgumentException("File path cannot be blank.")
-        }
-        val internalFilesDir: File = context.filesDir
-        val file = File(internalFilesDir, filePath)
+        val file = resolveForWrite(filePath)
         val parentDir = file.parentFile
         if (parentDir != null && !parentDir.exists()) parentDir.mkdirs()
         try {
@@ -166,8 +185,8 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
 
     /** Atomic O(1) rename so the P2 promote step stays `O(CHUNK)`. */
     override fun moveFile(fromPath: String, toPath: String) {
-        val dir: File = context.filesDir
-        val from = File(dir, fromPath)
+        // A source outside the root holds no bytes of this store, so it is the absent case below.
+        val from = resolve(fromPath) ?: return
         // ⚠⚠ Absent source is the ORDINARY case, not an error: `File.Data` is `OnDemand`, so a
         // synced file whose bytes were never fetched has nothing here and the move is metadata-only.
         // Without this, `renameTo` fails and the fallback below opens a file that does not exist and
@@ -178,7 +197,14 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
         // Every other implementation already returns here (`JvmFileDatabase`, `IosFileDatabase`,
         // `InMemoryFileDatabase`, and the interface default); this one was the outlier.
         if (!from.exists() || !from.isFile) return
-        val to = File(dir, toPath)
+        // ⚠ Resolved only once there are bytes to move: `MoveFileImplementation` has already detached
+        // the row by now, so a metadata-only move must not start throwing here.
+        val to = resolveForWrite(toPath)
+        // A path such as `/folder/.` normalises to a real directory. An empty one left behind by a
+        // folder move may be replaced; one holding files, possibly this source, may not.
+        if (to.isDirectory && to.list()?.isNotEmpty() != false) {
+            throw RefusedFilePathException(toPath, "names a directory that holds files")
+        }
         to.parentFile?.let { if (!it.exists()) it.mkdirs() }
         if (to.exists()) to.delete()
         if (!from.renameTo(to)) {
@@ -193,23 +219,60 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
     }
 
     override fun deleteFile(filePath: String) {
-        if (filePath.isBlank()) return
-        val file = File(context.filesDir, filePath)
+        val file = resolve(filePath) ?: return
         if (file.exists() && file.isFile) file.delete()
+    }
+
+    // `resolve` answers only for a path strictly inside the root, so this cannot reach the root itself.
+    override fun deleteTree(directoryPath: String): Boolean {
+        val directory = resolve(directoryPath) ?: return false
+        return !directory.exists() || deleteWithoutFollowingLinks(directory)
+    }
+
+    /**
+     * ⚠⚠ `deleteRecursively` follows a link to a directory and empties its target, which can be outside the root.
+     * A link is removed here, and what it points at is never touched.
+     */
+    private fun deleteWithoutFollowingLinks(file: File): Boolean {
+        if (!isLink(file) && file.isDirectory) {
+            file.listFiles()?.forEach { if (!deleteWithoutFollowingLinks(it)) return false }
+        }
+        return file.delete() || !file.exists() && !isLink(file)
+    }
+
+    /** API 24 has no `Files.isSymbolicLink`: a link is a name whose canonical path is not its own. */
+    private fun isLink(file: File): Boolean {
+        val parent = file.absoluteFile.parentFile?.canonicalFile ?: return false
+        val named = File(parent, file.name)
+        return named.canonicalFile != named
     }
 
     /** ⚠ `File.lastModified()` returns `0L` for an absent file — mapped to null. */
     override fun lastModifiedMs(filePath: String): Long? {
-        if (filePath.isBlank()) return null
-        val file = File(context.filesDir, filePath)
+        val file = resolve(filePath) ?: return null
         if (!file.exists() || !file.isFile) return null
         return file.lastModified().takeIf { it > 0L }
     }
 
     override fun availableSpaceBytes(): Long? = context.filesDir.usableSpace.takeIf { it > 0L }
 
+    /**
+     * Takes a **host** path, the `fileId` of a [FileByteArrayDto] this store produced, rather than
+     * a logical one, so it cannot go through [resolve]. It holds the same line: nothing outside the
+     * content root is opened and handed across IPC, which keeps Control's database out of reach.
+     */
     override fun getFile(androidInternalFilePath: String): File? {
-        val file = File(androidInternalFilePath)
+        val root = try {
+            contentRoot().normalize()
+        } catch (e: IOException) {
+            Log.e(TAG, "Content root unavailable", e)
+            return null
+        }
+        val file = File(androidInternalFilePath).normalize()
+        if (!file.isStrictlyInside(root)) {
+            Log.w(TAG, "Refused a file path outside the content root")
+            return null
+        }
 
         return try {
             if (file.exists() && file.isFile && file.canRead()) {

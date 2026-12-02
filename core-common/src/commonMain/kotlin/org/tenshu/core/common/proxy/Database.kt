@@ -48,6 +48,17 @@ interface Database {
         return true
     }
 
+    /**
+     * Whether [saveData] of [data] would change the store, **without writing**: `false` only when
+     * every entry the save would write is already stored with identical content, the same
+     * comparison as [saveDataReportingChange]. It compares store entries, so an `Entity` and a
+     * bare composite holding the same row read as the same.
+     *
+     * ⚠ Defaulted to `true`, as there: a store that cannot tell answers "it would", and the
+     * caller pays one redundant save.
+     */
+    fun wouldChange(data: Data): Boolean = true
+
     fun addToArray(
         reference: ArrayDatabaseReference,
         value: Data,

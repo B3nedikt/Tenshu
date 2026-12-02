@@ -4,6 +4,8 @@ import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
+import org.tenshu.core.file.ROOT_PATH
+import org.tenshu.core.file.isStructuralFolderPath
 import org.tenshu.sync.common.TombstoneEmitterHolder
 
 /**
@@ -250,14 +252,14 @@ class OrphanedFileSweeper(
      * ⚠ Ancestors only — a row is never judged by its own presence, which is trivially true here.
      */
     private fun isOrphaned(path: String): Boolean {
-        if (path == ROOT) return false
+        if (isStructuralFolderPath(path)) return false
         var parent = path.substringBeforeLast('/', missingDelimiterValue = "")
         while (parent.isNotEmpty()) {
             if (!rowExists(parent)) return true
             parent = parent.substringBeforeLast('/', missingDelimiterValue = "")
         }
         // Reached `/` without a gap: every ancestor exists.
-        return !rowExists(ROOT)
+        return !rowExists(ROOT_PATH)
     }
 
     private fun rowExists(path: String): Boolean = executionContext.database.getData(
@@ -269,8 +271,6 @@ class OrphanedFileSweeper(
     ) != null
 
     companion object {
-        private const val ROOT = "/"
-
         /**
          * Matches collected per pass. **Aligned with `RetiredBlockSweeper.PAGE`**, which sweeps the
          * same store on the same tick under the same constraint; a smaller page only multiplies the

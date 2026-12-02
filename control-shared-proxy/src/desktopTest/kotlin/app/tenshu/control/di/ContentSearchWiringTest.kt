@@ -1,0 +1,284 @@
+package app.tenshu.control.di
+
+import kotlinx.coroutines.runBlocking
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import org.tenshu.core.common.proxy.FileDatabase
+import org.tenshu.core.common.proxy.InMemoryFileDatabase
+import org.tenshu.core.common.proxy.JvmFileDatabase
+import org.tenshu.inference.proxy.ExtractorStamp
+import org.tenshu.inference.proxy.InMemoryTextIndex
+import org.tenshu.inference.proxy.TextIndex
+import org.tenshu.inference.proxy.fts.Fts5TextIndex
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import org.koin.core.qualifier.named
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Source-text audit: **content search is wired on the platforms that have an index, and on no
+ * other** (`drive-content-search.md` §10.4) — `MediaLibraryWiringTest`'s method, one track over.
+ *
+ * ⚠⚠ Every seam here fails SILENTLY when absent, which is why it is audited rather than trusted:
+ * - the factory's `contentSearch` defaults to `null`, and `null` is a legitimate answer — "this
+ *   platform has no index". A platform that HAS one and forgets the argument answers `NO_INDEX`
+ *   for ever, with every service test green (each builds its own factory call);
+ * - a realm wipe that does not name the text index leaves the old realm's documents on disk, and
+ *   reports success;
+ * - an iOS graph that bound an index nobody verified would search with it.
+ *
+ * ⭐ `ContentSearchSeamsTest` proves what the bound pieces DO; this proves they are the ones bound.
+ */
+class ContentSearchWiringTest {
+
+    @Test
+    fun `the common module composes the document source and the pass from the bound seams`() {
+        val text = file("src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt").readText()
+
+        assertTrue(
+            Regex("""single<LiveDocuments>\s*\{\s*fileLiveDocuments\s*}""").containsMatchIn(text),
+            "ProxyModule must bind `single<LiveDocuments> { fileLiveDocuments }`",
+        )
+        val source = Regex("""single<DocumentSource>\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1)
+        assertTrue(source != null, "no `single<DocumentSource>` binding found — the scan is stale")
+        assertTrue(
+            "controlDocumentSource(" in source && Regex("""liveDocuments\s*=\s*get\(\)""").containsMatchIn(source),
+            "the DocumentSource is not `controlDocumentSource(..., liveDocuments = get())`: its walk can never be complete",
+        )
+        val indexer = calls(text, "DocumentIndexer(").singleOrNull()
+        assertTrue(indexer != null, "expected exactly one DocumentIndexer(...) in ProxyModule")
+        assertTrue(
+            Regex("""index\s*=\s*getOrNull<TextIndex>\(\)""").containsMatchIn(indexer),
+            "the DocumentIndexer is not built over the graph's own TextIndex singleton: a pass would fill an index no search reads",
+        )
+        assertTrue(
+            Regex("""storeGate\s*=\s*get\(\)""").containsMatchIn(indexer),
+            "the DocumentIndexer is not behind the graph's InferenceStoreGate",
+        )
+        // `core-chain-aggregates.md` A3: without the writer no mention is ever written, and every test
+        // that builds its own indexer stays green.
+        assertTrue(
+            Regex("""mentions\s*=.*AmountMentionWriter\(tombstoneEmitter\s*=\s*\{\s*holder\?\.emitter\s*}\)""", RegexOption.DOT_MATCHES_ALL)
+                .containsMatchIn(indexer) && "TombstoneEmitterHolder" in indexer,
+            "the DocumentIndexer writes no amount mentions, or deletes them without the graph's tombstone holder",
+        )
+        // ⚠ The op's components come from the same singleton, through one helper.
+        val helper = Regex("""fun org\.koin\.core\.scope\.Scope\.contentSearchIfIndexedHere\(\)(.*?)\n\n""", RegexOption.DOT_MATCHES_ALL)
+            .find(text)?.groupValues?.get(1)
+        assertTrue(
+            helper != null && "getOrNull<TextIndex>()" in helper && "liveDocuments = get()" in helper,
+            "contentSearchIfIndexedHere() must build over `getOrNull<TextIndex>()` and `liveDocuments = get()`",
+        )
+        assertFalse("Fts5TextIndex" in text, "the common module names the FTS5 index: iOS cannot compile it")
+    }
+
+    @Test
+    fun `android and desktop bind the FTS5 index hand it to the op and wipe it with the realm`() {
+        val violations = INDEXED_PLATFORMS.flatMap { platform ->
+            val text = module(platform)
+            val factory = calls(text, "inferenceServiceProxyImplementationFactory(").singleOrNull()
+            val wipe = calls(text, "wipeDerivedInferenceState(").singleOrNull()
+            val binding = Regex("""single<org\.tenshu\.inference\.proxy\.TextIndex>\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL)
+                .find(text)?.groupValues?.get(1)
+            buildList {
+                if (factory == null) {
+                    add("$platform: no inferenceServiceProxyImplementationFactory(...) call found — the scan is stale")
+                } else if (!Regex("""contentSearch\s*=\s*contentSearchIfIndexedHere\(\)""").containsMatchIn(factory)) {
+                    add("$platform: does not pass `contentSearch = contentSearchIfIndexedHere()` — filesContaining answers NO_INDEX on a platform that has one")
+                }
+                if (wipe == null) {
+                    add("$platform: no wipeDerivedInferenceState(...) call found — the scan is stale")
+                } else if (!Regex("""textIndex\s*=\s*get<org\.tenshu\.inference\.proxy\.TextIndex>\(\)""").containsMatchIn(wipe)) {
+                    add("$platform: the realm wipe does not take the text index (`textIndex = get<…TextIndex>()`)")
+                }
+                if (binding == null) {
+                    add("$platform: binds no `single<org.tenshu.inference.proxy.TextIndex>` — there is no index to search")
+                } else {
+                    if ("Fts5TextIndex(" !in binding) add("$platform: the TextIndex binding is not the FTS5 index")
+                    if ("TEXT_INDEX_FILE_NAME" !in binding) add("$platform: the index is not in its own `TEXT_INDEX_FILE_NAME` database file")
+                    if ("objects.db" in binding) add("$platform: the index is inside the object store's database")
+                    if ("DesktopAppPaths" in binding) add("$platform: the index is placed by package name, not beside the bound file store — wrong on a hub")
+                    // ⚠⚠ Android: never inside `filesDir`, which a resumed legacy content move
+                    // empties into the content root (`drive-content-search.md` §13.2).
+                    if (platform == "android" && (".filesDir" in binding || "TEXT_INDEX_DIRECTORY" !in binding)) {
+                        add("$platform: the index is not in its own directory outside filesDir")
+                    }
+                }
+            }
+        }
+
+        assertTrue(violations.isEmpty(), "Content search wired to nothing:\n" + violations.joinToString("\n"))
+    }
+
+    /**
+     * ⚠⚠ **The index follows the bound file store, not the package name.** The hub runs the
+     * desktop module with `FileDatabase` re-bound to its own `<data-dir>/content`; an index placed
+     * by `DesktopAppPaths` would sit in `~/.tenshu`, outside the directory the hub's operator put
+     * on an encrypted volume. Resolved from the production desktop module, the way `HubRuntime`
+     * assembles it.
+     */
+    @Test
+    fun `the desktop index sits beside whatever content root is bound and nowhere else`() = runBlocking<Unit> {
+        val dataRoot = createTempDirectory("hub-data-root").toFile()
+        val koin = koinApplication {
+            modules(
+                buildPlatformProxyModule(),
+                module { single<FileDatabase> { JvmFileDatabase(File(dataRoot, "content")) } },
+            )
+        }.koin
+        try {
+            val index = koin.get<TextIndex>()
+            assertTrue(index is Fts5TextIndex, "a durable file store must get the durable index, got ${index::class.simpleName}")
+            assertFalse(File(dataRoot, TEXT_INDEX_FILE_NAME).exists(), "resolving the binding touched the disk")
+
+            assertTrue(index.put(index.generation(), "c1", ExtractorStamp("plainText", 1), "apricots", "textLayer", false))
+
+            assertTrue(File(dataRoot, TEXT_INDEX_FILE_NAME).isFile, "the index is not at <data root>/$TEXT_INDEX_FILE_NAME")
+            assertFalse(File(dataRoot, "content/$TEXT_INDEX_FILE_NAME").exists(), "the index is INSIDE the content root")
+            (index as Fts5TextIndex).close()
+        } finally {
+            koin.close()
+            dataRoot.deleteRecursively()
+        }
+    }
+
+    /**
+     * ⚠⚠ The desktop's PDF reader reaches the pass. `ProxyModule` joins a platform's extractors by
+     * a Koin name and treats an absent one as "none here" — so a renamed or dropped binding would
+     * ship a desktop that silently indexes no PDF. Resolved from the two production modules.
+     */
+    @Test
+    fun `the desktop graph reads plain text and pdf text layers`() {
+        val koin = koinApplication { modules(buildProxyModule(), buildPlatformProxyModule()) }.koin
+        try {
+            val extractors = koin.get<org.tenshu.file.proxy.TextExtractors>()
+
+            assertEquals("pdfTextLayer", extractors.forName("Invoice 2024-113.PDF")?.id)
+            assertEquals("plainText", extractors.forName("notes.txt")?.id)
+            assertEquals(null, extractors.forName("photo.jpg"))
+        } finally {
+            koin.close()
+        }
+    }
+
+    /**
+     * ⚠⚠ The scheduled document pass (`drive-content-search.md` §14), from the production modules:
+     * it is composed, it holds the SAME pass slot as the image runner, and both platforms that
+     * have an index register its schedule. A pass that is built and never scheduled — or scheduled
+     * with a slot of its own — is the failure this exists for, and neither is a compile error.
+     */
+    @Test
+    fun `the document pass is composed over the image runner's slot and scheduled where there is an index`() {
+        // The two helpers resolve from inside a definition, as the platform factory calls them.
+        val probe = module {
+            single(named("probe.documentPass")) { Optional(documentPassIfIndexedHere()) }
+            single(named("probe.passSlot")) { passSlot() }
+        }
+        val koin = koinApplication { modules(buildProxyModule(), buildPlatformProxyModule(), probe) }.koin
+        try {
+            val components = koin.get<Optional<org.tenshu.inference.proxy.DocumentPassComponents>>(named("probe.documentPass")).value
+            assertTrue(components != null, "the desktop graph composes no document pass")
+            val slot = koin.get<org.tenshu.inference.proxy.PassExclusion>(named("probe.passSlot"))
+            assertTrue(components.runner.exclusion === slot, "the document pass has a pass slot of its own")
+            // §17 — the press and the schedule go through ONE runner: the Models screen's source,
+            // and the components the factory gets, name the same instance.
+            assertTrue(
+                components.runner === koin.get<org.tenshu.inference.proxy.DocumentPassRunner>(),
+                "the scheduled pass has a runner of its own: a press would walk beside it",
+            )
+            val screen = koin.get<app.tenshu.control.inference.DocumentIndexSource>()
+            assertTrue(screen.indexedHere, "the desktop graph's Models screen is told it has no text index")
+        } finally {
+            koin.close()
+        }
+        // ⚠ The runner's half: the comparison above proves the slot is one instance, not that the
+        // image runner takes it. Read from the composition, where `exclusion =` is written once per pass.
+        val composition = file("src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt").readText()
+        assertEquals(
+            2, Regex("""exclusion\s*=\s*passSlot\(\)""").findAll(composition).count(),
+            "the image runner and the document pass must both take `passSlot()`",
+        )
+        for (platform in INDEXED_PLATFORMS) {
+            val text = module(platform)
+            assertTrue("registerDocumentIndexSchedule()" in text, "$platform does not schedule the document pass")
+            assertTrue("documentPass = documentPassIfIndexedHere()" in text, "$platform hands the factory no document pass")
+        }
+    }
+
+    /** ⚠ A harness that binds an in-memory file store must never get an index on the real disk. */
+    @Test
+    fun `an in-memory file store gets an in-memory index`() {
+        val koin = koinApplication {
+            modules(buildPlatformProxyModule(), module { single<FileDatabase> { InMemoryFileDatabase() } })
+        }.koin
+        try {
+            assertTrue(koin.get<TextIndex>() is InMemoryTextIndex)
+        } finally {
+            koin.close()
+        }
+    }
+
+    /**
+     * ⚠⚠ iOS has NO index, and says so: nothing binds one (no implementation has been compiled or
+     * run there — the vendored SQLite's FTS5 is unverified), the op therefore answers `NO_INDEX`,
+     * and the wipe resolves whatever a later slice binds.
+     */
+    @Test
+    fun `ios binds no text index and its realm wipe would still take one`() {
+        val text = module("ios")
+        val owned = file("src/iosMain/kotlin/app/tenshu/control/di/OwnedInferenceStores.kt").readText()
+        val factory = calls(text, "inferenceServiceProxyImplementationFactory(").singleOrNull()
+        val wipe = calls(text, "wipeDerivedInferenceState(").singleOrNull()
+
+        assertTrue(factory != null && wipe != null, "the iOS scan is stale")
+        assertFalse(
+            Regex("""single<[\w.]*TextIndex>""").containsMatchIn(text) || Regex("""single<[\w.]*TextIndex>""").containsMatchIn(owned),
+            "an iOS graph binds a TextIndex: the realm custody in OwnedInferenceStores must be handed it " +
+                "(`textIndex =`), `eraseAtRest` its file, and this test and drive-content-search.md §10.7 updated",
+        )
+        assertFalse("contentSearch" in factory, "iOS passes `contentSearch` with no index bound")
+        assertTrue(
+            Regex("""textIndex\s*=\s*getOrNull<org\.tenshu\.inference\.proxy\.TextIndex>\(\)""").containsMatchIn(wipe),
+            "the iOS realm wipe must pass `textIndex = getOrNull<…TextIndex>()`",
+        )
+    }
+
+    /** Every `name(…)` call in [text], each up to its closing `)` at the call's own depth. */
+    private fun calls(text: String, name: String): List<String> {
+        val out = mutableListOf<String>()
+        var from = 0
+        while (true) {
+            val start = text.indexOf(name, from).takeIf { it >= 0 } ?: return out
+            var depth = 0
+            var end = -1
+            for (i in start until text.length) {
+                when (text[i]) {
+                    '(' -> depth++
+                    ')' -> if (--depth == 0) { end = i; break }
+                }
+            }
+            if (end < 0) return out
+            out += text.substring(start, end + 1)
+            from = end + 1
+        }
+    }
+
+    private fun module(platform: String): String {
+        val f = file("src/${platform}Main/kotlin/app/tenshu/control/di/PlatformProxyModule.kt")
+        // ⚠ Anti-vacuity: a scan that finds no file passes for the wrong reason.
+        assertTrue(f.isFile, "no PlatformProxyModule for $platform at ${f.path}; the scan paths are stale")
+        return f.readText()
+    }
+
+    private fun file(path: String) = File(path)
+
+    private companion object {
+        val INDEXED_PLATFORMS = listOf("android", "desktop")
+    }
+}
+
+/** A nullable value Koin can hold. */
+private class Optional<T>(val value: T?)

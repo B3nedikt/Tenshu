@@ -47,6 +47,12 @@ import org.tenshu.calendar.EventOverride
 import org.tenshu.calendar.common.recurrence.OccurrenceId
 import org.tenshu.core.place.Place
 import org.tenshu.inference.ClassifyIntent
+import org.tenshu.inference.ContentSearchUnavailable
+import org.tenshu.inference.FileTextMatch
+import org.tenshu.core.file.ContentHash
+import org.tenshu.core.money.CurrencyCode
+import org.tenshu.inference.FilesContaining
+import org.tenshu.inference.AmountMention
 import org.tenshu.inference.IntentCandidate
 import org.tenshu.inference.IntentChoice
 import org.tenshu.inference.MediaLabel
@@ -146,7 +152,7 @@ internal class AskMiaImplementation(
         // ⚠⚠ NOT `ANSWERED`: nothing was searched, and an empty `ANSWERED` renders as "… —
         // nothing matched." (§14.1). `NO_MATCH` is the verdict the neighbouring refusals use for
         // "understood, and not going to" — the write grant, a suspended routine.
-        if (plan is QueryPlan.ActionWithheld) {
+        if (plan is QueryPlan.ActionWithheld || plan is QueryPlan.Dismissed) {
             return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, plan.explanation)
         }
 
@@ -193,6 +199,13 @@ internal class AskMiaImplementation(
             return recallAtPlace(executionContext, plan, granted, result.value as? Data)
         }
 
+        // ⭐ A4: the documents that mention it, then the amounts on them, added up per currency.
+        // ⚠ Only on success: a refusal of the search falls through to the shared handling below,
+        // which turns each `ContentSearchUnavailable` reason into its sentence.
+        if (plan is QueryPlan.SumPaid && result is TResult.Success<*>) {
+            return sumPaid(executionContext, plan, granted, result.value as? Data)
+        }
+
         // ⭐ The calendar read: one op call, and the occurrences come back resolved (§15.1).
         if (plan is QueryPlan.QueryCalendar && result is TResult.Success<*>) {
             return queryCalendar(executionContext, plan, result.value as? Data)
@@ -202,7 +215,11 @@ internal class AskMiaImplementation(
             // ⚠⚠ P0g: a label or visual-search row names a path, and nothing deletes it when the
             // file goes — so those two plans are cited only once the file plane says the path is
             // live. `null` is "could not look", never "nothing matched" (§18).
-            is TResult.Success<*> if plan is QueryPlan.FindPhotosOfLabel || plan is QueryPlan.FindPhotosLike ->
+            // ⚠⚠ CS-D9: a text hit is checked the same way. The op already drops a path whose
+            // content changed since it was indexed, but Mia cites only what ITS existence read saw —
+            // one rule for every derived row, rather than trusting each producer's own filter.
+            is TResult.Success<*> if plan is QueryPlan.FindPhotosOfLabel || plan is QueryPlan.FindPhotosLike ||
+                plan is QueryPlan.FindFilesContaining ->
                 liveCitations(executionContext, plan, granted, result.value as? Data)
                     ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
 
@@ -219,6 +236,16 @@ internal class AskMiaImplementation(
                         executionContext,
                         MiaAnswer.VERDICT_UNAVAILABLE,
                         semanticUnavailableText(it.reason.get(), photoSearch),
+                    )
+                }
+                // ⚠⚠ CS-D9, the same rule: each reason the document index refuses for is a sentence,
+                // never an empty `ANSWERED` (§14.1) — "nothing mentions that" would be a claim about
+                // documents nobody searched.
+                (error as? ContentSearchUnavailable)?.let {
+                    return answer(
+                        executionContext,
+                        MiaAnswer.VERDICT_UNAVAILABLE,
+                        contentSearchUnavailableText(it.reason.get()),
                     )
                 }
                 println("Mia: chain execution failed for plan ${plan::class.simpleName} — $error")
@@ -458,7 +485,9 @@ internal class AskMiaImplementation(
         !isSecondGuessable(QueryPlanner.plan(utterance, nowMs, zoneOf(zoneId), actionOffer))
 
     private fun isSecondGuessable(plan: QueryPlan): Boolean = when (plan) {
-        is QueryPlan.NoMatch -> true
+        // ⚠ Not a refusal the grammar made on purpose (`final`): a revoked source or a question
+        // with nothing to search for is an answer, and a model's second opinion would replace it.
+        is QueryPlan.NoMatch -> !plan.final
         is QueryPlan.FindFilesNamed -> plan.viaCatchAll
         else -> false
     }
@@ -566,7 +595,7 @@ internal class AskMiaImplementation(
             // a complete one is the failure §15.1 named. ⚠ It is now a genuinely rare case: the
             // cap is on occurrences *in the window*, not on series in the realm.
             if (saturated) {
-                "${plan.explanation} (the first ${plan.limit} — there are more)"
+                "${plan.explanation} (the first ${plan.limit}; there are more)"
             } else {
                 plan.explanation
             },
@@ -616,7 +645,7 @@ internal class AskMiaImplementation(
             return answer(
                 executionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
-                "I'm not allowed to use your calendar — you can turn that back on in Mia's settings.",
+                "I'm not allowed to use your calendar. You can turn that back on in Mia's settings.",
             )
         }
 
@@ -626,7 +655,7 @@ internal class AskMiaImplementation(
             ?: return answer(
                 executionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
-                "I don't know which calendar to use — set a default one in Calendar first.",
+                "I don't know which calendar to use. Set a default one in Calendar first.",
             )
 
         val end = CalendarSlots.impliedEnd(
@@ -712,7 +741,7 @@ internal class AskMiaImplementation(
             return answer(
                 executionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
-                "I'm not allowed to see your routines — you can turn that back on in Mia's settings.",
+                "I'm not allowed to see your routines. You can turn that back on in Mia's settings.",
             )
         }
 
@@ -919,7 +948,7 @@ internal class AskMiaImplementation(
             return answer(
                 executionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
-                "I'm not allowed to use that any more — you can turn it back on in Mia's settings.",
+                "I'm not allowed to use that any more. You can turn it back on in Mia's settings.",
             )
         }
         return when (clarify.op) {
@@ -939,7 +968,7 @@ internal class AskMiaImplementation(
             RunRoutineNow.ID -> routines(executionContext).firstOrNull { it.routineId == id }
                 ?.let { routineCard(executionContext, it, clarify.explanation) }
                 ?: answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, "That routine isn't there any more.")
-            else -> answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, "That question is no longer open — ask me again.")
+            else -> answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, "That question is no longer open. Ask me again.")
         }
     }
 
@@ -1026,6 +1055,7 @@ internal class AskMiaImplementation(
         val (limit, widen) = when (plan) {
             is QueryPlan.FindPhotosOfLabel -> plan.limit to { take: Int -> lowering.lowerLabelSearch(plan.text, take) }
             is QueryPlan.FindPhotosLike -> plan.limit to { take: Int -> lowering.lowerPhotosLike(plan.text, take) }
+            is QueryPlan.FindFilesContaining -> plan.limit to { take: Int -> lowering.lowerFilesContaining(plan.text, take) }
             else -> error("not a cited-path plan: ${plan::class.simpleName}")
         }
         val executor = LocalTaskExecutor(executionContext)
@@ -1061,11 +1091,243 @@ internal class AskMiaImplementation(
         }
     }
 
+    /**
+     * **"How much did I pay for X"** (`core-chain-aggregates.md` A4, §4.4) over the documents the
+     * search found.
+     *
+     * ⚠⚠ **Never a `0` for "nothing to add".** Each way the answer can be short is said in it:
+     * no document, no amount, amounts in an unknown currency, the search's 100-document cap, and a
+     * mention read that filled its bound — which is refused outright, never summed.
+     *
+     * ⚠⚠ **The sum is over the rows this answer cites**, not a separate `sumOf` chain: every line
+     * added must be shown, so the rows are read anyway, and a second read with its own bound could
+     * add up a different set than the one on screen.
+     *
+     * ⚠ **One document, one count.** The same bytes uploaded twice are two contents with one
+     * `File.ContentHash`; only the best-ranked of them is read.
+     */
+    private suspend fun sumPaid(
+        executionContext: ExecutionContext,
+        plan: QueryPlan.SumPaid,
+        granted: Set<MiaSource>,
+        matchRows: Data?,
+    ): MiaAnswer {
+        // ⚠⚠ The mention reads' own policy names the inference service, which three grants share:
+        // it cannot tell DOCUMENT_TEXT apart. So the grant is checked HERE, not left to the fact
+        // that stage one would have been refused (MQ-D10's defence in depth).
+        if (MiaSource.DOCUMENT_TEXT !in granted) {
+            return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+        }
+        val text = plan.text
+        val matches = (matchRows as? TList<*>)?.toList().orEmpty().filterIsInstance<FileTextMatch>()
+        val nothing = "None of your documents mention \u201C$text\u201D, so there is nothing to add up."
+        if (matches.isEmpty()) return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, nothing)
+        val searchCapped = matches.size >= FilesContaining.MAX_RESULTS
+
+        val lowering = QueryPlanLowering(executionContext.context)
+        val executor = LocalTaskExecutor(executionContext)
+        val hashes = liveFileHashes(executionContext, lowering, executor, matches.map { it.filePath.get() }.distinct())
+            ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+
+        // One content per hash, in the search's order; each content cited at its best-ranked path.
+        val byKey = LinkedHashMap<String, Pair<String, String>>()
+        var duplicates = 0
+        for (match in matches) {
+            val path = match.filePath.get()
+            if (path !in hashes) continue
+            val contentId = match.contentId.get()
+            val key = hashes[path]?.let { "hash:$it" } ?: "content:$contentId"
+            val existing = byKey[key]
+            if (existing == null) byKey[key] = contentId to path else if (existing.first != contentId) duplicates++
+        }
+        if (byKey.isEmpty()) return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, nothing)
+        val pathOf = byKey.values.associate { it }
+        val contentIds = byKey.values.map { it.first }.distinct()
+
+        var fromTotals = false
+        var read = readMentions(executionContext, executor, lowering.lowerMentionsOnLines(contentIds, text, QueryPlanLowering.MENTIONS_LIMIT))
+            ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+        // ⚠⚠ The saturation check is on what the READ returned, before any narrowing below: a full
+        // read may have stopped short, and a total over it would look complete and be low.
+        var saturated = read.size >= QueryPlanLowering.MENTIONS_LIMIT
+        var rows = read.filter { namesTheThing(it.line.get(), text) }
+        if (rows.isEmpty() && !saturated) {
+            fromTotals = true
+            read = readMentions(executionContext, executor, lowering.lowerTotalMentions(contentIds, QueryPlanLowering.MENTIONS_LIMIT))
+                ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+            saturated = read.size >= QueryPlanLowering.MENTIONS_LIMIT
+            // ⚠⚠ ONE total per document, the last on it: a receipt prints "Summe" and then "Zu
+            // zahlen", an invoice "Total" and then "Amount due" — the same money twice.
+            rows = read.groupBy { it.contentId.get() }.values.map { perDocument -> perDocument.maxBy { it.position.get() } }
+        }
+        if (saturated) {
+            return answer(
+                executionContext,
+                MiaAnswer.VERDICT_UNAVAILABLE,
+                "\u201C$text\u201D matches more amounts than I can add up in one go, so I won't give you a total that may be short.",
+            )
+        }
+        val documents = contentIds.size
+        if (rows.isEmpty()) {
+            return answer(
+                executionContext,
+                MiaAnswer.VERDICT_NO_MATCH,
+                "I found ${count(documents, "document")} that ${if (documents == 1) "mentions" else "mention"} " +
+                    "\u201C$text\u201D, but no amount on ${if (documents == 1) "it" else "them"} I could read.",
+            )
+        }
+
+        val totals = LinkedHashMap<String, Long>()
+        val unknown = ArrayList<Long>()
+        for (row in rows) {
+            val minor = row.amount.minor.get()
+            val currency = runCatching { row.amount.currency?.get() }.getOrNull()?.takeIf { CurrencyCode.isWellFormed(it) }
+            if (currency == null) {
+                unknown += minor
+                continue
+            }
+            val sum = addExactly(totals[currency] ?: 0L, minor)
+                ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+            totals[currency] = sum
+        }
+
+        val sentence = StringBuilder()
+        val docsCited = rows.map { it.contentId.get() }.distinct().size
+        // ⚠ Documents that mention it but had no amount line naming it — said, never silently
+        // dropped from a total that would then look complete.
+        val uncounted = documents - docsCited
+        if (totals.isEmpty()) {
+            sentence.append(
+                "I found ${count(unknown.size, "amount")} for \u201C$text\u201D (${unknown.joinToString(", ") { money(it, null) }}), " +
+                    "but not which currency ${if (unknown.size == 1) "it is" else "they are"} in, so I can't give a total.",
+            )
+        } else {
+            val sums = totals.entries.joinToString(" and ") { (currency, minor) ->
+                if (minor < 0) "a net refund of ${money(-minor, currency)}" else money(minor, currency)
+            }
+            if (fromTotals) {
+                sentence.append(
+                    "No line names \u201C$text\u201D, so these are the totals of the ${count(docsCited, "document")} " +
+                        "that mention it: $sums.",
+                )
+            } else {
+                sentence.append("You paid $sums for \u201C$text\u201D, across ${count(rows.size - unknown.size, "line")} in ${count(docsCited, "document")}.")
+            }
+            if (unknown.isNotEmpty()) {
+                sentence.append(
+                    " Not counted: ${count(unknown.size, "amount")} whose currency I couldn't tell (" +
+                        unknown.joinToString(", ") { money(it, null) } + ").",
+                )
+            }
+        }
+        if (!fromTotals && uncounted > 0) {
+            sentence.append(
+                " ${count(uncounted, "other document")} ${if (uncounted == 1) "mentions" else "mention"} it, " +
+                    "but no line with an amount on ${if (uncounted == 1) "it names" else "them names"} it.",
+            )
+        }
+        if (duplicates > 0) sentence.append(" A document saved more than once is counted once.")
+        if (searchCapped) {
+            sentence.append(
+                " The search stops at its ${FilesContaining.MAX_RESULTS} best matches, so the real total may be higher.",
+            )
+        }
+
+        val context = executionContext.context
+        val hits = rows.map { row ->
+            val path = pathOf[row.contentId.get()] ?: ""
+            MiaHit.create(
+                context = context,
+                target = rowId(executionContext, File.ID, path),
+                title = path.substringAfterLast('/'),
+                subtitle = row.line.get(),
+                atMs = MiaHit.UNKNOWN_AT_MS,
+            )
+        }
+        return answer(executionContext, MiaAnswer.VERDICT_ANSWERED, sentence.toString(), hits)
+    }
+
+    /** `path → contentHash` (`null` when unhashed) for each of [paths] that is a live, untrashed file. */
+    private suspend fun liveFileHashes(
+        executionContext: ExecutionContext,
+        lowering: QueryPlanLowering,
+        executor: LocalTaskExecutor,
+        paths: List<String>,
+    ): Map<String, String?>? {
+        val found = HashMap<String, String?>()
+        for (chunk in paths.filterNot(::isTrashedPath).chunked(QueryPlanLowering.EXISTENCE_CHUNK)) {
+            val callstack = lowering.lowerLiveFilesWithHashes(chunk)
+            val verdict = MiaChainValidator.validate(callstack, QueryPlanLowering.CONTENT_HASH_POLICY)
+            if (verdict is MiaChainValidator.Verdict.Refused) {
+                println("Mia: content-hash read refused by the validator — ${verdict.reason}")
+                return null
+            }
+            val result = executor.executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+            if (result !is TResult.Success<*>) {
+                println("Mia: content-hash read failed — ${(result as? TResult.Failure<*>)?.error}")
+                return null
+            }
+            (result.value as? TList<*>)?.toList().orEmpty().forEach { row ->
+                val entity = row as? Entity<*> ?: return@forEach
+                val path = runCatching { entity.optionalFieldValue<TString>(File.Field.PATH)?.get() }.getOrNull() ?: return@forEach
+                if (path !in chunk) return@forEach
+                found[path] = runCatching { entity.get(File.ContentHash)?.get() }.getOrNull()?.takeIf { it.isNotEmpty() }
+            }
+        }
+        return found
+    }
+
+    /** One validated mention read, or `null` when it was refused or failed. */
+    private suspend fun readMentions(
+        executionContext: ExecutionContext,
+        executor: LocalTaskExecutor,
+        callstack: List<Data>,
+    ): List<AmountMention>? {
+        val verdict = MiaChainValidator.validate(callstack, QueryPlanLowering.MENTIONS_POLICY)
+        if (verdict is MiaChainValidator.Verdict.Refused) {
+            println("Mia: mention read refused by the validator — ${verdict.reason}")
+            return null
+        }
+        val result = executor.executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+        if (result !is TResult.Success<*>) {
+            println("Mia: mention read failed — ${(result as? TResult.Failure<*>)?.error}")
+            return null
+        }
+        return (result.value as? TList<*>)?.toList().orEmpty().filterIsInstance<AmountMention>()
+    }
+
+    /**
+     * Whether [line] names [thing] as a word, not inside another one: "tea" is not in "steak", "rent"
+     * is not in "parent". ⚠ A word of five letters or more may END a longer one, because German
+     * builds compounds that way — "Erdbeermarmelade" is marmalade — and a short one may not.
+     */
+    private fun namesTheThing(line: String, thing: String): Boolean {
+        val pattern = Regex.escape(thing.trim())
+        val start = if (thing.trim().length >= 5) "" else "(?<![\\p{L}\\p{N}])"
+        return Regex("$start$pattern(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).containsMatchIn(line)
+    }
+
+    private fun addExactly(a: Long, b: Long): Long? {
+        val sum = a + b
+        return if ((a xor sum) and (b xor sum) < 0) null else sum
+    }
+
+    private fun count(n: Int, noun: String): String = if (n == 1) "1 $noun" else "$n ${noun}s"
+
+    /** `EUR 5.59`, or `4.00` with no currency. ⚠ A plain form: the answer is the same text everywhere. */
+    private fun money(minor: Long, currency: String?): String {
+        val sign = if (minor < 0) "-" else ""
+        val abs = if (minor == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(minor)
+        val amount = "$sign${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
+        return if (currency == null) amount else "$currency $amount"
+    }
+
     /** The path a derived row cites, or `null` for a row that is not one (the marker included). */
     private fun citedPath(row: Any?): String? = when (row) {
         is MediaLabel if row.label.get() == INDEX_MARKER_LABEL -> null
         is MediaLabel -> row.filePath.get()
         is SimilarPhoto -> row.filePath.get()
+        is FileTextMatch -> row.filePath.get()
         else -> null
     }
 
@@ -1161,6 +1423,18 @@ internal class AskMiaImplementation(
                     // and a score, and re-reading each file for its capture time is a second chain
                     // per result.
                     atMs = 0,
+                )
+
+                // CS-D9. ⚠ The passage is the subline: it is why this file answered, and the only
+                // thing that tells a text hit from a name hit. ⚠ The score is not shown, for
+                // `SimilarPhoto`'s reason — `scorePerMille` is a rank within one answer (§10.3),
+                // and the ORDER carries it. `atMs` is MiaHit's documented "unknown".
+                is FileTextMatch -> MiaHit.create(
+                    context = context,
+                    target = rowId(executionContext, File.ID, row.filePath.get()),
+                    title = row.filePath.get().substringAfterLast('/'),
+                    subtitle = row.snippet.get(),
+                    atMs = MiaHit.UNKNOWN_AT_MS,
                 )
 
                 is Place -> MiaHit.create(
@@ -1260,14 +1534,14 @@ internal class AskMiaImplementation(
             return answer(
                 executionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
-                "I'm not allowed to use your calendar — you can turn that back on in Mia's settings.",
+                "I'm not allowed to use your calendar. You can turn that back on in Mia's settings.",
             )
         }
         if (CalendarSlots.defaultCalendar(executionContext) == null) {
             return answer(
                 executionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
-                "I don't know which calendar to use — set a default one in Calendar first.",
+                "I don't know which calendar to use. Set a default one in Calendar first.",
             )
         }
         return null
@@ -1280,14 +1554,27 @@ internal class AskMiaImplementation(
         hits: List<MiaHit> = emptyList(),
         action: MiaAction? = null,
         clarification: MiaClarification? = null,
-    ): MiaAnswer = MiaAnswer.create(
-        context = executionContext.context,
-        verdict = verdict,
-        explanation = explanation,
-        hits = hits,
-        action = action,
-        clarification = clarification,
-    )
+    ): MiaAnswer {
+        // §27: the files this answer cites become the files `previewMiaHit` may draw. ⚠ Here,
+        // the one place every answer with hits is built, so no photo plan can show a row it
+        // cannot draw.
+        actions.cite(citedFilePaths(hits))
+        return MiaAnswer.create(
+            context = executionContext.context,
+            verdict = verdict,
+            explanation = explanation,
+            hits = hits,
+            action = action,
+            clarification = clarification,
+        )
+    }
+
+    /** The paths of the `File` rows among [hits]: what a photo answer cites. */
+    private fun citedFilePaths(hits: List<MiaHit>): List<String> =
+        hits.mapNotNull { hit ->
+            val target = hit.target as? DataId.StringDataId ?: return@mapNotNull null
+            target.keyValue.get().takeIf { target.type.get() == File.ID }
+        }
 
     internal companion object {
         /** Marks a candidate's canonical reply: `ref:<id>` (§25, CL-3). */
@@ -1339,13 +1626,16 @@ internal fun semanticUnavailableText(reason: String, home: MiaPhotoSearchHome): 
  */
 private fun inPhotos(reason: String): String = when (reason) {
     SemanticSearchUnavailable.Reasons.NO_CONSENT ->
-        "Letting a model look at your photos is switched off — that is a separate permission from " +
+        "Letting a model look at your photos is switched off. That is a separate permission from " +
             "Mia's own. Turn on \"Search photos by description\" in Photos, under Settings → Models."
+    // ⚠⚠ True whether or not Photos holds the model: Mia's process cannot read Photos' private
+    // stores (PIO-D10), so a line that told a user who has the model to download it was wrong
+    // for exactly the user it reached (seen on the iPhone 17e, 2026-11-26).
     SemanticSearchUnavailable.Reasons.NO_BACKEND ->
-        "I can't search your photos by what is in them — Photos does that. Search in Photos, after " +
-            "downloading its model under Settings → Models."
+        "Photos searches your photos by what is in them, not me. Search in Photos. " +
+            "If it finds nothing, look under Settings → Models in Photos."
     SemanticSearchUnavailable.Reasons.NOT_INDEXED ->
-        "Photos hasn't looked through your photos yet — open Photos and choose Index now, under Settings → Models."
+        "Photos hasn't looked through your photos yet. Open Photos and choose Index now, under Settings → Models."
     else -> onThisDevice(reason)
 }
 
@@ -1361,17 +1651,48 @@ private fun onThisDevice(reason: String): String = when (reason) {
     // device with no runtime to a switch that changes nothing: `photosLike` reports the missing
     // model before it reports consent.
     SemanticSearchUnavailable.Reasons.NO_CONSENT ->
-        "Letting a model look at your photos is switched off for this device — that is a " +
+        "Letting a model look at your photos is switched off for this device. That is a " +
             "separate permission from Mia's own. Turn on \"Search photos by description\" in " +
             "Control, under Settings → Models."
     SemanticSearchUnavailable.Reasons.NO_BACKEND ->
         "I don't have a model on this device that can look at your photos yet."
     SemanticSearchUnavailable.Reasons.NOT_INDEXED ->
-        "I haven't looked through your photos on this device yet — ask me again once that has run."
+        "I haven't looked through your photos on this device yet. Ask me again once that has run."
     SemanticSearchUnavailable.Reasons.NO_TEXT_EMBEDDING ->
         "The model on this device can tag photos but can't search them by description."
     // ⚠ A reason this build does not know about — a newer proxy, or a reason added without
     // updating this list. The generic line is the honest answer; inventing a specific one
     // would be a confident guess about a failure we do not understand (MQ-D4).
+    else -> AskMiaImplementation.UNAVAILABLE_TEXT
+}
+
+/**
+ * What to tell the user when the document index cannot answer (CS-D9, over CS-D2's reasons).
+ *
+ * ⚠⚠ Each line names what the user can do, or says plainly that nothing can be done here — the
+ * reason `filesContaining` throws instead of returning an empty list. ⚠ Never the reason token.
+ *
+ * ⚠ One wording on every platform, unlike [semanticUnavailableText]: there is no other app on any
+ * platform that holds a document index Mia cannot reach — iOS has no index at all (§10.7), so
+ * `noIndex` is the true statement there, and on Android and desktop the index is Control's.
+ */
+internal fun contentSearchUnavailableText(reason: String): String = when (reason) {
+    // ⚠⚠ Names Control's switch in Control's own words (`OfferedConsents`), NOT Mia's own
+    // `DOCUMENT_TEXT` grant — which is on by default and would send the user to a switch that is
+    // already on (the §14.2 mistake `semanticUnavailableText` once made).
+    ContentSearchUnavailable.Reasons.NO_CONSENT ->
+        "Searching inside your documents is switched off for this device. That is a separate " +
+            "permission from Mia's own. Turn on \"Search inside documents\" in Control, under " +
+            "Settings → Models."
+    ContentSearchUnavailable.Reasons.NOT_INDEXED ->
+        "Nothing has been indexed on this device yet, so I can't search inside your documents. " +
+            "Ask me again once that has run."
+    ContentSearchUnavailable.Reasons.INDEX_OUT_OF_STEP ->
+        "The index of your documents on this device is being rebuilt. Ask me again once that has run."
+    ContentSearchUnavailable.Reasons.NO_INDEX ->
+        "This device can't search inside documents."
+    ContentSearchUnavailable.Reasons.QUERY_TOO_SHORT ->
+        "That's too short for me to search inside your documents. Try a longer word or phrase."
+    // ⚠ A reason this build does not know: the generic line, never a confident guess.
     else -> AskMiaImplementation.UNAVAILABLE_TEXT
 }

@@ -305,20 +305,32 @@ if [ "$OFFLINE" = 0 ]; then
     || { log "the dev lab's mailbox ($DEV_MAIL) refuses the Keychain token — or pass --offline"; exit 1; }
 fi
 
-# Polls the mailbox for the OTP sent to $1 and writes the code (only) to $2. Runs in the
-# background while Control's onboarding test waits for that file.
-otp_poller() { # $1 = address, $2 = output file
-  local query deadline=$(( $(date +%s) + 300 )) code
+# The newest message the mailbox holds for $1, by its ID: "id code", or nothing.
+newest_mail() { # $1 = address
+  local query
   query="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote("to:\"%s\"" % sys.argv[1]))' "$1")"
-  while [ "$(date +%s)" -lt "$deadline" ]; do
-    code="$(mail_get "/api/v1/search?query=$query&limit=1" | python3 -c '
+  mail_get "/api/v1/search?query=$query&limit=1" | python3 -c '
 import json, re, sys
 try:
     msgs = json.load(sys.stdin).get("messages") or []
 except ValueError:
     msgs = []
 m = msgs and re.search(r"\b(\d{6})\b", msgs[0].get("Snippet", ""))
-print(m.group(1) if m else "")' 2>/dev/null || true)"
+print(msgs[0].get("ID", "") + " " + m.group(1) if m else "")' 2>/dev/null || true
+}
+
+# Polls the mailbox for the OTP sent to $1 and writes the code (only) to $2. Runs in the
+# background while Control's onboarding test waits for that file. $3 is the ID of the newest
+# message before this sign-up: a pinned address (TENSHU_SHOTS_ACCOUNT_EMAIL) still holds the
+# last pass's code, which is spent.
+otp_poller() { # $1 = address, $2 = output file, $3 = message ID to skip
+  local deadline=$(( $(date +%s) + 300 )) code newest
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    newest="$(newest_mail "$1")"
+    code=""
+    if [ -n "$newest" ] && { [ -z "${3:-}" ] || [ "${newest%% *}" != "$3" ]; }; then
+      code="${newest##* }"
+    fi
     if [ -n "$code" ]; then
       (umask 077; echo "$code" > "$2.tmp" && mv "$2.tmp" "$2")
       return 0
@@ -628,13 +640,17 @@ for APPEARANCE in "${APPEARANCE_LIST[@]}"; do # --appearance both: each device t
   # The iPhone's onboarding saves the realm's phrase for the iPad's recovery (above).
   [ "$FIT_JOINS_ON_IPAD" = 1 ] && signup+=(TEST_RUNNER_SHOTS_PHRASE_FILE="$PHRASE_FILE")
   if [ "$OFFLINE" = 0 ]; then
-    email="alex.$(python3 -c 'import time; n=int(time.time()*10); s=""
+    # TENSHU_SHOTS_ACCOUNT_EMAIL pins the address for a story frame, where a random suffix on the
+    # Storage screen reads as noise. A second run with it signs the same account back in, which
+    # binds it to the new realm (bindOwner supersedes), so the pin suits a throwaway stack only.
+    email="${TENSHU_SHOTS_ACCOUNT_EMAIL:-alex.$(python3 -c 'import time; n=int(time.time()*10); s=""
 while n: n, r = divmod(n, 36); s = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + s
-print(s)')@example.com"
+print(s)')@example.com}"
     otp_file="$results/otp"
     rm -f "$otp_file"
     log "$device — signing up $email on the dev lab"
-    otp_poller "$email" "$otp_file" &
+    seen="$(newest_mail "$email")"
+    otp_poller "$email" "$otp_file" "${seen%% *}" &
     poller=$!
     signup+=(TEST_RUNNER_SHOTS_ACCOUNT_EMAIL="$email" TEST_RUNNER_SHOTS_OTP_FILE="$otp_file")
   fi

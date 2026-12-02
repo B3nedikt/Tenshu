@@ -241,7 +241,7 @@ class FilesListingEfficiencyTest {
 
         assertNotNull(details, "details must resolve for /big")
         // folderSize .txt files + photo.jpg
-        assertEquals("${folderSize + 1} files", (details.file as? FileModel.Folder)?.subLine)
+        assertEquals("${folderSize + 1} items", (details.file as? FileModel.Folder)?.subLine)
         val calls = store.count
         // Measured ~5.
         assertTrue(

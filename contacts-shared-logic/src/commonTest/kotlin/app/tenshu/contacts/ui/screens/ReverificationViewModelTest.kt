@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui.screens
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.MockContactsRepository
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.ContactIdentity
@@ -66,7 +67,7 @@ class ReverificationViewModelTest {
         vm.onVerifyClicked(saraNewKey)
         vm.onVerifyConfirmed()
 
-        val sara = repository.contacts().first().single { it.personId == "person-sara" }
+        val sara = repository.loadedContacts().first().single { it.personId == "person-sara" }
         assertEquals(2, sara.identities.size, "verifying keeps the keyring intact")
         assertEquals(TrustState.Verified, sara.trust)
         assertNull(vm.uiState.value.verifying, "the sheet closes on success")
@@ -84,7 +85,7 @@ class ReverificationViewModelTest {
 
         vm.onVerifyConfirmed()
 
-        val mira = repository.contacts().first().single { it.personId == "person-mira" }
+        val mira = repository.loadedContacts().first().single { it.personId == "person-mira" }
         assertEquals(
             Verification.VERIFIED,
             mira.identities.single().verification,
@@ -111,7 +112,7 @@ class ReverificationViewModelTest {
 
         vm.onUnverifyClicked(miraKey)
 
-        val mira = repository.contacts().first().single { it.personId == "person-mira" }
+        val mira = repository.loadedContacts().first().single { it.personId == "person-mira" }
         assertEquals(1, mira.identities.size, "the key stays")
         assertEquals(Verification.UNVERIFIED, mira.identities.single().verification)
         assertEquals(TrustState.Unverified, mira.trust)
@@ -126,7 +127,7 @@ class ReverificationViewModelTest {
 
         vm.onUnverifyClicked(saraOldKey)
 
-        val sara = repository.contacts().first().single { it.personId == "person-sara" }
+        val sara = repository.loadedContacts().first().single { it.personId == "person-sara" }
         assertEquals(TrustState.Unverified, sara.trust, "no longer mixed, and honestly so")
     }
 
@@ -155,7 +156,7 @@ class ReverificationViewModelTest {
 
         assertEquals(
             Verification.ATTESTED,
-            repository.contacts().first().single().identities.single().verification,
+            repository.loadedContacts().first().single().identities.single().verification,
         )
     }
 }

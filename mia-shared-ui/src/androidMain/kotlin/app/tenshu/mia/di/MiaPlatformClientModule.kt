@@ -39,6 +39,8 @@ import org.tenshu.files.util.SharedMemoryCache
  * `TenshuConversationRepository`). Mia always launches standalone.
  */
 val miaPlatformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     single { ParcelFileDescriptorCache() }
     single { SharedMemoryCache() }
     single<TComponent>(named(ParcelFileDescriptorCache.ID)) { get<ParcelFileDescriptorCache>() }

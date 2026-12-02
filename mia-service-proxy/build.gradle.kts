@@ -29,6 +29,8 @@ kotlin {
             dependencies {
                 api(project(":mia-service-common"))
                 api(project(":core-proxy"))
+                // §27: the cited-paths record is locked (`MiaActionRegistry.cite`).
+                implementation(libs.kotlinx.atomicfu)
                 // MQ-3a: ConfirmMiaAction dispatches to the shipped IssueDeviceCommand.
                 implementation(project(":home-device-service-proxy"))
                 implementation(project(":calendar-service"))

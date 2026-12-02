@@ -4,6 +4,8 @@ import org.tenshu.calendar.client.calendarServiceClientModule
 import org.tenshu.calendar.common.calendarServiceCommonModule
 import org.tenshu.contact.client.contactServiceClientModule
 import org.tenshu.contact.common.contactServiceCommonModule
+import org.tenshu.mail.client.mailServiceClientModule
+import org.tenshu.mail.common.mailServiceCommonModule
 import org.tenshu.core.Composite
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.proxy.DelegatingExternalPropertyWriter
@@ -151,6 +153,8 @@ class OnDemandWriterCompletenessTest {
             routineServiceClientModule,
             contactServiceCommonModule,
             contactServiceClientModule,
+            mailServiceCommonModule,
+            mailServiceClientModule,
             identityServiceCommonModule,
             identityServiceClientModule,
             syncServiceCommonModule,

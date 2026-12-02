@@ -35,7 +35,19 @@ struct CalendarsScreen: View {
                     Text("Hiding a calendar affects this device only.")
                 }
 
-                Section {
+                // ⚠ Last, and absent entirely once reminders work (CA-8c). It is a one-time
+                // setup step, not a setting — putting it above the calendars would make the
+                // screen's subject look like permissions.
+                RemindersPermissionSection()
+            } else {
+                ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
+            }
+
+        }
+        .navigationTitle("Calendars")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Menu {
                     Button { model.viewModel.startCreating() } label: {
                         Label("New calendar", systemImage: "plus")
                     }
@@ -49,25 +61,12 @@ struct CalendarsScreen: View {
                             Label("Copy from this \(ExternalCopyModel.device)", systemImage: "iphone.and.arrow.forward")
                         }
                     }
+                } label: {
+                    Image(systemName: "plus")
                 }
-
-                // ⚠ Last, and absent entirely once reminders work (CA-8c). It is a one-time
-                // setup step, not a setting — putting it above the calendars would make the
-                // screen's subject look like permissions.
-                RemindersPermissionSection()
-            } else {
-                ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
-            }
-
-            // ⚠ Calendar has no settings screen; this management list is the nearest thing, so the
-            // legal entries sit at its end: the in-app privacy policy (App Store guideline 5.1.1(i);
-            // ios-release/Sources), then the open-source notices (docs/oss-licences.md).
-            Section {
-                PrivacyPolicyLink()
-                OpenSourceLicencesLink()
+                .accessibilityLabel("Add calendar")
             }
         }
-        .navigationTitle("Calendars")
         .refreshable { model.viewModel.refresh() }
         .task { await model.observe() }
         .task { await interop.observe() }

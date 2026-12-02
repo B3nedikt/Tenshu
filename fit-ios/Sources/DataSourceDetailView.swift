@@ -79,8 +79,8 @@ struct DataSourceDetailView: View {
                         // The switch reaches another device — the flag is ours and it syncs — but
                         // that device applies it when it next runs. Saying so stops the delay
                         // reading as a bug.
-                        Text(row.deviceLabel.map { "Applies the next time Fit opens on \($0)" }
-                             ?? "Check for new data each time Fit opens")
+                        Text(row.deviceLabel.map { String(localized: "Applies the next time Fit opens on \($0)") }
+                             ?? String(localized: "Check for new data each time Fit opens"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
