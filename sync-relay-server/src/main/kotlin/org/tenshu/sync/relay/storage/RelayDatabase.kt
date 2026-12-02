@@ -511,6 +511,62 @@ class RelayDatabase(
                     """.trimIndent(),
                 ),
             ),
+            // Which commerce accounts an owner's own devices used (threat model T-CB-15): the opaque
+            // per-owner value a closure record must match before the relay erases that owner.
+            Migration(
+                version = 2,
+                statements = listOf(
+                    """
+                    CREATE TABLE account_witness (
+                        owner_id  TEXT NOT NULL,
+                        witness   TEXT NOT NULL,
+                        device_id TEXT NOT NULL,
+                        PRIMARY KEY (owner_id, witness, device_id)
+                    )
+                    """.trimIndent(),
+                ),
+            ),
+            // *Stop sharing* (`shared-realm-lifecycle.md` §6.2): the master-signed deletion, its 7-day hold and
+            // how it ended. Kept when the realm is erased (`AccountErasure.KEPT_TABLES`): a member that
+            // reconnects later reads the signed record from it, and a re-posted deletion stays idempotent.
+            // ⚠ No content and no account: an opaque realm id, a public key, times and a signature.
+            Migration(
+                version = 3,
+                statements = listOf(
+                    """
+                    CREATE TABLE realm_end_record (
+                        realm_id          TEXT PRIMARY KEY,
+                        master_public_key BLOB NOT NULL,
+                        deleted_at        INTEGER NOT NULL,
+                        signature         BLOB NOT NULL,
+                        erases_at         INTEGER NOT NULL,
+                        state             TEXT NOT NULL,
+                        cancelled_through INTEGER,
+                        erased_at         INTEGER
+                    )
+                    """.trimIndent(),
+                    "CREATE INDEX realm_end_record_due ON realm_end_record(state, erases_at)",
+                    // The newest capability each admitted member holds: a stop must be newer (`RealmEnds.stop`).
+                    // ⚠ Nullable and added, so an older relay image still inserts admissions without it. ⚠⚠ Such a row,
+                    // and every row from before this migration, is pinned to the relay's clock by the first stop that
+                    // reads it (`MembershipRegistry.newestAdmittedCapability`), never left as "no floor".
+                    "ALTER TABLE member_admission ADD COLUMN capability_issued_at INTEGER",
+                ),
+            ),
+            // Owner closure, T-CB-15 residual 2 (`shared-realm-lifecycle.md` §7.4): per owner, the newest issue time of a
+            // credential one of its own devices presented. A contested closure is held while it is newer than the closure.
+            // ⚠ A new table only, so the previous relay image still starts on this database. Erased with the owner.
+            Migration(
+                version = 4,
+                statements = listOf(
+                    """
+                    CREATE TABLE owner_credential_issued (
+                        owner_id         TEXT PRIMARY KEY,
+                        latest_issued_at INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                ),
+            ),
         )
     }
 }

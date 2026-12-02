@@ -219,8 +219,10 @@ class CoreMlModelCacheTest {
     @Test
     fun tooLittleFreeSpaceIsRefusedBeforeAnythingIsUnpacked() {
         val compiler = RecordingCompiler()
+        // ⚠⚠ Both reads: `by` forwards a defaulted member too, so overriding one alone reads the real volume.
         val cramped = object : FileDatabase by fixtures.files {
             override fun availableSpaceBytes(): Long = 1024
+            override fun availableSpaceForUserRequestBytes(): Long = 1024
         }
         val cache: CoreMlModelCache = cacheWith(compiler, cramped)
         val steps = ArrayList<CoreMlPrepareStep>()

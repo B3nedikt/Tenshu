@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui.screens
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.MockContactsRepository
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.ContactDetails
@@ -63,7 +64,7 @@ class DetailEditorViewModelTest {
         vm.onDetailFieldChanged(DetailFieldKind.PHONE, 0, "+44 7700 900999")
         vm.onEditDetailsSaved()
 
-        val stored = repository.contacts().first().single().details
+        val stored = repository.loadedContacts().first().single().details
         assertEquals(listOf("+44 7700 900999"), stored.phones.map { it.value })
         assertNull(vm.uiState.value.editingDetails, "the editor closes on success")
     }
@@ -79,7 +80,7 @@ class DetailEditorViewModelTest {
         assertEquals(1, vm.uiState.value.editingDetails?.emails?.size)
         vm.onEditDetailsSaved()
 
-        assertTrue(repository.contacts().first().single().details.emails.isEmpty())
+        assertTrue(repository.loadedContacts().first().single().details.emails.isEmpty())
     }
 
     @Test
@@ -91,7 +92,7 @@ class DetailEditorViewModelTest {
         vm.onDetailFieldChanged(DetailFieldKind.PHONE, 0, "")
         vm.onEditDetailsSaved()
 
-        assertTrue(repository.contacts().first().single().details.phones.isEmpty())
+        assertTrue(repository.loadedContacts().first().single().details.phones.isEmpty())
     }
 
     @Test
@@ -105,7 +106,7 @@ class DetailEditorViewModelTest {
 
         assertEquals(
             listOf("+44 7700 900123"),
-            repository.contacts().first().single().details.phones.map { it.value },
+            repository.loadedContacts().first().single().details.phones.map { it.value },
         )
         assertNull(vm.uiState.value.editingDetails)
     }
@@ -120,7 +121,7 @@ class DetailEditorViewModelTest {
         vm.onNoteChanged("  met at the conference  ")
         vm.onEditDetailsSaved()
 
-        val stored = repository.contacts().first().single().details
+        val stored = repository.loadedContacts().first().single().details
         assertEquals("Tenshu Ltd", stored.organisation)
         assertEquals("met at the conference", stored.note)
     }

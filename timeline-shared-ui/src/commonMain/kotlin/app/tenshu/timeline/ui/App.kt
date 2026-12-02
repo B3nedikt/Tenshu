@@ -75,7 +75,6 @@ import app.tenshu.timeline.shared.resources.timeline_settings
 import app.tenshu.timeline.ui.screens.home.HomeTab
 import app.tenshu.ui.layout.AdaptiveNavItem
 import app.tenshu.ui.layout.AdaptiveNavScaffold
-import app.tenshu.timeline.ui.components.RealmStorageBannerHost
 import app.tenshu.timeline.ui.components.rememberRealmStorageState
 import org.tenshu.storage.common.RealmStorageState
 import androidx.compose.foundation.layout.WindowInsets
@@ -416,7 +415,6 @@ fun App(
             SuiteSyncBanner(
                 problem = syncProblem,
                 controlBanner = {},
-                storageBanner = { RealmStorageBannerHost(it) },
             )
             // ⚠ Below the reachability banner, not instead of it: "Control is gone" and "that
             // particular row has no app" are different facts and a user can be told both.

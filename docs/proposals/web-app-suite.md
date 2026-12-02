@@ -149,7 +149,7 @@ Contacts had each written, and both apps are retrofitted onto it. The runbook fo
 | Entry | What it holds |
 |---|---|
 | `/bridge` | `createApexBridge(ProxyMethod)`: the memoised `mountApexProxy` over `VITE_APEX_ORIGIN`, and typed `call` / `subscribe`. The subscribe is async setup with synchronous teardown. |
-| `/ui` | `AppErrorBoundary`, `RuntimeLeaseBanner` ("Use here"), `SyncHealthNotice` and `StreamNotice`. Each takes its copy as props, so Drive, which has no i18n, shares the markup with localised apps. |
+| `/ui` | `AppErrorBoundary`, `RuntimeLeaseBanner` ("Use here"), `SyncHealthNotice` and `StreamNotice`. Each takes its copy as props, so every app passes its own catalogue's sentences and shares the markup. |
 | `/live` | `useLive` + `createLiveContext`: Contacts' `LiveProvider` pattern. |
 | `/query` | `createAppQueryClient` (no retries) and `defineQueryKeys` (merges in `runtimeLease`). |
 | `/i18n` | `initAppI18n`: i18next + ICU, en/de/fr. |
@@ -377,8 +377,8 @@ build on:
 - **`ContactItem.verified` is Q2b's `verified`** (`connectedVerified`), no longer "any key VERIFIED".
 - **Live data:** the app subscribes once at the root (`LiveProvider`) and writes pushes into the query
   cache; a detail page is derived from the book, as natively. The invite reads stay snapshot + refetch.
-- **i18n:** `web/drive` has none, so Contacts follows the apex (i18next + ICU, en/de/fr, a key-parity
-  test).
+- **i18n:** `web/drive` had none then, so Contacts follows the apex (i18next + ICU, en/de/fr, a
+  key-parity test). Drive has since adopted the same setup (`web/drive/src/i18n.ts`).
 - **Not in the app:** the device address book (no browser API, §8.1); redeem-on-open, which stays on
   the apex's `/i#…` route; the own identity code (no client-readable op, run A).
 

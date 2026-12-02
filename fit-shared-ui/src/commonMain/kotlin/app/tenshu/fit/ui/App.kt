@@ -49,7 +49,6 @@ import app.tenshu.fit.shared.resources.fit_nav_home
 import app.tenshu.fit.shared.resources.fit_profile_title
 import app.tenshu.fit.shared.resources.fit_record_title
 import app.tenshu.fit.ui.components.ControlUnreachableBanner
-import app.tenshu.fit.ui.components.RealmStorageBannerHost
 import app.tenshu.reachability.UnreachableReason
 import app.tenshu.ui.feedback.AppControlUnavailableWall
 import app.tenshu.ui.feedback.AppControlCheckingGate
@@ -336,7 +335,6 @@ private fun MainShell(appViewModel: AppViewModel, openTargets: Flow<DataId>) {
                 SuiteSyncBanner(
                     problem = syncProblem,
                     controlBanner = { ControlUnreachableBanner(reason = it) },
-                    storageBanner = { RealmStorageBannerHost(it) },
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {

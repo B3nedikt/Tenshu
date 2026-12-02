@@ -96,13 +96,19 @@ compose.desktop {
         ffmRuntime?.let { javaHome = it }
         // The packaged twin of the `run` args: see PEER_GATE_JVM_ARGS.
         jvmArgs += PEER_GATE_JVM_ARGS
+        // Linux packages only: no JVM Attach API, which the Linux peer gate cannot see (see drive-desktop).
+        if (System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) {
+            jvmArgs += "-XX:+DisableAttachMechanism"
+        }
         mainClass = "app.tenshu.home.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuHome"
-            packageVersion = "1.0.1"
+            packageVersion = "1.0.5"
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/home.ico")) }
+            // The 1024 px tile scripts/linux-package.sh cuts the hicolor set from (see drive-desktop).
+            linux { iconFile.set(project.file("icons/linux/home.png")) }
             macOS {
                 // Pin the CFBundleIdentifier explicitly — the desktop IPC gate
                 // authenticates on the signed identifier, so it must not be left to the

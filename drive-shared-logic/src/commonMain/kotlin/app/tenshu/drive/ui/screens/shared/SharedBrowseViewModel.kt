@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.drive.data.RepositoryResult
 import app.tenshu.drive.data.SharedFolderEntry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,9 +16,9 @@ import org.tenshu.core.file.shared.SharedFile
 /**
  * Browses one shared realm's `SharedFile` tree
  * (`docs/proposals/drive-shared-realm-file-model.md` §6 Phase 3d.2b): lists the
- * children at [parentFileId] via [FilesRepository.browseSharedFolder], folders
- * drill in (the screen pushes a nested browse destination) and files open via
- * [FilesRepository.readSharedFile].
+ * children at [parentFileId] via [FilesRepository.browseSharedFolder]. Folders drill
+ * in (the screen pushes a nested browse destination), and a file opens on its own
+ * screen (`FilePreviewViewModel` over a shared source).
  *
  * **Realm-root unwrap.** A folder share is represented in the realm by a single
  * *wrapper* node at the realm root carrying the folder's name (3d.2b-i). So when
@@ -41,59 +42,54 @@ class SharedBrowseViewModel(
         load()
     }
 
+    /**
+     * SL-8's D10: re-read the listing every [RECHECK_MS] for as long as the caller runs: the screen calls it while it is
+     * shown (`LaunchedEffect`, SwiftUI `.task`), so it stops with the screen. Nothing pushes the owner's adds, edits and
+     * deletes to an open listing; before this a member saw them only after reopening the folder. ⚠ A failed re-read keeps
+     * what is shown.
+     */
+    suspend fun watchWhileShown() {
+        while (true) {
+            delay(RECHECK_MS)
+            read(keepOnError = true)
+        }
+    }
+
     private fun load() {
-        viewModelScope.launch {
-            when (val result = filesRepository.browseSharedFolder(realmId, parentFileId)) {
-                is RepositoryResult.Success -> {
-                    val entries = result.value
-                    val wrapper = entries.singleOrNull()
-                    if (parentFileId == SharedFile.ROOT_PARENT && wrapper != null && wrapper.isFolder) {
-                        unwrapInto(wrapper)
-                    } else {
-                        _uiState.update { it.copy(entries = entries, loading = false, error = false) }
-                    }
+        viewModelScope.launch { read(keepOnError = false) }
+    }
+
+    private suspend fun read(keepOnError: Boolean) {
+        when (val result = filesRepository.browseSharedFolder(realmId, parentFileId)) {
+            is RepositoryResult.Success -> {
+                val entries = result.value
+                val wrapper = entries.singleOrNull()
+                if (parentFileId == SharedFile.ROOT_PARENT && wrapper != null && wrapper.isFolder) {
+                    unwrapInto(wrapper, keepOnError)
+                } else {
+                    _uiState.update { it.copy(entries = entries, loading = false, error = false) }
                 }
-                is RepositoryResult.Error ->
-                    _uiState.update { it.copy(loading = false, error = true) }
             }
+            is RepositoryResult.Error ->
+                if (!keepOnError) _uiState.update { it.copy(loading = false, error = true) }
         }
     }
 
     /** Drill straight into the lone realm-root wrapper folder (see KDoc). */
-    private suspend fun unwrapInto(wrapper: SharedFolderEntry) {
+    private suspend fun unwrapInto(wrapper: SharedFolderEntry, keepOnError: Boolean) {
         when (val inner = filesRepository.browseSharedFolder(realmId, wrapper.fileId)) {
             is RepositoryResult.Success ->
                 _uiState.update {
                     it.copy(title = wrapper.name, entries = inner.value, loading = false, error = false)
                 }
             is RepositoryResult.Error ->
-                _uiState.update { it.copy(loading = false, error = true) }
+                if (!keepOnError) _uiState.update { it.copy(loading = false, error = true) }
         }
     }
 
-    /**
-     * Open a shared *file* (not a folder): fetch its bytes (OnDemand from the
-     * realm's content store, reassembled realm-key-aware) and surface them. v1
-     * shows a minimal readout (name + size); a rich in-app preview of shared-file
-     * bytes is a follow-up — the personal-FS image preview is path-keyed and a
-     * shared file has no personal path.
-     */
-    fun onFileClicked(entry: SharedFolderEntry) {
-        if (entry.isFolder) return
-        viewModelScope.launch {
-            when (val result = filesRepository.readSharedFile(realmId, entry.fileId)) {
-                is RepositoryResult.Success ->
-                    _uiState.update {
-                        it.copy(openedFile = OpenedSharedFile(entry.name, result.value.size))
-                    }
-                is RepositoryResult.Error ->
-                    _uiState.update { it.copy(error = true) }
-            }
-        }
-    }
-
-    fun onOpenedFileDismissed() {
-        _uiState.update { it.copy(openedFile = null) }
+    companion object {
+        /** How often an open shared folder re-reads its listing. A local read in Control, no relay call. */
+        const val RECHECK_MS = 10_000L
     }
 }
 
@@ -103,11 +99,4 @@ data class SharedBrowseUiState(
     val entries: List<SharedFolderEntry> = emptyList(),
     val loading: Boolean = true,
     val error: Boolean = false,
-    val openedFile: OpenedSharedFile? = null,
-)
-
-/** A shared file the user just opened (v1 minimal readout — see VM KDoc). */
-data class OpenedSharedFile(
-    val name: String,
-    val sizeBytes: Int,
 )

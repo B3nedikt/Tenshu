@@ -69,7 +69,7 @@ fun CollectionSectionScreen(
         topBar = {
             TopAppBar(
                 // Pets PT-3d: *People & pets* while pet recognition is on here (PT-D3).
-                title = { Text(if (section == CollectionSection.PEOPLE) peopleTitle(state) else section.title) },
+                title = { Text(if (section == CollectionSection.PEOPLE) peopleSectionTitle(peopleTitle(state)) else sectionTitle(section)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")

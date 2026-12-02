@@ -2,10 +2,10 @@ package app.tenshu.reachability
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,8 +14,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,6 +54,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [markReachable] from a read fold would be weaker evidence (a fold is not the executor's
  * classification of the round trip) and would skip the recovery below, because only the probe's
  * own flip runs that.
+ *
+ * **A reachable engine is re-checked on one signal: a call left unanswered** ([overdue]). A Control
+ * that is alive and bound but not answering — a frozen or wedged process — keeps its channel up, so
+ * [transportConnected] never drops, and the probe loop is idle while [state] is `true`. Nothing else
+ * would ever move the engine, and the app spins with no banner (`core-client-resubscription.md`
+ * §4.10). And **every probe has a deadline** ([PROBE_DEADLINE_MS]): a probe that does not answer
+ * in time has failed, whichever branch it ran on.
  *
  * **Recovery is active, not passive.** On a `false → true` probe flip the engine bumps
  * [readEpoch] — every read flow wrapped in [resubscribing] re-subscribes, so hung/dead streams
@@ -148,6 +159,39 @@ class ControlReachability(
      */
     private val answered: Flow<Unit>? = null,
     /**
+     * `TenshuClient.proxyOverdue` — one event per call still **unanswered** past its bound.
+     *
+     * ⚠⚠ **The only thing that re-checks an engine whose [state] is `true`**, and the only signal a
+     * Control that is alive and bound but frozen produces: its channel stays up, so
+     * [transportConnected] never drops, and its calls never end, so nothing is ever classified.
+     * Without it a reachable engine never probes again, and a hung read is a spinner with no banner
+     * (`core-client-resubscription.md` §4.10).
+     *
+     * ⚠ **A reason to re-check, never an answer** — the mirror of [answered]. A long upload is
+     * overdue too; it triggers one deadline-bounded [liveness] check, a healthy Control answers it,
+     * and nothing changes. Only a check that fails, or misses [PROBE_DEADLINE_MS], moves [state] to
+     * `false`.
+     *
+     * Silent on an in-process runtime. Absent, a frozen Control is reported only once the transport
+     * drops.
+     */
+    private val overdue: Flow<Unit>? = null,
+    /**
+     * `TenshuClient.proxyAlive` — a **store-free** ping: `true` alive, `false` gone, `null` this
+     * transport has none. What an [overdue] call asks, in place of [probe].
+     *
+     * ⚠⚠ **Why not [probe]: it cannot tell frozen from busy.** The probe is a store read, and under a
+     * big backup it queues behind the very calls that went overdue — measured on an emulator at
+     * ~6,000 photos, probes took up to 11.4 s and flipped Drive and Photos unreachable six times
+     * (`core-client-resubscription.md` §4.10). A ping is answered beneath Control's request handling,
+     * so a busy Control answers it at once and a frozen one never does.
+     *
+     * ⚠⚠ **Only for the overdue question.** Recovery still goes through [probe], because only a real
+     * read proves Control will *serve* — a Control refusing the session on a schema mismatch answers
+     * a ping perfectly well. `null`, or absent, falls back to [probe].
+     */
+    private val liveness: (suspend () -> Boolean?)? = null,
+    /**
      * Asks Control whether **this device belongs to a realm** — `true`/`false`, or `null` for
      * *cannot tell* (`ADR 0025` §Decision 8). Android and desktop wire it through
      * [realmPresence] to `getUnlockStatus().isLocked` then `getSyncStatus()`'s resident `ownerId`,
@@ -186,9 +230,53 @@ class ControlReachability(
      * ⚠ Only before the first verdict. A drop once Control has answered is still reported at once —
      * that is the case [transportConnected] exists for. And a Control that never binds (absent,
      * disabled) is still reported, [FIRST_CONNECT_GRACE_MS] late.
+     *
+     * ⚠⚠ **Extended while [bindPending] says a connect is on its way**, up to [pendingBindCapMs].
+     * Under load Control can take far longer than this grace to start: measured mid-backup on an
+     * emulator, a cold-started Contacts waited ~8 s for its binder and showed the banner for 5 s of
+     * it (`core-client-resubscription.md` §4.10).
      */
     private val firstConnectGraceMs: Long = FIRST_CONNECT_GRACE_MS,
+    /**
+     * `TenshuClient.proxyBindPending` — whether a connect is in flight. Read only inside the launch
+     * grace: past [firstConnectGraceMs], a pending bind keeps the verdict unknown (no banner) until it
+     * lands or [pendingBindCapMs] runs out. A bind the platform refused (Control absent or disabled)
+     * is not pending, so that case is still reported after the plain grace.
+     */
+    private val bindPending: (() -> Boolean)? = null,
+    /**
+     * The longest a pending bind can hold back a launch-time *not connected* ([PENDING_BIND_CAP_MS]).
+     * ⚠ A cap, not a guess at the connect time: a Control stuck starting (crash-looping in
+     * `onCreate`) keeps its bind pending for good, and must still be reported.
+     */
+    private val pendingBindCapMs: Long = PENDING_BIND_CAP_MS,
+    /** How long one probe may take before it counts as failed ([PROBE_DEADLINE_MS]). */
+    private val probeDeadlineMs: Long = PROBE_DEADLINE_MS,
 ) {
+
+    /** The probe loop's scope, which the probe itself runs in — see [probeWithinDeadline]. */
+    private val probeScope: CoroutineScope? = scope
+
+    /**
+     * The probe last started, while it may still be running. ⚠ Touched only from the probe loop,
+     * which is one coroutine, so it needs no lock.
+     */
+    private var outstandingProbe: Deferred<Boolean>? = null
+
+    /**
+     * The launch verdict was held past [firstConnectGraceMs] for a pending bind, or a
+     * [markUnreachable] was deferred by that hold. Either way a call may have failed before the
+     * connect, so the first `true` is a recovery ([readEpoch], [onRecovered]). Written from the
+     * transport collector and callers of [markUnreachable], read by the probe loop.
+     */
+    @kotlin.concurrent.Volatile
+    private var launchHeld = false
+
+    /** The [liveness] ping last started. ⚠ Touched only from the reachable branch's overdue loop. */
+    private var outstandingPing: Deferred<Boolean?>? = null
+
+    /** The realm read last started ([refreshControlHasRealm]). ⚠ Touched only from the realm loop. */
+    private var outstandingRealmRead: OutstandingRealmRead? = null
 
     private val _state = MutableStateFlow<Boolean?>(null)
 
@@ -455,6 +543,12 @@ class ControlReachability(
      */
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
+    /**
+     * [overdue]'s wake, kept apart from [wake]: that one is also fed by every answered call and every
+     * reconnect, which must not re-probe a healthy engine. Conflated for the same reason as [wake].
+     */
+    private val overdueWake = Channel<Unit>(Channel.CONFLATED)
+
     /** Bumped by [recheck]; the realm-read loop's wait between reads returns early on a bump. */
     private val recheckRequests = MutableStateFlow(0)
 
@@ -480,7 +574,21 @@ class ControlReachability(
                             wake.trySend(Unit)
                         } else {
                             // Not connected *yet* is not down — see [firstConnectGraceMs].
-                            if (_state.value == null) delay(firstConnectGraceMs)
+                            if (_state.value == null) {
+                                delay(firstConnectGraceMs)
+                                // …nor is a Control still starting under load: wait while its bind
+                                // is in flight. A connect ends this at once (`collectLatest`).
+                                var held = firstConnectGraceMs
+                                while (bindPending?.invoke() == true && held < pendingBindCapMs) {
+                                    launchHeld = true
+                                    delay(BIND_PENDING_POLL_MS)
+                                    held += BIND_PENDING_POLL_MS
+                                }
+                                // ⚠ The bind may have ended *by connecting* between the last poll
+                                // and here, with no suspension point for `collectLatest` to cancel
+                                // at: a `false` now would be a banner over a Control that just came.
+                                if (connected.value) return@collectLatest
+                            }
                             // Authoritative: nothing can reach a proxy across a dead channel.
                             _state.value = false
                         }
@@ -493,6 +601,11 @@ class ControlReachability(
                 launch { events.collect { wake.trySend(Unit) } }
             }
 
+            // Evidence in the other direction, and treated the same way. See [overdue].
+            overdue?.let { events ->
+                launch { events.collect { overdueWake.trySend(Unit) } }
+            }
+
             (controlHasRealm as? RealmProbe.Wired)?.read?.let { hasRealm ->
                 launch {
                     _state.collectLatest { reachable ->
@@ -501,6 +614,12 @@ class ControlReachability(
                             // fixed during it (the user set Control up), and the reachable
                             // branch that consults it is not live anyway.
                             _controlHasRealm.value = null
+                            // ⚠⚠ And so is a read still in flight: its answer predates the outage.
+                            // The [readEpoch] key alone does not cover this — the probe loop sets
+                            // `_state` before it bumps the epoch, and on a multi-threaded scope the
+                            // recovery's read can start in between and reuse it, so a late `true`
+                            // would release RECHECKING's held writes (ADR 0025 §8.6).
+                            outstandingRealmRead = null
                             // ⚠ `false` only — `null` is "never answered yet", and the launch
                             // pass must keep waiting through it (PENDING), not run (UNKNOWN).
                             // ⚠⚠ And never out of a HOLDING verdict: an outage is not an answer to the
@@ -575,8 +694,13 @@ class ControlReachability(
                         // Skip the round trip entirely while the channel is known down: it can
                         // only fail, and the transport already told us the answer it would give.
                         if (transportConnected?.value == false) continue
-                        if (probe()) {
-                            val wasDown = _state.value == false
+                        if (probeWithinDeadline()) {
+                            // A launch held past the grace is an outage for this purpose: a call
+                            // made in it may have given up on the connect wait, and only a
+                            // [readEpoch] bump re-runs it. ⚠ A prompt launch is not — every read
+                            // would be issued twice.
+                            val wasDown = _state.value == false || (_state.value == null && launchHeld)
+                            launchHeld = false
                             // ⚠⚠ Before `_state` and so before [onRecovered]: a gated app's
                             // recovery drain must see PENDING, not the outage's UNKNOWN, or it
                             // writes before the realm read has answered (§Decision 8.6).
@@ -591,10 +715,94 @@ class ControlReachability(
                             _state.value = false
                         }
                     }
+                } else if (overdue != null) {
+                    // Known good. Only a call left unanswered re-checks that — see [overdue].
+                    // An event from before this verdict is about a Control that has answered since.
+                    overdueWake.tryReceive()
+                    while (true) {
+                        overdueWake.receive()
+                        // A dead channel is the transport collector's to report, and at once.
+                        if (transportConnected?.value == false) continue
+                        // ⚠ Setting `false` restarts this collector on the outage branch above,
+                        // which owns recovery: the `false → true` flip there bumps [readEpoch], so
+                        // the reads that hung through the freeze are re-subscribed.
+                        if (!aliveWithinDeadline()) _state.value = false
+                    }
                 }
             }
         }
     }
+
+    /**
+     * One probe, bounded by [probeDeadlineMs]: one that has not answered in time has **failed**.
+     *
+     * ⚠⚠ **Abandoned, not cancelled — and that is the whole design.** The probe is an ordinary IPC
+     * read, and a Binder transaction blocks an IO thread inside `withContext(Dispatchers.IO)` that no
+     * cancellation reaches. A `withTimeout` around `probe()` would therefore wait for the very call it
+     * is giving up on, and a frozen Control would freeze the engine with it — the probe runs in its
+     * own coroutine on [probeScope] and only the *wait* for it is bounded.
+     *
+     * ⚠ **At most one in flight.** An abandoned probe still holds that thread; starting a fresh one
+     * every interval would pin one more for each tick Control stays frozen. A probe still
+     * outstanding is waited on again instead, and its completion wakes the loop, so a Control that
+     * thaws is seen at once rather than a whole interval later.
+     */
+    private suspend fun probeWithinDeadline(): Boolean {
+        val scope = probeScope ?: return safeProbe()
+        val running = outstandingProbe?.takeIf { it.isActive }
+            ?: scope.async { safeProbe() }.also { outstandingProbe = it }
+        // ⚠ `join`, then the outcome: a probe that ended cancelled — a CancellationException thrown
+        // by the probe itself, not ours — is a failed probe. `await` would rethrow it into the loop
+        // and end it quietly, leaving the engine unreachable with nobody probing.
+        val answer = withTimeoutOrNull(probeDeadlineMs) {
+            running.join()
+            if (running.isCancelled) false else running.await()
+        }
+        // ⚠ Only an ABANDONED probe wakes the loop when it ends. Waking on every completion would
+        // turn the outage loop's interval into a busy loop of probes that fail fast.
+        if (answer == null) running.invokeOnCompletion { wake.trySend(Unit) }
+        return answer ?: false
+    }
+
+    /**
+     * The overdue question — *is Control frozen?* — asked of [liveness], bounded by [probeDeadlineMs]
+     * and abandoned rather than cancelled on the same grounds as [probeWithinDeadline]. A ping that
+     * misses the deadline is a frozen Control; one this transport cannot send (`null`) falls back to
+     * [probeWithinDeadline].
+     *
+     * ⚠ At most one in flight, waited on again while it is outstanding. No wake on its completion:
+     * a miss moves [state] to `false`, and the outage branch then probes on its own.
+     */
+    private suspend fun aliveWithinDeadline(): Boolean {
+        val ping = liveness ?: return probeWithinDeadline()
+        val scope = probeScope ?: return safePing(ping) ?: probeWithinDeadline()
+        val running = outstandingPing?.takeIf { it.isActive }
+            ?: scope.async { safePing(ping) }.also { outstandingPing = it }
+        withTimeoutOrNull(probeDeadlineMs) { running.join() } ?: return false
+        // A ping that ended cancelled — its own CancellationException, not ours — has failed.
+        val alive = if (running.isCancelled) false else running.await()
+        return alive ?: probeWithinDeadline()
+    }
+
+    /** [liveness], with a throw read as *gone*: it runs in a child of the engine's scope. */
+    private suspend fun safePing(ping: suspend () -> Boolean?): Boolean? =
+        try {
+            ping()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
+    /** [probe], with a throw read as a failed probe: it now runs in a child of the engine's scope. */
+    private suspend fun safeProbe(): Boolean =
+        try {
+            probe()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
 
     /**
      * Moves [realmVerdict] to [next] unless it currently holds writes — PENDING, ABSENT or
@@ -649,43 +857,63 @@ class ControlReachability(
      * outage path resets it): one failed re-read while the wall is up must neither drop the wall for
      * a probe interval nor release the writes it holds.
      *
-     * ⚠⚠ The read is raced against [recheck], so a read hung in flight does not sit out its whole
-     * [REALM_READ_TIMEOUT_MS] before a "Try again" can do anything. A recheck
-     * newer than [rechecksSeen] cancels the read, and this returns `true` — *interrupted* — so the
-     * caller starts a fresh read at once. An interrupted read is **no answer**: it leaves
-     * [_controlHasRealm] and the verdict exactly as they were (a held verdict stays held), and its
-     * result is discarded even if it answered in the same instant, so nothing stale can land later.
+     * ⚠⚠ **Abandoned, not cancelled — the same rule as [probeWithinDeadline].** The read is two IPC
+     * calls, and a Binder transaction that Control never answers blocks an IO thread no cancellation
+     * reaches. Run as a child of a `coroutineScope` here, neither the timeout nor a recheck could
+     * end it: the scope waits for its children, so both gave up only when the hung call returned.
+     * The read therefore runs on [probeScope], and only the *wait* for it is bounded.
+     *
+     * ⚠⚠ The wait is raced against [recheck], so a read hung in flight does not sit out its whole
+     * [REALM_READ_TIMEOUT_MS] before a "Try again" can do anything. A recheck newer than
+     * [rechecksSeen] ends the wait and this returns `true` — *interrupted* — so the caller starts a
+     * fresh read at once. An interrupted read is **no answer**: it leaves [_controlHasRealm] and the
+     * verdict exactly as they were (a held verdict stays held), and its result is discarded even if
+     * it answered in the same instant, so nothing stale can land later.
+     *
+     * ⚠ A read that timed out is **waited on again**, not restarted — and one that answered after its
+     * wait ended is still taken — while it was started under the same recheck and the same [readEpoch]: an abandoned read still pins its thread, and a retry
+     * every backoff step would pin one more each time. A read from before a recheck or an outage is
+     * never reused — its answer may predate what the user just fixed in Control.
      */
     private suspend fun refreshControlHasRealm(probe: suspend () -> Boolean?, rechecksSeen: Int): Boolean {
-        var interrupted = false
-        val answer = try {
-            withTimeoutOrNull(REALM_READ_TIMEOUT_MS) {
-                coroutineScope {
-                    val read = async { probe() }
-                    val watcher = launch {
-                        recheckRequests.first { it != rechecksSeen }
-                        interrupted = true
-                        read.cancel()
-                    }
-                    try {
-                        read.await()
-                    } catch (e: CancellationException) {
-                        // Ours (the recheck) is "no answer"; anyone else's is a real cancellation.
-                        if (interrupted) null else throw e
-                    } finally {
-                        watcher.cancel()
-                    }
-                }
-            }
+        val scope = checkNotNull(probeScope) { "the realm loop runs only in the engine's scope" }
+        val generation = RealmReadGeneration(rechecksSeen, _readEpoch.value)
+        val running = outstandingRealmRead?.takeIf { it.generation == generation }?.read
+            ?: scope.async { safeRealmRead(probe) }.also { outstandingRealmRead = OutstandingRealmRead(generation, it) }
+        // Ends at the first of: the read completing, a recheck, the timeout. `join` is cancellable
+        // even when the read inside it is not.
+        withTimeoutOrNull(REALM_READ_TIMEOUT_MS) {
+            merge(
+                flow { running.join(); emit(Unit) },
+                recheckRequests.filter { it != rechecksSeen }.map { },
+            ).first()
+        }
+        // ⚠ Read after the race, not from it: a recheck in the same instant as the answer wins.
+        if (recheckRequests.value != rechecksSeen) {
+            running.cancel()
+            outstandingRealmRead = null
+            return true
+        }
+        val answer = if (running.isCompleted && !running.isCancelled) running.await() else null
+        if (running.isCompleted) outstandingRealmRead = null
+        _controlHasRealm.value = answer ?: if (_controlHasRealm.value == false) false else null
+        return false
+    }
+
+    /** [RealmProbe.Wired.read], with a throw read as *cannot tell*: it runs in a child of the engine's scope. */
+    private suspend fun safeRealmRead(probe: suspend () -> Boolean?): Boolean? =
+        try {
+            probe()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
         }
-        if (interrupted) return true
-        _controlHasRealm.value = answer ?: if (_controlHasRealm.value == false) false else null
-        return false
-    }
+
+    /** What a realm read was started under; one from another generation is never reused. */
+    private data class RealmReadGeneration(val rechecksSeen: Int, val readEpoch: Int)
+
+    private class OutstandingRealmRead(val generation: RealmReadGeneration, val read: Deferred<Boolean?>)
 
     internal companion object {
         /** A realm read is two local proxy round trips; one hung past this is "cannot tell". */
@@ -700,6 +928,25 @@ class ControlReachability(
          * also covers a Control that has to start for the bind.
          */
         const val FIRST_CONNECT_GRACE_MS: Long = 2_000L
+
+        /**
+         * The cap on [bindPending] holding a launch-time *not connected* back. Measured: ~8 s for a
+         * cold-started app's binder while Control was busy with a 6,000-photo backup on an emulator,
+         * so about twice that. Past it, a bind still pending is a Control that is not coming up.
+         */
+        const val PENDING_BIND_CAP_MS: Long = 15_000L
+
+        /** How often the launch grace re-reads [bindPending]: a local field, so cheap. */
+        const val BIND_PENDING_POLL_MS: Long = 250L
+
+        /**
+         * How long one probe may go unanswered before it has failed ([probeWithinDeadline]). A probe
+         * is one row over a local channel — milliseconds when Control is answering — so this only
+         * has to clear a Control that is slow, not one that is gone: generous, because a probe that
+         * misses it shows *"Can't reach Tenshu Control"*, and a launch against a Control still
+         * opening its store must not.
+         */
+        const val PROBE_DEADLINE_MS: Long = 10_000L
     }
 
     /** Waits out [probeIntervalMs], or returns early on a wake: a reconnect, an answer, or [recheck]. */
@@ -745,6 +992,16 @@ class ControlReachability(
      * converge on, at which point this can follow [markReachable] behind `internal`.
      */
     fun markUnreachable() {
+        // ⚠⚠ Not while a launch is held for a bind still in flight ([bindPending]): a launch read
+        // gives up after the client's 5 s connect wait and lands here, which put the banner over a
+        // Control that was only starting (Fit, Timeline, Maps call this from their folds). The hold
+        // reports on its own once the bind settles or its cap runs out, and the launch now counts as
+        // an outage for [readEpoch]. ⚠ That re-runs only reads built with [resubscribing] (Timeline,
+        // Maps); Fit consumes no read epoch, so its failed launch list stays failed until it re-reads.
+        if (_state.value == null && bindPending?.invoke() == true) {
+            launchHeld = true
+            return
+        }
         _state.value = false
     }
 

@@ -31,7 +31,8 @@ export function MarketingFooter({
     SITE_LANGUAGES.map(({ lang, name }) => ({ lang, name, href: landingPath(lang), current: lang === current }))
   return (
     <footer className="border-t border-line bg-surface-2">
-      <div className="mx-auto flex max-w-5xl flex-col gap-3 px-6 py-8 text-sm text-text-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      {/* Same width and side padding as MarketingHeader, so the footer lines up with the bar above. */}
+      <div className="mx-auto flex max-w-[92rem] flex-col gap-3 px-6 py-8 text-sm lg:px-8 text-text-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div>{t('footer.copyright', { year })}</div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           {staticMarkup ? <StaticThemeSwitch /> : <ThemeSwitch />}

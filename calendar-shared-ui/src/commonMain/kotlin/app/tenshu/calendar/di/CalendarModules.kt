@@ -106,10 +106,8 @@ fun calendarRepositoryModule(): Module = module {
  * about what today is. The composition root is where an ambient answer stops
  * being ambient and becomes an argument.
  *
- * ⚠ The device zone is read once per view-model construction, so an app left
- * open across midnight or flown across a timezone keeps yesterday's answer until
- * the screen is recreated. Acceptable for CA-2 and worth fixing when there is a
- * lifecycle hook to hang it on (CA-4).
+ * ⚠ This is only the view model's first answer. `FollowToday` keeps it current
+ * for as long as the screen is up.
  */
 fun calendarViewModelsModule(): Module = module {
     viewModel {

@@ -472,6 +472,28 @@ interface SyncManager {
      */
     fun getRealmEncryptionKeyPair(): SyncCryptoManager.KeyPair? = null
 
+    /** This device's stored key inside shared realm [realmId], or null. Default for test fakes. */
+    fun realmDeviceKey(realmId: String): RealmDeviceKey? = null
+
+    /** Keep this device's key inside shared realm [realmId] at rest. Default for test fakes. */
+    fun storeRealmDeviceKey(realmId: String, keyPair: SyncCryptoManager.KeyPair, admitted: Boolean) = Unit
+
+    /** Forget this device's key inside [realmId], because its access there ended. Default for test fakes. */
+    fun removeRealmDeviceKey(realmId: String) = Unit
+
+    /**
+     * The stored key for [realmId], or [mint]'s, stored in one step so two callers cannot end up on
+     * different keys. Default for test fakes.
+     */
+    fun getOrStoreRealmDeviceKey(realmId: String, mint: () -> SyncCryptoManager.KeyPair): RealmDeviceKey =
+        RealmDeviceKey(mint(), admitted = false)
+
+    /**
+     * Record that the relay admitted [publicKey] in [realmId]. Changes nothing unless that key is the
+     * one stored, so a reply landing after "Forget this device" cannot bring a key back.
+     */
+    fun markRealmDeviceKeyAdmitted(realmId: String, publicKey: ByteArray) = Unit
+
     /**
      * Returns whether synchronization is enabled.
      */

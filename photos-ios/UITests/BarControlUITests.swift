@@ -1,8 +1,8 @@
 import XCTest
 
 /// The Library's bar controls over photographs (photos-ios.md §8.21, rule 11): the density button
-/// and the selection's Cancel are the system's items at rest and clear glass over a dim, with a white
-/// label, while photographs lie under the bar.
+/// and the selection's Cancel are regular glass at rest and clear glass over a dim, with a white label,
+/// while photographs lie under the bar. One layout for both, so neither state moves them.
 ///
 /// Three claims: the state follows the SAME under-bar signal as the title; the control does not
 /// move, and stays hittable, when it changes; and over the brightest backdrop there is — every tile
@@ -116,11 +116,17 @@ final class BarControlUITests: XCTestCase {
         expectation(for: NSPredicate(format: "label != %@", before), evaluatedWith: density)
         waitForExpectations(timeout: 10)
 
-        // And back at the top it is the system's item again, where it was.
+        // And back at the top it is the resting control again, where it was.
         for _ in 0..<4 where density.identifier != "library-density" { drag(by: 320) }
         waitFor(density, identifier: "library-density")
         XCTAssertEqual(density.frame.midX, rest.midX, accuracy: 1)
         XCTAssertEqual(density.frame.midY, rest.midY, accuracy: 1)
+
+        // ⚠ At rest too the hit target is the item, not the glyph: its fill is clear there.
+        let atRest = density.label
+        density.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -16, dy: 0)).tap()
+        expectation(for: NSPredicate(format: "label != %@", atRest), evaluatedWith: density)
+        waitForExpectations(timeout: 10)
     }
 
     /// Settings' gear beside the density button (a build with Settings — here the `-photosModels`
@@ -178,5 +184,33 @@ final class BarControlUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(density.waitForExistence(timeout: 10), "the density button is back")
         XCTAssertFalse(cancel.exists)
+    }
+
+    /// A selection's actions take the bottom edge from the tab bar, which comes back with Cancel and
+    /// still gives way to a viewer opened afterwards.
+    func testTheTabBarGivesWayToASelection_andReturns() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("the bars share an edge from iOS 26") }
+        launch()
+        let collections = app.tabBars.buttons["Collections"]
+        let tile = app.descendants(matching: .any)["IMG_10003.jpg"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 20), "the grid")
+        waitUntil(collections, isHittable: true, "the tab bar at rest")
+
+        tile.press(forDuration: 1.0)
+        waitUntil(app.buttons["Add to Album"], isHittable: true, "the selection's action")
+        waitUntil(collections, isHittable: false, "the tab bar gives way")
+
+        app.buttons["Cancel"].tap()
+        waitUntil(collections, isHittable: true, "the tab bar returns")
+
+        tile.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["viewerPhoto"].waitForExistence(timeout: 15), "the viewer")
+        waitUntil(collections, isHittable: false, "the viewer still hides it")
+    }
+
+    private func waitUntil(_ element: XCUIElement, isHittable: Bool, _ what: String) {
+        let met = expectation(for: NSPredicate(format: "isHittable == %@", NSNumber(value: isHittable)), evaluatedWith: element)
+        met.expectationDescription = what
+        wait(for: [met], timeout: 10)
     }
 }

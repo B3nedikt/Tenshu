@@ -19,6 +19,7 @@ import org.tenshu.core.file.sync.FileSyncPreferences
 import org.tenshu.core.file.sync.SyncPolicy
 import org.tenshu.core.file.sync.SyncRuleSet
 import org.tenshu.core.file.ContentId
+import org.tenshu.core.file.system.hasDotSegment
 import org.tenshu.core.schema.isSubtypeOf
 import org.tenshu.core.schema.propertyRef
 import org.tenshu.core.time.clock
@@ -172,6 +173,8 @@ internal class OfflineKeeperImplementation(
         val emitter = syncBlockEmitterHolder?.fileContentEmitter
         val cached = mutableListOf<CachedFile>()
         for (path in paths) {
+            // ⚠ A dot-segment key holds no bytes of its own to count or evict.
+            if (hasDotSegment(path)) continue
             val size = fileDatabase.fileSize(path) ?: continue
             // ⚠⚠ **Bytes this device still owes the relay are not cache.** Deleting them loses the
             // only copy: the journalled emit names a `filePath` that no longer exists, so it can

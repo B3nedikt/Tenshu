@@ -232,7 +232,7 @@ object EventTimeGrammar {
     private val REPLY_FILLERS = setOf(
         "at", "around", "about", "maybe", "make", "it", "let's", "lets", "say", "how", "um", "uh",
         "ok", "okay", "please", "then", "sharp", "oclock", "o'clock", "the",
-    )
+    ).withCurlyApostrophes()
 
     /** "in an hour", "in 30 minutes", with the three positions it used. */
     private fun relativeOffset(words: List<String>): Pair<Long, Set<Int>>? {
@@ -304,7 +304,7 @@ object EventTimeGrammar {
     private fun hourWords(words: List<String>, index: Int): Set<Int> = buildSet {
         add(index)
         if (words.getOrNull(index - 1) == "at") add(index - 1)
-        if (words.getOrNull(index + 1) in setOf("am", "pm", "oclock", "o'clock")) add(index + 1)
+        if (words.getOrNull(index + 1) in setOf("am", "pm", "oclock", "o'clock", "o’clock")) add(index + 1)
     }
 
     private fun clockTime(candidates: List<String>, afternoon: Boolean?): Pair<Pair<Int, Int>, Int>? {
@@ -354,7 +354,7 @@ object EventTimeGrammar {
 
     private fun endsTheTime(words: List<String>, next: Int, dayParts: Set<Int>): Boolean {
         val word = words.getOrNull(next) ?: return true
-        return word in setOf("am", "pm", "oclock", "o'clock", "on", "next") ||
+        return word in setOf("am", "pm", "oclock", "o'clock", "o’clock", "on", "next") ||
             word in DAY_PART_ANCHORS ||
             next in dayParts ||
             (word == "in" && (next + 2) in dayParts)

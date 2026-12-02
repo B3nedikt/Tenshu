@@ -5,6 +5,9 @@ import org.tenshu.core.TString
 import org.tenshu.core.UnsupportedOperationError
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.ingest.client.ingestService
+import org.tenshu.core.getOrNull
+import org.tenshu.core.ingest.PickSecurityScopedFolder
+import org.tenshu.core.ingest.countSecurityScopedFolderMedia
 import org.tenshu.core.ingest.pickSecurityScopedFolder
 
 /**
@@ -26,6 +29,8 @@ class ControlOwnedBackupFolderGrants(
             is TResult.Failure<*> ->
                 if (result.error is UnsupportedOperationError) {
                     BackupFolderPickResult.Unavailable
+                } else if (PickSecurityScopedFolder.Refusal.isOwnDriveLocation(result.error)) {
+                    BackupFolderPickResult.RefusedOwnDrive
                 } else {
                     BackupFolderPickResult.Failed
                 }
@@ -33,4 +38,7 @@ class ControlOwnedBackupFolderGrants(
         }
 
     override suspend fun release(id: String) = Unit
+
+    override suspend fun mediaCount(id: String): Int? =
+        client.ingestService.countSecurityScopedFolderMedia(id).getOrNull()?.get()?.toInt()
 }

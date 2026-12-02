@@ -1,6 +1,6 @@
 # Semantic Permissions — Request Templates and Capability Grants
 
-**Status:** Proposal (2026-11-17); SP-D5 and SP-D6 decided 2026-11-20 (SP-Q1), SP-D7 and SP-D8 decided 2026-11-20 (SP-Q2, SP-Q3). Nothing here is built, and SP-D1–D4 are not decided. It refines
+**Status:** Proposal (2026-11-17); SP-D5 and SP-D6 decided 2026-11-20 (SP-Q1), SP-D7 and SP-D8 decided 2026-11-20 (SP-Q2, SP-Q3). SP-D1–D4 were reviewed against the code and amended 2026-11-23 (their *Amended* notes); they await the maintainer's acceptance, and SP-Q5 is proposed. Nothing here is built. It refines
 [`tenshu-rei.md`](tenshu-rei.md) §2.2, whose unit is the `(service, operation)` pair, and it is
 the prerequisite [`mia-query-layer.md`](mia-query-layer.md) §23 (MQ-D11) names: a composable query
 cannot be granted with the permissions that exist today.
@@ -21,7 +21,7 @@ Control permission widget (§3.3 there), grant storage and sync (`AppGrant`, as 
 | Scope as an injected `.search { }` | decided (Rei Q13), not built | — |
 | Dynamic chains | decided (Rei Q14): check the **resolved** op at dispatch | The install-time manifest cannot enumerate what a chain can do. |
 | Mia's grants | `MiaSource` → `mia.grant.<source>` booleans (one per source; the calendar write tier was removed 2026-11-19) | Per service only. |
-| Mia's checker | `MiaChainValidator.Policy`: op and service allowlists, a field-use table (`FieldUse` PROJECT/FILTER/SORT/TRAVERSE), bounds | A hand-maintained constant. Predicates, sort keys and traversals are checked since 2026-11-17 (§3.2). |
+| Mia's checker | `MiaChainValidator.Policy`: op and service allowlists, a field-use table (`FieldUse` PROJECT/FILTER/SORT/AGGREGATE/TRAVERSE), bounds | A hand-maintained constant. Predicates, sort keys and traversals are checked since 2026-11-17 (§3.2). |
 | Caller identity on desktop | `UnixSocketServer` names a peer by the app id its code signature attests (`desktop-ipc-client-identity.md` P2; MSIX package identity on Windows); an unattested peer gets a unique `unattested-…` id | ⚠ Corrected 2026-11-20: this row said the id was hardcoded, and SP-Q2 waited on it. It no longer blocks anything. |
 
 So the platform has a permission *vocabulary* and no permission *boundary*. Whatever this doc
@@ -49,6 +49,12 @@ that as a residual. This proposal removes it by making the callstack the unit, i
 ⭐ **One walker, two matchers.** Both are checked by walking the same callstack at proxy dispatch,
 the chokepoint Rei Q14 already names (where exactly: SP-D7, the executor's entry). ⚠ A template is **not** converted into a capability set:
 that would forget the structure and allow the template's parts to be recombined.
+
+**Amended 2026-11-23 — the walker fails closed.** `MiaChainValidator.walk` ends in `else -> Unit`:
+any node type it does not know counts as a literal, including a composite holding references, and a
+dynamic property's `params` are not walked. That is tolerable while Mia composes its own chains. ⚠⚠
+A guard over requests an app wrote must refuse every node it does not recognise, and walk every
+param.
 
 ### SP-D2 — Request templates: the app's exact requests, with placeholders
 
@@ -81,6 +87,36 @@ The template is that callstack with `?text` and `?n` as typed placeholders.
   "/Photos" }` into the matched template before execution. Templates make Q13's
   scope-completeness invariant checkable per template rather than per op.
 
+**Amended 2026-11-23 — what a template may vary.** Exact matching cannot describe Drive's main
+listing. `navigateTo` adds one `search` hop per folder level, so the callstack's length follows the
+path; `listingOrder` has 4 keys × 2 directions; Photos' library read switches its predicate **and**
+its projection together on `imagesOnly`. Photos' `contentId oneOf ids` carries a list whose length
+varies. And `readLibrary` takes a caller's extra `filter`, which is simply one more template per
+call site. A text scan of every `*-shared-logic` found no other kind of variation. ⚠ A scan proves
+little: SP-D5's recording check is what shows it. So a template has three kinds of parameter:
+
+| Parameter | Example | How it is built | How it is matched |
+|---|---|---|---|
+| **Value** | `text: String`, `n: Int /* 1..200 */`, `ids: List<String> /* ≤ 500 */` | a marker in a value position | unify, check type and constraint (for a list, its length too) |
+| **Closed** (enum or Boolean) | `sort: FileSort`, `imagesOnly: Boolean` | the body runs **once per value**, and each run is a *variant* | the request must equal one variant |
+| **Repeated** | `repeat(levels) { level -> search<Folder> { path equalTo level }.ifEmptyError().files }` | the hop is recorded once | 0..`max` copies of the hop, each with its own values |
+
+- ⭐ **A closed parameter is plain Kotlin.** The body may `when` on it. Because each value yields a
+  whole variant, things that vary *together* stay together: `imagesOnly` cannot pair one predicate
+  with the other projection, which two independent choices would allow.
+- ⚠ **Variants multiply, so they are capped at build time.** The cap keeps a template reviewable.
+- ⚠ **`repeat` is bounded and holds no closed parameter.** Its hop is one fixed shape.
+- ⚠⚠ **A value derived inside the body loses its marker.** `cursor + 1` or `"$prefix/$segment"` on
+  a marker is no longer the marker. Values are computed *before* the template is called, and a
+  declared parameter whose marker is missing from the recording fails the build.
+- ⚠ **Not to be confused with the DSL's `oneOf` predicate**, which is an *or* over values at
+  evaluation time.
+
+**Two more rules.** ⚠⚠ A scope predicate is injected **at the source, ahead of every `drop` and
+`take`**: after a window it returns short pages and misplaces rows. And the requests every app
+sends to run at all (`AnnounceSession` and its like) are a **platform baseline** granted by being a
+Tenshu app, never listed in each manifest.
+
 How templates are produced is SP-D5, and what is hashed and signed is SP-D6.
 
 ### SP-D3 — Capability grants: what a planner may reach, and how it may use it
@@ -94,6 +130,7 @@ A capability grant is a set over the schema graph:
 | **project** a field, property or relation | id, per composite | `fieldUses` PROJECT |
 | **filter** on a field or property | id, per composite | `fieldUses` FILTER |
 | **sort** by a field or property | id, per composite | `fieldUses` SORT |
+| **aggregate** a field or property (`sumOf`, `minOf`, `maxOf`) | id, per composite | `fieldUses` AGGREGATE |
 | **traverse** a relation | id, per composite | `fieldUses` TRAVERSE |
 | **bounds** | rows, steps, nesting depth, a bounding param per list op | `maxRows`, `maxSteps`, `maxNestingDepth`, `boundingOperations` |
 | **row scope** (optional) | an injected predicate, as in SP-D2 | — |
@@ -115,6 +152,14 @@ A capability grant is a set over the schema graph:
   the user's own access, and Mia's grants are a *delegation* (Rei §4's open problem). This doc
   states the bound and leaves delegation chains to that proposal.
 
+**Amended 2026-11-23 — a bound must be terminal, and is not a secrecy limit.** The threat model
+(T-MQ-01) says a chain needs a *terminal* `take`. ⚠⚠ `MiaChainValidator.validate` sets `bounded` on
+a `take` **anywhere**, so `take(10)` followed by a traversal passes and can return far more than
+`maxRows`. The grammar does not build that today; a model filling a `Query` could. Nothing that can
+expand the row count may follow the bound. ⚠ Bounds limit one request's **cost**. Repeated requests
+can still page through everything the grant allows, so a bound never stands in for not granting a
+field.
+
 ### SP-D4 — Both kinds render to sentences derived from the DSL
 
 A user consents to sentences, and today those are hand-written (`AppPermission.humanLabel`). Both
@@ -124,16 +169,23 @@ never a generator.
 
 - Every schema element the walker can meet carries a **noun or verb phrase**: services ("your
   files"), relations ("the files in a folder"), fields ("its name"), ops ("search … by …").
-- A **template** renders by walking it: *"Search your files by name and see each file's path and
-  date, up to 200 at a time."*
-- A **capability grant** renders grouped by composite and use: *"Read your files' names, paths
-  and dates, and search by name. Never their contents."* A filter capability renders as a read
-  (SP-D3).
-- `humanLabel` becomes an **override** for the cases a derived sentence reads badly, never the
+- A **template** renders by walking it, and a **capability grant** by grouping its set. A filter
+  capability renders as a read (SP-D3).
+- `humanLabel` becomes an **override** for the cases a derived rendering reads badly, never the
   only source. A test pins that every template and every shipped grant renders without one.
 
-⚠ These phrases are user-facing strings and go through the i18n pipeline like any other. A German
-consent sentence is composed from German phrases, not translated after composition.
+**Amended 2026-11-23 — a structured list, not composed sentences.** ⚠ Sentences composed from
+phrases do not survive German, where one noun changes with case (*deine Dateien*, *die Namen deiner
+Dateien*). The rendering is a list of plain labels:
+
+> **Your files** — See: name, path, date · Search by: name · Up to 200 at a time · Never: contents
+
+- **Translators handle labels in their base form**, through the i18n pipeline like any other string.
+- **Only grantable elements need a label** (SP-D8's ceiling), not all 648 composites. An element
+  with a ceiling and no label fails a test.
+- ⚠⚠ **`humanLabel` is first-party only.** On a third-party manifest it would let a developer write
+  the consent text for their own permissions, so a harmful one could read as harmless. A third
+  party's consent is always the derived rendering.
 
 ### SP-D5 — Templates are written once, in one Kotlin file, and a Gradle plugin builds the manifest
 
@@ -162,9 +214,10 @@ object DrivePermissions : PermissionSet {
 - ⚠⚠ **A marker outside a value position fails the build.** A marker that reaches a field, a
   relation, an op id or a projection is SP-D2's forbidden template, and generation is where it is
   caught: mechanically, not by review.
-- ⚠ **A template body must not branch on its parameters.** Evaluation records the one branch the
-  markers take. The other branch's request then matches no template and is refused at dispatch, so
-  the failure is closed, but it is a failure. Two shapes are two templates.
+- ⚠ **A template body may branch only on a closed parameter** (amended 2026-11-23, SP-D2), which
+  is evaluated once per value. A branch on a *value* parameter records the one path the marker
+  takes. The other path's request then matches no template and is refused at dispatch, so the
+  failure is closed, but it is a failure.
 - **The `PermissionSet` lives in its own small module** that depends only on the `-common` modules
   of the services it reaches, so the plugin can compile and run it on the JVM without building the
   app. The app depends on that module like any other.
@@ -320,6 +373,36 @@ secret, and a second planner would restate it.
   are where SP-D4's phrases ("your files", "its name") and `mia-query-layer.md` CL-Q4's semantic
   param types belong.
 
+### SP-Q5 — Proposed: a template must also fit the grant
+
+**Proposed 2026-11-23, not decided.** Templates and capabilities answer different questions, so an
+app request would have to pass **both**:
+
+1. **Shape:** it matches a declared template variant (SP-D2).
+2. **Reach:** that template's *footprint*, the services, fields and uses it touches, computed once
+   at build time, lies inside **the service's ceiling ∩ the user's current grant** (SP-D8).
+
+| | Template only | Capability only | **Both** |
+|---|---|---|---|
+| Stops an undeclared request shape | yes | no | yes |
+| Stops recombining allowed parts in one request (filter on X, return Y) | yes | no | yes |
+| A service can forbid a field to every app | no | yes | yes |
+| A user can revoke "file dates" once, across all templates | no | yes | yes |
+| Consent is one short list, not dozens of templates | no | yes | yes |
+
+- **SP-D1's rule stands.** The footprint is *derived from* a template and never replaces it:
+  enforcement still matches the structure.
+- **The second check is cheap**: a set lookup on a precomputed footprint.
+- **The consent list (SP-D4) is the union of the footprints.**
+- ⚠ **A revocation disables every template that needs the field**, so an app must handle a typed
+  refusal on a read that used to work.
+- ⚠ **`AppGrant` is keyed `(app, service, operation)` and has no field or use.** Per-capability
+  revocation needs a reshape, with a version bump and migration (House Rule 9).
+- ⚠⚠ **Neither layer stops two things.** An app can join the results of two allowed requests
+  itself, so a template limits what one request does, not what the app ends up knowing. And nothing
+  here controls what an app does with data it was legitimately given: that stays with the platform
+  sandbox and network red flags (Rei §2.2) and with human evaluation.
+
 ---
 
 ## 2. How the two meet in Mia
@@ -398,5 +481,6 @@ What stays open is SP-D3's *derivation*: the table is still a hand-written const
   `clientId` it waited on was already fixed (§0).
 - ~~**SP-Q3 — capability tables per source.**~~ **Decided 2026-11-20: SP-D8.** The service's ceiling
   ∩ the planner's needs ∩ the user's switches.
+- **SP-Q5 — template ∩ capability.** Proposed above; the maintainer decides.
 - **Threat model.** Amended 2026-11-20 as §8.26 (T-SP-01–03), recording the boundary as decided
   and **not in force**. T-SP-01 is tightened with the first enforcing code (House Rule 2).

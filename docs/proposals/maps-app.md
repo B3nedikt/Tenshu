@@ -101,6 +101,10 @@ D1 (§2) and the basemap posture (§3) are locked. D2–D4 were **settled by the
   haven't been") is gated on `:place-service` geocoding
   ([`timeline-services.md`](timeline-services.md) P4, **not built**) and shows an explicit
   "coming" state — never a broken box.
+  ⚠ **Native (Compose + iOS) has no search button and no "Add a place" / "New list" row** until
+  one has a real destination (removed 2026-11-27; they were inert taps, CO-D7). A place is minted by
+  Timeline's capture + `PlaceReconciler`, and a saved list has no field to live in, so the empty tabs
+  say where their contents come from instead. `PlacesScreenControlsTest` pins the clickable set.
 
 ## 5. Dependencies
 
@@ -182,14 +186,13 @@ begin until it lands. D2/D3/D4 (§4) gate specific phases as noted.
 - **Ph5 — Screens + Ph6 — Navigation.** ✅ In this PR (Ph5+Ph6 folded — inseparable for a
   runnable app, as Timeline found). `ui/screens/places/PlacesScreen` — small-caps top bar +
   `SecondaryScrollableTabRow` over the four tabs (Your places / Saved / For you / Contribute),
-  list-first per tab (Your = label-chip cards + Add-a-place; Saved = per-list cards of
-  `PlaceRow`s w/ bookmark toggle + New list; For you = `RecommendedCard` w/ reason chip +
-  photo strip + Save/Dismiss; Contribute = action cards + the D3 queued-stub note). Wired to
+  list-first per tab (Your = label-chip cards; Saved = per-list cards of
+  `PlaceRow`s w/ bookmark toggle — the Add-a-place / New list rows were removed, see D4; For you = `RecommendedCard` w/ reason chip +
+  photo strip + Save; Contribute = descriptive cards, no chevron, + the D3 queued-stub note). Wired to
   `PlacesViewModel`. `ui/screens/detail/PlaceDetailScreen` wraps the **embeddable
   `PlaceDetailContent`** (D2 — no VM dependency; Timeline & Photos call it directly): MapSnippet
-  stub + on-device line + identity (owner label chip / bookmark toggle) + action pills
-  (Edit·Directions·Share for yours; Save·Directions·Share otherwise) + `VisitHistory` + "First
-  seen {date}" + Directions hand-off note + `PhotoStrip` + the "Trips through here → Timeline"
+  stub + on-device line + identity (owner label chip / bookmark toggle) + a Save pill (not on
+  your own places) + `VisitHistory` + "First seen {date}" + `PhotoStrip` + the "Trips through here → Timeline"
   cross-link (routes are Timeline's, D1). `ui/navigation/Destination` (`Places` / `PlaceDetail`)
   + `App()` = `KmpNavHost` over the back stack (`today` sourced from the mock anchor at the root
   so screens stay store-agnostic). New strings + `mediumDateText` (localised month names).
@@ -391,9 +394,10 @@ What every item shares: a browser tab is a **foreground-only sync peer** with no
 
 ### 4. Directions / open in another app
 
-- **Native today:** the *Directions* pill is **inert** (`PlaceDetailScreen`'s `ActionPill(…) {}`),
-  with a note promising a hand-off "to your system navigation app"; §3 defers the hand-off with the
-  Navigate tab. Nothing is built.
+- **Native today:** no *Directions* control and no hand-off note (removed 2026-11-28 with *Edit*,
+  *Share*, For you's *Dismiss* and Contribute's chevrons: each was drawn with no handler, and a tap
+  that does nothing is worse than none, CO-D7). §3 defers the hand-off with the Navigate tab; renaming
+  lives in Timeline. Bring a control back only with the flow behind it.
 - **Can:** a `geo:lat,lng` link (handled by Android Chrome; desktop browsers mostly do nothing), or
   copy the coordinates (Clipboard API `navigator.clipboard.writeText`). A link to Google / Apple Maps
   is a **third-party egress the user's click performs**, carrying the coordinate.

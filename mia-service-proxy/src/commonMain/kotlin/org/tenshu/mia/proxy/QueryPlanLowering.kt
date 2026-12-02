@@ -18,6 +18,7 @@ import org.tenshu.calendar.CalendarService
 import org.tenshu.calendar.QueryOccurrences
 import org.tenshu.core.health.HealthService
 import org.tenshu.core.health.Workout
+import org.tenshu.core.Get
 import org.tenshu.core.equalTo
 import org.tenshu.core.oneOf
 import org.tenshu.core.collection.list.sortByDescending
@@ -26,6 +27,8 @@ import org.tenshu.core.place.Place
 import org.tenshu.core.place.PlaceService
 import org.tenshu.core.timeline.Moment
 import org.tenshu.core.timeline.TimelineService
+import org.tenshu.inference.FilesContaining
+import org.tenshu.inference.AmountMention
 import org.tenshu.inference.InferenceService
 import org.tenshu.inference.MediaLabel
 import org.tenshu.inference.PhotosLike
@@ -35,11 +38,18 @@ import org.tenshu.home.device.HomeDeviceService
 import org.tenshu.core.core.findOperation
 import org.tenshu.core.core.schemaProvider
 import org.tenshu.core.file.CreatedAt
+import org.tenshu.core.file.ContentHash
 import org.tenshu.core.file.File
 import org.tenshu.core.file.files
 import org.tenshu.core.file.Name
 import org.tenshu.core.file.name
 import org.tenshu.core.file.FileService
+import org.tenshu.core.file.Preview
+import org.tenshu.core.file.Thumbnail
+import org.tenshu.core.file.path
+import org.tenshu.core.collection.list.search
+import org.tenshu.core.ifEmptyError
+import org.tenshu.core.relation.eager
 import org.tenshu.core.file.Folder
 import org.tenshu.core.file.system.FileSystem
 import org.tenshu.core.timeline.SubjectRef
@@ -104,6 +114,12 @@ internal class QueryPlanLowering(
         // is indexed, and `AskMiaImplementation` has to carry that reason to the user rather than
         // flattening it into "no matches".
         is QueryPlan.FindPhotosLike -> lowerPhotosLike(plan.text, plan.limit)
+        // ⚠⚠ The second read that can REFUSE, on `photosLike`'s pattern (CS-D9): `filesContaining`
+        // throws `ContentSearchUnavailable` for a switched-off, unindexed or index-less device.
+        is QueryPlan.FindFilesContaining -> lowerFilesContaining(plan.text, plan.limit)
+        // ⭐ A4, stage ONE: which documents mention it, as many as the search returns. The amounts
+        // come from [lowerMentionsOnLines] / [lowerTotalMentions] once their content ids exist.
+        is QueryPlan.SumPaid -> lowerFilesContaining(plan.text, FilesContaining.MAX_RESULTS)
         is QueryPlan.FindWorkouts -> lowerFindWorkouts(plan)
         is QueryPlan.FindDevices -> lowerFindDevices(plan)
         // ⭐ A device COMMAND lowers to the same read as a device question. The write is not
@@ -132,6 +148,7 @@ internal class QueryPlanLowering(
         is QueryPlan.RunRoutine -> null
         // ⚠ Nothing was resolved, so there is nothing to read (`MiaActionOffer.WITHHELD`).
         is QueryPlan.ActionWithheld -> null
+        is QueryPlan.Dismissed -> null
         // ⚠ A question back is never a read: it waits for a reply (§25).
         is QueryPlan.Clarify -> null
         is QueryPlan.NoMatch -> null
@@ -206,6 +223,18 @@ internal class QueryPlanLowering(
             findOperation<PhotosLike>(PhotosLike.ID).photosLike(text, limit)
         }
 
+    /**
+     * Inside documents (CS-D9): the CS-1 `filesContaining` op, `photosLike`'s shape — an op,
+     * because a ranked full-text match is no predicate the chain DSL has.
+     *
+     * ⚠ The op caps its own answer at [FilesContaining.MAX_RESULTS]; a widened call asks for more
+     * and gets that many, which the live-file loop reads as "exhausted" and stops.
+     */
+    fun lowerFilesContaining(text: String, limit: Int): List<Data> =
+        chainOver<InferenceService>(InferenceService.ID) {
+            findOperation<FilesContaining>(FilesContaining.ID).filesContaining(text, limit)
+        }
+
     fun lowerLabelSearch(text: String, limit: Int): List<Data> =
         chainOver<InferenceService>(InferenceService.ID) {
             labels
@@ -240,6 +269,56 @@ internal class QueryPlanLowering(
                 .getAll()
         }
     }
+
+    /**
+     * A4: which of [paths] are live, untrashed files, **with their content hash** — the existence
+     * read plus the one thing a sum needs that a citation does not: two uploads of the same bytes
+     * (emailed, then saved again) are two contents with one hash, and a receipt must count once.
+     * Runs under [CONTENT_HASH_POLICY], fixed like [EXISTENCE_POLICY], for the same reason.
+     */
+    fun lowerLiveFilesWithHashes(paths: List<String>): List<Data> {
+        require(paths.size <= EXISTENCE_CHUNK) { "at most $EXISTENCE_CHUNK paths per existence read" }
+        return chainOverFileService {
+            defaultFileSystem.root.files
+                .traverse()
+                .filter<File> { path oneOf paths }
+                .take(paths.size)
+                .select {
+                    fields(File.Field.PATH)
+                    relations(File.ContentHash)
+                }
+                .findOperation<GetAll<File>>(GetAll.ID)
+                .getAll()
+        }
+    }
+
+    /**
+     * A4, stage two: the amount mentions of [contentIds] on a line naming [text]. ⚠ Whole rows, at
+     * most [limit] — a caller that gets [limit] back cannot know it saw them all, and must say so
+     * rather than add them up. Runs under [MENTIONS_POLICY].
+     */
+    fun lowerMentionsOnLines(contentIds: List<String>, text: String, limit: Int): List<Data> =
+        chainOver<InferenceService>(InferenceService.ID) {
+            amountMentions
+                .filter<AmountMention> { contentId oneOf contentIds }
+                .filter<AmountMention> { line.contains(text, ignoreCase = true) }
+                .take(limit)
+                .findOperation<GetAll<AmountMention>>(GetAll.ID)
+                .getAll()
+        }
+
+    /** A4's fallback when no line names the thing: the documents' `total` lines. */
+    fun lowerTotalMentions(contentIds: List<String>, limit: Int): List<Data> =
+        chainOver<InferenceService>(InferenceService.ID) {
+            amountMentions
+                .filter<AmountMention> { contentId oneOf contentIds }
+                // Every kind of total: an invoice's, an offer's, an installment's (§4.5). The answer
+                // decides what each kind may add.
+                .filter<AmountMention> { role!! oneOf AmountMention.Roles.TOTALS }
+                .take(limit)
+                .findOperation<GetAll<AmountMention>>(GetAll.ID)
+                .getAll()
+        }
 
     private fun lowerFindWorkouts(plan: QueryPlan.FindWorkouts): List<Data> =
         chainOver<HealthService>(HealthService.ID) {
@@ -369,6 +448,64 @@ internal class QueryPlanLowering(
                 .getAll()
         }
 
+    /**
+     * The preview of one cited file (`mia-query-layer.md` §27), for `previewMiaHit`.
+     *
+     * ⚠⚠ **Never validated, and never planned.** It is not a chain a plan can produce: the op
+     * builds it only for a path the registry says an answer cited, under a `FILES` grant checked
+     * at call time. MQ-D10's "content bytes no" still holds for every chain the planner emits.
+     *
+     * ⚠ `eager(...)` is load-bearing: `File.Preview` is deferred by default, so without it the
+     * read is always null (`core-deferred-properties.md`). Reached through the parent folder, a
+     * point read per level, never a walk of the realm.
+     */
+    fun lowerFilePreview(path: String, width: Int, height: Int): List<Data> =
+        chainOverFileService {
+            defaultFileSystem.root.files
+                .navigateTo(path.substringBeforeLast('/'))
+                // ⚠ `search`, not `filter`: a direct-child key lookup the proxy serves as a point
+                // read. `filter` materialises every child, so a 10k-photo folder cost a full scan
+                // per row (Drive's `readPreview` has the same shape).
+                .search<File> { this.path equalTo path }
+                .select { relations(eager(File.Preview(width = width, height = height))) }
+                .findOperation<Get<File>>(Get.ID)
+                .get()
+        }
+
+    /**
+     * Projects the file's LIST thumbnail rung, which pulls it when missing into the local cache
+     * (`SyncStrategy.OnDemand`): `File.Preview` never fetches on its own. ⚠ A separate read from
+     * [lowerFilePreview], as in Drive: within one select `File.Preview` resolves first.
+     */
+    fun lowerThumbnailPull(path: String): List<Data> =
+        chainOverFileService {
+            defaultFileSystem.root.files
+                .navigateTo(path.substringBeforeLast('/'))
+                .search<File> { this.path equalTo path }
+                // ⚠ The LIST rung only: `previewMiaHit` never asks above it, so pulling the larger
+                // rung too would be a second download per row for bytes nothing draws.
+                .select { relations(File.Thumbnail) }
+                .findOperation<Get<File>>(Get.ID)
+                .get()
+        }
+
+    /**
+     * Segment-wise: each `search` is a direct-child key lookup, a point read per level (the same
+     * private helper Drive and Photos keep).
+     */
+    private fun TList<File>.navigateTo(parentPath: String): TList<File> {
+        val parent = parentPath.ifEmpty { "/" }
+        if (parent == "/") return this
+        var list = this
+        var prefix = ""
+        for (segment in parent.trimStart('/').split('/')) {
+            prefix = "$prefix/$segment"
+            val level = prefix
+            list = list.search<Folder> { this.path equalTo level }.ifEmptyError().files
+        }
+        return list
+    }
+
     private fun chainOverFileService(block: FileService.() -> Data): List<Data> =
         chainOver(FileService.ID, block)
 
@@ -444,6 +581,9 @@ internal class QueryPlanLowering(
             PhotosCapturedBetween.ID to MiaSource.FILES,
             PhotosNear.ID to MiaSource.FILES,
             PhotosLike.ID to MiaSource.VISUAL_SEARCH,
+            // CS-D9. ⚠⚠ The only thing that separates this grant from LABELS and VISUAL_SEARCH:
+            // all three reach `InferenceService`, so the service check passes on any of them.
+            FilesContaining.ID to MiaSource.DOCUMENT_TEXT,
             QueryOccurrences.ID to MiaSource.CALENDAR,
         )
 
@@ -453,6 +593,9 @@ internal class QueryPlanLowering(
                 PhotosNear.ID,
                 // MQ-4. ⚠ Removed again by `policyFor` when `VISUAL_SEARCH` is revoked.
                 PhotosLike.ID,
+                // CS-D9. ⚠ A read that returns passages of documents; removed by `policyFor` when
+                // `DOCUMENT_TEXT` is revoked.
+                FilesContaining.ID,
                 org.tenshu.core.collection.list.Traverse.ID,
                 org.tenshu.core.collection.list.Filter.ID,
                 Take.ID,
@@ -463,6 +606,10 @@ internal class QueryPlanLowering(
                 // Track B: the recall join reads moments by their subject and orders them.
                 org.tenshu.core.EqualTo.ID,
                 org.tenshu.core.collection.list.SortBy.ID,
+                // `core-chain-aggregates.md` A1. ⚠ Allowing the ops opens no field: each key is
+                // still looked up for `FieldUse.AGGREGATE`, which no entry grants yet (A4 adds them).
+                org.tenshu.core.collection.list.SumOf.ID,
+                org.tenshu.core.collection.list.ExtremumOf.ID,
                 // §15.1's fix: the calendar window read. ⚠ It replaces the two unfiltered
                 // `events` / `eventOverrides` scans this policy used to have to allow.
                 QueryOccurrences.ID,
@@ -525,6 +672,8 @@ internal class QueryPlanLowering(
                 // chain as unbounded. It caught this on the first run — the check earning its keep
                 // on the third op to need it.
                 PhotosLike.ID to PhotosLike.Params.LIMIT,
+                // CS-D9 — the same rule: a list-returning op names the param that bounds it.
+                FilesContaining.ID to FilesContaining.Params.LIMIT,
                 // ⚠⚠ Without this entry the validator refuses the chain as unbounded — an op that
                 // returns a list must declare WHICH param caps it. It has caught every one of the
                 // four ops that needed it.
@@ -578,6 +727,53 @@ internal class QueryPlanLowering(
          * Equal to [MAX_ROWS], so the chain's `take` is always one the validator accepts.
          */
         const val EXISTENCE_CHUNK = 200
+
+        /**
+         * [EXISTENCE_POLICY] plus the content hash as a projection — A4's de-duplication read
+         * ([lowerLiveFilesWithHashes]). ⚠ A hash is not content: it says two files are the same
+         * bytes, nothing about what the bytes say.
+         */
+        val CONTENT_HASH_POLICY: MiaChainValidator.Policy by lazy {
+            EXISTENCE_POLICY.copy(
+                fieldUses = EXISTENCE_POLICY.fieldUses + (File.ContentHash.id to setOf(FieldUse.PROJECT)),
+            )
+        }
+
+        /**
+         * The policy A4's mention reads run under ([lowerMentionsOnLines], [lowerTotalMentions]),
+         * fixed like [EXISTENCE_POLICY]. ⚠⚠ Reached only from a [QueryPlan.SumPaid], which the
+         * planner allows only under [MiaSource.DOCUMENT_TEXT]: these rows quote document lines,
+         * which is exactly what that grant is for. ⚠ The content id may be filtered (the caller
+         * holds the ids already), the line and the role too (the answer shows them). Nothing is
+         * aggregated by the chain: the sum is Mia's, over rows it has cited (§4.4).
+         */
+        val MENTIONS_POLICY = MiaChainValidator.Policy(
+            allowedOperationIds = setOf(
+                org.tenshu.core.collection.list.Filter.ID,
+                Take.ID,
+                GetAll.ID,
+                org.tenshu.core.OneOf.ID,
+                org.tenshu.core.Contains.ID,
+                org.tenshu.core.EqualTo.ID,
+            ),
+            allowedServiceIds = setOf(MiaSource.DOCUMENT_TEXT.chainReferenceId),
+            fieldUses = mapOf(
+                InferenceService.Relations.AMOUNT_MENTIONS to setOf(FieldUse.TRAVERSE),
+                AmountMention.Fields.CONTENT_ID to setOf(FieldUse.FILTER),
+                AmountMention.Fields.LINE to setOf(FieldUse.FILTER),
+                AmountMention.Fields.ROLE to setOf(FieldUse.FILTER),
+            ),
+            boundingOperations = emptyMap(),
+            maxRows = MENTIONS_LIMIT,
+            maxSteps = MAX_STEPS,
+            maxNestingDepth = MAX_NESTING_DEPTH,
+        )
+
+        /**
+         * How many mention rows one A4 read returns. ⚠ A read that fills it is not added up: the
+         * answer says there were more amounts than it can count, never a short total.
+         */
+        const val MENTIONS_LIMIT = 500
 
         /**
          * The policy the existence read runs under — the file plane, read ops, the path only.

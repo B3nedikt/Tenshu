@@ -25,7 +25,7 @@ public object MacSecurityScopedFolderPicker {
      * This method is synchronous because NSOpenPanel.runModal() owns the modal event loop until
      * the user responds.
      */
-    public fun pickFolder(): String? {
+    public fun pickFolder(initialDirectory: String? = null): String? {
         if (!isAvailable) return null
         return runCatching {
             ObjC.autoreleasePool {
@@ -35,6 +35,11 @@ public object MacSecurityScopedFolderPicker {
                 ObjC.sendVoidWithBool(panel, "setCanChooseFiles:", false)
                 ObjC.sendVoidWithBool(panel, "setCanChooseDirectories:", true)
                 ObjC.sendVoidWithBool(panel, "setAllowsMultipleSelection:", false)
+                // Without this the panel reopens wherever it was last, including Tenshu's own mount.
+                initialDirectory?.let { directory ->
+                    val url = ObjC.send(ObjC.cls("NSURL"), "fileURLWithPath:", ObjC.nsString(directory))
+                    if (!ObjC.isNull(url)) ObjC.sendVoid(panel, "setDirectoryURL:", url)
+                }
 
                 // ⚠⚠ Control is a menu-bar (LSUIElement) app and is not the active app when Drive
                 // asks for a folder, so a plain runModal opens the panel BEHIND Drive's window.

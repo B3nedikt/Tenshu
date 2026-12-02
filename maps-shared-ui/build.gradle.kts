@@ -105,6 +105,16 @@ kotlin {
                 implementation(libs.savedstate.compose)
             }
         }
+        // The Compose UI tests (`desktopTest`): the JUnit4 desktop runner, the owned-VM fixture, and a
+        // real Main dispatcher (Swing) so `viewModelScope` collectors run.
+        getByName("desktopTest") {
+            dependencies {
+                implementation(project(":ui-test-utils"))
+                implementation(project(":viewmodel-test-utils"))
+                implementation(compose.desktop.uiTestJUnit4)
+                implementation(libs.kotlinx.coroutines.swing)
+            }
+        }
     }
 }
 

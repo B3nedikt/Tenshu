@@ -17,8 +17,8 @@ import org.tenshu.core.trait.TerminalOperation
 /**
  * Share the personal folder at [folderPath] into an already-bootstrapped shared
  * realm [realmId] (`docs/proposals/drive-shared-realm-file-model.md` §6 Phase 3a,
- * additive model). For every file/folder under [folderPath] it mints a stable
- * cross-realm `fileId` and saves a [org.tenshu.core.file.shared.SharedFile]
+ * additive model). For every file/folder under [folderPath] it settles a stable
+ * `fileId` and saves a [org.tenshu.core.file.shared.SharedFile]
  * locating it in the realm's internal tree — the shared folder's own children are
  * placed at the realm root (`SharedFile.ROOT_PARENT`), descendants under their
  * parent's `fileId`. **Not a move, not a copy:** the personal path-keyed `File`
@@ -31,9 +31,10 @@ import org.tenshu.core.trait.TerminalOperation
  * (keeps this op pure `:file-service`, no cross-service seam — §6 Phase 3a note).
  * Content fan-out into the realm and the shared-realm read path are Phase 3b/3c.
  *
- * **Idempotency (v1):** fileIds are minted fresh each call — re-sharing the same
- * folder produces new placements with new ids. A sidecar path→fileId mapping for
- * idempotent re-share is Phase 4 (alongside placement removal / GC).
+ * **Safe to run again:** a second call for the same folder and realm, also after one that stopped partway,
+ * addresses the rows the first one wrote (or would have written) and leaves no second copy of any of them. A row
+ * keeps the `fileId` it has in the realm; a new row's id is derived from its place in the realm's tree and its
+ * content, never random.
  */
 suspend fun FileSystem.shareFolderIntoRealm(
     folderPath: String,
@@ -68,5 +69,17 @@ interface ShareFolderIntoRealm : Operation {
     object Params {
         const val FOLDER_PATH = "$ID/folderPath"
         const val REALM_ID = "$ID/realmId"
+    }
+
+    /** The refusals an app can tell apart, and so word ([org.tenshu.core.InvalidParameter], no new composite). */
+    object Refusal {
+        /**
+         * A file in the folder has content that is not on the relay yet: its upload has not finished. Nothing was shared.
+         * [Params.FOLDER_PATH] with `Reasons.NOT_READY`. ⚠ Typed, not a sentence: a `GenericError`'s message does not
+         * survive the IPC, and the app only showed "unexpected" (SL-8's D1).
+         */
+        fun isContentNotUploaded(error: org.tenshu.core.TError): Boolean =
+            error is org.tenshu.core.InvalidParameter && error.name.get() == Params.FOLDER_PATH &&
+                error.reason.get() == org.tenshu.core.InvalidParameter.Reasons.NOT_READY
     }
 }

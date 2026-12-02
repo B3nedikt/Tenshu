@@ -1,9 +1,22 @@
 package org.tenshu.sdk.ios
 
 import app.tenshu.mia.data.ConversationRepository
+import app.tenshu.mia.data.EngineVoiceInput
+import app.tenshu.mia.data.SpeechEngine
+import app.tenshu.mia.data.VoiceInput
 import app.tenshu.mia.data.NotConnectedConversationRepository
+import app.tenshu.mia.model.Hit
+import app.tenshu.mia.ui.screens.chat.CITATION_THUMBNAIL_PX
 import app.tenshu.mia.ui.screens.chat.ChatViewModel
 import app.tenshu.mia.ui.screens.history.MiaHistoryViewModel
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.allocArrayOf
+import kotlinx.cinterop.memScoped
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.tenshu.core.common.util.runCatchingCancellable
+import platform.Foundation.NSData
+import platform.Foundation.create
 
 /**
  * Wires Mia's view-model layer (`:mia-shared-logic`) to iOS so the SwiftUI `mia-ios` app
@@ -47,14 +60,42 @@ object MiaSurface {
         installed = NotConnectedConversationRepository()
     }
 
+    /** AV-1 on iOS (`inference-service.md` §8.6): set once at launch, before any chat view model. */
+    private var voice: VoiceInput? = null
+
+    /**
+     * Binds the app's speech recogniser, or `null` where this device cannot recognise speech
+     * **on-device** (IN-D11). ⚠⚠ The Swift caller decides that (`supportsOnDeviceRecognition`);
+     * `null` is what hides the mic, and Settings says why.
+     */
+    fun installSpeech(engine: SpeechEngine?) {
+        voice = engine?.let { EngineVoiceInput(it) }
+    }
+
+    /** Whether a mic is offered: what the Settings line reads. */
+    val canDictate: Boolean get() = voice != null
+
     /**
      * The chat screen's view model.
      *
-     * ⚠ No `VoiceInput` and no `TargetOpener`: this slice has no on-device recogniser wired and
-     * citation taps are out of scope, so the mic stays hidden and a citation stays inert rather
-     * than either failing on use (`ChatViewModel` treats both as optional for exactly this).
+     * ⚠ No `TargetOpener`: citation taps are out of scope, so a citation stays inert rather than
+     * failing on use. The `VoiceInput` is whatever [installSpeech] bound, so the mic shows only
+     * where recognition stays on the device.
      */
-    fun chatViewModel(): ChatViewModel = ChatViewModel(installed)
+    fun chatViewModel(): ChatViewModel = ChatViewModel(installed, voice = voice)
 
     fun historyViewModel(): MiaHistoryViewModel = MiaHistoryViewModel(installed)
+
+    /**
+     * A cited photo's thumbnail for the SwiftUI citations cell, or `nil` to keep the glyph
+     * (`mia-query-layer.md` §27). Through the installed repository, so it is `previewMiaHit` on
+     * the in-process proxy, scoped to what an answer cited; the not-connected repository draws
+     * nothing.
+     */
+    @OptIn(ExperimentalForeignApi::class)
+    suspend fun citationThumbnail(hit: Hit): NSData? = withContext(Dispatchers.Default) {
+        val bytes = runCatchingCancellable { installed.preview(hit, CITATION_THUMBNAIL_PX) }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) null
+        else memScoped { NSData.create(bytes = allocArrayOf(bytes), length = bytes.size.toULong()) }
+    }
 }

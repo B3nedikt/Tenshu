@@ -132,6 +132,7 @@ class DurableContentStoreWiringTest {
                 contentEdgeStore = edges,
                 contentRefStore = refs,
                 contentFreeing = org.tenshu.sync.relay.storage.SqliteContentFreedStore(database, refs),
+                realmEndStore = org.tenshu.sync.relay.storage.SqliteRealmEndStore(database),
                 // ⚠ Over the SAME database as the edges, as `main` wires it: the push's block and its
                 // registers are one transaction only because they share the connection.
                 syncMailbox = org.tenshu.sync.relay.storage.SqliteSyncMailbox(

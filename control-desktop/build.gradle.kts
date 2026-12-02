@@ -160,6 +160,7 @@ kotlin {
             dependencies {
                 implementation(project(":macos-helpers"))
                 implementation(project(":windows-helpers"))
+                implementation(project(":linux-helpers"))
                 // The peer gate's decisions, kept in a file — a packaged app's stdout is lost (an MSIX has none).
                 implementation(project(":diagnostics"))
                 implementation(project(":control-shared"))
@@ -207,7 +208,7 @@ kotlin {
 // would only reach the Gradle daemon, never the forked app — hence a `-P` the build forwards
 // explicitly.
 val qrImpl: String? = (project.findProperty("tenshu.qr.impl") as String?)?.takeIf { it.isNotBlank() }
-val desktopMarketingVersion = "1.0.1"
+val desktopMarketingVersion = "1.0.5"
 
 // Windows MSIX (desktop-windows-port.md §5.2, D1): `:control-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
@@ -240,6 +241,10 @@ val PEER_GATE_JVM_ARGS = listOf(
     "--add-opens", "java.base/java.io=ALL-UNNAMED",
     "--enable-native-access=ALL-UNNAMED",
 )
+
+// `DesktopPeerGateTest` attests a real socket, so the test JVM needs the flags the app runs with.
+// Without them the verifier answers "missing --add-opens" for every peer, which reads as a refusal.
+tasks.withType<Test>().configureEach { jvmArgs(PEER_GATE_JVM_ARGS) }
 
 tasks.withType<JavaExec> {
     if (name == "run" || name == "jvmRun") {
@@ -303,14 +308,31 @@ compose.desktop {
         qrImpl?.let { jvmArgs += "-Dtenshu.qr.impl=$it" }
         // The packaged twin of the `run` args above — see PEER_GATE_JVM_ARGS.
         jvmArgs += PEER_GATE_JVM_ARGS
+        // Linux packages only: the JVM Attach API loads an agent into a running JVM of the same user
+        // with no ptrace, which the Linux peer gate cannot see (desktop-linux-port.md §3.1, §12.3).
+        // ⚠ Only on a Linux build host, so the other desktops' packages are as they were. It reaches
+        // a Linux `run` too (the run task takes this list): a debugger over JDWP still attaches, the
+        // Attach API tools (jcmd, jstack) do not.
+        if (System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) {
+            jvmArgs += "-XX:+DisableAttachMechanism"
+        }
         ffmRuntime?.let { javaHome = it }
         mainClass = "app.tenshu.control.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuControl"
             packageVersion = desktopMarketingVersion
+            // Linux: dbus-java authenticates to the bus with `com.sun.security.auth.module.UnixSystem`,
+            // which lives in this module. jlink leaves it out unless told, and without it the packaged
+            // Control has no tray, no key in the login keyring and no indexing probe: each reports
+            // "could not load (NoClassDefFoundError …UnixSystem)" and carries on without. `./gradlew
+            // run` never shows it, because it uses the full toolchain JDK.
+            modules("jdk.security.auth")
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/control.ico")) }
+            // The 1024 px tile. jpackage puts it beside the launcher, and scripts/linux-package.sh cuts the
+            // hicolor set from it; without it the package ships the toolkit's default icon.
+            linux { iconFile.set(project.file("icons/linux/control.png")) }
             macOS {
                 // Reuse Control's iOS bundle ID so this macOS target can share one
                 // App Store Connect record and remain eligible for Universal Purchase.

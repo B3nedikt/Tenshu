@@ -578,7 +578,7 @@ do.
 
 ⚠ Nothing here ships yet: the block wears an **"In planning"** badge and stays in the future tense.
 
-**Visual**: `BlockDevelopers.tsx`, text-only.
+**Visual**: `BlockOpen.tsx`, text-only: the "Build private apps" point of "Open and extendable.", folded (`PointList`).
 
 ## 9b. Store — "An app store that doesn't own you."
 

@@ -1,6 +1,7 @@
 package org.tenshu.sync.relay
 
 import org.tenshu.core.common.security.AccountClosureClaims
+import org.tenshu.sync.relay.mailbox.AccountWitnessStore
 import org.tenshu.sync.relay.mailbox.ContentBlobStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,7 +32,21 @@ class AccountClosureReclaimerTest {
         port = 8080,
         accountClosureReclaim = reclaim,
         accountClosureGraceMs = graceMs,
+        // These tests are about the other brakes; `AccountClosureWitnessTest` covers the witness.
+        accountClosureReleasedOwners = setOf("alice", "bob"),
     )
+
+    private fun reclaimerOver(erasure: AccountErasure, config: RelayConfig) =
+        AccountClosureReclaimer(
+            erasure,
+            config,
+            AccountWitnessStore(),
+            org.tenshu.sync.relay.auth.KnownDevicesStore(),
+            org.tenshu.sync.relay.mailbox.RealmStore(),
+            org.tenshu.sync.relay.mailbox.MembershipStore(),
+            org.tenshu.core.common.security.BouncyCastleEd25519Backend(),
+            org.tenshu.sync.relay.mailbox.CredentialIssuanceStore(),
+        )
 
     private fun storeWith(vararg owners: String) = ContentBlobStore().apply {
         owners.forEach { put(it, "blob-1", ByteArray(10), nowMs = 0) }
@@ -40,7 +55,7 @@ class AccountClosureReclaimerTest {
     @Test
     fun `does nothing at all when the flag is off - the shipped default`() {
         val store = storeWith("alice")
-        val reclaimer = AccountClosureReclaimer(AccountErasure(listOf(store)), config())
+        val reclaimer = reclaimerOver(AccountErasure(listOf(store)), config())
 
         // ⚠⚠ The deploy gate. A closure a year past grace must still be inert on a relay started
         // without the flag — the operator turns it on deliberately (production did, 2026-10-24).
@@ -53,7 +68,7 @@ class AccountClosureReclaimerTest {
     @Test
     fun `holds inside the grace window and reports what remains`() {
         val store = storeWith("alice")
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(store)),
             config(reclaim = true, graceMs = 30 * day),
         )
@@ -68,7 +83,7 @@ class AccountClosureReclaimerTest {
     @Test
     fun `reclaims once past grace and reports what it freed`() {
         val store = storeWith("alice", "bob")
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(store)),
             config(reclaim = true, graceMs = 30 * day),
         )
@@ -91,7 +106,7 @@ class AccountClosureReclaimerTest {
             realms.createIfAbsent(org.tenshu.sync.relay.mailbox.RealmStore.RealmRecord(owner, ByteArray(32), 0))
             devices.register(owner, "phone", ByteArray(32))
         }
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(store, realms, devices)),
             config(reclaim = true, graceMs = 30 * day),
         )
@@ -110,7 +125,7 @@ class AccountClosureReclaimerTest {
     fun `within grace no store is touched - metadata included`() {
         val realms = org.tenshu.sync.relay.mailbox.RealmStore()
         realms.createIfAbsent(org.tenshu.sync.relay.mailbox.RealmStore.RealmRecord("alice", ByteArray(32), 0))
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(realms)),
             config(reclaim = true, graceMs = 30 * day),
         )
@@ -124,7 +139,7 @@ class AccountClosureReclaimerTest {
     @Test
     fun `grace runs from the recorded closure time, not from delivery`() {
         val store = storeWith("alice")
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(store)),
             config(reclaim = true, graceMs = 30 * day),
         )
@@ -147,7 +162,7 @@ class AccountClosureReclaimerTest {
     @Test
     fun `a zero grace window reclaims immediately rather than never`() {
         val store = storeWith("alice")
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(store)),
             config(reclaim = true, graceMs = 0),
         )
@@ -162,7 +177,7 @@ class AccountClosureReclaimerTest {
     @Test
     fun `a repeated delivery is a harmless no-op`() {
         val store = storeWith("alice")
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(store)),
             config(reclaim = true, graceMs = 0),
         )
@@ -180,7 +195,7 @@ class AccountClosureReclaimerTest {
     @Test
     fun `a closure dated in the future never reclaims`() {
         val store = storeWith("alice")
-        val reclaimer = AccountClosureReclaimer(
+        val reclaimer = reclaimerOver(
             AccountErasure(listOf(store)),
             config(reclaim = true, graceMs = 0),
         )

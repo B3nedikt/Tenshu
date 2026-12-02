@@ -142,12 +142,23 @@ val viewModelsModule = module {
     viewModel { FreeAccountSignupViewModel(get()) }
     viewModel { ReiKeyViewModel(get()) }
     viewModel { DisconnectConfirmViewModel(publisherClient = get(), syncRepository = get()) }
-    viewModel { AccountDeletionViewModel(publisherClient = get()) }
+    viewModel {
+        AccountDeletionViewModel(
+            publisherClient = get(),
+            joinedFolders = app.tenshu.control.data.TenshuJoinedFolderLeaver(get<TenshuClient>()),
+        )
+    }
     viewModel { SettingsViewModel() }
     viewModel { BackgroundSyncSettingsViewModel(get()) }
     viewModel { ErrorsViewModel(errorEventsManager = get(), uploader = get()) }
     // Offline maps management over Control's own in-process client (maps-region-delivery.md §7).
-    single<OfflineMapsRepository> { ClientOfflineMapsRepository(get<TenshuClient>()) }
+    single<OfflineMapsRepository> {
+        ClientOfflineMapsRepository(
+            client = get<TenshuClient>(),
+            // getOrNull: a graph without the device-local bucket keeps the index-only fallback.
+            storage = getOrNull<org.tenshu.core.common.delegate.SecureStorageDelegate>(),
+        )
+    }
     // Control owns the model store, so it owns the management surface.
     // ⚠ `ClientModelsDevices` and not the `SyncRepository`: the screen needs the device id
     // (`IndexingPaused` is DEVICE-scoped and the SDK has no `currentDeviceId` resolver) and
@@ -161,6 +172,9 @@ val viewModelsModule = module {
             // ⚠ The proxy binds both holders under these read interfaces (`ProxyModule`).
             coverage = getOrNull<IndexCoverageSource>(),
             storeAccess = getOrNull<ModelStoreAccessSource>(),
+            // `drive-content-search.md` §17 — the document pass, read in-process. ⚠ Bound by
+            // `ProxyModule` on every platform; one with no text index answers `indexedHere = false`.
+            documentIndex = getOrNull<app.tenshu.control.inference.DocumentIndexSource>(),
         ) }
     viewModel { OfflineMapsViewModel(get()) }
     viewModel { ModelsViewModel(get()) }
@@ -181,7 +195,14 @@ val viewModelsModule = module {
     }
     viewModel { SyncDashboardViewModel(get(), get()) }
     viewModel { PairingWizardViewModel(get(), get()) }
-    viewModel { NewUserViewModel(syncRepository = get(), biometricDelegate = get()) }
+    viewModel {
+        NewUserViewModel(
+            syncRepository = get(),
+            biometricDelegate = get(),
+            // Funded storage, not the session: see the parameter.
+            syncFunded = storageStatusModelFlow().map { it?.hasStorage == true },
+        )
+    }
     viewModel { RecoveryViewModel(get()) }
     viewModel { LockedViewModel(syncRepository = get(), biometricDelegate = get()) }
     viewModel { SetupUnlockViewModel(syncRepository = get(), biometricDelegate = get()) }

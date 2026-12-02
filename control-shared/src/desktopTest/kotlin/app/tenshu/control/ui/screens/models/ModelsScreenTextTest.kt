@@ -400,4 +400,25 @@ class ModelsScreenTextTest {
         assertFalse("free" in REMOVED_SPACE_PENDING.lowercase())
         assertTrue("next time Control starts" in UPDATED_SPACE_PENDING)
     }
+
+    /**
+     * `drive-content-search.md` §15: the documents switch is offered, named for what the user gets,
+     * and its description says the three things a switch must say before the user agrees — where
+     * the work and the index are, that nothing is downloaded, and what switching off removes.
+     */
+    @Test
+    fun searchInsideDocuments_isOffered_andSaysWhereItsIndexIs_andWhatOffDeletes() {
+        val docs = InferenceCapability.TEXT_IN_DOCUMENTS
+        assertTrue(docs in ControlModelsCapabilities.features)
+        assertEquals("Search inside documents", consentHeadline(docs))
+        val description = featureDescription(docs)
+        assertTrue("never leaves that device" in description, description)
+        assertTrue("Nothing is downloaded" in description, description)
+        assertTrue("Turning this off deletes the index" in description, description)
+        assertTrue("documents" in thisDeviceSupportingText(CapabilityConsent(docs)))
+        // The confirmation says what the description promised, in this feature's words.
+        assertTrue("deletes its index" in turnOffText(docs, everywhere = true), turnOffText(docs, everywhere = true))
+        assertTrue("description" !in turnOffText(docs, everywhere = true), "the photo-search sentence")
+        assertTrue("deletes its index" in turnOffText(docs, everywhere = false))
+    }
 }

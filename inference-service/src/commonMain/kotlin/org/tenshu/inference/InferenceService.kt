@@ -8,7 +8,8 @@ import org.tenshu.core.schema.serviceDataRelation
 import org.tenshu.core.schema.typeOf
 
 /**
- * The inference service (`inference-service.md` IN-D12) — the owner of **derived rows**.
+ * The inference service (`inference-service.md` IN-D12) — the owner of **derived rows**: labels
+ * from photographs, and the amounts of money found in documents (A2).
  *
  * ⚠ `:file-service` stays free of ML concepts: a file does not know what a model thinks of it, and
  * the labels live here precisely so improving a model never reshapes the platform's hottest
@@ -24,6 +25,9 @@ interface InferenceService : Service {
     /** Everything any model has said about the user's files. */
     val labels: TList<MediaLabel>
 
+    /** Every sum of money found in the text of the user's documents (`core-chain-aggregates.md` §5.2). */
+    val amountMentions: TList<AmountMention>
+
     companion object {
         const val ID = "tenshu/inference/service"
 
@@ -32,11 +36,22 @@ interface InferenceService : Service {
             // v1 = release baseline (`core-schema-evolution.md` Appendix A).
             // v2 = Pets PT-3b: the four pet operations (`photos-pets.md` §3); empty migration step.
             // v3 = `peopleIndexChanges`, People & pets' revision stream (`photos-pets.md` §10.19); empty step.
-            version = 3,
+            // v4 = `renamePerson`, person-wide rename and merge (`photos-people-and-pets.md` F6c.4); empty step.
+            // v5 = content search's `filesContaining` and the scheduled `documentIndexPass`
+            //      (`drive-content-search.md` §10.6, §14); empty step.
+            // v6 = `startDocumentIndexPass`, *Index now* for documents (`drive-content-search.md` §17); empty step.
+            // v7 = `AmountMention` rows and their relation, and `FileTextMatch.contentId`
+            //      (`core-chain-aggregates.md` A2); empty step — no stored row reshaped.
+            version = 7,
             relations = listOf(
                 serviceDataRelation(
                     id = Relations.LABELS,
                     type = TList.typeOf(MediaLabel.Schema),
+                    maintained = true,
+                ),
+                serviceDataRelation(
+                    id = Relations.AMOUNT_MENTIONS,
+                    type = TList.typeOf(AmountMention.Schema),
                     maintained = true,
                 ),
             ),
@@ -45,5 +60,6 @@ interface InferenceService : Service {
 
     object Relations {
         const val LABELS = "$ID/labels"
+        const val AMOUNT_MENTIONS = "$ID/amountMentions"
     }
 }

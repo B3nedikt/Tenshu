@@ -259,10 +259,6 @@
     <string name="fit_record_battery_cue">Battery optimisation can end a recording early — tap to allow background running</string>
     <!-- Realm storage. Two states, two sentences: no plan means NOTHING syncs from any app and is
          the silent one; full means new data can't leave. Neither loses data, and both say so. -->
-    <string name="fit_storage_no_plan_text">Not syncing — this device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.</string>
-    <string name="fit_storage_full_text">Storage full — %1$s of %2$s used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.</string>
-    <string name="fit_storage_action">Manage storage</string>
-    <string name="fit_storage_setup_action">Set up storage</string>
     <string name="fit_control_unreachable_text">Can't reach Tenshu Control — your health data can't load. Make sure Control is installed and running.</string>
     <string name="fit_control_open_action">Open Control</string>
     <string name="fit_control_not_installed">Tenshu Control isn't installed on this device. Fit stores and syncs your health data through Control, so there's nothing to show until it's installed.</string>

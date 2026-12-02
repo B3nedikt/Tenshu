@@ -2,12 +2,14 @@ package app.tenshu.drive.ui
 
 import app.tenshu.error.ErrorCopyKey
 
+import app.tenshu.drive.data.EndedShareModel
 import app.tenshu.drive.data.InvitationModel
 import app.tenshu.drive.data.MemberModel
 import app.tenshu.drive.data.MembershipRepository
 import app.tenshu.drive.data.PendingGrantModel
 import app.tenshu.drive.data.RepositoryError
 import app.tenshu.drive.data.RepositoryResult
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Scriptable [MembershipRepository] double for the GR-4/GR-6 ViewModel tests.
@@ -22,9 +24,32 @@ internal class FakeMembershipRepository(
     var pollResult: RepositoryResult<List<PendingGrantModel>> = RepositoryResult.Success(emptyList()),
     var declineResult: RepositoryResult<Unit> = RepositoryResult.Success(Unit),
     var awaitingAccount: Set<String> = emptySet(),
+    var endedResult: RepositoryResult<List<EndedShareModel>> = RepositoryResult.Success(emptyList()),
 ) : MembershipRepository {
 
+    val dismissedEndedShares = mutableListOf<String>()
+
+    override suspend fun endedShares(): RepositoryResult<List<EndedShareModel>> = endedResult
+
+    override suspend fun dismissEndedShare(realmId: String): RepositoryResult<Unit> {
+        dismissedEndedShares += realmId
+        endedResult = RepositoryResult.Success(emptyList())
+        return RepositoryResult.Success(Unit)
+    }
+
     override suspend fun realmsAwaitingAccount(): RepositoryResult<Set<String>> = RepositoryResult.Success(awaitingAccount)
+
+    /** SL-7: what `getShareAvailability` answers; an error is an older Control. */
+    var availabilityResult: RepositoryResult<Map<String, app.tenshu.drive.data.ShareAvailabilityModel>> =
+        RepositoryResult.Success(emptyMap())
+    val removedUnavailable = mutableListOf<String>()
+
+    override suspend fun shareAvailability() = availabilityResult
+
+    override suspend fun removeUnavailableShare(realmId: String): RepositoryResult<Unit> {
+        removedUnavailable += realmId
+        return RepositoryResult.Success(Unit)
+    }
 
     data class GrantCall(val realmId: String, val personId: String, val label: String)
     data class RemoveCall(val realmId: String, val memberId: String)
@@ -52,10 +77,19 @@ internal class FakeMembershipRepository(
 
     override suspend fun members(realmId: String): RepositoryResult<List<MemberModel>> {
         membersCalls += realmId
-        return membersResult
+        val snapshot = membersResult
+        holdMembersRead?.await()
+        return snapshot
     }
 
+    /** When set, a [members] read takes its answer and then waits here, as a slow reply does. */
+    var holdMembersRead: CompletableDeferred<Unit>? = null
+
     var invitationsResult: RepositoryResult<List<InvitationModel>> = RepositoryResult.Success(emptyList())
+
+    var stoppedResult: RepositoryResult<List<app.tenshu.drive.data.StoppedShareModel>> = RepositoryResult.Success(emptyList())
+
+    override suspend fun stoppedShares(): RepositoryResult<List<app.tenshu.drive.data.StoppedShareModel>> = stoppedResult
 
     override suspend fun invitations(realmId: String): RepositoryResult<List<InvitationModel>> = invitationsResult
 

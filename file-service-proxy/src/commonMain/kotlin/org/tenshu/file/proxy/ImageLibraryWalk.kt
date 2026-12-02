@@ -80,17 +80,38 @@ class ImageLibraryWalk(val paths: List<String>, val complete: Boolean)
  */
 fun ExecutionContext.walkImageLibrary(): ImageLibraryWalk {
     val out = mutableListOf<String>()
+    val complete = walkLibraryFiles { _, path ->
+        if (fileCategoryForName(path.substringAfterLast('/')) == FileCategory.Image) out += path
+    }
+    return ImageLibraryWalk(out, complete)
+}
+
+/**
+ * The tree walk under [walkImageLibrary] and [walkDocumentLibrary]: hands [visit] every live,
+ * **untrashed** file — never a folder — with its row and its path, depth-first from the root, and
+ * answers whether the whole tree was read.
+ *
+ * ⚠⚠ One walk, so one definition of "a gap" and one trash rule. A second copy of this function
+ * for documents would be a second place to forget that a resolved list hides its dangling members
+ * (see the body), and the walk that forgot would report a short library as complete — which, for
+ * a caller that deletes by absence, erases what the user still has.
+ *
+ * ⚠ [visit] decides what is wanted; a file it ignores is a decision, not a gap.
+ *
+ * @return `false` when any part of the tree could not be read — [ImageLibraryWalk.complete].
+ */
+internal fun ExecutionContext.walkLibraryFiles(visit: (file: Entity<*>, path: String) -> Unit): Boolean {
     val gaps = Gaps()
     val rootId = DataId.StringDataId.create(context = context, type = File.ID, keyValue = "/")
-    collectImagePaths(rootId, out, gaps)
-    return ImageLibraryWalk(out, complete = gaps.count == 0)
+    walkLibraryFiles(rootId, gaps, visit)
+    return gaps.count == 0
 }
 
 private class Gaps {
     var count = 0
 }
 
-private fun ExecutionContext.collectImagePaths(dataId: DataId, out: MutableList<String>, gaps: Gaps) {
+private fun ExecutionContext.walkLibraryFiles(dataId: DataId, gaps: Gaps, visit: (Entity<*>, String) -> Unit) {
     val data = database.getData(dataId, asEntity = true)
     if (data !is Entity<*>) {
         gaps.count++
@@ -117,7 +138,7 @@ private fun ExecutionContext.collectImagePaths(dataId: DataId, out: MutableList<
         }
         children.forEach { child ->
             val childId = getDataId(child)
-            if (childId == null) gaps.count++ else collectImagePaths(childId, out, gaps)
+            if (childId == null) gaps.count++ else walkLibraryFiles(childId, gaps, visit)
         }
         return
     }
@@ -128,6 +149,5 @@ private fun ExecutionContext.collectImagePaths(dataId: DataId, out: MutableList<
         return
     }
     if (isTrashedPath(path)) return
-    if (fileCategoryForName(path.substringAfterLast('/')) != FileCategory.Image) return
-    out += path
+    visit(data, path)
 }

@@ -250,6 +250,29 @@ class DriveMutationTest {
     }
 
     @Test
+    fun a_dot_segment_name_is_rejected_as_typed() = vmTest(dispatcher) { vms ->
+        val fake = FakeFilesRepository(initialListing = listOf(file("/a.txt")))
+        val rename = vms.own(DriveMutationSurface.rename(fake, "/a.txt"))
+        val create = vms.own(DriveMutationSurface.createFolder(fake, "/Photos"))
+
+        for (name in listOf(".", "..")) {
+            rename.onNewNameChanged(name)
+            create.onFolderNameChanged(name)
+
+            assertEquals(RenameFileDialogViewModel.ERROR_NAME_IS_RESERVED, rename.uiState.value.errorMessage)
+            assertEquals(CreateFolderDialogViewModel.ERROR_NAME_IS_RESERVED, create.uiState.value.errorMessage)
+            assertFalse(rename.uiState.value.canRename)
+            assertFalse(create.uiState.value.canCreate)
+
+            rename.renameFile()
+            create.createFolder()
+            advanceUntilIdle()
+        }
+        assertEquals(emptyList(), fake.renamed)
+        assertEquals(emptyList(), fake.createdFolders)
+    }
+
+    @Test
     fun move_calls_the_repository_and_flags_moved() = vmTest(dispatcher) { vms ->
         val fake = FakeFilesRepository(initialListing = listOf(folder("/Photos")))
         val bound = DriveMutationSurface.movePicker(fake, "/a.txt", "/Photos", this.backgroundScope, dispatcher).also { vms.own(it.viewModel) }

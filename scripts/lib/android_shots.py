@@ -1293,8 +1293,9 @@ CALENDAR_EDITED = "Work"
 
 
 def new_calendar(name, colour):
-    tap("New calendar", desc=True)
-    wait("New calendar")
+    tap("Add calendar", desc=True)
+    tap("New calendar")
+    wait("Name")
     tap("Name")
     type_field(name)
     dismiss_keyboard()

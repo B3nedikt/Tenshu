@@ -14,12 +14,10 @@ import kotlinx.coroutines.flow.map
 import app.tenshu.drive.ui.common.addfileactions.AddFileActionsViewModel
 import app.tenshu.drive.ui.common.createfolder.CreateFolderDialogViewModel
 import app.tenshu.drive.ui.common.details.FileActionsViewModel
-import app.tenshu.drive.ui.common.preview.ImagePreviewViewModel
-import app.tenshu.drive.ui.common.preview.OpenExternallyViewModel
-import app.tenshu.drive.ui.common.preview.PdfPreviewViewModel
-import app.tenshu.drive.ui.common.preview.VideoPreviewViewModel
 import app.tenshu.drive.ui.common.rename.RenameFileDialogViewModel
 import app.tenshu.drive.ui.common.search.FilesSearchBarViewModel
+import app.tenshu.drive.data.TenshuDocumentTextSearch
+import app.tenshu.drive.data.TenshuPictureSearch
 import app.tenshu.drive.ui.access.InviteLinkViewModel
 import app.tenshu.drive.ui.access.ManageAccessViewModel
 import app.tenshu.drive.ui.contacts.ContactPromptViewModel
@@ -29,10 +27,17 @@ import app.tenshu.drive.ui.screens.filedetails.FileDetailsViewModel
 import app.tenshu.drive.ui.screens.files.FilesScreenViewModel
 import app.tenshu.drive.ui.screens.home.HomeScreenViewModel
 import app.tenshu.drive.ui.screens.movepicker.MovePickerViewModel
+import app.tenshu.drive.ui.screens.movepicker.MoveUndoViewModel
 import app.tenshu.drive.ui.screens.settings.SyncPreferencesViewModel
 import app.tenshu.ingest.backup.FullMediaAccessProvider
 import app.tenshu.ingest.backup.MediaAccessProvider
 import app.tenshu.drive.ui.screens.settings.SyncedFoldersViewModel
+import app.tenshu.drive.ui.common.isImagePreviewSupported
+import app.tenshu.drive.ui.common.isStreamingPreviewSupported
+import app.tenshu.drive.ui.common.isVideoPlaybackSupported
+import app.tenshu.drive.ui.screens.preview.FilePreviewSupport
+import app.tenshu.drive.ui.screens.preview.FilePreviewViewModel
+import app.tenshu.drive.ui.screens.preview.FileSource
 import app.tenshu.drive.ui.screens.shared.SharedBrowseViewModel
 import app.tenshu.drive.ui.screens.shared.SharedScreenViewModel
 import app.tenshu.drive.ui.selection.SelectionViewModel
@@ -43,7 +48,7 @@ import org.koin.dsl.module
 fun viewModelsModule() = module {
     single { SelectionViewModel(get(), get(), get()) }
     // (FilesRepository, ContactsRepository, MembershipRepository)
-    viewModel { SharedScreenViewModel(get(), get(), get()) }
+    viewModel { SharedScreenViewModel(get(), get(), get(), get()) }
     // Manage access / contact handshake (drive-manage-access-ux.md §8)
     // (FilesRepository, ContactsRepository, MembershipRepository, folderPath)
     viewModel { parameters -> ManageAccessViewModel(get(), get(), get(), parameters.get()) }
@@ -54,6 +59,21 @@ fun viewModelsModule() = module {
     viewModel { InviteBadgeViewModel(get()) }
     viewModel { (realmId: String, parentFileId: String, title: String) ->
         SharedBrowseViewModel(realmId, parentFileId, title, get())
+    }
+    viewModel { (source: FileSource) ->
+        FilePreviewViewModel(
+            source = source,
+            filesRepository = get(),
+            support = FilePreviewSupport(
+                streamVideo = isStreamingPreviewSupported(),
+                playVideo = ::isVideoPlaybackSupported,
+                drawImage = ::isImagePreviewSupported,
+            ),
+            // ⚠⚠ Read for a shared file only, and read wherever the viewer is built: collecting it starts the checks,
+            // so a viewer reached without the Shared screen (a restored back stack) still closes when access ends.
+            endedShares = get<app.tenshu.drive.data.EndedSharesMonitor>().ended,
+            isEndedNow = get<app.tenshu.drive.data.EndedSharesMonitor>()::isEndedNow,
+        )
     }
     viewModel { parameters -> CreateShareLinkViewModel(get(), parameters.get()) }
     viewModel { HomeScreenViewModel(get(), get()) }
@@ -101,16 +121,15 @@ fun viewModelsModule() = module {
     viewModel { (sourcePaths: List<String>, folderPath: String) ->
         MovePickerViewModel(get(), sourcePaths, folderPath)
     }
+    viewModel { MoveUndoViewModel(get()) }
     viewModel { parameters -> FileActionsViewModel(get(), get(), get(), parameters.get(), parameters.get()) }
     viewModel { parameters -> FileDetailsViewModel(parameters.get(), get()) }
     viewModel { parameters -> CreateFolderDialogViewModel(get(), parameters.get()) }
     viewModel { parameters -> RenameFileDialogViewModel(get(), parameters.get()) }
     viewModel { AddFileActionsViewModel(get(), get()) }
-    viewModel { parameters -> ImagePreviewViewModel(parameters.get(), get(), get()) }
-    viewModel { parameters -> PdfPreviewViewModel(parameters.get(), get()) }
-    viewModel { parameters -> VideoPreviewViewModel(parameters.get(), get()) }
-    viewModel { parameters -> OpenExternallyViewModel(parameters.get(), get()) }
-    viewModel { FilesSearchBarViewModel(get()) }
+    // Picture hits come from the index Photos built (`drive-content-search.md` CS-0); the
+    // inference service must stay in `driveSchemaConfigs` for this to resolve at runtime.
+    viewModel { FilesSearchBarViewModel(get(), TenshuPictureSearch(get(), get()), TenshuDocumentTextSearch(get(), get())) }
     viewModel { SyncPreferencesViewModel(get(), get()) }
     // (controller, BackupPreferences, MediaSourceProvider, FilesRepository, BackupFolderGrants)
     // MediaAccessProvider is Android-only; elsewhere there is no partial-access
@@ -119,6 +138,7 @@ fun viewModelsModule() = module {
         SyncedFoldersViewModel(
             get(), get(), get(), get(), get(),
             getOrNull<MediaAccessProvider>() ?: FullMediaAccessProvider,
+            getOrNull<app.tenshu.ingest.backup.HostedBackupStatus>(),
         )
     }
 }

@@ -81,8 +81,7 @@ describe('SharedWithMeView', () => {
       { grantorFingerprint: 'fp-1', discoveredAtMillis: Date.UTC(2024, 0, 1) },
     ])
     renderView()
-    expect(await screen.findByText('Alice')).toBeInTheDocument()
-    expect(screen.getByText(/shared a folder with you/i)).toBeInTheDocument()
+    expect(await screen.findByText('Alice shared a folder with you')).toBeInTheDocument()
   })
 
   it('accepts a grant and shows the joined realm members', async () => {

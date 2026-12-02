@@ -180,7 +180,7 @@ fun WorkoutDetailScreen(
                 Text(stringResource(Res.string.fit_workout_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             is WorkoutDetailUiState.Loaded ->
-                Loaded(s.workout, s.regionBundlePath, s.regionStream, onOpenRouteMap)
+                Loaded(s.workout, s.regionBundlePath, s.regionStream, onOpenRouteMap, s.missingRegionIds)
         }
     }
 
@@ -264,6 +264,7 @@ private fun Loaded(
     regionBundlePath: String?,
     regionStream: RouteRegionStream?,
     onOpenRouteMap: () -> Unit,
+    missingRegionIds: List<String> = emptyList(),
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -275,7 +276,7 @@ private fun Loaded(
         ) {
             StatGrid(workout)
             if (workout.hasRoute && workout.route.size >= 2) {
-                RouteSection(workout, regionBundlePath, regionStream, onOpenRouteMap)
+                RouteSection(workout, regionBundlePath, regionStream, onOpenRouteMap, missingRegionIds)
             }
             if (workout.hrSeries.size >= 2 && workout.avgHr != null) HrSection(workout)
             if (workout.laps.isNotEmpty()) LapsSection(workout.laps)
@@ -373,6 +374,7 @@ private fun RouteSection(
     regionBundlePath: String?,
     regionStream: RouteRegionStream?,
     onOpenRouteMap: () -> Unit,
+    missingRegionIds: List<String> = emptyList(),
 ) {
     val onMap = workout.geoRoute.size >= 2
     Column {
@@ -409,6 +411,19 @@ private fun RouteSection(
                 regionStream = regionStream,
                 onClick = onOpenRouteMap,
             )
+            // The first-use map question (control-settings-topics.md §7a), under the map it is about.
+            app.tenshu.ui.map.MapChoicePrompt(appName = "Fit", modifier = Modifier.padding(top = 12.dp))
+            // ST-5 (control-settings-topics.md): the area is not downloaded, and Fit never downloads
+            // itself, so it offers Control's Offline maps, pinned to the region when there is one.
+            if (missingRegionIds.isNotEmpty()) {
+                app.tenshu.ui.topics.OpenOfflineMapsButton(
+                    regionId = missingRegionIds.singleOrNull(),
+                    opener = remember {
+                        org.koin.core.context.GlobalContext.getOrNull()
+                            ?.getOrNull<org.tenshu.core.common.app.SettingsTopicOpener>()
+                    },
+                )
+            }
         } else {
             RoutePath(route = workout.route, color = ActivityAccents.stroke(workout.activityType))
             Spacer(Modifier.height(6.dp))

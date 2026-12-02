@@ -471,6 +471,15 @@ The host posts the encrypted master key + the new device's master delegation.
 > before the device is registered, so a refused post has no side effect. The removed-device fence
 > (`wasRemoved` → `403 device_removed`) and the delegation checks are unchanged.
 
+> ⚠⚠ **As built (2026-11-25, threat model T-DA-07).** The registration is applied when the joiner
+> fetches the response, and two things about it changed. (1) A delegated admission (one carrying
+> `admissionCertChain`) whose `newDeviceId` is the posting device itself is refused: `403`, plain-text
+> body, nothing queued. The approved `POST /sync/pairing/offer-response` refuses the same shape
+> (`offererDeviceId` = `responderDeviceId`). (2) A delegated admission of a device that is **already
+> registered** is still accepted and its response still served, but it never changes that device's
+> admission stamp — neither while queued nor on delivery. A1-signed admissions (no chain) are
+> unaffected. No field, route or status token changed.
+
 The relay learns the new device's public key only via the master delegation in this body,
 which it cryptographically validates. No trust-on-first-use; no separate "register device"
 endpoint; no relay-side authorisation logic.
@@ -660,10 +669,75 @@ realms. Both forms sign `LP(tag) ‖ LP(ownerId) ‖ LP(deviceId) ‖ LP(phys) �
 - Both run `DeviceRevocation.applyAccessRevocation`, the code an applied `Device` tombstone runs: key
   removal, the `removed_device` ledger, the tip prune — **unless** `authoredAt` predates the admission
   on record or queued for delivery. Then the answer is `200 {"applied": false}`, terminal.
+  ⚠ *Since 2026-11-25:* a queued admission counts only if it is still deliverable, and a delegated
+  (A33) one only for a device the relay does not hold — else a member device could keep itself
+  "re-admitted" (threat model T-K-02, *Amended 2026-11-25*).
 - ⚠ It does **not** bump the realm epoch: `GET /sync/realm-epoch` still counts `Device` tombstones.
 - ⭐ **Protocol 2 (R2b):** a `Device` tombstone pushed at protocol ≥ 2 is data — stored, served and
   counted for the epoch, but it revokes nothing. One pushed at 1 still revokes, until the minimum is
   raised to 2 (R5) and such a client gets `426` instead.
+
+#### `POST /sync/realm/delete` and `/sync/realm/delete/cancel`: *Stop sharing* (SL-6, 2026-11-25)
+
+⭐ **Added** by [`shared-realm-lifecycle.md`](shared-realm-lifecycle.md) §6.2. Additive, so no
+`RELAY_PROTOCOL_VERSION` bump; an old relay answers `404`, which a client reads as unknown. Shape:
+`docs/protocol/relay-api.openapi.yaml`.
+
+```json
+{ "realmId": "…", "deletedAt": 1732500000000, "signature": "<base64>",
+  "shareRecord": { "ownerId": "…", "publisherId": "…", "productId": "tenshu.drive.shared…",
+                   "validFrom": 0, "validUntil": 0, "sig": "<base64>" } }
+```
+
+No JWT and no entitlement: the authority is the realm master's signature over
+`LP("tenshu-realm-delete-v1") ‖ LP(realmId) ‖ LP(deletedAt)` (`RealmDeletion`, `:sync-service-common`), checked
+against the **stored** master key, so a lapsed owner can always end exposure. ⚠⚠ Three brakes (`RealmEnds`):
+
+- **Share evidence.** A personal realm has a master key too. The realm must have member history, or `shareRecord`
+  must verify under the A29 issuer key with `ownerId == realmId` and a shared-folder `productId` (its expiry is not
+  checked). Neither ⇒ `403 not_a_share`. A relay with no issuer key counts member history only.
+- **The hold.** `202 {state:"holding", deletedAt, erasesAt}`: every member device is purged at once, every write
+  route answers `402 {"error":"realm_stopped"}` for **any** device (`refuseRealmWrite`, alongside the member-write
+  guard), and `/sync/realm-member/admit` answers `403`. A sweep runs `AccountErasure.eraseOwner` once
+  `erasesAt` passes (`REALM_STOP_HOLD_MS`, 7 d; `REALM_STOP_SWEEP_INTERVAL_MS`, 10 min), then every post answers
+  `200 {state:"erased"}`. Re-posting during the hold changes nothing.
+- **The cancel** quotes the exact `deletedAt`, signed `LP("tenshu-realm-delete-cancel-v1") ‖ …`. `200`; from then
+  on that deletion and every older one get `409 {"error":"cancelled", cancelledThrough}`, or re-posting the record
+  `standing` serves would undo the cancel. Admission refuses any capability with `issuedAt <= cancelledThrough`, so
+  previous members stay out until invited again. A newer deletion starts a new hold. `410` once erased, `409
+  different_stop` for another stop, `404 no_stop` for none.
+  ⚠⚠ *Since the share lifecycle's final review (2026-11-26, `shared-realm-lifecycle.md` §13.2):* the `200` is
+  `{"state":"cancelled","deletedAt":…,"cancelledNow":bool}`, `true` only for the request that lifted the hold and `false`
+  for every repeat. Only the owner device that got `true` restores (it revokes and rotates); a client reads an absent
+  field as `true`. And a held stop whose realm an owner's closure erased (`erased_realm`) answers `410` to the cancel
+  and `200 {state:"erased"}` to a re-post, the record then marked erased; a **cancelled** record stays cancelled.
+  Additive: no `RELAY_PROTOCOL_VERSION` bump.
+
+The record lives in `realm_end_record`, which erasure **keeps** (`AccountErasure.KEPT_TABLES`): a member that
+reconnects after the hold still gets the signed record its app needs before deleting anything. Commerce re-posts the
+deletion here to learn whether it may release the share's allowance (§8.2 there): it acts on `200` only.
+
+#### `POST /sync/realm-member/standing`: what ends a member's access (SL-2, extended SL-6, SL-7)
+
+```json
+{ "realmId": "…", "memberAuthorityPublicKey": "<base64>?", "masterPublicKey": "<base64>?" }
+→ { "masterPublicKey"?, "revocation"?, "realmDeletion"?: { "deletedAt", "signature" },
+    "erasesAt"?, "cancelledThrough"?, "erased": false,
+    "accountClosure"?: "<closure record JWT>", "closureErasesAt"?, "realmErased": false }
+```
+
+SL-7 (`shared-realm-lifecycle.md` §7.5): `accountClosure` is the members' **notice** (`scope = shared_realm_notice`, no
+proof, never actionable) carried by the newest commerce-signed shared-realm closure record the relay accepted (its master
+proof verified), while it is valid, on the same terms as the stop record;
+`closureErasesAt` is its `closed` time plus the relay's grace. The device verifies the record against the A29 key.
+`realmErased` (unsigned, advisory) says the relay holds nothing for the realm, only to a caller naming the master key.
+
+No JWT: the signatures are the credential and the caller verifies every one. At least one key, else `400`. A
+revocation comes back only for the authority named. The stop record comes back only to a caller naming the realm's
+master key (it must hash to `realmId`) or an authority with member history there, and never once cancelled; the
+master key returns with whichever record is served. `cancelledThrough` only to the master-key caller. `erased` is true
+only with a `realmDeletion`. ⚠ After erasure the relay holds no member history, so a late member must name the
+master key to learn of it.
 
 ---
 
@@ -766,13 +840,16 @@ Store one already-AEAD-encrypted chunk ciphertext.
   body, never on `Content-Length`: a body arriving shorter than its headers promised is the exact
   failure this closes. Production accumulated **278 zero-length blobs under well-formed refs** before
   it existed.
-- ⚠⚠ **The relay does NOT verify `sha256(body) == ref`, and structurally cannot.** A *manifest's* ref
-  is `sha256("manifest:$contentId")` (`FileContentChunking.manifestContentRef`), **not** a hash of
-  its bytes, and manifests share the `blob-<64 hex>` namespace with chunk refs, which *are*
-  `sha256(ciphertext)`. The relay cannot tell them apart, so blanket verification would reject every
-  manifest `PUT`. The length floor is the strongest check available without a protocol change; a
-  client-supplied digest header would be the real fix and is a wire change, not this one.
-- **Errors:** `401` (no/invalid JWT), `400` (missing ref, malformed ref, or a body below the floor),
+- ⚠⚠ **A stored chunk is immutable (T-R-09, 2026-11-22), but `sha256(body) == ref` is not required
+  of a new body.** A *manifest's* ref is `sha256("manifest:$contentId")`
+  (`FileContentChunking.manifestContentRef`), **not** a hash of its bytes, and manifests share the
+  `blob-<64 hex>` namespace with chunk refs, which *are* `sha256(ciphertext)`. So a body that matches
+  its ref always lands (repairing a corrupt blob); one that does not lands unless the bytes already
+  stored match the ref, which is a real chunk and answers `409 {"error":"content_immutable"}` with
+  nothing changed. Bytes starting with a derived ref's public hash input (`manifest:`, `snapshot:`)
+  never count as a chunk, so they cannot freeze a manifest or slice address. A manifest or slice can still be replaced by an admitted device, and a wrong first
+  upload under an unused chunk ref is stored until the real chunk arrives.
+- **Errors:** `409` (would replace a stored chunk), `401` (no/invalid JWT), `400` (missing ref, malformed ref, or a body below the floor),
   `413` (above `MAX_CONTENT_BLOB_BYTES`), `507` (`over_quota`).
 
 ⚠ Additive validation, so **no `RELAY_PROTOCOL_VERSION` bump**: a client sending a well-formed blob
@@ -1313,11 +1390,21 @@ every 15s is the convention.
 - **Control-plane bodies** (`/sync/realm`, `/sync/pairing/*`, `/sync/recovery-*`): JSON
   with base64-encoded binary fields. Small, human-readable, easy to debug. Pinned schema
   per endpoint.
+- **Every body has a size limit** (`RequestBodyLimits`, threat model T-R-15): 256 KiB unless the
+  route is named with more. Content and share chunk `PUT`s read up to 16 MiB (and accept 8),
+  `/sync/content/declare`, `/sync/content/reap` and `POST /share` 4 MiB, and `/sync/push` and
+  `/sync/push-tombstone` 64 MiB. Over the limit is `413` with
+  `{"error":"payload_too_large"}`. ⚠ A new route that carries more than 256 KiB must be added to
+  that table, or it answers `413`.
 
 ### 5.2 Errors
 
 - **`400 Bad Request`** — malformed body, missing required field, bad signature.
 - **`401 Unauthorized`** — JWT missing, expired, or signed by an unknown device.
+- **`402 Payment Required`** — no valid entitlement for a write, or `{"error":"member_write_refused"}`: the
+  device is a **member** of this shared realm, which may not write into it whatever credential it presents
+  (threat model T-GR-10). ⚠ Deliberately `402`: an installed client's realm drain stops on it, and retries a
+  `403` for every queued block on every tick.
 - **`403 Forbidden`** — JWT-claim mismatch (ownerId, deviceId not matching block).
 - **`404 Not Found`** — recovery blob missing, pairing-secret unknown.
 - **`409 Conflict`** — realm already exists; pairing-secret already used; manifest version

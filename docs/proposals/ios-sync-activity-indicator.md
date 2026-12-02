@@ -96,6 +96,7 @@ sealed interface SyncActivity {
   `tenshu-sdk-ios`, installed in `assembleBase` beside `RealmStorageSurface.install` [C7],
   exposing `observeLine()` and `observeAccessibilityLabel()`, both `Flow<String?>`, `null` =
   nothing. Copy in one Kotlin table, as `ErrorCopySurface` does; no Swift literal.
+  ⚠ Superseded for the words by §13: Swift now renders `observeCopy()` by key in the app's language.
 
 ### 3.1 Publishing the pull (the first slice's plumbing)
 
@@ -1051,3 +1052,27 @@ instance other than Control's own.
 - Printing from the write path hid it (0 in 312 runs). A silent creation registry did not: it
   reproduced 1 in 144.
 - Round 2 ruled out a second `SyncCatchUp` under Control's id created in the same test, and any catch-up write through Photos' store. The test now treats the case as **inconclusive**: it prints the full diagnostic, returns early with "S4 OPEN", and never retries. `tech-debt.md` carries the entry.
+
+## 13. The capsule in the app's language (2026-11-24)
+
+The Kotlin table above was English on every device: Kotlin/Native cannot read an app's string
+catalog, so a German Drive showed "Uploading 27 of 40". The fix is the sync strip's split
+(`RealmStorageSurface.observeStrip` + `SyncStripWords`):
+
+- `SyncActivitySurface.observeCopy()` emits a `SyncActivityCopy`: a stable `key` (`syncing`,
+  `uploading_count`, `uploading`), the counts for `uploading_count`, and the English line and
+  label. ⚠⚠ The **decision** (what shows, when, with which count) stays in Kotlin; Swift only
+  translates by key.
+- `SyncActivityWords` (`ios-storage/Sources/SyncActivityCapsule.swift`) words each key with
+  `String(localized:)` and falls back to Kotlin's English for a key it does not know, so a new
+  Kotlin state is never blank on an older table.
+- ⚠ `ios-storage` compiles into all ten apps, so each `*-ios/Resources/Localizable.xcstrings`
+  carries the five keys. The German follows `:ui-core`'s `sync_activity_*`; ⚠ the uploading
+  label ("Wird auf deine anderen Geräte hochgeladen") is new copy — `:ui-core` has only the
+  catching-up a11y string.
+- `SyncActivityModel` follows the one flow, so a live observation now holds **one** collector of
+  the scripted input, not two; the lifetime XCUITests (Drive and Photos) count one.
+- `observeLine()` / `observeAccessibilityLabel()` remain for the shared-replica tests.
+
+Seen on a German simulator during a real backup ("7 von 40 werden hochgeladen"). ⚠ Not looked at
+on screen: the English line, and the VoiceOver label in either language.

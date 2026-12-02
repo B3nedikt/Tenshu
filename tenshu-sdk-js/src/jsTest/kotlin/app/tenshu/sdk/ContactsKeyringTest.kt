@@ -139,6 +139,17 @@ class ContactsKeyringTest : SdkRuntimeTest() {
     }
 
     @Test
+    fun connectedContacts_listsEveryKeyOfTheKeyring() = GlobalScope.promise {
+        val person = create("Two keys ${stamp()}")
+        val first = seedKey(person, TenshuIdentity.Verification.VERIFIED)
+        val second = seedKey(person, TenshuIdentity.Verification.VERIFIED)
+
+        val row = Contacts.connectedContacts().await().first { it.personId == person }
+        assertEquals(setOf(first, second), row.keys.toSet(), "a member who joined with either key is this contact")
+        assertTrue(row.fingerprint in row.keys, "the primary key is one of the keys")
+    }
+
+    @Test
     fun relinkIdentity_movesTheKey_andItsVerificationStaysOnTheKey() = GlobalScope.promise {
         val s = stamp()
         val from = create("Relink from $s")

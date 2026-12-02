@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -11,6 +12,7 @@ import io.ktor.server.testing.testApplication
 import org.tenshu.commerce.routing.StripeSupport
 import org.tenshu.commerce.store.AcceptanceKind
 import org.tenshu.commerce.store.InMemoryCommerceStore
+import org.tenshu.commerce.store.Rail
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
@@ -18,6 +20,7 @@ import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -91,15 +94,26 @@ class StripeSubscriptionLifecycleTest {
 
     // --- fixtures ---------------------------------------------------------------------------
 
-    /** The Checkout Session: carries the tier + the withdrawal ack, but no period of any kind. */
-    private fun checkoutSessionCompleted(): String = """
-        {"id":"evt_cs","type":"checkout.session.completed","data":{"object":{
-          "id":"cs_1","customer":"cus_1","customer_email":"buyer@x.com","client_reference_id":"owner-9",
-          "customer_details":{"email":"buyer@x.com","address":{"country":"DE"}},
-          "amount_total":1190,"currency":"eur","tax":190,
-          "metadata":{"product_id":"${ProductCatalog.PREMIUM}","owner_id":"owner-9",
-                      "withdrawal_ack_tos":"2026-08-06"}}}}
-    """.trimIndent()
+    /**
+     * The Checkout Session: carries the tier + the withdrawal ack, but no period of any kind.
+     * [paymentStatus] null leaves the field out altogether; [type] is any of the three session
+     * events, which all carry the same object.
+     */
+    private fun checkoutSessionCompleted(
+        paymentStatus: String? = "paid",
+        type: String = "checkout.session.completed",
+        eventId: String = "evt_cs",
+    ): String {
+        val status = paymentStatus?.let { """"payment_status":"$it",""" } ?: ""
+        return """
+            {"id":"$eventId","type":"$type","data":{"object":{
+              "id":"cs_1","customer":"cus_1","customer_email":"buyer@x.com","client_reference_id":"owner-9",
+              "customer_details":{"email":"buyer@x.com","address":{"country":"DE"}},
+              "amount_total":1190,"currency":"eur","tax":190,$status
+              "metadata":{"product_id":"${ProductCatalog.PREMIUM}","owner_id":"owner-9",
+                          "withdrawal_ack_tos":"2026-08-06"}}}}
+        """.trimIndent()
+    }
 
     /**
      * The invoice for that purchase, and monthly thereafter. The tier rides on
@@ -157,6 +171,113 @@ class StripeSubscriptionLifecycleTest {
         val account = assertNotNull(store.findAccountByEmail("buyer@x.com"))
         assertEquals(ProductCatalog.PREMIUM, store.currentEntitlement(account.id, FIXED_NOW)?.productId)
         assertTrue(store.allInvoices().isEmpty(), "…but it does not book the invoice")
+    }
+
+    // --- a completed checkout is not a paid one (T-CB-17) ---------------------------------------
+
+    /** Whether the buyer holds the paid tier, and whether the purchase-time waiver was written. */
+    private fun paidTier(): String? =
+        store.findAccountByEmail("buyer@x.com")?.let { store.currentEntitlement(it.id, FIXED_NOW)?.productId }
+
+    private fun waivers(): Int = store.acceptances().count { it.kind == AcceptanceKind.PurchaseWithdrawalWaiver }
+
+    /**
+     * ⚠⚠ A delayed method (SEPA Direct Debit) completes the session days before the money moves:
+     * Stripe sends `checkout.session.completed` with `payment_status: unpaid`. Granting on it gave
+     * a week of the paid tier to anyone who started a debit that then bounced.
+     */
+    @Test
+    fun anUnpaidCheckoutGrantsNothing_andIsStillAcknowledged() = appTest { client ->
+        val response = client.postWebhook(checkoutSessionCompleted(paymentStatus = "unpaid"))
+
+        assertEquals(HttpStatusCode.OK, response.status, "refusing the event would only make Stripe retry it")
+        assertEquals(null, paidTier(), "nothing is granted for money that has not moved")
+        assertEquals(0, waivers(), "and no waiver is recorded for a purchase that has not completed")
+    }
+
+    /** The session's own word that the delayed payment arrived: the grant and the waiver, then. */
+    @Test
+    fun aDelayedPaymentThatClears_grantsThen_withTheWaiverTheSessionCarried() = appTest { client ->
+        client.postWebhook(checkoutSessionCompleted(paymentStatus = "unpaid"))
+        assertEquals(null, paidTier())
+
+        val response = client.postWebhook(
+            checkoutSessionCompleted("paid", "checkout.session.async_payment_succeeded", "evt_cs_ok"),
+        )
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ProductCatalog.PREMIUM, paidTier())
+        assertEquals(1, waivers(), "the session is the only event of this purchase that carries the waiver")
+        assertTrue(store.allInvoices().isEmpty(), "the statutory invoice still belongs to invoice.paid alone")
+    }
+
+    @Test
+    fun aDelayedPaymentThatFails_grantsNothing_andEndsNothing() = appTest { client ->
+        // An earlier, paid period on the same account: a failed attempt must not take it away.
+        client.postWebhook(invoicePaid("evt_earlier", periodEndSeconds = ONE_MONTH_OUT_SECONDS))
+        val before = store.listEntitlementHistory(assertNotNull(store.findAccountByEmail("buyer@x.com")).id)
+
+        client.postWebhook(checkoutSessionCompleted(paymentStatus = "unpaid"))
+        val response = client.postWebhook(
+            checkoutSessionCompleted("unpaid", "checkout.session.async_payment_failed", "evt_cs_failed"),
+        )
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val account = assertNotNull(store.findAccountByEmail("buyer@x.com"))
+        assertEquals(before, store.listEntitlementHistory(account.id), "no row added, none ended")
+        assertEquals(0, waivers())
+    }
+
+    /**
+     * The gate comes before the account is resolved, so an unpaid session is settled business:
+     * recorded, never `unbound`. Leaving it resendable would be for a payment that does not exist.
+     * The event that reports the money is the one resolved, and the one an operator may resend.
+     */
+    @Test
+    fun anUnpaidSessionIsRecorded_andOnlyThePaidOneCanBeLeftUnbound() = appTest { client ->
+        // An account the session reaches by address alone (no account id, no attached customer).
+        store.createAccount("buyer@x.com", Rail.Free, FIXED_NOW)
+
+        val unpaid = client.postWebhook(checkoutSessionCompleted(paymentStatus = "unpaid"))
+        assertTrue("\"ok\"" in unpaid.bodyAsText(), "an unpaid session is acknowledged as handled")
+        assertTrue(store.stripeEventSeen("evt_cs"))
+
+        val paid = client.postWebhook(
+            checkoutSessionCompleted("paid", "checkout.session.async_payment_succeeded", "evt_cs_ok"),
+        )
+        assertTrue("unbound" in paid.bodyAsText(), "the payment is real, so this one waits for an operator")
+        assertFalse(store.stripeEventSeen("evt_cs_ok"))
+        assertEquals(null, paidTier())
+    }
+
+    /** The event's name is not the proof: the gate reads the status on every session event. */
+    @Test
+    fun anAsyncSuccessThatDoesNotSayPaid_grantsNothing() = appTest { client ->
+        client.postWebhook(checkoutSessionCompleted("unpaid", "checkout.session.async_payment_succeeded"))
+
+        assertEquals(null, paidTier())
+    }
+
+    /** Fails closed: a session that does not say it was paid was not, for the purposes of a grant. */
+    @Test
+    fun aCheckoutThatNamesNoPaymentStatus_grantsNothing() = appTest { client ->
+        client.postWebhook(checkoutSessionCompleted(paymentStatus = null))
+
+        assertEquals(null, paidTier())
+    }
+
+    /**
+     * `no_payment_required` is Stripe saying nothing was charged at checkout (a trial, a coupon
+     * that covers the first invoice). This service configures neither, so the session never grants
+     * on it; if one is ever set up, Stripe settles the first invoice and `invoice.paid` grants.
+     */
+    @Test
+    fun noPaymentRequired_waitsForTheInvoice() = appTest { client ->
+        client.postWebhook(checkoutSessionCompleted(paymentStatus = "no_payment_required"))
+        assertEquals(null, paidTier())
+
+        client.postWebhook(invoicePaid("evt_in", periodEndSeconds = ONE_MONTH_OUT_SECONDS))
+        assertEquals(ProductCatalog.PREMIUM, paidTier())
     }
 
     // --- the dead renewal, now alive ---------------------------------------------------------

@@ -29,8 +29,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import kotlin.time.Clock as KClock
-import kotlin.time.ExperimentalTime
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +51,9 @@ import app.tenshu.control.shared.resources.sync_dashboard_title
 import app.tenshu.control.shared.resources.sync_dashboard_view_recovery_phrase
 import app.tenshu.ui.chrome.AppFab
 import app.tenshu.ui.chrome.AppTopAppBar
+import app.tenshu.ui.format.WallClock
+import app.tenshu.ui.format.rememberWallClock
+import kotlinx.datetime.TimeZone
 import app.tenshu.ui.layout.appContentWidth
 import app.tenshu.ui.preview.PreviewBox
 import org.jetbrains.compose.resources.stringResource
@@ -85,14 +87,16 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.tenshu.identity.Device
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SyncDashboardScreen(
     onAddDevice: () -> Unit,
-    onShowRecoveryPhrase: () -> Unit
+    onShowRecoveryPhrase: () -> Unit,
+    wallClock: State<WallClock> = rememberWallClock(),
 ) {
     val viewModel: SyncDashboardViewModel = koinViewModel()
     val uiState by viewModel.uiState.collectAsState()
+    val currentWallClock by wallClock
 
     // Ph-reauth (`control-keep-device-unlocked.md` §6.1, RA-3): prove presence before an
     // irreversible removal. ⚠ Gated at the **confirm**, not at the dialog: the dialog is where the
@@ -115,9 +119,9 @@ fun SyncDashboardScreen(
     SyncDashboardContent(
         uiState = uiState,
         currentDeviceId = uiState.currentDeviceId,
-        // Sampled per roster snapshot, not per frame: the buckets are coarse (minutes at
-        // the finest), so a recomposition-driven clock would buy nothing and churn.
-        nowMs = remember(uiState.deviceLastSeen) { KClock.System.now().toEpochMilliseconds() },
+        // Ticks once a minute, the finest bucket the last-seen line renders.
+        nowMs = currentWallClock.nowMs,
+        timeZone = currentWallClock.timeZone,
         onRefresh = viewModel::refresh,
         onRevokeDevice = { deviceId, alsoRemove ->
             reauthScope.launch {
@@ -152,6 +156,8 @@ fun SyncDashboardContent(
      * previews and screenshot tests stay deterministic; `0L` (their default) hides the line.
      */
     nowMs: Long = 0L,
+    /** The zone whose calendar days the "Removed" rows count. */
+    timeZone: TimeZone = TimeZone.UTC,
     onRefresh: () -> Unit,
     /** The device to remove, plus the admittees the user chose to stop trusting (§7j.4). */
     onRevokeDevice: (deviceId: String, alsoRemove: List<String>) -> Unit,
@@ -316,6 +322,7 @@ fun SyncDashboardContent(
                                 removed = removed,
                                 hardwareName = uiState.deviceHardwareNames[removed.deviceId],
                                 nowMs = nowMs,
+                                timeZone = timeZone,
                             )
                         }
                     }

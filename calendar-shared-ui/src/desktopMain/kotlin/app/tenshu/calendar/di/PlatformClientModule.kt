@@ -22,6 +22,8 @@ import app.tenshu.ui.ipc.ControlServerCheck
  * the reachability banner is what says so.
  */
 val platformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     single<TaskTransport> {
         ControlServerCheck.transport(get())
     }

@@ -115,6 +115,7 @@ class QueryPlanLoweringTest {
             QueryPlan.RecallMoments(window, limit = 5, explanation = ""),
             QueryPlan.FindWorkouts(window, limit = 5, explanation = ""),
             QueryPlan.FindDevices(text = "lamp", limit = 5, explanation = ""),
+            QueryPlan.SumPaid(text = "marmalade", explanation = ""),
         )
         // ⚠⚠ The field-use table fails closed, so a lowering missing from this list is one whose
         // first real question could be refused in production. Every chain the proxy runs, the
@@ -142,6 +143,44 @@ class QueryPlanLoweringTest {
         assertEquals(
             MiaChainValidator.Verdict.Allowed,
             MiaChainValidator.validate(lowering.lowerLiveFiles(listOf("/a.jpg")), QueryPlanLowering.EXISTENCE_POLICY),
+        )
+    }
+
+    /**
+     * A4's fixed-policy reads (`core-chain-aggregates.md` §4.4): each passes its own policy, and each
+     * policy is no wider than its read — a chain from another read is refused under it.
+     */
+    @Test
+    fun theSumPaidReadsPassTheirOwnPolicies_andThosePoliciesStayNarrow() = runTest {
+        val proxy = createMiaProxy(backgroundScope)
+        val lowering = lowering(proxy)
+        val hashes = lowering.lowerLiveFilesWithHashes(listOf("/docs/rewe.txt"))
+        val onLines = lowering.lowerMentionsOnLines(listOf("c1"), "marmalade", QueryPlanLowering.MENTIONS_LIMIT)
+        val totals = lowering.lowerTotalMentions(listOf("c1"), QueryPlanLowering.MENTIONS_LIMIT)
+
+        assertEquals(MiaChainValidator.Verdict.Allowed, MiaChainValidator.validate(hashes, QueryPlanLowering.CONTENT_HASH_POLICY))
+        assertEquals(MiaChainValidator.Verdict.Allowed, MiaChainValidator.validate(onLines, QueryPlanLowering.MENTIONS_POLICY))
+        assertEquals(MiaChainValidator.Verdict.Allowed, MiaChainValidator.validate(totals, QueryPlanLowering.MENTIONS_POLICY))
+
+        // ⚠ The hash is a projection the plain existence read may not make.
+        assertTrue(MiaChainValidator.validate(hashes, QueryPlanLowering.EXISTENCE_POLICY) is MiaChainValidator.Verdict.Refused)
+        // ⚠ The mention policy reaches mentions only: not labels, not the file plane.
+        assertTrue(
+            MiaChainValidator.validate(lowering.lowerLabelSearch("dog", limit = 5), QueryPlanLowering.MENTIONS_POLICY)
+                is MiaChainValidator.Verdict.Refused,
+        )
+        assertTrue(MiaChainValidator.validate(hashes, QueryPlanLowering.MENTIONS_POLICY) is MiaChainValidator.Verdict.Refused)
+        // ⚠ And a planned chain may not read mentions at all: the user's policy grants no mention field.
+        assertTrue(
+            MiaChainValidator.validate(onLines, QueryPlanLowering.policyFor(MiaSource.entries.toSet()))
+                is MiaChainValidator.Verdict.Refused,
+        )
+        // ⚠ Stage one carries the document grant: revoked, the search is refused.
+        assertTrue(
+            MiaChainValidator.validate(
+                lowering.lower(QueryPlan.SumPaid(text = "marmalade", explanation = ""))!!,
+                QueryPlanLowering.policyFor(MiaSource.entries.toSet() - MiaSource.DOCUMENT_TEXT),
+            ) is MiaChainValidator.Verdict.Refused,
         )
     }
 

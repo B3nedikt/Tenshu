@@ -91,6 +91,8 @@ class ChatVoiceInputTest {
         val voice = FakeVoice()
         val viewModel = vms.own(ChatViewModel(Repo(), voice))
 
+        // Partials only count while listening (a late one must not refill a sent composer, §8.6).
+        viewModel.toggleListening()
         voice.partial.value = "when was I"
         assertEquals("when was I", viewModel.uiState.value.input)
         voice.partial.value = "when was I last in paris"

@@ -22,16 +22,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The length floor, and why it is the strongest check available.
+ * The length floor, the one check that holds for every body on arrival.
  *
  * Pins both halves: a truncated `PUT` is rejected, so no zero-length blob replaces real ciphertext
  * under a well-formed ref, and a truncated blob already stored is never served as a `200` with an
  * empty body.
  *
- * ⚠⚠ **`sha256(body) == ref` is unavailable, structurally.** A manifest's ref is
+ * ⚠⚠ **`sha256(body) == ref` cannot be required of a new body.** A manifest's ref is
  * `sha256("manifest:$contentId")` — not a hash of its bytes — and manifests share the
- * `blob-<64 hex>` namespace with chunk refs, which *are* `sha256(ciphertext)`. The relay cannot tell
- * them apart, so verification would reject every manifest. The AEAD envelope minimum holds for both.
+ * `blob-<64 hex>` namespace with chunk refs, which *are* `sha256(ciphertext)`. The hash protects a
+ * chunk once stored: `ContentChunkImmutabilityTest`.
  */
 class ContentBlobFloorTest {
 

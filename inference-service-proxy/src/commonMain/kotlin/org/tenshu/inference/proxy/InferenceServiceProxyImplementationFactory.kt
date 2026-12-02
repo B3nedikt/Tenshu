@@ -6,6 +6,7 @@ import org.tenshu.inference.ClassifyIntent
 import org.tenshu.inference.DeleteModel
 import org.tenshu.inference.DownloadModel
 import org.tenshu.inference.DownloadProgress
+import org.tenshu.inference.FilesContaining
 import org.tenshu.inference.IndexProgress
 import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.InstalledModels
@@ -104,9 +105,37 @@ fun inferenceServiceProxyImplementationFactory(
      * seen, a counter nothing moves would say "nothing changed" for ever.
      */
     peopleRevision: kotlinx.coroutines.flow.StateFlow<Long>? = runner?.faceChanges,
+    /**
+     * IN-6 F6c-1: what `renamePerson` tombstones the old rows through — the
+     * [org.tenshu.sync.common.TombstoneEmitterHolder] the file service reads, read at call time.
+     * ⚠⚠ `{ null }` (the default) deletes locally only: right for a proxy with no sync plane, and a
+     * resurrection bug anywhere that has one, because peers never hear of the delete.
+     */
+    tombstoneEmitter: () -> org.tenshu.sync.common.TombstoneEmitter? = { null },
+    /**
+     * Content search (`drive-content-search.md` CS-1): the text index and the realm's liveness read.
+     *
+     * ⚠⚠ Nullable, and **unlike every bundle above a `null` does not remove the op**: it is the
+     * statement "this platform has no full-text index", and `filesContaining` answers it with its
+     * own typed reason (`NO_INDEX`) rather than as an unknown operation. iOS and the web pass none.
+     * ⚠ Android and desktop must pass theirs — `ContentSearchWiringTest` fails if either stops —
+     * and its index MUST be the instance the `DocumentIndexer` writes.
+     */
+    contentSearch: ContentSearchComponents? = null,
+    /**
+     * The scheduled document pass (`drive-content-search.md` §14). ⚠ Absent on a platform with no
+     * text index: there is then no `documentIndexPass` implementation, and nothing schedules one.
+     */
+    documentPass: DocumentPassComponents? = null,
 ): OperationImplementation? {
     return when (id) {
         PhotosLike.ID -> PhotosLikeImplementation(registry, embeddings, deviceId, livePaths, storeGate)
+        // CS-1. ⚠ Registered whatever `contentSearch` is — see the parameter.
+        FilesContaining.ID -> FilesContainingImplementation(contentSearch, deviceId, storeGate)
+        org.tenshu.inference.DocumentIndexPass.ID -> documentPass?.let(::DocumentIndexPassImplementation)
+        // §17. ⚠ The same runner as the scheduled pass above, so a press and the schedule share one
+        // single flight. `null` where there is no index (iOS): the op is not served there.
+        org.tenshu.inference.StartDocumentIndexPass.ID -> documentPass?.let { StartDocumentIndexPassImplementation(it.runner) }
         // IN-6 F3. ⚠ No `embeddings`: face templates live in their own store, and the two spaces
         // are unrelated — a cosine between an image embedding and a face template is computable
         // and meaningless.
@@ -118,6 +147,9 @@ fun inferenceServiceProxyImplementationFactory(
         // or which never had a backend, must still be able to SHOW names its peers typed, and
         // refusing the write there would make a synced name un-correctable from that device.
         org.tenshu.inference.NameFaceGroup.ID -> NameFaceGroupImplementation(deviceId)
+        // IN-6 F6c-1. ⚠ Not gated on `faceGrouping`, for naming's reason: a device with no templates
+        // must still be able to correct a synced name. The rejections follow when this device has them.
+        org.tenshu.inference.RenamePerson.ID -> RenamePersonImplementation(deviceId, tombstoneEmitter, faceGrouping?.store)
         // IN-6 F6c name suggestions — over the SAME template store, which holds the rejections so
         // they leave by every exit the templates do (`FaceRejections`). No grouping, no rejections.
         org.tenshu.inference.RejectFaceSuggestion.ID -> faceGrouping?.let {

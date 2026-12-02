@@ -1,27 +1,28 @@
 package app.tenshu.ui.map
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
+import app.tenshu.basemap.boundsOf
 import app.tenshu.macos.MacMapSnapshotter
+import app.tenshu.ui.theme.spacing
 
 /**
- * Desktop `actual`: the schematic basemap. MapLibre-Compose's desktop target is early-stage —
- * offline tile sources aren't supported there yet — so a live map would be blank or would have
- * to fetch tiles over the network (breaching House Rule #1). The schematic needs no native lib or
- * bundled tiles and reads convincingly as an offline vector tile; live MapLibre on desktop drops
- * in behind this same `actual` once the lib's desktop offline path lands. `center` and
- * `regionBundlePath` are ignored (the schematic is layout-only — a downloaded region can't render
- * here until the desktop offline path exists). [streamSource] (the D10 streamed default) is likewise
- * ignored — streaming produces a `.pmtiles` file MapLibre reads, which the desktop schematic doesn't.
+ * Desktop `actual`: MapLibre over local tiles through [LiveOrNoBasemap], and [NoBasemapSurface] where
+ * no engine or no map data is available. Tiles come from [streamSource], then a downloaded region,
+ * then the bundled demo.
  *
- * ⚠⚠ **One exception, since AM-5:** a user who has *elected* Apple Maps in this app gets a real
- * geographic hero — an `MKMapSnapshotter` PNG drawn as an ordinary `Image`
- * (`ios-apple-maps-option.md` §6.5). That path is off by default, macOS-only, and gated on BOTH the
- * election and the helper being present; everyone else still gets the schematic below. It is the
- * only way a desktop map is geographic today, and it is deliberately not the default: MapLibre's
- * desktop offline path remains the answer we want (D1).
+ * ⚠⚠ A user who has *elected* Apple Maps in this app gets an `MKMapSnapshotter` hero instead
+ * (`ios-apple-maps-option.md` §6.5). That path is off by default, macOS-only, inline heroes only, and
+ * gated on BOTH the election and the helper being present (D1, D6).
  */
 @Composable
 actual fun OfflineBasemap(
@@ -33,11 +34,11 @@ actual fun OfflineBasemap(
     streamSource: RegionStreamSource?,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    if (center != null && DesktopMapRendererControl.usesAppleMaps && MacMapSnapshotter.isAvailable()) {
+    // ⚠ `height != null`: a point has an inline Apple path only. The live view serves routes (D6, §8.6).
+    if (center != null && appleMapsAllowed(DesktopMapRendererControl.usesAppleMaps, MacMapSnapshotter.isAvailable(), height)) {
         AppleMapsSnapshot(
             modifier = modifier,
             height = height,
-            seed = seed,
             center = center,
             route = emptyList(),
             colorHex = ROUTE_COLOR_FALLBACK,
@@ -45,7 +46,42 @@ actual fun OfflineBasemap(
         )
         return
     }
-    SchematicBasemap(modifier = modifier, height = height, seed = seed, content = content)
+    if (center == null) {
+        NoBasemapSurface(modifier = modifier, height = height, content = content)
+        return
+    }
+    LiveOrNoBasemap(
+        scene = DesktopBasemapScene.Point(center),
+        target = boundsOf(listOf(center)),
+        regionBundlePath = regionBundlePath,
+        streamSource = streamSource,
+        modifier = modifier,
+        height = height,
+        noMapOverlay = {},
+        content = content,
+    )
+}
+
+/**
+ * The honest desktop surface: a flat background, no invented streets or water, with the chrome
+ * reading "Map not available". [data] is [BasemapData.Pending] while an elected map is on its way.
+ */
+@Composable
+internal fun NoBasemapSurface(
+    modifier: Modifier,
+    height: Dp?,
+    data: BasemapData = BasemapData.NotAvailable,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .basemapSurfaceSize(height)
+            .clip(RoundedCornerShape(MaterialTheme.spacing.m))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalBasemapData provides data) { content() }
+    }
 }
 
 /**

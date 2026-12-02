@@ -12,6 +12,10 @@ import app.tenshu.control.data.RemovedDevice
 import app.tenshu.ui.theme.TenshuTheme
 import org.tenshu.sync.common.PendingDeviceAccessRevocation
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 
 /**
  * A removal the relay has not applied is never shown as plainly "removed" (maintainer decision 2026-11-12): the row
@@ -50,5 +54,28 @@ class RemovedDeviceItemTest {
     fun anAppliedRemoval_addsNothing() = runComposeUiTest {
         setContent { TenshuTheme { RemovedDeviceItem(removed(null), null, nowMs = 0L) } }
         onAllNodesWithText("relay", substring = true).assertCountEquals(0)
+    }
+
+    private fun millis(zone: TimeZone, day: Int, hour: Int) =
+        LocalDateTime(2026, 11, day, hour, 0).toInstant(zone).toEpochMilliseconds()
+
+    @Test
+    fun removedYesterdayEvening_isYesterdayTheNextMorning() {
+        val zone = TimeZone.of("Europe/Berlin")
+        assertEquals(1L, removedAgeDays(millis(zone, 21, 22), millis(zone, 22, 8), zone))
+    }
+
+    @Test
+    fun theSameTwoInstants_countByTheDevicesZone() {
+        val removedAt = millis(TimeZone.UTC, 21, 23)
+        val now = millis(TimeZone.UTC, 22, 1)
+        assertEquals(1L, removedAgeDays(removedAt, now, TimeZone.UTC))
+        assertEquals(0L, removedAgeDays(removedAt, now, TimeZone.of("Asia/Tokyo")))
+    }
+
+    @Test
+    fun aRemovalStampedAheadOfThisClock_isToday() {
+        val zone = TimeZone.UTC
+        assertEquals(0L, removedAgeDays(millis(zone, 23, 8), millis(zone, 22, 8), zone))
     }
 }

@@ -1,5 +1,6 @@
 package app.tenshu.home.ui.screens.devices
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -13,11 +14,17 @@ import app.tenshu.home.data.DeviceSource
 import app.tenshu.home.data.MockHomeDevicesRepository
 import app.tenshu.home.data.SyncedDeviceAwareHomeDevicesRepository
 import app.tenshu.home.data.SyncedDeviceInfo
+import app.tenshu.home.model.CurrentDay
+import app.tenshu.home.model.DeviceState as HomeDeviceState
 import app.tenshu.ui.theme.TenshuTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import org.tenshu.home.device.DeviceState
 import org.tenshu.home.device.HomeDevice
 import app.tenshu.home.composeVmTest
@@ -79,6 +86,26 @@ class DevicesScreenTest {
         onNodeWithText("Front door camera", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    @Test
+    fun anAsOfTimeGainsItsDateWhenTheDayTurns() = composeVmTest {
+        val zone = TimeZone.UTC
+        val live = HomeDeviceState.LiveHubStorage(
+            hubName = "Hub",
+            replicaFileCount = 0,
+            replicaByteCount = 0,
+            lastBackupPassAtEpochMs = 0,
+            freshAsOfEpochMs = LocalDateTime(2026, 11, 21, 23, 30).toInstant(zone).toEpochMilliseconds(),
+            stale = false,
+        )
+        val currentDay = mutableStateOf(CurrentDay(LocalDate(2026, 11, 21), zone))
+        setContent { TenshuTheme { StorageAsOfLine(live, currentDay) } }
+        onNodeWithText("As of 23:30", useUnmergedTree = true).assertIsDisplayed()
+
+        currentDay.value = CurrentDay(LocalDate(2026, 11, 22), zone)
+        waitForIdle()
+
+        onNodeWithText("As of 2026-11-21 23:30", useUnmergedTree = true).assertIsDisplayed()
+    }
 
     /**
      * HD-2: with a bridge present, the Add FAB opens the *pairing* flow —

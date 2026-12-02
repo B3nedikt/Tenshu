@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { listFiles } from '../lib/proxy'
 import { basename, isFolder, parentDir } from '../lib/paths'
 import { queryKeys } from '../lib/queryKeys'
@@ -19,6 +20,7 @@ export function MovePicker({
   onMove: (destFolder: string) => Promise<string | null>
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const [pickerPath, setPickerPath] = useState('/')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -51,13 +53,13 @@ export function MovePicker({
   }
 
   return (
-    <Dialog title={`Move ${count} item${count === 1 ? '' : 's'}`} onClose={onClose}>
+    <Dialog title={t('move.title', { count })} onClose={onClose}>
       <Breadcrumbs path={pickerPath} onNavigate={setPickerPath} />
       <div className="mt-3 max-h-64 min-h-32 overflow-y-auto rounded-lg border border-line">
         {isPending ? (
-          <p className="px-4 py-6 text-center text-sm text-text-3">Loading…</p>
+          <p className="px-4 py-6 text-center text-sm text-text-3">{t('common.loading')}</p>
         ) : folders.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-text-3">No subfolders here.</p>
+          <p className="px-4 py-6 text-center text-sm text-text-3">{t('move.noSubfolders')}</p>
         ) : (
           <ul className="divide-y divide-line">
             {folders.map((entry) => (
@@ -77,13 +79,14 @@ export function MovePicker({
         )}
       </div>
       {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+      {!error && allAlreadyHere && <p className="mt-3 text-sm text-text-3">{t('move.alreadyHere')}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <button
           type="button"
           onClick={onClose}
           className="rounded-lg px-3 py-1.5 text-sm font-medium text-text-2 hover:bg-surface-3"
         >
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           type="button"
@@ -91,7 +94,7 @@ export function MovePicker({
           onClick={move}
           className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
         >
-          {busy ? 'Moving…' : 'Move here'}
+          {busy ? t('move.moving') : t('move.here')}
         </button>
       </div>
     </Dialog>

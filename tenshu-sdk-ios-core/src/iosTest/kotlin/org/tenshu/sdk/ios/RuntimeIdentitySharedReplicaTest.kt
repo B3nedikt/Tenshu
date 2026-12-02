@@ -47,7 +47,7 @@ class RuntimeIdentitySharedReplicaTest {
             withTimeout(30_000) { base.tenshuClient.syncService.runtimeIdentity(base.hostAppId).first() }
 
         /**
-         * Brings the sync runtime up and waits until it has published. ⚠ Waits on *a* row rather
+         * Brings the sync engine up and waits until it has published. ⚠ Waits on *a* row rather
          * than this app's own, so a writer that keys the row wrongly fails at the assertions that
          * name the defect instead of timing out here.
          */

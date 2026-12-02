@@ -13,6 +13,7 @@ import app.tenshu.ingest.backup.documentTreeDisplayName
 import app.tenshu.ingest.backup.evaluateBackupGate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /** Pure auto-backup decision logic (cursor codec, constraint gate, destination). */
 class BackupLogicTest {
@@ -34,6 +35,27 @@ class BackupLogicTest {
     @Test
     fun cursorCodec_emptyMapEncodesEmpty() {
         assertEquals(emptyList(), BackupCursors.encode(emptyMap()))
+    }
+
+    @Test
+    fun withCursor_anUnchangedCursorIsNotWritten() {
+        // ⚠⚠ The blob is a synced device setting: re-storing an identical cursor is a push, and
+        // the push re-triggers the drain (ios-drive-parity.md §31).
+        val stored = mapOf("drive.gallery/cam" to "7")
+        assertNull(BackupCursors.withCursor(stored, "drive.gallery", "cam", "7"))
+    }
+
+    @Test
+    fun withCursor_aMovedOrNewCursorIsWritten_keepingTheOthers() {
+        val stored = mapOf("drive.gallery/cam" to "7", "drive.gallery/shots" to "3")
+        assertEquals(
+            mapOf("drive.gallery/cam" to "8", "drive.gallery/shots" to "3"),
+            BackupCursors.withCursor(stored, "drive.gallery", "cam", "8"),
+        )
+        assertEquals(
+            stored + ("drive.gallery/new" to "1"),
+            BackupCursors.withCursor(stored, "drive.gallery", "new", "1"),
+        )
     }
 
     // --- backupConstraintsAllow (§3.8) ---

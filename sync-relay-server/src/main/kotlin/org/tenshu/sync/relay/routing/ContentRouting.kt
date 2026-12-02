@@ -17,14 +17,18 @@ import org.tenshu.sync.relay.auth.JwtAuthenticator
 import io.ktor.server.application.ApplicationCall
 import org.tenshu.core.common.security.AeadBackend
 import org.tenshu.core.common.security.EntitlementTokenVerifier
+import org.tenshu.sync.common.DERIVED_REF_DOMAINS
 import org.tenshu.sync.relay.auth.RelayEntitlementVerifier
 import org.tenshu.sync.relay.mailbox.ContentBlobRegistry
 import org.tenshu.sync.relay.mailbox.ContentEdgeRegistry
 import org.tenshu.sync.relay.mailbox.ContentFreeing
 import org.tenshu.sync.relay.mailbox.ContentRefRegistry
+import org.tenshu.sync.relay.mailbox.MembershipRegistry
 import org.tenshu.sync.relay.mailbox.candidateContentIds
 import org.tenshu.sync.relay.mailbox.computeContentInventory
 import org.tenshu.sync.relay.storage.StorageCeiling
+import java.security.MessageDigest
+import java.util.HexFormat
 
 /**
  * The **content plane** HTTP surface of the two-plane file-content design
@@ -53,9 +57,10 @@ import org.tenshu.sync.relay.storage.StorageCeiling
  * owner. Unauthenticated requests get 401 from [JwtAuthenticator.require].
  *
  * **House Rule #1 (zero-trust).** The relay stores and serves the
- * ciphertext addressed only by the opaque `ref`; it never decrypts, never
- * inspects, never derives anything from blob contents. All AEAD + integrity
- * verification is client-side in `FileContentManifestApplier`. The ref is the
+ * ciphertext addressed only by the opaque `ref`; it never decrypts and learns
+ * nothing about the plaintext. Its one computation over a blob is comparing the
+ * ciphertext's SHA-256 with the ref, to keep a stored chunk immutable. All AEAD +
+ * integrity verification is client-side in `FileContentManifestApplier`. The ref is the
  * client's `blob-<sha256(ciphertext)>` opaque key — it reveals nothing about
  * plaintext (`docs/sync/threat-model.md` T-R-09).
  */
@@ -63,6 +68,10 @@ fun Route.configureContentRouting(
     config: RelayConfig,
     jwtAuthenticator: JwtAuthenticator,
     contentBlobStore: ContentBlobRegistry,
+    /** Which devices are **members**, whose writes are refused ([refuseMemberWrite]). No default, as an empty one is no guard. */
+    membershipStore: MembershipRegistry,
+    /** Stopped shares (§6.2), whose writes are refused ([refuseRealmWrite]). No default: an empty one is no guard. */
+    realmEnds: org.tenshu.sync.relay.RealmEnds,
     entitlementVerifier: RelayEntitlementVerifier? = null,
     /**
      * The holder-keyed edge set (`content-plane-refcount.md` Q2). ⚠ Nullable so a relay built
@@ -103,6 +112,7 @@ fun Route.configureContentRouting(
     route("/sync/content") {
         put("/{ref}") {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@put
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@put
             // Write-gating: storing a content blob requires a live, owner-bound entitlement when
             // enforcement is on (opt-in; a no-op otherwise). The sibling GET is a read and stays
             // ungated (§9 Q5). resolveEntitlement carries the tier's quota through on the allow path
@@ -200,16 +210,38 @@ fun Route.configureContentRouting(
             // figure is read just before the store's own locked check, so a push reviving held content in
             // between can overshoot the quota by at most that content, once — the in-memory store's
             // bounded-overshoot posture, never a lasting excess (the next PUT sees the real figure).
-            if (quotaBytes == null) {
-                contentBlobStore.put(ownerId, ref, ciphertext)
-            } else if (contentBlobStore.putWithinQuota(ownerId, ref, ciphertext, quotaWithHeld(quotaBytes, heldBytes(ownerId))) ==
-                ContentBlobRegistry.PutResult.OVER_QUOTA
-            ) {
-                // 507 Insufficient Storage (RFC 4918 §11.5): the request is well-formed and
-                // authorised, the server just can't store it within the owner's entitlement.
-                // Distinct from 413 (a single oversized blob) and 402 (no/expired entitlement).
-                call.respond(HttpStatusCode.InsufficientStorage, mapOf("error" to "over_quota"))
-                return@put
+            //
+            // ⭐ A stored chunk is immutable (T-R-09). A chunk's own bytes always land, which is also
+            // how a correct upload repairs a corrupt blob, and cost one hash and no read. Any other body
+            // asks what is stored: a real chunk stays; anything else is a manifest or slice being
+            // re-sealed. ⚠⚠ See [isChunkAt] for why a matching hash alone does not make a chunk.
+            // ⚠⚠ The stored-bytes question runs inside the store's write lock (see `mayReplace`).
+            val mayReplace: ((ByteArray) -> Boolean)? =
+                if (ciphertext.isChunkAt(ref)) null else { stored -> !stored.isChunkAt(ref) }
+            val putResult = if (quotaBytes == null) {
+                contentBlobStore.put(ownerId, ref, ciphertext, mayReplace = mayReplace)
+            } else {
+                contentBlobStore.putWithinQuota(
+                    ownerId,
+                    ref,
+                    ciphertext,
+                    quotaWithHeld(quotaBytes, heldBytes(ownerId)),
+                    mayReplace = mayReplace,
+                )
+            }
+            when (putResult) {
+                ContentBlobRegistry.PutResult.STORED -> Unit
+                ContentBlobRegistry.PutResult.OVER_QUOTA -> {
+                    // 507 Insufficient Storage (RFC 4918 §11.5): the request is well-formed and
+                    // authorised, the server just can't store it within the owner's entitlement.
+                    // Distinct from 413 (a single oversized blob) and 402 (no/expired entitlement).
+                    call.respond(HttpStatusCode.InsufficientStorage, mapOf("error" to "over_quota"))
+                    return@put
+                }
+                ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE -> {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to CONTENT_IMMUTABLE_ERROR))
+                    return@put
+                }
             }
             storageCeiling?.recordStored(ciphertext.size.toLong())
 
@@ -284,6 +316,8 @@ fun Route.configureContentRouting(
     // ⚠ Registered outside the edge guard: the describe needs only the ref store.
     post("/sync/content/declare") {
         val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
+        // ⚠⚠ A describe replaces a content's whole ref set, so a member could leave real chunks reclaimable.
+        if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
         // ⚠ A body that did not DECODE and a body that decoded to an empty array are different
         // client bugs, and collapsing them answers the wrong one.
         val decoded = runCatching { call.receive<ContentDeclareRequest>() }
@@ -430,6 +464,7 @@ fun Route.configureContentRouting(
         // the tombstone — the tombstone still carries the delete to peers.
         post("/sync/content/reap") {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
             val request = runCatching { call.receive<ContentReapRequest>() }.getOrNull()
             if (request == null) {
                 call.respond(HttpStatusCode.BadRequest, "Malformed reap body")
@@ -520,7 +555,11 @@ private fun reportableQuota(
             // ⚠ The claim, matching what `resolveEntitlement` meters against — see the note there
             // for why a token's number is authoritative while a record's is looked up. Reporting a
             // different figure from the one enforced would make the gauge disagree with the wall.
-            if (sub == null || sub == ownerId) return result.claims.quotaBytes
+            if (sub == null || sub == ownerId) {
+                // §7.4: a session's token held by this realm's own device, issued after a closure, holds that closure.
+                verifier.observeTokenIssuance(call, ownerId, result.claims)
+                return result.claims.quotaBytes
+            }
         }
         // A token, once presented, is final — mirrors resolveEntitlement's contract, so a bad token
         // does not silently fall through to the proof header and report a different tier.
@@ -530,6 +569,8 @@ private fun reportableQuota(
     val result = verifier.verifyProof(proof)
     return (result as? RelayEntitlementVerifier.ProofResult.Valid)
         ?.takeIf { it.ownerId == ownerId }
+        // §7.4: so does a synced record a session-less paired device presents.
+        ?.also { verifier.observeProof(call, ownerId, it) }
         ?.quotaBytes
 }
 
@@ -591,17 +632,39 @@ internal const val STORAGE_CEILING_ERROR: String = "storage_ceiling"
  * blob, it is a **truncated** one, and storing it silently replaces real ciphertext with something
  * that can never decrypt.
  *
- * ⚠⚠ **This is the strongest check the relay can make, and the reason is structural.** The store is
- * content-addressed, so `sha256(body) == ref` looks like the obvious guard — but a *manifest's* ref
- * is `sha256("manifest:$contentId")` (`FileContentChunking.manifestContentRef`), **not** a hash of
- * its bytes, and manifests share the `blob-<64 hex>` namespace with chunk refs, which *are*
- * `sha256(ciphertext)`. The relay cannot tell the two apart, so blanket verification would reject
- * every manifest `PUT`. A length floor holds for both.
+ * ⚠⚠ **This is the only check that holds for every body on arrival.** `sha256(body) == ref` cannot
+ * be required of a new body: a *manifest's* ref is `sha256("manifest:$contentId")`
+ * (`FileContentChunking.manifestContentRef`), **not** a hash of its bytes, and manifests share the
+ * `blob-<64 hex>` namespace with chunk refs, which *are* `sha256(ciphertext)`. What the hash can do
+ * is protect a blob already stored: bytes that hash to their ref are a real chunk, and the `PUT`
+ * route refuses to replace them with a body that does not ([ByteArray.isChunkAt]).
  *
- * Without it, a truncated upload stores a zero-length blob under a well-formed ref, and the real
- * ciphertext is unrecoverable.
+ * Without the floor, a truncated upload stores a zero-length blob under a well-formed ref.
  */
 internal val MIN_CONTENT_BLOB_BYTES: Int = AeadBackend.AEAD_MIN_CIPHERTEXT_SIZE
+
+/** The `error` code of a `409` refusing to replace a stored chunk with a body that is not that chunk. */
+internal const val CONTENT_IMMUTABLE_ERROR: String = "content_immutable"
+
+/**
+ * Whether these bytes are the chunk a `blob-<sha256 hex>` [ref] names. ⚠ [ref] must already match
+ * [REF_PATTERN]. Reveals nothing new to the relay (House Rule #1): it holds both the ref and the
+ * ciphertext, and hashes only the ciphertext.
+ *
+ * ⚠⚠ A matching hash is not enough. A derived ref's hash input is public (`manifest:<contentId>`), so
+ * those bytes match too, and treating them as a chunk would let one upload freeze a manifest or slice
+ * address for good. They are excluded by their [DERIVED_REF_DOMAINS] prefix.
+ */
+internal fun ByteArray.isChunkAt(ref: String): Boolean =
+    DERIVED_REF_DOMAINS.none { startsWithUtf8(it) } && MessageDigest.isEqual(
+        MessageDigest.getInstance("SHA-256").digest(this),
+        HexFormat.of().parseHex(ref.removePrefix("blob-")),
+    )
+
+private fun ByteArray.startsWithUtf8(prefix: String): Boolean {
+    val expected = prefix.encodeToByteArray()
+    return size >= expected.size && expected.indices.all { this[it] == expected[it] }
+}
 
 /**
  * Refs are minted client-side as `blob-<sha256(ciphertext) hex>` per

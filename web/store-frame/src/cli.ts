@@ -61,7 +61,7 @@ async function render(args: string[]): Promise<void> {
   } finally {
     await browser.close()
   }
-  console.log(`store-frame: ${screens.length} framed. Publish with scripts/store-publish.sh ${app} (as ios/${device}framed/${lang}/…); the listing takes them with "framed": true in store/${app}/listing.json.`)
+  console.log(`store-frame: ${screens.length} framed. Publish with scripts/store-publish.sh ${app} (as ios/${device}framed/${lang}/…); the listing takes them with "framed": true in that device's entry of store/${app}/listing.json's ios.screenshots.`)
 }
 
 async function renderAndroid(app: string, frame: AndroidFrame, lang: string, withCaption: boolean, picked: string[]): Promise<void> {

@@ -5,6 +5,7 @@ import org.tenshu.core.common.assertClientGraphRegisters
 import org.tenshu.contact.ContactService
 import org.tenshu.core.file.FileService
 import org.tenshu.identity.IdentityService
+import org.tenshu.inference.InferenceService
 import org.tenshu.core.notifications.NotificationService
 import org.tenshu.preference.PreferenceService
 import org.tenshu.storage.StorageService
@@ -33,6 +34,7 @@ class DriveClientGraphTest {
         "synced-folder and backup preferences" to PreferenceService.ID,
         "this device's identity and sync health" to SyncService.ID,
         "the realm storage banner" to StorageService.ID,
+        "picture hits in file search" to InferenceService.ID,
     )
 
     @Test

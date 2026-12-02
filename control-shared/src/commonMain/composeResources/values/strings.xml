@@ -141,6 +141,19 @@
     <string name="welcome_forget_key_not_saved">This device's new key couldn't be saved. Quit and reopen Tenshu Control before pairing it.</string>
     <string name="welcome_forget_not_finished">Forgetting this device didn't finish. Quit and reopen Tenshu Control, then forget it again.</string>
     <string name="welcome_forget_data_not_cleared">Some data from before couldn't be removed from this device. It is no longer synced.</string>
+    <!-- Shown instead of the Welcome choices when the keyring stayed locked (an unanswered unlock
+         prompt is enough, desktop-linux-port.md §9.4): the device may already be set up. -->
+    <string name="welcome_keyring_locked_body">Tenshu could not open this device's keyring, so it cannot read this device's keys. If this device was set up before, your setup is still there: quit Tenshu Control, make sure your keyring is running and unlocked, and open Tenshu Control again.</string>
+    <string name="welcome_keyring_locked_set_up_anyway">This device is new. Set it up anyway</string>
+    <!-- Shown instead of the Welcome choices when the keyring is open but holds no key that opens this
+         device's saved setup (desktop-linux-port.md §9.4): the key may be in another keyring, so
+         nothing was changed, and giving the old setup up is the user's own step. -->
+    <string name="welcome_key_missing_title">This device's key is not in your keyring</string>
+    <string name="welcome_key_missing_body">This device has saved keys from an earlier launch, but your keyring holds no key that opens them. If you use another desktop or password manager on this computer, the key may be there: quit Tenshu Control and open it from there. If the key is gone, set this device up again. The earlier keys on this device will then no longer open.</string>
+    <string name="welcome_key_missing_set_up_again">The key is gone. Set this device up again</string>
+    <!-- After the step above did not start over: the key turned up after all, or nothing could be saved. -->
+    <string name="welcome_key_missing_found">Tenshu has found this device's key now. Nothing was changed. Quit Tenshu Control and open it again to get your setup back.</string>
+    <string name="welcome_key_missing_not_saved">Tenshu could not save a new key, so nothing was changed. Make sure your keyring is unlocked, then try again.</string>
 
     <!-- New-user flow — onboarding-low-friction.md §4. -->
     <string name="new_user_registering">Registering your realm</string>
@@ -152,12 +165,22 @@
          (ADR 0019), so the line states it as the fact it is rather than as a warning — and the
          secondary CTA beside it is the way to change it. -->
     <string name="new_user_youre_set_up_body">Your realm is ready on this device. Until you turn on sync, everything stays here. Nothing leaves this device.</string>
+    <string name="new_user_youre_set_up_signed_in_body">You're signed in, so sync is on. Everything is encrypted on this device before it leaves.</string>
     <string name="new_user_turn_on_sync">Turn on sync</string>
     <string name="new_user_continue">Continue</string>
 
     <!-- Device-protection default — control-keep-device-unlocked.md §4.1. -->
     <string name="device_protection_title">Protected by your device</string>
     <string name="device_protection_body">Tenshu secures your keys with this device's secure storage, so your files start syncing right away, even after a restart, with no passphrase to remember.</string>
+    <!-- The same step where the device has no credential store to keep its keys in (Linux without a
+         usable keyring, desktop-linux-port.md §3.2): the default copy would promise secure storage and
+         survival across a restart, and neither holds there. -->
+    <string name="device_protection_memory_only_title">This device will forget its keys</string>
+    <string name="device_protection_memory_only_body">Tenshu found no keyring it can use on this device, so your keys stay in memory. When Tenshu Control restarts, this device forgets its setup and you set it up again.</string>
+    <!-- A locked keyring may already hold this device's keys, so the copy says how to get them back
+         before it says what continuing costs. -->
+    <string name="device_protection_keyring_locked_title">Tenshu could not open your keyring</string>
+    <string name="device_protection_keyring_locked_body">Tenshu could not open this device's keyring, so it can neither read nor save this device's keys. If this device was set up before, quit Tenshu Control, make sure your keyring is unlocked, and open it again. If you continue now, this launch sets the device up as new without saving its keys.</string>
     <string name="device_protection_add_lock">Add a passphrase for extra security</string>
     <string name="device_protection_continue">Continue</string>
     <string name="device_protection_back">Use device protection instead</string>
@@ -295,8 +318,11 @@
     <string name="add_device_tab_scan">Scan a code</string>
     <string name="add_device_tab_show">Show a code</string>
     <string name="add_device_scan_body">On the new device, scan the code shown on a device that's already signed in.</string>
+    <string name="add_device_code_label">Pairing code</string>
+    <string name="add_device_code_copied_notice">Copied. Your clipboard will be cleared in %1$d seconds.</string>
+    <string name="add_device_scan_same_computer_hint">Adding a browser on this computer? Choose “Show a code” and copy it, or choose “Enter code instead” and paste the code the browser shows.</string>
     <string name="add_device_show_heading">Show this on your new device</string>
-    <string name="add_device_show_body">Scan this code with the device you want to add.</string>
+    <string name="add_device_show_body">Scan this code with the device you want to add, or copy the pairing code below and paste it there.</string>
     <string name="add_device_show_stop">Stop</string>
     <string name="add_device_connection_lost">Can't reach the relay. Retrying…</string>
     <!-- The relay answered and refused this device's identity (401): its registration is gone and,
@@ -455,6 +481,18 @@
     <string name="apps_unrecognised_badge">Unrecognised</string>
     <string name="app_detail_unrecognised_note">This version of Control does not have details for this app. It may have been added in a newer version.</string>
     <string name="apps_app_supporting_version">v%1$s</string>
+    <!-- The first-party apps' one-line descriptions on the Apps screen, by app id (AppsComponents.kt
+         appShortDescription). The manifest's own shortDescription is the English fallback for any other app. -->
+    <string name="apps_description_drive">Files, folders, and sync across your devices.</string>
+    <string name="apps_description_fit">Workouts, sleep, and health history on your own devices.</string>
+    <string name="apps_description_maps">Offline maps and places, without anyone watching where you look.</string>
+    <string name="apps_description_timeline">Where you have been, recorded on your devices and nowhere else.</string>
+    <string name="apps_description_home">Your lights, plugs and hubs, controlled from your own devices.</string>
+    <string name="apps_description_mia">Ask about your own data, and get your own data back.</string>
+    <string name="apps_description_calendar">Your days, planned and synced across your own devices.</string>
+    <string name="apps_description_contacts">The people you know, kept on your devices and nowhere else.</string>
+    <string name="apps_description_mail">End-to-end encrypted mail between you and your contacts.</string>
+    <string name="apps_description_photos">Every picture you've backed up, newest first.</string>
     <string name="apps_connect_action">Connect an app on another device</string>
 
     <!-- Apps > "Opens by default" (control-cross-app-open.md TT-4b). Shown only for data types
@@ -701,8 +739,20 @@
     <string name="settings_close_to_tray_support">Keep Tenshu running in the menu bar when you close the window</string>
     <string name="settings_close_to_tray_headline_windows">Close to notification area</string>
     <string name="settings_close_to_tray_support_windows">Keep Tenshu running in the notification area when you close the window</string>
+    <!-- Linux: the icon sits in the desktop's system tray (on Ubuntu, in the top bar), not in a menu bar. -->
+    <string name="settings_close_to_tray_headline_linux">Close to system tray</string>
+    <string name="settings_close_to_tray_support_linux">Keep Tenshu running in the system tray when you close the window</string>
+    <!-- Linux only, and only while the device's key is not kept at rest (desktop-linux-port.md §3.2). -->
+    <string name="settings_key_not_kept_headline">This device forgets its key on restart</string>
+    <string name="settings_key_not_kept_support">Tenshu found no keyring it can use, so this device's key is kept in memory only. After a restart you set this device up again. Set up a keyring, such as GNOME Keyring or KWallet (a login password usually creates one), then restart Tenshu Control.</string>
+    <string name="settings_key_missing_headline">This device's key is not in the keyring</string>
+    <string name="settings_key_missing_support">This device has saved keys that no key in the keyring opens, so its key is kept in memory only for now. If the key is in another keyring, open Tenshu Control from that desktop.</string>
+    <string name="settings_keyring_locked_headline">Tenshu could not open the keyring</string>
+    <string name="settings_keyring_locked_support">Tenshu could not open the keyring, so this device's key is kept in memory only for now. Make sure the keyring is unlocked, then restart Tenshu Control.</string>
     <string name="settings_start_at_login_headline">Start at login</string>
     <string name="settings_start_at_login_support">Launch Tenshu automatically when you sign in</string>
+    <!-- Linux: a login start opens the window, it does not start hidden in the tray. -->
+    <string name="settings_start_at_login_support_linux">Open Tenshu Control when you sign in</string>
     <string name="settings_start_at_login_approval_support">Allow Tenshu in System Settings → Login Items</string>
     <string name="settings_start_at_login_approval_support_windows">Turn Tenshu Control on in Settings → Apps → Startup</string>
     <string name="start_at_login_prompt_title">Keep syncing in the background?</string>
@@ -816,8 +866,10 @@
     <string name="account_deletion_subscriptions">Subscriptions bought on the web or in the Google Play store are cancelled immediately, so you are not charged again. The rest of the current billing period is forfeited, not refunded.</string>
     <string name="account_deletion_apple">A subscription bought through Apple's App Store can only be cancelled by you, in your Apple ID settings. Deleting your account does not cancel it.</string>
     <string name="account_deletion_synced_data">Your synced data on Tenshu's servers is end-to-end encrypted, so Tenshu cannot read it. When you delete your account, it is scheduled for permanent deletion after a 30-day grace period; once deleted, it cannot be recovered, not even by Tenshu. If you sign in again from this device within those 30 days, your files are kept.</string>
+    <string name="account_deletion_shared_with_you">Folders other people share with you: you leave them, and their copies are removed from this device. The people who shared them keep their folders.</string>
+    <string name="account_deletion_shared_by_you">Folders you share with other people: they can still open them during the 30-day grace period, but soon no longer add to them, and after it they are deleted. If you sign in again from this device within those 30 days, they are kept.</string>
     <string name="account_deletion_kept">Kept: your invoices and the record that you accepted the terms. The law requires us to keep them for a fixed period (about 10 years). They no longer contain your email address.</string>
-    <string name="account_deletion_devices">Not touched: anything on your own devices, such as files you downloaded or kept offline. Removing the apps removes that.</string>
+    <string name="account_deletion_devices">Not touched: your own files on your devices, such as files you downloaded or kept offline. Removing the apps removes that.</string>
     <string name="account_deletion_permanent">Deleting your account is permanent and cannot be undone.</string>
     <string name="account_deletion_send_code">Email me a code to confirm</string>
     <string name="account_deletion_sending">Sending…</string>
@@ -832,6 +884,8 @@
     <string name="account_deletion_cancel">Cancel</string>
     <string name="account_deletion_done_heading">Your account has been deleted.</string>
     <string name="account_deletion_done_body">This device is signed out. Your account and email address have been erased. Synced data on our servers is scheduled for deletion after a 30-day grace period.</string>
+    <string name="account_deletion_shared_not_left">Some folders shared with you could not be left from this device. The people who shared them may still list you until they remove you.</string>
+    <string name="account_deletion_shared_not_checked">This device could not check which shared folders you had joined, so it may not have left them. Anyone who shared a folder with you may still list you until they remove you.</string>
     <string name="account_deletion_done_close">Done</string>
     <string name="account_deletion_error_code">That code didn't work. Check it and try again, or send a new code.</string>
     <string name="account_deletion_error_sign_in">This device is no longer signed in to the account. Sign in again, or delete it at tenshu.app/account/delete.</string>

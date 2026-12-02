@@ -10,7 +10,9 @@ import org.tenshu.core.collection.list.select
 import org.tenshu.core.common.TenshuEnvironment
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.LocalTaskExecutor
+import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OnDemandResolution
+import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.request.LocalRequestChain
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.get
@@ -33,11 +35,13 @@ import org.tenshu.core.getOrNull
 import org.tenshu.core.id
 import org.tenshu.core.toTByteArray
 import org.tenshu.core.toTString
+import org.tenshu.file.impl.MoveFileImplementation
 import org.tenshu.file.test.createFileProxy
 import org.tenshu.sync.common.FileContentSyncEmitter
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -110,6 +114,40 @@ class MoveFileOnDemandBytesTest {
             testProxy.fileDatabase.fileSize("/photo.jpg"),
             "the source path must be gone, not zeroed (a 0-byte file reads as 'downloaded')",
         )
+    }
+
+    /** ⚠⚠ Raised after the row is detached, this failure would drop it from every listing. */
+    @Test
+    fun aStoreThatCannotAnswerRefusesTheMoveBeforeDetachingTheRow() = runTest {
+        val testProxy = createFileProxy(backgroundScope, deviceId = "device-1")
+        testProxy.executionContext.executeAsync<Data>(
+            operationId = UploadFile.ID,
+            caller = null,
+            params = mapOf(
+                UploadFile.Params.PARENT_PATH to "/".toTString(testProxy.tContext),
+                UploadFile.Params.FILE_NAME to "photo.jpg".toTString(testProxy.tContext),
+                UploadFile.Params.DATA to ByteArray(10).toTByteArray(testProxy.tContext),
+            )
+        )
+        val unavailable = object : FileDatabase by testProxy.fileDatabase {
+            override fun fileSize(filePath: String): Long? = error("content is not in place yet")
+            override fun moveFile(fromPath: String, toPath: String): Unit =
+                error("content is not in place yet")
+        }
+
+        assertFails {
+            MoveFileImplementation(fileDatabase = unavailable).execute<Data>(
+                executionContext = testProxy.executionContext,
+                implementationFactory = OperationImplementationFactory { null },
+                params = mapOf(
+                    MoveFile.Params.SOURCE_PATH to "/photo.jpg".toTString(testProxy.tContext),
+                    MoveFile.Params.TARGET_PATH to "/moved.jpg".toTString(testProxy.tContext),
+                ),
+            )
+        }
+
+        assertNotNull(testProxy.contentIdOf("/photo.jpg"), "the file must stay in its folder")
+        assertNull(testProxy.contentIdOf("/moved.jpg"), "and must not appear at the target")
     }
 
     @Test

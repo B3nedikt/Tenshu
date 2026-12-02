@@ -1,5 +1,6 @@
 package org.tenshu.sync.proxy.impl
 
+import org.tenshu.sync.common.sessionSyncBlockEmitters
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
@@ -11,6 +12,7 @@ import org.tenshu.sync.RenewTaskLease
 import org.tenshu.sync.BackgroundTask
 import org.tenshu.sync.RegisterTask
 import org.tenshu.sync.TransitionTask
+import org.tenshu.sync.common.EmitWaitResult
 import org.tenshu.sync.common.SyncBlockEmitter
 import org.tenshu.sync.proxy.TaskRegistry
 
@@ -49,7 +51,7 @@ internal class RegisterTaskImplementation(
         val row = taskRegistry.register(taskId, specType)
         // Open the task's sync lane so withTask-tagged constituent saves stage
         // (an unopened lane id falls through to the per-save path — the gate).
-        laneEmitter()?.openSyncLane(taskId)
+        laneEmitters(executionContext, laneEmitter).forEach { it.openSyncLane(taskId) }
         return row.toComposite(executionContext) as T
     }
 }
@@ -97,7 +99,19 @@ internal class TransitionTaskImplementation(
         val row = taskRegistry.transition(taskId, terminalState)
             ?: error("TransitionTask: unknown task '$taskId'")
         // Final checkpoint + lane teardown (D9: task lease = lane lease).
-        laneEmitter()?.closeSyncLane(taskId)
+        // ⚠ The row is terminal either way. A lane whose consumer is gone was not sealed: its deltas stay
+        // in the durable lane journal, which the next journal replay seals (runtime start or unlock).
+        val closed = EmitWaitResult.of(laneEmitters(executionContext, laneEmitter).map { it.closeSyncLaneResult(taskId) })
+        if (closed == EmitWaitResult.ConsumerGone) {
+            println("TransitionTask -> task '$taskId' is $terminalState, its lane was not sealed (the session's emit consumer is gone); the lane journal keeps its deltas")
+        }
         return row.toComposite(executionContext) as T
     }
 }
+
+/**
+ * Where a task's lane lives: on the emitters of the session the task's operations execute on,
+ * because that session's saves are what stage into it. [fallback] where that session has none.
+ */
+private fun laneEmitters(executionContext: ExecutionContext, fallback: () -> SyncBlockEmitter?): List<SyncBlockEmitter> =
+    executionContext.sessionSyncBlockEmitters().ifEmpty { listOfNotNull(fallback()) }

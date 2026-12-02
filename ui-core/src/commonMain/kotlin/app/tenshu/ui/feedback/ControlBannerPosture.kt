@@ -13,7 +13,7 @@ import app.tenshu.ui.storage.AppUpdatePages
 import app.tenshu.ui.storage.ControlInstallRoute
 import app.tenshu.ui.storage.rememberAppUpdatePages
 import app.tenshu.ui.storage.rememberControlInstallRoute
-import app.tenshu.ui.storage.rememberControlServicesLauncher
+import app.tenshu.ui.storage.rememberControlLauncher
 
 /*
  * The **glyph and the button** for a Control-unavailable banner, decided once for every app
@@ -63,7 +63,7 @@ fun controlBannerIcon(reason: UnreachableReason?): ImageVector = when (reason) {
  *   banner. Every other channel and platform offers nothing: opening Control does not *update*
  *   Control.
  *
- * ⚠ `null` from [rememberControlServicesLauncher] is a first-class answer, not a failure: desktop
+ * ⚠ `null` from [rememberControlLauncher] is a first-class answer, not a failure: desktop
  * has no launch path in v1, and an app missing its manifest `<queries>` /
  * `LSApplicationQueriesSchemes` entry cannot see Control even when it is installed.
  */
@@ -73,7 +73,7 @@ fun rememberControlBannerAction(
     route: ControlInstallRoute = rememberControlInstallRoute(),
     updatePages: AppUpdatePages = rememberAppUpdatePages(),
 ): ControlBannerAction? {
-    val openControl = rememberControlServicesLauncher()
+    val openControl = rememberControlLauncher()
     val uriHandler = LocalUriHandler.current
     return when (bannerActionKind(reason, route, updatePages)) {
         ControlBannerAction.Kind.OPEN_CONTROL ->
@@ -112,7 +112,7 @@ data class ControlBannerAction(val kind: Kind, val onClick: () -> Unit) {
  * Which offer a reason earns — the half of [rememberControlBannerAction] that is a judgement rather
  * than a platform lookup, split out so it can be tested.
  *
- * ⚠ The other half cannot be: `rememberControlServicesLauncher()` answers from the manifest and the
+ * ⚠ The other half cannot be: `rememberControlLauncher()` answers from the manifest and the
  * package manager, and on desktop it is `null` by construction, so a test that went through it
  * could only ever observe "no button" and would pass for the wrong reason. This is the part worth
  * pinning — and on-device the two compose correctly: a *disabled* Control is installed (so the

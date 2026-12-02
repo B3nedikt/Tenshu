@@ -847,7 +847,7 @@ IFS= read -r -d '' REMOTE_VERIFY_COMMERCE <<'REMOTE_EOF' || true
       done
       bad=""
       for t in account account_owner session entitlement_history acceptance invoice credit_note \
-               stripe_event email_verification marketing_consent; do
+               stripe_event email_verification marketing_consent realm_allowance; do
         q="select count(*) from $t;"
         # Commerce writes the review sign-in fingerprints row at every start (ReviewSignIn.FINGERPRINTS_KEY,
         # a config record, not user data), so a freshly started empty commerce always holds it.

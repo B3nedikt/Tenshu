@@ -57,15 +57,19 @@ struct PhotosIosApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DEV_HARNESS
-            if PhotosScreenProbe.fixture {
-                PhotosScreenProbe.root
-            } else {
+            Group {
+                #if DEV_HARNESS
+                if PhotosScreenProbe.fixture {
+                    PhotosScreenProbe.root
+                } else {
+                    StorageStateRoot { PhotosRootView() }
+                }
+                #else
                 StorageStateRoot { PhotosRootView() }
+                #endif
             }
-            #else
-            StorageStateRoot { PhotosRootView() }
-            #endif
+            // ⚠ No `.onOpenURL`: settings-topic URLs arrive through `PhotosOpenUrlSceneDelegate`
+            // (control-settings-topics.md ST-4), the path Drive measured as the one that fires.
         }
     }
 }
@@ -479,6 +483,7 @@ struct PhotosTabs: View {
                 NavigationStack { SearchScreen() }
             }
         )
+        .modifier(ModelsRequestSheet())
         #if DEV_HARNESS
         .task { await TabSwitchProbe.run(select: { selection = $0 }) }
         .overlay(alignment: .topLeading) { TabSwitchProbe.Readout() }

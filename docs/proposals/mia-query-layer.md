@@ -1,6 +1,6 @@
 # Mia Query Layer — Turning an Utterance into Grounded Realm Data
 
-**Status:** v0.20 — §25.15 (2026-11-20): **a run verb opening the request names a routine**, so "run evening lights" runs the routine instead of asking "on or off?"; CL-Q3 closed as built. v0.19 — §25.14 (2026-11-19): **which one, dimming and routines pass on an emulator through a real hub**; a device named outside the noun list is now a device, and a missed answer asks again instead of searching files. v0.18 — §25.13 (2026-11-19): **the first phone pass of the clarify turn** (OnePlus, Android): the flow works end to end, and ten defects fell out, all fixed and re-checked on the phone. The calendar write switch is gone (MQ-D6, second amendment). v0.17 — §25.12 (2026-11-18): **CL-4 is built, so the clarify turn is complete**: a bare hour's card offers the other half of the day. v0.16 — §25.11 (2026-11-18): **CL-3 is built**: two devices or two routines matching a name are asked about, not refused. v0.15 — §25.10 (2026-11-18): **CL-2 is built**: the question is a cell with chips, and "Other…" focuses the composer. v0.14 — §25.9 (2026-11-17): **CL-1 is built**, so Mia asks for a missing or past event start and hears the answer. `MiaService` → v2. v0.13 — §25 (2026-11-17) designs the clarify turn: Mia asks for a slot it is missing and receives the answer. v0.12 — §24 (2026-11-17) lays out the pipeline as interfaces, built and proposed. v0.11 — §23 (2026-11-16, **proposed, not decided**) puts a composable `Query` between the plan and the chain, rather than a model writing chains; it now waits on [`core-semantic-permissions.md`](core-semantic-permissions.md). v0.10 — §22 (2026-11-16) narrows the catch-all: leftover text is a file name only when the sentence reads as a lookup. v0.9 — ⭐ §21 (2026-11-09) measures the photo-search text tower as `ClassifyIntent`'s backend. v0.8 — **Mia on the web runs the same planner in the tab, read-only** (§20). v0.7 — **Mia on iPhone is real and read-only** (§19): a route-1 runtime in place of the mock, and a proxy that offers no action there. ⚠⚠ No question has been asked on a real device yet (§19.4).
+**Status:** v0.24 — §29 (2026-11-29): **Android and desktop Mia show the fence strip** before anyone asks. v0.23 — §28 (2026-11-28): **the iPhone runs master and a simulator pass covered the rest of §19.4**; iOS's curly apostrophe and a bare "never mind" no longer reach the file search, and Mia's own sentences lose their em dashes. v0.22 — §27 (2026-11-27): **a cited photo shows its thumbnail** through a scoped `previewMiaHit` op (`MiaService` → v3), on Android, desktop and iPhone. v0.21 — §26 (2026-11-26): **the first questions asked on a real iPhone**; reads answer, and a fenced device now says it is behind instead of "nothing matched". v0.20 — §25.15 (2026-11-20): **a run verb opening the request names a routine**, so "run evening lights" runs the routine instead of asking "on or off?"; CL-Q3 closed as built. v0.19 — §25.14 (2026-11-19): **which one, dimming and routines pass on an emulator through a real hub**; a device named outside the noun list is now a device, and a missed answer asks again instead of searching files. v0.18 — §25.13 (2026-11-19): **the first phone pass of the clarify turn** (OnePlus, Android): the flow works end to end, and ten defects fell out, all fixed and re-checked on the phone. The calendar write switch is gone (MQ-D6, second amendment). v0.17 — §25.12 (2026-11-18): **CL-4 is built, so the clarify turn is complete**: a bare hour's card offers the other half of the day. v0.16 — §25.11 (2026-11-18): **CL-3 is built**: two devices or two routines matching a name are asked about, not refused. v0.15 — §25.10 (2026-11-18): **CL-2 is built**: the question is a cell with chips, and "Other…" focuses the composer. v0.14 — §25.9 (2026-11-17): **CL-1 is built**, so Mia asks for a missing or past event start and hears the answer. `MiaService` → v2. v0.13 — §25 (2026-11-17) designs the clarify turn: Mia asks for a slot it is missing and receives the answer. v0.12 — §24 (2026-11-17) lays out the pipeline as interfaces, built and proposed. v0.11 — §23 (2026-11-16, **proposed, not decided**) puts a composable `Query` between the plan and the chain, rather than a model writing chains; it now waits on [`core-semantic-permissions.md`](core-semantic-permissions.md). v0.10 — §22 (2026-11-16) narrows the catch-all: leftover text is a file name only when the sentence reads as a lookup. v0.9 — ⭐ §21 (2026-11-09) measures the photo-search text tower as `ClassifyIntent`'s backend. v0.8 — **Mia on the web runs the same planner in the tab, read-only** (§20). v0.7 — **Mia on iPhone is real and read-only** (§19): a route-1 runtime in place of the mock, and a proxy that offers no action there. ⚠⚠ No question has been asked on a real device yet (§19.4).
 **v0.6** — **§15.1's 200-series cap is closed** (§17). `queryOccurrences` moves the scan inside `:calendar-service` and bounds **occurrences in the window** instead of **series scanned** — the one quantity there was no safe order to truncate. ⚠⚠ Saturation is now a fact rather than a guess. ⚠ `CalendarService` → v5.
 **v0.5 — MQ-1 … MQ-4 SHIPPED** 2026-08-11/14 (as-built: §7–§11, §13), plus Track A
 slice A1 (§12), **`QueryCalendar` (§15)** — which completes MQ-D4a and every named read intent —
@@ -86,6 +86,10 @@ and a good projection, not a transformer.
 ### MQ-D2 — The query layer is proxy-side: `:mia-service`
 
 A module set `:mia-service` + `-common`/`-client`/`-proxy`, symmetric with the others.
+
+> ⚠ **Amended 2026-11-27 (§27):** Mia's client still calls only Mia's ops. The thumbnail of a
+> cited photo comes through one of them, `previewMiaHit`, served here, never through a file-service
+> read from the app.
 
 - **Why the proxy:** the planner must read across *every* service. App-side, it would need
   each app's client stack assembled inside Mia, plus IPC fan-out per query. Proxy-side it
@@ -358,7 +362,11 @@ is also strictly optional: every intent in MQ-D4 must keep working with it off.
 ### MQ-D10 — One chain validator, built in v1, before anything can generate chains
 
 Every chain that reaches execution on Mia's behalf passes a validator, **whether the
-planner's grammar built it or (later) a model did**. It is a pure function over the
+planner's grammar built it or (later) a model did**.
+
+> ⚠ **Amended 2026-11-27 (§27):** one read runs outside it on purpose: `previewMiaHit`'s preview
+> chain. No plan can produce it; it is built only for a path an answer cited, under a `FILES` grant
+> checked at call time. "Content bytes no" still holds for every chain the planner emits. It is a pure function over the
 `List<Data>` callstack — walkable because each step carries its `OperationSchema`.
 
 ⭐⭐ **Build it in v1, while the only generator is our own grammar.** A validator written
@@ -2463,6 +2471,7 @@ sealed interface QueryPlan {
     // reads
     data class FindPhotos(val window: TimeWindow, val limit: Int, ...)
     data class FindFilesNamed(val text: String, val limit: Int, ..., val viaCatchAll: Boolean = false)
+    data class FindFilesContaining(val text: String, val limit: Int, ...)   // §30 — DOCUMENT_TEXT
     data class FindPlaces(val text: String, val limit: Int, ...)
     data class RecallMoments(val window: TimeWindow, val limit: Int, ...)
     data class RecallAtPlace(val text: String, val limit: Int, val latestOnly: Boolean, ...)
@@ -2483,12 +2492,12 @@ sealed interface QueryPlan {
 
 data class TimeWindow(val startMs: Long, val endMsExclusive: Long, val label: String)
 
-enum class MiaIntent(val id: String, val description: String)   // the 11 reads, §16's menu
+enum class MiaIntent(val id: String, val description: String)   // the 12 reads, §16's menu (+ §30)
 
 enum class MiaSource(val serviceId: String, val chainReferenceId: String,
                      val preference: Preference<Boolean>,          // "mia.grant.<key>", REALM, default true
                      val writePreference: Preference<Boolean>? = null) {
-    FILES, TIMELINE, FITNESS, PLACES, DEVICES, ROUTINES, LABELS, VISUAL_SEARCH, CALENDAR
+    FILES, TIMELINE, FITNESS, PLACES, DEVICES, ROUTINES, LABELS, VISUAL_SEARCH, DOCUMENT_TEXT, CALENDAR
 }
 ```
 
@@ -2621,7 +2630,7 @@ object MiaChainValidator {
         val boundingOperations: Map<String, String>,  // list op id → the param that caps it
         val maxRows: Int, val maxSteps: Int, val maxNestingDepth: Int,
     )
-    enum class FieldUse { PROJECT, FILTER, SORT, TRAVERSE }   // by the reference's position
+    enum class FieldUse { PROJECT, FILTER, SORT, AGGREGATE, TRAVERSE }   // by the reference's position
     sealed interface Verdict { data object Allowed; data class Refused(val reason: String) }
     fun validate(callstack: List<Data>, policy: Policy): Verdict
 }
@@ -2631,7 +2640,8 @@ object MiaChainValidator {
 
 ✅ **Built 2026-11-17** (`core-semantic-permissions.md` §3.2): `validate` walks the whole tree and
 classifies every reference by where it sits: a top-level relation step is TRAVERSE, a `filter`
-predicate FILTER, a `sortBy` selector SORT, a `select` selector PROJECT. A reference in a literal
+predicate FILTER, a `sortBy` selector SORT, a `sumOf`/`minOf`/`maxOf` selector AGGREGATE
+(`core-chain-aggregates.md` A1), a `select` selector PROJECT. A reference in a literal
 position, a selector outside `select` and a bare value as a chain step are refused. Ops nested in a
 predicate meet the op allowlist like top-level ones. `MiaChainValidatorTest` has one refusal per
 use, each mutation-checked, and `everyPlannerChainPassesTheValidator` covers every chain the proxy
@@ -3300,3 +3310,261 @@ that on the emulator.
 `QuestionSet` rows (*"turn on the bulb"*, *"run evening lights"*, *"please start lights out"*).
 **Not covered:** a device pass. The change is planner-only, and the routine resolution it feeds is
 the one §25.14 ran on the emulator.
+
+## 26. Measured — the first questions on a real iPhone (2026-11-26)
+
+§19.4's owed pass, on the maintainer's iPhone 17e with the **installed 1.0.1 build** (developer-signed,
+every app container created 2026-11-09), against the real realm. The maintainer typed; screenshots
+(`devicectl device capture screenshot`) and Mia's console were read here. Actions are withheld on
+iOS (§19.2), so nothing could be written.
+
+**Works:** the set-up gate passed and onboarding rendered; *"what's on my calendar tomorrow"*,
+*"was I busy last week"* and *"photos from last summer"* answered with real rows; *"where was I
+last friday"* planned as a moment read over the right day.
+
+### 26.1 ⚠⚠ A fenced device answered "nothing matched"
+
+Every *"where was I …"* read came back empty, October included, while the same question on the
+maintainer's Android phone answered. The iPhone's Timeline app was empty too, so Mia was faithful
+to its store; the store was what was wrong. Two causes, one of them Mia's to surface:
+
+- ⚠⚠ **The pull fence.** Mia's console at launch: *schema pull fence ENGAGED … behind a realm epoch
+  for tenshu/inference/service*. The realm's other devices run builds with `InferenceService` v2 and
+  v3 (2026-11-19/20), so since then this 1.0.1 device has pulled nothing (`core-schema-evolution.md`
+  §7.3). Its reads still run, so nothing below the chat could tell an empty store from an empty
+  answer, and "nothing matched" asserted an absence the device never had the chance to check.
+- **Moments never reached the iPhone at all.** October predates the fence, and Drive rows from the
+  same realm did arrive. A joiner's catch-up snapshot carries only recent days of `MOMENTS`
+  (`MomentSliceSnapshotProducer`); everything older must come by log replay, and on this device it
+  did not. Not Mia's defect, and not diagnosed here: the iOS pull path's non-fatal per-block
+  `ClassCastException` (`ios-drive-parity.md` §29.3) is the standing suspect. It needs the device
+  moved past the fence before anything can be observed.
+
+**Fixed:** `TenshuConversationRepository` reads the proxy's `SchemaFenceStatus` row
+(`SyncService.schemaFence()`) on every `answered` turn. Fenced, an empty answer reads *"… Nothing
+matched here, but this device has stopped receiving changes until it's updated, so it may not have
+it yet."*, and a citation list keeps its rows under a caption adding *"newer items may be missing"*.
+
+- ⚠⚠ **Unknown is not fenced.** No row yet, a failed read or a slow one (2 s) answers as before:
+  the note is itself a claim about the store, and making it without the verdict is the unchecked
+  assertion it exists to stop.
+- ⚠⚠ **On iOS route 1 Mia reads its own verdict, not the row.** Every app's runtime writes the one
+  singleton `SchemaFenceStatus` row into the shared replica, judged against its own versions, so
+  the row is whichever sibling wrote last: an updated Control clears it while an older Mia is still
+  behind, and the reverse. `MiaLocalRuntime` passes this process's `SyncHealthHolder` verdict
+  instead. The same skew in the Fit, Maps, Contacts and Timeline banners is fixed by
+  `core-schema-skew-surface.md` §8.9, and Mia now reads through the same `Base.ownSchemaFence()`.
+- ⚠ **No app is named.** Who to update depends on who hosts the runtime (Control on Android and
+  desktop, the apps themselves on iOS route 1); `UnreachableReason.Fenced` says the same when the
+  host is unknown, and Mia does not read the host here.
+- ⚠ Only `answered` carries it. A refusal already says what it could not do, and a clarification or
+  card is not a claim about what exists.
+- ⚠ The shell banner stays unwired: `MiaClientModule` still passes no `schemaFence` to
+  `miaControlReachability`, so Android and desktop Mia show no fence banner either. The answer is
+  where the false claim was made, and it is the one surface iOS has.
+- ⚠ The web conversation is re-implemented (§20.2) and does not read the fence.
+
+**Verified:** `MiaFencedAnswerSystemTest` publishes the `SchemaFenceStatus` row as `SchemaPullFence`
+does and asks through the production read over a real client and proxy: an empty answer carries the
+note, a calendar answer keeps its row and gains the caption, and an unfenced device says *". Nothing
+matched."* and nothing more (mutation-checked both ways). ⚠ The row is written directly: a lone
+host's scheduler returns before the fence, and the producer is pinned by `SchemaPullFenceTest`.
+`MiaLocalRuntimeTest` pins the iOS read: its holder says fenced and no row exists, so only the
+runtime's own verdict can produce the note.
+
+### 26.2 Smaller findings
+
+- **The suffix and Mia's copy lost their em dashes** (onboarding, greeting, settings, the
+  set-up walls; Compose, SwiftUI and web English). *"X — nothing matched."* is now *"X. Nothing
+  matched."* ⚠ Web's fr and de keep their dash forms, which their typography expects.
+  The iOS screenshot guard matches it case-insensitively. ⚠ The shared iOS *"Can't reach Tenshu
+  Control — …"* banner (`ios-onboarding`) is every app's and is left for a suite pass.
+- **`TimeGrammar.weekdayOf`'s comment claimed "last Saturday" meant the one before the most recent.**
+  The code never did, and should not: on a Wednesday, "last Friday" is five days ago, as
+  `AgendaTimeGrammar` reads it. Comment corrected; behaviour unchanged.
+- ⚠ **Photo citations draw a file icon and no thumbnail** on iOS (`ChatView.swift`'s citations
+  cell is still §19.1's inert one). Not fixed here.
+
+**Not covered:** the action-withheld sentences, the edge set (*"my runs last week"*, off-topic,
+*"never mind"*) and freshness after adding a photo in Drive. The phone's console link dropped mid-pass;
+these want the device moved past the fence first, since a fenced store cannot show freshness at all.
+
+## 27. As built — a cited photo shows its thumbnail (2026-11-27)
+
+The iPhone pass (§26.2) saw photo answers drawn as file icons. Android and desktop drew them the
+same way: no Mia cell had ever drawn a photo. A thumbnail is **content bytes**, which MQ-D10's
+table keeps out of every chain, and Mia's client calls only Mia's ops (MQ-D2). So this needed a
+decision before code, and the maintainer chose (2026-11-27) a scoped op over the client reading
+the file service directly:
+
+- **Rejected: Mia's client reads `File.Preview` itself** (Timeline's pattern). Smallest change,
+  but Mia's manifest would grow file-service ops, and nothing would tie a preview to a row Mia
+  showed: the client could draw any file. That is the shape semantic permissions will have to forbid.
+- **Built: `previewMiaHit(typeId, key, width, height) → TByteArray`**, served proxy-side.
+
+**What the op answers** (empty bytes otherwise, and the row keeps its glyph):
+
+1. the target is a `File`, the only type with a thumbnail;
+2. ⚠⚠ **an answer cited that path.** Every answer is built in one place
+   (`AskMiaImplementation.answer`), which records its `File` hits in `MiaActionRegistry`. The record
+   is bounded by count (`MAX_CITED_PATHS` = 500), not time, so a conversation scrolled back an hour
+   later still draws, and it is in memory, so a proxy restart costs a glyph;
+3. ⚠⚠ **the `FILES` grant is on now.** Switching Files off stops thumbnails already on screen from
+   loading, the same moment it stops new answers;
+4. a thumbnail exists or can be pulled: Drive's two reads, `File.Preview` (with `eager`, since
+   it is deferred), and on a miss a projection of `File.Thumbnail` to pull the on-demand LIST rung,
+   then the preview again (`QueryPlanLowering.lowerFilePreview` / `lowerThumbnailPull`).
+
+- ⚠⚠ **The size is the op's, never the caller's: clamped to the LIST rung (100 px).** Above it,
+  `GetPreview` decodes the **original** on a device holding the bytes and returns it at up to its
+  own size, or renders a cited PDF's page. Uncapped, `previewMiaHit(cited, 100000, 100000)` returned
+  the photo itself (the review's mutant drew the full 640×480). At or below it the resolver serves
+  the stored thumbnail without reading the file, which also keeps a row cheap.
+- ⚠ **A point read, never a folder scan.** Each level is a `search` by key, as in Drive's
+  `readPreview`; a `filter` there materialised every child, a full scan of a 10k-photo folder per row.
+- ⚠ **The cited record is locked** (`SynchronizedObject`): every answer cites while a burst of
+  previews (one per visible row) reads, and the Mia app and Home's embedded chat share one proxy.
+- ⚠ **The record is per proxy, not per caller.** Any client of a Control can draw what any Mia
+  conversation on it cited, or cite something by asking. Today that adds nothing (the manifest is
+  not enforced, and `GetPreview` is a file-service op any app can call); once semantic permissions
+  land, granting `previewMiaHit` means thumbnails of anything a Mia question can cite, which the
+  clamp keeps at thumbnail size.
+
+⚠ A refusal and a missing thumbnail are deliberately the same answer: the row is cited either way,
+and there is nothing for the user to act on.
+
+**Wire:** `MiaService` v2 → v3 with an empty migration step (Mia stores no rows; the bump is for
+the wire). Mia's manifest declares `previewMiaHit` beside `askMia`. ⚠⚠ The web runtime excludes it
+(`MiaPlugin.EXCLUDED_OPS`): it projects `File.Preview`, which a tab must never do
+(`drive-web-parity.md` §1.2i), so web Mia keeps glyphs until it reads `File.Thumbnail` instead.
+
+**Drawn:** `ConversationRepository.preview(hit, sizePx)` (default `null`, so the mock and the
+not-connected repository draw glyphs) → Compose `CitationLeading` and SwiftUI `CitationLeading`
+(through `MiaSurface.citationThumbnail`). Each row asks as it composes, keyed on its target, so a
+long answer costs the rows on screen and a reused row never shows the previous row's photo. Home's
+embedded "Ask Mia" shares `ChatScreen` and gets it too. 40 pt tiles from a 100 px request.
+
+**Verified:** `MiaHitPreviewSystemTest` over a real client, wire and decodable PNG, two folders deep:
+a cited photo decodes as a list-sized image, and a 4000 px ask comes back at most 100 px; a never-cited photo with a real thumbnail, a non-`File` type, and
+the cited photo after `FILES` is switched off all come back empty. ⚠ Each refusal is asserted
+against a file that just drew, so none passes because no preview could exist. Mutation-checked
+four ways: no clamp, no cited check, no grant check, and no citing in `answer` each fail. iOS: the Swift
+app compiles; not yet seen on a device (the iPhone still runs 1.0.1, §26).
+
+## 28. Measured — the iPhone on master, and a simulator pass (2026-11-28)
+
+**The iPhone.** All ten apps were built from master (`0bb11fe39`) as signed device builds and
+installed back to back, Control first, in 24 s, so no app ran a different schema from its
+siblings for long. The store migrated in place; Control's and Mia's consoles show them admitted
+with **no `schema pull fence ENGAGED` line**, so the §26.1 fence has cleared and the phone pulls
+again.
+
+- ⚠⚠ **Control crashed once, on the first launch after the upgrade.** The migration's graph
+  rebuild (`[replica-host] rebuilding the graph (JOB_FINISHED)`) raced the landing screen's
+  `ControlSurface.landingStateKey → getUnlockStatus`, which ran against the graph being torn down:
+  `TContext.dataFactory()` returned null, the `NullPointerException` went uncaught, and the app
+  aborted. Every later launch was clean. Not Mia's: raised as its own task.
+- Whether Timeline's moments now arrive (§26.1's other cause) is the separate sync task.
+
+**The pass**, on a simulator, because the rest of §19.4 needs no real realm: a throwaway realm
+(`store-screenshots.sh drive --offline --keep-sims`, Control's genesis plus Drive's seed fixture),
+master builds, and Mia driven by the simulator tools. ⚠ The `mia` shots set refuses `--offline`
+and its online walk reads codes from a Mailpit mailbox, which the local stack does not run; Mia
+only reads the device's store, so the offline Drive realm serves it.
+
+Works:
+- **Thumbnails (§27):** "photos from last summer" drew the ten seeded July photos as thumbnails.
+- **Withheld actions (§19.2):** the desk lamp, the dentist and "run evening lights" each refused,
+  with no card.
+- **Freshness:** a photo added in Drive a minute earlier came back for "photos from today", drawn.
+- The client copy without em dashes (§26.2) and "… Nothing matched."
+
+**Defects, fixed here:**
+
+1. ⚠⚠ **iOS's smart punctuation defeated the planner.** The keyboard types `what’s` (U+2019); the
+   word rules spell `'`, and the quote trimming touched only the ends of a word. "what’s the
+   weather" missed §22's openers and searched file names for "what’s weather"; "what’s on" missed
+   the calendar cue. ⚠⚠ **The rule words learn the curly form; the user's words are never
+   rewritten** (`withCurlyApostrophes()` on every rule set holding an apostrophe, and
+   `isDismissal` compares a straightened copy). The first fix straightened the utterance, and the
+   review caught what that cost: every search needle and title is built from those words, so
+   "turn off Anna’s lamp" stopped finding the lamp iOS stores with `’`, and "Anna’s birthday" was
+   saved as "Anna's". Pinned both ways, `aCurlyApostrophePlansAsTheStraightOne` and
+   `aCurlyApostropheInANameOrTitleIsKeptAsTyped`, each mutation-checked.
+2. ⚠⚠ **A bare "never mind" searched file names for it.** §25.13 handled it only as a reply to an
+   open question. With nothing open the planner now answers *"OK."* through `QueryPlan.Dismissed`,
+   ⚠ its own plan rather than a `NoMatch`, which a model may overrule (§16.3), for
+   `ActionWithheld`'s reason. The whole utterance only: "find the cancel form" is still a search
+   (`aDismissalWithNothingOpenIsAnswered_neverSearched`, mutation-checked).
+3. **Mia's own sentences still carried em dashes.** §26.2 swept the client copy and missed the
+   planner's and proxy's: the withheld refusals, the grant refusals, the clarify and confirm
+   sentences, about twenty in all. Each now takes the punctuation its sentence needs.
+
+**Seen, not Mia's:** the shared sync strip on the offline realm read *"isn't connected to your
+account any more"*, for a realm that never had one. Drive first showed *"Not syncing. This device
+has no storage plan"*, then flipped to the same strip.
+
+## 29. As built — the fence strip on Android and desktop (2026-11-29)
+
+§26 made a fenced device say so **inside an answer**. Every sibling app also says it up front, in
+the shell's sync strip, and Mia did not: its engine was built without `schemaFence`/`proxyHost`
+("a DI line away … a separate decision"), and its shell passed the strip no Control verdict at all,
+because Mia shows Control trouble as walls.
+
+- `MiaClientModule` binds the fence row and the host identity onto `MutableSchemaSkewSource`, as
+  Fit and the others do, and hands both to `miaControlReachability`.
+- ⚠ The shell passes the strip **only `Fenced`**. `NotSetUp`/`NotInstalled` stay walls, and a
+  transport outage stays silent (a strip that flickers on a three-second blip is worse than none). A
+  fenced device answers every read, so it can never be a wall.
+- ⚠⚠ The strip names the binary by host (`UpdateTarget`): **Control** on Android and desktop, never
+  "update Mia", which would leave the user stuck after doing it; `null` names nothing. Copy in the
+  catalogue, English and German.
+- The strip takes the siblings' update icon and their **Update** button
+  (`rememberControlBannerAction`), which opens this copy's download page where there is one (a
+  direct Android install, desktop). The first cut drew the outage cloud with no button (review).
+- ⚠ Still silent: a reachable-branch `Skew(BOTH)` (the "unreadable" verdict) reaches neither a wall
+  nor this strip, since only `Fenced` is passed. Not new here; the siblings show it in their strip.
+- ⚠ iOS route 1 does not use this module; its runtime reads its own verdict
+  (`core-schema-skew-surface.md` §8.9) and Mia on iOS has no strip yet.
+
+**Verified:** `FencedBannerTest` (the four sentences; any other reason draws nothing). The engine's
+fence-plus-host → `Fenced` is `app-reachability`'s `UnreachableReasonTest`. ⚠ Not seen on a device:
+a fence needs a peer on a newer schema, which an emulator alone cannot produce.
+
+## 30a. Pointer — "how much did I pay for X": `SumPaid` (2026-12-02)
+
+A thirteenth read, built on §30. It searches documents like `FindFilesContaining`, then reads the
+`AmountMention`s on the found documents' lines and adds them up per currency, citing each line. The
+as-built record lives with the rest of the track, `core-chain-aggregates.md` §4.4.
+- ⚠ A time span is refused; no mention carries a date.
+- ⚠ The sum is Mia's, over the rows it cites, under two fixed policies (`CONTENT_HASH_POLICY` and
+  `MENTIONS_POLICY`), never a planned chain.
+
+## 30. As built — inside documents: `FindFilesContaining` (2026-12-01)
+
+The twelfth read, and the Mia half of `drive-content-search.md` (CS-D9): *"find the document that
+mentions the marmalade order"*, *"which file says invoice 2024-113"*. The as-built record — grammar,
+grant, lowering, refusals, tests — is that doc's **§16**; this section is the summary Mia's own
+readers need.
+
+- **Plan** `QueryPlan.FindFilesContaining(text, limit)` → the CS-1 `filesContaining` op, exactly as
+  `FindPhotosLike` → `photosLike`, then the P0g live-file check (§18). A hit is cited as its `File`,
+  with the passage as its subline and no score.
+- **Grant** `MiaSource.DOCUMENT_TEXT` (`mia.grant.documentText`), **default granted** — the
+  `VISUAL_SEARCH` precedent: nothing is searchable until Control's own "Search inside documents"
+  switch is on, and that one is off by default. It is the **third** source over `InferenceService`,
+  so `policyFor` binds `filesContaining` to it; the service check alone cannot tell it apart.
+- **Intent** `MiaIntent.FIND_FILES_CONTAINING` joins §16's menu. ⚠⚠ The slot is still the grammar's:
+  a model choosing it for a sentence with no contents verb gets `null`, and the grammar's plan stands.
+- ⚠⚠ **Grammar: a file noun, then a contents verb** (`mention`/`say`/`contain`/`quote` and their
+  forms). Without the verb, leftover text beside a file noun stays a **name** search (§22's
+  convention) — "search my documents for marmalade" and "the documents about the move" did not
+  change meaning. The arm sits ahead of the write arms unless the sentence *opens* with a write verb,
+  because "which document mentions the schedule" otherwise created an event.
+- ⚠⚠ **Every refusal is a sentence, never an empty `ANSWERED` (§14.1).** `noConsent` names Control's
+  switch, not Mia's grant (the §14.2 mistake); `notIndexed`, `indexOutOfStep`, `noIndex` and
+  `queryTooShort` each have their own line; an unknown reason gets the generic one. iOS has no index
+  (`noIndex`); the web maps no inference op, so it gets the generic line.
+- No format change: `MiaService` stays at its version (the plan is plain Kotlin, the grant a new
+  preference id over the existing row, the hit an existing `MiaHit`).
+

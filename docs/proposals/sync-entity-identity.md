@@ -169,7 +169,9 @@ precedent to reuse is [`drive-shared-realm-file-model.md`](drive-shared-realm-fi
   revision of this bullet. `ShareFolderIntoRealmImplementation` calls `generateId()` for the root and
   for every descendant, and `ShareFolderIntoRealm`'s own contract says *"fileIds are minted fresh each
   call"* — so re-sharing the same file mints a different id, and there is no personal identity to
-  inherit from now that `File.fileId` is withdrawn. ⇒ D1's cross-realm identity item stays **open**,
+  inherit from now that `File.fileId` is withdrawn. (⚠ Changed 2026-11-30: the id is now derived from the
+  realm, the parent row, the name and the `contentId`, so re-sharing into the **same** realm addresses the
+  same row. It is still per realm, so the conclusion stands.) ⇒ D1's cross-realm identity item stays **open**,
   and withdrawing `File.fileId` neither closes it nor makes it worse: it was never closed.
 - ⚠⚠ **And declaring it is not adopting it — the switch re-names every existing row.** EI-1 derives
   the wire id from the `DataId`; pointing it at a declared identity gives every already-synced row of

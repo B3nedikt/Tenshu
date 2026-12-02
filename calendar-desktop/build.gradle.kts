@@ -92,11 +92,15 @@ compose.desktop {
     application {
         mainClass = "app.tenshu.calendar.MainKt"
         jvmArgs += PEER_GATE_JVM_ARGS
+        // Linux packages only: no JVM Attach API, which the Linux peer gate cannot see (see drive-desktop).
+        if (System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) {
+            jvmArgs += "-XX:+DisableAttachMechanism"
+        }
         ffmRuntime?.let { javaHome = it }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuCalendar"
-            packageVersion = "1.0.1"
+            packageVersion = "1.0.5"
 
             // ⚠⚠ `CalendarDateFormat` needs `jdk.localedata` in the jlinked runtime, or a German launch
             // of the packaged app reads "Nov 2026" (CLDR root). The root build script adds it to every
@@ -121,6 +125,8 @@ compose.desktop {
 
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/calendar.ico")) }
+            // The 1024 px tile scripts/linux-package.sh cuts the hicolor set from (see drive-desktop).
+            linux { iconFile.set(project.file("icons/linux/calendar.png")) }
             macOS {
                 // Pin the CFBundleIdentifier explicitly — the desktop IPC gate
                 // authenticates on the signed identifier, so it must not be left to the

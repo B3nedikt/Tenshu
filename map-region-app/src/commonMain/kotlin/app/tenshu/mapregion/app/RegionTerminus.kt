@@ -181,6 +181,30 @@ class RegionTerminus(
     }
 
     /**
+     * The catalog regions to download so that every point of the route has an offline map, or `null`
+     * when that cannot be told (`control-settings-topics.md` ST-5, Fit).
+     *
+     * ⚠⚠ Not [offersForRoute] with its `installed` flag: that resolves each point to its *tightest* catalog
+     * region, so a route already covered by a larger downloaded region would still read as missing. Here a
+     * point that ANY downloaded region covers is satisfied. ⚠ A failed catalog or install read is `null`,
+     * never "nothing is installed".
+     */
+    suspend fun missingForRoute(points: List<LatLng>): List<String>? {
+        if (points.isEmpty()) return emptyList()
+        val catalog = client.mapRegionService.catalog().getOrNull() ?: return null
+        val installed = client.mapRegionService.installed().getOrNull()
+            ?.toList()
+            ?.map { it.regionId.get() }
+            ?.toSet()
+            ?: return null
+        val resolvable = catalog.regions.toList().mapNotNull { entry ->
+            val bounds = GeoBounds.parseBbox(entry.coverage.get()) ?: return@mapNotNull null
+            ResolvableRegion(regionId = entry.regionId.get(), bounds = bounds, bundlePath = entry.regionId.get())
+        }
+        return missingRegionsForRoute(points, resolvable, installed)
+    }
+
+    /**
      * Downloads a region's whole bundle into Control's canonical store ("keep this offline"). Returns
      * whether it landed; the proxy sha256-gates the bytes and swaps them in atomically. Slow — a region
      * is hundreds of MB — so callers must show progress and stay cancellable.
@@ -215,3 +239,20 @@ class RegionTerminus(
         return RegionResolver.coveringRegion(point, resolvable)?.regionId
     }
 }
+
+/**
+ * The tightest catalog region for every point that no **downloaded** region covers, deduplicated in
+ * route order. Pure, for [RegionTerminus.missingForRoute] and its test.
+ */
+internal fun missingRegionsForRoute(
+    points: List<LatLng>,
+    catalog: List<ResolvableRegion>,
+    installedIds: Set<String>,
+): List<String> {
+    val downloaded = catalog.filter { it.regionId in installedIds }
+    return points
+        .filter { RegionResolver.coveringRegion(it, downloaded) == null }
+        .mapNotNull { RegionResolver.coveringRegion(it, catalog)?.regionId }
+        .distinct()
+}
+

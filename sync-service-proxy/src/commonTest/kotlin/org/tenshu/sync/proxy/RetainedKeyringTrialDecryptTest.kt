@@ -69,7 +69,7 @@ class RetainedKeyringTrialDecryptTest {
 
         val applied = f.proxy.executionContext.database.getData(f.dataId) as? SyntheticTestData
         assertNotNull(applied, "a block written under the retired Kr must decrypt via the keyring")
-        assertEquals("rotated.txt", applied.name.get())
+        assertEquals("shared-rot::rotated.txt", applied.name.get())
         assertEquals(42L, applied.value.get())
     }
 
@@ -232,7 +232,7 @@ class RetainedKeyringTrialDecryptTest {
 
         val entity = Entity.create<SyntheticTestData>(
             context = proxy.tContext,
-            composite = SyntheticTestData.Factory.create(proxy.tContext, name = "rotated.txt", value = 42L),
+            composite = SyntheticTestData.Factory.create(proxy.tContext, name = "shared-rot::rotated.txt", value = 42L),
             properties = emptyMap(),
         )
         val dataId = proxy.executionContext.getDataId(entity)!!

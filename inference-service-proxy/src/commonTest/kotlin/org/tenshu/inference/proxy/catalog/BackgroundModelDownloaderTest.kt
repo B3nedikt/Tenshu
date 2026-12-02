@@ -291,6 +291,24 @@ class BackgroundModelDownloaderTest {
 
     // ─── The free-space check.
 
+    /**
+     * ⚠⚠ A download is judged by the space the user's request may use (purgeable included, as
+     * Settings shows it), never by the free blocks alone: on the iPhone 17e the two differed by ~20 GB.
+     */
+    @Test
+    fun theDownloadIsJudgedByTheSpaceAUserRequestMayUseNotByFreeBlocksAlone() = runTest(UnconfinedTestDispatcher()) {
+        serve()
+        val total: Long = entry().byteSize
+        val need: Long = CoreMlDiskBudget.additionalNeed(total, total)
+        val phone = process(need = CoreMlDiskBudget::additionalNeed)
+
+        disk.free = need - 1
+        disk.forUserRequest = need
+        val waiting = downloading(phone)
+        transport.run(phone.downloader)
+        assertEquals(phone.store.installed().single(), waiting.settled().getOrThrow())
+    }
+
     @Test
     fun belowTheAdditionalNeedTheDownloadIsRefusedBeforeAnythingIsFetched() = runTest(UnconfinedTestDispatcher()) {
         serve()

@@ -8,6 +8,7 @@ import org.tenshu.core.common.util.HLCManager
 import org.tenshu.core.common.util.encodeAdmissionStamp
 import org.tenshu.core.core.TContext
 import org.tenshu.core.entity.DataId
+import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.common.RealmContext
 import org.tenshu.sync.common.RealmSchemaEpoch
 import org.tenshu.sync.common.SyncManager
@@ -54,11 +55,30 @@ class RealmRuntime(
     /** This realm's pulls, for the caught-up gate ([RealmRegistry.caughtUpSinceStuck]). Resets with the runtime. */
     val pulls: PullProgress = PullProgress()
 
+    /**
+     * ⚠⚠ This runtime replaced one under another key while the realm's outbound queue still held blocks (share
+     * lifecycle's final review, finding 3): rows this device wrote that a `402`, a `507`, a hold or being offline kept
+     * queued, sealed under the retired key. They drain under it, after another owner device rotated and re-sealed, so a
+     * member invited later can open none of them, and the pass that device recorded for the key never runs again. So
+     * this device owes the re-seal pass under the new key itself, whatever `RealmRewrap` says, until one completes here.
+     * In memory: a restart before then loses it.
+     */
+    var queuedAcrossRotation: Boolean = false
+
     /** The [pulls] count when a rotation recovery first found this realm stuck; `null` when not stuck. */
     var stuckSeenAtPull: Long? = null
 
     /** This device's own clock at that first observation — what the recovery's time-only valve measures from. */
     var stuckSeenAtMillis: Long? = null
+
+    /** The key a re-seal pass was found owed for, and the [pulls] count then ([RealmRegistry.pulledSinceRewrapOwed]). */
+    var rewrapOwedAtPull: Pair<String, Long>? = null
+
+    /**
+     * The key re-seal passes on this runtime ran under, and the rows they already re-sent under it (`RealmRewrapPass`).
+     * In memory: a restart re-sends each row once more.
+     */
+    var rewrapResent: Pair<String, MutableSet<String>>? = null
 }
 
 /**
@@ -143,7 +163,17 @@ class RealmRegistry(
 ) {
 
     // Insertion-ordered for deterministic iteration; keyed by realm ownerId.
-    private val runtimes = LinkedHashMap<String, RealmRuntime>()
+    // ⚠ Replaced whole under [runtimesLock], never mutated: a tick iterates this while a read on an IPC
+    // thread can be restoring a realm into it.
+    @kotlin.concurrent.Volatile
+    private var runtimes: Map<String, RealmRuntime> = emptyMap()
+    private val runtimesLock = reentrantLock()
+
+    /** The keys each shared realm last ran under here, kept across [unregister] (see [register]). Under [runtimesLock]. */
+    private val lastRegisteredKeys = HashMap<String, SyncCryptoManager.DerivedKeys>()
+
+    /** Realms unregistered while a re-seal was owed ([RealmRuntime.queuedAcrossRotation]). Under [runtimesLock]. */
+    private val queuedAcrossUnregister = mutableSetOf<String>()
 
     /** The personal realm's pulls (forward pass plus backfill), for [caughtUpSinceStuck]. */
     val personalPulls: PullProgress = PullProgress()
@@ -193,6 +223,16 @@ class RealmRegistry(
      * grant mailbox, or let two recoveries both pass their check and fork the key.
      */
     val grantOps: Mutex = Mutex()
+
+    /** How many grant-mailbox polls have run, so the sync cycle's poll can count one it did not start. */
+    @kotlin.concurrent.Volatile
+    var grantPollsRun: Long = 0L
+        private set
+
+    /** ⚠ Call while holding [grantOps], which is what makes the increment safe. */
+    internal fun noteGrantPoll() {
+        grantPollsRun++
+    }
 
     /** GR-7 key requests and their rate limits ([KeyRequestTracker]). */
     val keyRequests: KeyRequestTracker = KeyRequestTracker()
@@ -255,8 +295,20 @@ class RealmRegistry(
         val processor = processorFactory?.invoke(realm, clock)
         val contentStore = contentBlobStoreFactory?.invoke(realm)
         fallbackClocks.remove(realm.ownerId)
-        runtimes[realm.ownerId] =
-            RealmRuntime(realm, resolvedRelay, processor, contentBlobStore = contentStore, clock = clock)
+        val runtime = RealmRuntime(realm, resolvedRelay, processor, contentBlobStore = contentStore, clock = clock)
+        // ⚠⚠ The keys it last ran under, even if it was unregistered since (review of finding 3): a stop takes every owner
+        // device's runtime down, and the restore another device makes rotates, so this one comes back with no `previous`.
+        val lastKeys = previous?.context?.derivedKeys ?: runtimesLock.withLock { lastRegisteredKeys[realm.ownerId] }
+        runtime.queuedAcrossRotation = previous?.queuedAcrossRotation == true ||
+            runtimesLock.withLock { realm.ownerId in queuedAcrossUnregister } || (
+                lastKeys != null && lastKeys != realm.derivedKeys &&
+                    runCatching { (queuedBlockCount?.invoke(realm.ownerId) ?: 0) > 0 }.getOrDefault(false)
+                )
+        runtimesLock.withLock {
+            lastRegisteredKeys[realm.ownerId] = realm.derivedKeys
+            queuedAcrossUnregister.remove(realm.ownerId)
+        }
+        runtimesLock.withLock { runtimes = runtimes + (realm.ownerId to runtime) }
     }
 
     // Realm-local clocks for runtimes registered without a clock factory; keyed by realm ownerId.
@@ -286,6 +338,131 @@ class RealmRegistry(
         return clockFor(runtime.context, context)?.tick()?.encodeAdmissionStamp()
     }
 
+    /** Rebuilds realms from stored memberships. Set by the session wiring, which owns the observers. */
+    internal var restorer: SharedRealmRestorer? = null
+
+    /** Whether "Forget this device" is running, so nothing may be registered or minted. */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    val isForgetting: Boolean get() = forgetsInProgress.load() > 0
+
+    /** Ends this device's access to a realm. Set once, by the runtime wiring. */
+    internal var sharedRealmEnder: SharedRealmEnder? = null
+
+    /** Which member folders are ending or gone on their owner's closure (§7.2, SL-7). Set once, by the runtime wiring. */
+    internal var shareAvailability: ShareAvailabilityTracker? = null
+
+    /** *Stop sharing* and its hold, on the owner's devices (`shared-realm-lifecycle.md` §6.2). Set once, by the runtime wiring. */
+    internal var sharedRealmStopper: SharedRealmStopper? = null
+
+    /**
+     * Releases a stopped realm's shared-folder allowance at commerce. Set by the platform wiring that holds the commerce
+     * client; absent, a stop still ends access and erases, and commerce's own sweep cannot start (§8.2).
+     */
+    var sharedRealmEntitlements: SharedRealmEntitlements? = null
+
+    /** Deletes and reclaims files in the realms this account owns (`shared-realm-lifecycle.md` §4). Set once, by the runtime wiring. */
+    var sharedRealmFiles: SharedRealmFiles? = null
+        internal set
+
+    /** How many blocks a realm's outbound queue holds ([RealmRuntime.queuedAcrossRotation]). Wired with [sharedRealmFiles]. */
+    var queuedBlockCount: ((realmId: String) -> Int)? = null
+        internal set
+
+    /** Makes each owned share follow its personal folder (`shared-realm-lifecycle.md` §3, SL-5). Set once, by the runtime wiring. */
+    var shareReconciler: ShareReconciler? = null
+        internal set
+
+    /**
+     * Every live client session's [SyncObserver], for the work the one runtime owes all of them.
+     *
+     * ⚠⚠ Each observer holds its own queue of saves made while the realm was locked, and the
+     * scheduler's unlock edge is one place: replaying only the observer of the session that built
+     * the runtime leaves every other app's locked-window saves on this device for good.
+     */
+    internal val sessionObservers = SessionSyncObservers()
+
+    /** Test seam: called between cleanup steps, so a test can crash at each one. */
+    var cleanupCheckpoint: ((SharedRealmCleanupStep) -> Unit)? = null
+
+    /**
+     * Whether a **complete** pull of [realmId] started after a re-seal pass was first found owed on its current runtime
+     * (`RealmRewrapPass`) for key [keyId]. The first call for a key only takes the mark.
+     */
+    fun pulledSinceRewrapOwed(realmId: String, keyId: String): Boolean = stuckLock.withLock {
+        val runtime = runtimes[realmId] ?: return false
+        val mark = runtime.rewrapOwedAtPull?.takeIf { it.first == keyId }
+            ?: (keyId to runtime.pulls.observe()).also { runtime.rewrapOwedAtPull = it }
+        runtime.pulls.completeSince(mark.second)
+    }
+
+    /** Re-arms [pulledSinceRewrapOwed] after a pass ran: the next attempt waits for a complete pull of its own. */
+    fun rearmRewrapPull(realmId: String, keyId: String) = stuckLock.withLock {
+        runtimes[realmId]?.let { it.rewrapOwedAtPull = keyId to it.pulls.observe() }
+    }
+
+    /** The rows re-seal passes on this runtime already re-sent under key [keyId] (`RealmRuntime.rewrapResent`). */
+    fun rewrapResent(realmId: String, keyId: String): MutableSet<String> = stuckLock.withLock {
+        val runtime = runtimes[realmId] ?: return mutableSetOf()
+        runtime.rewrapResent?.takeIf { it.first == keyId }?.second
+            ?: mutableSetOf<String>().also { runtime.rewrapResent = keyId to it }
+    }
+
+    /** Test seam: called before each leaf of a re-seal pass ([RealmRewrapPass]), so a test can interrupt one. */
+    var rewrapCheckpoint: ((realmId: String) -> Unit)? = null
+
+    private val endCounts = HashMap<String, Long>()
+
+    /** How many times access to [realmId] has ended here. A download compares it with the count it began at. */
+    fun endCount(realmId: String): Long = stuckLock.withLock { endCounts[realmId] ?: 0L }
+
+    internal fun noteRealmEnded(realmId: String) = stuckLock.withLock {
+        endCounts[realmId] = (endCounts[realmId] ?: 0L) + 1L
+    }
+
+    /**
+     * Whether [realmId] must stay down: access ended and no newer invitation replaced it, or this account stopped
+     * sharing it and has not undone that (§6.2). ⚠⚠ A stopped realm's custody rows are kept through the hold, so
+     * without this the restorer and the join observer would register it again on the next tick.
+     */
+    fun isEnded(realmId: String): Boolean =
+        sharedRealmEnder?.isEnded(realmId) == true || sharedRealmStopper?.isStopped(realmId) == true
+
+    /** An owner device's write into [realmId] was refused `402 realm_stopped`: ask the relay, beside the tick. */
+    fun onRealmStopped(realmId: String) {
+        sharedRealmStopper?.onRefusedAsStopped(realmId)
+    }
+
+    /** A member device got a `401`: find out, beside the tick, whether it was removed. */
+    fun onMemberRefused(realmId: String) {
+        sharedRealmEnder?.onRefused(realmId)
+    }
+
+    /** Finish any cleanup a crash interrupted. */
+    fun resumeEndedRealms() {
+        sharedRealmEnder?.resumeUnfinished()
+    }
+
+    /** Bring back every shared realm this device has a membership for but no runtime. */
+    fun restoreMissingRealms() {
+        restorer?.restoreMissing()
+    }
+
+    /**
+     * Shared realms this device belongs to but has not opened in this process. ⚠ A row of one
+     * cannot be named for the wire yet: [realmForDataId] routes it to the personal realm until its
+     * runtime is registered.
+     */
+    fun unopenedRealmIds(): List<String> = restorer?.missingRealmIds().orEmpty()
+
+    /** Ask the relay to admit this device again in [realmId], as a member. */
+    fun adoptStoredKeys() {
+        restorer?.adoptStoredKeys()
+    }
+
+    fun readmitMember(realmId: String) {
+        restorer?.readmitMember(realmId)
+    }
+
     /** True iff a shared realm with [ownerId] is already registered. */
     fun isRegistered(ownerId: String): Boolean = runtimes.containsKey(ownerId)
 
@@ -294,7 +471,11 @@ class RealmRegistry(
 
     /** Forget a shared realm (e.g. on removal from it). */
     fun unregister(realmId: String) {
-        runtimes.remove(realmId)
+        runtimesLock.withLock {
+            // A re-seal still owed here outlives the runtime ([RealmRuntime.queuedAcrossRotation]).
+            if (runtimes[realmId]?.queuedAcrossRotation == true) queuedAcrossUnregister += realmId
+            runtimes = runtimes - realmId
+        }
         fallbackClocks.remove(realmId)
         stuckLock.withLock { personalStuckSeen.remove(realmId) }
     }
@@ -305,8 +486,11 @@ class RealmRegistry(
      * many were registered.
      */
     fun unregisterAll(): Int {
-        val count = runtimes.size
-        runtimes.clear()
+        val count = runtimesLock.withLock {
+            lastRegisteredKeys.clear()
+            queuedAcrossUnregister.clear()
+            runtimes.size.also { runtimes = emptyMap() }
+        }
         fallbackClocks.clear()
         stuckLock.withLock { personalStuckSeen.clear() }
         keyRequests.clear()
@@ -323,19 +507,47 @@ class RealmRegistry(
     /**
      * The realm a saved entity belongs to: a registered shared realm if the
      * entity's [dataId] key carries that realm's `"$realmId::"` prefix, else the
-     * personal realm (`syncManager.currentRealmContext()`). Returns `null` only
+     * personal realm (`syncManager.currentRealmContext()`). Returns `null`
      * when the device has no enabled personal realm and the key matches no
-     * shared realm — the same not-enabled gate the single-realm path used.
+     * shared realm — the same not-enabled gate the single-realm path used —
+     * and when the key names a shared realm with no runtime here ([isUnroutable]).
      */
     fun realmForDataId(dataId: DataId?): RealmContext? {
         val key = (dataId as? DataId.StringDataId)?.keyValue?.get()
         if (key != null) {
-            val candidate = key.substringBefore(NAMESPACE_SEP, missingDelimiterValue = "")
+            val candidate = namespaceOf(key)
             if (candidate.isNotEmpty()) {
                 runtimes[candidate]?.let { return it.context }
+                if (isRealmId(candidate)) return null
             }
         }
         return syncManager.currentRealmContext()
+    }
+
+    /**
+     * ⚠⚠ Whether [dataId]'s key names a shared realm (`"<realm id>::…"`) that has no runtime here: one that is stopping,
+     * ending, or not yet restored (share lifecycle's final review, finding 8). Such a save must go nowhere. Routed to the
+     * personal realm, as before, a `SharedFile` saved mid-stop was sealed into the owner's personal stream, under the
+     * personal key, for every personal device to ingest. Callers that fall back to the personal realm when the registry
+     * answers null check this first.
+     */
+    fun isUnroutable(dataId: DataId?): Boolean {
+        val key = (dataId as? DataId.StringDataId)?.keyValue?.get() ?: return false
+        val candidate = namespaceOf(key)
+        return isRealmId(candidate) && !runtimes.containsKey(candidate)
+    }
+
+    /** The owner [realmForDataId] routes [dataId] to, without assembling the personal realm's context. */
+    fun ownerIdForDataId(dataId: DataId?): String? {
+        val key = (dataId as? DataId.StringDataId)?.keyValue?.get()
+        if (key != null) {
+            val candidate = namespaceOf(key)
+            if (candidate.isNotEmpty()) {
+                runtimes[candidate]?.let { return it.context.ownerId }
+                if (isRealmId(candidate)) return null
+            }
+        }
+        return syncManager.currentOwnerId
     }
 
     /**
@@ -350,6 +562,13 @@ class RealmRegistry(
     companion object {
         /** Separator between a shared realm's id and an entity's base key. */
         const val NAMESPACE_SEP = "::"
+
+        /** The realm namespace [key] carries, or `""` when it has none. Routing and ingest both read this. */
+        fun namespaceOf(key: String): String = key.substringBefore(NAMESPACE_SEP, missingDelimiterValue = "")
+
+        /** Whether [candidate] has a realm id's shape: `ownerIdForMasterPublicKey`'s 64 lowercase hex digits. */
+        internal fun isRealmId(candidate: String): Boolean =
+            candidate.length == 64 && candidate.all { it in '0'..'9' || it in 'a'..'f' }
 
         /** The per-realm outbound block queue relation id (personal = base). */
         fun pendingBlocksRelationId(baseRelationId: String, realmId: String): String =

@@ -76,6 +76,23 @@ class NewUserViewModelTest {
     }
 
     @Test
+    fun fundedStorageFromYoureSetUp_isReflectedWhenSignInPopsBack() = vmTest { vms ->
+        val funded = MutableStateFlow(false)
+        val vm = vms.own(
+            NewUserViewModel(FakeSyncRepository(), FakeBiometricUnlockDelegate(available = true), syncFunded = funded),
+        )
+        vm.onUseDeviceProtection()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.syncFunded, "no storage yet: the page offers Turn on sync")
+
+        funded.value = true // signed in, and the entitlement synced back
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.syncFunded)
+        assertEquals(NewUserStep.YoureSetUp, vm.uiState.value.step, "still left through Continue")
+    }
+
+    @Test
     fun useDeviceProtection_realmBootstrapFails_surfacesErrorOnDefault() = vmTest { vms ->
         val delegate = FakeBiometricUnlockDelegate(available = true)
         val repository = FakeSyncRepository(createRealmSucceeds = false)

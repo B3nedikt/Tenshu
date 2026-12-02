@@ -86,7 +86,7 @@ object QueryPlanner {
 
     private val GENERIC_DEVICE_NOUNS = setOf("device", "devices")
 
-    private const val NAME_THE_DEVICE = "Which one? Name the device — “turn on the kitchen light”."
+    private const val NAME_THE_DEVICE = "Which one? Name the device: “turn on the kitchen light”."
 
     private val DEVICE_WORDS = setOf(
         "light", "lights", "lamp", "lamps", "plug", "plugs", "socket", "sockets",
@@ -161,7 +161,7 @@ object QueryPlanner {
      * a "what" and an "on" and is a timeline question.
      */
     private fun asksTheCalendar(words: List<String>, nowMs: Long, zone: TimeZone): Boolean {
-        val whatsOn = words.zipWithNext().any { (a, b) -> a in setOf("what's", "whats") && b == "on" }
+        val whatsOn = words.zipWithNext().any { (a, b) -> a in setOf("what's", "what’s", "whats") && b == "on" }
         val cue = whatsOn || words.any { it in CALENDAR_TIME_WORDS }
         // ⚠ "was I busy last week" is a calendar question too, now that the agenda grammar reads
         // the past ("last week" is last Monday to Sunday). It used to be refused here, because the
@@ -193,6 +193,63 @@ object QueryPlanner {
      * one appears the user has said something specific and it should win.
      */
     private val LIKE_ANCHORS = setOf("like", "showing", "resembling")
+
+    /**
+     * Verbs that ask about what a file **says**, not what it is called (CS-D9).
+     *
+     * ⚠⚠ **A verb, and only after a file noun.** "which file says invoice 2024-113" and "find the
+     * document that mentions the marmalade order" are contents questions; "find the invoice",
+     * "search my documents for marmalade" and "documents about the move" are not, and stay the
+     * name search they were — the ambiguous phrasings keep the existing grammar's answer, which is
+     * that leftover text beside a file noun is a *name* (§22). Only an explicit contents verb moves
+     * a sentence to this intent, so nothing that was a name search before became something else.
+     *
+     * ⚠ "About" is deliberately absent: "the document about the move" names its subject the way a
+     * file name does, and reading it as a text search would change what an existing sentence means.
+     */
+    private val CONTAINS_ANCHORS = setOf(
+        "mention", "mentions", "mentioning",
+        "say", "says", "saying",
+        "contain", "contains", "containing",
+        "quote", "quotes", "quoting",
+    )
+
+    /**
+     * ⚠ Words that make a contents verb about the file's NAME: "documents whose **name** contains
+     * invoice", "the file **called** …". Between the file noun and the verb they keep the sentence
+     * a name search, as it was before contents search existed.
+     */
+    private val NAME_WORDS = setOf("name", "named", "names", "called", "titled", "title", "filename")
+
+    /**
+     * ⚠ The past tense is not a contents verb unless a relative pronoun introduces it: "the file
+     * **that said** lease" asks what a file says; "the file **anna said** she sent" and "the
+     * document **mentioned** in the email" do not.
+     */
+    private val PAST_ANCHORS = setOf("said", "mentioned")
+    private val RELATIVE_PRONOUNS = setOf("that", "which", "who")
+
+    /**
+     * Words between a contents verb and what to look for that are not part of it: "mentions **the
+     * words** marmalade order", "says **something about** the lease".
+     *
+     * ⚠ Deliberately narrower than [STOP_WORDS]: the op matches every term (implicit AND), so a
+     * stop word left in only narrows, while [STOP_WORDS] would strip words that ARE the text —
+     * "photo", "file", "in", "on" are ordinary words in a document.
+     */
+    private val CONTENTS_FILLER = setOf(
+        "the", "a", "an", "word", "words", "phrase", "text", "term", "something", "anything",
+        "about", "please",
+        // ⚠ The op ANDs every term, so a pronoun left in turns "mentions my lease" into a search
+        // for documents that also say "my" — a false "nothing matched".
+        "my", "your", "our", "i", "me", "it", "that", "which", "this", "these", "those",
+        // …and so does the preposition left behind once its time words are the window's:
+        // "the lease FROM last week".
+        "from", "since", "until", "during", "on", "in",
+    )
+
+    /** Stands in for a quoted phrase while a contents verb is looked for outside it. */
+    private const val QUOTED_PLACEHOLDER = "\u0000quoted"
 
     /**
      * Words that anchor the rest of an utterance to a location.
@@ -254,7 +311,7 @@ object QueryPlanner {
     private val LOOKUP_WORDS = setOf(
         "find", "search", "look", "locate", "open", "show", "get", "fetch",
         "where", "where's", "wheres",
-    )
+    ).withCurlyApostrophes()
 
     /**
      * First words that make a sentence a **question or a request to Mia**, not a name (§22).
@@ -281,7 +338,7 @@ object QueryPlanner {
         "wie", "was", "wer", "warum", "wann", "welche", "welcher", "welches", "wo", "ist",
         "sind", "kannst", "könntest", "erzähl", "erzähle", "sag", "danke", "hallo", "servus",
         "moin", "guten", "ja", "nein",
-    )
+    ).withCurlyApostrophes()
 
     /**
      * Whether the leftover text of [words] may be read as a file name (§22).
@@ -351,8 +408,9 @@ object QueryPlanner {
         // indistinguishable from not understanding — the one thing MQ-D4's no-match verdict
         // exists to keep separate.
         return QueryPlan.NoMatch(
-            "I understood that, but I'm not allowed to read your ${sourceLabel(source)} — " +
-                "you can turn that back on in Mia's settings."
+            "I understood that, but I'm not allowed to read your ${sourceLabel(source)}. " +
+                "You can turn that back on in Mia's settings.",
+            final = true,
         )
     }
 
@@ -386,6 +444,9 @@ object QueryPlanner {
         val plan = when (intent) {
             MiaIntent.FIND_PHOTOS -> findPhotos(s.window, nowMs)
             MiaIntent.FIND_FILES_NAMED -> (s.quoted ?: s.text)?.let { findFilesNamed(it) }
+            // ⚠⚠ The slot is the grammar's, and it exists only behind a contents verb (§16.2): a
+            // model may say "this is a contents question", never what the contents are.
+            MiaIntent.FIND_FILES_CONTAINING -> s.contents?.text?.let { findFilesContaining(it) }
             MiaIntent.FIND_PLACES -> s.text?.let { findPlaces(it) }
             MiaIntent.FIND_PHOTOS_AT_PLACE -> s.atPlace?.let { findPhotosAtPlace(it) }
             MiaIntent.FIND_PHOTOS_OF_LABEL -> s.ofContent?.let { findPhotosOfLabel(it) }
@@ -402,8 +463,9 @@ object QueryPlanner {
         if (source in granted) return plan
 
         return QueryPlan.NoMatch(
-            "I understood that, but I'm not allowed to read your ${sourceLabel(source)} — " +
-                "you can turn that back on in Mia's settings."
+            "I understood that, but I'm not allowed to read your ${sourceLabel(source)}. " +
+                "You can turn that back on in Mia's settings.",
+            final = true,
         )
     }
 
@@ -420,6 +482,7 @@ object QueryPlanner {
         MiaSource.DEVICES -> "smart-home devices"
         MiaSource.LABELS -> "photo contents"
         MiaSource.VISUAL_SEARCH -> "photos by what they look like"
+        MiaSource.DOCUMENT_TEXT -> "documents' contents"
         MiaSource.CALENDAR -> "calendar"
         MiaSource.ROUTINES -> "routines"
     }
@@ -442,6 +505,7 @@ object QueryPlanner {
         val atPlace: String?,
         val ofContent: String?,
         val likeContent: String?,
+        val contents: ContentsSlot?,
         val wantsPhotos: Boolean,
         val wantsFiles: Boolean,
         val wantsDevices: Boolean,
@@ -476,6 +540,8 @@ object QueryPlanner {
         val ofContent = contentAnchor(words)
         // "photos LIKE a sunset over water" — rank the library against a description (MQ-4).
         val likeContent = likeAnchor(words)
+        // "the document that MENTIONS the marmalade order" — what a file says (CS-D9).
+        val contents = contentsAnchor(utterance, quoted)
 
         val wantsEvent = words.any { it in CREATE_EVENT_WORDS }
         val wantsRoutine = words.any { it in ROUTINE_WORDS } || commandsARoutine(words, utterance, quoted)
@@ -494,6 +560,7 @@ object QueryPlanner {
             atPlace = atPlace,
             ofContent = ofContent,
             likeContent = likeContent,
+            contents = contents,
             wantsPhotos = wantsPhotos,
             wantsFiles = wantsFiles,
             wantsDevices = wantsDevices,
@@ -513,9 +580,33 @@ object QueryPlanner {
         zone: TimeZone,
         actionOffer: MiaActionOffer,
     ): QueryPlan {
+        // §28: a whole-utterance dismissal with no question open is answered, never searched.
+        // ⚠ Its own plan, not a `NoMatch`: a model may overrule a `NoMatch` (§16.3), and "never
+        // mind" re-planned by a guess is the file search this replaces.
+        if (isDismissal(utterance)) return QueryPlan.Dismissed(DISMISSED_TEXT)
         val s = slotsOf(utterance, nowMs, zone) ?: return noMatch()
         val withheld = actionOffer == MiaActionOffer.WITHHELD
         val words = s.words
+
+        // ⭐ CS-D9 — "which file says invoice 2024-113". Ahead of the write arms, which is the one
+        // exception to their "ahead of every read" rule, and only when the sentence does not OPEN
+        // with a write verb. Those arms fire on one word anywhere ("schedule", "book", "put",
+        // "routine"), so "which document mentions the schedule" would otherwise try to create an
+        // event called "document mentions". A contents question needs two signals in order — a
+        // file noun, then a contents verb — which is narrower than either write trigger; and
+        // "remind me to read the document that mentions the lease" opens with its write verb, so it
+        // still reaches the calendar.
+        // ⭐ A4 — "how much did I pay for marmalade". A whole-sentence shape, so it is checked before
+        // the contents arm ("how much did I pay for the document that mentions …" is still a sum).
+        spendQuestion(utterance, s.quoted, nowMs, zone)?.let { return it }
+
+        val contents = s.contents
+        if (contents != null && !opensWithAWriteVerb(words)) {
+            return contents.text?.let { findFilesContaining(it) } ?: QueryPlan.NoMatch(
+                "Which words should I look for? Try “find the document that mentions the marmalade order”.",
+                final = true,
+            )
+        }
         val quoted = s.quoted
         val window = s.window
         val text = s.text
@@ -567,7 +658,7 @@ object QueryPlanner {
             // "places I went in Lisbon" with nothing left to match on is not answerable —
             // a place search needs something to search *for*.
             wantsPlaces -> QueryPlan.NoMatch(
-                "Tell me part of the name and I can find the place — “where was that café Blue Bottle”."
+                "Tell me part of the name and I can find the place: “where was that café Blue Bottle”."
             )
 
             // ⚠ Ahead of the plain photo intent: "photos taken in Munich" carries a photo word
@@ -596,7 +687,7 @@ object QueryPlanner {
             // no time and no place we could use, and answering it with a filename search is the
             // confidently-wrong failure this guard exists for — say what is missing instead.
             wantsRecall && window == null -> QueryPlan.NoMatch(
-                "I can look back over your timeline by time or by place — try “what did I do " +
+                "I can look back over your timeline by time or by place. Try “what did I do " +
                     "last Saturday” or “when was I last at the gym”."
             )
 
@@ -646,7 +737,7 @@ object QueryPlanner {
             // ⚠ "but not toggle it" teaches the two commands that do work — which, here, do not.
             if (withheld) return QueryPlan.ActionWithheld(WITHHELD_DEVICE)
             return QueryPlan.NoMatch(
-                "I can turn something on or off, but not toggle it — I'd have to guess what " +
+                "I can turn something on or off, but not toggle it, because I'd have to guess what " +
                     "state it is in right now. Try “turn off the kitchen light”."
             )
         }
@@ -717,7 +808,7 @@ object QueryPlanner {
         // asked for. Without a time, such a sentence keeps the plain refusal.
         if (time == null && !opensWithCreateVerb(words)) {
             return QueryPlan.NoMatch(
-                "I can add that once you tell me when — “add lunch with Anna tomorrow at 1pm”."
+                "I can add that once you tell me when: “add lunch with Anna tomorrow at 1pm”."
             )
         }
         val partial = EventTimeGrammar.partial(words, nowMs, zone)
@@ -863,13 +954,18 @@ object QueryPlanner {
      * new question, so "actually, what's on tomorrow" is answered rather than asked again.
      */
     /**
-     * "never mind" while Mia's question is open: the user is declining, not asking something new.
+     * "never mind": the user is declining, not asking something new. While Mia's question is open
+     * the reply path closes it (§25.13); with nothing open, [plan] answers [DISMISSED_TEXT] (§28).
      *
      * ⚠⚠ The whole reply, never a word in it: "no, at 9" answers the question, and "cancel my
      * dentist" is a request. Found on the first phone pass (§25.13): "never mind" fell through to
      * the catch-all and searched file names for it.
      */
-    fun isDismissal(reply: String): Boolean = tokenize(reply).joinToString(" ") in DISMISSALS
+    fun isDismissal(reply: String): Boolean =
+        tokenize(reply).joinToString(" ").replace('’', '\'') in DISMISSALS
+
+    /** What a dismissal with nothing open is answered with (§28). */
+    const val DISMISSED_TEXT = "OK."
 
     private val DISMISSALS = setOf(
         "never mind", "nevermind", "cancel", "forget it", "no", "nope", "no thanks", "stop",
@@ -943,7 +1039,7 @@ object QueryPlanner {
     private val CANDIDATE_FILLERS = setOf(
         "the", "one", "please", "that", "this", "i", "mean", "meant", "its", "it's", "ok", "okay",
         "number", "oh", "um", "uh",
-    )
+    ).withCurlyApostrophes()
 
     private fun ordinal(words: List<String>, count: Int): Int? {
         val index = when (words.singleOrNull()) {
@@ -1064,7 +1160,7 @@ object QueryPlanner {
         // dates: "what was on my calendar a week ago" is not this week, and not today.
         if (AgendaTimeGrammar.namesAnUnplaceablePast(words)) {
             return QueryPlan.NoMatch(
-                "I can look at your calendar for a day, a week or a weekend — try “what was on my calendar last week”."
+                "I can look at your calendar for a day, a week or a weekend. Try “what was on my calendar last week”."
             )
         }
         val window = AgendaTimeGrammar.resolve(words, nowMs, zone)
@@ -1143,6 +1239,110 @@ object QueryPlanner {
             .trim()
         return rest.takeIf { it.length >= MIN_TEXT_LENGTH }
     }
+
+    /** What a contents question asks for; [text] is `null` when the verb was followed by nothing. */
+    private class ContentsSlot(val text: String?)
+
+    /**
+     * A contents question's phrase, or `null` when the sentence is not one (CS-D9).
+     *
+     * ⚠ The verb is looked for **outside** any quoted phrase, so `find the file called "she says
+     * hi"` stays a name search; a quoted phrase *after* the verb is the text, verbatim. ⚠ The
+     * residue keeps its words, short ones included: whether a phrase is long enough is the index's
+     * call (`queryTooShort`), and Mia says so rather than guessing a threshold of its own.
+     */
+    private fun contentsAnchor(utterance: String, quoted: String?): ContentsSlot? {
+        // ⚠ The quoted phrase WITH its quote marks: replacing the bare phrase would replace its
+        // first occurrence anywhere — `which file says "file"` would lose its file noun.
+        val bare = if (quoted == null) utterance else replaceQuoted(utterance, quoted)
+        val words = tokenize(bare)
+        val file = words.indexOfFirst { it in FILE_WORDS }
+        if (file < 0) return null
+        val at = (file + 1 until words.size).firstOrNull { i ->
+            words[i] in CONTAINS_ANCHORS || (words[i] in PAST_ANCHORS && words.getOrNull(i - 1) in RELATIVE_PRONOUNS)
+        } ?: return null
+        // "documents whose NAME contains invoice" is a name search, as it always was.
+        if ((file + 1 until at).any { words[it] in NAME_WORDS }) return null
+        val after = words.drop(at + 1)
+        if (quoted != null && QUOTED_PLACEHOLDER in after) return ContentsSlot(quoted)
+        // ⚠ Time words are the window's, not the text's: "mentions the lease from last week".
+        val text = after
+            .filterNot { it in CONTENTS_FILLER || it == QUOTED_PLACEHOLDER || TimeGrammar.isTimeWord(it) }
+            .joinToString(" ")
+            .trim()
+        return ContentsSlot(text.ifEmpty { null })
+    }
+
+    /** [utterance] with the quoted phrase, quote marks included, replaced by the placeholder. */
+    private fun replaceQuoted(utterance: String, quoted: String): String {
+        for ((open, close) in QUOTE_PAIRS) {
+            val marked = open + quoted + close
+            if (marked in utterance) return utterance.replaceFirst(marked, " $QUOTED_PLACEHOLDER ")
+        }
+        return utterance.replaceFirst(quoted, " $QUOTED_PLACEHOLDER ")
+    }
+
+    private val QUOTE_PAIRS = listOf("\"" to "\"", "“" to "”", "„" to "“", "'" to "'", "‘" to "’", "«" to "»", "»" to "«")
+
+    /**
+     * Whether a write verb comes BEFORE the file noun — "tomorrow at 9 remind me to sign the
+     * document that says lease", "turn on the lamp the document says is broken". Such a sentence
+     * is a write about a document, not a question about one, and goes to the write arms; a write
+     * word AFTER the file noun ("which document mentions the schedule") is part of the text.
+     */
+    private fun opensWithAWriteVerb(words: List<String>): Boolean {
+        val file = words.indexOfFirst { it in FILE_WORDS }.let { if (it < 0) words.size else it }
+        return (0 until file).any { i ->
+            val w = words[i]
+            w in CREATE_EVENT_WORDS || w in RUN_VERBS || w in ACTION_VERBS || w in LEVEL_VERBS
+        }
+    }
+
+    /**
+     * The spend question (A4), or `null` when the sentence is not one. ⚠ Matched on the whole
+     * sentence, never on a word: "pay" or "cost" alone is too common to route on.
+     *
+     * ⚠⚠ A time span is refused rather than dropped: an amount mention carries no date, so "how much
+     * did I spend on coffee last month" answered over every receipt would be a confident wrong total.
+     */
+    private fun spendQuestion(utterance: String, quoted: String?, nowMs: Long, zone: TimeZone): QueryPlan? {
+        val sentence = utterance.trim().trimEnd('?', '!', '.', ' ').lowercase()
+        val raw = SPEND_QUESTIONS.firstNotNullOfOrNull { it.matchEntire(sentence)?.groupValues?.get(1) } ?: return null
+        // ⚠ The window is read OUTSIDE a quoted phrase: `how much did I pay for "summer camp"` names a
+        // thing, not a season — and quoting is the way out the refusal below offers.
+        val unquoted = if (quoted == null) utterance else replaceQuoted(utterance, quoted)
+        if (TimeGrammar.resolve(tokenize(unquoted), nowMs, zone) != null) {
+            return QueryPlan.NoMatch(
+                "I can add up the amounts your documents mention, but not for a span of time yet — " +
+                    "try the same question without the date. If the date is part of the name, put the " +
+                    "name in quotes: how much did I pay for \u201Csummer camp\u201D.",
+                final = true,
+            )
+        }
+        val text = quoted ?: raw.split(' ')
+            .filter { it.isNotBlank() }
+            .dropWhile { it in SPEND_LEADING_FILLER }
+            .dropLastWhile { it in SPEND_TRAILING_FILLER }
+            .joinToString(" ")
+            .trim('"', '“', '”', '„', '\'', ' ')
+        if (text.isEmpty()) {
+            return QueryPlan.NoMatch("What should I add up? Try “how much did I pay for marmalade”.", final = true)
+        }
+        return QueryPlan.SumPaid(
+            text = text,
+            // ⚠ Says where the numbers come from: the amounts the documents mention, not a bank.
+            explanation = "Added up the amounts your documents mention for “$text”",
+        )
+    }
+
+    private fun findFilesContaining(text: String) = QueryPlan.FindFilesContaining(
+        text = text,
+        limit = DEFAULT_LIMIT,
+        // ⚠ Says "mention", never "named": the rows are about to arrive with a passage under each,
+        // and the explanation is what tells the user this searched inside the documents on THIS
+        // device's index rather than their names across the realm.
+        explanation = "Searched inside your documents for “$text”",
+    )
 
     private fun findPhotosLike(text: String) = QueryPlan.FindPhotosLike(
         text = text,
@@ -1234,7 +1434,7 @@ object QueryPlanner {
     }
 
     private fun noMatchTimeOnFiles(window: TimeWindow) = QueryPlan.NoMatch(
-        "I can only search files by name, not by date yet — " +
+        "I can only search files by name, not by date yet, " +
             "though I can find photos from ${window.label}."
     )
 
@@ -1246,14 +1446,14 @@ object QueryPlanner {
     // runtime is an iPad's.
     // ⚠ [CAPABILITIES] needs no twin — it has never listed an action.
     private const val WITHHELD_DEVICE =
-        "I can't switch anything on or off from this device yet — here I can only look things " +
+        "I can't switch anything on or off from this device yet. Here I can only look things " +
             "up. I can tell you what state something is in: “is the kitchen light on”."
 
     private const val WITHHELD_ROUTINE =
-        "I can't run routines from this device yet — here I can only look things up."
+        "I can't run routines from this device yet. Here I can only look things up."
 
     private const val WITHHELD_EVENT =
-        "I can't add anything to your calendar from this device yet — here I can only look " +
+        "I can't add anything to your calendar from this device yet. Here I can only look " +
             "things up. I can tell you what is already there: “what's on my calendar tomorrow”."
 
     /**
@@ -1264,7 +1464,8 @@ object QueryPlanner {
     private const val CAPABILITIES =
         "I can find photos from a time you name (“photos from last summer”), files by name " +
             "(“find the invoice”), what you did on a day (“last Saturday”), places you have " +
-            "been (“where was that café Blue Bottle”), your workouts (“how far did I run " +
+            "been (“where was that café Blue Bottle”), documents by what they say (“which " +
+            "file mentions the marmalade order”), your workouts (“how far did I run " +
             "this week”), and the state of your smart-home devices (“is the kitchen light on”)."
 
     private fun tokenize(utterance: String): List<String> =
@@ -1314,7 +1515,7 @@ object QueryPlanner {
     private fun routineIntent(words: List<String>): QueryPlan {
         if (words.none { it in RUN_VERBS }) {
             return QueryPlan.NoMatch(
-                "I can run a routine for you — try “run my good morning routine”. To see them all, " +
+                "I can run a routine for you. Try “run my good morning routine”. To see them all, " +
                     "open the Automations tab in Home."
             )
         }
@@ -1339,4 +1540,34 @@ object QueryPlanner {
         val joined = remaining.joinToString(" ").trim()
         return joined.takeIf { it.length >= MIN_TEXT_LENGTH }
     }
+
+
 }
+
+/**
+ * The spend questions A4 answers, each matched against the WHOLE lowercased sentence; group 1 is
+ * what was paid for. ⚠ Ordered most specific first.
+ */
+private val SPEND_QUESTIONS = listOf(
+    // ⚠ The object may be missing ("how much did I pay for"): still this question, and the planner
+    // asks what to add up rather than letting another arm guess at the sentence.
+    Regex("""how much (?:money )?(?:did|have|had) i (?:pay|paid|spend|spent)(?: in total| altogether)? (?:for|on)(?: (.*))?"""),
+    Regex("""what (?:did|have) i (?:pay|paid|spend|spent) (?:for|on)(?: (.*))?"""),
+    Regex("""how much (?:did|do|does) (.+?) cost(?: me)?(?: in total| altogether)?"""),
+    Regex("""what did (.+?) cost(?: me)?"""),
+    // ⚠ No "how much was / were X": it catches "how much were the photos from Paris" and "how much
+    // was the weather", and the spend arm runs ahead of every other.
+    Regex("""wie ?viele? (?:geld )?(?:habe|hab) ich (?:(?:insgesamt|bisher|schon) )*(?:für|fuer|fur) (.+?) (?:bezahlt|ausgegeben|gezahlt)"""),
+    Regex("""was (?:habe|hab) ich (?:(?:insgesamt|bisher|schon) )*(?:für|fuer|fur) (.+?) (?:bezahlt|ausgegeben|gezahlt)"""),
+    // ⚠⚠ "gekostet" REQUIRED: optional, "was hat anna gesagt" was a sum over "anna gesagt".
+    Regex("""(?:was|wie ?viel) (?:hat|haben) (.+?)(?: insgesamt)? gekostet"""),
+    Regex("""(?:was|wie ?viel) (?:kostete|kosteten) (.+)"""),
+)
+
+/** Words that open the thing paid for but are not it: "for THE marmalade", "für DIE Reparatur". */
+private val SPEND_LEADING_FILLER = setOf(
+    "the", "a", "an", "my", "our", "all", "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen",
+    "meine", "meinen", "mein", "unsere", "unser", "alle",
+)
+
+private val SPEND_TRAILING_FILLER = setOf("so", "far", "in", "total", "altogether", "insgesamt", "bisher", "overall")

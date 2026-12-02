@@ -54,6 +54,7 @@ class MovePickerViewModel(
             sourceName = sourcePaths.singleOrNull()?.substringAfterLast("/") ?: "",
             sourceCount = sourcePaths.size,
             currentFolderName = if (folderPath == "/") "" else folderPath.substringAfterLast("/"),
+            trail = movePickerTrail(folderPath),
             // Disabled when the browsed folder is the sources' shared parent (a
             // no-op move) or is itself one of the sources (can't move into self).
             canMoveHere = folderPath != commonParent && folderPath !in sourcePaths,
@@ -95,11 +96,24 @@ class MovePickerViewModel(
                 }
             }
             _uiState.update {
-                if (firstError == null) it.copy(isMoving = false, moved = true)
-                else it.copy(isMoving = false, errorMessage = firstError.toMessageKey())
+                if (firstError == null) {
+                    it.copy(isMoving = false, moved = true, movedBatch = movedBatch())
+                } else {
+                    it.copy(isMoving = false, errorMessage = firstError.toMessageKey())
+                }
             }
         }
     }
+
+    private fun movedBatch() = MovedBatch(
+        items = sourcePaths.map { source ->
+            MovedItem(
+                movedPath = childPath(folderPath, source.substringAfterLast("/")),
+                originalFolder = source.substringBeforeLast("/").ifEmpty { "/" },
+            )
+        },
+        destinationFolder = folderPath,
+    )
 
     fun showNewFolder() {
         _uiState.update { it.copy(showNewFolder = true) }
@@ -122,6 +136,8 @@ class MovePickerViewModel(
         RepositoryError.AlreadyExists -> ERROR_ALREADY_EXISTS
         RepositoryError.StillSyncing -> ERROR_STILL_SYNCING
         RepositoryError.MoveNeedsLocalBytes -> ERROR_MOVE_NEEDS_LOCAL_BYTES
+        RepositoryError.InvalidName -> ERROR_NAME_IS_RESERVED
+        RepositoryError.OwnDriveLocation,
         is RepositoryError.UnexpectedError -> ERROR_FAILED
         is RepositoryError.Unknown -> ERROR_FAILED
         is RepositoryError.InsufficientStorage -> ERROR_FAILED
@@ -136,5 +152,8 @@ class MovePickerViewModel(
         /** CR-2 B6 D3: offline, and this device does not hold the bytes — download first, or go online. */
         const val ERROR_MOVE_NEEDS_LOCAL_BYTES = "move_needs_local_bytes"
         const val ERROR_FAILED = "failed"
+
+        /** The item, or one inside it, is named `.` or `..`; it has to be renamed before it can move. */
+        const val ERROR_NAME_IS_RESERVED = "name_is_reserved"
     }
 }

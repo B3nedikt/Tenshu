@@ -24,6 +24,7 @@ import org.tenshu.core.common.util.deriveGrantAddress
 import org.tenshu.core.common.util.deriveRekeyAddress
 import org.tenshu.core.common.util.deriveKeyRequestAddress
 import org.tenshu.core.common.util.sha256
+import org.tenshu.core.common.util.toStamp
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.identity.GrantedMembership
@@ -101,6 +102,11 @@ class SharedRealmGrantManager(
     suspend fun grant(realmId: String, personId: String, label: String): String {
         val myEnc = syncManager.getRealmEncryptionKeyPair()
             ?: throw SharedRealmGrantException("realm locked — unlock this device to grant membership")
+        // ⚠ Also while an undo is still revoking everyone and rotating (`RESTORING`), which [ownerMasterKeyPair] lets
+        // through for the restore itself: the restore would revoke this new invitation a moment later.
+        if (realmRegistry.sharedRealmStopper?.isStopped(realmId) == true) {
+            throw SharedRealmGrantException("this folder is not shared right now")
+        }
 
         // Master key (A1): in-memory this session, else rehydrated from the durable
         // OwnedRealmMaster row — which also re-registers the realm so the Member-row
@@ -129,7 +135,10 @@ class SharedRealmGrantManager(
         // device-admission convention; revocations are keyed per authority key, so a
         // fresh A26 per grant never collides with a prior member's revocation).
         val authority = cryptoManager.generateDeviceSigningKeyPair()
-        val issuedAt = nowMs()
+        // ⚠⚠ Past every stop of this realm this device knows. After an undo the relay refuses any capability issued at or
+        // before the cancelled stop, and a member treats a stop newer than its capability as its own end: a device whose
+        // clock is behind the one that stopped would otherwise invite someone the relay never admits.
+        val issuedAt = maxOf(nowMs(), newestStopOf(realmId) + 1)
         val capabilitySignature = cryptoManager.signEd25519(
             masterKeyPair.privateKey,
             MembershipCapability.message(realmId, authority.publicKey, CAP_EPOCH, issuedAt),
@@ -239,13 +248,43 @@ class SharedRealmGrantManager(
         // new join — adopt the new Kr in place (retain the old, re-register) and skip
         // the join/admit path (the device is already admitted). Mirrors the silent poll
         // apply; here it covers a re-key the user explicitly accepts from a card.
-        if (isExistingMember(realmId)) {
+        // ⚠⚠ With no member key stored there is nothing to judge (finding 7): this device's access ended here, or its key
+        // never synced, and a synced membership row is all that is left. The grant is then an invitation like any other,
+        // decided by the leftover rule below, and joins.
+        if (isExistingMember(realmId) && shipsAnotherAuthority(payload) && storedAuthority(realmId) != null) {
+            // ⚠⚠ A second member key: a new invitation only if the one held now was revoked.
+            val judged = realmRegistry.sharedRealmEnder?.assess(realmId)
+                ?: MemberRecordAssessment(MemberRecordStanding.NOT_REVOKED)
+            when (judged.standing) {
+                // The leftover rule below then decides whether this grant is an invitation.
+                MemberRecordStanding.REVOKED ->
+                    realmRegistry.sharedRealmEnder?.endRevoked(realmId, judged.key!!, judged.revokedAt ?: 0L)
+                MemberRecordStanding.NOT_REVOKED -> {
+                    if (pending != null) deletePendingGrant(grantorFingerprint)
+                    return realmId
+                }
+                MemberRecordStanding.UNDECIDED ->
+                    throw SharedRealmGrantException("could not confirm this invitation yet — try again shortly")
+            }
+        }
+        if (isExistingMember(realmId) && !shipsAnotherAuthority(payload)) {
             if (!applyRekey(payload, myEnc, grantorFingerprint)) {
                 if (pending != null) deletePendingGrant(grantorFingerprint)
                 throw SharedRealmGrantException("this key change was not signed by the folder's owner — ignored")
             }
             if (pending != null) deletePendingGrant(grantorFingerprint)
             return realmId
+        }
+
+        // ⚠⚠ The same rule after access ended: a grant signed before the revocation is a leftover.
+        when (leftoverGrant(payload)) {
+            LeftoverGrant.YES -> {
+                if (pending != null) deletePendingGrant(grantorFingerprint)
+                throw SharedRealmGrantException("this invitation was sent before you were removed — ask for a new one")
+            }
+            LeftoverGrant.UNKNOWN ->
+                throw SharedRealmGrantException("could not confirm this invitation yet — try again shortly")
+            LeftoverGrant.NO -> Unit
         }
 
         val capability = MembershipCapability(
@@ -260,7 +299,10 @@ class SharedRealmGrantManager(
         // (D2), explicitly relayed with that key — before saving the membership, so the
         // personal-key auto-join observer sees it registered and skips.
         val kr = cryptoManager.unwrapKeyForIdentity(payload.wrappedRealmKey, myEnc.privateKey)
+        // ⚠ Always fresh on a join, even over a stored key: the relay ties a device id to the member
+        // authority that admitted it, and this grant carries its own.
         val perRealmDeviceKey = cryptoManager.generateDeviceSigningKeyPair()
+        syncManager.keepRealmDeviceKey(realmId, perRealmDeviceKey, admitted = false)
         val realmLocalDeviceId = org.tenshu.sync.common.deviceIdForPublicKey(perRealmDeviceKey.publicKey)
         val realmContext = RealmContext(
             ownerId = realmId,
@@ -289,6 +331,7 @@ class SharedRealmGrantManager(
                 capability = capability.toStoredBytes(),
             ),
         )
+        realmRegistry.sharedRealmEnder?.onRejoined(realmId)
 
         // Save our membership row (Kr wrapped to our A13 — the auto-join form).
         executionContext.saveData(
@@ -303,6 +346,7 @@ class SharedRealmGrantManager(
         // Admit this device: bind our per-realm device key under A26 and present the
         // capability + binding to the relay.
         admitDevice(capability, payload.memberAuthorityPrivateKey, perRealmDeviceKey, realmLocalDeviceId)
+        syncManager.markRealmDeviceKeyAdmitted(realmId, perRealmDeviceKey.publicKey)
 
         // ⭐ RO D7: the acceptance travels back to the OWNER, who writes our `Member` row — we no longer write
         // one into the realm ourselves (a viewer could not, and a self-written row is self-asserted). Queued in
@@ -342,6 +386,14 @@ class SharedRealmGrantManager(
             .onFailure { println("SharedRealmGrantManager -> key request failed (will retry): $it") }
         runCatchingCancellable { answerKeyRequests(myEnc) }
             .onFailure { println("SharedRealmGrantManager -> key request answer failed (will retry): $it") }
+        // SL-6 (§6.1): a member's leave notice, in both directions.
+        runCatchingCancellable { deliverOutboundLeaves() }
+            .onFailure { println("SharedRealmGrantManager -> leave delivery failed (will retry): $it") }
+        runCatchingCancellable { processLeaveNotices(myEnc) }
+            .onFailure { println("SharedRealmGrantManager -> leave pickup failed (will retry): $it") }
+        // SL-3: re-seal what a rotation left under a retired key. Last of the owner steps: it walks the whole share.
+        runCatchingCancellable { finishRewraps(myEnc) }
+            .onFailure { println("SharedRealmGrantManager -> re-seal pass failed (will retry): $it") }
         for (contact in directory.all()) {
             if (!contact.isGrantable) continue
             // One pending card per contact: a quarantined card normally blocks a fresh
@@ -376,7 +428,9 @@ class SharedRealmGrantManager(
             } catch (_: Exception) {
                 continue // not for us / corrupt — leave it, don't quarantine garbage
             }
-            if (isExistingMember(payload.realmId)) {
+            // ⚠⚠ A grant carrying a member key other than ours is not a re-key. It is kept, out of sight, until
+            // [settleSecondGrants] learns whether ours was revoked.
+            if (isExistingMember(payload.realmId) && !shipsAnotherAuthority(payload)) {
                 applyRekey(payload, myEnc, contact.fingerprint)
                 continue
             }
@@ -390,8 +444,85 @@ class SharedRealmGrantManager(
                 ),
             )
         }
-        return readAllPendingGrants()
+        val undecided = runCatchingCancellable { settleSecondGrants(myEnc) }
+            .onFailure { println("SharedRealmGrantManager -> could not settle a second grant (will retry): $it") }
+            .getOrDefault(emptySet())
+        return readAllPendingGrants().filterNot {
+            isAwaitingStanding(it, myEnc) || it.grantorFingerprint.get() in undecided
+        }
     }
+
+    /**
+     * A grant for a realm we are in, carrying a member key other than ours, is one of two things. After a
+     * removal it is a **new invitation**. If the owner granted twice before we accepted it is a **leftover**
+     * that must change nothing. Only the signed record tells them apart (`shared-realm-lifecycle.md` §5.1).
+     *
+     * Revoked: end the old access, and the grant is then an ordinary card. Not revoked: drop it. No answer:
+     * keep it, out of sight, for the next poll. Returns the grantors whose cards stay out of sight.
+     */
+    private suspend fun settleSecondGrants(myEnc: SyncCryptoManager.KeyPair): Set<String> {
+        val ender = realmRegistry.sharedRealmEnder ?: return emptySet()
+        val undecided = mutableSetOf<String>()
+        for (pending in readAllPendingGrants()) {
+            val payload = unsealOrNull(pending, myEnc) ?: continue
+            if (isExistingMember(payload.realmId) && storedAuthority(payload.realmId) != null) {
+                if (!shipsAnotherAuthority(payload)) continue
+                val judged = ender.assess(payload.realmId)
+                when (judged.standing) {
+                    MemberRecordStanding.REVOKED -> ender.endRevoked(payload.realmId, judged.key!!, judged.revokedAt ?: 0L)
+                    MemberRecordStanding.NOT_REVOKED -> {
+                        deletePendingGrant(pending.grantorFingerprint.get())
+                        continue
+                    }
+                    MemberRecordStanding.UNDECIDED -> continue
+                }
+            }
+            when (leftoverGrant(payload)) {
+                LeftoverGrant.YES -> deletePendingGrant(pending.grantorFingerprint.get())
+                LeftoverGrant.UNKNOWN -> undecided += pending.grantorFingerprint.get()
+                LeftoverGrant.NO -> Unit
+            }
+        }
+        return undecided
+    }
+
+    /**
+     * ⚠⚠ Access to the grant's realm ended here (now, or earlier on the refusal path), and the owner signed this grant
+     * before revoking it: a leftover double grant, not an invitation. Accepting it would re-admit the member under a
+     * key the owner never revoked. Both stamps are the owner's clocks; a skew between two owner devices fails
+     * closed, and the owner can send the invitation again.
+     */
+    private suspend fun leftoverGrant(payload: GrantPayload): LeftoverGrant =
+        realmRegistry.sharedRealmEnder?.leftoverGrant(payload.realmId, payload.capability.issuedAt) ?: LeftoverGrant.NO
+
+    private fun isAwaitingStanding(pending: PendingGrant, myEnc: SyncCryptoManager.KeyPair): Boolean {
+        val payload = unsealOrNull(pending, myEnc) ?: return false
+        // With no member key stored there is no standing to wait for (finding 7).
+        return isExistingMember(payload.realmId) && shipsAnotherAuthority(payload) && storedAuthority(payload.realmId) != null
+    }
+
+    private fun unsealOrNull(pending: PendingGrant, myEnc: SyncCryptoManager.KeyPair): GrantPayload? = try {
+        unsealGrant(cryptoManager, pending.sealedGrant.get(), myEnc.privateKey, pending.address.get().hexToByteArray())
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Whether [payload] ships a member key, and it is not the one stored. A pure re-key ships none.
+     *
+     * ⚠⚠ Shipping one where **none** is stored counts too (share lifecycle's final review, finding 7). A device whose
+     * access ended here deletes its member key locally, and a synced membership row can come back without it; read as a
+     * re-key, a re-invitation would be spent there (the mailbox pickup is destructive) and the device would never join.
+     */
+    private fun shipsAnotherAuthority(payload: GrantPayload): Boolean {
+        if (payload.memberAuthorityPrivateKey.isEmpty()) return false
+        val own = storedAuthority(payload.realmId) ?: return true
+        return !payload.capability.memberAuthorityPublicKey.contentEquals(own.publicKey.get())
+    }
+
+    private fun storedAuthority(realmId: String): MemberAuthorityKey? = executionContext.database.getData(
+        DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+    ) as? MemberAuthorityKey
 
     /** GR-6: discard a quarantined [PendingGrant] (decline). The blob is lost; the owner can re-grant. */
     fun declinePendingGrant(grantorFingerprint: String) {
@@ -435,7 +566,16 @@ class SharedRealmGrantManager(
             ?: throw SharedRealmGrantException(
                 "no grant record for this member on this device — cannot revoke",
             )
+        // ⚠ Read now: saving the revocation retires the member's row, and with it who they are. An invitee not yet
+        // accepted has no row, so their own wait names them.
+        val removedPerson = readRealmMembers(realmId).firstOrNull { it.memberId.get() == memberId }
+            ?.contactFingerprint?.get()?.takeIf { it.isNotEmpty() }
+            ?: (executionContext.database.getData(awaitedAcceptanceDataId(memberId)) as? AwaitedAcceptance)
+                ?.granteeFingerprint?.get().orEmpty()
         val authorityPublicKey = roster.memberAuthorityPublicKey.get()
+        // ⚠⚠ First, and failing the removal if any is refused: nothing is revoked or rotated yet, so a retry is clean.
+        // Done after, a refused one would leave a key the removed person could still accept.
+        revokeWaitingKeysOf(removedPerson, realmId, except = memberId, masterKeyPair)
 
         val revokedAt = nowMs()
         val signature = cryptoManager.signEd25519(
@@ -474,6 +614,296 @@ class SharedRealmGrantManager(
         runCatchingCancellable { processAwaitedAcceptances(myEnc) }
             .onFailure { println("SharedRealmGrantManager -> acceptance pickup before rotation failed: $it") }
         rotateAndRegrant(realmId, memberId, myEnc, masterKeyPair)
+    }
+
+    // ---- SL-6: leave, and what a stop needs from the grant code (`shared-realm-lifecycle.md` §6) ----------------------
+
+    /**
+     * Leave [realmId] as a member (§6.1). ⚠ Call holding the grant lock.
+     *
+     * 1. Sign a leave notice with this member's A26 and queue it, sealed to the owner, **before** A26 is deleted, so a
+     *    leave made offline still reaches the owner.
+     * 2. Revoke this device's own access at the relay (best effort: the owner's revocation follows).
+     * 3. Remove the folder's copy from this device, as a removal does, with the notice saying the member left.
+     *
+     * The member's other devices end on their own `401` once the owner's poll has removed them and rotated the key.
+     */
+    suspend fun leave(realmId: String) {
+        val myEnc = syncManager.getRealmEncryptionKeyPair()
+            ?: throw SharedRealmGrantException("realm locked — unlock this device to leave a shared folder")
+        if (readOwnedRealmMaster(realmId) != null) {
+            throw SharedRealmGrantException("you own this folder — stop sharing it instead")
+        }
+        val authority = executionContext.database.getData(
+            DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+        ) as? MemberAuthorityKey ?: throw SharedRealmGrantException("you are not a member of this folder")
+        val ender = realmRegistry.sharedRealmEnder
+            ?: throw SharedRealmGrantException("this device cannot remove shared folders")
+        val authorityPublicKey = authority.publicKey.get()
+        val grantor = (executionContext.database.getData(
+            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmGrantor.ID, realmId),
+        ) as? org.tenshu.identity.RealmGrantor)?.grantorFingerprint?.get()
+            ?.let { directory.byFingerprint(it) }
+            ?.takeIf { it.isGrantable }
+        val leftAt = nowMs()
+        val payload = org.tenshu.contact.common.LeavePayload(
+            realmId = realmId,
+            memberAuthorityPublicKey = authorityPublicKey,
+            leftAt = leftAt,
+            signature = cryptoManager.signEd25519(
+                authority.privateKey.get(),
+                org.tenshu.sync.common.MemberLeave.message(realmId, authorityPublicKey, leftAt),
+            ),
+        )
+        // ⚠ With no owner contact the notice cannot be addressed. The member still leaves; the owner sees them listed
+        // until they remove them, and the member's devices are refused once they do.
+        val address = grantor?.let {
+            org.tenshu.core.common.util.deriveLeaveAddress(it.a13PublicKey, myEnc.publicKey, it.grantSeed, realmId)
+        }
+        executionContext.saveData(
+            org.tenshu.identity.OutboundLeave.create(
+                executionContext.context,
+                realmId = realmId,
+                memberAuthorityPublicKey = authorityPublicKey,
+                address = address?.toHexString().orEmpty(),
+                sealedLeave = if (grantor != null && address != null) {
+                    org.tenshu.contact.common.sealLeave(cryptoManager, payload, grantor.a13PublicKey, address)
+                } else {
+                    ByteArray(0)
+                },
+                delivered = false,
+            ),
+        )
+        runCatchingCancellable { deliverOutboundLeaves() }
+            .onFailure { println("SharedRealmGrantManager -> leave notice queued, delivery will retry: $it") }
+        runCatchingCancellable { revokeOwnRealmAccess(realmId) }
+            .onFailure { println("SharedRealmGrantManager -> could not revoke this device's own access: $it") }
+        ender.endLeft(realmId, authorityPublicKey)
+    }
+
+    /** §6.1 step 3: this member device cuts its own relay access to [realmId], signed by its per-realm key. */
+    private suspend fun revokeOwnRealmAccess(realmId: String) {
+        val runtime = realmRegistry.runtimeFor(realmId) ?: return
+        val realm = runtime.context
+        if (realm.masterKeyPair != null) return
+        val realmRelay = runtime.relay ?: return
+        val authoredAt = realmRegistry.clockFor(realm, executionContext.context)?.tick() ?: return
+        val stamp = authoredAt.toStamp()
+        val authority = org.tenshu.sync.common.DeviceAccessRevocation.Authority.SELF
+        realmRelay.revokeDeviceAccess(
+            ownerId = realmId,
+            deviceId = realm.deviceId,
+            authoredAt = stamp.encode(),
+            authority = authority,
+            signature = cryptoManager.signEd25519(
+                realm.deviceSigningKeyPair.privateKey,
+                org.tenshu.sync.common.DeviceAccessRevocation.message(authority, realmId, realm.deviceId, stamp),
+            ),
+        )
+    }
+
+    /** Member side: drop every queued leave notice; a delivered one is kept, marked (see [org.tenshu.identity.OutboundLeave]). */
+    private suspend fun deliverOutboundLeaves() {
+        val ref = executionContext.relationReference(IdentityService.Relations.OUTBOUND_LEAVES)
+        val queued = executionContext.database.getArrayData(ref)?.toList().orEmpty()
+            .mapNotNull { it as? org.tenshu.identity.OutboundLeave }
+            .filter { !it.delivered.get() && it.sealedLeave.get().isNotEmpty() && it.address.get().isNotEmpty() }
+        for (row in queued) {
+            if (relay.dropGrant(row.address.get(), row.sealedLeave.get()) is TResult.Failure<*>) continue
+            executionContext.saveData(
+                org.tenshu.identity.OutboundLeave.create(
+                    executionContext.context, row.realmId.get(), row.memberAuthorityPublicKey.get(),
+                    row.address.get(), row.sealedLeave.get(), delivered = true,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Owner side (§6.1): pick up each member's leave notice, verify it against the A26 this owner kept at grant time,
+     * record it ([org.tenshu.identity.ReceivedLeave]), then run the ordinary [removeMember], which rotates the key.
+     *
+     * ⚠⚠ The pickup is destructive, so a verified notice is saved **before** the removal: one that has to wait (another
+     * owner device's rotation still syncing) or fails offline is retried on the next poll, never lost.
+     */
+    private suspend fun processLeaveNotices(myEnc: SyncCryptoManager.KeyPair) {
+        for (realmId in ownedLiveRealms()) {
+            // ⚠⚠ Only people whose roster row this device already holds: the pickup is destructive, and a notice for a
+            // member whose `GrantedMembership` has not synced here yet could not be verified, and would be lost.
+            val people = (
+                readRealmMembers(realmId).filter { it.role.get() == Member.Role.MEMBER }
+                    .filter { readGrantedMembership(it.memberId.get()) != null }
+                    .map { it.contactFingerprint.get() } +
+                    awaitedAcceptancesOf(realmId)
+                        .filter { readGrantedMembership(it.memberId.get()) != null }
+                        .map { it.granteeFingerprint.get() }
+                ).filter { it.isNotEmpty() }.toSet()
+            for (fingerprint in people) {
+                val contact = directory.byFingerprint(fingerprint)?.takeIf { it.isGrantable } ?: continue
+                val address = org.tenshu.core.common.util.deriveLeaveAddress(
+                    myEnc.publicKey, contact.a13PublicKey, contact.grantSeed, realmId,
+                )
+                val sealed = (relay.pickupGrant(address.toHexString()) as? TResult.Success)?.value?.get() ?: continue
+                val notice = try {
+                    org.tenshu.contact.common.unsealLeave(cryptoManager, sealed, myEnc.privateKey, address)
+                } catch (_: Exception) {
+                    continue
+                }
+                val memberId = MembershipRecordVerifier.memberIdOf(notice.memberAuthorityPublicKey)
+                val roster = readGrantedMembership(memberId)
+                if (roster == null || !isGenuineLeave(notice, realmId, roster.realmId.get(), roster.memberAuthorityPublicKey.get(), cryptoManager::verifyEd25519)) {
+                    println("SharedRealmGrantManager -> refusing a leave notice for $memberId that does not verify")
+                    continue
+                }
+                executionContext.saveData(
+                    org.tenshu.identity.ReceivedLeave.create(executionContext.context, realmId, memberId, notice.leftAt),
+                )
+            }
+        }
+        val received = executionContext.database
+            .getArrayData(executionContext.relationReference(IdentityService.Relations.RECEIVED_LEAVES))
+            ?.toList().orEmpty().mapNotNull { it as? org.tenshu.identity.ReceivedLeave }
+        for (leave in received) {
+            val realmId = leave.realmId.get()
+            val memberId = leave.memberId.get()
+            if (realmRegistry.sharedRealmStopper?.isStopped(realmId) == true) continue
+            val done = membershipRecords.isRevoked(realmId, memberId) || readGrantedMembership(memberId) == null
+            if (!done) {
+                runCatchingCancellable { removeMember(realmId, memberId) }
+                    .onFailure { println("SharedRealmGrantManager -> a member's leave waits (will retry): ${it.message}"); continue }
+            }
+            executionContext.deleteData(
+                DataId.StringDataId.create(
+                    executionContext.context, org.tenshu.identity.ReceivedLeave.ID,
+                    org.tenshu.identity.ReceivedLeave.compositeKey(realmId, memberId),
+                ),
+            )
+        }
+    }
+
+    /**
+     * After a cancelled stop (§6.2): re-register [realmId], revoke **every** authority its records name and rotate the
+     * key, re-keying nobody. ⚠⚠ Before the realm takes a write: the relay refuses every capability issued at or before
+     * the cancelled stop, and the rotation is what keeps a removed person's key from reading anything new through a
+     * relay that serves it. Each person must be invited again. Idempotent: a revoked member is skipped on a retry.
+     */
+    suspend fun restoreAfterCancel(realmId: String) {
+        val myEnc = syncManager.getRealmEncryptionKeyPair()
+            ?: throw SharedRealmGrantException("realm locked — unlock this device to restore a shared folder")
+        val masterKeyPair = ownerMasterKeyPair(realmId, myEnc, forRestore = true)
+        if (mustWaitForRotation(realmId, myEnc, masterKeyPair)) {
+            throw SharedRealmGrantException("this realm's key is still changing on another of your devices")
+        }
+        if (!holdsCurrentKeyGeneration(realmId)) {
+            throw SharedRealmGrantException("this device has not synced this realm's key history yet")
+        }
+        revokeEveryone(realmId, masterKeyPair)
+        runCatchingCancellable { processAwaitedAcceptances(myEnc) }
+        rotateAndRegrant(realmId, removedMemberId = "", myEnc, masterKeyPair)
+    }
+
+    /**
+     * §6.2: a share no one accepted has no member history at the relay, so it refuses a stop as `not_a_share`, while its
+     * invitees hold the key in their grants. Revoking those keys ends that and is the evidence. Returns whether any was
+     * revoked.
+     */
+    suspend fun revokeOutstandingGrants(realmId: String): Boolean {
+        val myEnc = syncManager.getRealmEncryptionKeyPair() ?: return false
+        val masterKeyPair = ownerMasterKeyPair(realmId, myEnc)
+        return revokeEveryone(realmId, masterKeyPair) > 0
+    }
+
+    private suspend fun revokeEveryone(realmId: String, masterKeyPair: SyncCryptoManager.KeyPair): Int {
+        val revoked = membershipRecords.revokedMembers(realmId)
+        var count = 0
+        for ((memberId, capability) in membershipRecords.members(realmId)) {
+            if (memberId in revoked) continue
+            val at = nowMs()
+            val revocation = MembershipRevocation(
+                realmId, capability.memberAuthorityPublicKey, REVOKE_EPOCH, at,
+                cryptoManager.signEd25519(
+                    masterKeyPair.privateKey,
+                    MembershipRevocation.message(realmId, capability.memberAuthorityPublicKey, REVOKE_EPOCH, at),
+                ),
+            )
+            relay.revokeMember(realmId, revocation).failing {
+                throw SharedRealmGrantException("relay revocation failed")
+            }
+            membershipRecords.saveRevocation(revocation, masterKeyPair.publicKey)
+            count++
+            val memberRow = DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId))
+            if (executionContext.database.getData(memberRow) != null) executionContext.deleteData(memberRow)
+            if (executionContext.database.getData(grantedMembershipDataId(memberId)) != null) {
+                executionContext.deleteData(grantedMembershipDataId(memberId))
+            }
+            if (executionContext.database.getData(awaitedAcceptanceDataId(memberId)) != null) {
+                executionContext.deleteData(awaitedAcceptanceDataId(memberId))
+            }
+        }
+        return count
+    }
+
+    /** The newest *Stop sharing* time of [realmId] this device knows (its synced [org.tenshu.identity.RealmStop]), or 0. */
+    private fun newestStopOf(realmId: String): Long =
+        (executionContext.database.getData(
+            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmStop.ID, realmId),
+        ) as? org.tenshu.identity.RealmStop)?.deletedAt?.toEpochMilliseconds() ?: 0L
+
+    /** Realms this device owns, holds the master of, and has not stopped sharing. */
+    private fun ownedLiveRealms(): List<String> =
+        (executionContext.database.getArrayData(
+            executionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS),
+        )?.toList().orEmpty())
+            .mapNotNull { it as? SharedRealmMembership }
+            .filter { it.role.get() == SharedRealmMembership.Role.OWNER }
+            .map { it.sharedRealmId.get() }
+            .filter { readOwnedRealmMaster(it) != null && realmRegistry.sharedRealmStopper?.isStopped(it) != true }
+
+    private fun awaitedAcceptancesOf(realmId: String): List<AwaitedAcceptance> =
+        executionContext.database.getArrayData(executionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES))
+            ?.toList().orEmpty().mapNotNull { it as? AwaitedAcceptance }.filter { it.realmId.get() == realmId }
+
+    /**
+     * ⚠⚠ Revoke every other key of [realmId] still awaiting [person]'s acceptance: a member invited again, or the
+     * second grant of an invitee whose first is being cancelled. Left valid at the relay, a later accept of it would
+     * restore access, and the member's app tells it from a re-invitation only by comparing times two owner devices
+     * stamped, which skewed clocks can get wrong (threat model T-GR-11).
+     *
+     * ⚠⚠ Only on that positive evidence. A key with no wait and no member row here may be another member whose row
+     * this device has not pulled yet, and revoking them would delete their copy. So a double grant's leftover that
+     * has no wait left stays valid: residual 4. ⚠ A refused revocation throws, and the removal fails before it signs
+     * anything else; one already posted is skipped on the retry.
+     */
+    private suspend fun revokeWaitingKeysOf(
+        person: String,
+        realmId: String,
+        except: String,
+        masterKeyPair: SyncCryptoManager.KeyPair,
+    ) {
+        if (person.isEmpty()) return
+        val revoked = membershipRecords.revokedMembers(realmId)
+        for ((orphanId, capability) in membershipRecords.members(realmId)) {
+            if (orphanId == except || orphanId in revoked) continue
+            val wait = executionContext.database.getData(awaitedAcceptanceDataId(orphanId)) as? AwaitedAcceptance
+            if (wait == null || wait.granteeFingerprint.get() != person) continue
+            run {
+                val at = nowMs()
+                val orphanRevocation = MembershipRevocation(
+                    realmId, capability.memberAuthorityPublicKey, REVOKE_EPOCH, at,
+                    cryptoManager.signEd25519(
+                        masterKeyPair.privateKey,
+                        MembershipRevocation.message(realmId, capability.memberAuthorityPublicKey, REVOKE_EPOCH, at),
+                    ),
+                )
+                relay.revokeMember(realmId, orphanRevocation).failing {
+                    throw SharedRealmGrantException("relay revocation of a waiting member key failed")
+                }
+                membershipRecords.saveRevocation(orphanRevocation, masterKeyPair.publicKey)
+                if (executionContext.database.getData(grantedMembershipDataId(orphanId)) != null) {
+                    executionContext.deleteData(grantedMembershipDataId(orphanId))
+                }
+            }
+        }
     }
 
     /**
@@ -848,6 +1278,71 @@ class SharedRealmGrantManager(
     }
 
     /**
+     * SL-3 (`shared-realm-lifecycle.md` §5.6): for every realm this device owns whose key rotated and whose current
+     * key has no finished re-seal pass ([RealmRewrap]), run [RealmRewrapPass] and record it. A pass this or another
+     * owner device began, or a rotation an app without SL-3 made, is finished here.
+     *
+     * ⚠⚠ Only on the realm's **current** key, the gate [removeMember] uses ([mustWaitForRotation]): a device behind a
+     * rotation would re-seal under a key its peers already retired, and record a pass nobody can use. And only once
+     * the realm's runtime seals under that same key, or the re-emitted rows would go out under the old one.
+     */
+    private suspend fun finishRewraps(myEnc: SyncCryptoManager.KeyPair) {
+        val memberships = executionContext.database
+            .getArrayData(executionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS))
+            ?.toList().orEmpty().mapNotNull { it as? SharedRealmMembership }
+        for (membership in memberships) {
+            val realmId = membership.sharedRealmId.get()
+            if (readOwnedRealmMaster(realmId) == null) continue
+            val keyId = sha256(membership.wrappedMasterKey.get()).toHexString()
+            // ⚠⚠ A pass recorded for this key is done, unless this device carried queued rows across the rotation
+            // (finding 3): another device's pass never saw them.
+            val owedForQueue = realmRegistry.runtimeFor(realmId)?.queuedAcrossRotation == true
+            if (readRealmRewrap(realmId)?.keyId?.get() == keyId && !owedForQueue) continue
+            val retired = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey)
+            if (retired.isEmpty()) continue // never rotated: everything is under the one key
+            val masterKeyPair = runCatchingCancellable { ownerMasterKeyPair(realmId, myEnc) }.getOrNull() ?: continue
+            if (runCatchingCancellable { mustWaitForRotation(realmId, myEnc, masterKeyPair) }.getOrDefault(true)) continue
+            val current = cryptoManager.deriveSharedRealmKeys(
+                cryptoManager.unwrapKeyForIdentity(membership.wrappedMasterKey.get(), myEnc.privateKey),
+            )
+            val runtime = realmRegistry.runtimeFor(realmId) ?: continue
+            // ⚠⚠ Only after a complete pull of the realm that started once this pass was owed. The pass re-saves rows as
+            // this device holds them, at a fresh HLC, so a row another owner device changed and this one has not pulled
+            // yet would go out stale and win by LWW.
+            if (!realmRegistry.pulledSinceRewrapOwed(realmId, keyId)) continue
+            // ⚠ The runtime seals the re-emitted rows, so it must be on [current]. They differ when the gate above just
+            // finished an abandoned rotation itself (the next poll re-seals under that key), or, on iOS route 1, while
+            // another app's rotation has not reached this process's runtime yet.
+            if (runtime.context.derivedKeys != current) continue
+            // ⚠ And it must open everything written under the retired keys: a keyring fixed at registration, before a
+            // `RetainedRealmKey` arrived, leaves rows unread, and a pass over part of the tree would be recorded as whole.
+            if (!runtime.context.retiredKeys.map { it.keys }.containsAll(retired.map { it.keys })) continue
+            val store = runtime.contentBlobStore ?: continue
+            val generation = keyGenerationOf(realmId)
+            val outcome = RealmRewrapPass(
+                executionContext, cryptoManager,
+                awaitSealed = { drainOwnEmitters() },
+                checkpoint = { realmRegistry.rewrapCheckpoint?.invoke(it) },
+                publications = realmRegistry.sharedRealmFiles?.publications,
+            )
+                .run(realmId, current, retired.map { it.keys }, store, realmRegistry.rewrapResent(realmId, keyId))
+            // Every attempt, finished or not, waits for a fresh complete pull before the next.
+            realmRegistry.rearmRewrapPull(realmId, keyId)
+            if (outcome != RealmRewrapPass.Outcome.COMPLETE) continue
+            runtime.queuedAcrossRotation = false
+            // Names the key it re-sealed under: if a newer one synced in meanwhile, that key still has no pass.
+            executionContext.saveData(
+                org.tenshu.identity.RealmRewrap.create(executionContext.context, realmId, keyId, generation),
+            )
+        }
+    }
+
+    private fun readRealmRewrap(realmId: String): org.tenshu.identity.RealmRewrap? =
+        executionContext.database.getData(
+            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmRewrap.ID, realmId),
+        ) as? org.tenshu.identity.RealmRewrap
+
+    /**
      * MR-1 §3.5: re-emit [realmId]'s valid membership records — called once per start by an owner
      * device, against relay body GC. Returns how many went out.
      */
@@ -947,6 +1442,7 @@ class SharedRealmGrantManager(
             // longer re-registers under the personal-key relay.
             val existing = realmRegistry.runtimeFor(realmId)?.context
             OwnerRealmDevice.register(
+                syncManager = syncManager,
                 cryptoManager = cryptoManager,
                 realmRegistry = realmRegistry,
                 realmId = realmId,
@@ -1002,7 +1498,18 @@ class SharedRealmGrantManager(
     private suspend fun ownerMasterKeyPair(
         realmId: String,
         myEnc: SyncCryptoManager.KeyPair,
+        forRestore: Boolean = false,
     ): SyncCryptoManager.KeyPair {
+        // ⚠⚠ A folder this account stopped sharing keeps its master through the hold, inert: nothing may register it,
+        // grant into it or remove from it until a cancel has revoked everyone and rotated (§6.2). ⚠⚠ That includes
+        // `RESTORING`, a cancel the relay confirmed whose restore has not finished: only [restoreAfterCancel] itself may
+        // pass then (Codex). A removal there would rotate and re-key the old roster with capabilities newer than the
+        // cancelled stop, letting them back in before the restore revokes them.
+        val stopper = realmRegistry.sharedRealmStopper
+        val refused = if (forRestore) stopper?.blocksOwnerOps(realmId) == true else stopper?.isStopped(realmId) == true
+        if (refused) {
+            throw SharedRealmGrantException("this folder is no longer shared")
+        }
         realmRegistry.runtimeFor(realmId)?.context?.masterKeyPair?.let { return it }
 
         val owned = readOwnedRealmMaster(realmId)
@@ -1018,6 +1525,7 @@ class SharedRealmGrantManager(
         // never the personal A4 — and admit that key with the master just read. Best-effort: a failed
         // admission leaves the grant itself working; the realm stream retries on the next registration.
         val realm = OwnerRealmDevice.register(
+            syncManager = syncManager,
             cryptoManager = cryptoManager,
             realmRegistry = realmRegistry,
             realmId = realmId,
@@ -1032,8 +1540,8 @@ class SharedRealmGrantManager(
                 admittedAtHlc = realmRegistry.admissionStampFor(realmId, executionContext.context),
             )
         }
-        // MR-1 §3.5: this device just registered the realm as an owner for this session — the
-        // "start-up" of a shared realm, since nothing re-registers one at process start.
+        // MR-1 §3.5: this device just registered the realm as an owner for this session, so its
+        // membership records are re-sent.
         runCatchingCancellable { membershipRecords.reEmit(realmId) }
         return masterKeyPair
     }
@@ -1180,17 +1688,8 @@ class SharedRealmGrantManager(
      * something we can't reason about).
      */
     private fun isStalePending(pending: PendingGrant, myEnc: SyncCryptoManager.KeyPair): Boolean {
-        val realmId = try {
-            unsealGrant(
-                cryptoManager,
-                pending.sealedGrant.get(),
-                myEnc.privateKey,
-                pending.address.get().hexToByteArray(),
-            ).realmId
-        } catch (_: Exception) {
-            return false
-        }
-        return isExistingMember(realmId)
+        val payload = unsealOrNull(pending, myEnc) ?: return false
+        return isExistingMember(payload.realmId) && !shipsAnotherAuthority(payload)
     }
 
     private fun readMembership(realmId: String): SharedRealmMembership? =
@@ -1413,8 +1912,8 @@ class SharedRealmGrantManager(
      * between them is either *behind* another owner device's rotation (the new membership is on its way) or holds a
      * rotation *cut short* between its saves (it never comes). The two look the same. A recent retirement is
      * treated as behind: wait. One older than [ABANDONED_ROTATION_AFTER_MS] is treated as cut short: finish it here
-     * with a fresh key ([rotateAndRegrant]), which also re-keys every member it knows is not revoked. It runs
-     * lazily, on the next grant, removal or waiting acceptance — nothing schedules it.
+     * with a fresh key ([rotateAndRegrant]), which also re-keys every member it knows is not revoked. It runs on
+     * the next grant or removal, or on a grant poll with an acceptance waiting, which the sync cycle now runs.
      * ⚠ If the device was in fact only offline that long, the result is two concurrent rotations — the
      * `shared-realm-membership-grant.md` §14.3 limit.
      */
@@ -1478,17 +1977,23 @@ class SharedRealmGrantManager(
     /**
      * Waits until every save this session has made is sealed into an outbound block (`SyncBlockEmitter.awaitEmitIdle`).
      * Blocks are sealed when the emitter reaches them, under the realm's key *at that moment*.
-     * ⚠⚠ This session's own emitters, found on this [executionContext]'s observers: the saves went through them.
-     * A process-wide holder names whichever client session registered last, so another app's empty queue would
-     * pass while this one's revocation still waits. ⚠ Bounded: a dead consumer never completes the barrier, and a
-     * removal must not hang on it. On a timeout it goes ahead, with a WARN.
+     * ⚠⚠ This session's own emitters, found on this [executionContext]'s observers: the saves went through them,
+     * and the process-wide holder's emitter would wait for every other app's queue as well. ⚠ Bounded: a wedged
+     * consumer must not hold a removal. On a timeout it goes ahead, with a WARN. Returns whether it drained.
+     * ⚠ A consumer that is gone drained nothing, and reads as not drained.
      */
-    private suspend fun drainOwnEmitters() {
+    private suspend fun drainOwnEmitters(): Boolean {
         val emitters = executionContext.observerRegistry.ofType<org.tenshu.sync.common.SyncBlockEmitter>()
-        val drained = withTimeoutOrNull(EMIT_DRAIN_TIMEOUT) { emitters.forEach { it.awaitEmitIdle() } }
-        if (drained == null) {
-            println("WARN SharedRealmGrantManager -> the emitter did not drain before a rotation; records saved just before it may be sealed under the new key")
+        val drained = withTimeoutOrNull(EMIT_DRAIN_TIMEOUT) {
+            org.tenshu.sync.common.EmitWaitResult.of(emitters.map { it.awaitEmitIdleResult() })
         }
+        when (drained) {
+            null -> println("WARN SharedRealmGrantManager -> the emitter did not drain in time; what was saved just before may be sealed later, under the key current then")
+            org.tenshu.sync.common.EmitWaitResult.ConsumerGone ->
+                println("WARN SharedRealmGrantManager -> this session's emit consumer is gone; what was saved just before was not sealed")
+            org.tenshu.sync.common.EmitWaitResult.Sealed -> Unit
+        }
+        return drained == org.tenshu.sync.common.EmitWaitResult.Sealed
     }
 
     /** Whether the key [wait]'s grant carried has since been retired by a rotation of [realmId]. */
@@ -1592,4 +2097,29 @@ internal fun isGenuineAcceptance(
             MembershipAcceptance.message(realmId, authorityPub, acceptance.displayName, acceptance.contactFingerprint, acceptance.acceptedAt),
             acceptance.signature,
         )
+}
+
+/**
+ * §6.1: whether [notice] is a leave of [realmId] by the member whose A26 the owner kept ([grantedAuthorityPublicKey],
+ * from a roster row for [rosterRealmId]), signed by that A26 over `MemberLeave.message`. Pure, so every refusal is
+ * testable without a relay. ⚠⚠ A notice is what makes the owner remove a member: nobody but that member may forge one.
+ */
+internal fun isGenuineLeave(
+    notice: org.tenshu.contact.common.LeavePayload,
+    realmId: String,
+    rosterRealmId: String,
+    grantedAuthorityPublicKey: ByteArray,
+    verify: (publicKey: ByteArray, message: ByteArray, signature: ByteArray) -> Boolean,
+): Boolean {
+    val authorityPub = notice.memberAuthorityPublicKey
+    return notice.realmId == realmId &&
+        rosterRealmId == realmId &&
+        authorityPub.contentEquals(grantedAuthorityPublicKey) &&
+        runCatching {
+            verify(
+                authorityPub,
+                org.tenshu.sync.common.MemberLeave.message(realmId, authorityPub, notice.leftAt),
+                notice.signature,
+            )
+        }.getOrDefault(false)
 }

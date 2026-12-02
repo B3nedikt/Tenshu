@@ -10,11 +10,12 @@ import app.tenshu.macos.MacPowerProbe
  * which is fine for an upload that finishes in seconds; a first index is hours of every core on a
  * laptop someone is typing on. So this reads the machine through a [Probe]: by default IOKit for
  * power and the HID idle timer for use (`MacPowerProbe`); Control's desktop DI supplies the Windows
- * probe (`GetSystemPowerStatus` + `GetLastInputInfo`, `:windows-helpers`) on Windows.
+ * probe (`GetSystemPowerStatus` + `GetLastInputInfo`, `:windows-helpers`) on Windows and the Linux
+ * one (UPower + GNOME's idle monitor, over D-Bus) on Linux.
  *
- * ⚠⚠ **A desktop with no probe never indexes on a schedule** (Linux today): unknown reads as no — a
- * platform that cannot tell whether someone is at the keyboard does not start a multi-hour job
- * under their hands.
+ * ⚠⚠ **A desktop whose probe cannot answer never indexes on a schedule** (a Linux desktop that is
+ * not GNOME, for idle time): unknown reads as no — a platform that cannot tell whether someone is
+ * at the keyboard does not start a multi-hour job under their hands.
  */
 class DesktopIndexingConditions(
     private val idleSeconds: Double = DEFAULT_IDLE_SECONDS,
@@ -35,15 +36,15 @@ class DesktopIndexingConditions(
 
     /**
      * ⚠ Neither AC power nor idleness is required — the user asked, at the keyboard. ⚠⚠ A laptop on
-     * a low battery is still refused, and an unreadable machine (Linux) is **allowed**: for
+     * a low battery is still refused, and an unreadable machine is **allowed**: for
      * a manual run, "I cannot tell" must not be the same answer as "no".
      */
     override fun allowManualIndexing(): Boolean = probe.batteryLow() != true
 
     /**
      * IN-D6a's new-arrivals batch: no low-battery warning, and ⚠⚠ an unreadable machine is **not**
-     * allowed — nobody asked. A Mac answers (a desktop Mac with no battery reads "not low"); Windows
-     * and Linux index arrivals never, as they index on the schedule never.
+     * allowed — nobody asked. A desktop with no battery reads "not low"; a machine whose battery
+     * state cannot be read (a Linux host with no UPower) indexes arrivals never.
      */
     override fun allowArrivalIndexing(): Boolean = probe.batteryLow() == false
 

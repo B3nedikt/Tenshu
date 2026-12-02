@@ -51,7 +51,7 @@ describe('ChatView', () => {
   it('an answered with no hits is "nothing matched" — the only empty result there is', async () => {
     withTurns(turn(1, 'workouts yesterday', answer('answered', 'Searched your workouts for yesterday.')))
     renderWithProviders(<ChatView />)
-    expect(await screen.findByText('Searched your workouts for yesterday. — nothing matched.')).toBeInTheDocument()
+    expect(await screen.findByText('Searched your workouts for yesterday. Nothing matched.')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Results' })).toBeNull()
   })
 

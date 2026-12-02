@@ -253,6 +253,8 @@ kotlin {
                 // pause while the app is backgrounded. The androidx artifact is multiplatform
                 // (control-shared's commonMain already uses it).
                 implementation(libs.lifecycle.runtime.compose)
+                // `TimeZone` in [app.tenshu.ui.format.WallClock]'s signature.
+                api(libs.kotlinx.datetime)
             }
         }
         getByName("commonTest") {
@@ -287,12 +289,16 @@ kotlin {
                 implementation(project(":macos-helpers"))
                 // The Windows half of `ControlServerCheck` (desktop-windows-port.md §3.2).
                 implementation(project(":windows-helpers"))
+                implementation(project(":linux-helpers"))
             }
         }
         getByName("desktopTest") {
             dependencies {
                 implementation(project(":ui-test-utils"))
                 implementation(compose.desktop.uiTestJUnit4)
+                // `repeatOnLifecycle` runs on `Dispatchers.Main`.
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.kotlinx.coroutines.test)
             }
         }
     }
@@ -324,6 +330,14 @@ tasks.named<Test>("desktopTest") {
     // peer-gate JVM args each app must pass.
     inputs.files(fileTree(rootDir) { include("*-desktop/build.gradle.kts") })
         .withPropertyName("desktopBuildFiles").withPathSensitivity(PathSensitivity.RELATIVE)
+    // `LinuxWindowClassTest` reads every desktop app's `Main.kt` (the claim has to stay first in
+    // `main`) and the packaged apps' desktop entries.
+    inputs.files(
+        fileTree(rootDir) {
+            include("*-desktop/src/jvmMain/kotlin/app/tenshu/*/Main.kt")
+            include("packaging/linux/*/*.desktop")
+        },
+    ).withPropertyName("linuxWindowClassSources").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Pin the generated `Res` accessor package so call sites `import app.tenshu.ui.resources.Res`,

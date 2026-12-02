@@ -38,6 +38,8 @@ internal class PollPendingGrantsImplementation(
         params: Map<String, Data>?,
     ): T {
         val pending = realmRegistry.grantOps.withLock {
+            realmRegistry.noteGrantPoll()
+            realmRegistry.adoptStoredKeys()
             SharedRealmGrantManager(
                 executionContext = executionContext,
                 syncManager = syncManager,

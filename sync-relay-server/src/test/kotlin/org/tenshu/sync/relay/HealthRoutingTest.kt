@@ -52,6 +52,9 @@ class HealthRoutingTest {
                 contentFreeing = databaseUrl?.let {
                     RelayDatabase(workingDatabaseUrl()).let { db -> SqliteContentFreedStore(db, SqliteContentRefStore(db)) }
                 },
+                realmEndStore = databaseUrl?.let {
+                    org.tenshu.sync.relay.storage.SqliteRealmEndStore(RelayDatabase(workingDatabaseUrl()))
+                },
             )
         }
         block(client)

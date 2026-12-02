@@ -75,7 +75,34 @@ object FirstPartyDesktopPeers {
 
     /** What `bridge.sock` admits on Windows. */
     val WINDOWS_BRIDGE_PACKAGES: Set<String> get() = WINDOWS_PACKAGES + WINDOWS_CONTROL_PACKAGES
+
+    /**
+     * Linux: the install directories (`ClientBinding.LinuxInstallDir`, the `<app>` in
+     * `/opt/tenshu/<app>`) the gate may admit on `ipc.sock`. Apps only: nothing else of ours opens a
+     * socket on Linux, where the tray lives in Control's own process and there is no file-manager
+     * extension.
+     */
+    val LINUX_INSTALL_DIRS: Set<String> get() = linuxInstallDirsOf(BundledAppCatalogue.apps)
+
+    /**
+     * Control's own install directory, for `bridge.sock` only: a second Control asking the first to
+     * show its window, as on the other desktops.
+     *
+     * ⚠⚠ Spelled twice on purpose, here and in `ControlServerCheck.LINUX_CONTROL_DIRECTORY`
+     * (`:ui-core`, which cannot depend on this module): every app checks that the process serving
+     * `ipc.sock` runs from this directory. `ControlServerCheckTest` reads this file to keep them equal.
+     */
+    val LINUX_CONTROL_DIRS: Set<String> = setOf("control")
+
+    /** What `bridge.sock` admits on Linux. */
+    val LINUX_BRIDGE_DIRS: Set<String> get() = LINUX_INSTALL_DIRS + LINUX_CONTROL_DIRS
 }
+
+/** The `apps → admissible Linux install directories` derivation; see [macIdentifiersOf] for why it takes its input. */
+internal fun linuxInstallDirsOf(apps: List<FirstPartyApp>): Set<String> =
+    apps.flatMap { app -> app.clients.filterIsInstance<ClientBinding.LinuxInstallDir>() }
+        .map { it.directory }
+        .toSet()
 
 /** The `apps → admissible Windows package names` derivation; see [macIdentifiersOf] for why it takes its input. */
 internal fun windowsPackagesOf(apps: List<FirstPartyApp>): Set<String> =

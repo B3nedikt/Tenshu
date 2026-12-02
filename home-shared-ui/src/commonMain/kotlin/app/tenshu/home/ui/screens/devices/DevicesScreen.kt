@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +61,9 @@ import app.tenshu.home.model.Device
 import app.tenshu.home.model.DeviceKind
 import app.tenshu.home.model.DeviceState
 import app.tenshu.home.model.Room
+import app.tenshu.home.model.CurrentDay
 import app.tenshu.home.model.formatAsOfTime
+import app.tenshu.home.ui.screens.activity.rememberCurrentDay
 import app.tenshu.home.model.formatByteSize
 import app.tenshu.home.model.formatDeciC
 import app.tenshu.home.shared.resources.Res
@@ -123,7 +126,11 @@ import org.jetbrains.compose.resources.stringResource
  * the model from day one).
  */
 @Composable
-fun DevicesScreen(viewModel: DevicesViewModel, onAskMia: () -> Unit) {
+fun DevicesScreen(
+    viewModel: DevicesViewModel,
+    onAskMia: () -> Unit,
+    currentDay: State<CurrentDay> = rememberCurrentDay(),
+) {
     val state by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -153,6 +160,7 @@ fun DevicesScreen(viewModel: DevicesViewModel, onAskMia: () -> Unit) {
                     // Absent for every mock row and every read-only device —
                     // the row then renders exactly as it did before.
                     controls = state.controls[device.id],
+                    currentDay = currentDay,
                     onSetPower = { on -> viewModel.setDevicePower(device.id, on) },
                     onSetLevel = { percent -> viewModel.setDeviceLevel(device.id, percent) },
                     onDismissNote = { viewModel.dismissDeviceCommandNote(device.id) },
@@ -340,6 +348,7 @@ private fun DeviceRow(
     device: Device,
     roomName: String?,
     controls: DeviceControls?,
+    currentDay: State<CurrentDay>,
     onSetPower: (Boolean) -> Unit,
     onSetLevel: (Int) -> Unit,
     onDismissNote: () -> Unit,
@@ -378,28 +387,7 @@ private fun DeviceRow(
                     // ("as of"), or that the hub has stopped reporting. A mock
                     // tile (live == null) shows neither — mock numbers are never
                     // dressed up as live ones.
-                    storage.live?.let { live ->
-                        Text(
-                            if (live.stale) {
-                                stringResource(
-                                    Res.string.home_storage_offline_as_of,
-                                    formatAsOfTime(live.freshAsOfEpochMs),
-                                )
-                            } else {
-                                stringResource(
-                                    Res.string.home_storage_as_of,
-                                    formatAsOfTime(live.freshAsOfEpochMs),
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (live.stale) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
+                    storage.live?.let { live -> StorageAsOfLine(live, currentDay) }
                 }
                 controls?.let { c ->
                     if (c.canSetLevel && c.on == true) {
@@ -444,6 +432,26 @@ private fun DeviceRow(
  * synced command row, and a slider that wrote one per pixel would flood the
  * realm (the hub's publish gate brakes state, not commands).
  */
+/** Reads [currentDay] here so a new day re-dates this line alone. */
+@Composable
+internal fun StorageAsOfLine(live: DeviceState.LiveHubStorage, currentDay: State<CurrentDay>) {
+    val day = currentDay.value
+    val asOf = formatAsOfTime(live.freshAsOfEpochMs, day.date, day.timeZone)
+    Text(
+        stringResource(
+            if (live.stale) Res.string.home_storage_offline_as_of else Res.string.home_storage_as_of,
+            asOf,
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (live.stale) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier.padding(top = 4.dp),
+    )
+}
+
 @Composable
 private fun BrightnessSlider(
     levelPercent: Int,

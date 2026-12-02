@@ -42,7 +42,8 @@ export function SessionLayout({
     void Session.detect().then(s => {
       if (cancelled) return
       if (s.kind === 'firstTime') {
-        navigate('/', { replace: true })
+        // Onboarding, not the landing page: a product page's "Open in your browser" leads here.
+        navigate('/start', { replace: true })
         return
       }
       if (s.kind === 'locked') {

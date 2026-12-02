@@ -46,7 +46,7 @@ class SyncSchedulerPauseGateTest {
             ),
             cryptoManager = crypto,
             coroutineScope = this,
-            onEnabled = { enabled++ },
+            onEnabled = { enabled++; true },
             pauseGate = SyncGate { !paused },
         )
         scheduler.addMaintenanceHook { maintenance++ }

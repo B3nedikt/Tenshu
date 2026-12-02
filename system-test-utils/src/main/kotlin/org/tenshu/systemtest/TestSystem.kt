@@ -69,6 +69,9 @@ class TestSystem internal constructor(
     val hlcTipStore: HlcTipStore,
     /** The relay's admission revocation ledger (delegated admission P2/P5). */
     val admissionRevocations: AdmissionRevocationStore = AdmissionRevocationStore(),
+    /** The relay's signed member revocations, so a test can plant a record the relay would serve. */
+    val membershipStore: org.tenshu.sync.relay.mailbox.MembershipRegistry =
+        org.tenshu.sync.relay.mailbox.MembershipStore(),
     /**
      * The relay's block mailbox — exposed like [realmStore] / [hlcTipStore] so a test can assert
      * on what the relay *accepted*, not merely on what eventually propagated. Load-bearing for
@@ -105,8 +108,20 @@ class TestSystem internal constructor(
      * system, whose devices read real time. See [TestSyncClock] for what it does not drive.
      */
     val syncClock: TestSyncClock? = null,
+    private val realmEndOffsetMs: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong(0L),
+    private val realmEndsRef: java.util.concurrent.atomic.AtomicReference<org.tenshu.sync.relay.RealmEnds?> =
+        java.util.concurrent.atomic.AtomicReference(null),
     private val onShutdown: () -> Unit = {},
 ) {
+    /**
+     * SL-6: move the relay's *Stop sharing* clock past a hold and run its erasure sweep, as the relay's own job would.
+     * Returns how many realms it erased.
+     */
+    fun runRealmStopSweep(advanceBy: kotlin.time.Duration = kotlin.time.Duration.ZERO): Int {
+        realmEndOffsetMs.addAndGet(advanceBy.inWholeMilliseconds)
+        return requireNotNull(realmEndsRef.get()) { "the relay never built its stop records" }.sweep()
+    }
+
     private val _clients = mutableListOf<TestClient>()
     val clients: List<TestClient> get() = _clients
 
@@ -126,6 +141,8 @@ class TestSystem internal constructor(
         pollingIntervalMs: Long = DEFAULT_POLLING_INTERVAL_MS,
         /** Commerce bearer token for `X-Entitlement`; `{ null }` = none, the default everywhere. */
         entitlementTokenProvider: suspend () -> String? = { null },
+        /** Builds this device's commerce client for shared-realm allowances; `null` = no commerce. */
+        realmEntitlementIssuer: ((org.tenshu.core.security.SyncCryptoManager) -> org.tenshu.sync.proxy.RealmEntitlementIssuer)? = null,
         /** See `systemTestPlatformModule`'s parameter of the same name. */
         operationDecorator: (operationType: String, implementation: OperationImplementation) -> OperationImplementation =
             { _, implementation -> implementation },
@@ -153,6 +170,7 @@ class TestSystem internal constructor(
                     startBackgroundLoops = !stepped,
                     syncNowMs = syncClock?.let { clock -> { clock.nowMs() } } ?: { System.currentTimeMillis() },
                     entitlementTokenProvider = entitlementTokenProvider,
+                    realmEntitlementIssuer = realmEntitlementIssuer,
                     operationDecorator = operationDecorator,
                     contentGate = contentGate,
                     storageGate = storageGate,

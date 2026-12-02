@@ -263,6 +263,21 @@ operator-side "anything got messed up → re-mint" capability falls straight out
 account ledger is authoritative, the signed record is cheap to regenerate. (Resolves the former
 Q3.)
 
+⚠⚠ **The old `ownerId` is not always dead.** The paragraph above assumes a re-bind follows a lost
+identity. A sign-in from a new realm re-binds the same way while the old realm still has working
+devices, and those devices keep their commerce sessions. Commerce mints for the **live** owner, so
+they are handed tokens for a realm they are not in, and the relay refuses each write with a final
+`403 entitlement_owner_mismatch` without reading the proof header. So the client never presents a
+token whose `sub` names another owner (`CachingEntitlementTokenProvider`): the write falls through
+to the device's signed record, and it asks commerce again every 10 minutes in case the binding
+returns. A block push's `403` is classified as a doomed write, with the `402`'s backoff.
+
+⚠ `/commerce/entitlement/mint` also signs for the live owner, so `mintEntitlement` discards a record
+naming another owner. The old realm's record is therefore **never renewed**: once it expires the
+relay floors it to Free, and a paid plan stays with the live realm. ⚠ Nothing yet tells the user that
+their devices now sit in two realms, and re-pairing a stranded device drops its queued blocks
+(`SyncScheduler.drainPendingBlocks` retires blocks of a realm the device left).
+
 ### 3.5 Cross-device visibility vs. billing actions — the data↔billing firewall (D11)
 
 A second device in the same realm (a paired *joiner*) shares the realm's identity, so it already
@@ -368,9 +383,10 @@ POST /commerce/account/delete/request { sessionToken | email } → 202, mails a 
 POST /commerce/account/delete/confirm { sessionToken | email, code } → 200 deleted | 401       (§9.7)
 ```
 
-`register` is the **Free** path (and records the §5.1 acceptance). For **Stripe**, the account is
-created from the `invoice.paid` webhook (§6) using Stripe's collected email — no pre-checkout
-`register` call; the user later runs `claim` to verify + bind/re-bind. For **IAP**, the receipt
+`register` is the **Free** path (and records the §5.1 acceptance). For **Stripe**, the buyer signs
+in first: `/commerce/checkout` requires a session, and the webhook grants to that session's account
+(D5 as amended 2026-11-25; ⚠ the original design, an account created from Stripe's collected email
+with no pre-checkout `register`, is superseded). For **IAP**, the receipt
 creates the account and the post-purchase email-link runs `register`/`verify` against the same
 account (§3.3). `claim` + `verify` are also the **recovery** path: prove the email, re-point
 `account_owner` to the new `ownerId` (§3.4).
@@ -682,13 +698,14 @@ None of these change the data-plane architecture; they are commerce-plane contro
 Stripe Checkout (hosted) for web/desktop, exactly as `control-subscription-ux.md` §4b sketches,
 with the bridge endpoints made real:
 
-- `POST /commerce/checkout` `{ ownerId, productId }` → a Stripe Checkout `sessionUrl` (Stripe
-  Tax enabled; `customer_email` collected by Stripe; `success_url`/`cancel_url` deep-link back to
-  Control). **Apple Pay / Google Pay show up here as Stripe payment *methods*** — same MoR (us),
+- `POST /commerce/checkout` `{ ownerId, productId, sessionToken }` → a Stripe Checkout `sessionUrl`
+  (Stripe Tax enabled; `customer_email` **pinned to the session's account**, whose id rides as
+  metadata; `success_url`/`cancel_url` deep-link back to Control). No session is a `401`. **Apple Pay / Google Pay show up here as Stripe payment *methods*** — same MoR (us),
   same data, no IAP involvement.
 - `POST /commerce/webhook/stripe` → verify the Stripe signature; on `invoice.paid` /
-  `customer.subscription.updated`, **create-or-find the account from the collected email** (§3.2),
-  write `entitlement_history` + generate the `invoice` row + (re)issue the signed entitlement. On
+  `customer.subscription.updated`, **find the account the purchase is bound to** (the account id in
+  the metadata, else an attached customer; never an existing account by the event's email: threat
+  model T-CB-16), write `entitlement_history` + generate the `invoice` row + (re)issue the signed entitlement. On
   `subscription.deleted`/lapse: stop reissuing (the short-lived token's expiry is the revocation —
   `commerce-billing-plane.md` D5).
 - **Customer portal** for cancellation/management — delegate to Stripe's portal (no in-app
@@ -761,7 +778,12 @@ binds to is the model this doc fixes (§3.3), so IAP is no longer "unchanged by 
   browser can only fetch a plan with a session — so the two had to match by the buyer's typing, and
   on the first live pass they did not. The rail is still chosen before registration; what moved is
   that the email is proven *before* the money, and handed to Stripe rather than collected by it.
-  Native still lets Stripe collect it, and owes the same change.
+  ⚠⚠ **Amended again 2026-11-25: native too, and the webhook no longer resolves by email at all.**
+  What looked like a functional defect was a security one: an address Stripe collects says who is
+  paying, never whose account this is, so anyone could pay under another person's address and have
+  the webhook rewrite that account (threat model T-CB-16). Every checkout now needs a session, the
+  account id rides as Stripe metadata, and an event that reaches an existing account by address
+  alone is refused. ⚠ Every shipped Control build already sent its session, so no client changed.
 - **D6. Email is the universal recovery anchor — on every rail, including IAP.** *Decided (§3.3).*
   Store accounts remain a second anchor for IAP, but email gives one uniform, cross-platform,
   operator-re-mintable recovery model.
@@ -995,8 +1017,9 @@ provider returned `null`, so they were **contract-correct but inert**.
 ### 9.4 Phase 4 — Stripe (EU, self-MoR)
 
 - `routing/CheckoutRouting.kt` (`/checkout` → Stripe session, Stripe Tax on) +
-  `routing/StripeWebhookRouting.kt` (verify signature; `invoice.paid` → **create-or-find account
-  from the collected email** → `entitlement_history` + `invoice` row + mint). Invoice generator +
+  `routing/StripeWebhookRouting.kt` (verify signature; `invoice.paid` → **the account the purchase
+  is bound to** (T-CB-16; as first built, create-or-find from the collected email) →
+  `entitlement_history` + `invoice` row + mint). Invoice generator +
   retention store. Customer-portal session route. The §5.1 privacy-notice + ToS-acceptance surface
   (client-side) + the `acceptance`/`marketing_consent` writes.
 - **Amend `docs/sync/threat-model.md` in this PR** (House Rule #2): A28 is now a persisted PII
@@ -1015,9 +1038,11 @@ core); the client checkout-launch UI is a follow-up slice, mirroring how Ph2→2
 - **Routes** `routing/CheckoutRouting.kt` (`POST /commerce/checkout` {ownerId, productId} → session
   URL, Stripe Tax on, `client_reference_id`=ownerId; `POST /commerce/portal` session-gated) +
   `routing/StripeWebhookRouting.kt` (`POST /commerce/webhook/stripe`: verify signature → on
-  `invoice.paid`/`checkout.session.completed`, create-or-find account from email → attach customer →
+  `invoice.paid`/`checkout.session.completed`, resolve the bound account (`resolveGrantAccount`,
+  T-CB-16; never an existing account by the event's email) → attach customer →
   bind owner → entitlement ledger → statutory invoice; `subscription.deleted` = let it lapse; event-id
-  idempotency). All content-free errors; `503` when Stripe is unconfigured (the free/redeem paths are
+  idempotency). ⚠ A session event grants only when its `payment_status` is `paid`, and the two
+  `checkout.session.async_payment_*` events are handled (threat model T-CB-17, 2026-11-25). All content-free errors; `503` when Stripe is unconfigured (the free/redeem paths are
   unaffected).
 - **Store** — `invoice` (append-only, sequential number via a Postgres sequence, §5.2) + `stripe_event`
   (idempotency) tables (Migration v2, append-only); `attachStripeCustomer` / `appendInvoice` /

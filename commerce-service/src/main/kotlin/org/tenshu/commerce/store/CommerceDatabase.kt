@@ -32,6 +32,9 @@ class CommerceDatabase(
         migrate()
     }
 
+    /** Borrow a pooled connection the caller closes (for a session-level lock held across a suspension). */
+    fun openConnection(): Connection = dataSource.connection
+
     /** Borrow a pooled connection for [block]. */
     fun <T> withConnection(block: (Connection) -> T): T = dataSource.connection.use { block(it) }
 
@@ -390,6 +393,71 @@ class CommerceDatabase(
                         "FOR EACH STATEMENT EXECUTE FUNCTION refuse_acceptance_delete_unless_expiring()",
                     "CREATE TRIGGER acceptance_delete_row BEFORE DELETE ON acceptance " +
                         "FOR EACH ROW EXECUTE FUNCTION refuse_acceptance_row_delete_unless_unverified()",
+                ),
+            ),
+            // `commerce-billing-plane.md` §10: the part of an account's plan reserved for each shared
+            // realm it owns. ⚠ This table IS the widened A30 link, and account erasure deletes from it.
+            Migration(
+                version = 2,
+                statements = listOf(
+                    """
+                    CREATE TABLE realm_allowance (
+                        realm_id   TEXT PRIMARY KEY,
+                        account_id TEXT NOT NULL,
+                        bytes      BIGINT NOT NULL,
+                        updated_at BIGINT NOT NULL
+                    )
+                    """.trimIndent(),
+                    "CREATE INDEX idx_realm_allowance_account ON realm_allowance(account_id)",
+                ),
+            ),
+            // `shared-realm-lifecycle.md` §8.2: releasing a stopped share's allowance once the relay erased it.
+            // `realm_release` is the signed deletion commerce re-posts until the relay answers; `released_realm`
+            // refuses the realm for good. ⚠ Neither holds an account id: the A30 link stays in `realm_allowance`
+            // alone, and goes with it.
+            Migration(
+                version = 3,
+                statements = listOf(
+                    """
+                    CREATE TABLE realm_release (
+                        realm_id          TEXT PRIMARY KEY,
+                        master_public_key BYTEA NOT NULL,
+                        deleted_at        BIGINT NOT NULL,
+                        signature         BYTEA NOT NULL,
+                        requested_at      BIGINT NOT NULL
+                    )
+                    """.trimIndent(),
+                    """
+                    CREATE TABLE released_realm (
+                        realm_id    TEXT PRIMARY KEY,
+                        released_at BIGINT NOT NULL
+                    )
+                    """.trimIndent(),
+                ),
+            ),
+            // `shared-realm-lifecycle.md` §7.2: a shared realm is erased on its owner's closure only on the realm master's
+            // proof, so `realm_allowance` keeps the last proof it was granted on (nullable: a row gains it at its next
+            // renewal), and a self-service deletion moves its rows to `realm_closure_due`, which holds no account id.
+            // ⚠ Additive only (new nullable columns, a new table), so the previous commerce image starts on it.
+            Migration(
+                version = 4,
+                statements = listOf(
+                    "ALTER TABLE realm_allowance ADD COLUMN master_public_key BYTEA",
+                    "ALTER TABLE realm_allowance ADD COLUMN proof_signature BYTEA",
+                    "ALTER TABLE realm_allowance ADD COLUMN proof_session_hash TEXT",
+                    "ALTER TABLE realm_allowance ADD COLUMN proof_bytes BIGINT",
+                    "ALTER TABLE realm_allowance ADD COLUMN proof_issued_at BIGINT",
+                    """
+                    CREATE TABLE realm_closure_due (
+                        realm_id           TEXT PRIMARY KEY,
+                        master_public_key  BYTEA NOT NULL,
+                        proof_signature    BYTEA NOT NULL,
+                        proof_session_hash TEXT NOT NULL,
+                        proof_bytes        BIGINT NOT NULL,
+                        proof_issued_at    BIGINT NOT NULL,
+                        closed_at          BIGINT NOT NULL
+                    )
+                    """.trimIndent(),
                 ),
             ),
         )

@@ -24,6 +24,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -34,15 +38,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.LayersClear
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tenshu.basemap.mapPalette
 import app.tenshu.ui.map.resources.Res
 import app.tenshu.ui.map.resources.basemap_apple_attribution
+import app.tenshu.ui.map.resources.basemap_not_available
 import app.tenshu.ui.map.resources.basemap_offline_attribution
 import app.tenshu.ui.map.resources.basemap_osm_attribution
-import app.tenshu.ui.map.resources.basemap_scale_200m
 import app.tenshu.ui.theme.spacing
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.floor
@@ -54,9 +59,9 @@ import kotlin.math.floor
  * - **Android** ([`OfflineBasemap.android.kt`]) renders a **live MapLibre Native basemap** over a
  *   bundled offline PMTiles region — fully offline, keyless, no glyph/sprite/tile egress
  *   (House Rule #1).
- * - **Desktop** ([`OfflineBasemap.desktop.kt`]) renders the **schematic Canvas** basemap — the
- *   MapLibre-Compose desktop target is early-stage (offline sources unsupported), so a live map
- *   would be blank or would breach House Rule #1.
+ * - **Desktop** ([`OfflineBasemap.desktop.kt`]) has no live renderer (the MapLibre-Compose desktop
+ *   target has no offline sources), so unless Apple Maps is elected it draws **no map at all**: a
+ *   plain surface that says so ([BasemapData.NotAvailable]), never invented streets.
  *
  * [content] is overlaid on the basemap (a `BoxScope`, centre-anchored) — pass [BasemapChrome] for
  * the standard single-pin + attribution + scale. When [center] is null a per-[seed] location
@@ -68,8 +73,7 @@ import kotlin.math.floor
  * region** already staged on local disk. When non-null (and the file exists) the Android render
  * loads THAT region instead of the bundled Firenze demo; a missing file, or any MapLibre load
  * failure, falls back to the bundled demo and then to [SchematicBasemap] so the surface never
- * blanks (see `resolveBasemapSource` in `:basemap-core`). Desktop ignores it (schematic-only),
- * exactly as it ignores [center].
+ * blanks (see `resolveBasemapSource` in `:basemap-core`). Desktop ignores it.
  *
  * [streamSource] (D10 streamed default): when non-null the Android render **streams** — it fetches
  * only the covering tiles for the camera into a sparse file (see [RegionStreamSource]) rather than
@@ -101,8 +105,14 @@ internal fun Modifier.basemapSurfaceSize(height: Dp?): Modifier =
 
 /** Whose map data a render draws under [BasemapChrome] — which decides the credit the chip shows. */
 internal enum class BasemapData {
-    /** The schematic sketch: no third-party data at all ("Offline · MapLibre"). */
+    /** The mobile renders' placeholder sketch while tiles resolve: invented, and labelled so. */
     Schematic,
+
+    /** No map exists on this surface (desktop by default): a plain background that says so. */
+    NotAvailable,
+
+    /** An elected map is still being fetched. The chrome claims nothing until it arrives. */
+    Pending,
 
     /** The live MapLibre path on Android and iOS: OpenStreetMap-derived vector tiles. */
     OpenStreetMap,
@@ -143,17 +153,35 @@ internal fun BoxScope.AppleMapsDataContent(content: @Composable BoxScope.() -> U
 internal const val APPLE_MAPS_LEGAL_URL = "https://gspe21-ssl.ls.apple.com/html/attribution.html"
 
 /**
- * The standard basemap chrome overlaid on both the live and schematic renders: a single centre
- * pin, the attribution chip, and a scale-bar label. Kept in one place so the two platform renders
- * stay pixel-identical.
+ * The standard basemap chrome overlaid on every render: a single centre pin and the attribution
+ * chip. It shows no scale, because a fixed label is false at any camera it was not measured for.
  *
- * The chip reads "Offline · © OpenStreetMap contributors" over live tiles (the ODbL credit, see
- * [LocalBasemapData]), "© Apple Maps · Legal" over the desktop's Apple Maps snapshot (a tap opens
- * Apple's map-data acknowledgements, as MapKit's own Legal link does), and "Offline · MapLibre" over the schematic sketch, which draws no
- * third-party data at all.
+ * The chip reads "© OpenStreetMap contributors" over live tiles (the ODbL credit, see
+ * [LocalBasemapData]; ⚠ it must not say "Offline", because it cannot tell streamed from downloaded), "© Apple Maps · Legal" over the desktop's Apple Maps snapshot (a tap opens
+ * Apple's map-data acknowledgements, as MapKit's own Legal link does), "Placeholder map" over the
+ * mobile fallback sketch, and "Map not available" where there is no map.
+ *
+ * [onClick] makes the whole map a tap target. ⚠⚠ It sits **below** the chip so Apple's Legal link
+ * stays reachable, and it lives here so a caller cannot stack its own overlay above the credit.
  */
 @Composable
-fun BoxScope.BasemapChrome(showPin: Boolean = true) {
+fun BoxScope.BasemapChrome(
+    showPin: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+) {
+    if (onClick != null) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .semantics {
+                    onClickLabel?.let { contentDescription = it }
+                    role = Role.Button
+                }
+                .clickable(onClick = onClick),
+        )
+    }
+
     if (showPin) {
         Icon(
             imageVector = BasemapIcons.pin,
@@ -165,49 +193,51 @@ fun BoxScope.BasemapChrome(showPin: Boolean = true) {
 
     val data = LocalBasemapData.current
     val uriHandler = LocalUriHandler.current
-    Surface(
-        modifier = Modifier.align(Alignment.BottomStart).padding(MaterialTheme.spacing.s)
-            .then(
-                if (data == BasemapData.AppleMaps) {
-                    Modifier.clickable { runCatching { uriHandler.openUri(APPLE_MAPS_LEGAL_URL) } }
-                } else Modifier,
-            ),
-        shape = RoundedCornerShape(MaterialTheme.spacing.s),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = MaterialTheme.spacing.s, vertical = MaterialTheme.spacing.xxs),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
+    if (data != BasemapData.Pending) {
+        Surface(
+            modifier = Modifier.align(Alignment.BottomStart).padding(MaterialTheme.spacing.s)
+                .then(
+                    if (data == BasemapData.AppleMaps) {
+                        Modifier.clickable { runCatching { uriHandler.openUri(APPLE_MAPS_LEGAL_URL) } }
+                    } else Modifier,
+                ),
+            shape = RoundedCornerShape(MaterialTheme.spacing.s),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
         ) {
-            Icon(BasemapIcons.layers, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-            val attribution = when (data) {
-                BasemapData.OpenStreetMap -> Res.string.basemap_osm_attribution
-                BasemapData.AppleMaps -> Res.string.basemap_apple_attribution
-                BasemapData.Schematic -> Res.string.basemap_offline_attribution
+            Row(
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.s, vertical = MaterialTheme.spacing.xxs),
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (data == BasemapData.NotAvailable) BasemapIcons.noLayers else BasemapIcons.layers,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(12.dp),
+                )
+                val attribution = when (data) {
+                    BasemapData.OpenStreetMap -> Res.string.basemap_osm_attribution
+                    BasemapData.AppleMaps -> Res.string.basemap_apple_attribution
+                    BasemapData.Schematic -> Res.string.basemap_offline_attribution
+                    BasemapData.NotAvailable, BasemapData.Pending -> Res.string.basemap_not_available
+                }
+                Text(stringResource(attribution), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(stringResource(attribution), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-
-    Text(
-        text = stringResource(Res.string.basemap_scale_200m),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        modifier = Modifier.align(Alignment.BottomEnd).padding(MaterialTheme.spacing.s),
-    )
 }
 
 private object BasemapIcons {
     val pin: ImageVector get() = Icons.Outlined.Place
     val layers: ImageVector get() = Icons.Outlined.Layers
+    val noLayers: ImageVector get() = Icons.Outlined.LayersClear
 }
 
 /**
  * The schematic offline basemap (Ph7a — port of the design handoff's `maps-shared.jsx`): a
- * jittered/skewed street grid + block fills, an occasional river or park, and offline attribution
- * via [content]. Desktop's `actual`, and the Android `actual`'s fallback while tiles copy in / on
- * load failure.
+ * jittered/skewed street grid + block fills, an occasional river or park, and a "Placeholder map"
+ * chip via [content]. The Android and iOS `actual`s' fallback while tiles copy in / on load failure.
+ * ⚠ Everything it draws is invented, so desktop, where it would be permanent, must not use it.
  *
  * The one renderer that paints real Compose colours instead of emitting a style, so it converts the
  * shared `MapPalette` at the boundary ([forCanvas]).

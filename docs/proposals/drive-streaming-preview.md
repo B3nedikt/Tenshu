@@ -1,7 +1,9 @@
 # Drive — streaming (seekable) preview decrypt source (D2b)
 
 **Status:** v1.2 — **S1–S4 shipped; S6a shipped; S6b built; S7
-built** (iOS streaming, [`ios-drive-parity.md`](ios-drive-parity.md) §17, 2026-07-17).
+built** (iOS streaming, [`ios-drive-parity.md`](ios-drive-parity.md) §17, 2026-07-17). **§3.6 built
+(2026-11-24):** a stream opens from a verified copy on the device first, and a stream read whole keeps one.
+⚠ `VideoPreviewViewModel` below is now `FilePreviewViewModel` (`drive-content-preview.md` §2.1).
 (2026-06-30 → 07-01). Design locked, cross-platform contract = the pull range-source (§3.5).
 **S1:** `FileChunkDecryptor`.
 **S2a:** `StreamingContentSession` + `StreamingContentRegistry` (bounded-memory + seek engine).
@@ -370,6 +372,49 @@ same `ContentSource` (or, for first-party iOS, no binding at all).
 
 ---
 
+### 3.6 A verified copy on this device first, the relay as the fallback (2026-11-24)
+
+A stream needs the relay for the manifest and every chunk, so a shared-folder member could not open a file offline
+even with its bytes on the device. `OnDemandResolutionImpl.openContentStream` now asks first for a **verified copy**
+and opens a `LocalContentSession` over it, with no relay. Otherwise it streams from the relay, and a
+`StreamingContentSession` read **in order to the end** keeps a copy as it goes (`InOrderCopy`): each chunk the
+whole-file gate folds is written to `<path>.tenshu-streamed`, and only a file whose hash matched is promoted. The
+reassembling applier records its copy the same way.
+
+- **What "verified" means.** A record beside the bytes (`<path>.tenshu-verified`) names the content id, size and
+  whole-file hash the copy matched. A copy is served only while the row's content id is the recorded one and the
+  size agrees. ⚠⚠ A shared file's byte path is keyed by `fileId`, not content, so an owner's edit leaves the old bytes
+  in place: only the record tells them apart. Every writer of that path drops the record before the bytes change
+  (`VerifiedCopies.promote`, `FileBytesPropertyWriter.write`). The promotions share one lock, and a stream re-asks the
+  row under it, so a stream that opened before an owner's edit never promotes over the edit's copy. ⚠
+  `FileBytesPropertyWriter.write` (the legacy entity-block path) is outside that lock: a write landing between a
+  promotion's move and its record could leave a record beside other bytes. The whole-read check below catches it for
+  every durable copy.
+- ⚠⚠ **Every chunk a local read touches is checked, in any order.** The record also keeps each 2 MiB chunk's SHA-256,
+  and `LocalContentSession` reads a touched chunk whole and hashes it before serving a byte of it, as the relay path
+  authenticates every chunk it decrypts. So a seeking player is held to it too. The digests are bound to the
+  manifest: folded as `IncrementalSha256` folds them, they must give the recorded whole-file hash, or the record is
+  not used. A chunk that fails drops the record, so the next open streams from the relay and keeps a good copy.
+  It holds four chunks at most, as a relay stream does.
+- **Who keeps a copy.** Only a property whose `ExternalPropertyWriter.verifiedCopyRecordPath` answers: today a
+  `SharedFile`'s content. ⚠ A personal `File` keeps none: its viewer reads whole through `File.Data`, which caches the
+  bytes at the row's path already, and a record beside a personal path would be stranded by a move or a received
+  delete, which the orphaned-bytes sweep does not know about. ⚠ The web keeps none either: `JsRuntime`'s writer
+  answers `null` on purpose, because its store writes in the background and a record could land before its bytes.
+- **What does not keep one.** A seek-only reader, a prefix (text shows 128 KiB), a stream closed early, a second
+  reader while one is writing the copy, or a disk with less than 256 MiB to spare. None fails the read.
+- ⚠⚠ **A copy ends with the access** (`shared-realm-lifecycle.md` §5.3, threat model T-GR-11). It lives in the realm's
+  byte directory, promotion asks the realm's end count before and after each step, a local stream stops on it, and a
+  shared entity that fell back to the personal runtime is never served locally.
+- ⚠ **Residuals.** A local stream reads by path, so a newer copy promoted while a player has the file open fails its
+  next chunk against the old digests and ends that stream. The one-writer claim is per process, so on iOS route 1 two apps' processes can each write a copy
+  of one file; the lock-held promotion keeps either result whole. Promotion does not `fsync`: a crash right after it
+  can leave a record over a short file, which the size check or the whole-read check then drops.
+- ⚠ **No eviction yet.** A member's copies stay until the share ends. They are a cache (`retention-quota-model.md`
+  tier 3), so dropping one is a re-download, but nothing drops them on a full disk.
+
+Pinned by `SharedFileVerifiedCopySystemTest` (each guard removed in turn goes red) and `FileBytesPropertyWriterTest`.
+
 ## 4. Integrity — what streaming gives up, and what it keeps
 
 The reassemble path verifies the **whole-file hash + total size** before *any* byte surfaces.
@@ -389,6 +434,16 @@ execute them), and every byte shown is still individually authenticated to the r
 of the right file. **Decision S3: the streaming source verifies per-chunk on read; whole-file
 verification stays the contract only on the reassemble path** (open-externally, download-for-
 offline, anything that produces a durable whole-file artifact keeps using the gated applier).
+
+**Amended 2026-11-23 (a shared-folder member's save, `drive-shared-realm-file-model.md` 3d.2c).** A
+durable copy may also come from the stream, under the same whole-file contract. A reader that takes
+the chunks in order is not seeking, so `StreamingContentSession` folds them into the
+`wholeFileHash` chain as they first decrypt, and a last chunk that contradicts the manifest fails
+that read and every later one. A seeking player never reaches the comparison and behaves as before.
+⚠ The chain is **per chunk** (`IncrementalSha256`), so it can only be checked here, where chunk
+boundaries are known. A client reading 256 KiB ranges cannot recompute it.
+⚠ An older Control does not run this check. A newer Drive against it still gets per-chunk
+authentication and an exact-size check, but not the whole-file comparison.
 
 ---
 

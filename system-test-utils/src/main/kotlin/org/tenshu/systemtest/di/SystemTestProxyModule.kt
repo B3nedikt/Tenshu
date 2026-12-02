@@ -46,6 +46,8 @@ import org.tenshu.notifications.client.notificationServiceClientModule
 import org.tenshu.notifications.common.notificationServiceCommonModule
 import org.tenshu.contact.client.contactServiceClientModule
 import org.tenshu.contact.common.contactServiceCommonModule
+import org.tenshu.mail.client.mailServiceClientModule
+import org.tenshu.mail.common.mailServiceCommonModule
 import org.tenshu.home.device.client.homeDeviceServiceClientModule
 import org.tenshu.home.device.common.homeDeviceServiceCommonModule
 import org.tenshu.mia.client.miaServiceClientModule
@@ -123,6 +125,11 @@ fun systemTestProxyModule() = module {
             routineServiceClientModule,
             contactServiceCommonModule,
             contactServiceClientModule,
+            mailServiceCommonModule,
+            mailServiceClientModule,
+            // People's names (`MediaLabel`) and `renamePerson`, which tombstones them.
+            org.tenshu.inference.common.inferenceServiceCommonModule,
+            org.tenshu.inference.client.inferenceServiceClientModule,
             identityServiceCommonModule,
             identityServiceClientModule,
             syncServiceCommonModule,

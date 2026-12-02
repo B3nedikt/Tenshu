@@ -31,6 +31,8 @@ fun perRealmDeviceRelay(
     context: TContext,
     cryptoManager: SyncCryptoManager,
     realm: RealmContext,
+    /** ⚠ Required: without it the relay refuses every write under `ENTITLEMENT_ENFORCE`. */
+    entitlements: SharedRealmEntitlements,
     nowEpochSec: () -> Long,
 ): SyncRelay = RestSyncRelay(
     baseUrl = baseUrl,
@@ -48,4 +50,5 @@ fun perRealmDeviceRelay(
         nowEpochSec = nowEpochSec,
     ),
     ownerIdProvider = { realm.ownerId },
+    entitlementProofProvider = { entitlements.proofHeader(realm) },
 )

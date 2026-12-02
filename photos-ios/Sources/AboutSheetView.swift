@@ -13,11 +13,13 @@ import TenshuSdk
 
 struct AboutSheetView: View {
     let content: AboutSheetContent
+    /// ⚠ The header is worded here: `content.title` is the shared English date.
+    let capturedAtMs: Int64
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(content.title).font(.headline)
+                Text(PhotosDates.capturedAt(capturedAtMs)).font(.headline)
                 Text(content.fileName).font(.footnote).foregroundStyle(.secondary)
 
                 // ⚠ Omitted when empty — a heading that says nothing is not a section.
@@ -25,7 +27,7 @@ struct AboutSheetView: View {
                     heading("Albums")
                     // ⚠ Keyed by the album's id, not its words: two albums can share a name and count.
                     ForEach(content.albums, id: \.albumId) { album in
-                        Text(album.line).font(.subheadline).padding(.vertical, 3)
+                        Text(PhotosWords.albumLine(album.line)).font(.subheadline).padding(.vertical, 3)
                     }
                 }
 
@@ -53,7 +55,7 @@ struct AboutSheetView: View {
             EmptyView()
         case .notOnDevice(let fact):
             // A fact about this device, said in one line — not a failure, and not hidden.
-            Text(fact.message)
+            Text(PhotosWords.say(fact.message))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.top, 12)
@@ -68,20 +70,26 @@ struct AboutSheetView: View {
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text)
+        Text(PhotosWords.say(text))
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.top, 16)
             .padding(.bottom, 4)
     }
 
+    /// ⚠ Only the focal length holds app words. A lens or software value is a product's name.
+    private func value(of row: AboutRow) -> String {
+        let value = row.label == "Focal length" ? PhotosWords.say(row.value) : row.value
+        return row.suffix.map { "\(value)  (\($0))" } ?? value
+    }
+
     private func row(_ row: AboutRow) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(row.label)
+            Text(PhotosWords.say(row.label))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(width: 104, alignment: .leading)
-            Text(row.suffix.map { "\(row.value)  (\($0))" } ?? row.value)
+            Text(value(of: row))
                 .font(.footnote)
                 .textSelection(.enabled)
         }

@@ -50,5 +50,9 @@ describe('MovePicker', () => {
 
     await screen.findByText('Photos')
     expect(screen.getByRole('button', { name: 'Move here' })).toBeDisabled()
+    expect(screen.getByText('Already in this folder.')).toBeTruthy() // and says why
+
+    await userEvent.click(screen.getByText('Photos'))
+    await waitFor(() => expect(screen.queryByText('Already in this folder.')).toBeNull())
   })
 })

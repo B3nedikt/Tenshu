@@ -1,12 +1,25 @@
 # Routines Engine — Evaluating and Executing Automations Locally
 
-**Status:** Draft v0.2 — design, no code (2026-07-28; §4 interface sketch + engine loop
-added to v0.1). Closes the last device-free design
-gap on the Home track: `home-and-mia-apps.md` §9 lists "routines-engine evaluation
-semantics" as deferred, and M2 shipped the *editor* over
-`MockAutomationsRepository` with nothing beneath it. This doc is design-only — it
-introduces no schema, no wire change and no code, so **House Rule #9 is untriggered by the
-doc itself**; RE-1 will owe its own assessment (§3, RE-D10).
+**Status:** **RE-1 – RE-4 and RE-D5 punctual scheduling IMPLEMENTED 2026-07-29/30; RE-5a
+(Mia's "run a routine") 2026-08-26.** The text below is the 2026-07-28 v0.2 design, kept as
+written; §8 marks what each phase shipped and where it left the design. Since then: the
+Activity feed reads `RoutineRun` (2026-08-27), an iPhone stores and lists routines and never
+executes one (RE-D13, 2026-10-02), and a delete leaves every device (tombstone, 2026-11-04).
+RE-1 added only new types, so it owed no format bump.
+
+⚠⚠ **Built is not the same as reachable.** Three things the phases name are not usable yet:
+
+- **Device-event triggers cannot be authored in Home.** The hub runs one (RE-2), but
+  `AutomationProgramMapper.unsupportedReason` refuses the trigger whether or not a hub is
+  paired, so the editor never produces such a routine.
+- **A `Presence` condition always skips.** Nothing outside the tests writes a
+  `PresenceState` row — T-RE-04 owes an opt-in surface before a writer ships — and with no
+  contributors the verdict is `Unknown`, which fails closed.
+- **Geofence triggers, voice-phrase triggers and the `Notify` action are not built.** The
+  editor refuses all three.
+
+⚠ **Nothing here has run against hardware.** The live OS wake (RE-3) and every hub path are
+proven on a fake clock and `SimulatedDeviceBridge` only.
 
 **Scope:** how an automation is evaluated and executed — which device runs it and why,
 how triggers are observed and scheduled, when conditions are read, what an action may be,
@@ -934,19 +947,42 @@ hardware**, on a fake clock plus `SimulatedDeviceBridge`.
   swaps from mock to real behind the seam, desktop first (HD-D5 pattern), with `Presence`
   and `DeviceEvent` triggers editor-gated. Run history + derived `lastRunAt` feed the
   Activity tab. Threat-model amendment: T-RE-01..T-RE-03 + the revocation-suspend rule.
+
+  **RE-1 IMPLEMENTED (2026-07-29, three PRs: schemas + pure core + CRUD, then the §4.9 loop,
+  then Home's Automations tab on Android and desktop).** ⚠ Left out: the `Notify` action,
+  which needs a proxy-authoritative notification type and which the editor refuses. The
+  Activity-feed half landed a month later (follow-up below).
 - **RE-2 — device-event triggers on the hub.** The `LocalDeviceEventSource` seam and the
   bridge-local fast path; the "needs a hub" editor gate goes live; self-trigger suppression
   via the `firing:` `commandId`. System test: simulated motion → light, **with the relay
   stopped**, sub-second.
+
+  **RE-2 IMPLEMENTED (2026-07-29) — engine and hub half only.** The hub hosts
+  `RoutineEventHost` over `LocalDeviceEventSource`, and the safety gate became process-scoped.
+  ⚠⚠ The "needs a hub" editor gate did **not** go live: Home's editor still refuses every
+  device-event trigger, hub or no hub.
 - **RE-3 — multi-device hardening.** RE-D2's claim + 90 s grace + the two-proxy exactly-once,
   fallback and race tests; `programVersion` execution fencing; throttle/`SUSPENDED`/pause-all
   proven; the `punctual` `PlatformScheduler` class + the Android exact-alarm permission flow;
   Android runtime wiring + the smoke gate (`:home-android` already rides it — HD-3).
   ⚠ The live OS wake is the hardware-gated tail.
+
+  **RE-3 IMPLEMENTED (2026-07-29; punctual scheduling 2026-07-30).** ⚠ The roster's tier is
+  coarse — a hub is always-on, everything else is equal — because `Device` carries no power or
+  platform signal; with no hub the winner may be a sleeping phone and routines fire on the
+  90 s fallback. ⚖️ Punctuality shipped as the `Punctual` marker **trait**, not RE-D5's
+  `ScheduleSpec` field (a field would have reshaped a stored composite); on Android it is
+  `AlarmManager`, exact only when the user has granted `SCHEDULE_EXACT_ALARM`. The live OS
+  wake is still unverified on a device.
 - **RE-4 — geofence + presence.** `PresenceState` rows off the location capture plumbing
   (`timeline-movement-capture.md`); geofence triggers, phone-only executors; the `Presence`
   condition un-gated, fail-closed on `Unknown`; T-RE-04's consent surface. ⚠ Real geofence
   delivery is an on-device pass.
+
+  **RE-4 IMPLEMENTED IN PART (2026-07-29) — the `Presence` condition only.** `PresenceState`,
+  the fail-closed `PresenceResolver` and threat-model §8.22 (T-RE-04, T-RE-05) shipped.
+  ⚠⚠ **No writer and no geofence trigger**: nothing reports presence outside the tests, so the
+  condition resolves `Unknown` and skips, and the consent surface T-RE-04 demands is unbuilt.
 - **RE-5 — invocation surfaces.** Mia's routine invocation (MQ-D7 / MQ-3 — a mutating plan
   behind the confirmation cell, inheriting `Pending`/`Failed`/`Unconfirmed` unchanged);
   voice-phrase triggers once the voice pipeline lands; the Skills widening seam (D3), which

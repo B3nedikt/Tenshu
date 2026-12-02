@@ -51,6 +51,30 @@ class MapsViewModelsTest {
         assertEquals(3, s.savedLists.size)
     }
 
+    /** A repository whose places and reachability the test sets. */
+    private class EmptyPlaces(reachable: Boolean?) : app.tenshu.maps.data.PlaceRepository {
+        val places = kotlinx.coroutines.flow.MutableSharedFlow<List<app.tenshu.maps.model.Place>>(replay = 1)
+        private val reach = kotlinx.coroutines.flow.MutableStateFlow(reachable)
+        override fun places() = places
+        override fun savedLists() = kotlinx.coroutines.flow.flowOf(emptyList<app.tenshu.maps.model.SavedList>())
+        override suspend fun place(id: String): app.tenshu.maps.model.Place? = null
+        override suspend fun setSaved(id: String, saved: Boolean) = Unit
+        override fun controlReachable(): kotlinx.coroutines.flow.StateFlow<Boolean?> = reach
+    }
+
+    /** An empty tab may say "no places yet" only after a read reached Control and came back empty. */
+    @Test
+    fun places_emptyIsReal_onlyAfterAReachableRead() = vmTest { vms ->
+        val notLoaded = EmptyPlaces(reachable = true)
+        assertFalse(vms.own(PlacesViewModel(notLoaded)).uiState.value.emptyIsReal, "before the first read")
+
+        val unreachable = EmptyPlaces(reachable = false).also { it.places.tryEmit(emptyList()) }
+        assertFalse(vms.own(PlacesViewModel(unreachable)).uiState.value.emptyIsReal, "read folded to empty")
+
+        val realm = EmptyPlaces(reachable = true).also { it.places.tryEmit(emptyList()) }
+        assertTrue(vms.own(PlacesViewModel(realm)).uiState.value.emptyIsReal, "a real empty realm")
+    }
+
     @Test
     fun places_selectTab() = vmTest { vms ->
         val vm = vms.own(PlacesViewModel(repo))

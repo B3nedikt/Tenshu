@@ -65,7 +65,6 @@ import app.tenshu.home.ui.screens.devices.DevicesViewModel
 import app.tenshu.home.ui.screens.mia.AskMiaScreen
 import app.tenshu.home.ui.screens.placeholder.PlaceholderScreen
 import app.tenshu.ui.layout.AdaptiveNavItem
-import app.tenshu.home.ui.components.RealmStorageBannerHost
 import app.tenshu.home.ui.components.rememberRealmStorageState
 import app.tenshu.ui.layout.AdaptiveNavScaffold
 import app.tenshu.ui.navigation.KmpNavHost
@@ -192,7 +191,6 @@ fun App() {
             SuiteSyncBanner(
                 problem = syncProblem,
                 controlBanner = {},
-                storageBanner = { RealmStorageBannerHost(it) },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 NavContent(backStack, ::pop) { backStack.add(it) }

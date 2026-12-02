@@ -1,8 +1,11 @@
 package org.tenshu.sync.relay.routing
 
+import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -10,7 +13,9 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import java.io.File
+import java.security.MessageDigest
 import java.util.Base64
+import java.util.HexFormat
 import org.tenshu.core.common.RELAY_PROTOCOL_VERSION
 import org.tenshu.core.common.module.coreCommonModule
 import org.tenshu.core.common.parser.BinarySerializer
@@ -25,33 +30,40 @@ import org.tenshu.core.core.TContext
 import org.tenshu.core.security.stubEd25519Signature
 import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.identity.common.identityServiceCommonModule
+import org.tenshu.core.collection.list.toList
 import org.tenshu.sync.DeleteBlock
 import org.tenshu.sync.common.MemberDeviceBinding
 import org.tenshu.sync.common.MembershipCapability
+import org.tenshu.sync.common.MembershipRevocation
 import org.tenshu.sync.common.deviceIdForPublicKey
 import org.tenshu.sync.common.syncServiceCommonModule
 import org.tenshu.sync.relay.RelayConfig
+import org.tenshu.sync.relay.SyncMailbox
 import org.tenshu.sync.relay.auth.KnownDevicesStore
 import org.tenshu.sync.relay.auth.MasterDelegationVerifier
 import org.tenshu.sync.relay.cascadedTombstone
+import org.tenshu.sync.relay.mailbox.ContentBlobStore
+import org.tenshu.sync.relay.mailbox.ContentEdgeRegistry
+import org.tenshu.sync.relay.mailbox.ContentEdgeStore
 import org.tenshu.sync.relay.mailbox.MembershipRegistry
 import org.tenshu.sync.relay.mailbox.MembershipStore
 import org.tenshu.sync.relay.mailbox.RealmStore
+import org.tenshu.sync.relay.seedEdge
 import org.tenshu.sync.relay.storage.RelayDatabase
 import org.tenshu.sync.relay.storage.SqliteMembershipStore
 import org.tenshu.sync.relay.testModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A shared-realm **member** device may revoke only itself through a `Device` tombstone
- * (threat model T-GR-08). Owner and member devices share one registry under the realm's ownerId,
- * the relay cannot verify a tombstone's tag, and the HLC is the sender's choice — so before this
- * guard any member could evict the owner's and every other member's devices from the relay.
+ * A shared-realm **member** device writes nothing into the realm (threat model T-GR-10), and the one
+ * tombstone it may push retires itself (T-GR-08). Owner and member devices share one registry under the
+ * realm's ownerId, the relay cannot verify a tombstone's tag, and the HLC is the sender's choice.
  *
  * The realm is built through the real routes: `POST /sync/realm` for the owner's device and
  * `POST /sync/realm-member/admit` for the member's, as in [MembershipGrantRoutingTest].
@@ -204,41 +216,245 @@ class MemberDeviceTombstoneGuardTest {
     private suspend fun ApplicationTestBuilder.pushDeviceTombstone(
         pusherDeviceId: String,
         pusherKey: ByteArray,
-        revokedDeviceId: String,
+        revokedDeviceId: String?,
+        targetEntityIdHash: String = "device-row-hash",
+        targetEntityType: String = "tenshu/identity/device",
+        cascade: List<String> = emptyList(),
+        // ⚠ Protocol 1: only a legacy push still revokes through a tombstone (§5b R2b); the guard
+        // under test exists for exactly those clients until R5 deletes the side effect.
+        relayProtocolVersion: Int = org.tenshu.sync.relay.TOMBSTONE_REVOKES_PROTOCOL,
     ): HttpStatusCode {
         val block = DeleteBlock.create(
             context = ctx,
-            blockId = "tombstone-$pusherDeviceId-$revokedDeviceId",
+            blockId = "tombstone-$pusherDeviceId-$revokedDeviceId-$targetEntityIdHash-${cascade.size}",
             ownerId = realmId,
             hlc = HybridLogicalClock.create(ctx, Long.MAX_VALUE / 2, 0, pusherDeviceId),
-            targetEntityIdHash = "device-row-hash",
-            targetEntityType = "tenshu/identity/device",
+            targetEntityIdHash = targetEntityIdHash,
+            targetEntityType = targetEntityType,
             revokedDeviceId = revokedDeviceId,
             authTag = ByteArray(32) { 1 },
         )
-        val now = System.currentTimeMillis() / 1000
-        val token = encodeJwt(JwtClaims(realmId, pusherDeviceId, now - 5, now + 60)) { m ->
-            stubEd25519Signature(pusherKey, m)
-        }
         return client.post("/sync/push-tombstone") {
             contentType(ContentType.Application.OctetStream)
-            header("Authorization", "Bearer $token")
-            // ⚠ Protocol 1: only a legacy push still revokes through a tombstone (§5b R2b); the guard
-            // under test exists for exactly those clients until R5 deletes the side effect.
-            setBody(serializer.serialize(cascadedTombstone(ctx, block, relayProtocolVersion = org.tenshu.sync.relay.TOMBSTONE_REVOKES_PROTOCOL)))
+            header("Authorization", "Bearer ${jwtFor(pusherDeviceId, pusherKey)}")
+            setBody(serializer.serialize(cascadedTombstone(ctx, block, cascade, relayProtocolVersion = relayProtocolVersion)))
         }.also { it.bodyAsText() }.status
+    }
+
+    private fun jwtFor(deviceId: String, key: ByteArray): String {
+        val now = System.currentTimeMillis() / 1000
+        return encodeJwt(JwtClaims(realmId, deviceId, now - 5, now + 60)) { m -> stubEd25519Signature(key, m) }
     }
 
     private fun ApplicationTestBuilder.mountRelay(
         knownDevices: KnownDevicesStore,
-        membershipStore: MembershipStore = MembershipStore(),
+        membershipStore: MembershipRegistry = MembershipStore(),
+        contentEdges: ContentEdgeRegistry = ContentEdgeStore(),
+        contentBlobs: ContentBlobStore = ContentBlobStore(),
+        syncMailbox: SyncMailbox = SyncMailbox(),
     ) = application {
         testModule(
             config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
             knownDevices = knownDevices,
             realmStore = RealmStore(),
+            syncMailbox = syncMailbox,
             membershipStore = membershipStore,
+            contentEdgeStore = contentEdges,
+            contentBlobStore = contentBlobs,
         )
+    }
+
+    /** One request to every route that writes into a realm, as [deviceId]. The guard runs before any body is read. */
+    private suspend fun ApplicationTestBuilder.everyWriteRoute(
+        deviceId: String,
+        key: ByteArray,
+    ): Map<String, HttpResponse> {
+        val auth = "Bearer ${jwtFor(deviceId, key)}"
+        val blob = ByteArray(64) { 7 }
+        val ref = "blob-" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(blob))
+        return mapOf(
+            "push" to client.post("/sync/push") { header("Authorization", auth) },
+            "probe" to client.post("/sync/push/probe") { header("Authorization", auth) },
+            "content put" to client.put("/sync/content/$ref") {
+                header("Authorization", auth)
+                contentType(ContentType.Application.OctetStream)
+                setBody(blob)
+            },
+            "declare" to client.post("/sync/content/declare") {
+                header("Authorization", auth)
+                contentType(ContentType.Application.Json)
+                setBody("""{"contents":[{"contentId":"content-a","refs":["$ref"]}]}""")
+            },
+            "reap" to client.post("/sync/content/reap") {
+                header("Authorization", auth)
+                contentType(ContentType.Application.Json)
+                setBody("""{"removals":[]}""")
+            },
+            "grant drop" to client.post("/sync/grant/${"a".repeat(32)}") { header("Authorization", auth) },
+            "share create" to client.post("/share") { header("Authorization", auth) },
+            "share chunk" to client.put("/share/some-share/chunk/0") { header("Authorization", auth) },
+            "share revoke" to client.delete("/share/some-share") { header("Authorization", auth) },
+        )
+    }
+
+    @Test
+    fun aMemberDevice_isRefusedOnEveryRouteThatWritesIntoTheRealm() = testApplication {
+        val blobs = ContentBlobStore()
+        mountRelay(KnownDevicesStore(), contentBlobs = blobs)
+        bootstrapAndAdmitMember()
+
+        everyWriteRoute(memberDeviceId, memberDeviceKey).forEach { (route, response) ->
+            // ⚠⚠ 402 is what stops an installed client's realm drain; a 403 would retry every block each tick.
+            assertEquals(HttpStatusCode.PaymentRequired, response.status, route)
+            assertTrue(response.bodyAsText().contains(MEMBER_WRITE_REFUSED), "$route: ${response.bodyAsText()}")
+        }
+        assertEquals(0L, blobs.bytesUsed(realmId), "a refused chunk stores nothing")
+    }
+
+    @Test
+    fun theOwnersDevice_isNotRefusedByTheMemberGuard() = testApplication {
+        val blobs = ContentBlobStore()
+        mountRelay(KnownDevicesStore(), contentBlobs = blobs)
+        bootstrapAndAdmitMember()
+
+        val responses = everyWriteRoute(ownerDeviceId, ownerDeviceKey)
+        responses.forEach { (route, response) ->
+            assertNotEquals(HttpStatusCode.PaymentRequired, response.status, route)
+            assertFalse(response.bodyAsText().contains(MEMBER_WRITE_REFUSED), route)
+        }
+        assertEquals(HttpStatusCode.NoContent, responses.getValue("probe").status)
+        assertEquals(HttpStatusCode.NoContent, responses.getValue("content put").status)
+        assertEquals(64L, blobs.bytesUsed(realmId), "the owner's chunk landed")
+    }
+
+    @Test
+    fun aMemberCannotClearAContentEdge_throughAnyTombstone() = testApplication {
+        val known = KnownDevicesStore()
+        val edges = ContentEdgeStore()
+        val mailbox = SyncMailbox()
+        mountRelay(known, contentEdges = edges, syncMailbox = mailbox)
+        bootstrapAndAdmitMember()
+        edges.seedEdge(realmId, "shared-file-holder", "data", "content-1")
+        fun edge() = edges.register(realmId, "shared-file-holder", "data")?.contentId
+
+        assertEquals(
+            HttpStatusCode.PaymentRequired,
+            pushDeviceTombstone(
+                memberDeviceId, memberDeviceKey, revokedDeviceId = null,
+                targetEntityIdHash = "shared-file-holder", targetEntityType = "tenshu/file/sharedFile",
+            ),
+            "a tombstone for a shared file",
+        )
+        assertEquals(
+            HttpStatusCode.PaymentRequired,
+            pushDeviceTombstone(
+                memberDeviceId, memberDeviceKey, revokedDeviceId = memberDeviceId,
+                targetEntityIdHash = "shared-file-holder", targetEntityType = "tenshu/file/sharedFile",
+            ),
+            "a shared file's tombstone dressed up as a self-removal",
+        )
+        assertEquals(
+            HttpStatusCode.PaymentRequired,
+            pushDeviceTombstone(memberDeviceId, memberDeviceKey, memberDeviceId, cascade = listOf("shared-file-holder")),
+            "its own Device tombstone carrying a cascade",
+        )
+        assertEquals(
+            HttpStatusCode.PaymentRequired,
+            pushDeviceTombstone(
+                memberDeviceId, memberDeviceKey, memberDeviceId,
+                targetEntityIdHash = "shared-file-holder",
+                relayProtocolVersion = RELAY_PROTOCOL_VERSION,
+            ),
+            "at protocol 2 a Device tombstone retires nothing, so there is nothing for a member to send",
+        )
+        assertEquals("content-1", edge())
+        assertNotNull(known.getPublicKey(realmId, memberDeviceId))
+
+        // ⚠⚠ Accepted, because it retires the member's own device. Its target hash is the sender's choice.
+        assertEquals(
+            HttpStatusCode.OK,
+            pushDeviceTombstone(memberDeviceId, memberDeviceKey, memberDeviceId, targetEntityIdHash = "shared-file-holder"),
+        )
+        assertEquals("content-1", edge(), "a member's self-removal touches no edge")
+        assertNull(known.getPublicKey(realmId, memberDeviceId), "and it did retire the device")
+        // ⚠⚠ A stored tombstone would let the GC sweep drop the body of the row it targets.
+        assertTrue(mailbox.getTombstones(realmId, 0L).tombstones.toList().isEmpty(), "and nothing was stored")
+    }
+
+    /**
+     * ⚠⚠ `/revoke` appends, then an admission's re-check sees the revocation, then `/revoke` snapshots.
+     * If the re-check cleared the authority's rows without purging its devices, the snapshot would be
+     * empty and the member's **other** device would stay registered, reading as an owner device.
+     */
+    @Test
+    fun anAdmissionThatSeesARevocation_purgesTheMembersOtherDevicesToo() = testApplication {
+        val known = KnownDevicesStore()
+        val real = MembershipStore()
+        var appendDuringNextAdmission = false
+        val racing = object : MembershipRegistry by real {
+            override fun recordAdmission(realmId: String, memberAuthorityPublicKey: ByteArray, deviceId: String) {
+                real.recordAdmission(realmId, memberAuthorityPublicKey, deviceId)
+                if (!appendDuringNextAdmission) return
+                appendDuringNextAdmission = false
+                val revokedAt = 5_000L
+                real.appendRevocation(
+                    MembershipRegistry.RevocationRecord(
+                        realmId, memberAuthorityPublicKey, 0L, revokedAt,
+                        stubEd25519Signature(masterKey, MembershipRevocation.message(realmId, memberAuthorityPublicKey, 0L, revokedAt)),
+                    ),
+                )
+            }
+        }
+        mountRelay(known, membershipStore = racing)
+        bootstrapAndAdmitMember()
+        val secondKey = "bob-second-device-key".encodeToByteArray().copyOf(32)
+        val secondId = deviceIdForPublicKey(secondKey)
+
+        appendDuringNextAdmission = true
+        assertEquals(HttpStatusCode.Forbidden, admitUnderMemberAuthority(secondId, secondKey, boundAt = 3_000L))
+        // The rest of `/revoke`, which now finds whatever the re-check left.
+        real.admittedDevices(realmId, memberAuthority).forEach { known.revoke(realmId, it) }
+        real.clearAdmissions(realmId, memberAuthority)
+
+        assertNull(known.getPublicKey(realmId, memberDeviceId), "the member's first device is gone")
+        assertNull(known.getPublicKey(realmId, secondId), "and so is the one being admitted")
+    }
+
+    /**
+     * ⚠⚠ `/revoke` running between an admission's two writes: it snapshots the admission, finds no key
+     * to purge, and clears the row. The key then lands with no admission row, so the device would read
+     * as an OWNER device and pass every member guard.
+     */
+    @Test
+    fun aRevocationRacingAnAdmission_leavesNoDeviceThatReadsAsAnOwner() = testApplication {
+        val known = KnownDevicesStore()
+        val real = MembershipStore()
+        var revokeDuringNextAdmission = false
+        val racing = object : MembershipRegistry by real {
+            override fun recordAdmission(realmId: String, memberAuthorityPublicKey: ByteArray, deviceId: String) {
+                real.recordAdmission(realmId, memberAuthorityPublicKey, deviceId)
+                if (!revokeDuringNextAdmission) return
+                revokeDuringNextAdmission = false
+                val revokedAt = 5_000L
+                real.appendRevocation(
+                    MembershipRegistry.RevocationRecord(
+                        realmId, memberAuthorityPublicKey, 0L, revokedAt,
+                        stubEd25519Signature(masterKey, MembershipRevocation.message(realmId, memberAuthorityPublicKey, 0L, revokedAt)),
+                    ),
+                )
+                real.admittedDevices(realmId, memberAuthorityPublicKey).forEach { known.revoke(realmId, it) }
+                real.clearAdmissions(realmId, memberAuthorityPublicKey)
+            }
+        }
+        mountRelay(known, membershipStore = racing)
+        bootstrapAndAdmitMember()
+        val secondKey = "bob-second-device-key".encodeToByteArray().copyOf(32)
+        val secondId = deviceIdForPublicKey(secondKey)
+
+        revokeDuringNextAdmission = true
+        assertEquals(HttpStatusCode.Forbidden, admitUnderMemberAuthority(secondId, secondKey, boundAt = 3_000L))
+
+        assertNull(known.getPublicKey(realmId, secondId), "a device admitted across a revocation is not left registered")
     }
 
     @Test
@@ -247,9 +463,7 @@ class MemberDeviceTombstoneGuardTest {
         mountRelay(knownDevices)
         bootstrapAndAdmitMember()
 
-        // Accepted and stored (an honest client never sends this; refusing would change nothing
-        // for peers, which never pull a shared realm's tombstones) — but it revokes nothing.
-        assertEquals(HttpStatusCode.OK, pushDeviceTombstone(memberDeviceId, memberDeviceKey, ownerDeviceId))
+        assertEquals(HttpStatusCode.PaymentRequired, pushDeviceTombstone(memberDeviceId, memberDeviceKey, ownerDeviceId))
         assertNotNull(knownDevices.getPublicKey(realmId, ownerDeviceId), "the owner's device stays registered")
         assertFalse(knownDevices.wasRemoved(realmId, ownerDeviceId), "and is not written to the removal ledger")
     }

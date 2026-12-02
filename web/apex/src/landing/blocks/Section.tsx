@@ -54,6 +54,7 @@ export function Section({
   tone = 'plain',
   divider = true,
   screen = false,
+  wide = false,
   children,
 }: {
   readonly id?: string
@@ -64,6 +65,9 @@ export function Section({
   // children can grow to centre vertically and pin a footer affordance
   // to the bottom. The `3.5rem` offset matches the header's `h-14`.
   readonly screen?: boolean
+  // The hero's wider shell: from 64rem it lays out in two columns (hero.css), which the default
+  // max-w-5xl would squeeze into the middle of a laptop screen.
+  readonly wide?: boolean
   readonly children: ReactNode
 }) {
   const bg =
@@ -75,7 +79,7 @@ export function Section({
   const innerLayout = screen ? 'flex flex-1 flex-col py-10' : 'py-16 sm:py-20'
   return (
     <section id={id} className={`${bg} ${border} ${sectionLayout}`}>
-      <div className={`mx-auto w-full max-w-5xl px-6 ${innerLayout}`}>{children}</div>
+      <div className={`mx-auto w-full ${wide ? 'max-w-[92rem] px-6 lg:px-8' : 'max-w-5xl px-6'} ${innerLayout}`}>{children}</div>
     </section>
   )
 }

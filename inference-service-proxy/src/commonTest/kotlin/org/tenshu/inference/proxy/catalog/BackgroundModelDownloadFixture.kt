@@ -92,6 +92,11 @@ internal class DownloadDisk(private val disk: InMemoryFileDatabase = InMemoryFil
     var whileAskedForSpace: () -> Unit = {}
 
     override fun availableSpaceBytes(): Long? = free.also { whileAskedForSpace() }
+
+    /** What a user's request may use beside [free] (purgeable space); `null` = the same as [free]. */
+    var forUserRequest: Long? = null
+
+    override fun availableSpaceForUserRequestBytes(): Long? = (forUserRequest ?: free).also { whileAskedForSpace() }
 }
 
 /**

@@ -106,6 +106,20 @@ class FaceRejections(
     }
 
     /**
+     * Moves every rejection of [from] to [to], ignoring case (a person rename or merge, D6: a merge
+     * asserts one person, so "not Anna" is "not Anne").
+     * @return how many records moved.
+     * @throws RejectionsUnreadable rather than rewrite a file it could not read.
+     */
+    suspend fun rename(from: String, to: String): Int = lock.withLock {
+        val current = loaded()
+        val moved = current.count { it.name.equals(from, ignoreCase = true) }
+        if (moved == 0) return@withLock 0
+        persist(current.map { if (it.name.equals(from, ignoreCase = true)) it.copy(name = to) else it }.distinct())
+        moved
+    }
+
+    /**
      * Drops everything, the file included, readable or not. ⚠ Overwritten before deleted: see
      * `DefaultFaceTemplateStore.clear`.
      */

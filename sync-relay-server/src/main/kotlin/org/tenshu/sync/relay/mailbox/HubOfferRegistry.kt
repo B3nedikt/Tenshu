@@ -55,17 +55,34 @@ interface HubOfferRegistry {
     /**
      * Store (or replace — re-arming) the offer for [pairingSecretHash]. [expiresAtMs]
      * bounds serving (the hub's arming window + grace).
+     *
+     * Returns false when the store already holds [MAX_LIVE_HUB_OFFERS] **live** offers under other
+     * hashes; nothing is stored then. Re-arming a hash that is already present always succeeds.
+     *
+     * ⚠⚠ The cap is the bound, not the TTL (T-P-18). The route is anonymous and the key is
+     * caller-chosen, so without a cap the number of entries is whatever a caller cares to post
+     * inside one TTL. An implementation must also drop expired entries before it refuses, so that
+     * a flood which has stopped does not keep hubs out until the next sweep.
      */
     fun post(
         pairingSecretHash: String,
         offer: HubOffer,
         expiresAtMs: Long,
         nowMs: Long = System.currentTimeMillis(),
-    )
+    ): Boolean
 
     /** Phone fetch. [Fetch.Found] only while live — and the entry is consumed by it. */
     fun consume(pairingSecretHash: String, nowMs: Long = System.currentTimeMillis()): Fetch
 
     /** Drop expired entries. Returns the count dropped. */
     fun gcSweep(nowMs: Long = System.currentTimeMillis()): Int
+
+    companion object {
+        /**
+         * Live offers held at once, relay-wide. Each is about 1.2 KiB at most (a 32-byte key, a
+         * 64-byte signature, an id and a sealed name of at most 1 KiB), so the whole store is
+         * bounded near 5 MiB. Far above honest use: a hub is armed for minutes, once in its life.
+         */
+        const val MAX_LIVE_HUB_OFFERS = 4_096
+    }
 }

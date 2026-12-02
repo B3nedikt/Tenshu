@@ -33,6 +33,11 @@ import org.tenshu.preference.common.preferenceServiceCommonModule
 import app.tenshu.reachability.realmPresence
 import org.tenshu.core.get
 import org.tenshu.sync.client.syncService
+import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.schemaFence
+import org.tenshu.sync.fencedServices
+import org.tenshu.sync.isControlHosted
+import kotlinx.coroutines.flow.map
 import org.tenshu.sync.getSyncStatus
 import org.tenshu.sync.getUnlockStatus
 
@@ -138,6 +143,17 @@ val miaClientModule = module {
             // than saying "can't reach Control" — wrong and unactionable, since the proxy is
             // answering and refusing.
             get<MutableSchemaSkewSource>().bind(get<SchemaAnnouncer>(), get<CoroutineScope>())
+            // §29: this device's realm pull fence and who hosts the runtime, on the same source as
+            // the announce verdict, as every sibling app binds them. ⚠ On iOS route 1 this module
+            // is not used: `MiaLocalRuntime` reads its own verdict (`core-schema-skew-surface.md` §8.9).
+            get<MutableSchemaSkewSource>().bindHost(
+                it.syncService.runtimeIdentity().map { identity -> identity.isControlHosted() },
+                get<CoroutineScope>(),
+            )
+            get<MutableSchemaSkewSource>().bindFence(
+                it.syncService.schemaFence().map { status -> status?.fencedServices() ?: emptyList() },
+                get<CoroutineScope>(),
+            )
             get<SchemaAnnouncer>()
         }
     }
@@ -152,16 +168,16 @@ val miaClientModule = module {
 
     // Mia's one Control-reachability engine (`ADR 0025`).
     //
-    // ⚠⚠ **No `schemaFence` / `proxyHost`**, so a fenced Mia renders no banner. Both read
-    // `syncService`, which [miaSchemaConfigs] registers (for ADR 0025 §Decision 8's not-set-up
-    // wall), so `Fenced` is a DI line away rather than a schema-set change; wiring it is a
-    // separate decision. `Skew` works: its verdict comes from the announce direction, not from a
-    // sync read.
+    // ⚠⚠ `schemaFence` and `proxyHost` are wired (§29), so a fenced device shows the shell's
+    // fence strip before anyone asks, and the answer's own note (§26) says it again per answer.
+    // Without them a fenced Mia looked healthy until a question came back stale.
     single {
         miaControlReachability(
             get<TenshuClient>(),
             probeScope = get(),
             schemaSkew = get<MutableSchemaSkewSource>().flow,
+            schemaFence = get<MutableSchemaSkewSource>().fence,
+            proxyHost = get<MutableSchemaSkewSource>().host,
             // ADR 0025 §Decision 8: Control installed and answering, no realm on this device → the
             // wall. The same two reads as Control's landing router; `get()` throws on a failed read,
             // which the engine reads as "cannot tell".

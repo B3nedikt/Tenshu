@@ -215,24 +215,24 @@ struct SignInView: View {
 // `verify` calls `bindOwner` — which supersedes the account's live owner rather than creating a
 // second account. Copy that promised "create" hid the one fact that reassures someone re-binding
 // after a lost device: same account, same plan, no second charge (§3.7).
+// ⚠ Every value goes through `String(localized:)` (`NSLocalizedString` where it is a format): the
+// views show these through `Text(String)`, which is verbatim, so a bare literal stays English in
+// German. A new entry needs the same, plus its German in `Resources/Localizable.xcstrings`.
 enum SignInStrings {
-    static let legalNotice =
-        "By continuing you accept our terms of use and confirm that you are 16 or older. "
-        + "How we handle your data is explained in our privacy policy."
-    static let termsLink = "Terms of use"
-    static let title = "Sign in or create"
-    static let heading = "Sign in or create your free Tenshu account"
-    static let body =
-        "Already have a Tenshu account? Enter the same email. You'll be signed back in on this device, with your plan and storage unchanged. We use your email only to verify you're a real person and to recover your account if you lose your devices. We never see your files."
-    static let emailLabel = "Email address"
-    static let submit = "Email me a code"
-    static let sending = "Sending…"
-    static let codeHeading = "Enter your code"
-    static let codeBody = "We emailed a 6-digit code to %@. Enter it below to finish."
-    static let codeLabel = "6-digit code"
-    static let verify = "Verify"
-    static let verifying = "Verifying…"
-    static let resend = "Send a new code"
-    static let resent = "A new code is on its way."
-    static let editEmail = "Use a different email"
+    static let legalNotice = String(localized: "By continuing you accept our terms of use and confirm that you are 16 or older. How we handle your data is explained in our privacy policy.")
+    static let termsLink = String(localized: "Terms of use")
+    static let title = String(localized: "Sign in or create")
+    static let heading = String(localized: "Sign in or create your free Tenshu account")
+    static let body = String(localized: "Already have a Tenshu account? Enter the same email. You'll be signed back in on this device, with your plan and storage unchanged. We use your email only to verify you're a real person and to recover your account if you lose your devices. We never see your files.")
+    static let emailLabel = String(localized: "Email address")
+    static let submit = String(localized: "Email me a code")
+    static let sending = String(localized: "Sending…")
+    static let codeHeading = String(localized: "Enter your code")
+    static let codeBody = NSLocalizedString("We emailed a 6-digit code to %@. Enter it below to finish.", comment: "Control SignInStrings.codeBody")
+    static let codeLabel = String(localized: "6-digit code")
+    static let verify = String(localized: "Verify")
+    static let verifying = String(localized: "Verifying…")
+    static let resend = String(localized: "Send a new code")
+    static let resent = String(localized: "A new code is on its way.")
+    static let editEmail = String(localized: "Use a different email")
 }

@@ -2,9 +2,11 @@ package app.tenshu.fit.ui.screens.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tenshu.fit.data.CurrentDay
 import app.tenshu.fit.data.FitRepository
 import app.tenshu.fit.data.HealthPermissionRequester
 import app.tenshu.fit.model.CategoryId
+import app.tenshu.fit.model.ChartMath
 import app.tenshu.fit.model.DailyAggregate
 import app.tenshu.fit.model.FitFormat
 import app.tenshu.fit.model.Goals
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import org.tenshu.core.common.util.bestEffort
 
 data class HomeUiState(
@@ -93,6 +96,8 @@ class HomeViewModel(
     val waitingWillFix: StateFlow<Boolean> = repository.waitingWillFix()
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    private val currentDay = CurrentDay(repository)
+
     init {
         viewModelScope.launch {
             combine(
@@ -100,12 +105,14 @@ class HomeViewModel(
                 repository.goals(),
                 repository.workouts(),
                 repository.importStatus(),
-            ) { aggregatesLoad, goals, workouts, importStatus ->
+                currentDay.value,
+            ) { aggregatesLoad, goals, workouts, importStatus, day ->
                 // ⚠ A failed read keeps the previous figures and only changes the phase. Rebuilding
                 // the state from `emptyList()` here would paint 0 steps / 0 active minutes over
                 // real data — the ring reading zero is a *claim about the user's day*, not a
-                // neutral placeholder.
-                val previous = _uiState.value
+                // neutral placeholder. Past midnight those figures are no longer today's, so they
+                // are dropped rather than shown under the Today heading.
+                val previous = _uiState.value.withoutFiguresFromBefore(day)
                 when (aggregatesLoad) {
                     ListLoadState.Loading -> previous.copy(load = ListLoadPhase.LOADING)
                     ListLoadState.Failed -> previous.copy(
@@ -116,11 +123,17 @@ class HomeViewModel(
                     )
                     is ListLoadState.Loaded -> {
                         val aggregates = aggregatesLoad.items
-                        val week = aggregates.takeLast(7)
-                        val previousWeek = aggregates.dropLast(7).takeLast(7)
+                        // ⚠ An empty store stays `today = null`: that is Home's first-run state.
+                        val fortnight = if (aggregates.isEmpty()) {
+                            emptyList()
+                        } else {
+                            ChartMath.calendarDays(aggregates, endingOn = day, count = 14)
+                        }
+                        val week = fortnight.takeLast(7)
+                        val previousWeek = fortnight.dropLast(7)
                         HomeUiState(
                             load = ListLoadPhase.LOADED,
-                            today = aggregates.lastOrNull(),
+                            today = week.lastOrNull(),
                             goals = goals,
                             week = week,
                             weekDeltaPercent = FitFormat.weekDeltaPercent(
@@ -137,6 +150,13 @@ class HomeViewModel(
             }.collect { _uiState.value = it }
         }
     }
+
+    /** Keeps Home on the current date until cancelled; a screen runs this while it is visible. */
+    suspend fun followToday() = currentDay.follow()
+
+    private fun HomeUiState.withoutFiguresFromBefore(day: LocalDate): HomeUiState =
+        if (today == null || today.date == day) this
+        else copy(today = null, week = emptyList(), weekDeltaPercent = null)
 
     /**
      * The banner's "Try again". When the blocker is a missing grant, re-importing would fail for

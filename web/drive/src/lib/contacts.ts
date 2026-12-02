@@ -2,6 +2,7 @@
 // sharing.md). The handshake ops live on the apex (lib/proxy); these are the
 // browser-local bits the React layer owns per House Rule #5.
 
+import type { TFunction } from 'i18next'
 import type { CompleteResult } from '@tenshu/sdk/contact'
 
 // Display form of a full-hex identity fingerprint: the leading 15 hex chars as
@@ -51,17 +52,16 @@ export function writeOwnDisplayName(name: string): void {
 // `error_invite_code_not_shown`); for 'responseChanged' the remedy IS the message — a retry
 // refuses the same way, so "try again" would be wrong.
 export function completionFailureCopy(
+  t: TFunction,
   result: CompleteResult,
   action: 'accept' | 'decline',
 ): string {
   switch (result.outcome) {
     case 'responseChanged':
-      return 'The reply to this invite changed after it was shown, so nothing was saved. Decline this invite and send a new one.'
+      return t('completion.responseChanged')
     case 'codeNotShown':
-      return 'There is no code to confirm for this invite yet. Try again in a moment.'
+      return t('completion.codeNotShown')
     default:
-      return action === 'accept'
-        ? "Couldn't complete the connection. Try again."
-        : "Couldn't decline. Try again."
+      return action === 'accept' ? t('completion.acceptFailed') : t('completion.declineFailed')
   }
 }

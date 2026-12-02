@@ -133,7 +133,7 @@ class RelationSliceSnapshot(
             relationId: String,
             sliceKey: String,
         ): String = "blob-" + sha256(
-            "snapshot:$realmId:$relationId:$sliceKey".encodeToByteArray()
+            "$SLICE_REF_DOMAIN$realmId:$relationId:$sliceKey".encodeToByteArray()
         ).toHexLower()
 
         /**

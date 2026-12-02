@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import type { ContactItem } from '@tenshu/sdk/contact'
 import type { MemberItem, PendingGrantItem } from '@tenshu/sdk/membership'
 import type { InboundRealmItem } from '@tenshu/sdk/sharedFiles'
@@ -27,6 +28,7 @@ import { ScanInviteFlow } from './ScanInviteFlow'
 // person (a link opened on the apex redeems on its own). The inviter's side lives on each folder's
 // Share screen (`ManageAccessView`); contacts themselves belong to the Contacts app.
 export function SharedWithMeView() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [scanning, setScanning] = useState(false)
   const [joined, setJoined] = useState<{ grantor: string; realmId: string } | null>(null)
@@ -54,11 +56,11 @@ export function SharedWithMeView() {
 
   function petname(fingerprint: string): string {
     const match = contacts.find((c: ContactItem) => c.fingerprint === fingerprint)
-    return match?.displayName || 'A contact'
+    return match?.displayName || t('withMe.aContact')
   }
 
   function realmLabel(realm: InboundRealmItem): string {
-    return realm.name || 'Shared folder'
+    return realm.name || t('withMe.sharedFolder')
   }
 
   // Browsing a realm takes over the whole tab.
@@ -87,14 +89,14 @@ export function SharedWithMeView() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-text-2">Folders other people have shared with you.</p>
+        <p className="text-sm text-text-2">{t('withMe.intro')}</p>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setScanning(true)}
             className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-3"
           >
-            Scan invite
+            {t('withMe.scan')}
           </button>
           <button
             type="button"
@@ -102,7 +104,7 @@ export function SharedWithMeView() {
             disabled={pendingQuery.isFetching}
             className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-3 disabled:opacity-50"
           >
-            {pendingQuery.isFetching ? 'Checking…' : 'Check for shares'}
+            {pendingQuery.isFetching ? t('withMe.checking') : t('withMe.check')}
           </button>
         </div>
       </div>
@@ -121,7 +123,7 @@ export function SharedWithMeView() {
       {pending.length > 0 && (
         <section>
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-3">
-            Pending
+            {t('withMe.pending')}
           </h2>
           <div className="overflow-hidden rounded-xl border border-line">
             <ul className="divide-y divide-line">
@@ -141,15 +143,15 @@ export function SharedWithMeView() {
 
       <section>
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-3">
-          Shared folders
+          {t('withMe.heading')}
         </h2>
         <div className="overflow-hidden rounded-xl border border-line">
           {realmsQuery.isPending ? (
-            <Message>Loading…</Message>
+            <Message>{t('common.loading')}</Message>
           ) : realmsQuery.isError ? (
             <Message tone="error">{String(realmsQuery.error)}</Message>
           ) : realms.length === 0 ? (
-            <Message>Nothing shared with you yet.</Message>
+            <Message>{t('withMe.empty')}</Message>
           ) : (
             <ul className="divide-y divide-line">
               {realms.map((realm) => (
@@ -165,7 +167,7 @@ export function SharedWithMeView() {
                     <span className="min-w-0 flex-1 truncate text-sm text-text">
                       {realmLabel(realm)}
                     </span>
-                    <span className="shrink-0 text-xs text-text-3">Open</span>
+                    <span className="shrink-0 text-xs text-text-3">{t('common.open')}</span>
                   </button>
                 </li>
               ))}
@@ -196,6 +198,7 @@ function PendingGrantRow({
   onAccept: () => Promise<void>
   onDecline: () => Promise<void>
 }) {
+  const { t } = useTranslation()
   const [busy, setBusy] = useState<'accept' | 'decline' | null>(null)
 
   async function run(which: 'accept' | 'decline', fn: () => Promise<void>) {
@@ -211,7 +214,7 @@ function PendingGrantRow({
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm text-text">
-          <strong>{grantor}</strong> shared a folder with you
+          {t('withMe.sharedWithYou', { name: grantor })}
         </p>
         <p className="truncate font-mono text-xs text-text-3">
           {displayFingerprint(grant.grantorFingerprint)}
@@ -223,7 +226,7 @@ function PendingGrantRow({
         onClick={() => run('decline', onDecline)}
         className="shrink-0 rounded-lg px-2.5 py-1 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50"
       >
-        {busy === 'decline' ? 'Declining…' : 'Decline'}
+        {busy === 'decline' ? t('common.declining') : t('common.decline')}
       </button>
       <button
         type="button"
@@ -231,7 +234,7 @@ function PendingGrantRow({
         onClick={() => run('accept', onAccept)}
         className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
       >
-        {busy === 'accept' ? 'Joining…' : 'Accept'}
+        {busy === 'accept' ? t('withMe.joining') : t('withMe.accept')}
       </button>
     </li>
   )
@@ -249,6 +252,7 @@ function JoinedRealm({
   realmId: string
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const { data, isPending } = useQuery({
     queryKey: queryKeys.realmMembers(realmId),
     queryFn: () => realmMembers(realmId),
@@ -259,29 +263,28 @@ function JoinedRealm({
     <section className="rounded-xl border border-success/30 bg-success/10 p-4">
       <div className="flex items-start justify-between">
         <p className="text-sm text-success">
-          You joined the folder <strong>{grantor}</strong> shared. Its files will appear here in a
-          future update.
+          {t('withMe.joined', { name: grantor })}
         </p>
         <button
           type="button"
           onClick={onClose}
           className="shrink-0 rounded-lg px-2 py-1 text-sm font-medium text-success hover:bg-success/10"
         >
-          Dismiss
+          {t('common.dismiss')}
         </button>
       </div>
       <div className="mt-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-success">Members</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-success">{t('withMe.members')}</h3>
         {isPending ? (
-          <p className="mt-1 text-sm text-success">Loading…</p>
+          <p className="mt-1 text-sm text-success">{t('common.loading')}</p>
         ) : members.length === 0 ? (
-          <p className="mt-1 text-sm text-success">Just you, for now.</p>
+          <p className="mt-1 text-sm text-success">{t('withMe.justYou')}</p>
         ) : (
           <ul className="mt-1 space-y-0.5">
             {members.map((m: MemberItem) => (
               <li key={m.memberId} className="text-sm text-success">
-                {m.displayName || 'Unnamed'}
-                {m.role === 'owner' && <span className="text-success"> · owner</span>}
+                {m.displayName || t('common.unnamed')}
+                {m.role === 'owner' && <span className="text-success"> · {t('common.owner')}</span>}
               </li>
             ))}
           </ul>

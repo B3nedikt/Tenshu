@@ -89,4 +89,17 @@ class CommerceConfigTest {
         assertEquals(null, founder.expiresAtMs)
         assertEquals(1700000000000L, config.redemptionSeeds[1].expiresAtMs)
     }
+
+    /** ⚠⚠ SL-8's D14: the due row's rounding is a dev knob only; in production a day keeps the row unlinkable. */
+    @Test
+    fun theDueRounding_isHonouredInDevModeOnly_andNeverPastADay() {
+        val day = org.tenshu.commerce.store.ErasedAccounts.DAY_MS
+        assertEquals(60_000L, CommerceConfig.fromEnv(env(mapOf("ACCOUNT_CLOSURE_DUE_ROUNDING_MS" to "60000"))).accountClosureDueRoundingMs)
+        assertEquals(
+            day,
+            CommerceConfig.fromEnv(env(mapOf("DEV_MODE" to "false", "ACCOUNT_CLOSURE_DUE_ROUNDING_MS" to "60000"))).accountClosureDueRoundingMs,
+        )
+        assertEquals(day, CommerceConfig.fromEnv(env(mapOf("ACCOUNT_CLOSURE_DUE_ROUNDING_MS" to "${day * 2}"))).accountClosureDueRoundingMs)
+        assertEquals(day, CommerceConfig.fromEnv { null }.accountClosureDueRoundingMs)
+    }
 }

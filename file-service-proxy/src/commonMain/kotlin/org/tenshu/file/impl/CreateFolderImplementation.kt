@@ -50,6 +50,7 @@ internal class CreateFolderImplementation(
     }
 
     internal fun createFolder(executionContext: ExecutionContext, path: String): TResult<Data?> {
+        executionContext.refuseDotSegments(CreateFolder.Params.PATH, path)
 
         val dataId = DataId.StringDataId.create(
             context = executionContext.context,
@@ -64,6 +65,9 @@ internal class CreateFolderImplementation(
                 )
             )
         }
+        // After the already-exists answer, which is what `/` itself gets: this refuses the nameless
+        // keys (`""`, `//`) no row may be stored under.
+        executionContext.refuseStructuralFolder(CreateFolder.Params.PATH, path)
 
         // …and somewhere to hang it. Without this, `/Photos/a/b` with no `/Photos/a` wrote a
         // folder that no listing could show (see `requireParentFolder`).

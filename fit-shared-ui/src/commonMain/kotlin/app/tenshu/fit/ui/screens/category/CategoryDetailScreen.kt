@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.tenshu.fit.ui.components.FollowToday
 import app.tenshu.fit.model.ChartRange
 import app.tenshu.fit.model.FitFormat
 import app.tenshu.fit.shared.resources.Res
@@ -113,6 +114,7 @@ fun CategoryDetailScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    FollowToday(viewModel, viewModel::followToday)
     Column(Modifier.fillMaxSize()) {
         FitTopBar(title = stringResource(titleFor(state.metric)), onBack = onBack)
         // Vitals' reading picker. Above the mode branch, so it survives an Empty metric: blood

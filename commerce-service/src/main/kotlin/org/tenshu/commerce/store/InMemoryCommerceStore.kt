@@ -1,6 +1,7 @@
 package org.tenshu.commerce.store
 
 import java.util.UUID
+import org.tenshu.core.common.entitlement.RealmMasterProof
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
@@ -11,7 +12,14 @@ import java.util.concurrent.atomic.AtomicLong
  * key→row maps; owner-binding mutations (read-modify-write across the binding list) are guarded by
  * [ownerLock] so the supersede is atomic.
  */
-class InMemoryCommerceStore : CommerceStore {
+class InMemoryCommerceStore(
+    /** As [PostgresCommerceStore]'s: what a due row's closure time is rounded up to. */
+    private val dueRoundingMs: Long = ErasedAccounts.DAY_MS,
+) : CommerceStore {
+
+    init {
+        require(dueRoundingMs in 1L..ErasedAccounts.DAY_MS) { "dueRoundingMs must be within 1 ms and a day" }
+    }
 
     private val accountsById = ConcurrentHashMap<String, Account>()
     private val accountIdByEmail = ConcurrentHashMap<String, String>()
@@ -29,6 +37,14 @@ class InMemoryCommerceStore : CommerceStore {
     private val creditNoteCounter = AtomicLong(0)
     private val creditNoteLock = Any()
     private val stripeEvents = ConcurrentHashMap.newKeySet<String>()
+    private data class RealmAllowance(val accountId: String, val bytes: Long, val proof: RealmMasterProof? = null)
+
+    /** `realm_closure_due`: realm id → (closure time, proof). ⚠ No account id, like the table. */
+    private val realmClosuresDue = HashMap<String, Pair<Long, RealmMasterProof>>()
+    private val realmAllowances = HashMap<String, RealmAllowance>()
+    private val realmAllowanceLock = Any()
+    private val realmReleases = HashMap<String, PendingRealmRelease>()
+    private val releasedRealms = HashMap<String, Long>()
 
     override fun createAccount(
         emailNormalised: String,
@@ -91,7 +107,102 @@ class InMemoryCommerceStore : CommerceStore {
         verifications.remove(ErasedAccounts.otpFailuresKey(email))
         sessions.values.removeIf { it.accountId == accountId }
         marketingConsents.remove(accountId)
+        synchronized(realmAllowanceLock) {
+            // ⚠⚠ §7.2: a share with a stored proof is erased after the grace, so it moves to the due table, without
+            // the account id; the rest go, as before.
+            val closedAt = ErasedAccounts.dueClosedAt(accountsById.getValue(accountId).closedAt!!, dueRoundingMs)
+            realmAllowances.filterValues { it.accountId == accountId }.forEach { (realmId, row) ->
+                row.proof?.let { proof -> realmClosuresDue.putIfAbsent(realmId, closedAt to proof) }
+            }
+            realmAllowances.values.removeIf { it.accountId == accountId }
+        }
         return true
+    }
+
+    override fun reserveRealmAllowance(
+        accountId: String,
+        realmId: String,
+        requestedBytes: Long,
+        limitBytes: Long,
+        nowMs: Long,
+        proof: RealmMasterProof?,
+    ): RealmAllowanceResult = synchronized(realmAllowanceLock) {
+        if (realmId in releasedRealms) return RealmAllowanceResult.Released
+        if (requestedBytes > limitBytes) return RealmAllowanceResult.LimitReached
+        val existing = realmAllowances[realmId]
+        if (existing != null && existing.accountId != accountId &&
+            accountsById[existing.accountId]?.status != AccountStatus.Closed
+        ) {
+            return RealmAllowanceResult.HeldByAnotherAccount
+        }
+        val current = existing?.takeIf { it.accountId == accountId }?.bytes ?: 0L
+        val others = realmAllowances.entries
+            .filter { it.key != realmId && it.value.accountId == accountId }
+            .sumOf { it.value.bytes }
+        val target = maxOf(current, requestedBytes)
+        if (target > limitBytes - others) return RealmAllowanceResult.LimitReached
+        // A row gains its proof at its next renewal, and keeps the last one it had if a caller sends none.
+        realmAllowances[realmId] = RealmAllowance(accountId, target, proof ?: existing?.proof)
+        // §7.2: the master key's holder is back; the share carries on.
+        realmClosuresDue.remove(realmId)
+        RealmAllowanceResult.Granted(target)
+    }
+
+    override fun totalRealmAllowanceBytes(accountId: String): Long = synchronized(realmAllowanceLock) {
+        realmAllowances.values.filter { it.accountId == accountId }.sumOf { it.bytes }
+    }
+
+    override fun isRealmReleased(realmId: String): Boolean = synchronized(realmAllowanceLock) { realmId in releasedRealms }
+
+    override fun isKnownShare(realmId: String): Boolean = synchronized(realmAllowanceLock) {
+        realmId in realmAllowances || realmId in realmClosuresDue || realmId in releasedRealms
+    }
+
+    override fun markRealmReleasing(release: PendingRealmRelease) {
+        synchronized(realmAllowanceLock) {
+            // A newer stop's mark is never replaced by an older one's.
+            val kept = realmReleases[release.realmId]
+            if (kept == null || kept.deletedAt <= release.deletedAt) realmReleases[release.realmId] = release
+        }
+    }
+
+    override fun pendingRealmReleases(): List<PendingRealmRelease> =
+        synchronized(realmAllowanceLock) { realmReleases.values.toList() }
+
+    override fun clearRealmReleasing(realmId: String, deletedAt: Long) {
+        synchronized(realmAllowanceLock) {
+            if (realmReleases[realmId]?.deletedAt == deletedAt) realmReleases.remove(realmId)
+        }
+    }
+
+    override fun completeRealmRelease(realmId: String, releasedAt: Long) {
+        synchronized(realmAllowanceLock) {
+            realmAllowances.remove(realmId)
+            realmReleases.remove(realmId)
+            releasedRealms.putIfAbsent(realmId, releasedAt)
+            realmClosuresDue.remove(realmId)
+        }
+    }
+
+    override fun contestedClosedAccounts(): List<ClosedAccount> =
+        accountsById.values
+            .filter { it.status == AccountStatus.Closed && it.closedAt != null }
+            .mapNotNull { account ->
+                liveOwner(account.id)?.let { owner -> ClosedAccount(account.id, owner, account.closedAt!!) }
+            }
+            .filter { closed -> ownerHeldByAnOpenAccount(closed.ownerId) }
+
+    override fun sharedRealmClosures(): List<SharedRealmClosure> = synchronized(realmAllowanceLock) {
+        // ⚠⚠ A due row beside a live allowance row is stale (see the Postgres store): the allowance row decides.
+        realmClosuresDue.keys.removeIf { it in realmAllowances }
+        val held = realmAllowances.mapNotNull { (realmId, row) ->
+            val account = accountsById[row.accountId]
+            val proof = row.proof
+            if (account?.status != AccountStatus.Closed || account.closedAt == null || proof == null) null
+            else SharedRealmClosure(realmId, account.closedAt, proof)
+        }
+        val due = realmClosuresDue.map { (realmId, entry) -> SharedRealmClosure(realmId, entry.first, entry.second) }
+        (held + due).filterNot { it.realmId in releasedRealms }
     }
 
     override fun closedAccountsWithOwners(): List<ClosedAccount> =
@@ -262,8 +373,18 @@ class InMemoryCommerceStore : CommerceStore {
 
     override fun getRedemptionCode(codeHash: String): RedemptionCode? = redemptionCodes[codeHash]
 
-    override fun incrementRedemptionUse(codeHash: String) {
-        redemptionCodes.computeIfPresent(codeHash) { _, c -> c.copy(usedCount = c.usedCount + 1) }
+    override fun spendRedemptionUse(codeHash: String, nowMs: Long): Boolean {
+        var spent = false
+        // The map runs the remapping atomically per key, so the check cannot be separated from the count.
+        redemptionCodes.computeIfPresent(codeHash) { _, code ->
+            if (code.isRedeemable(nowMs)) {
+                spent = true
+                code.copy(usedCount = code.usedCount + 1)
+            } else {
+                code
+            }
+        }
+        return spent
     }
 
     /** Test/read helper — the versioned acceptance trail, in insertion order. */

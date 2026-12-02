@@ -1,5 +1,7 @@
 package org.tenshu.file.impl
 
+import org.tenshu.sync.common.EmitWaitResult
+import org.tenshu.sync.common.awaitEmitIdleResult
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -168,6 +170,12 @@ internal class UploadFileImplementation(
 
         val filePath =
             if (parentPathSegment.isEmpty()) "/$fileName" else "$parentPathSegment/$fileName"
+
+        // Every route here, the overwrite and the platform source-file ops included.
+        executionContext.refuseDotSegments(UploadFile.Params.FILE_NAME, filePath)
+        // ⚠⚠ An empty name under `/` addresses the root itself, and the overwrite route writes over
+        // whatever row is there: the root would become a file on every device.
+        executionContext.refuseStructuralFolder(UploadFile.Params.FILE_NAME, filePath)
 
         val dataId = DataId.StringDataId.create(
             context = executionContext.context,
@@ -457,7 +465,12 @@ internal class UploadFileImplementation(
                 // upload — and the user's Stop with it — unstoppable. On a timeout the journal below
                 // still records the intent; the ordering it protects is a delivery nicety, the
                 // intent is the bytes.
-                withTimeoutOrNull(EMIT_IDLE_BOUND_MS) { syncBlockEmitterHolder?.emitter?.awaitEmitIdle() }
+                // ⚠ A consumer that is gone is treated as the timeout is: the row's block was not sealed by
+                // this wait, the journal below still records the intent, and the bytes still go.
+                val sealed = withTimeoutOrNull(EMIT_IDLE_BOUND_MS) { syncBlockEmitterHolder.awaitEmitIdleResult(executionContext) }
+                if (sealed == EmitWaitResult.ConsumerGone) {
+                    println("UploadFile -> this session's emit consumer is gone; the file's row was not sealed ahead of its bytes")
+                }
                 // The intent, durable before the span ends — see the comment above this block.
                 syncBlockEmitterHolder?.fileContentEmitter?.journalFileContent(
                     targetEntityId = dataId,

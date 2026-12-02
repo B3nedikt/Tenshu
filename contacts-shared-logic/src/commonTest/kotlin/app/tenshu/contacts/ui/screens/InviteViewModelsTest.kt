@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui.screens
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.RepositoryResult
 
 import app.tenshu.contacts.data.ContactsRepository
@@ -117,7 +118,7 @@ class InviteViewModelsTest {
 
         vm.onSaveClicked()
 
-        val saved = repository.contacts().first().single { it.displayName == "Mira" }
+        val saved = repository.loadedContacts().first().single { it.displayName == "Mira" }
         assertEquals(Verification.UNVERIFIED, saved.identities.single().verification)
         assertEquals(TrustState.Unverified, saved.trust)
     }
@@ -130,7 +131,7 @@ class InviteViewModelsTest {
         vm.onSasConfirmedChanged(true)
         vm.onSaveClicked()
 
-        val saved = repository.contacts().first().single { it.displayName == "Mira" }
+        val saved = repository.loadedContacts().first().single { it.displayName == "Mira" }
         assertEquals(Verification.VERIFIED, saved.identities.single().verification)
         assertEquals(TrustState.Verified, saved.trust)
     }
@@ -145,7 +146,7 @@ class InviteViewModelsTest {
 
         assertTrue(vm.uiState.value.done)
         assertTrue(repository.pendingConfirmations().first().isEmpty())
-        assertFalse(repository.contacts().first().any { it.displayName == "Mira" })
+        assertFalse(repository.loadedContacts().first().any { it.displayName == "Mira" })
     }
 
     @Test
@@ -159,7 +160,7 @@ class InviteViewModelsTest {
         vm.onContactSelected("person-mira")
         vm.onSaveClicked()
 
-        val mira = repository.contacts().first().single { it.personId == "person-mira" }
+        val mira = repository.loadedContacts().first().single { it.personId == "person-mira" }
         assertEquals(2, mira.identities.size)
         assertEquals(TrustState.NeedsReverification, mira.trust)
     }

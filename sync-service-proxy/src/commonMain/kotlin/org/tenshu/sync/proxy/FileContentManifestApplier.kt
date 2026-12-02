@@ -1,9 +1,11 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.core.common.proxy.RefusedFilePathException
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.externalPropertyWriter
+import org.tenshu.core.file.system.hasDotSegment
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.FileContentManifestPayload
 import org.tenshu.sync.common.ContentBlobStore
@@ -93,6 +95,12 @@ class FileContentManifestApplier(
      * per-realm processor factory supplies `RealmContext.historicalDerivedKeys`.
      */
     private val realmHistoricalKeys: List<SyncCryptoManager.DerivedKeys> = emptyList(),
+    /**
+     * Whether access to this applier's shared realm has ended since it was built
+     * (`shared-realm-lifecycle.md` §5.3). ⚠⚠ Asked after the write, so a download already running
+     * cannot put bytes back behind the cleanup.
+     */
+    private val hasEnded: () -> Boolean = { false },
 ) {
 
     /**
@@ -134,6 +142,8 @@ class FileContentManifestApplier(
             targetEntityId = dataId,
             propertyId = propertyId
         ) ?: return false
+        // ⚠⚠ A dot-segment key holds no bytes of its own, so nothing is written for it.
+        if (hasDotSegment(path)) return false
 
         val chunkCount = manifest.chunkCount.get().toInt()
         val totalSize = manifest.totalSize.get()
@@ -151,38 +161,71 @@ class FileContentManifestApplier(
         fileDatabase.deleteFile(tempPath)
 
         val wholeFileHasher = IncrementalSha256()
+        val chunkDigests = ArrayList<String>(chunkCount)
         var offset = 0L
         var ok = true
 
-        for (index in 0 until chunkCount) {
-            // A null is a clean gate fail (missing blob, cipherHash mismatch, or no
-            // candidate key authenticates it) — drop the partial set and retry later.
-            val plain = decryptor.decryptChunk(index)
-            if (plain == null) {
-                ok = false
-                break
+        try {
+            for (index in 0 until chunkCount) {
+                // A null is a clean gate fail (missing blob, cipherHash mismatch, or no
+                // candidate key authenticates it) — drop the partial set and retry later.
+                val plain = decryptor.decryptChunk(index)
+                if (plain == null) {
+                    ok = false
+                    break
+                }
+
+                wholeFileHasher.update(plain)
+                chunkDigests += chunkDigest(plain)
+                // ⚠⚠ Checked right before the write, with no suspension between: the browser's store writes in the
+                // background, so a write issued after the cleanup's flush could land after it was recorded done.
+                if (hasEnded()) {
+                    fileDatabase.deleteFile(tempPath)
+                    return false
+                }
+                fileDatabase.writeBytesRange(tempPath, offset, plain)
+                offset += plain.size
+                if (hasEnded()) {
+                    fileDatabase.deleteFile(tempPath)
+                    return false
+                }
             }
 
-            wholeFileHasher.update(plain)
-            fileDatabase.writeBytesRange(tempPath, offset, plain)
-            offset += plain.size
-        }
+            if (!ok ||
+                offset != totalSize ||
+                wholeFileHasher.digest().toHexLower() != expectedWholeFileHash
+            ) {
+                // Integrity gate failed: drop the partial reassembly, leave
+                // the real path untouched. The file does not surface; a
+                // later resolve retries (idempotent — chunks immutable).
+                fileDatabase.deleteFile(tempPath)
+                return false
+            }
 
-        if (!ok ||
-            offset != totalSize ||
-            wholeFileHasher.digest().toHexLower() != expectedWholeFileHash
-        ) {
-            // Integrity gate failed: drop the partial reassembly, leave
-            // the real path untouched. The file does not surface; a
-            // later resolve retries (idempotent — chunks immutable).
+            // Gate passed → atomically promote onto the real path. Only now
+            // does the file become readable; OnDemand re-resolve reads real
+            // bytes from FileDatabase.
+            //
+            // ⚠⚠ Through [VerifiedCopies.promote], which asks [hasEnded] around the move as this did, and drops
+            // the path's verified-copy record before the bytes change. The record is rewritten only when these
+            // bytes are the content the row names now (§3.6), so a stream never serves them as another content.
+            val recordPath = writer.verifiedCopyRecordPath(executionContext, dataId, propertyId)
+            val record = recordPath?.let {
+                val rowContentId = writer.resolveContentId(executionContext, dataId, propertyId)
+                if (rowContentId != null && rowContentId == manifest.fileId.get()) {
+                    VerifiedCopyRecord(rowContentId, totalSize, expectedWholeFileHash, chunkDigests)
+                } else {
+                    null
+                }
+            }
+            if (!VerifiedCopies.promote(fileDatabase, tempPath, path, recordPath, record, hasEnded)) return false
+        } catch (_: RefusedFilePathException) {
+            // The row names a path the store will not use. Nothing surfaces, the decrypted
+            // partial is not left behind, and the page this may be part of keeps moving.
             fileDatabase.deleteFile(tempPath)
+            println("FileContentManifestApplier: dropping content — the store refused its path")
             return false
         }
-
-        // Gate passed → atomically promote onto the real path. Only now
-        // does the file become readable; OnDemand re-resolve reads real
-        // bytes from FileDatabase.
-        fileDatabase.moveFile(tempPath, path)
 
         // Bump the per-property sync metadata so subsequent resolves
         // can short-circuit on HLC — keyed "entityHash/propertyId",
@@ -205,15 +248,61 @@ class FileContentManifestApplier(
      * reassemble. Reuses this applier's exact key wiring (the realm/personal volume key + GR-7
      * historical keys) and content store via the same [FileChunkDecryptor], but reads ranges
      * lazily ([StreamingContentSession.readRange]) instead of reassembling the whole file to
-     * disk + applying the whole-file gate (§4). Returns `null` if no realm keys are available
-     * (locked / pre-realm) — the caller surfaces that as "not openable yet".
+     * disk. The whole-file gate applies to a reader that takes the chunks in order (see the
+     * session). Returns `null` if no realm keys are available (locked / pre-realm), which the
+     * caller surfaces as "not openable yet", or if the manifest's chunk list contradicts its count.
      */
-    internal fun openStreamingSession(manifest: FileContentManifestPayload): StreamingContentSession? {
+    internal fun openStreamingSession(
+        manifest: FileContentManifestPayload,
+        /** Where to keep a verified copy if the stream is read whole, in order (§3.6). `null` keeps none. */
+        keepAt: VerifiedCopyTarget? = null,
+    ): StreamingContentSession? {
         val keys = realmKeys ?: syncManager.getDerivedKeys() ?: return null
+        val decryptor = buildDecryptor(manifest, keys)
+        if (!decryptor.isWellFormed || !manifest.sizeReachesLastChunk()) return null
+        val totalSize = manifest.totalSize.get()
+        val wholeFileHash = manifest.wholeFileHash.get()
+        // ⚠ Only a manifest of the content the row names: a copy is recorded as that content.
+        val copy = keepAt?.takeIf { it.contentId == manifest.fileId.get() }?.let {
+            InOrderCopy(fileDatabase, it, totalSize, wholeFileHash, hasEnded)
+        }
         return StreamingContentSession(
-            decryptor = buildDecryptor(manifest, keys),
-            totalSize = manifest.totalSize.get()
+            decryptor = decryptor,
+            totalSize = totalSize,
+            expectedWholeFileHash = wholeFileHash,
+            hasEnded = hasEnded,
+            copy = copy,
         )
+    }
+
+    /**
+     * A stream over this device's verified copy of [target] (`drive-streaming-preview.md` §3.6), or `null` when
+     * there is none for the content the row names now. Needs no relay, so a member can open a file offline.
+     */
+    internal fun openVerifiedCopy(target: VerifiedCopyTarget): LocalContentSession? {
+        if (hasEnded()) return null
+        val record = VerifiedCopies.recordFor(fileDatabase, target) ?: return null
+        return LocalContentSession(
+            fileDatabase = fileDatabase,
+            path = target.path,
+            record = record,
+            hasEnded = hasEnded,
+            onCorrupt = { VerifiedCopies.discard(fileDatabase, target.recordPath) },
+        )
+    }
+
+    /**
+     * Whether a reader stopping at `totalSize` still reads the last chunk. Only then does the
+     * in-order whole-file check run, so a manifest declaring less than its chunks hold opens no
+     * stream. An empty file is one empty chunk.
+     */
+    private fun FileContentManifestPayload.sizeReachesLastChunk(): Boolean {
+        val count = chunkCount.get()
+        val size = totalSize.get()
+        if (size == 0L) return count <= 1L
+        return count >= 1L &&
+            size > (count - 1) * FileContentChunkSizeBytes &&
+            size <= count * FileContentChunkSizeBytes
     }
 
     /**
@@ -226,9 +315,11 @@ class FileContentManifestApplier(
      * chunk. The caller ([SyncProcessor.resolveContentManifest]) owns the identity-key
      * decrypt + parse; this only performs the opaque GET, keeping the store content-blind.
      */
-    internal suspend fun fetchManifestCiphertext(contentId: String): ByteArray? =
-        (contentBlobStore.getChunk(manifestContentRef(contentId)) as? org.tenshu.core.TResult.Success)
-            ?.value?.get()
+    internal suspend fun fetchManifestCiphertext(contentId: String): ByteArray? = fetchCiphertext(manifestContentRef(contentId))
+
+    /** The raw blob at [ref] in this applier's content store, or `null` if absent or the fetch failed. */
+    internal suspend fun fetchCiphertext(ref: String): ByteArray? =
+        (contentBlobStore.getChunk(ref) as? org.tenshu.core.TResult.Success)?.value?.get()
 
     /**
      * Build the shared [FileChunkDecryptor] for [manifest] under [keys] (+ any GR-7 retired

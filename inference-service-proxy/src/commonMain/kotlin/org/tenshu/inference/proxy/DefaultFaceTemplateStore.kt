@@ -216,6 +216,12 @@ class DefaultFaceTemplateStore(
         rejected.add(rejections.filter { it.filePath in faces })
     }
 
+    /** ⚠ Under the store's lock, as [reject]: a rename never races a clear that is erasing the file. */
+    override suspend fun renameRejections(from: String, to: String): Int = lock.withLock {
+        inStep { }
+        rejected.rename(from, to)
+    }
+
     /**
      * ⚠⚠ **Disk first, memory second, per photograph.** Dropping the row before the write means a
      * failed write leaves the log still holding the template while the map says it is gone — so a

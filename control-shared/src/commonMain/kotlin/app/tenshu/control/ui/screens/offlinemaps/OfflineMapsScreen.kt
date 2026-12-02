@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tenshu.ui.chrome.AppListItem
@@ -54,6 +55,7 @@ import androidx.compose.ui.tooling.preview.Preview
 fun OfflineMapsScreen(
     viewModel: OfflineMapsViewModel,
     onBack: () -> Unit,
+    focusRegionId: String? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     OfflineMapsScreenContent(
@@ -66,6 +68,7 @@ fun OfflineMapsScreen(
         onRetry = viewModel::retry,
         onMessageShown = viewModel::consumeMessage,
         onBack = onBack,
+        focusRegionId = focusRegionId,
     )
 }
 
@@ -81,6 +84,12 @@ fun OfflineMapsScreenContent(
     onRetry: () -> Unit = {},
     onMessageShown: () -> Unit = {},
     onBack: () -> Unit,
+    /**
+     * A region another app asked for (`control-settings-topics.md` ST-5). ⚠ Pinned above the list rather
+     * than scrolled to: the list is grouped under sticky headings, and one row at the top, with the same
+     * Download (and the same mobile-data question), is the one place it cannot be missed.
+     */
+    focusRegionId: String? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
@@ -116,11 +125,12 @@ fun OfflineMapsScreenContent(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter,
         ) {
-            // ⚠ Grouping is suppressed when the catalog could not be read: those rows come from the
-            // install index, which carries no coverage box, so every one of them would file under
-            // "Elsewhere" — a heading that says less than no heading at all.
-            val sections = remember(state.regions, state.query, state.catalogUnavailable) {
-                groupRegions(state.regions, state.query, grouped = !state.catalogUnavailable)
+            // ⚠ Grouping is suppressed when the rows come from the install index alone: it carries no
+            // coverage box, so every one of them would file under "Elsewhere", a heading that says less
+            // than no heading at all. The last known list does carry coverage, so it groups.
+            val grouped = !state.catalogUnavailable || state.listFromLastCheck
+            val sections = remember(state.regions, state.query, grouped) {
+                groupRegions(state.regions, state.query, grouped = grouped)
             }
 
             LazyColumn(modifier = Modifier.fillMaxSize().appContentWidth()) {
@@ -141,8 +151,29 @@ fun OfflineMapsScreenContent(
                         // rather than letting a short list read as the whole catalog.
                         if (state.catalogUnavailable) {
                             item {
-                                Hint("Couldn't check for new regions or updates. Showing what's on this device.")
+                                Hint(
+                                    if (state.listFromLastCheck) {
+                                        "Couldn't check for new regions or updates. Showing the list from the last check."
+                                    } else {
+                                        "Couldn't check for new regions or updates. Showing what's on this device."
+                                    },
+                                )
                                 RetryButton(onRetry)
+                            }
+                        }
+
+                        pinnedRegion(focusRegionId, state.regions)?.let { region ->
+                            item(key = "pinned-${region.regionId}") {
+                                SectionHeader("This map area")
+                                RegionRow(
+                                    region = region,
+                                    busy = state.busyRegionId == region.regionId,
+                                    downloadedBytes = state.downloadedBytes
+                                        ?.takeIf { state.busyRegionId == region.regionId },
+                                    onDownload = { onDownload(region.regionId) },
+                                    onDelete = { onDelete(region.regionId) },
+                                    modifier = Modifier.testTag(OFFLINE_MAPS_PINNED_TAG),
+                                )
                             }
                         }
 
@@ -175,7 +206,7 @@ fun OfflineMapsScreenContent(
                         sections.forEach { section ->
                             // Grouped lists render a heading; the ungrouped fallback renders none, so a
                             // single-section list is not topped by a meaningless label.
-                            if (!state.catalogUnavailable) {
+                            if (grouped) {
                                 stickyHeader(key = "header-${section.group.name}") {
                                     SectionHeader(section.group.label)
                                 }
@@ -206,11 +237,13 @@ private fun RegionRow(
     downloadedBytes: Long?,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // One source for the label and the ring, so they can never disagree (a full ring beside "99 %").
     val percent = downloadedBytes?.let { downloadPercent(it, region.byteSize) }
 
     AppListItem(
+        modifier = modifier,
         headline = region.name,
         supportingText = when {
             // The whole point of the slice: a multi-minute, hundreds-of-MB action says how far along
@@ -397,3 +430,10 @@ private fun OfflineMapsCatalogUnavailablePreview() {
         )
     }
 }
+
+const val OFFLINE_MAPS_PINNED_TAG = "offline_maps_pinned"
+
+/** The region to pin, or `null` when none was asked for or it is not in the list (an unknown id). */
+internal fun pinnedRegion(focusRegionId: String?, regions: List<OfflineMapRegion>): OfflineMapRegion? =
+    focusRegionId?.let { id -> regions.firstOrNull { it.regionId == id } }
+

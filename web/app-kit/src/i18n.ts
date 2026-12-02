@@ -3,7 +3,7 @@
 // synchronous and tests need no ready-wait. One namespace per app, named after it.
 //
 // ⚠ Import it from the app's `i18n.ts` only, and only in an app that localises: it pulls i18next
-// into the bundle (`web/drive` has no i18n yet and does not import this).
+// into the bundle.
 import i18n, { type i18n as I18n } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'

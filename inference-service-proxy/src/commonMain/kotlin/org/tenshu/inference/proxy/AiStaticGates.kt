@@ -11,10 +11,13 @@ package org.tenshu.inference.proxy
 object AiStaticGates {
 
     /**
-     * The fp16 artifact is an ML Program converted with an iOS 17 deployment target (§3.4): a
-     * phone below it could download ~709 MB and then fail to open it.
+     * The lowest OS on which both towers were loaded, not the artifact's deployment target.
+     * The fp16 artifact is an ML Program converted for iOS 17 (§3.4), but no iOS 17 or 18 runtime
+     * was available to load it on (D12 ⓪), so a phone on either could download ~709 MB of an
+     * artifact nobody saw open there. Lowered only by loading both towers on the lower OS
+     * (`CoreMlRealArtifactTest` on its simulator runtime).
      */
-    const val MIN_OS_MAJOR: Int = 17
+    const val MIN_OS_MAJOR: Int = 26
 
     /**
      * ⚠⚠ **A PLACEHOLDER, not a measurement.** D12 ① wants this set from `phys_footprint` of a

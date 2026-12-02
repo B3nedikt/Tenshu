@@ -63,7 +63,7 @@
       "title": "Add this browser to your realm",
       "body": "To add this browser to your realm, pair it with one of your existing devices. This keeps your data secure: even Tenshu can't add a device to your realm without your existing devices approving it.",
       "step1": "Open the Tenshu app on your existing device.",
-      "step2": "Go to <em>Realm Devices → Add new device</em>.",
+      "step2": "Go to <em>Realm Devices → Add new device</em> and choose <em>Show a code</em>.",
       "step3": "Scan the QR code on that device with the camera below, or paste the pairing code.",
       "useCamera": "Use camera",
       "stopCamera": "Stop camera",
@@ -99,7 +99,9 @@
       "waiting": "Waiting for your existing device to scan…",
       "validity": "This code expires after 5 minutes. Leave this page open until pairing completes.",
       "pairedSasHint": "Confirm this code matched the one on your existing device:",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "codeLabel": "Or copy the pairing code",
+      "sameComputer": "Is Tenshu Control running on this computer? There, open Realm Devices → Add new device, choose “Enter code instead” and paste this code."
     },
     "await": {
       "connecting": "Connecting…",
@@ -325,5 +327,10 @@
   "qrDisplay": {
     "alt": "Pairing QR code",
     "renderFailed": "Couldn't render the QR code. Try again."
+  },
+  "pairingCode": {
+    "copy": "Copy",
+    "copied": "Copied",
+    "clearingNotice": "Copied. Your clipboard will be cleared in {{seconds}} seconds."
   }
 }

@@ -2,12 +2,14 @@ package app.tenshu.fit.ui.screens.browse
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tenshu.fit.data.CurrentDay
 import app.tenshu.fit.data.FitRepository
 import app.tenshu.fit.model.CategorySummary
 import app.tenshu.liststate.ListLoadPhase
 import app.tenshu.liststate.ListLoadState
 import app.tenshu.fit.data.waitingWillFix
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,22 +44,31 @@ class BrowseViewModel(
     val waitingWillFix: StateFlow<Boolean> = repository.waitingWillFix()
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    private val currentDay = CurrentDay(repository)
+
     init {
         viewModelScope.launch {
-            repository.categories().collect { load ->
-                _uiState.update { state ->
-                    when (load) {
-                        ListLoadState.Loading -> state.copy(categoriesLoad = ListLoadPhase.LOADING)
-                        // Keep the cards already on screen: a read that broke after answering
-                        // should say it is no longer current, not claim the store emptied.
-                        ListLoadState.Failed -> state.copy(categoriesLoad = ListLoadPhase.FAILED)
-                        is ListLoadState.Loaded -> state.copy(
-                            categories = load.items,
-                            categoriesLoad = ListLoadPhase.LOADED,
-                        )
+            // Re-subscribed per day: the repository stamps each card's "updated N days ago" when
+            // it emits, so a new date needs a new emission even if no data changed.
+            currentDay.value.collectLatest {
+                repository.categories().collect { load ->
+                    _uiState.update { state ->
+                        when (load) {
+                            ListLoadState.Loading -> state.copy(categoriesLoad = ListLoadPhase.LOADING)
+                            // Keep the cards already on screen: a read that broke after answering
+                            // should say it is no longer current, not claim the store emptied.
+                            ListLoadState.Failed -> state.copy(categoriesLoad = ListLoadPhase.FAILED)
+                            is ListLoadState.Loaded -> state.copy(
+                                categories = load.items,
+                                categoriesLoad = ListLoadPhase.LOADED,
+                            )
+                        }
                     }
                 }
             }
         }
     }
+
+    /** Keeps Browse on the current date until cancelled; a screen runs this while it is visible. */
+    suspend fun followToday() = currentDay.follow()
 }

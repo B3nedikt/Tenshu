@@ -8,7 +8,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
 import org.junit.Test
+import app.tenshu.control.ui.screens.unlock.DeviceKeyStartOverOutcome
+import app.tenshu.control.ui.screens.unlock.DeviceKeyStorage
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.tenshu.ui.test.NoMotion
 
@@ -213,4 +216,172 @@ class WelcomeScreenTest {
         composeTestRule.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
     }
 
+    /**
+     * ⚠⚠ A keyring that stayed locked may already hold this device's keys (an unanswered unlock
+     * prompt is enough to land here). *Start fresh* must not be the first thing on offer.
+     */
+    @Test
+    fun aLockedKeyringHoldsTheSetupChoicesBackAndSaysHowToGetTheSetupBack() {
+        composeTestRule.setContent {
+            WelcomeScreen(onExistingDevice = {}, onNewUser = {}, onRecover = {}, keyStorage = DeviceKeyStorage.KeyringLocked)
+        }
+
+        composeTestRule.onNodeWithText("Tenshu could not open your keyring").assertIsDisplayed()
+        composeTestRule.onNodeWithText("make sure your keyring is running and unlocked, and open Tenshu Control again", substring = true).assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Start fresh on this device").assertCountEquals(0)
+        composeTestRule.onAllNodesWithText("I have Tenshu on another device").assertCountEquals(0)
+        composeTestRule.onAllNodesWithText("Recover from a recovery phrase").assertCountEquals(0)
+    }
+
+    /** A device that really is new can still be set up, by one deliberate step. */
+    @Test
+    fun sayingTheDeviceIsNewBringsTheSetupChoicesBack() {
+        var newUserClicks = 0
+        composeTestRule.setContent {
+            WelcomeScreen(
+                onExistingDevice = {},
+                onNewUser = { newUserClicks += 1 },
+                onRecover = {},
+                keyStorage = DeviceKeyStorage.KeyringLocked,
+            )
+        }
+
+        composeTestRule.onNodeWithText("This device is new. Set it up anyway").performClick()
+        composeTestRule.onNodeWithText("Start fresh on this device").performClick()
+
+        assertEquals(1, newUserClicks)
+        composeTestRule.onAllNodesWithText("Tenshu could not open your keyring").assertCountEquals(0)
+    }
+
+    /**
+     * ⚠⚠ An open keyring with no key for this device's saved setup: the key may be in another
+     * desktop's keyring. *Start fresh* is held back here too, in words of its own.
+     */
+    @Test
+    fun aMissingKeyHoldsTheSetupChoicesBackAndSaysWhereTheKeyMayBe() {
+        var startOvers = 0
+        composeTestRule.setContent {
+            WelcomeScreen(
+                onExistingDevice = {},
+                onNewUser = {},
+                onRecover = {},
+                keyStorage = DeviceKeyStorage.KeyMissing,
+                startOver = { startOvers += 1; DeviceKeyStartOverOutcome.StartedOver },
+            )
+        }
+
+        composeTestRule.onNodeWithText("This device's key is not in your keyring").assertIsDisplayed()
+        composeTestRule.onNodeWithText("another desktop or password manager", substring = true).assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Start fresh on this device").assertCountEquals(0)
+        composeTestRule.onAllNodesWithText("Tenshu could not open your keyring").assertCountEquals(0)
+        assertEquals(0, startOvers, "the old setup was given up before the user said so")
+    }
+
+    /** Giving the old setup up is the user's step: it starts over once, and only then are the choices offered. */
+    @Test
+    fun sayingTheKeyIsGoneStartsOverOnce_thenOffersTheSetupChoices() {
+        var startOvers = 0
+        composeTestRule.setContent {
+            WelcomeScreen(
+                onExistingDevice = {},
+                onNewUser = {},
+                onRecover = {},
+                keyStorage = DeviceKeyStorage.KeyMissing,
+                startOver = { startOvers += 1; DeviceKeyStartOverOutcome.StartedOver },
+            )
+        }
+
+        composeTestRule.onNodeWithText("The key is gone. Set this device up again").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 30_000) {
+            composeTestRule.onAllNodesWithText("Start fresh on this device").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        assertEquals(1, startOvers)
+        composeTestRule.onAllNodesWithText("This device's key is not in your keyring").assertCountEquals(0)
+    }
+
+    /**
+     * ⚠⚠ A step that did not start over must not lead on to *Start fresh*: nothing would be saved, and
+     * when the key has turned up the setup is one restart away.
+     */
+    @Test
+    fun aStepThatDidNotStartOverStaysOnTheNoticeAndSaysWhy() {
+        for ((outcome, words) in listOf(
+            DeviceKeyStartOverOutcome.KeyFound to "Tenshu has found this device's key now",
+            DeviceKeyStartOverOutcome.Failed to "Tenshu could not save a new key",
+        )) {
+            var answer = outcome
+            composeTestRule.setContent {
+                WelcomeScreen(
+                    onExistingDevice = {},
+                    onNewUser = {},
+                    onRecover = {},
+                    keyStorage = DeviceKeyStorage.KeyMissing,
+                    startOver = { answer },
+                )
+            }
+
+            composeTestRule.onNodeWithText("The key is gone. Set this device up again").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 30_000) {
+                composeTestRule.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onAllNodesWithText("Start fresh on this device").assertCountEquals(0)
+            composeTestRule.onNodeWithText("This device's key is not in your keyring").assertIsDisplayed()
+        }
+    }
+
+    /** A step that throws is a step that failed: the notice stays and the button works again. */
+    @Test
+    fun aStepThatThrowsStaysOnTheNotice_andCanBeTriedAgain() {
+        var calls = 0
+        composeTestRule.setContent {
+            WelcomeScreen(
+                onExistingDevice = {},
+                onNewUser = {},
+                onRecover = {},
+                keyStorage = DeviceKeyStorage.KeyMissing,
+                startOver = { if (++calls == 1) error("the keyring went away") else DeviceKeyStartOverOutcome.StartedOver },
+            )
+        }
+
+        composeTestRule.onNodeWithText("The key is gone. Set this device up again").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 30_000) {
+            composeTestRule.onAllNodesWithText("Tenshu could not save a new key", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("The key is gone. Set this device up again").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 30_000) {
+            composeTestRule.onAllNodesWithText("Start fresh on this device").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(2, calls)
+    }
+
+    /** A locked keyring's deliberate step gives nothing up: the key may be in it. */
+    @Test
+    fun sayingALockedKeyringsDeviceIsNewDoesNotStartOver() {
+        var startOvers = 0
+        composeTestRule.setContent {
+            WelcomeScreen(
+                onExistingDevice = {},
+                onNewUser = {},
+                onRecover = {},
+                keyStorage = DeviceKeyStorage.KeyringLocked,
+                startOver = { startOvers += 1; DeviceKeyStartOverOutcome.StartedOver },
+            )
+        }
+
+        composeTestRule.onNodeWithText("This device is new. Set it up anyway").performClick()
+        composeTestRule.onNodeWithText("Start fresh on this device").assertIsDisplayed()
+        assertEquals(0, startOvers)
+    }
+
+    /** A keyring that could not be opened, or one without this device's key, holds the choices back: no keyring at all has nothing to get back. */
+    @Test
+    fun onlyALockedKeyringOrAMissingKeyHoldsTheChoicesBack() {
+        assertTrue(welcomeHoldsBackSetup(DeviceKeyStorage.KeyringLocked, setUpAnyway = false))
+        assertFalse(welcomeHoldsBackSetup(DeviceKeyStorage.KeyringLocked, setUpAnyway = true))
+        assertTrue(welcomeHoldsBackSetup(DeviceKeyStorage.KeyMissing, setUpAnyway = false))
+        assertFalse(welcomeHoldsBackSetup(DeviceKeyStorage.KeyMissing, setUpAnyway = true))
+        assertFalse(welcomeHoldsBackSetup(DeviceKeyStorage.SecureStorage, setUpAnyway = false))
+        assertFalse(welcomeHoldsBackSetup(DeviceKeyStorage.MemoryOnly, setUpAnyway = false))
+    }
 }

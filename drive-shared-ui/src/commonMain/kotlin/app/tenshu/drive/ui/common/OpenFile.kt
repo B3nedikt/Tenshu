@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
  * Platform "open in another app" for a file Drive can't preview in-app — documents,
  * archives, and any unhandled type (`docs/proposals/drive-content-preview.md` §6,
  * Decision D3). It hands the OS the **already-decrypted** temp file (written via
- * [writePreviewTempFile]) at [open]'s `filePath`, so a third-party app can open it:
+ * `FilePreviewViewModel`, in its private store) at [open]'s `filePath`, so a third-party app can open it:
  * Android via a `FileProvider` content URI + `ACTION_VIEW` chooser, desktop via
  * `java.awt.Desktop.open`.
  *
@@ -23,7 +23,8 @@ import androidx.compose.runtime.Composable
  */
 class OpenFileLauncher(
     val canOpenExternally: Boolean,
-    val open: (filePath: String, fileName: String) -> Unit,
+    /** `false` when no app took the file. */
+    val open: (filePath: String, fileName: String) -> Boolean,
 )
 
 @Composable

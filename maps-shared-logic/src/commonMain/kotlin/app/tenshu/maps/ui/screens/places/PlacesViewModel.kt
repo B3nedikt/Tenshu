@@ -20,7 +20,20 @@ data class PlacesUiState(
     val saved: List<Place> = emptyList(),
     val savedLists: List<SavedList> = emptyList(),
     val recommended: List<Place> = emptyList(),
-)
+    /** A first read of the places has arrived. Until then an empty list means "not loaded yet". */
+    val placesLoaded: Boolean = false,
+    /**
+     * The last read did not reach Control. ⚠ The repository then folds the read to an empty list,
+     * so empty here means "unknown", never "you have none".
+     */
+    val controlUnreachable: Boolean = false,
+) {
+    /**
+     * Whether an empty tab really is empty, so it may say "no places yet". ⚠ Before the first read, or
+     * while Control is unreachable, an empty list says nothing about the user's places.
+     */
+    val emptyIsReal: Boolean get() = placesLoaded && !controlUnreachable
+}
 
 /**
  * Places view model (Ph3, docs/proposals/maps-app.md §6). Owns all four tabs — Your places /
@@ -44,8 +57,14 @@ class PlacesViewModel(
                         yours = places.filter { p -> p.section == PlaceSection.Yours },
                         saved = places.filter { p -> p.section == PlaceSection.Saved },
                         recommended = places.filter { p -> p.section == PlaceSection.Recommended },
+                        placesLoaded = true,
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            repository.controlReachable().collect { reachable ->
+                _uiState.update { it.copy(controlUnreachable = reachable == false) }
             }
         }
         viewModelScope.launch {

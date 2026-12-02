@@ -379,4 +379,18 @@ class FitProjectionTest {
         assertEquals(11.2558, geo[0].longitude, 1e-6)
         assertTrue(FitProjection.projectGeoRoute(emptyList()).isEmpty())
     }
+
+    /** Rows exist only for days with data, so the newest row must not be read as today's. */
+    @Test
+    fun activityCard_doesNotShowAnOlderDayAsToday() {
+        val today = kotlinx.datetime.LocalDate(2026, 11, 22)
+        val older = app.tenshu.fit.model.DailyAggregate(kotlinx.datetime.LocalDate(2026, 11, 19), 9_000, 6_000, 800, 55)
+
+        val activity = FitProjection.categories(
+            listOf(older), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), today,
+        ).single { it.id == app.tenshu.fit.model.CategoryId.Activity }
+
+        assertEquals(app.tenshu.fit.model.CategoryTeaser.ActiveMinutesToday(0), activity.teaser)
+        assertEquals(app.tenshu.fit.model.LastUpdated.DaysAgo(3), activity.updated)
+    }
 }

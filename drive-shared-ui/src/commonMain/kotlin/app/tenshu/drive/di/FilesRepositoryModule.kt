@@ -15,7 +15,6 @@ import app.tenshu.drive.data.FileMapper
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.ingest.backup.FullMediaAccessProvider
 import app.tenshu.ingest.backup.MediaAccessProvider
-import app.tenshu.drive.ui.common.preview.ImageRepository
 import app.tenshu.ingest.backup.BackupDataPlane
 import app.tenshu.ingest.backup.IngestRegistry
 import app.tenshu.ingest.backup.MediaSourceProvider
@@ -90,7 +89,9 @@ fun filesRepositoryModule() = module {
     single<ContactsRepository> { TenshuContactsRepository(get()) }
     // Cross-user shared-realm grant / accept / roster (shared-realm-membership-grant.md GR-4).
     single<MembershipRepository> { TenshuMembershipRepository(get()) }
-    single { ImageRepository() }
+    // ⚠ Started at launch by each app (Android, desktop, iOS), so temp files of an ended share go even when
+    // Shared is never opened.
+    single { app.tenshu.drive.data.EndedSharesMonitor(get()) }
     single { FileMapper() }
     // App-scoped: the folder-upload loop must outlive any single ViewModel /
     // Activity (Phase 3a — docs/proposals/drive-folder-upload.md §3a). Its

@@ -19,8 +19,14 @@ it draw yet).
     bundled offline PMTiles region.
   - **iOS** — the **same** live MapLibre map, from the same library and the same `commonMain` style
     (see *iOS* below).
-  - **Desktop** — the **schematic** Canvas basemap (the MapLibre-Compose desktop target is
-    early-stage; offline sources unsupported there).
+  - **Desktop** — on macOS, MapLibre through **`:ui-map-maplibre`**, found by `ServiceLoader` and
+    loaded only when a map first opens. ⚠⚠ That module exists because the JVM artifact is Java 25
+    bytecode and this one targets 17. ⚠⚠ Pass our style and a `cacheFile`, always: the engine's
+    default style is remote. Where no tiles or engine exist (Windows today) the surface reads "Map
+    not available" with the route at its true shape, ⚠⚠ never the schematic, which invents streets.
+    On an interactive macOS map a trackpad scroll pans, a wheel and pinch zoom, and Command or Option
+    keeps zoom for a Magic Mouse, which reports itself like a trackpad
+    (`desktop-basemap-renderer.md` §7).
   - `content` is overlaid (`BoxScope`, centre-anchored). `center: BasemapCoord?` frames a real
     point; when null a per-`seed` location inside the bundled region is used (mock/demo).
   - `regionBundlePath: String?` — the **app-side terminus of region-bundle delivery**
@@ -28,12 +34,13 @@ it draw yet).
     region already on local disk. When non-null and present, Android opens THAT region (staging it
     into `filesDir` first if it lives outside app-private storage) instead of the demo; a missing
     file / load failure falls back to the demo then the schematic — the surface never blanks.
-    Desktop ignores it (schematic-only), as it does `center`. The resolution order is the pure
+    Desktop ignores it. The resolution order is the pure
     `resolveBasemapSource(regionBundlePath, regionBundleExists, bundledDemoAvailable)` →
     `BasemapSource.{Region|BundledDemo|Schematic}` seam (unit-tested in `commonTest`; the eventual
     IPC byte-transfer plugs in behind the same staging path).
-- **`BasemapChrome(showPin)`** — the standard overlay: centre pin + attribution chip ("Offline · MapLibre" over the sketch, the OSM credit over live tiles, "© Apple Maps · Legal" over the desktop snapshot; `LocalBasemapData`) +
-  scale label. Shared so live and schematic renders stay pixel-identical.
+- **`BasemapChrome(showPin)`** — the standard overlay: centre pin + attribution chip ("Placeholder map" over the mobile sketch, the OSM credit over live tiles, "© Apple Maps · Legal" over the desktop snapshot, "Map not available" with no map; `LocalBasemapData`) .
+  It shows no scale: a fixed label is false at any camera it was not measured for. Pass `onClick` here
+  rather than stacking a tap overlay, which would cover Apple's Legal link.
 - **`BasemapCoord(latitude, longitude, zoom)`**.
 
 Consumers build their own chrome/overlays on top: Maps' `MapSnippet` is `OfflineBasemap { BasemapChrome() }`.
@@ -96,8 +103,17 @@ every user gets by default.
 [`ios-apple-maps-option.md`](../docs/proposals/ios-apple-maps-option.md) shipped AM-1…AM-5 on
 iOS/iPadOS **and** macOS: MapKit is now a legitimate renderer **only** as an explicit, revocable,
 **off-by-default election**, and only for the three heroes (place detail, trip/movement route,
-workout route). It remains forbidden as *the* renderer (D1), as the region picker, as an
-Explore/Navigate surface, and on **Android** at all.
+workout route) and the full-screen route they open (D6, amended 2026-11-23). It remains forbidden as
+*the* renderer (D1), as the region picker, as an Explore/Navigate surface, and on **Android** at all.
+
+⚠⚠ **The desktop full-screen route is a live `MKMapView`** (`AppleLiveRouteMap`, §8.6), a native child
+view above all of Compose. Three rules follow:
+- **Consent is checked where the view is created** (`AppleLiveMapController`). Never treat "MapKit is not
+  loaded" as a gate: the framework can be in the process anyway.
+- **Compose cannot draw over it.** Dialogs, menus and popups hide it through
+  `ComposeWindow.semanticsOwners`. ⚠⚠ Anything drawn over it in the *same* layer, such as an in-screen
+  snackbar, is not detected and would be a hidden control, so do not add one to a full-screen route.
+- **A failure stays on the no-map surface.** Never fall over to MapLibre for an elected user (D7).
 
 ⚠ The election is per **app**, not per device (D9 corrected D2). ⚠⚠ A hero that renders MapKit
 with **no consent gate** breaks the absolute rule rather than narrowing the default — which is why

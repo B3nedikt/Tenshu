@@ -78,6 +78,14 @@ services:
       OTP_MAX_ATTEMPTS: "${OTP_MAX_ATTEMPTS:-}"
       # Sweep cadences (minutes; CommerceConfig carries the defaults).
       ACCOUNT_CLOSURE_SWEEP_MINUTES: "${ACCOUNT_CLOSURE_SWEEP_MINUTES:-}"
+      # Dev mode only (SL-8's D14): a shortened-grace local run's due-row rounding. Ignored in production.
+      ACCOUNT_CLOSURE_DUE_ROUNDING_MS: "${ACCOUNT_CLOSURE_DUE_ROUNDING_MS:-}"
+      # SL-6: where commerce re-posts a stopped share's deletion before releasing its allowance.
+      # Empty => derived from ACCOUNT_CLOSURE_RELAY_URL (same relay, /sync/realm/delete).
+      REALM_RELEASE_RELAY_URL: "${REALM_RELEASE_RELAY_URL:-}"
+      # SL-7 (shared-realm-lifecycle.md §7.4): mint contested closure records. ⚠⚠ Leave false until the relay
+      # holds a contested closure (SL-7 relay image); an older relay erases on such a record.
+      ACCOUNT_CLOSURE_CONTESTED_MINT: "${ACCOUNT_CLOSURE_CONTESTED_MINT:-false}"
       UNVERIFIED_ACCOUNT_EXPIRE_SWEEP_MINUTES: "${UNVERIFIED_ACCOUNT_EXPIRE_SWEEP_MINUTES:-}"
       # Optional A29 rotation key id (token `kid`). Unset => issuer default key; if you set it, set
       # the relay's ENTITLEMENT_ISSUER_KEY_ID to the same value.

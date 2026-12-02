@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Contacts
+Comment=Your contacts, encrypted
+Comment[de]=Deine Kontakte, verschlüsselt
+Exec=/opt/tenshu/contacts/bin/TenshuContacts
+TryExec=/opt/tenshu/contacts/bin/TenshuContacts
+Icon=app.tenshu.contacts
+Terminal=false
+Categories=Office;ContactManagement;
+StartupWMClass=app-tenshu-contacts-MainKt

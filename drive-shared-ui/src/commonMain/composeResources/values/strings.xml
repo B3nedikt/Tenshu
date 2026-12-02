@@ -23,6 +23,7 @@
     <string name="create_folder_dialog_ok">Ok</string>
     <string name="create_folder_dialog_error_name_taken">Name already taken. Keep both or choose a different name.</string>
     <string name="create_folder_dialog_error_name_separator">A name cannot contain a slash (/). Create the folder, then open it to add folders inside.</string>
+    <string name="create_folder_dialog_error_name_reserved">An item or the folder it's in can't be named “.” or “..”.</string>
     <string name="create_folder_dialog_error_storage">Not enough storage to create this folder.</string>
     <string name="create_folder_dialog_error_failed">Couldn't create the folder. Please try again.</string>
 
@@ -58,8 +59,8 @@
     <!-- A folder row's subtitle (common/FileItemSupportingText.kt): its child count.
          ⚠ One-vs-other keys, not a <plurals> — the repo convention for composeResources (see
          fit-shared-ui's fit_run_item_one). -->
-    <string name="folder_item_file_count_one">1 file</string>
-    <string name="folder_item_file_count">%1$d files</string>
+    <string name="folder_item_count_one">1 item</string>
+    <string name="folder_item_count">%1$d items</string>
 
     <!-- Rename-file dialog (drive-shared/.../common/rename/RenameFileDialog.kt) -->
     <string name="rename_file_dialog_title">Rename file</string>
@@ -69,6 +70,7 @@
     <string name="rename_file_dialog_placeholder">New name</string>
     <string name="rename_file_dialog_error_name_taken">An item with this name already exists here.</string>
     <string name="rename_file_dialog_error_name_separator">A name cannot contain a slash (/). Use Move to put the item in another folder.</string>
+    <string name="rename_file_dialog_error_name_reserved">An item or the folder it's in can't be named “.” or “..”.</string>
     <string name="rename_file_dialog_error_failed">Couldn't rename the item. Please try again.</string>
     <string name="rename_file_dialog_error_still_syncing">This item is still syncing to this device. Try again shortly.</string>
     <string name="rename_file_dialog_error_move_needs_local_bytes">You're offline and this item isn't downloaded. Download it first, or rename it once you're online.</string>
@@ -91,9 +93,16 @@
     <string name="move_picker_title_multi">Move %1$d items</string>
     <string name="move_picker_root_label">My files</string>
     <string name="move_picker_confirm">Move here</string>
+    <string name="move_done_one">Moved to %1$s</string>
+    <string name="move_done_many">Moved %1$d items to %2$s</string>
+    <string name="move_undo">Undo</string>
+    <string name="move_undo_failed">Couldn't move everything back.</string>
     <string name="move_picker_cancel">Cancel</string>
     <string name="move_picker_new_folder">New folder</string>
+    <string name="move_picker_empty_title">No folders in %1$s</string>
+    <string name="move_picker_already_here">Already in this folder.</string>
     <string name="move_picker_already_exists">An item with this name already exists here.</string>
+    <string name="move_picker_name_reserved">This item, or something inside it, is named “.” or “..”. Rename it before moving it.</string>
     <string name="move_picker_failed">Couldn't move the item. Please try again.</string>
     <string name="move_picker_still_syncing">This item is still syncing to this device. Try again shortly.</string>
     <string name="move_picker_move_needs_local_bytes">You're offline and this item isn't downloaded. Download it first, or move it once you're online.</string>
@@ -156,8 +165,9 @@
     <!-- Online-only cloud files the provider (OneDrive/iCloud) wouldn't deliver on read (§11 P4). -->
     <string name="folder_upload_summary_cloud_unavailable">%1$d couldn't download from the cloud</string>
     <string name="folder_upload_summary_cancelled">Upload cancelled</string>
-    <string name="folder_upload_summary_cancelled_partial">Upload cancelled — %1$d of %2$d done</string>
+    <string name="folder_upload_summary_cancelled_partial">Upload cancelled: %1$d of %2$d done</string>
     <string name="folder_upload_summary_failed_read">Couldn't read that folder</string>
+    <string name="folder_upload_summary_own_drive">This folder is already in Tenshu Drive. Choose one outside it.</string>
     <string name="folder_upload_summary_insufficient_storage">Not enough storage to upload this folder</string>
     <string name="folder_upload_conflict_title">Item already exists</string>
     <string name="folder_upload_conflict_icon_description">Conflict</string>
@@ -172,7 +182,7 @@
          %2$s = formatted total size. -->
     <string name="folder_upload_cloud_preflight_title">Some files are in the cloud</string>
     <string name="folder_upload_cloud_preflight_body">%1$d file(s) (%2$s) are stored only in the cloud (OneDrive, iCloud, Dropbox…). They'll download to this device first, then upload.</string>
-    <string name="folder_upload_cloud_preflight_skip">Skip these — upload only files already on this device</string>
+    <string name="folder_upload_cloud_preflight_skip">Skip these and upload only files already on this device</string>
     <string name="folder_upload_cloud_preflight_continue">Continue</string>
     <string name="folder_upload_cloud_preflight_cancel">Cancel</string>
 
@@ -194,15 +204,32 @@
 
     <!-- Files list empty state (drive-shared/.../common/files/{Paged,}FilesList.kt) -->
     <string name="files_list_error_title">Couldn't load this folder</string>
-    <string name="files_list_error_body">Your files are safe — Drive just couldn't read them right now.</string>
+    <string name="files_list_error_body">Your files are safe. Drive just couldn't read them right now.</string>
     <string name="files_list_error_action">Try again</string>
     <!-- The reactive-read twin of files_list_error_body. No action: these reads retry themselves,
          so a button would only duplicate what is already happening. -->
-    <string name="files_list_error_retrying_body">Your files are safe — Drive couldn't read them just now, and is trying again.</string>
+    <string name="files_list_error_retrying_body">Your files are safe. Drive couldn't read them just now, and is trying again.</string>
     <string name="search_results_error_title">Couldn't search right now</string>
-    <string name="search_results_error_body">This isn't a result — Drive couldn't reach your files to look.</string>
+    <string name="search_results_error_body">This isn't a result. Drive couldn't reach your files to look.</string>
+    <!-- Picture hits in file search (drive-content-search.md CS-0). The switch and the screen are
+         named in Control's own words, which Control shows in English in every language. -->
+    <string name="search_pictures_header">Pictures that look like this</string>
+    <string name="search_pictures_off">Searching pictures by what's in them is switched off for this device. Turn on "Search photos by description" in Control, under Settings → Models.</string>
+    <string name="search_pictures_no_model">Searching pictures by what's in them needs a model on this device, and there isn't one yet. You can get one in Control, under Settings → Models.</string>
+    <string name="search_pictures_not_indexed">Your pictures haven't been looked through on this device yet.</string>
+    <string name="search_pictures_no_text_search">The model on this device can't search pictures by description.</string>
+    <string name="search_pictures_unavailable">Searching pictures by what's in them isn't available on this device.</string>
+    <string name="search_pictures_failed">Searching pictures by what's in them didn't work this time.</string>
+    <!-- Document text hits in file search (drive-content-search.md §15). Control's switch and screen
+         are named in Control's own words, which Control shows in English in every language. -->
+    <string name="search_documents_header">Documents that mention this</string>
+    <string name="search_documents_off">Searching inside documents is switched off for this device. Turn on "Search inside documents" in Control, under Settings → Models.</string>
+    <string name="search_documents_not_indexed">Nothing has been indexed on this device yet. Text files are read here, and PDFs on a computer, while the device is idle and charging.</string>
+    <string name="search_both_off">Searching pictures and documents by what's in them is switched off for this device. Turn them on in Control, under Settings → Models.</string>
+    <string name="search_documents_unavailable">Searching inside documents isn't available on this device right now.</string>
+    <string name="search_documents_failed">Searching inside documents didn't work this time.</string>
     <string name="my_shares_error_title">Couldn't load your shares</string>
-    <string name="my_shares_error_body">Any links you've created are still active — Drive just couldn't read them right now.</string>
+    <string name="my_shares_error_body">Any links you've created are still active. Drive just couldn't read them right now.</string>
     <string name="files_list_empty_title">No files here yet</string>
     <string name="files_list_empty_body">Files and folders you add will show up in this list.</string>
 
@@ -222,8 +249,8 @@
     <string name="storage_gate_no_storage_title">Storage needed</string>
     <string name="storage_gate_no_storage_body">Sharing files and folders needs Tenshu storage. Set up storage in Control to start sharing.</string>
     <string name="storage_gate_no_storage_cta">Set up storage</string>
-    <string name="storage_gate_full_title">Out of storage</string>
-    <string name="storage_gate_full_body">You have used all of your Tenshu storage. Free up space or get more to keep sharing.</string>
+    <string name="storage_gate_full_title">Not enough storage</string>
+    <string name="storage_gate_full_body">There isn't enough Tenshu storage left for this. Free up space or get more.</string>
     <string name="storage_gate_full_cta">Get more storage</string>
     <string name="storage_gate_dismiss">Not now</string>
 
@@ -231,9 +258,9 @@
          Each title takes the name shown in Drive; each body takes the source device label,
          repeated, because naming the device is what makes "your photos are safe" credible. -->
     <string name="backup_delete_bucket_title">Delete "%1$s"?</string>
-    <string name="backup_delete_bucket_body">These files were backed up from %1$s.\n\nThe photos on %1$s are not affected — only the copies stored here are removed, and they cannot be restored. %1$s keeps backing this folder up, so new photos will still arrive here.</string>
+    <string name="backup_delete_bucket_body">These files were backed up from %1$s.\n\nThe photos on %1$s are not affected. Only the copies stored here are removed, and they cannot be restored. %1$s keeps backing this folder up, so new photos will still arrive here.</string>
     <string name="backup_delete_device_title">Delete the backup from "%1$s"?</string>
-    <string name="backup_delete_device_body">This removes every folder backed up from %1$s, not just one.\n\nThe photos on %1$s are not affected — only the copies stored here are removed, and they cannot be restored. %1$s keeps backing up, so new photos will still arrive here.</string>
+    <string name="backup_delete_device_body">This removes every folder backed up from %1$s, not just one.\n\nThe photos on %1$s are not affected. Only the copies stored here are removed, and they cannot be restored. %1$s keeps backing up, so new photos will still arrive here.</string>
     <string name="backup_delete_confirm">Delete</string>
     <string name="backup_delete_cancel">Cancel</string>
     <string name="backup_delete_manage">Synced Folders</string>
@@ -241,24 +268,24 @@
     <!-- Local-first sync-status banner (ADR 0019 / SyncStatusBanner.kt). Bare apostrophe per CMP 1.7.3. -->
     <string name="change_lost_text">%1$s was deleted on another device while your change was waiting</string>
     <string name="change_lost_dismiss">Dismiss</string>
-    <string name="sync_banner_locked_text">Tenshu is locked — unlock Control to sync your files and see the ones stored on your other devices.</string>
+    <string name="sync_banner_locked_text">Tenshu is locked. Unlock Control to sync your files and see the ones stored on your other devices.</string>
     <string name="sync_banner_locked_action">Unlock</string>
-    <string name="sync_banner_local_only_text">Not syncing — this device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.</string>
+    <string name="sync_banner_local_only_text">Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.</string>
     <string name="drive_control_wall_title">Set up Tenshu Control</string>
     <!-- ADR 0025 §Decision 8: Control installed and answering, no realm on this device. -->
-    <string name="drive_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Drive keeps your files in Control — open it to start fresh or join your other devices, then come back.</string>
+    <string name="drive_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Drive keeps your files in Control. Open it to start fresh or join your other devices, then come back.</string>
     <string name="drive_control_open_action">Open Control</string>
     <string name="drive_control_not_installed">Tenshu Control isn't installed on this device. Drive keeps your files end-to-end encrypted and synced through Control, so there's nothing to show until it's installed.</string>
-    <string name="drive_control_not_installed_unpublished">Tenshu Control isn't installed on this device, and it isn't in the store yet — Drive stays empty until it is.</string>
+    <string name="drive_control_not_installed_unpublished">Tenshu Control isn't installed on this device, and it isn't in the store yet. Drive stays empty until it is.</string>
     <string name="drive_control_not_installed_other_channel">Tenshu Control isn't installed on this device. Install it the same way you installed Drive.</string>
     <string name="drive_control_get_action">Get Control</string>
     <string name="sync_banner_local_only_action">Set up storage</string>
     <!-- Storage full. Names the figures because "storage full" is indistinguishable from a bug
          when the user believes they have space, and says nothing is deleted because that is the
          actual anxiety (P3 reclamation is INERT — nothing is being removed). -->
-    <string name="sync_banner_storage_full_text">Storage full — %1$s of %2$s used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.</string>
+    <string name="sync_banner_storage_full_text">Storage full: %1$s of %2$s used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.</string>
     <string name="sync_banner_storage_full_action">Manage storage</string>
-    <string name="sync_banner_needs_attention_text">Storage needs attention on this device — your changes are saved here but can't sync yet. Sign in to sync on this device.</string>
+    <string name="sync_banner_needs_attention_text">Storage needs attention on this device. Your changes are saved here but can't sync yet. Sign in to sync on this device.</string>
     <!-- The relay holds no registration for this device (401): it was revoked, or the account's
          data was restored/reset behind it. Deliberately not phrased as "Offline", which would send
          the user to check their network.
@@ -276,15 +303,15 @@
          self-revoke tombstone can never be pushed from a 401'd device, so the realm keeps an
          orphaned row and this device returns as a stranger. See docs/tech-debt.md → "A joiner that
          loses its relay registration is wedged permanently". -->
-    <string name="sync_banner_device_unrecognized_text">This device isn't being accepted by your account, so nothing syncs here — your files on it are safe. Open Control and add this device again: it will show a code for one of your other devices to approve. Don't use Forget this device first — anything still waiting to upload would be lost.</string>
+    <string name="sync_banner_device_unrecognized_text">This device isn't being accepted by your account, so nothing syncs here. Your files on it are safe. Open Control and add this device again: it will show a code for one of your other devices to approve. Don't use Forget this device first, or anything still waiting to upload would be lost.</string>
     <string name="sync_banner_device_unrecognized_action">Open Control</string>
-    <string name="sync_banner_needs_update_text">Update needed — your other devices are using a newer version of Tenshu, so their latest changes aren't downloading here. Your files on this device are safe and still upload.</string>
+    <string name="sync_banner_needs_update_text">Update needed. Your other devices are using a newer version of Tenshu, so their latest changes aren't downloading here. Your files on this device are safe and still upload.</string>
     <string name="sync_banner_needs_app_update_control">Drive is newer than Tenshu Control on this device. Update Control to see your files again.</string>
     <string name="sync_banner_needs_app_update_this_app">Tenshu Control is newer than Drive on this device. Update Drive to see your files again.</string>
     <string name="sync_banner_needs_app_update_both">Drive and Tenshu Control disagree on a data version. Update both to see your files again.</string>
     <string name="sync_banner_needs_app_update_action">Update</string>
-    <string name="sync_banner_disconnected_text">Can't reach Control — your files are safe on this device. Reconnecting…</string>
-    <string name="sync_banner_offline_text">Offline — your changes are saved on this device and will sync when you reconnect.</string>
+    <string name="sync_banner_disconnected_text">Can't reach Control. Your files are safe on this device. Reconnecting…</string>
+    <string name="sync_banner_offline_text">Offline. Your changes are saved on this device and will sync when you reconnect.</string>
     <!-- %1$d = file being uploaded (1-based), %2$d = files in this pass, %3$s = bytes left.
          Replaces the old "Syncing your changes…", which said nothing the user could verify. -->
     <string name="sync_banner_uploading_text">Uploading %1$d of %2$d · %3$s left</string>
@@ -349,15 +376,22 @@
     <!-- Shared-realm browse screen (drive-shared/.../screens/shared/SharedBrowseScreen.kt) -->
     <string name="shared_browse_empty">This folder is empty</string>
     <string name="shared_browse_error">Could not load this shared folder</string>
-    <string name="shared_browse_opened_bytes">%1$d bytes</string>
-    <string name="shared_browse_close">Close</string>
+    <string name="shared_file_save">Save a copy</string>
+    <string name="shared_file_saved">Saved</string>
+    <string name="shared_file_save_failed">Couldn't save this file</string>
+    <string name="shared_file_unavailable">This file can't be opened right now. Check your connection and try again.</string>
+    <string name="shared_file_no_preview">There's no preview for this file type. You can save a copy or open it in another app.</string>
+    <string name="shared_file_no_preview_save_only">There's no preview for this file type. You can save a copy.</string>
+    <string name="shared_file_too_large">This image is too large to show here. You can save a copy or open it in another app.</string>
+    <string name="shared_file_text_truncated">Showing the beginning of this file. Save a copy to see all of it.</string>
+    <string name="preview_text_truncated">Showing the beginning of this file. Open it in another app to see all of it.</string>
 
     <!-- Sync preferences screen (drive-shared/.../screens/settings/SyncPreferencesScreen.kt) -->
     <string name="sync_preferences_title">Sync Preferences</string>
     <string name="sync_preferences_keep_offline_title">Keep files on this device</string>
     <string name="sync_preferences_keep_offline_body">Download every file by default so it is available offline. Turn off to keep files in the cloud and download them when you open them.</string>
     <string name="sync_preferences_cache_limit_title">Cache size limit</string>
-    <string name="sync_preferences_cache_limit_body">Files you keep offline don't count towards this — only files downloaded automatically when you open them.</string>
+    <string name="sync_preferences_cache_limit_body">Only files downloaded automatically when you open them count towards this, not files you keep offline.</string>
     <string name="sync_preferences_cache_limit_none">No limit</string>
     <string name="sync_preferences_cache_limit_dialog_title">Cache size limit</string>
     <string name="sync_preferences_cache_limit_dialog_body">When the cache goes over this, Tenshu removes the files you opened longest ago. They stay in your account and download again when you open them.</string>
@@ -398,6 +432,9 @@
     <string name="synced_folders_photo_location_title">Photo locations are off</string>
     <string name="synced_folders_photo_location_body">Your photos back up normally, but Android is hiding where each one was taken. Allow it and Timeline can put a photo on the place you took it, instead of guessing from the time.</string>
     <string name="synced_folders_photo_location_cta">Allow photo locations</string>
+    <string name="synced_folders_choose_folder_title">Choose a folder to back up</string>
+    <string name="synced_folders_choose_folder_body">Nothing is backed up until you choose. Turn on a folder below, or add one.</string>
+    <string name="synced_folders_status_no_folder">No folder chosen yet</string>
     <string name="synced_folders_folders_header">Folders on this device</string>
     <string name="synced_folders_no_folders">No folders with photos were found on this device</string>
     <string name="synced_folders_item_count">%1$d items</string>
@@ -407,6 +444,9 @@
     <string name="synced_folders_control_update_title">Update Tenshu Control</string>
     <string name="synced_folders_control_update_body">This version of Control cannot add a folder from Drive. Update Tenshu Control and try again.</string>
     <string name="synced_folders_control_update_dismiss">OK</string>
+    <string name="synced_folders_item_count_unknown">Item count unavailable</string>
+    <string name="synced_folders_own_drive_title">This folder is already in Tenshu Drive</string>
+    <string name="synced_folders_own_drive_body">Choose a folder on this Mac that is outside Tenshu Drive. Files in Tenshu Drive are already backed up.</string>
     <string name="synced_folders_add_failed_title">Couldn’t add the folder</string>
     <string name="synced_folders_add_failed_body">Tenshu Control didn’t respond. Make sure it is running, then try again.</string>
     <string name="synced_folders_status_up_to_date">Up to date</string>
@@ -419,23 +459,25 @@
     <!-- A drain that ended with failures. The count alone was all this screen ever showed, and it
          made "every upload was rejected" look identical to "there was nothing to do". -->
     <string name="synced_folders_status_finished_with_failures">Backed up %1$d files · %2$d couldn't be uploaded</string>
+    <string name="synced_folders_status_files_failed">%1$d files couldn't be uploaded. They'll be tried again.</string>
+    <string name="synced_folders_status_folder_unreadable">A chosen folder can't be opened. Remove it and add it again.</string>
     <!-- The same, when the data plane told us why. Developer-shaped text on purpose: something the
          user can quote beats a polished sentence that says nothing. -->
-    <string name="synced_folders_status_finished_with_reason">Backed up %1$d files · %2$d couldn't be uploaded — %3$s</string>
+    <string name="synced_folders_status_finished_with_reason">Backed up %1$d files · %2$d couldn't be uploaded: %3$s</string>
     <!-- The "already backed up?" check could not read the realm, so these were held back (neither
          uploaded twice nor dropped) and the next backup asks again (photos-app.md §40). -->
-    <string name="synced_folders_status_finished_could_not_check">Backed up %1$d files · %2$d waiting — couldn't check whether they're already backed up, will retry</string>
-    <string name="synced_folders_status_paused_storage">Paused — no storage</string>
-    <string name="synced_folders_status_paused_space">Paused — out of space</string>
-    <string name="synced_folders_status_paused_metered">Paused — on mobile data</string>
-    <string name="synced_folders_status_paused_charging">Paused — not charging</string>
-    <string name="synced_folders_status_paused_network">Paused — no connection</string>
+    <string name="synced_folders_status_finished_could_not_check">Backed up %1$d files · %2$d waiting. Couldn't check whether they're already backed up. Will retry.</string>
+    <string name="synced_folders_status_paused_storage">Paused: no storage</string>
+    <string name="synced_folders_status_paused_space">Paused: out of space</string>
+    <string name="synced_folders_status_paused_metered">Paused: on mobile data</string>
+    <string name="synced_folders_status_paused_charging">Paused: not charging</string>
+    <string name="synced_folders_status_paused_network">Paused: no connection</string>
     <!-- ST-2b. Says "you", because every other pause is something the device did TO the user and
          this one is something the user chose — and this is the only one they can undo here. -->
     <!-- %1$s = one of the paused reasons above, %2$d = files the pause is holding back. -->
     <string name="synced_folders_status_paused_waiting_one">%1$s · 1 file waiting</string>
     <string name="synced_folders_status_paused_waiting">%1$s · %2$d files waiting</string>
-    <string name="synced_folders_status_paused_by_user">Paused — you stopped backup</string>
+    <string name="synced_folders_status_paused_by_user">Paused: you stopped backup</string>
     <string name="synced_folders_back_up_now">Back up now</string>
     <!-- Back up now's one-time override (drive-synced-folders-phase2.md §4.1a): asked only when the
          user's own Wi-Fi-only / charging-only switch is the one thing in the way. The body says the
@@ -459,24 +501,31 @@
     <string name="manage_access_member_you">You</string>
     <string name="manage_access_invite_link_row">Invite link</string>
     <string name="manage_access_status_invited">Invited</string>
-    <string name="manage_access_status_accepted_confirm">Accepted — tap to confirm</string>
-    <string name="manage_access_status_compromised">Link compromised — send a new invite</string>
+    <string name="manage_access_status_accepted_confirm">Accepted. Tap to confirm.</string>
+    <string name="manage_access_status_compromised">Link compromised. Send a new invite.</string>
     <string name="manage_access_revoke">Revoke</string>
     <string name="manage_access_invite_someone">Invite someone</string>
     <string name="manage_access_empty_title">No one else has access yet</string>
     <string name="manage_access_empty_body">Add someone you're connected with, or invite someone new with the + button.</string>
     <!-- GR-4: cross-user members + the grant-a-contact action (shared-realm-membership-grant.md GR-4). -->
     <string name="manage_access_role_member">Member</string>
-    <string name="manage_access_role_invited">Invited — waiting for them to accept</string>
+    <string name="manage_access_role_invited">Invited, waiting for them to accept</string>
     <string name="manage_access_grant_action">Grant access to a contact</string>
     <string name="manage_access_grant_picker_title">Who should have access?</string>
     <string name="manage_access_grant_picker_empty">No connected contacts yet. Invite someone with the + button first.</string>
     <string name="manage_access_grant_error">Couldn't grant access: %1$s</string>
     <!-- §11: the folder is shared on the first add. -->
     <string name="manage_access_sharing">Sharing this folder…</string>
+    <string name="manage_access_live_notice">Files you add to this folder later are shared too. Changes and deletes reach everyone with access.</string>
+    <string name="manage_access_live_notice_backup">This folder holds your camera backup. Photos backed up later are shared too.</string>
     <string name="manage_access_share_error">Couldn't share this folder: %1$s</string>
     <!-- GR-6: remove a cross-user member (shared-realm-membership-grant.md GR-6). -->
     <string name="manage_access_remove">Remove</string>
+    <string name="manage_access_remove_title">Remove %1$s?</string>
+    <string name="manage_access_remove_title_unnamed">Remove this person?</string>
+    <string name="manage_access_remove_body_member">They won't be able to get anything more from this folder. Tenshu removes its copy when their app next connects, but they may have kept files they saved.</string>
+    <string name="manage_access_remove_body_invited">As far as this device knows, they haven't joined yet. Their invitation stops working. If they already joined, Tenshu removes its copy when their app next connects, but they may have kept files they saved.</string>
+    <string name="manage_access_remove_cancel">Cancel</string>
     <string name="manage_access_removing">Removing…</string>
     <string name="manage_access_remove_error">Couldn't remove member: %1$s</string>
 
@@ -498,7 +547,7 @@
     <string name="invite_link_error">Couldn't create the invite link: %1$s</string>
 
     <!-- Completion prompt (drive-manage-access-ux.md §2.3) -->
-    <string name="contact_prompt_banner">An invite was accepted — confirm your new contact</string>
+    <string name="contact_prompt_banner">An invite was accepted. Confirm your new contact</string>
     <string name="contact_prompt_header">“%1$s” accepted your invite</string>
     <string name="contact_prompt_claim_note">This is the name they chose for themselves.</string>
     <string name="contact_prompt_unnamed">New contact</string>
@@ -525,7 +574,7 @@
     <string name="redeem_invite_name_label">Your name as they'll see it</string>
     <string name="redeem_invite_name_note">Shared with the inviter so they know who is connecting.</string>
     <string name="redeem_invite_confirm">Connect</string>
-    <string name="redeem_invite_waiting">Waiting for them to confirm — you can close this; we'll keep checking.</string>
+    <string name="redeem_invite_waiting">Waiting for them to confirm. You can close this; we'll keep checking.</string>
     <string name="redeem_invite_waiting_row">Waiting for confirmation…</string>
     <string name="redeem_invite_accepted_title">You are connected</string>
     <string name="redeem_invite_accepted_body">“%1$s” is now a contact. Their key: %2$s</string>
@@ -551,4 +600,36 @@
          The acceptance is retried meanwhile; the free tier counts. -->
     <string name="shared_with_me_needs_account">Create a free account to join this folder. You've accepted it; it opens as soon as you have an account.</string>
     <string name="shared_with_me_needs_account_action">Open Control</string>
+    <string name="shared_ended_notice">You no longer have access to %1$s. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.</string>
+    <string name="shared_ended_notice_unnamed">You no longer have access to this folder. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.</string>
+    <string name="shared_ended_notice_dismiss">OK</string>
+    <string name="shared_ended_notice_stopped">%1$s is no longer shared with you. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.</string>
+    <string name="shared_ended_notice_stopped_unnamed">This folder is no longer shared with you. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.</string>
+    <string name="shared_ended_notice_left">You left %1$s. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.</string>
+    <string name="shared_ended_notice_left_unnamed">You left this folder. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.</string>
+    <string name="shared_with_me_leave">Leave</string>
+    <string name="shared_with_me_leave_title">Leave %1$s?</string>
+    <string name="shared_with_me_leave_body">It will be removed from your devices. You'd need a new invitation to get it back.</string>
+    <string name="shared_with_me_leave_cancel">Cancel</string>
+    <string name="shared_with_me_leave_error">Couldn't leave the folder: %1$s</string>
+    <string name="shared_with_me_closing">This folder will stop being available on %1$s.</string>
+    <string name="shared_with_me_unavailable">%1$s is no longer available</string>
+    <string name="shared_with_me_remove_from_device">Remove from this device</string>
+    <string name="shared_with_me_remove_title">Remove %1$s from this device?</string>
+    <string name="shared_with_me_remove_body">The copy of this folder on this device will be deleted. Files you saved elsewhere are kept.</string>
+    <string name="shared_with_me_remove_cancel">Cancel</string>
+    <string name="shared_with_me_remove_error">Couldn't remove the folder: %1$s</string>
+    <string name="manage_access_stop_sharing">Stop sharing</string>
+    <string name="manage_access_stop_title">Stop sharing %1$s?</string>
+    <string name="manage_access_stop_body_one">One person loses access now. Tenshu removes its copy from their devices when their apps next connect, but they may have kept files they saved. Your own files stay as they are. You can undo this for 7 days.</string>
+    <string name="manage_access_stop_body_people">%1$d people lose access now. Tenshu removes its copy from their devices when their apps next connect, but they may have kept files they saved. Your own files stay as they are. You can undo this for 7 days.</string>
+    <string name="manage_access_stop_body_nobody">Nobody has access yet. Your own files stay as they are. You can undo this for 7 days.</string>
+    <string name="manage_access_stop_confirm">Stop sharing</string>
+    <string name="manage_access_stop_cancel">Cancel</string>
+    <string name="manage_access_stopped_no_date">Sharing stopped. You can undo this for a few days.</string>
+    <string name="manage_access_stopped">Sharing stopped. You can undo until %1$s.</string>
+    <string name="manage_access_stopped_undo">Undo</string>
+    <string name="manage_access_stopped_undo_pending">Undo is waiting for a connection.</string>
+    <string name="manage_access_stopped_undo_note">After an undo, the folder is shared with nobody. Invite people again to give them access.</string>
+    <string name="manage_access_stop_error">Couldn't stop sharing: %1$s</string>
 </resources>

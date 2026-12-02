@@ -733,7 +733,7 @@ only those); `still STANDARD` repeatedly → the endpoint ignores the class, ope
 
 ```bash
 ssh <commerce> 'cp -p /opt/tenshu/deploy.env /root/deploy.env.pre-hardening && grep -q "^BACKUP_S3_BUCKET=." /root/deploy.env.pre-hardening && echo saved'
-scp deploy/scaleway-commerce/backup-commerce-db.sh <commerce>:/opt/tenshu/
+scp deploy/commerce-backup/backup-commerce-db.sh <commerce>:/opt/tenshu/
 ( cd deploy/scaleway-commerce-backups && terraform output -raw backup_settings_for_deploy_env ) \
   | ssh <commerce> 'f=/opt/tenshu/deploy.env; while IFS= read -r l; do k=${l%%=*}; grep -q "^$k=" $f || echo "$l" >> $f; done; grep -c "^BACKUP_DR_S3_" $f'
 ( cd deploy/scaleway-backup-access && terraform output -raw commerce_box_env ) \

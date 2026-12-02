@@ -1,5 +1,7 @@
 package org.tenshu.health.proxy.executor
 
+import org.tenshu.sync.common.EmitWaitResult
+import org.tenshu.sync.common.awaitEmitIdleResult
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
@@ -84,7 +86,11 @@ internal class RecordWorkoutImplementation(
             // the async emit consumer; drain it so the entity is HLC-ordered ahead of the
             // content — a receiver getting bytes first has no Workout to resolve the external
             // path against and drops them (the proactive push never retries).
-            syncBlockEmitterHolder?.emitter?.awaitEmitIdle()
+            // ⚠ A consumer that is gone sealed no block for the workout, so there is no order left to keep.
+            // The streams still go: they are the runtime's to send, and are there when the row follows.
+            if (syncBlockEmitterHolder.awaitEmitIdleResult(executionContext) == EmitWaitResult.ConsumerGone) {
+                println("RecordWorkout -> this session's emit consumer is gone; the workout's row was not sealed ahead of its streams")
+            }
 
             val contentEmitter = syncBlockEmitterHolder?.fileContentEmitter
             if (contentEmitter != null) {

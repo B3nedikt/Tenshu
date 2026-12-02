@@ -157,11 +157,10 @@ Control is installed and set up, then return to Contacts.
 :::
 
 ::: ios
-### Contacts says "Not syncing — this device has no storage plan"
+### Contacts says "Not syncing. This device has no storage plan"
 
-The banner at the top of Contacts says your files stay on this device: on iPhone and iPad it uses
-the same words in every Tenshu app, and here it means your contacts. They are safe, but they
-cannot reach your other devices yet. Tap **Manage storage** to open Tenshu Control, then pick a
+The banner at the top of Contacts says your data stays on this device, which here means your contacts. They are safe, but they
+cannot reach your other devices yet. Tap **Set up storage** to open Tenshu Control, then pick a
 storage plan (see below).
 
 ### Contacts says "Storage full"
@@ -178,7 +177,7 @@ a verified email address. A redemption code works without one.
 :::
 
 ::: android
-### Contacts says "Not syncing — this device has no storage plan"
+### Contacts says "Not syncing. This device has no storage plan"
 
 Your contacts are safe on this device, but they cannot reach your other devices yet. Tap **Set up
 storage**, or open Tenshu Control and pick a storage plan under **Services**. The free plan needs

@@ -69,6 +69,8 @@ kotlin {
                 // Koin assembly. Split out for Control-on-iOS (§ "C4-RT").
                 api(project(":control-shared-proxy"))
                 implementation(project(":ui-core"))
+                // `NavigationBackHandler`: Back is held while a deletion finishes (AccountDeletionScreen).
+                implementation(libs.navigationevent.compose)
                 // `QrScanner` — pairing.
                 implementation(project(":ui-qr-scanner"))
                 implementation(project(":core"))
@@ -209,8 +211,14 @@ kotlin {
                 // In-process SMAppService calls for the MAS login item. The helper app
                 // remains only the launch target; registration belongs to Control.app.
                 implementation(project(":macos-helpers"))
+                // `IngestPreferences`: FolderWatcher honours the Synced Folders master switch.
+                implementation(project(":app-ingest"))
                 // Drive in File Explorer: the Cloud Files sync root Control hosts (desktop-windows-port.md §7.8).
                 implementation(project(":windows-helpers"))
+                // The Linux tray: a StatusNotifierItem on the session bus (desktop-linux-port.md §3.4).
+                // The transport is found by ServiceLoader, so it is a runtime dependency with no import.
+                implementation(libs.dbus.java.core)
+                runtimeOnly(libs.dbus.java.transport.native.unixsocket)
                 implementation(libs.savedstate.compose)
                 api(project(":file-service-common"))
                 api(project(":file-service-client"))

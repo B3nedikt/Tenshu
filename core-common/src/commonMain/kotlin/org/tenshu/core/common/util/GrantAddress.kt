@@ -144,3 +144,36 @@ fun deriveKeyRequestAddress(
     )
 
 private val KEY_REQUEST_ADDRESS_INFO: ByteArray = "tenshu/grant/key-request/v1".encodeToByteArray()
+
+/**
+ * Where a member drops its notice that it left a shared folder (`shared-realm-lifecycle.md` §6.1): the
+ * handshake context of [deriveGrantAddress], **owner first** (as for [deriveAcceptanceAddress]), bound to
+ * [realmId], under its own HKDF `info`.
+ *
+ * ```
+ * leaveAddress = HKDF-SHA256(ikm = sharedSecret ‖ ownerA13Pub ‖ memberA13Pub ‖ LP(realmId),
+ *                            salt = empty, info = "tenshu/grant/leave/v1", length = 16)
+ * ```
+ *
+ * ⚠ Its own `info`, so a leave notice never lands in the slot of an acceptance, a grant or a re-key for the same
+ * realm, which the one-slot mailbox would then overwrite.
+ */
+fun deriveLeaveAddress(
+    ownerPublicKey: ByteArray,
+    memberPublicKey: ByteArray,
+    sharedSecret: ByteArray,
+    realmId: String,
+): ByteArray {
+    val realm = realmId.encodeToByteArray()
+    val lengthPrefix = byteArrayOf(
+        (realm.size ushr 24).toByte(), (realm.size ushr 16).toByte(), (realm.size ushr 8).toByte(), realm.size.toByte(),
+    )
+    return hkdfSha256(
+        ikm = sharedSecret + ownerPublicKey + memberPublicKey + lengthPrefix + realm,
+        salt = ByteArray(0),
+        info = LEAVE_ADDRESS_INFO,
+        length = GRANT_ADDRESS_LENGTH,
+    )
+}
+
+private val LEAVE_ADDRESS_INFO: ByteArray = "tenshu/grant/leave/v1".encodeToByteArray()

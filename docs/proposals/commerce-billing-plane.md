@@ -268,8 +268,8 @@ A29 signature), token replay across owners (binding + expiry), commerce-plane PI
      gated **writes** via `X-Entitlement` — wired into `RestSyncRelay` (push, grant drop),
      `RestContentBlobStore` (content `PUT`), `RestShareRelayClient` (share + chunk). Scoped to the
      **personal** realm (the owner's own token); shared-realm `perRealmDeviceRelay` writes stay
-     unentitled (a cross-user member's identity must not link to the owner's realm — Q30; shared-realm
-     billing is deferred). No client-side dev token: the issuer seed lives only in `:commerce-service`,
+     unentitled (a cross-user member's identity must not link to the owner's realm — Q30). ⚠ Superseded
+     for owner writes by the realm-scoped record in §10. No client-side dev token: the issuer seed lives only in `:commerce-service`,
      so a mock/unconfigured run (`TENSHU_BILLING_MOCK` default-on) presents no header. With 2b's quota
      also landed, the relay can now flip `ENTITLEMENT_ENFORCE=true` — writes carry the credential.
 3. **Commerce service v1 (minimal variant):** accounts + Stripe/IAP integration +
@@ -346,3 +346,102 @@ Resolutions settled 2026-06-14 (maintainer discussion). Q6 remains genuinely ope
   well-specified, KMP/JS-portable primitive rather than a heavyweight anonymous-credential
   build — the cost of going straight to the strong variant is lower than this question
   originally assumed, which should weigh into the answer.
+
+---
+
+## 10. Shared-folder billing — the owner's account pays (decided 2026-11-22, built)
+
+**The defect.** On a relay with `ENTITLEMENT_ENFORCE=true`, a folder shared with another person never
+reached them. §8 Phase 2c left shared-realm writes unentitled, so every owner write into the realm was
+refused `402` while the share op returned success and the roster looked right.
+`SharedFolderMemberContentSystemTest` reproduces it and now pins the fix.
+
+**Decisions (maintainer, 2026-11-22).**
+
+- **The owner's account pays.** Someone who only views needs no paid plan.
+- **The relay authorises a realm write with a realm-scoped signed record.** `POST
+  /commerce/entitlement/realm` issues an ordinary `signed-record.v1` whose `ownerId` is the realm.
+  Rejected: presenting the owner's personal credential or a per-member one (each puts a person's
+  identity on the realm path, against D10 / T-GR-05), and exempting shared realms (anyone can create
+  one, so that is free unmetered storage).
+- ⚠⚠ **Shared copies do not count against the plan, up to one hidden total.** Plans, prices, gauges and
+  copy do not change. The total is the plan size, at most 500 GiB (`StorageTiers.sharedLimitBytes`):
+  5 GiB on Free, 50 GiB on Basic, 500 GiB on Premium. It is never advertised, so it can be tightened.
+  A total is unavoidable: shares are free to create and the relay meters each separately, so "not
+  counted" with no total would mean unlimited storage.
+
+**As built.**
+
+- **Proof of ownership.** The owner signs `RealmAllowanceProof` with the realm master key. A realm id is
+  `sha256(masterPublicKey)`, so commerce checks control without asking the relay. The proof is bound to
+  the session by hash and to a ±5 minute window.
+- ⚠⚠ **The record lives in the owner's personal realm.** It is an `Entitlement` row keyed by the bare
+  realm id, with no `realm::` namespace, so `realmForDataId` routes it to the personal realm. The relay
+  does not enforce viewer roles yet, so a copy inside the share would let any member spend the account's
+  shared limit. A device with no `OwnedRealmMaster` never asks commerce.
+- **The total is kept by commerce** in `realm_allowance`. Personal tokens and records are unchanged. The
+  credential tells the relay nothing about who pays. ⚠ The relay can still infer an owner→share edge from
+  the identical chunk refs a share copies (the accepted A6 residual, threat model §"copy-by-ref").
+- **Only a shared realm's product states bytes:** `tenshu.drive.shared#bytes=N`, inside the part commerce
+  signs. Any other product's size comes from the `StorageTiers` table.
+- **Allowances grow on demand.** A share starts at 256 MiB. A `507 over_quota` on a chunk draws more
+  (`AllowanceGrowingContentBlobStore`) until the total is reached. ⚠ Only that code: the relay-wide
+  ceiling is also a `507`, and must not use up an account's shared space. Allowances do not shrink yet.
+- **Renewal runs every sync cycle** on any owner device with a commerce session, so an idle share
+  does not lapse. Issuing is locked per realm and times out after 10 s, so a slow call holds up only
+  that realm. ⚠ Within a realm, a chunk that needs the answer **waits**: chunks upload concurrently, and
+  one failing because a sibling is already issuing aborts the whole file's share.
+- ⚠⚠ **A lapsed realm record is refused, not floored to Free.** Free is a floor per person, and a realm
+  costs nothing to create. A lapsed owner's share stops taking writes and stays readable.
+- **A downgrade stops renewal** of shares beyond the new total. They lapse within the record's lifetime
+  (7 days by default). The person's personal plan is unaffected.
+- **A realm held by a closed account passes** to the next account that proves its master key.
+
+**Limits of this slice.**
+
+- ⚠⚠ **An account can store up to its plan plus its shared total, on purpose.** A share is a second
+  stored copy (measured: 5,000,000 bytes became 5,002,975 personal + 5,002,986 realm, under identical
+  refs). Filling a plan, sharing it, deleting the originals and refilling reaches that ceiling in the
+  normal app. Accepted: it is capped and never promised.
+- ⚠ **Deploy order: relay, then commerce, then clients.** A relay without this change reads the shared
+  product as unknown, so it meters a realm at 5 GiB and keeps accepting a lapsed record.
+- A device with no commerce session cannot obtain a realm record: a browser, or a paired device whose
+  owner has no signed-in device left. Writes to that share then wait, and lapse with the record.
+- **A member cannot write into a share.** The relay refuses every write from a member device, whatever
+  credential it presents (threat model T-GR-10), so a share has two roles: the owner and read-only members.
+  ⚠⚠ That guard is merged and **not deployed**. Until the next relay deploy, a modified member can sign up
+  naming the realm id and write with the token commerce mints
+  ([`shared-realm-lifecycle.md`](shared-realm-lifecycle.md) §1.3).
+- An owner with no session, or past the total, gets `402`/`507` backoff with no message in the share UI.
+- Closing the owner's account stops renewal; the realm's data is not erased
+  (`retention-quota-model.md` §3.3a remains open).
+
+### 10.1 Alternatives considered for counting shared bytes
+
+| Option | Why not (now) |
+|---|---|
+| One pool: personal quota reduced by shares (first build) | Charged honest owners twice; a share over half the plan blocked personal uploads and broke plan labels and checkout |
+| Client checks usage before reserving | Still charges twice; a modified client skips it |
+| Relay signs "usage ≤ L" for commerce, or commerce receives usage | Still charges twice; adds a relay key or gives commerce storage sizes |
+| Relay meters one pool across personal + realms | Turns the inferred owner→share edge into a stored payer link |
+| **F2: relay stores identical chunks once** | Next step for cost, not for accounting. Needs hash verification and reference counting in every deletion path |
+| **F1: the realm holds the only copy** | Only with live shared folders. Needs share lifecycle, RO-2/RO-3 and recovery first |
+
+### 10.2 Build order (maintainer, 2026-11-22)
+
+Immutable chunks → manifest binding → this section → share lifecycle (per-realm deletes, unshare, leave,
+delete-share, realm content edges, the account-closure rule) → RO-2/RO-3 extended to manifests → F2 → F1.
+The share-lifecycle step is designed in [`shared-realm-lifecycle.md`](shared-realm-lifecycle.md).
+
+*Amended 2026-11-23 (maintainer):* RO-1 leaves this order. A share has two roles, owner and read-only member,
+and the relay's member write guard enforces that with no per-member role. RO-1's role is built only if *Can
+edit* is ever offered. ⚠ RO-2 takes over the one part of RO-1 it still needs: a time bound for a removed
+**owner device** (`shared-realm-lifecycle.md` §9.3).
+
+### Also found, not fixed
+
+- Sharing is a one-time walk of the folder, so files uploaded later are not shared.
+- There is no unshare, leave or delete-shared-realm operation. Only removing a member exists.
+- A member opening a file gets a sheet with its name and size, with no preview.
+- iOS `ManageAccessView` renders `displayName` with no fallback, where web shows "Unnamed" for the
+  same empty value. Neither was run.

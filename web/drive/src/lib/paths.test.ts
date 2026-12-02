@@ -62,6 +62,14 @@ describe('formatBytes', () => {
     const used = Math.trunc(8.3 * 1024 * 1024)
     expect(`${formatBytes(used)} of ${formatBytes(5 * GIB)} used`).toBe('8.3 MB of 5 GB used')
   })
+
+  // The number and the unit follow the UI language, on the same binary steps.
+  it('writes the number and unit in the given language', () => {
+    expect(formatBytes(1536, 'de')).toBe('1,5 KB')
+    expect(formatBytes(1536, 'fr')).toBe('1,5 Ko')
+    expect(formatBytes(0, 'fr')).toBe('0 o')
+    expect(formatBytes(1500 * 1024 * 1024 * 1024, 'de')).toBe('1,5 TB')
+  })
 })
 
 describe('formatDate', () => {
@@ -72,6 +80,12 @@ describe('formatDate', () => {
   it('formats a real epoch', () => {
     // Just assert it produced a non-empty localised string (locale-agnostic).
     expect(formatDate(Date.UTC(2024, 0, 15, 12)).length).toBeGreaterThan(0)
+  })
+
+  it('formats in the given language, not the browser default', () => {
+    const epoch = Date.UTC(2024, 0, 15, 12)
+    expect(formatDate(epoch, 'de')).toBe(new Date(epoch).toLocaleDateString('de', { year: 'numeric', month: 'short', day: 'numeric' }))
+    expect(formatDate(epoch, 'de')).not.toBe(formatDate(epoch, 'en'))
   })
 })
 

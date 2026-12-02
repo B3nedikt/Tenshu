@@ -8,9 +8,8 @@ unnoticed. §8's phase map was re-derived from the code, and **D9** corrects D2'
 *app*. **AM-5a** (§8.1) answered the macOS entitlement question — *none is needed*, and claiming one
 without a profile is what would break a build — and **AM-5** (§8.5) then shipped macOS itself:
 `MKMapSnapshotter` → PNG → Compose `Image`, no window-embedding bridge. **Every phase this doc
-planned has shipped.** ⚠ Two gaps are named rather than closed: only Timeline's settings screen
-hosts the desktop toggle (Fit and Maps have no settings screen), and the desktop UI is
-compile-verified only — the renderer was proven by invoking the helper directly.
+planned has shipped.** ⚠ The desktop toggle now sits in all three apps' settings (Timeline's
+Settings, Fit's Profile, the screen Maps' gear opens; `control-settings-topics.md` §17).
 Narrows the platform's standing
 *"No MapKit. Ever."* rule from an **absolute** to a **default**: MapLibre-over-PMTiles stays what
 every user gets, and MapKit becomes an explicit, revocable, per-device election for users who
@@ -148,6 +147,10 @@ Mitigating facts, stated fairly because the proposal fails without them:
 
 ## 4. Why not an onboarding decision
 
+⚠ **Amended by the maintainer, 2026-11-23:** a first-use choice between both maps is wanted, with its
+consequence named. The design that answers this section's objections is
+[`control-settings-topics.md`](control-settings-topics.md) §7a. D1 still holds for anyone who skips it.
+
 The trigger suggested *"ideally this would be a simple onboarding decision."* I'd argue against
 that specific placement, for three reasons:
 
@@ -196,13 +199,17 @@ launch.
   holds and manages regions normally; the Control *Offline maps* surface stays meaningful. Rationale:
   the election is revocable, and a user who flips back must not discover their regions were GC'd.
   It also keeps the two paths independently testable.
-- **D6 — MapKit renders the same three heroes, and nothing more.** Place detail, trip/movement
-  route, workout route. It does **not** become the region picker (which is a list on both platforms
-  by design — parity §3.3.1 item 2), does not enable pan/zoom where MapLibre has it disabled, and
-  does not gain an Explore/Navigate surface (`milestones.md` → Out of Scope → *Maps full*).
-- **D7 — No mixed rendering within a screen.** One renderer per device, chosen once, applied
-  everywhere. A hero that silently switched engines by data availability would make the disclosure
-  unpredictable.
+- **D6 — MapKit renders the three heroes and the full-screen route they open, and nothing more.**
+  Place detail, trip/movement route, workout route. ⚠ **Amended 2026-11-23** (`control-settings-topics.md`
+  Q4): one choice must mean one map, so an elected user's full-screen route is a live, pannable
+  `MKMapView` too (§8.6). It does **not** become the region picker (which is a list on both platforms
+  by design — parity §3.3.1 item 2) and does not gain an Explore/Navigate surface (`milestones.md` →
+  Out of Scope → *Maps full*).
+- **D7 — No mixed rendering within a screen.** One renderer per app, chosen once, applied to every
+  surface D6 names. A hero that silently switched engines by data availability would make the
+  disclosure unpredictable. ⚠ **Since 2026-11-23** the desktop's former full-screen exception is gone:
+  if the elected Apple view cannot be created, the surface says no map is available and never falls
+  over to MapLibre. Only a build with no Apple path at all keeps the default.
 - **D8 — The threat-model amendment lands with the first code, not with this doc** (House Rule #2).
   §7 is the sketch it must become. ⚠ Per §8 that is **AM-2**, the phase that creates the egress —
   not AM-1, which adds a flag nothing reads, and not a tail phase.
@@ -343,7 +350,7 @@ moved.
 | **AM-4** | ⚠ **BUILT + INERT 2026-08-13 (§8.3).** The fallback affordance: the schematic sketch gains *"use Apple Maps here"* when no archive resolves. It renders correctly and **cannot currently be reached in a shipped build** — the trigger is not what §2.2 assumed | **S** |
 | **AM-4b** | ✅ **DONE 2026-08-13 (§8.4).** The coverage predicate in `:basemap-core` — an archive that cannot cover the target now resolves to `Schematic`, which makes AM-4's offer reachable and fixes the same bug on **Android**, where it was equally live | **M** |
 | **AM-5a** | ✅ **DONE 2026-08-13 (§8.1).** The entitlement probe: **no entitlement is needed** — `MKMapSnapshotter` renders from a bundle carrying none. ⚠ Claiming `com.apple.developer.maps` without a profile is an instant SIGKILL, so the hazard is real and entirely self-inflicted | **XS** |
-| **AM-5** | ✅ **DONE 2026-08-13 (§8.5).** macOS: `map-snapshot-helper` (swiftc, beside `image-decode-helper`) → PNG → an ordinary Compose `Image`, behind a per-app `Preferences` election. ⚠ Only Timeline's settings screen hosts the toggle — Fit and Maps have none | **M** |
+| **AM-5** | ✅ **DONE 2026-08-13 (§8.5).** macOS: `map-snapshot-helper` (swiftc, beside `image-decode-helper`) → PNG → an ordinary Compose `Image`, behind a per-app `Preferences` election. Timeline's settings and Fit's Profile host the toggle. ⚠ Maps has none | **M** |
 
 ### 8.2 AM-3 as built — what a screenshot found that a compiler could not (2026-08-13)
 
@@ -502,21 +509,64 @@ is satisfied by construction; and the route is stroked **inside** the snapshot u
 `snapshot.point(for:)`, MapKit's own projection, so nothing has to reproject and disagree at the
 edges.
 
-⚠⚠ **What is NOT done, precisely.** Only **Timeline's** settings screen hosts the toggle, because it
-is the only shell with a Compose settings screen at all — `fit-shared-ui` and `maps-shared-ui` have
-none, the same finding AM-2 hit on iOS from the other side. So a Fit or Maps *desktop* user cannot
-elect, and their heroes stay schematic no matter what Timeline is set to (D9 again: the elections do
-not travel).
+⚠⚠ **What is NOT done, precisely.** **Timeline's** settings and **Fit's** Profile host the toggle
+(Fit since 2026-11-22). `maps-shared-ui` has no settings surface, so a Maps *desktop* user still
+cannot elect, and without an election a desktop hero uses MapLibre where tiles exist and otherwise
+reads "Map not available", whatever another app is set to (D9 again: the elections do not travel).
 
-⚠⚠ **And what was not exercised.** The renderer is proven by invoking the helper directly — a route
-hero in light and a point hero in dark, both real Apple basemaps, the route stroked in the caller's
-colour. **The desktop UI was not run**: no app launch, no screenshot of the toggle or of a hero
-in-app, so the Compose half is compile-verified only. That is the AM-3-shaped pass this phase still
-owes.
+⚠⚠ **D6 on desktop, superseded by §8.6.** The snapshot still serves only inline heroes: both desktop
+actuals skip it when `height == null`. An elected full-screen **route** is now the live view in §8.6.
+A full-screen **point** map has no caller.
+
+⚠ **What was exercised (2026-11-22).** The real `ProfileScreen` and `WorkoutRouteMap`, composed
+off-screen with the real helper and an isolated `Preferences` node: off by default with no map, the
+switch produced a real Apple basemap with the route and Apple's credit, and revoking returned to the
+no-map surface. ⚠ **A packaged, signed Fit has still not been launched with the election on.**
 
 ⚠ **No test fetches from Apple, deliberately.** A `desktopTest` round-tripping the helper would be
 the obvious proof and would put a third-party network call in `./gradlew test` on every run — slow,
 flaky, and an egress nobody asked for. The evidence is the images instead.
+
+### 8.6 AM-6 as built — full-screen routes on a live `MKMapView` (2026-11-23)
+
+The maintainer decided one election must mean one map (`control-settings-topics.md` §7a, Q4).
+
+**macOS.** `AppleLiveRouteMap` places an `MKMapView` as a child `NSView` of the Compose window's content
+view, through `map-view-bridge.swift` (a dylib in `:macos-helpers`) and `MacLiveMapView` over FFM.
+`SwingPanel`/JAWT was rejected because its surface protocol carries a `CALayer`, and a map needs a real
+view for its events. Inline heroes keep the snapshot.
+
+- ⚠⚠ **The consent gate is on creating the view** (`AppleLiveMapController`, re-checked on every pass).
+  `MapKit.framework` can already be in the process for unrelated reasons, so "not loaded" proves nothing.
+  The bridge itself is loaded by the first create.
+- ⚠⚠ **A native view draws above all of Compose.** Each Compose dialog, menu, popup and tooltip is a
+  layer with its own semantics owner, so `ComposeWindow.semanticsOwners.size > 1` hides the view until it
+  closes. A window that cannot report this gets no view. `compose.layers.type=WINDOW` was not adopted:
+  it changes every popup in the app, Compose lists its own known issues, and it would not cover content
+  drawn in the same layer anyway.
+- ⚠ **Same-layer content is not detected.** A Compose element drawn over the map in the main layer, such
+  as an in-screen snackbar, stays underneath. Fit's and Timeline's route screens have none: shell banners
+  sit in the column above the screen, and a wall replaces it. Adding one there needs its own handling.
+- **Failure is honest.** A view that cannot be created, or a map that never loads in a visible window,
+  leaves the no-map surface with the route. It does not retry against Apple or switch engine.
+- **Packaging.** `embedMasNativeLibraries` stages the dylib in `Contents/app/native/mapview`, strips the
+  jar copy, and `signDesktopApp` signs it, so library validation passes with no new entitlement.
+
+**iOS.** Fit and Timeline had no full-screen route at all. For an elected user only, the route hero now
+has a button that opens `MapKitRouteFullScreen`, a pannable `MKMapView`. Revoking closes it. The default
+renderer's hero is unchanged.
+
+**What was exercised (2026-11-23).** On a packaged, hardened build with library validation on, using
+Fit's real screens over the mock repository: the map and route in light and dark, resize, native
+full-screen and return, dialog/menu/popup hiding and restoring it, a real click on a dialog button, a
+shell banner, a wall, revoke, leaving, drag, double-click and Legal. 200 open/close cycles created and
+freed 200 views. ⚠ MapKit stops drawing while its window is occluded or the screen is locked.
+The maintainer then confirmed two-finger scroll, pinch and Legal on a real trackpad.
+⚠ **Not exercised:** Developer ID notarization, a provisioned MAS build,
+and mixed-DPI displays. ✅ **The iOS full-screen map was opened at runtime on 2026-11-27**
+(`control-settings-topics.md` §17): an iPhone simulator, Fit's real screens over the store fixture's
+workouts, elected through the first-use question. It opened with the route, Apple's logo and Legal,
+panned, closed with *Done*, and revoking in Profile returned the hero to MapLibre.
 
 ### 8.4 AM-4b as built — the archive answers the coverage question itself (2026-08-13)
 

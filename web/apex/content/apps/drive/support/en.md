@@ -174,7 +174,7 @@ verified email address. A redemption code works without one.
 :::
 
 ::: android macos windows
-### Drive says "Not syncing — this device has no storage plan"
+### Drive says "Not syncing. This device has no storage plan"
 
 Your files are safe on this device, but they cannot reach your other devices yet. Open Tenshu
 Control and pick a storage plan under **Services**. The free plan needs a verified email

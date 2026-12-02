@@ -207,7 +207,14 @@ struct ControlRootView: View {
             case .onboarding:
                 // `onComplete` flips to `.ready` in-session; the next cold start re-derives it
                 // from the durable probe (genesis/recovery has written the unlock credential).
-                OnboardingView(onComplete: { phase = .ready })
+                // SL-8's D7: also ensure the co-resident provisioning here. Onboarding's own handoff can run before the
+                // realm's keys are ready (genesis, then "I'll do this later" on the phrase), and nothing else on this path
+                // published the route-1 material: Drive showed "Set Up Tenshu Control" until Control's main UI was opened
+                // once on a later launch. Idempotent with the handoff's call.
+                OnboardingView(onComplete: {
+                    ensureCoResidentProvisioning()
+                    phase = .ready
+                })
             case .locked:
                 // Unlocking loads the keys in-session → straight to the tabs; the next cold start
                 // re-derives `.locked` from the durable probe until unlocked again.
@@ -318,8 +325,9 @@ struct ControlRootView: View {
     /// second call on the next foreground would only rewrite the same Keychain items.
     private func ensureCoResidentProvisioning() {
         guard !ensuredCoResidentProvisioning else { return }
-        ensuredCoResidentProvisioning = true
-        _ = ControlSurface.shared.ensureDriveProvisioned()
+        // Only once it published: a call made before the realm's keys were ready (onboarding's completion can be one)
+        // must leave the next path, such as the next foreground's `active` probe, free to try again.
+        ensuredCoResidentProvisioning = ControlSurface.shared.ensureDriveProvisioned()
     }
 }
 

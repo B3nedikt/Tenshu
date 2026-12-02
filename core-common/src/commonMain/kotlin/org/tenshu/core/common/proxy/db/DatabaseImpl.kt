@@ -143,6 +143,15 @@ class DatabaseImpl(
         changed
     }
 
+    /** [saveDataReportingChange]'s comparison with the `storeObject` left out. */
+    override fun wouldChange(data: Data): Boolean = lock.withLock {
+        var changed = false
+        serializeAndStore(data) { entry ->
+            if (!changed && !entry.sameContentAs(objectStore.getObject(entry.dataIdHash))) changed = true
+        }
+        changed
+    }
+
     private fun serializeAndStore(data: Data, saveEntry: (ObjectStore.DbEntry) -> Unit) {
         val dataId = getDataId(data)
         hashToDataId[dataId.getDataIdHash()] = dataId

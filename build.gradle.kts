@@ -250,8 +250,17 @@ subprojects {
     plugins.withId("com.android.application") {
         extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
             // Pinned so every release machine extracts symbols with the same tools (AGP 9.4.1's
-            // default). AGP installs it on first use when the SDK licences are accepted.
+            // default). ⚠ Install it by hand: a Linux container with the SDK licences accepted got the
+            // platform and build-tools from AGP but not the NDK, and the build still passed
+            // (android-release.md "Reproducible builds").
             ndkVersion = "28.2.13676358"
+            // No dependency-metadata block in an APK: AGP writes it into the APK signing block,
+            // encrypted for Google, and it differs on every build, so two builds of one commit are
+            // never the same file (and F-Droid refuses an APK that carries it). A Play bundle keeps
+            // its copy. `docs/how-to/android-release.md` "Reproducible builds".
+            dependenciesInfo {
+                includeInApk = false
+            }
             defaultConfig {
                 versionCode = (findProperty("tenshu.versionCode") as String?)?.toIntOrNull() ?: 1
                 versionName = (findProperty("tenshu.versionName") as String?) ?: "1.0.1"
@@ -277,6 +286,10 @@ subprojects {
                 // missing keep rule shows up only in a release build.
                 isMinifyEnabled = true
                 isShrinkResources = true
+                // No `META-INF/version-control-info.textproto`: it carries the git commit hash, or an
+                // error when AGP cannot read the checkout (a git worktree), so one source built from
+                // two checkouts can differ.
+                vcsInfo.include = false
                 // Symbols for the native libraries that still carry them (the bundled SQLite, ONNX
                 // Runtime's JNI glue — the vendors strip the rest), packed into the bundle for Play's
                 // crash reports. ⚠ Needs the NDK: AGP extracts and strips with its tools.
@@ -430,6 +443,8 @@ subprojects {
                 listOf(
                     "-Duser.home=${home.absolutePath}",
                     "-Dtenshu.test.realHome=$realHome",
+                    // A test JVM never shares a dev run's Apple Maps election, so it cannot call Apple.
+                    "-Dtenshu.appId=gradle-test",
                     // Skiko's extracted natives are a cache, not app state: keep sharing it.
                     "-Dskiko.data.path=$realHome/.skiko",
                 )

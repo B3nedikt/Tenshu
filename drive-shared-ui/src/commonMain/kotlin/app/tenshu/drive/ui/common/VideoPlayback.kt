@@ -10,10 +10,10 @@ import app.tenshu.drive.data.StreamingContentHandle
  * (VLCJ/GStreamer are out of scope), so it reports `false`. iOS is not a target of this
  * Compose module (its player is the SwiftUI `AVPlayer`).
  *
- * ⚠ **The router asks this, not the viewer** — `App.kt`'s `Destination.FilePreview` branch
- * sends a video to [app.tenshu.drive.ui.common.preview.VideoPreviewScreen] only where
- * playback exists, and everywhere else to `UnsupportedPreviewScreen` and its
- * open-in-another-app hand-off. Same shape as `isImagePreviewSupported` for desktop HEIC:
+ * ⚠ **The viewer's kind is decided by this, before any byte loads** — `FilePreviewViewModel`
+ * (through `FilePreviewSupport.playVideo`) treats a video as a file with no viewer where
+ * playback does not exist, so the owner gets the open-in-another-app hand-off and a member
+ * the save and open actions. Same shape as `isImagePreviewSupported` for desktop HEIC:
  * being a video isn't enough, the platform has to be able to play it. So the viewer has no
  * "unsupported" state to render, and a platform without a player still has a way to watch
  * the file.
@@ -25,7 +25,7 @@ expect fun isVideoPlaybackSupported(): Boolean
  * spinner up until there is something to look at.
  *
  * ⚠⚠ **The gap this closes.** Byte *delivery* being ready is not playback being ready. The
- * view model reaches [app.tenshu.drive.ui.common.preview.VideoPreviewUiState.videoSource] as
+ * view model reaches `FilePreviewUiState.videoStream` as
  * soon as the streaming session opens — which is fast, it is one op — but the player then
  * has to pull the container header (and, for a moov-at-tail MP4, the file's *tail*) through
  * the proxy fd, each read a round trip to the relay. Handing the viewer a black `VideoView`
@@ -57,7 +57,7 @@ sealed interface VideoPlaybackState {
  * `docs/proposals/drive-streaming-preview.md` (§5 of `drive-content-preview.md`):
  *
  *  - [File] is the **D2a** path: the whole file decrypted to a private temp file
- *    ([writePreviewTempFile]); the player seeks against a local path. Used as the fallback when
+ *    (`FilePreviewViewModel`'s private store); the player seeks against a local path. Used as the fallback when
  *    streaming is unavailable (API < 26 / desktop) or the stream can't be opened.
  *  - [Stream] is the **D2b** streaming path: an open [StreamingContentHandle] the player consumes
  *    through a seekable proxy fd, decrypting only the chunks each read touches — the whole-file
@@ -69,8 +69,8 @@ sealed interface VideoSource {
 
     /**
      * An open streaming session (D2b). [fileName] carries the extension so the Android consumer
-     * can derive a MIME hint for the player; the proxy-side session is released when the player's
-     * fd is closed (and, as a backstop, when the screen leaves the back stack).
+     * can derive a MIME hint for the player; the proxy-side session is released when the screen
+     * leaves the back stack, since a rotation rebuilds the player over the same handle.
      */
     data class Stream(val handle: StreamingContentHandle, val fileName: String) : VideoSource
 }

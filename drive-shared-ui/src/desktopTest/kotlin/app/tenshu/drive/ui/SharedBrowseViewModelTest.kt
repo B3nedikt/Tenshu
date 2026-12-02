@@ -6,6 +6,7 @@ import org.tenshu.viewmodel.test.vmTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -13,13 +14,12 @@ import org.tenshu.core.file.shared.SharedFile
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * Phase 3d.2b (`docs/proposals/drive-shared-realm-file-model.md` §6): the
  * shared-realm browse VM lists a realm's `SharedFile` tree, unwraps the lone
- * realm-root wrapper folder (3d.2b-i), and opens files via `readSharedFile`.
+ * realm-root wrapper folder (3d.2b-i). Opening a file is `FilePreviewViewModelTest`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SharedBrowseViewModelTest {
@@ -75,39 +75,27 @@ class SharedBrowseViewModelTest {
         assertEquals(listOf(realm to "sub"), repo.browseCalls, "no unwrap drill for a nested folder")
     }
 
+    /** ⚠⚠ SL-8's D10: the owner's new rows show in an open listing without reopening it. */
     @Test
-    fun openingAFile_readsItsBytes() = vmTest { vms ->
+    fun anOpenListing_picksUpNewRows() = vmTest { vms ->
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repo = FakeFilesRepository(
-            browseResults = mapOf("d" to listOf(SharedFolderEntry("f", "doc.bin", isFolder = false))),
-            readSharedFileBytes = byteArrayOf(1, 2, 3, 4, 5),
+            browseResults = mapOf("d1" to listOf(SharedFolderEntry(fileId = "f1", name = "a.txt", isFolder = false))),
         )
-        val vm = vms.own(SharedBrowseViewModel(realm, "d", initialTitle = "d", filesRepository = repo))
+        val vm = vms.own(SharedBrowseViewModel(realm, "d1", initialTitle = "sub", filesRepository = repo))
         advanceUntilIdle()
+        val screen = backgroundScope.launch { vm.watchWhileShown() }
 
-        vm.onFileClicked(vm.uiState.value.entries.single())
-        advanceUntilIdle()
-
-        assertEquals(listOf(realm to "f"), repo.readSharedFileCalls)
-        assertEquals("doc.bin", vm.uiState.value.openedFile?.name)
-        assertEquals(5, vm.uiState.value.openedFile?.sizeBytes)
-    }
-
-    @Test
-    fun clickingAFolder_doesNotReadFileBytes() = vmTest { vms ->
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val repo = FakeFilesRepository(
-            browseResults = mapOf("d" to listOf(SharedFolderEntry("sub", "sub", isFolder = true))),
-            readSharedFileBytes = byteArrayOf(9),
+        repo.browseResults = mapOf(
+            "d1" to listOf(
+                SharedFolderEntry(fileId = "f1", name = "a.txt", isFolder = false),
+                SharedFolderEntry(fileId = "f2", name = "b.txt", isFolder = false),
+            ),
         )
-        val vm = vms.own(SharedBrowseViewModel(realm, "d", initialTitle = "d", filesRepository = repo))
-        advanceUntilIdle()
+        testScheduler.advanceTimeBy(SharedBrowseViewModel.RECHECK_MS + 1)
+        testScheduler.runCurrent()
 
-        // A folder row navigates (handled by the screen); the VM's file-open is a no-op.
-        vm.onFileClicked(vm.uiState.value.entries.single())
-        advanceUntilIdle()
-
-        assertTrue(repo.readSharedFileCalls.isEmpty(), "a folder is never read as a file")
-        assertNull(vm.uiState.value.openedFile)
+        assertEquals(setOf("a.txt", "b.txt"), vm.uiState.value.entries.map { it.name }.toSet())
+        screen.cancel()
     }
 }

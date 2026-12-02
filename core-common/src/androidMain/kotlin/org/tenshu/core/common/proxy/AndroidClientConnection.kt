@@ -23,6 +23,7 @@ import org.tenshu.core.id
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.client.FileByteArray
+import org.tenshu.core.common.client.FileByteArrayDto
 import org.tenshu.core.common.client.InMemoryByteArray
 import org.tenshu.core.common.client.SharedMemoryByteArrayDto
 import org.tenshu.core.common.impl.InternalErrorDto
@@ -390,10 +391,18 @@ class AndroidClientConnection internal constructor(
     override fun tokenize(value: TValue): TokenString? {
         return when (value) {
             is FileByteArray -> {
+                // ⚠⚠ Only a handle this store minted names a host file. Any other carrier was
+                // parsed from a client's request, so its `fileId` is whatever that client wrote,
+                // and a call can return such a value unchanged. A client re-sending a value it
+                // received writes the content there, never a path, so nothing legitimate is lost.
+                if (value !is FileByteArrayDto) {
+                    throw undeliverableFile("the value was not produced by this store")
+                }
                 val fileId = value.fileId
                 val service = clientService
                     ?: throw undeliverableFile("no callback binding to $clientPackageName")
                 val file = fileDatabase.getFile(String(fileId))
+                    ?: throw undeliverableFile("the store holds no such file")
 
                 val outcome = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                     .use { fileDescriptor ->

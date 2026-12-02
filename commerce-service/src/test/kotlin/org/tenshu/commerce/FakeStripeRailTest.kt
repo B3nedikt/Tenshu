@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
  * ⚠ The assertions deliberately land on the **outcome in the store** — an entitlement ledger row
  * and a statutory invoice — rather than on the rail's own HTTP responses. The rail is a fixture;
  * what is under test is that a confirm click drives the *real* webhook path (signature check,
- * account create-or-find from the collected email, owner bind, ledger, invoice) exactly as a Stripe
+ * binding the event to the buying account, owner bind, ledger, invoice) exactly as a Stripe
  * event would. A test that only checked the redirect would pass just as well against a rail that
  * granted the tier directly, which is the design this explicitly rejects (D1).
  */
@@ -77,11 +77,9 @@ class FakeStripeRailTest {
 
     private fun HttpStatusCode.isSuccess() = value in 200..299
 
-    private suspend fun HttpClient.startCheckout(ownerId: String, productId: String): String {
-        val response = post("/commerce/checkout") {
-            contentType(ContentType.Application.Json)
-            setBody("""{"ownerId":"$ownerId","productId":"$productId","withdrawalAcknowledged":true,"tosVersion":"2026-08-06"}""")
-        }
+    /** Sign in as [email] and start a checkout; every checkout is bought signed in (T-CB-16). */
+    private suspend fun HttpClient.startCheckout(ownerId: String, productId: String, email: String): String {
+        val response = signedInCheckout(signIn(email), ownerId, productId)
         assertEquals(HttpStatusCode.OK, response.status)
         // The URL is `<base><CHECKOUT_PATH>/<sessionId>`; base is "" here so it is already a path.
         return response.bodyAsText().substringAfter("\"checkoutUrl\":\"").substringBefore("\"")
@@ -122,17 +120,14 @@ class FakeStripeRailTest {
 
     @Test
     fun aConfirmedCheckoutGrantsThroughTheRealWebhookPath() = appTest { client ->
-        val checkoutUrl = client.startCheckout("owner-1", ProductCatalog.PREMIUM)
+        val checkoutUrl = client.startCheckout("owner-1", ProductCatalog.PREMIUM, "buyer@example.com")
 
-        // The hosted page exists and asks for the email — the field the whole money path hangs on.
+        // The hosted page shows the account's address, pinned as Stripe pins it.
         val page = client.get(checkoutUrl)
         assertEquals(HttpStatusCode.OK, page.status)
-        assertTrue(page.bodyAsText().contains("email"), "the rail must collect an email, as Stripe does")
+        assertTrue(page.bodyAsText().contains("buyer@example.com"), "the rail must show whose purchase this is")
 
-        val confirm = client.post("$checkoutUrl/confirm") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("email=buyer@example.com")
-        }
+        val confirm = client.post("$checkoutUrl/confirm") { contentType(ContentType.Application.FormUrlEncoded) }
         assertTrue(confirm.status.value in 200..399, "confirm should redirect to the success deep-link")
 
         // The event was genuinely signed in Stripe's scheme...
@@ -143,9 +138,10 @@ class FakeStripeRailTest {
             "the rail must sign exactly what the real verifier accepts",
         )
 
-        // ...and the REAL webhook handler did the work: account created from the collected email,
-        // owner bound from client_reference_id, paid entitlement in the ledger.
+        // ...and the REAL webhook handler did the work: the event bound to the buying account by
+        // the id in its metadata, owner bound from client_reference_id, paid entitlement in the ledger.
         val account = assertNotNull(store.findAccountByEmail("buyer@example.com"))
+        assertTrue(payload.contains("\"account_id\":\"${account.id}\""), "the event must name the buying account")
         assertEquals("owner-1", store.liveOwner(account.id))
         val entitlement = assertNotNull(store.currentEntitlement(account.id, clock.get()))
         assertEquals(ProductCatalog.PREMIUM, entitlement.productId)
@@ -153,16 +149,13 @@ class FakeStripeRailTest {
 
     @Test
     fun aConfirmedCheckoutWritesTheStatutoryInvoice() = appTest { client ->
-        val checkoutUrl = client.startCheckout("owner-2", ProductCatalog.BASIC)
-        client.post("$checkoutUrl/confirm") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("email=basic@example.com")
-        }
+        val checkoutUrl = client.startCheckout("owner-2", ProductCatalog.BASIC, "basic@example.com")
+        client.post("$checkoutUrl/confirm") { contentType(ContentType.Application.FormUrlEncoded) }
 
-        assertNotNull(store.findAccountByEmail("basic@example.com"))
         val invoices = store.allInvoices()
         assertEquals(1, invoices.size, "money moved, so an invoice row is owed")
         val invoice = invoices.single()
+        assertEquals(assertNotNull(store.findAccountByEmail("basic@example.com")).id, invoice.accountId)
         val gross = assertNotNull(FakePrices.grossMinor(ProductCatalog.BASIC))
         assertEquals(gross, invoice.amountMinor)
         assertEquals("eur", invoice.currency)
@@ -171,35 +164,43 @@ class FakeStripeRailTest {
 
     @Test
     fun confirmingTwiceCannotGrantTwice() = appTest { client ->
-        val checkoutUrl = client.startCheckout("owner-3", ProductCatalog.PREMIUM)
-        val first = client.post("$checkoutUrl/confirm") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("email=twice@example.com")
-        }
+        val checkoutUrl = client.startCheckout("owner-3", ProductCatalog.PREMIUM, "twice@example.com")
+        val first = client.post("$checkoutUrl/confirm") { contentType(ContentType.Application.FormUrlEncoded) }
         assertTrue(first.status.value in 200..399)
 
         // A reload of the confirm POST must not mint a second event. Webhook-side idempotency keys
         // on the event id, and a retry would carry a fresh one — so the session consumption here is
         // what actually stops it.
-        val second = client.post("$checkoutUrl/confirm") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("email=twice@example.com")
-        }
+        val second = client.post("$checkoutUrl/confirm") { contentType(ContentType.Application.FormUrlEncoded) }
         assertEquals(HttpStatusCode.NotFound, second.status)
 
-        assertNotNull(store.findAccountByEmail("twice@example.com"))
         assertEquals(1, store.allInvoices().size, "exactly one purchase, one invoice")
     }
 
+    /**
+     * T-CB-16, end to end on the rail people click through: an address typed into the hosted page
+     * decides nothing. The attacker's purchase lands on the attacker's account; the account that
+     * owns the typed address keeps its owner, its customer and its (absent) plan.
+     */
     @Test
-    fun confirmWithoutAValidEmailGrantsNothing() = appTest { client ->
-        val checkoutUrl = client.startCheckout("owner-4", ProductCatalog.PREMIUM)
-        val response = client.post("$checkoutUrl/confirm") {
+    fun anEmailPostedToTheHostedPageCannotMoveThePurchaseToAnotherAccount() = appTest { client ->
+        signIn("victim@example.com", ownerId = "victim-owner")
+        val victim = assertNotNull(store.findAccountByEmail("victim@example.com"))
+
+        val checkoutUrl = client.startCheckout("attacker-owner", ProductCatalog.PREMIUM, "attacker@example.com")
+        val confirm = client.post("$checkoutUrl/confirm") {
             contentType(ContentType.Application.FormUrlEncoded)
-            setBody("email=not-an-email")
+            setBody("email=victim@example.com")
         }
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertNull(lastPayload, "no event may be signed without the field the account is built from")
+        assertTrue(confirm.status.value in 200..399)
+
+        val after = assertNotNull(store.findAccountById(victim.id))
+        assertEquals("victim-owner", store.liveOwner(victim.id), "the victim's owner binding must not move")
+        assertNull(after.stripeCustomerId, "no customer may be attached to an account that bought nothing")
+        assertNull(store.currentEntitlement(victim.id, clock.get()))
+        val attacker = assertNotNull(store.findAccountByEmail("attacker@example.com"))
+        assertEquals(ProductCatalog.PREMIUM, assertNotNull(store.currentEntitlement(attacker.id, clock.get())).productId)
+        assertEquals(attacker.id, store.allInvoices().single().accountId)
     }
 
     @Test

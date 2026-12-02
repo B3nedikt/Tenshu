@@ -20,9 +20,8 @@ import app.tenshu.basemap.routeCameraFrame
  *   bundled offline PMTiles basemap: a GeoJSON `LineString` source painted in
  *   `MaterialTheme.colorScheme.primary`, camera framed to [routeCameraFrame]. Fully offline and
  *   keyless (House Rule #1) — reuses `OfflineBasemap`'s label-free style; adds no online source.
- * - **Desktop** ([`RouteBasemap.desktop.kt`]) — delegates to `OfflineBasemap { RoutePolyline(route) }`:
- *   desktop has no MapLibre, so the schematic overlay is the honest fallback (mirrors how
- *   `OfflineBasemap.desktop.kt` itself falls back to the schematic).
+ * - **Desktop** ([`RouteBasemap.desktop.kt`]) — the route's true shape on a plain "Map not available"
+ *   surface, or an elected Apple Maps snapshot on an inline hero.
  *
  * [content] is overlaid on the basemap (a `BoxScope`, centre-anchored) — e.g. pass [BasemapChrome]
  * `(showPin = false)` for the attribution chip without a single-point pin. A route with fewer than

@@ -143,6 +143,8 @@ private fun MomentContent(
                 regionStream = regionStream,
                 onClick = onOpenRouteMap,
             )
+            // The first-use map question (control-settings-topics.md §7a), under the map it is about.
+            app.tenshu.ui.map.MapChoicePrompt(appName = "Timeline", modifier = Modifier.padding(16.dp))
         } else {
             // T-P1: a photo the user actually took wins the hero, because it is the only one of
             // these three that is a photograph — `cover`/`photos` still carry only a tint today.

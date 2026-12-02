@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.drive.data.RepositoryResult
+import app.tenshu.drive.data.copyKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -36,7 +37,7 @@ class CreateShareLinkViewModel(
     fun onGenerateLinkClicked() {
         val state = _uiState.value
         if (state.isCreating) return
-        _uiState.update { it.copy(isCreating = true, errorMessage = null) }
+        _uiState.update { it.copy(isCreating = true, errorCopyKey = null) }
         viewModelScope.launch {
             val result = filesRepository.shareLink(
                 path = state.filePath,
@@ -51,13 +52,13 @@ class CreateShareLinkViewModel(
                             shareId = result.value.shareId,
                             urlFragment = result.value.urlFragment,
                         ),
-                        errorMessage = null,
+                        errorCopyKey = null,
                     )
                 }
                 is RepositoryResult.Error -> _uiState.update {
                     it.copy(
                         isCreating = false,
-                        errorMessage = result.error.toString(),
+                        errorCopyKey = result.error.copyKey(),
                     )
                 }
             }

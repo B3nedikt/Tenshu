@@ -69,6 +69,13 @@ Every landing illustration obeys the same vocabulary so the page reads as one sy
   at full scale in the identical look rather than scaling the mark.
 - **16:9 against a 480×270 viewBox** by default; `Canvas` takes `viewBox` /
   `aspectClassName` for the exceptions (M1's wider desktop frame, `RealmArt`'s square).
+- **Names go beside the drawing, never in it.** When a reader needs the elements named (M2/M3:
+  the phone, the computer, the cloud or relay between them), `DiagramLabels` lays translated HTML
+  captions over the canvas, at fractions of the viewBox taken from the shared boxes
+  (`homeScreens.tsx`). M3's legend repeats the Drive and Control icons with what each app does,
+  beside the picture from `lg`, under it below. M2 and M3 draw the **same** phone and computer
+  (`PhoneHome`, `DesktopHome`); M2 fills the app slots with generic solid tiles, never a Tenshu
+  icon, so the "today" picture never reads as Tenshu's apps.
 - **No text, no logos, no faces, no people** inside an illustration (M3's real app icons
   above aside). Two documented
   exceptions: the `Relay` mark's faint hex-like *ciphertext* texture (it reads as "the relay

@@ -158,8 +158,16 @@ class PushedApps(StoreCopy):
 
     def test_listing_must_offer_the_iphone_slot(self):
         listing = read_json(os.path.join(self.store, "calendar/listing.json"))
-        listing["ios"]["screenshots"]["devices"] = ["ipad13"]
+        del listing["ios"]["screenshots"]["iphone69"]
         self.write("calendar/listing.json", json.dumps(listing))
+        self.assertProblem("must include iphone69", app="calendar")
+
+    def test_the_one_list_for_every_device_form_is_refused(self):
+        # The form before per-device lists: one `screens` applied to every device in `devices`.
+        listing = read_json(os.path.join(self.store, "calendar/listing.json"))
+        listing["ios"]["screenshots"] = {"devices": ["iphone69", "ipad13"], "framed": False, "screens": ["01-month"]}
+        self.write("calendar/listing.json", json.dumps(listing))
+        self.assertProblem("device 'devices'", app="calendar")
         self.assertProblem("must include iphone69", app="calendar")
 
     def test_bundle_ids_are_the_apps_own(self):
@@ -272,9 +280,48 @@ class CopyRules(StoreCopy):
 
     def test_listing_screen_must_be_captured(self):
         listing = read_json(os.path.join(self.store, "drive/listing.json"))
-        listing["ios"]["screenshots"]["screens"].append("99-nope")
+        listing["ios"]["screenshots"]["ipad13"]["screens"].append("99-nope")
         self.write("drive/listing.json", json.dumps(listing))
-        self.assertProblem("'99-nope' is not a captured screen")
+        self.assertProblem("ios.screenshots.ipad13: '99-nope' is not a captured screen")
+
+    def test_a_framed_set_names_published_renders_not_captures(self):
+        # A story's frames (03-backup) are not capture names: a framed set is checked against the
+        # manifest instead, in every listed language, and the iPad's plain set is unaffected.
+        listing = read_json(os.path.join(self.store, "drive/listing.json"))
+        listing["ios"]["screenshots"]["iphone69"] = {"framed": True, "screens": ["01-files", "98-frame"]}
+        self.write("drive/listing.json", json.dumps(listing))
+        self.assertProblem("'ios/iphone69framed/en/98-frame' is not published")
+        self.assertProblem("'ios/iphone69framed/de/98-frame' is not published")
+        manifest = read_json(os.path.join(self.store, "drive/screenshots.manifest.json"))
+        entry = next(iter(manifest["screens"].values()))
+        for lang in ("en", "de"):
+            for s in ("01-files", "98-frame"):
+                manifest["screens"][f"ios/iphone69framed/{lang}/{s}"] = entry
+        self.write("drive/screenshots.manifest.json", json.dumps(manifest))
+        self.assertEqual(list(self.problems()), [])
+
+    def test_a_slots_languages_override_its_own_set_only(self):
+        # Calendar's plain captures are English-only (de-DE → en); its iPhone story is German too.
+        listing = read_json(os.path.join(self.store, "calendar/listing.json"))
+        self.assertEqual(listing["ios"]["languages"]["de-DE"], "en")
+        listing["ios"]["screenshots"]["iphone69"]["languages"] = {"de-DE": "de", "fr-FR": "fr"}
+        listing["ios"]["screenshots"]["iphone69"]["screens"].append("98-frame")
+        self.write("calendar/listing.json", json.dumps(listing))
+        self.assertProblem("'fr-FR' is not in ios.languages", app="calendar")
+        self.assertProblem("'ios/iphone69framed/de/98-frame' is not published", app="calendar")
+        self.assertProblem("'ios/iphone69framed/fr/98-frame' is not published", app="calendar")
+
+    def test_screens_must_be_a_list_of_names(self):
+        listing = read_json(os.path.join(self.store, "drive/listing.json"))
+        listing["ios"]["screenshots"]["ipad13"]["screens"] = [["01-files"]]
+        self.write("drive/listing.json", json.dumps(listing))
+        self.assertProblem("ios.screenshots.ipad13.screens is a list of screen names")
+
+    def test_iphone_and_ipad_lists_are_independent(self):
+        listing = read_json(os.path.join(self.store, "drive/listing.json"))
+        listing["ios"]["screenshots"]["iphone69"] = {"framed": False, "screens": ["05-add"]}
+        self.write("drive/listing.json", json.dumps(listing))
+        self.assertEqual(list(self.problems()), [])
 
 
 class Claims(StoreCopy):
@@ -583,6 +630,9 @@ class Screenshots(StoreCopy):
         path = os.path.join(self.store, "drive", "listing.json")
         listing = json.loads(read_text(path))
         listing["ios"]["languages"] = {"en-US": "en"}
+        # And a plain iPhone set, whatever the real listing takes (the story's framed renders today).
+        listing["ios"]["screenshots"]["iphone69"] = {
+            "framed": False, "screens": ["01-files", "02-photos", "03-preview", "06-share-link", "04-file-actions", "05-add"]}
         self.write("drive/listing.json", json.dumps(listing))
 
     def publish(self, screens):
@@ -664,9 +714,30 @@ class Screenshots(StoreCopy):
             self.run_fetch()
         self.assertIn("not a size App Store Connect accepts", str(caught.exception))
 
+    def test_a_slots_languages_pick_its_keys_per_locale(self):
+        listing = read_json(os.path.join(self.store, "drive/listing.json"))
+        listing["ios"]["languages"] = {"en-US": "en", "de-DE": "en"}
+        listing["ios"]["screenshots"]["iphone69"] = {"framed": True, "languages": {"de-DE": "de"}, "screens": ["01-files"]}
+        listing["ios"]["screenshots"]["ipad13"] = {"framed": False, "screens": ["01-files"]}
+        self.write("drive/listing.json", json.dumps(listing))
+        self.publish({
+            "ios/iphone69framed/en/01-files": (1320, 2868, None),
+            "ios/iphone69framed/de/01-files": (1320, 2868, png(1320, 2868)[:-1] + b"\6"),
+            "ios/ipad13/en/01-files": (2064, 2752, None),
+        })
+        out = os.path.join(self.tmp, "out")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            sl.cmd_screenshots("drive", out)
+        screens = read_json(os.path.join(self.store, "drive/screenshots.manifest.json"))["screens"]
+        de = os.path.join(out, "screenshots", "de-DE")
+        self.assertEqual(sl.sha256_of(os.path.join(de, "iphone69-01-01-files.png")),
+                         screens["ios/iphone69framed/de/01-files"]["sha256"])
+        self.assertEqual(sl.sha256_of(os.path.join(de, "ipad13-01-01-files.png")),
+                         screens["ios/ipad13/en/01-files"]["sha256"])
+
     def test_framed_set_reads_the_framed_device(self):
         listing = read_json(os.path.join(self.store, "drive/listing.json"))
-        listing["ios"]["screenshots"]["framed"] = True
+        listing["ios"]["screenshots"]["iphone69"]["framed"] = True
         self.write("drive/listing.json", json.dumps(listing))
         self.publish({
             "ios/iphone69/en/01-files": (1320, 2868, None),
@@ -677,6 +748,28 @@ class Screenshots(StoreCopy):
         manifest = read_json(os.path.join(self.store, "drive/screenshots.manifest.json"))
         framed_sha = manifest["screens"]["ios/iphone69framed/en/01-files"]["sha256"]
         self.assertEqual(sl.sha256_of(os.path.join(folder, "iphone69-01-01-files.png")), framed_sha)
+
+    def test_iphone_story_beside_an_unchanged_ipad_set(self):
+        # The story round's shape: the iPhone takes captioned renders under their own names and order,
+        # the iPad keeps its plain captures — one push, two different sets.
+        listing = read_json(os.path.join(self.store, "drive/listing.json"))
+        listing["ios"]["screenshots"]["iphone69"] = {"framed": True, "screens": ["01-files", "03-backup"]}
+        self.write("drive/listing.json", json.dumps(listing))
+        self.publish({
+            "ios/iphone69framed/en/01-files": (1320, 2868, None),
+            "ios/iphone69framed/en/03-backup": (1320, 2868, png(1320, 2868)[:-1] + b"\3"),
+            "ios/iphone69/en/01-files": (1320, 2868, png(1320, 2868)[:-1] + b"\4"),
+            "ios/ipad13/en/01-files": (2064, 2752, None),
+            "ios/ipad13framed/en/01-files": (2064, 2752, png(2064, 2752)[:-1] + b"\5"),
+        })
+        folder, _ = self.run_fetch()
+        self.assertEqual(sorted(os.listdir(folder)),
+                         ["ipad13-01-01-files.png", "iphone69-01-01-files.png", "iphone69-02-03-backup.png"])
+        screens = read_json(os.path.join(self.store, "drive/screenshots.manifest.json"))["screens"]
+        self.assertEqual(sl.sha256_of(os.path.join(folder, "iphone69-01-01-files.png")),
+                         screens["ios/iphone69framed/en/01-files"]["sha256"])
+        self.assertEqual(sl.sha256_of(os.path.join(folder, "ipad13-01-01-files.png")),
+                         screens["ios/ipad13/en/01-files"]["sha256"])
 
 
 class Digest(unittest.TestCase):

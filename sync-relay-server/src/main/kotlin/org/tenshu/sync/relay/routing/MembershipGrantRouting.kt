@@ -9,6 +9,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import java.util.Base64
 import org.tenshu.core.common.security.Ed25519Backend
+import org.tenshu.core.common.security.ownerIdForMasterPublicKey
 import org.tenshu.sync.common.MembershipAdmission
 import org.tenshu.sync.common.MembershipCapability
 import org.tenshu.sync.common.MembershipChainVerifier
@@ -32,6 +33,10 @@ import org.tenshu.sync.relay.mailbox.RealmRegistry
  *  - `GET  /sync/grant/{address}`         — grantee picks up + deletes it.    *Anonymous — address is the capability*
  *  - `POST /sync/realm-member/admit`      — admit a member device by chain.   *Unauthenticated — the capability chain gates it*
  *  - `POST /sync/realm-member/revoke`     — revoke a member authority.        *Unauthenticated — the master signature gates it*
+ *  - `POST /sync/realm-member/standing`   — why a member is refused.          *Unauthenticated — the signatures are the credential*
+ *
+ * *Stop sharing* (SL-6) reaches here twice: `/admit` refuses a stopped share's capabilities ([RealmEnds.refusesCapability]),
+ * and `/standing` serves its master-signed stop record ([RealmEnds.visibleTo]).
  *
  * Grant issuance is authenticated so the mailbox is bounded per grantor
  * ([RelayConfig.maxOpenGrantsPerOwner]); pickup carries no JWT so the grantee
@@ -50,6 +55,8 @@ fun Route.configureMembershipGrantRouting(
     jwtAuthenticator: JwtAuthenticator,
     grantStore: GrantRegistry,
     membershipStore: MembershipRegistry,
+    /** Stopped shares (§6.2), whose writes are refused ([refuseRealmWrite]). No default: an empty one is no guard. */
+    realmEnds: org.tenshu.sync.relay.RealmEnds,
     realmStore: RealmRegistry,
     knownDevices: DeviceRegistry,
     /** F11: member-device removal also forgets the device's tip and cursor in this realm. */
@@ -57,10 +64,14 @@ fun Route.configureMembershipGrantRouting(
     ed25519: Ed25519Backend,
     nowEpochMillis: () -> Long = { System.currentTimeMillis() },
     entitlementVerifier: RelayEntitlementVerifier? = null,
+    /** SL-7 (§7.2): shared-realm closure records the relay would act on, served by `standing`. */
+    closureNotices: org.tenshu.sync.relay.SharedRealmClosureNotices = org.tenshu.sync.relay.SharedRealmClosureNotices(),
 ) {
     route("/sync/grant/{address}") {
         post {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
+            // ⚠ Only a drop made AS the realm. A member's acceptance goes out under its personal JWT.
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
             // §8 Phase 2 write-gating: a grant drop requires a live, owner-bound entitlement when
             // enforcement is on (opt-in; a no-op otherwise). The anonymous pickup GET and the
             // capability-chain-gated admit/revoke endpoints stay ungated (§9 Q5).
@@ -178,26 +189,31 @@ fun Route.configureMembershipGrantRouting(
                 call.respond(HttpStatusCode.NotFound, "Realm not found")
                 return@post
             }
-
-            val revocations = membershipStore.revocations(body.realmId).map {
-                MembershipRevocation(
-                    realmId = it.realmId,
-                    memberAuthorityPublicKey = it.memberAuthorityPublicKey,
-                    epoch = it.epoch,
-                    revokedAt = it.revokedAt,
-                    signature = it.signature,
-                )
+            // §6.2: a stopped share admits no member during its hold, and after a cancel no capability issued at
+            // or before the cancelled deletion, so previous members stay out until they are invited again.
+            // ⚠ The same `403` a revoked authority gets, which an installed app already handles.
+            if (realmEnds.refusesCapability(body.realmId, capability.issuedAt)) {
+                call.respond(HttpStatusCode.Forbidden, "Membership has been revoked")
+                return@post
             }
 
-            when (
-                MembershipChainVerifier.verifyAdmission(
-                    masterPublicKey = realm.masterPublicKey,
-                    capability = capability,
-                    binding = binding,
-                    revocations = revocations,
-                    verify = ed25519::verify,
-                )
-            ) {
+            fun verdict() = MembershipChainVerifier.verifyAdmission(
+                masterPublicKey = realm.masterPublicKey,
+                capability = capability,
+                binding = binding,
+                revocations = membershipStore.revocations(body.realmId).map {
+                    MembershipRevocation(
+                        realmId = it.realmId,
+                        memberAuthorityPublicKey = it.memberAuthorityPublicKey,
+                        epoch = it.epoch,
+                        revokedAt = it.revokedAt,
+                        signature = it.signature,
+                    )
+                },
+                verify = ed25519::verify,
+            )
+
+            when (verdict()) {
                 MembershipAdmission.Admit -> {
                     // ⚠⚠ A binding may not claim an id already registered in this realm unless this
                     // same authority admitted it (a re-admit). Device public keys are not secret, so
@@ -212,15 +228,46 @@ fun Route.configureMembershipGrantRouting(
                         call.respond(HttpStatusCode.Conflict, "Device is already registered in this realm")
                         return@post
                     }
-                    membershipStore.recordAdmission(body.realmId, capability.memberAuthorityPublicKey, binding.deviceId)
-                    // §5b R3: the admission stamp. ⚠⚠ The MEMBER writes it, so a future value is clamped
-                    // (`admissionStamp`) — else a member device could make itself unremovable.
-                    knownDevices.register(
-                        body.realmId,
-                        binding.deviceId,
-                        binding.perRealmDevicePublicKey,
-                        admittedAt = admissionStamp(body.admittedAtHlc, nowEpochMillis()),
-                    )
+                    // ⚠⚠ Serialised against a stop of this realm, from recording the capability through the last hold
+                    // check (Codex, `RealmEnds.admitting`): either the stop's floor counts this capability, or the check
+                    // below sees the stop's hold. Nothing in here suspends.
+                    val admitted = realmEnds.admitting(body.realmId) {
+                        membershipStore.recordAdmission(body.realmId, capability.memberAuthorityPublicKey, binding.deviceId)
+                        membershipStore.recordAdmittedCapability(body.realmId, capability.memberAuthorityPublicKey, capability.issuedAt)
+                        // §5b R3: the admission stamp. ⚠⚠ The MEMBER writes it, so a future value is clamped
+                        // (`admissionStamp`) — else a member device could make itself unremovable.
+                        knownDevices.register(
+                            body.realmId,
+                            binding.deviceId,
+                            binding.perRealmDevicePublicKey,
+                            admittedAt = admissionStamp(body.admittedAtHlc, nowEpochMillis()),
+                        )
+                        // ⚠⚠ Asked again now the device is registered. A `/revoke` running alongside could
+                        // have snapshotted this admission before the key landed, then cleared the row: the
+                        // device would stay registered and read as an OWNER device, past every member guard.
+                        // `/revoke` appends before it snapshots, so one of the two always sees the other.
+                        // ⚠⚠ Every device of this authority is purged before its rows go: `/revoke` may not have
+                        // snapshotted yet, and would then find no row for a device that is still registered.
+                        if (verdict() == MembershipAdmission.RejectRevoked) {
+                            (membershipStore.admittedDevices(body.realmId, capability.memberAuthorityPublicKey) + binding.deviceId)
+                                .forEach { deviceRevocation.revokeMemberDevice(body.realmId, it) }
+                            membershipStore.clearAdmissions(body.realmId, capability.memberAuthorityPublicKey)
+                            return@admitting false
+                        }
+                        // ⚠⚠ And the stop, for the same reason (Codex): a `/realm/delete` landing between the check above
+                        // and the registration purged the devices it could see, not this one. A stop records its hold
+                        // before it purges, so either it sees this device or this check sees the hold. The admission
+                        // row stays, as a stop keeps every admission row, so `standing` still answers this member.
+                        if (realmEnds.refusesCapability(body.realmId, capability.issuedAt)) {
+                            deviceRevocation.revokeMemberDevice(body.realmId, binding.deviceId)
+                            return@admitting false
+                        }
+                        true
+                    }
+                    if (!admitted) {
+                        call.respond(HttpStatusCode.Forbidden, "Membership has been revoked")
+                        return@post
+                    }
                     call.respond(HttpStatusCode.OK, "OK")
                 }
 
@@ -289,6 +336,91 @@ fun Route.configureMembershipGrantRouting(
             }
             membershipStore.clearAdmissions(body.realmId, memberAuthorityPublicKey)
             call.respond(HttpStatusCode.NoContent)
+        }
+
+        // What a member's app asks after a `401` (`shared-realm-lifecycle.md` §5.1). It returns only a revocation of
+        // the authority asked about, which a member can already read in the realm's records.
+        // ⚠ The relay vouches for nothing here: the device checks the signature against the realm's own key.
+        post("/standing") {
+            val body = try {
+                call.receive<MemberStandingRequest>()
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.BadRequest, "Malformed JSON body")
+                return@post
+            }
+            val authority = try {
+                body.memberAuthorityPublicKey?.let(::decodeB64)
+            } catch (e: IllegalArgumentException) {
+                call.respond(HttpStatusCode.BadRequest, "Invalid base64 in memberAuthorityPublicKey")
+                return@post
+            }
+            val namedMaster = try {
+                body.masterPublicKey?.let(::decodeB64)
+            } catch (e: IllegalArgumentException) {
+                call.respond(HttpStatusCode.BadRequest, "Invalid base64 in masterPublicKey")
+                return@post
+            }
+            if (authority == null && namedMaster == null) {
+                call.respond(HttpStatusCode.BadRequest, "memberAuthorityPublicKey or masterPublicKey is required")
+                return@post
+            }
+            val realm = realmStore.get(body.realmId)
+            val revocation = if (realm == null || authority == null) null else {
+                membershipStore.revocations(body.realmId)
+                    .filter { it.memberAuthorityPublicKey.contentEquals(authority) }
+                    .maxByOrNull { it.revokedAt }
+            }
+            // SL-6: the owner's stop record, to a caller that named the realm's master key or one of its member
+            // authorities (`RealmEnds.visibleTo`). The record outlives the erasure, but the member history does not: past
+            // the erasure only a caller naming the master key gets it. A member that cannot keeps its copy (R6 holds).
+            val stop = realmEnds.visibleTo(body.realmId, authority, namedMaster)
+            // SL-7 (§7.2): the owner's account closed, and the relay holds a commerce-signed closure record whose master
+            // proof it verified. The device checks it against the A29 key. ⚠⚠ To the master key or a CURRENT member only,
+            // never a revoked authority (decided in the share lifecycle's final review, finding 10): a removed member's
+            // access already ended, so the notice gives it nothing to act on, and would tell someone the owner removed
+            // when the owner's account closed. A stop record still goes to a revoked authority: its app ends on it.
+            // ⚠ A removed member's app names the master key too (it read it from a row the owner signed), so a revoked
+            // authority named beside it refuses the notice as well. A modified app that names the master key alone still
+            // learns it: the master public key is no secret from anyone who was ever a member.
+            val closure = closureNotices.current(body.realmId)?.takeIf {
+                realm != null && revocation == null && (
+                    realmEnds.namesTheRealm(body.realmId, null, namedMaster) ||
+                        realmEnds.namesTheRealm(body.realmId, authority, null)
+                    )
+            }
+            // ⚠ Past an erasure no member history is left, so only a caller naming the master key learns the realm is
+            // gone. Unsigned and advisory: a member's app offers to remove its copy, and never removes it on this.
+            val realmErased = namedMaster != null && ownerIdForMasterPublicKey(namedMaster) == body.realmId &&
+                realmStore.isErased(body.realmId)
+            // ⚠⚠ The realm's key only alongside a record the caller may see: otherwise the route would tell anyone
+            // holding a realm id whether that realm exists.
+            val masterPublicKey = when {
+                revocation != null -> realm?.masterPublicKey
+                stop != null -> stop.masterPublicKey
+                closure != null -> realm?.masterPublicKey
+                else -> null
+            }
+            call.respond(
+                HttpStatusCode.OK,
+                MemberStandingResponse(
+                    masterPublicKey = masterPublicKey?.let(::b64encode),
+                    revocation = revocation?.let {
+                        MemberStandingRevocation(
+                            memberAuthorityPublicKey = b64encode(it.memberAuthorityPublicKey),
+                            epoch = it.epoch,
+                            revokedAt = it.revokedAt,
+                            signature = b64encode(it.signature),
+                        )
+                    },
+                    realmDeletion = stop?.let { MemberStandingDeletion(it.deletedAt, b64encode(it.signature)) },
+                    erasesAt = stop?.erasesAt,
+                    cancelledThrough = realmEnds.cancelledThroughFor(body.realmId, namedMaster),
+                    erased = stop?.state == org.tenshu.sync.relay.mailbox.RealmEndRegistry.State.ERASED,
+                    accountClosure = closure?.token,
+                    closureErasesAt = closure?.let { it.claims.closedAtSec * 1_000 + config.accountClosureGraceMs },
+                    realmErased = realmErased,
+                ),
+            )
         }
     }
 }
@@ -361,4 +493,56 @@ internal data class RevokeMemberRequest(
     val epoch: Long,
     val revokedAt: Long,
     val signature: String,
+)
+
+/** Body of `POST /sync/realm-member/standing`; the key is base64. */
+@kotlinx.serialization.Serializable
+internal data class MemberStandingRequest(
+    val realmId: String,
+    val memberAuthorityPublicKey: String? = null,
+    /** SL-6: an owner device, or a member that knows it, names the realm's master key instead (or as well). */
+    val masterPublicKey: String? = null,
+)
+
+/** A stored `RealmDeletion`, as signed by the realm master; the signature is base64. */
+@kotlinx.serialization.Serializable
+internal data class MemberStandingDeletion(
+    val deletedAt: Long,
+    val signature: String,
+)
+
+/** A stored revocation, as signed by the realm master; byte fields are base64. */
+@kotlinx.serialization.Serializable
+internal data class MemberStandingRevocation(
+    val memberAuthorityPublicKey: String,
+    val epoch: Long,
+    val revokedAt: Long,
+    val signature: String,
+)
+
+/** Reply to `POST /sync/realm-member/standing`. Everything in it is checked by the device. */
+@kotlinx.serialization.Serializable
+internal data class MemberStandingResponse(
+    val masterPublicKey: String? = null,
+    val revocation: MemberStandingRevocation? = null,
+    /** SL-6: the owner's *Stop sharing* record, while it stands (never once cancelled). */
+    val realmDeletion: MemberStandingDeletion? = null,
+    /** When the hold ends, by the relay's clock. Advisory. */
+    val erasesAt: Long? = null,
+    /** The newest cancelled stop, only to a caller that named the master key. Advisory. */
+    val cancelledThrough: Long? = null,
+    /** Only ever true together with [realmDeletion]: a stopped share whose hold ran out. */
+    val erased: Boolean = false,
+    /**
+     * SL-7: the commerce-signed closure record of the account that paid for this shared realm (a compact JWT), while
+     * it is valid. The device verifies it against the A29 key; it means the folder stops being available.
+     */
+    val accountClosure: String? = null,
+    /** When the relay erases the realm on [accountClosure] (its closure time plus the relay's grace). Advisory. */
+    val closureErasesAt: Long? = null,
+    /**
+     * SL-7: the relay holds nothing for this realm any more (`erased_realm`), served only to a caller that named the
+     * master key. ⚠⚠ Unsigned: a device offers to remove its copy on it and never removes it by itself.
+     */
+    val realmErased: Boolean = false,
 )

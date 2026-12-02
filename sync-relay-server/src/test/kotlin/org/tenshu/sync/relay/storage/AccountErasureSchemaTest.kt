@@ -79,6 +79,8 @@ class AccountErasureSchemaTest {
             rendezvousStore = SqliteRendezvousStore(db),
             pairingOfferStore = SqlitePairingOfferStore(db),
             admissionRevocationStore = SqliteAdmissionRevocationStore(db),
+            accountWitnessStore = SqliteAccountWitnessStore(db),
+            credentialIssuanceStore = SqliteCredentialIssuanceStore(db),
         )
         val erasure = AccountErasure(stores, db.erasureTransaction())
     }

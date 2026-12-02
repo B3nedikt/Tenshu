@@ -18,7 +18,7 @@ import app.tenshu.ui.map.RegionStreamSource
  * live offline MapLibre tiles (keyless, House Rule #1) for the place's own downloaded/streamed region
  * ([regionStream] preferred, else [regionBundlePath]); when neither is available it falls back to the
  * bundled demo and then the schematic canvas (so the surface never blanks — the pin still marks the
- * spot). Desktop is schematic-only. Mirrors [TripRouteMap], but a single point instead of a route.
+ * spot). Desktop has no map unless Apple Maps is elected. Mirrors [TripRouteMap], but a single point instead of a route.
  *
  * Only used on the place *detail* screen (one live surface) — never per feed row, where a MapLibre
  * view per item would be a memory/perf problem.

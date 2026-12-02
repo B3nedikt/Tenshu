@@ -23,4 +23,11 @@ fun interface RegionBundleResolver {
      * the VM falls back to [bundlePath] then the bundled demo; the real impl overrides it.
      */
     suspend fun streamHandle(route: List<GeoCoord>): RouteRegionStream? = null
+
+    /**
+     * The catalog regions covering the [route] that are **not** downloaded here, or `null` when that
+     * cannot be told (`control-settings-topics.md` ST-5). Fit never downloads itself; a non-empty answer
+     * offers Control's Offline maps instead. Defaults to `null`: no answer, no offer.
+     */
+    suspend fun missingRegionIds(route: List<GeoCoord>): List<String>? = null
 }

@@ -19,6 +19,17 @@ import org.tenshu.sync.AcceptSharedRealmGrant
 import org.tenshu.sync.DeclinePendingGrant
 import org.tenshu.sync.PollPendingGrants
 import org.tenshu.sync.RemoveSharedRealmMember
+import org.tenshu.sync.LeaveSharedRealm
+import org.tenshu.sync.GetShareAvailability
+import org.tenshu.sync.RemoveUnavailableShare
+import org.tenshu.sync.client.impl.GetShareAvailabilityRo
+import org.tenshu.sync.client.impl.GetEndedSharedRealmsRo
+import org.tenshu.sync.client.impl.RemoveUnavailableShareRo
+import org.tenshu.sync.client.impl.LeaveSharedRealmRo
+import org.tenshu.sync.StopSharingRealm
+import org.tenshu.sync.client.impl.StopSharingRealmRo
+import org.tenshu.sync.UndoStopSharingRealm
+import org.tenshu.sync.client.impl.UndoStopSharingRealmRo
 import org.tenshu.sync.GetChanges
 import org.tenshu.sync.GetPairingStatus
 import org.tenshu.sync.GetPendingPairingRequests
@@ -391,6 +402,36 @@ val syncServiceClientModule = tModule {
         roFactory = ::AcceptSharedRealmGrantRo
     )
 
+    operation(
+        interfaceClass = LeaveSharedRealm::class,
+        protocolSchema = LeaveSharedRealm.Schema,
+        roFactory = ::LeaveSharedRealmRo
+    )
+    operation(
+        interfaceClass = GetShareAvailability::class,
+        protocolSchema = GetShareAvailability.Schema,
+        roFactory = ::GetShareAvailabilityRo
+    )
+    operation(
+        interfaceClass = org.tenshu.sync.GetEndedSharedRealms::class,
+        protocolSchema = org.tenshu.sync.GetEndedSharedRealms.Schema,
+        roFactory = ::GetEndedSharedRealmsRo
+    )
+    operation(
+        interfaceClass = RemoveUnavailableShare::class,
+        protocolSchema = RemoveUnavailableShare.Schema,
+        roFactory = ::RemoveUnavailableShareRo
+    )
+    operation(
+        interfaceClass = StopSharingRealm::class,
+        protocolSchema = StopSharingRealm.Schema,
+        roFactory = ::StopSharingRealmRo
+    )
+    operation(
+        interfaceClass = UndoStopSharingRealm::class,
+        protocolSchema = UndoStopSharingRealm.Schema,
+        roFactory = ::UndoStopSharingRealmRo
+    )
     operation(
         interfaceClass = RemoveSharedRealmMember::class,
         protocolSchema = RemoveSharedRealmMember.Schema,

@@ -6,9 +6,9 @@
 # on macOS or the web yet, so it has no page there. iOS slots resolve to the published iPhone
 # captures (ios/iphone69, light, en); Photos has no published Android phone captures
 # (android/phone), so the Android block shows Control's only.
-# ⚠ iOS has no face grouping (PIO-8), no share action and, in the shipping build, no on-device AI
-# (TENSHU_PHOTOS_ON_DEVICE_AI = NO): keep the two platform blocks apart rather than describing
-# Android's People on the iPhone page. Neither platform can share, export or edit a photo (PH-G11).
+# ⚠ iOS has no share action; search by description is on since 2026-11-27 and face grouping since
+# 2026-11-29 (both iOS 26+, set up in Photos' own Settings → Models, not Control's): keep the two
+# platform blocks apart rather than describing Android's People on the iPhone page. Neither platform can share, export or edit a photo (PH-G11).
 app: photos
 name: Tenshu Photos
 lang: en
@@ -63,6 +63,12 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
    delete it for good, or empty the whole trash.
    ![Tenshu Photos' Collections: Favourites, Duplicates, albums with their covers, the years and the Trash](shot:02-collections)
 9. **Search.** Tap **Search** and type part of a file name, such as `IMG_74`.
+10. **Group photos by people (optional).** On iOS 26 or later, Photos can show the people in your
+    photos under **Collections** → **People & pets**. It is off until you turn it on: in Photos,
+    open **Settings** → **Models**, download the face model, open **Group photos by people** and
+    turn it on for this iPhone. People appear after Photos has looked through your photos, which
+    it does while the iPhone is idle and charging, or straight away when you tap **Index now**. To
+    correct a name, open the person and tap **Rename**.
 :::
 
 ::: android
@@ -133,6 +139,12 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
   you choose, and Photos shows them from your encrypted library.
   {source: photos-ios/project.yml | No PhotoKit and no photo library usage description}
   {source: store/photos/privacy-label.md | "Photos itself reads no photo library"}
+- **Grouping by people happens on your iPhone, and only once you turn it on.** Photos finds and
+  compares the faces on the device, with Apple's Vision and a face model it downloads from Tenshu.
+  What it learns about a face never leaves your iPhone. The names you give people are kept in your
+  encrypted library, like your albums.
+  {source: docs/sync/threat-model.md | Threat model A40: face templates stay on the device; person names are encrypted realm data}
+  {source: docs/proposals/ios-face-grouping.md | Faces on iOS: Apple Vision and AuraFace on Core ML, two-switch consent}
 :::
 
 ::: android
@@ -190,11 +202,10 @@ The photo is in your library, but its image has not reached this iPhone yet. It 
 device that backed it up has uploaded it and both devices are online. That device needs a storage
 plan (see below).
 
-### Photos says "Not syncing — this device has no storage plan"
+### Photos says "Not syncing. This device has no storage plan"
 
-The banner at the top of Photos says your files stay on this device: on iPhone and iPad it uses
-the same words in every Tenshu app, and here it means your photos. They are safe, but they cannot
-reach your other devices yet. Tap **Manage storage** to open Tenshu Control, then pick a storage
+The banner at the top of Photos says your data stays on this device, which here means your photos. They are safe, but they cannot
+reach your other devices yet. Tap **Set up storage** to open Tenshu Control, then pick a storage
 plan (see below).
 
 ### Photos says "Storage full"
@@ -217,7 +228,7 @@ Timeline has synced.
 :::
 
 ::: android
-### Photos says "Not syncing — this device has no storage plan"
+### Photos says "Not syncing. This device has no storage plan"
 
 Your photos are safe on this device, but they cannot reach your other devices yet. Tap **Set up
 storage**, or open Tenshu Control and pick a storage plan under **Services**. The free plan needs
