@@ -224,4 +224,16 @@ class PhotoSearchLayoutTest {
             "a search for part of the sentinel must not return the whole library",
         )
     }
+
+    @Test
+    fun theSetupButtonComesOnlyWithItsNote() {
+        // ⚠ ST-2: a button that floats without the line saying why is a nag.
+        val noBackend = SemanticSearchStatus.Unavailable("noBackend")
+        val typed = PhotoSearchLayout.of(PhotoSearchUiState(query = "dog", settled = true, semanticStatus = noBackend))
+        assertTrue(typed.notes.isNotEmpty())
+        assertTrue(typed.setup != null)
+        // Idle: no note is drawn, so no button either.
+        assertNull(PhotoSearchLayout.of(PhotoSearchUiState(semanticStatus = noBackend)).setup)
+        assertNull(PhotoSearchLayout.of(PhotoSearchUiState(query = "dog", settled = true)).setup)
+    }
 }

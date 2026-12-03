@@ -1,5 +1,7 @@
 package org.tenshu.mia.proxy
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import org.tenshu.calendar.SaveEvent
 import org.tenshu.home.device.DeviceCommand
 import org.tenshu.home.device.IssueDeviceCommand
@@ -111,12 +113,49 @@ class MiaActionRegistry internal constructor(
         return entry.plan.takeIf { entry.expiresAtMs > nowEpochMs() }
     }
 
+    /**
+     * The file paths recent answers cited, oldest first: what `previewMiaHit` may draw
+     * (`mia-query-layer.md` §27). ⚠⚠ This is the scope of the preview op: it is how "the thumbnail
+     * of a photo Mia showed you" stays narrower than "the thumbnail of any file you name".
+     *
+     * ⚠ Bounded by count, not time: a conversation scrolled back an hour later should still draw
+     * its photos, and [MAX_CITED_PATHS] caps what an unread backlog can hold. In memory like the
+     * rest of this class, so a proxy restart costs a glyph in place of a thumbnail, nothing else.
+     */
+    private val cited = ArrayDeque<String>()
+    private val citedSet = mutableSetOf<String>()
+
+    /**
+     * ⚠⚠ Locked: every answer cites while a burst of `previewMiaHit`s (one per visible row) reads,
+     * on the proxy's worker threads, and the Mia app and Home's embedded chat share one proxy. An
+     * unguarded `ArrayDeque` corrupted by two answers at once would throw from every later answer.
+     */
+    private val citedLock = SynchronizedObject()
+
+    internal fun cite(paths: Collection<String>) {
+        if (paths.isEmpty()) return
+        synchronized(citedLock) {
+            paths.forEach { path ->
+                if (citedSet.add(path)) cited.addLast(path) else {
+                    cited.remove(path)
+                    cited.addLast(path)
+                }
+            }
+            while (cited.size > MAX_CITED_PATHS) citedSet.remove(cited.removeFirst())
+        }
+    }
+
+    internal fun wasCited(path: String): Boolean = synchronized(citedLock) { path in citedSet }
+
     companion object {
         /**
          * Long enough to read a confirmation and decide, short enough that a forgotten one
          * cannot be tapped meaningfully later.
          */
         const val DEFAULT_TTL_MS = 5L * 60 * 1000
+
+        /** Twenty answers' worth of a full photo page; older citations draw their glyph. */
+        internal const val MAX_CITED_PATHS = 500
     }
 }
 

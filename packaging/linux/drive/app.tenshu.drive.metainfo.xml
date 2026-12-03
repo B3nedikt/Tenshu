@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.tenshu.drive</id>
+  <name>Tenshu Drive</name>
+  <summary>Encrypted file storage</summary>
+  <summary xml:lang="de">Verschlüsselter Dateispeicher</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="app.tenshu">
+    <name>Tenshu</name>
+  </developer>
+  <description>
+    <p>Tenshu Drive keeps your files and photos encrypted and in sync across your devices. Your files are encrypted on your device before they are uploaded, and only your own devices can read them.</p>
+    <p>Tenshu Drive needs Tenshu Control, which holds your keys and connects your devices. It is installed with Drive.</p>
+  </description>
+  <launchable type="desktop-id">app.tenshu.drive.desktop</launchable>
+  <url type="homepage">https://tenshu.app</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

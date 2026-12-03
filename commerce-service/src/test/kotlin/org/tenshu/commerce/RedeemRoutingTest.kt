@@ -8,8 +8,13 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import org.tenshu.commerce.routing.MintedEntitlement
+import org.tenshu.commerce.store.CommerceStore
 import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.EntitlementHistory
 import org.tenshu.commerce.store.EntitlementSource
@@ -19,6 +24,9 @@ import org.tenshu.commerce.store.RedemptionCode
 import org.tenshu.core.common.security.BouncyCastleEd25519Backend
 import org.tenshu.identity.EntitlementSignature
 import java.util.Base64
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -100,8 +108,98 @@ class RedeemRoutingTest {
         assertEquals(HttpStatusCode.Forbidden, client.redeem("OLD", "owner-1").status)
     }
 
+    /**
+     * A store whose every [getRedemptionCode] waits until [parties] callers have all read the row,
+     * so each of them holds the same "unused" snapshot before any of them spends. That is the
+     * interleaving a check-then-increment loses to, made certain instead of left to the scheduler.
+     */
+    private class AllReadBeforeAnySpends(
+        private val inner: InMemoryCommerceStore,
+        parties: Int,
+    ) : CommerceStore by inner {
+        private val allHaveRead = CyclicBarrier(parties)
+
+        /** How many readers were released together. Fewer than [parties] means there was no race. */
+        val releasedTogether = AtomicInteger()
+
+        override fun getRedemptionCode(codeHash: String): RedemptionCode? {
+            val snapshot = inner.getRedemptionCode(codeHash)
+            runCatching { allHaveRead.await(10, TimeUnit.SECONDS) }.onSuccess { releasedTogether.incrementAndGet() }
+            return snapshot
+        }
+    }
+
+    /**
+     * ⚠⚠ Single use means single use under concurrency (threat model T-CB-18). The route read the
+     * code, checked it, and only then counted the use, so parallel requests all passed the check
+     * on the same unused row and each walked away with a signed record for its own `ownerId`.
+     */
+    @Test
+    fun aSingleUseCode_redeemedInParallel_mintsExactlyOnce() {
+        val inner = InMemoryCommerceStore()
+        val racing = AllReadBeforeAnySpends(inner, RACERS)
+        inner.putRedemptionCode(RedemptionCode(OtpCodes.hash("RACE-1"), ProductCatalog.PREMIUM, maxUses = 1, usedCount = 0))
+
+        testApplication {
+            application {
+                module(
+                    minter = EntitlementMinter(config, IssuerKeypair(config.issuerSeed, ed)),
+                    store = racing,
+                    now = { FIXED_NOW },
+                )
+            }
+            val racers = client
+            val responses = coroutineScope {
+                (0 until RACERS).map { racer ->
+                    async(Dispatchers.IO) { racers.redeem("RACE-1", ownerId = "owner-$racer") }
+                }.awaitAll()
+            }
+
+            assertEquals(RACERS, racing.releasedTogether.get(), "every request must have read before any spent")
+            assertEquals(1, responses.count { it.status == HttpStatusCode.OK }, "one use, one signed record")
+            assertEquals(RACERS - 1, responses.count { it.status == HttpStatusCode.Forbidden })
+            assertEquals(
+                1,
+                responses.count { "publisherSignature" in it.bodyAsText() },
+                "a refused racer must carry no signature",
+            )
+            assertEquals(1, inner.getRedemptionCode(OtpCodes.hash("RACE-1"))?.usedCount)
+        }
+    }
+
+    /** The same race on a code with uses to spare: exactly `maxUses` win, never one more. */
+    @Test
+    fun aCodeWithSeveralUses_isNeverOverspentInParallel() {
+        val inner = InMemoryCommerceStore()
+        val racing = AllReadBeforeAnySpends(inner, RACERS)
+        inner.putRedemptionCode(RedemptionCode(OtpCodes.hash("RACE-3"), ProductCatalog.BASIC, maxUses = 3, usedCount = 0))
+
+        testApplication {
+            application {
+                module(
+                    minter = EntitlementMinter(config, IssuerKeypair(config.issuerSeed, ed)),
+                    store = racing,
+                    now = { FIXED_NOW },
+                )
+            }
+            val racers = client
+            val statuses = coroutineScope {
+                (0 until RACERS).map { racer ->
+                    async(Dispatchers.IO) { racers.redeem("RACE-3", ownerId = "owner-$racer").status }
+                }.awaitAll()
+            }
+
+            assertEquals(RACERS, racing.releasedTogether.get())
+            assertEquals(3, statuses.count { it == HttpStatusCode.OK })
+            assertEquals(3, inner.getRedemptionCode(OtpCodes.hash("RACE-3"))?.usedCount)
+        }
+    }
+
     private companion object {
         const val FIXED_NOW = 1_000_000L
+
+        /** Parallel redeemers of one code. Small enough to be released together on any test host. */
+        const val RACERS = 8
     }
 
     /**

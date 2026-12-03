@@ -1,5 +1,6 @@
 package app.tenshu.control.di
 
+import org.tenshu.core.common.epc.CommerceSessionBridge
 import org.tenshu.core.common.app.proxy.iosTargetDelivery
 import org.tenshu.core.common.app.proxy.appOpenTargetImplementationFactory
 import org.tenshu.file.proxy.declarableContent
@@ -11,6 +12,8 @@ import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import app.tenshu.control.data.realmAllowanceSessionToken
+import app.tenshu.control.data.CommerceSessionWiring
 import app.tenshu.control.data.CachingEntitlementTokenProvider
 import app.tenshu.control.data.IosSharedHlcWatermarkStore
 import app.tenshu.control.data.CommerceEntitlementMintClient
@@ -25,7 +28,8 @@ import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.data.MockPublisherClient
 import app.tenshu.control.data.PublisherClient
 import app.tenshu.control.data.StorageSyncGate
-import app.tenshu.control.data.initEntitlementStorage
+import app.tenshu.control.data.initEntitlementStorageReading
+import app.tenshu.control.data.initEntitlementStorageWriting
 import app.tenshu.control.proxy.RelayConfig
 import app.tenshu.control.epc.DefaultEpcPairingHost
 import app.tenshu.control.epc.EpcPairingHost
@@ -49,6 +53,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSProcessInfo
 import kotlin.experimental.ExperimentalNativeApi
 import org.tenshu.core.common.proxy.ClientConnection
+import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.IosFileDatabase
@@ -121,6 +126,12 @@ import org.tenshu.photo.proxy.initPhotoService
 import org.tenshu.photo.proxy.photoServiceProxyImplementationFactory
 import org.tenshu.calendar.proxy.registerSubscriptionRefreshSchedule
 import org.tenshu.contact.proxy.initContactService
+import org.tenshu.mail.proxy.MailMessageMerger
+import org.tenshu.mail.proxy.MailSyncGate
+import org.tenshu.mail.proxy.MailSyncTick
+import org.tenshu.mail.proxy.initMailService
+import org.tenshu.mail.proxy.mailProxyComponents
+import org.tenshu.mail.proxy.mailServiceProxyImplementationFactory
 import org.tenshu.preference.proxy.preferenceServiceProxyImplementationFactory
 import org.tenshu.identity.EntitlementSignature
 import org.tenshu.storage.proxy.DevSeedEntitlementMintClient
@@ -137,6 +148,7 @@ import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.common.SyncRelay
 import org.tenshu.sync.proxy.RelayUsageClient
 import org.tenshu.sync.proxy.RestContentBlobStore
+import org.tenshu.sync.proxy.RestShareReader
 import org.tenshu.sync.proxy.RestShareRelayClient
 import org.tenshu.sync.proxy.RestSyncRelay
 import org.tenshu.sync.proxy.SyncManagerImpl
@@ -189,7 +201,7 @@ val platformProxyModule = buildPlatformProxyModule()
  */
 fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
 
-    single(named("platformPackageName")) { "app.tenshu.control.ios" }
+    single(named("platformPackageName")) { CONTROL_PACKAGE_NAME }
 
     // The proxy's host binary, echoed in every announce reply (`SessionAdmission.proxyAppId` /
     // `proxyAppVersion`, `core-version-compatibility.md` D4): a refused client cannot read the
@@ -282,6 +294,10 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     embeddings = get(),
                     faces = get(),
                     arrivals = get(),
+                    // No iOS graph binds a document text index (`drive-content-search.md` §10.7), so
+                    // this is `null` today. ⚠ Resolved rather than written as `null`: the day one is
+                    // bound, the realm wipe takes it without this line changing.
+                    textIndex = getOrNull<org.tenshu.inference.proxy.TextIndex>(),
                     // Pets, where this graph runs them (Photos with the pets flag); none elsewhere.
                     pets = petTemplatesIfPetsRunHere(),
                 )
@@ -296,6 +312,16 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
         )
     }
 
+    // The mail server's origin (`mail-private-email-service.md` §3.5). ⚠ Blank unless a build
+    // sets `tenshu.mailUrl`: no mail server is deployed, and blank leaves mail local-only.
+    single(named("mailServerUrl")) {
+        RelayConfig.MAIL_URL
+    }
+
+    // One per runtime: every client session's mail tick and every `SyncMail` share it, so the
+    // exchange runs one at a time however many apps are bound (`MailSyncGate`).
+    single { MailSyncGate() }
+
     single<SemanticMergerRegistry> {
         SemanticMergerRegistry().apply {
             register(FolderMerger(fileDatabase = get<FileDatabase>()))
@@ -304,6 +330,9 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             // dismissal that a concurrent snooze cannot undo.
             register(EventMerger())
             register(ReminderStateMerger())
+            // Mail: two devices' copies of one message, resolved register by register. ⚠⚠ Without
+            // it the row is last-writer-wins and a message the user archived returns to the inbox.
+            register(MailMessageMerger())
         }
     }
 
@@ -319,12 +348,25 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // of the desktop/android `*PublisherClient` helpers).
     // Process-lifetime single so the persisted session rehydrates once and feeds the entitlement
     // clients' synchronous token provider.
+    // Who writes and who reads the bridged commerce session (`CommerceSessionBridge`). ⚠ Default false: only
+    // Control's own module (`ControlSurface.controlOnlyModule`) sets `publishesCommerceSession`, because this module
+    // also assembles every co-resident first-party runtime, whose client is never signed in.
+    single(named(PUBLISHES_COMMERCE_SESSION)) { false }
+    single {
+        CommerceSessionWiring(
+            publishesSession = get(named(PUBLISHES_COMMERCE_SESSION)),
+            publish = { token -> CommerceSessionBridge.shared.publish(token) },
+            readBridged = { CommerceSessionBridge.shared.read() },
+        )
+    }
+
     single<PublisherClient> {
         val syncManager: SyncManager = get()
         iosPublisherClient(
             httpClient = get(),
             storageDelegate = get(),
             ownerIdProvider = { syncManager.currentOwnerId },
+            wiring = get(),
         )
     }
 
@@ -361,6 +403,31 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // offline move is most likely.
     single { SyncHealthHolder() }
     single { EntitlementRecordCredentialProvider() }
+
+    // `commerce-billing-plane.md` §10: the owner's credential for writes into their shared realms.
+    single {
+        val publisherClient: PublisherClient = get()
+        org.tenshu.sync.proxy.SharedRealmEntitlements(
+            issuer = if (EntitlementMinterSelection.useDevSeed(iosBillingMock(), iosIsRelease())) {
+                null
+            } else {
+                org.tenshu.sync.proxy.CommerceRealmEntitlementIssuer(
+                    baseUrl = iosCommerceUrl(),
+                    httpClient = get(),
+                    cryptoManager = get(),
+                    // ⚠⚠ A co-resident first-party app (Drive sharing a folder) has no session of its own: Control's
+                    // is in Control's private Keychain bucket. Without the bridged one the share realm's first write
+                    // gets 402 and the share never finishes. Used for the realm allowance only.
+                    sessionTokenProvider = realmAllowanceSessionToken(
+                        ownSession = { publisherClient.currentSessionToken() },
+                        bridgedSession = get<CommerceSessionWiring>().bridgedSession,
+                    ),
+                    nowMs = { nowMillis() },
+                )
+            },
+            nowMs = { nowMillis() },
+        )
+    }
 
     single<SyncRelay> {
         val syncManager: SyncManager = get()
@@ -579,10 +646,12 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // one of them is a SILENT no-op on this platform.
     single { org.tenshu.sync.proxy.SyncSchedulerHolder() }
 
-    // `drive-upload-progress.md`: the ONE sync runtime for this process. Route-1 gives each app its
+    // `drive-upload-progress.md`: the ONE sync engine for this process. Route-1 gives each app its
     // own in-process proxy (one session), but EPC/route-2 can host several — elect regardless, it
     // is free when there is only one.
-    single { org.tenshu.sync.proxy.SyncRuntimeHolder() }
+    // ⚠⚠ The stranded-row pass is OFF on iOS: the first-party apps are sibling processes over one
+    // shared store, and the pass cannot see a write a sibling has under way.
+    single { org.tenshu.sync.proxy.SyncEngineHolder().apply { strandApplyEnabled = false } }
     // Task composite (core-task-composite.md §5–§6): per-proxy live-task
     // registry — shared by the op factory, initSyncService (lease sweep), and
     // (Android) ProxyService's liveness sum.
@@ -619,6 +688,10 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
 
     single<ExecutionContext.() -> Unit>(named("platformProxyInitialization")) {
         val init: ExecutionContext.() -> Unit = {
+            val parts = sessionInitParts()
+            parts.perProcess {
+                get<org.tenshu.sync.proxy.SharedRealmEntitlements>().bind(this)
+            }
             val syncManager = get<SyncManager>()
             val cryptoManager = get<SyncCryptoManager>()
             val mergerRegistry = get<SemanticMergerRegistry>()
@@ -627,233 +700,278 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             val processorHolder = get<org.tenshu.sync.proxy.SyncProcessorHolder>()
             val realmRegistryHolder = get<org.tenshu.sync.proxy.RealmRegistryHolder>()
             val syncSchedulerHolder = get<org.tenshu.sync.proxy.SyncSchedulerHolder>()
-            val orphanedFileSweeper =
+            val orphanedFileSweeper = parts.perContext {
                 initFileService(
                     emitterHolder,
                     get<FileDatabase>(),
                     get<ObjectStore>(),
                 )
-            // Offline keeper (drive-offline-online.md §3.2): periodic KEEP_OFFLINE
-            // download reconcile, dispatched by the in-process ScheduleDrainLoop.
-            sessionScope.launch { registerOfflineKeeperSchedule() }
-            // ⚠ No `registerMediaIndexSchedule()` here, unlike Android and desktop: one row would be
-            // dispatched by every route-1 process's drain loop. The app that owns inference on iOS
-            // drives its passes itself (`ios-on-device-inference.md` §3.1).
-            initIdentityService()
-            initNotificationService(tombstoneEmitterHolder = emitterHolder)
-            initTimelineService(mergerRegistry)
-            initHealthService()
-            // ⚠ The corroboration source is the timeline's moments (§10.12): a pair of adjacent
-            // places whose machine-guessed names disagree is arbitrated by whether their visits
-            // abut. Silent (⇒ merge) wherever there is no visit history to read.
-            initPlaceService(mergerRegistry, corroboration = VisitTimeCorroboration(this))
-            initIngestService()
-            initPreferenceService()
-            initHubManagementService()
-            // Pure relation maintainers, as on Android: without them a synced device, command or
-            // routine row lands in the store and stays invisible to its relation.
-            // ⚠⚠ `initRoutineService` starts nothing. The engine is built per op invocation, and
-            // this platform's op factory refuses both ops that build one (see below).
-            initHomeDeviceService()
-            initRoutineService()
-            initContactService { get<FileDatabase>() }
-            // `contacts-app.md` §9.10: the daily sweep of superseded photo blobs. ⚠ Best-effort like its
-            // neighbours.
-            sessionScope.launch { registerContactPhotoSweepSchedule() }
-            // Albums/flags. One line — every relation is `maintained = true`.
-            // ⚠⚠ Without it a row arriving via sync lands in the store but stays invisible to
-            // `PhotoService.albums`: present but unfindable, the Calendar failure noted below.
-            initPhotoService()
-            // ⚠⚠ Without it a calendar row arriving via
-            // sync lands in the store but stays invisible to
-            // `CalendarService.events` — present but unfindable.
-            initCalendarService(implementationFactory)
-            initStorageService(sessionScope, get<StorageProvider>(), get<StorageCapacityHolder>())
+            }
+            parts.perProcess {
+                // Offline keeper (drive-offline-online.md §3.2): periodic KEEP_OFFLINE
+                // download reconcile, dispatched by the in-process ScheduleDrainLoop.
+                sessionScope.launch { registerOfflineKeeperSchedule() }
+            }
+            parts.perContext {
+                // ⚠ No `registerMediaIndexSchedule()` here, unlike Android and desktop: one row would be
+                // dispatched by every route-1 process's drain loop. The app that owns inference on iOS
+                // drives its passes itself (`ios-on-device-inference.md` §3.1).
+                initIdentityService()
+                initNotificationService(tombstoneEmitterHolder = emitterHolder)
+                initTimelineService(mergerRegistry)
+                initHealthService()
+                // ⚠ The corroboration source is the timeline's moments (§10.12): a pair of adjacent
+                // places whose machine-guessed names disagree is arbitrated by whether their visits
+                // abut. Silent (⇒ merge) wherever there is no visit history to read.
+                initPlaceService(mergerRegistry, corroboration = VisitTimeCorroboration(this))
+                initIngestService()
+                initPreferenceService()
+                initHubManagementService()
+                // Pure relation maintainers, as on Android: without them a synced device, command or
+                // routine row lands in the store and stays invisible to its relation.
+                // ⚠⚠ `initRoutineService` starts nothing. The engine is built per op invocation, and
+                // this platform's op factory refuses both ops that build one (see below).
+                initHomeDeviceService()
+                initRoutineService()
+                initContactService { get<FileDatabase>() }
+                initMailService()
+            }
+            parts.perProcess {
+                // `contacts-app.md` §9.10: the daily sweep of superseded photo blobs. ⚠ Best-effort like its
+                // neighbours.
+                sessionScope.launch { registerContactPhotoSweepSchedule() }
+            }
+            parts.perContext {
+                // Albums/flags. One line — every relation is `maintained = true`.
+                // ⚠⚠ Without it a row arriving via sync lands in the store but stays invisible to
+                // `PhotoService.albums`: present but unfindable, the Calendar failure noted below.
+                initPhotoService()
+                // ⚠⚠ Without it a calendar row arriving via
+                // sync lands in the store but stays invisible to
+                // `CalendarService.events` — present but unfindable.
+                initCalendarService(implementationFactory)
+            }
+            parts.perProcess {
+                initStorageService(sessionScope, get<StorageProvider>(), get<StorageCapacityHolder>())
+            }
             val publisherClient = get<PublisherClient>()
-            initEntitlementStorage(
-                provider = get<EntitlementStorageProvider>(),
-                accountFlow = publisherClient.account,
-                isRelease = iosIsRelease(),
-                ownerId = { syncManager.currentOwnerId },
-                scope = sessionScope,
-                now = { nowMillis() },
-                // §10.3: dev-key minter under the mock-billing gate (the sim-verified debug
-                // path); otherwise the off-device commerce minter,
-                // carrying the bound account's real commerce session token.
-                mintClient = iosEntitlementMintClient(
-                    cryptoManager = cryptoManager,
-                    httpClient = get(),
-                    sessionTokenProvider = { publisherClient.currentSessionToken() },
-                ),
-                // Persist redeemed (commerce-signed) grants — no session to mint through.
-                redeemedFlow = publisherClient.redeemedEntitlements,
-                // Feed the record-credential fallback the current signed record.
-                recordCredentialProvider = get<EntitlementRecordCredentialProvider>(),
-                // retention-quota-model.md §5: relay-reported per-owner usage → the gauge's
-                // usedBytes. Best-effort; null-safe when offline.
-                usageReader = { get<RelayUsageClient>().fetchUsage()?.let { it.usedBytes to it.limitBytes } },
-                // D1 read-path signature check (entitlement-trust-anchor-distribution.md).
-                verifyEd25519 = cryptoManager::verifyEd25519,
-            )
-            // The six-hourly, unmetered-only feed refresh. ⚠ Costs nothing
-            // when there are no subscriptions — the op finds its own work.
-            sessionScope.launch { registerSubscriptionRefreshSchedule() }
-            errorEventRecorder = loggingServiceProxyImplementationFactory(
-                sessionExecutionContext = this,
-                deviceId = { syncManager.currentDeviceId },
-                appId = "control",
-                appVersion = hostAppVersion(),
-                osLabel = "iOS",
-            )
-            initAppService()
-            // Path A (bgproc-scheduling-roles.md): gate the in-process scheduler on the
-            // realm's WifiOnly preference. iOS reports unmetered, so this never blocks
-            // here — it's the wiring an NWPathMonitor provider would plug into.
-            val syncGate = ConstraintSyncGate(
-                preferenceService = get<TenshuClient>().preferenceService,
-                networkState = IosNetworkStateProvider(),
-                scope = sessionScope,
-            )
-            val storageGate = StorageSyncGate(get<StorageCapacityHolder>(), syncManager)
-            val realmRegistrar = RealmRegistrar(syncManager, cryptoManager, get<SyncRelay>())
-            val grantBaseUrl: String = get(named("syncRelayUrl"))
-            val grantHttpClient: HttpClient = get()
-            val grantedRelayFactory: (org.tenshu.sync.common.RealmContext) -> org.tenshu.sync.common.SyncRelay? =
-                { realmContext ->
-                    org.tenshu.sync.proxy.perRealmDeviceRelay(
-                        baseUrl = grantBaseUrl,
-                        httpClient = grantHttpClient,
-                        context = context,
+            parts.perContext {
+                initEntitlementStorageReading(
+                    provider = get<EntitlementStorageProvider>(),
+                    isRelease = iosIsRelease(),
+                    ownerId = { syncManager.currentOwnerId },
+                    scope = sessionScope,
+                    now = { nowMillis() },
+                    // Feed the record-credential fallback the current signed record.
+                    recordCredentialProvider = get<EntitlementRecordCredentialProvider>(),
+                    // retention-quota-model.md §5: relay-reported per-owner usage → the gauge's
+                    // usedBytes. Best-effort; null-safe when offline.
+                    usageReader = { get<RelayUsageClient>().fetchUsage()?.let { it.usedBytes to it.limitBytes } },
+                    // D1 read-path signature check (entitlement-trust-anchor-distribution.md).
+                    verifyEd25519 = cryptoManager::verifyEd25519,
+                )
+            }
+            parts.perProcess {
+                initEntitlementStorageWriting(
+                    accountFlow = publisherClient.account,
+                    ownerId = { syncManager.currentOwnerId },
+                    scope = sessionScope,
+                    now = { nowMillis() },
+                    // §10.3: dev-key minter under the mock-billing gate (the sim-verified debug
+                    // path); otherwise the off-device commerce minter,
+                    // carrying the bound account's real commerce session token.
+                    mintClient = iosEntitlementMintClient(
                         cryptoManager = cryptoManager,
-                        realm = realmContext,
-                        nowEpochSec = { nowEpochSeconds() },
-                    )
-                }
-            val components = initSyncService(
-                // `core-schema-skew-surface.md`: who hosts this runtime, so a client can
-                // name the right app to update.
-                //
-                // ⚠⚠ Resolved, not hard-coded, because **route-1 apps reuse this very module**
-                // (`FirstPartyLocalRuntime.assembleBase` applies its own overrides last). Writing
-                // Control's id unconditionally here would tell every route-1 app that Control owns
-                // its runtime — the exact inversion this row exists to prevent.
-                hostAppId = getOrNull<String>(named("hostAppId")) ?: RuntimeIdentity.CONTROL_APP_ID,
-                hostAppVersion = hostAppVersion(),
-                // The catch-up heartbeat (`ios-sync-activity-indicator.md` §12): on iOS several
-                // runtimes share one replica and read each other's beats.
-                catchUpHeartbeat = true,
-                // Reuse the process's one runtime (`SyncRuntimeHolder`).
-                runtimeHolder = get(),
-                // ⚠ The same instance the fence reads — see the registration above.
-                syncHealthHolder = get(),
-                taskRegistry = get(),
-                syncManager = syncManager,
-                cryptoManager = cryptoManager,
-                mergerRegistry = mergerRegistry,
-                syncProcessorHolder = processorHolder,
-                contentBlobStore = get<ContentBlobStore>(),
-                fileDatabase = get<FileDatabase>(),
-                // Orphan sweep (core-local-store-orphan-gc.md). ⚠ Without it every leaked block
-                // row stays for good. A store that cannot enumerate self-refuses, so passing it is
-                // safe regardless of which implementation is bound here.
-                objectStore = get<ObjectStore>(),
-                syncGate = syncGate,
-                // Targeted entitlement fetch (sync-device-catch-up.md §5.3): the scheduler
-                // asks the relay for the entitlement row directly when the local one is missing or
-                // expired, instead of waiting for the bulk replay to reach it. Same relay the
-                // operation layer uses.
-                personalRelay = get<SyncRelay>(),
-                // The describe backfill's sources (`content-plane-refcount.md` §9.7).
-                // ⚠⚠ No device frees relay content: the relay's own sweep is the only freeing path
-                // (`content-plane-cr2-b6-spec.md` §2).
-                reclamationSources = ReclamationSources(
-                    declarableContent = { declarableContent() },
-                    readBackfillComplete = {
-                        readBackfillComplete(syncManager.currentDeviceId)
-                    },
-                    writeBackfillComplete = { complete ->
-                        writeBackfillComplete(syncManager.currentDeviceId, complete)
-                    },
-                ),
-                onReclamationReport = { line -> println("SyncProxy -> $line") },
-                // Put content back from local plaintext when the relay does not have it.
-                repairDanglingContent = CONTENT_REPAIR_ENABLED,
-                storageGate = storageGate,
-                // ⚠⚠ The relay's `507` (over quota) reaches the *upload* path here, so a file the
-                // user picks is refused up front with a typed error instead of being accepted,
-                // journalled and then held forever. The two holders are both singletons in this
-                // module; `:sync-service-proxy` has no edge to `:storage-service-proxy`, hence a
-                // lambda. See `StorageCapacityHolder.relayRejected`.
-                onStorageRejectionChanged = { rejected ->
-                    get<StorageCapacityHolder>().relayRejected = rejected
-                },
-                // The journal's outstanding bytes, so `ensureWithinQuota` and the Tier-3
-                // `CheckCapacity` pre-flight both measure a new upload against the queue in front
-                // of it rather than against raw headroom.
-                onQueuedContentBytes = { bytes ->
-                    get<StorageCapacityHolder>().queuedContentBytes = bytes
-                },
-                realmRegistrar = realmRegistrar,
-                sharedRealmContentBlobStoreFactory = org.tenshu.sync.proxy.sharedRealmContentBlobStoreFactory(
-                    baseUrl = get(named("syncRelayUrl")),
-                    httpClient = get(),
-                    context = context,
+                        httpClient = get(),
+                        sessionTokenProvider = { publisherClient.currentSessionToken() },
+                    ),
+                    // Persist redeemed (commerce-signed) grants — no session to mint through.
+                    redeemedFlow = publisherClient.redeemedEntitlements,
+                )
+                // The six-hourly, unmetered-only feed refresh. ⚠ Costs nothing
+                // when there are no subscriptions — the op finds its own work.
+                sessionScope.launch { registerSubscriptionRefreshSchedule() }
+            }
+            val components = parts.perContext {
+                errorEventRecorder = loggingServiceProxyImplementationFactory(
+                    sessionExecutionContext = this,
+                    deviceId = { syncManager.currentDeviceId },
+                    appId = "control",
+                    appVersion = hostAppVersion(),
+                    osLabel = "iOS",
+                )
+                initAppService()
+                // Path A (bgproc-scheduling-roles.md): gate the in-process scheduler on the
+                // realm's WifiOnly preference. iOS reports unmetered, so this never blocks
+                // here — it's the wiring an NWPathMonitor provider would plug into.
+                val syncGate = ConstraintSyncGate(
+                    preferenceService = get<TenshuClient>().preferenceService,
+                    networkState = IosNetworkStateProvider(),
+                    scope = sessionScope,
+                )
+                val storageGate = StorageSyncGate(get<StorageCapacityHolder>(), syncManager)
+                val realmRegistrar = RealmRegistrar(syncManager, cryptoManager, get<SyncRelay>())
+                val grantBaseUrl: String = get(named("syncRelayUrl"))
+                val grantHttpClient: HttpClient = get()
+                val grantedRelayFactory: (org.tenshu.sync.common.RealmContext) -> org.tenshu.sync.common.SyncRelay? =
+                    { realmContext ->
+                        org.tenshu.sync.proxy.perRealmDeviceRelay(
+                            baseUrl = grantBaseUrl,
+                            httpClient = grantHttpClient,
+                            context = context,
+                            cryptoManager = cryptoManager,
+                            realm = realmContext,
+                            entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
+                            nowEpochSec = { nowEpochSeconds() },
+                        )
+                    }
+                initSyncService(
+                    // `core-schema-skew-surface.md`: who hosts this runtime, so a client can
+                    // name the right app to update.
+                    //
+                    // ⚠⚠ Resolved, not hard-coded, because **route-1 apps reuse this very module**
+                    // (`FirstPartyLocalRuntime.assembleBase` applies its own overrides last). Writing
+                    // Control's id unconditionally here would tell every route-1 app that Control owns
+                    // its runtime — the exact inversion this row exists to prevent.
+                    hostAppId = getOrNull<String>(named("hostAppId")) ?: RuntimeIdentity.CONTROL_APP_ID,
+                    hostAppVersion = hostAppVersion(),
+                    // The catch-up heartbeat (`ios-sync-activity-indicator.md` §12): on iOS several
+                    // runtimes share one replica and read each other's beats.
+                    catchUpHeartbeat = true,
+                    // Reuse the process's one runtime (`SyncEngineHolder`).
+                    engineHolder = get(),
+                    // ⚠ The same instance the fence reads — see the registration above.
+                    syncHealthHolder = get(),
+                    taskRegistry = get(),
+                    // "An app is watching", for the poll cadence. On a host that mints a system
+                    // session (Control) the runtime is built on a context no app streams through,
+                    // so it is fed the client sessions' sum. A route-1 app has one session, which
+                    // builds the runtime, and keeps that session's own count.
+                    activeStreamCount = get<ClientRegistry>().clientStreamCount.takeIf { hostMintsSystemSession },
                     syncManager = syncManager,
                     cryptoManager = cryptoManager,
-                    nowEpochSec = { nowEpochSeconds() },
-                ),
-                grantedRelayFactory = grantedRelayFactory,
-                nowMs = { nowMillis() },
-                // `sync-hlc-tip-device-identity.md`: the device's HLC watermark, in the
-                // SAME container as the replica and guarded by a cross-process `FileAdvisoryLock`.
-                //
-                // ⚠⚠ Route 1 runs a runtime per first-party app, all under one shared-Keychain
-                // deviceId, while the relay keeps a single tip slot per device — so this store
-                // being shared across those runtimes is what stops them overwriting that slot with
-                // each other's unrelated clock positions.
-                //
-                // ⚠⚠ Do not substitute a `SecureStorageDelegate`-backed store back in. Its sharing
-                // does not track the replica's: `IosSecureStorageDelegate` is app-private while
-                // `sharedReplicaDirectory()` is container-or-app-local, so the two disagree in
-                // both directions, and a watermark wider than the store it describes forges the
-                // relay's tombstone-GC ack.
-                hlcWatermarkStore = IosSharedHlcWatermarkStore(),
-                platformScheduler = NoOpPlatformScheduler,
-            )
-            val invitePickup = InviteResponsePickup(this, get<ContactProxyComponents>())
-            components.scheduler.addSyncCycleHook { invitePickup.checkOnce() }
-            // Orphaned-file sweep (`core-local-store-orphan-gc.md`). Rides the same hook as
-            // the invite pickup: self-refusing, self-terminating, one bounded page per tick, and
-            // isolated by the hook runner so cleanup can never break a sync cycle.
-            orphanedFileSweeper?.let { sweeper ->
-                // ⚠⚠ `ios-shared-store-sqlite.md` B.22.7: the sweep judges a missing folder only once
-                // the store has pulled its history, as the scheduler sees it (merged lane included).
-                sweeper.historyPulled = components.scheduler::storeHistoryPulled
-                // ⚠ addMaintenanceHook, NOT addSyncCycleHook: cycle hooks run after the enabled
-                // guard, so a sealed-realm process (Drive-on-iOS) would construct the sweeper and
-                // never call it, and the orphans it leaves block re-upload.
-                components.scheduler.addMaintenanceHook {
-                    sweeper.sweepOnce()?.let { pass ->
-                        if (pass.deleted > 0 || pass.done) {
-                            println(
-                                "OrphanedFileSweeper: scanned=${pass.scanned} " +
-                                    "deleted=${pass.deleted} done=${pass.done}"
-                            )
+                    mergerRegistry = mergerRegistry,
+                    syncProcessorHolder = processorHolder,
+                    contentBlobStore = get<ContentBlobStore>(),
+                    fileDatabase = get<FileDatabase>(),
+                    // Orphan sweep (core-local-store-orphan-gc.md). ⚠ Without it every leaked block
+                    // row stays for good. A store that cannot enumerate self-refuses, so passing it is
+                    // safe regardless of which implementation is bound here.
+                    objectStore = get<ObjectStore>(),
+                    syncGate = syncGate,
+                    // Targeted entitlement fetch (sync-device-catch-up.md §5.3): the scheduler
+                    // asks the relay for the entitlement row directly when the local one is missing or
+                    // expired, instead of waiting for the bulk replay to reach it. Same relay the
+                    // operation layer uses.
+                    personalRelay = get<SyncRelay>(),
+                    // The describe backfill's sources (`content-plane-refcount.md` §9.7).
+                    // ⚠⚠ No device frees relay content: the relay's own sweep is the only freeing path
+                    // (`content-plane-cr2-b6-spec.md` §2).
+                    reclamationSources = ReclamationSources(
+                        declarableContent = { declarableContent() },
+                        readBackfillComplete = {
+                            readBackfillComplete(syncManager.currentDeviceId)
+                        },
+                        writeBackfillComplete = { complete ->
+                            writeBackfillComplete(syncManager.currentDeviceId, complete)
+                        },
+                    ),
+                    onReclamationReport = { line -> println("SyncProxy -> $line") },
+                    // Put content back from local plaintext when the relay does not have it.
+                    repairDanglingContent = CONTENT_REPAIR_ENABLED,
+                    storageGate = storageGate,
+                    // ⚠⚠ The relay's `507` (over quota) reaches the *upload* path here, so a file the
+                    // user picks is refused up front with a typed error instead of being accepted,
+                    // journalled and then held forever. The two holders are both singletons in this
+                    // module; `:sync-service-proxy` has no edge to `:storage-service-proxy`, hence a
+                    // lambda. See `StorageCapacityHolder.relayRejected`.
+                    onStorageRejectionChanged = { rejected ->
+                        get<StorageCapacityHolder>().relayRejected = rejected
+                    },
+                    // The journal's outstanding bytes, so `ensureWithinQuota` and the Tier-3
+                    // `CheckCapacity` pre-flight both measure a new upload against the queue in front
+                    // of it rather than against raw headroom.
+                    onQueuedContentBytes = { bytes ->
+                        get<StorageCapacityHolder>().queuedContentBytes = bytes
+                    },
+                    realmRegistrar = realmRegistrar,
+                    sharedRealmContentBlobStoreFactory = org.tenshu.sync.proxy.sharedRealmContentBlobStoreFactory(
+                        baseUrl = get(named("syncRelayUrl")),
+                        httpClient = get(),
+                        context = context,
+                        syncManager = syncManager,
+                        cryptoManager = cryptoManager,
+                        entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
+                        nowEpochSec = { nowEpochSeconds() },
+                    ),
+                    grantedRelayFactory = grantedRelayFactory,
+                    nowMs = { nowMillis() },
+                    // `sync-hlc-tip-device-identity.md`: the device's HLC watermark, in the
+                    // SAME container as the replica and guarded by a cross-process `FileAdvisoryLock`.
+                    //
+                    // ⚠⚠ Route 1 runs a runtime per first-party app, all under one shared-Keychain
+                    // deviceId, while the relay keeps a single tip slot per device — so this store
+                    // being shared across those runtimes is what stops them overwriting that slot with
+                    // each other's unrelated clock positions.
+                    //
+                    // ⚠⚠ Do not substitute a `SecureStorageDelegate`-backed store back in. Its sharing
+                    // does not track the replica's: `IosSecureStorageDelegate` is app-private while
+                    // `sharedReplicaDirectory()` is container-or-app-local, so the two disagree in
+                    // both directions, and a watermark wider than the store it describes forges the
+                    // relay's tombstone-GC ack.
+                    hlcWatermarkStore = IosSharedHlcWatermarkStore(),
+                    platformScheduler = NoOpPlatformScheduler,
+                )
+            }
+            parts.perProcess {
+                val invitePickup = InviteResponsePickup(this, get<ContactProxyComponents>())
+                components.scheduler.addSyncCycleHook { invitePickup.checkOnce() }
+                // Mail (`mail-private-email-service.md` §3.7): deliver what the outbox owes and collect
+                // what has arrived, beside the sync cycle. ⚠ Only with a mail server configured.
+                if (get<String>(named("mailServerUrl")).isNotBlank()) {
+                    // ⚠⚠ This runs once per client session, on a scheduler every session shares: the
+                    // gate is the runtime's one, so the sessions' ticks are one tick.
+                    val mailTick = MailSyncTick(this, gate = get(), nowMs = { nowMillis() }, scope = sessionScope)
+                    components.scheduler.addSyncCycleHook { mailTick.onSyncCycle() }
+                }
+                // Orphaned-file sweep (`core-local-store-orphan-gc.md`). Rides the same hook as
+                // the invite pickup: self-refusing, self-terminating, one bounded page per tick, and
+                // isolated by the hook runner so cleanup can never break a sync cycle.
+                orphanedFileSweeper?.let { sweeper ->
+                    // ⚠⚠ `ios-shared-store-sqlite.md` B.22.7: the sweep judges a missing folder only once
+                    // the store has pulled its history, as the scheduler sees it (merged lane included).
+                    sweeper.historyPulled = components.scheduler::storeHistoryPulled
+                    // ⚠ addMaintenanceHook, NOT addSyncCycleHook: cycle hooks run after the enabled
+                    // guard, so a sealed-realm process (Drive-on-iOS) would construct the sweeper and
+                    // never call it, and the orphans it leaves block re-upload.
+                    components.scheduler.addMaintenanceHook {
+                        sweeper.sweepOnce()?.let { pass ->
+                            if (pass.deleted > 0 || pass.done) {
+                                println(
+                                    "OrphanedFileSweeper: scanned=${pass.scanned} " +
+                                        "deleted=${pass.deleted} done=${pass.done}"
+                                )
+                            }
                         }
                     }
                 }
+                // SyncScheduler.notifyEntitlementCredentialChanged: when the synced
+                // record first appears, drop any 402 backoff + wake so a session-less device re-drives
+                // its stranded writes promptly instead of waiting a backoff window (or restart) out.
+                get<EntitlementRecordCredentialProvider>().onRecordUsable = {
+                    components.scheduler.notifyEntitlementCredentialChanged()
+                }
+                // SL-6: a stopped share releases its allowance through the same commerce client (§8.2).
+                components.realmRegistry.sharedRealmEntitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>()
+                components.scheduler.addSyncCycleHook {
+                    get<org.tenshu.sync.proxy.SharedRealmEntitlements>().renewDue(components.realmRegistry.sharedRealms())
+                }
+                emitterHolder.emitter = components.tombstoneEmitter
+                blockEmitterHolder.emitter = components.syncBlockEmitter
+                blockEmitterHolder.fileContentEmitter = components.fileContentEmitter
+                realmRegistryHolder.realmRegistry = components.realmRegistry
+                syncSchedulerHolder.scheduler = components.scheduler
             }
-            // SyncScheduler.notifyEntitlementCredentialChanged: when the synced
-            // record first appears, drop any 402 backoff + wake so a session-less device re-drives
-            // its stranded writes promptly instead of waiting a backoff window (or restart) out.
-            get<EntitlementRecordCredentialProvider>().onRecordUsable = {
-                components.scheduler.notifyEntitlementCredentialChanged()
-            }
-            emitterHolder.emitter = components.tombstoneEmitter
-            blockEmitterHolder.emitter = components.syncBlockEmitter
-            blockEmitterHolder.fileContentEmitter = components.fileContentEmitter
-            realmRegistryHolder.realmRegistry = components.realmRegistry
-            syncSchedulerHolder.scheduler = components.scheduler
         }
         init
     }
@@ -908,6 +1026,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     context = grantContext,
                     cryptoManager = cryptoManager,
                     realm = realmContext,
+                    entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
                     nowEpochSec = { nowEpochSeconds() },
                 )
             }
@@ -935,6 +1054,11 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // ⚠⚠ Read at CALL time from the executing context, not captured here: the
                     // choice is a realm row that can change while the proxy runs (TT-4).
                     preferredHandlerFor = { context, type -> context.preferredHandlerFor(type) },
+                    // Settings topics (control-settings-topics.md ST-4): model topics open Photos.
+                    topicRoutes = org.tenshu.core.common.app.SettingsTopicRoutes.IOS,
+                    // ⚠ `true` because under route 1 this proxy is the CALLER's own process, and the
+                    // URL it hands back opens nothing unless that app, in front, opens it.
+                    callerInFront = { true },
                 )
                 ?: syncProxyImplementationFactory(
                     operationType,
@@ -1061,6 +1185,23 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     tombstoneEmitter = emitterHolder.emitter,
                 )
                 ?: contactServiceProxyImplementationFactory(operationType, contactComponents)
+                ?: mailServiceProxyImplementationFactory(operationType) {
+                    mailProxyComponents(
+                        nowEpochMs = { nowMillis() },
+                        // Read per dispatch: the holder is only filled at init.
+                        tombstoneEmitter = emitterHolder.emitter,
+                        mailServerUrl = get(named("mailServerUrl")),
+                        httpClient = get(),
+                        cryptoManager = cryptoManager,
+                        identityKeyPair = { syncManager.getRealmEncryptionKeyPair() },
+                        entitlementTokenProvider = { get<CachingEntitlementTokenProvider>().token() },
+                        fileDatabase = get<FileDatabase>(),
+                        // Attachments travel over the relay's share plane (§3.8).
+                        shareRelayClient = shareRelayClient,
+                        shareReader = RestShareReader(get(named("syncRelayUrl")), get()),
+                        syncGate = get(),
+                    )
+                }
                 ?: photoServiceProxyImplementationFactory(
                     id = operationType,
                     nowEpochMs = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
@@ -1094,6 +1235,9 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // pets flag) — no `petGroups` op elsewhere rather than an empty one.
                     petGrouping = petGroupingIfPetsRunHere(),
                     petBackend = getOrNull(),
+                    // IN-6 F6c-1: `renamePerson` tombstones the old rows through the SAME holder the file
+                    // service reads, at call time — the emitter is set after this factory is built.
+                    tombstoneEmitter = { emitterHolder.emitter },
                     // ⚠ Resolved per query: open everywhere but in the graph that owns the stores,
                     // where it is the realm-stamp check.
                     storeGate = { get<InferenceStoreGate>().open(fromPass = false) },
@@ -1176,8 +1320,12 @@ private fun iosPublisherClient(
     httpClient: HttpClient,
     storageDelegate: SecureStorageDelegate,
     ownerIdProvider: () -> String?,
+    wiring: CommerceSessionWiring,
 ): PublisherClient {
     if (EntitlementMinterSelection.useDevSeed(iosBillingMock(), iosIsRelease())) {
+        // ⚠ The mock's constant session must never reach the bridge (a non-mock sibling would send it to real
+        // commerce); a mock Control only clears whatever an earlier real session left there.
+        wiring.afterStart(null)
         return MockPublisherClient(storageDelegate)
     }
     return CommercePublisherClient(
@@ -1185,8 +1333,19 @@ private fun iosPublisherClient(
         httpClient = httpClient,
         ownerIdProvider = ownerIdProvider,
         storageDelegate = storageDelegate,
-    )
+        onSessionChanged = wiring.onSessionChanged,
+    ).also { client ->
+        // Reconcile at start, null included: publishes a session from before the bridge existed, and clears one
+        // that ended while nothing was listening.
+        wiring.afterStart(client.currentSessionToken())
+    }
 }
+
+/** Control's own `platformPackageName`; every co-resident first-party runtime overrides it with its client id. */
+private const val CONTROL_PACKAGE_NAME = "app.tenshu.control.ios"
+
+/** Set true only by Control's own module (`ControlSurface.controlOnlyModule`). */
+const val PUBLISHES_COMMERCE_SESSION = "publishesCommerceSession"
 
 /**
  * Entitlement minter for iOS (`publishing-commerce-reconciliation.md` §10.3). The in-process

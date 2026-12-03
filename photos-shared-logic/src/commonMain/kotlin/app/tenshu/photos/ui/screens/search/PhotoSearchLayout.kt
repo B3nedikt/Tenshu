@@ -29,7 +29,19 @@ data class PhotoSearchLayout(
      * there are results on screen. ⚠ [Body.CouldNotLook] carries its own retry; never both.
      */
     val retryInNotes: Boolean,
+    /**
+     * The setup page the "off" note can send the user to, or `null` (`control-settings-topics.md`
+     * ST-2). ⚠ Set only while that note is showing, so a button never floats without its reason.
+     */
+    val setup: org.tenshu.core.common.app.SettingsTopic? = null,
 ) {
+    /** Whether there is a setup page to offer. ⚠ For Swift, which does not see [setup]'s type. */
+    val hasSetup: Boolean get() = setup != null
+
+    /** The feature [setup] opens, for a shell that navigates in-app (iOS). */
+    val setupCapability: org.tenshu.inference.InferenceCapability?
+        get() = app.tenshu.photos.ui.setup.ModelSetup.capabilityOf(setup)
+
     sealed interface Body {
         /** Nothing typed. */
         data class Idle(val text: String) : Body
@@ -55,8 +67,9 @@ data class PhotoSearchLayout(
                 return PhotoSearchLayout(emptyList(), Body.Idle(PhotoSearchCopy.idle(state)), retryInNotes = false)
             }
             val off = listOfNotNull(PhotoSearchCopy.off(state.semanticStatus, state.modelsSwitch))
+            val setup = if (off.isEmpty()) null else app.tenshu.photos.ui.setup.ModelSetup.forSearch(state.semanticStatus, state.modelsSwitch)
             if (state.searching || !state.settled) {
-                return PhotoSearchLayout(off, Body.Searching, retryInNotes = false)
+                return PhotoSearchLayout(off, Body.Searching, retryInNotes = false, setup = setup)
             }
             val failed = state.couldNotLook
             if (state.hits.isEmpty()) {
@@ -65,7 +78,7 @@ data class PhotoSearchLayout(
                 } else {
                     Body.CouldNotLook(PhotoSearchCopy.couldNotLook(nothingLooked = !anySourceLooked(state)))
                 }
-                return PhotoSearchLayout(off, body, retryInNotes = false)
+                return PhotoSearchLayout(off, body, retryInNotes = false, setup = setup)
             }
             return PhotoSearchLayout(
                 notes = off + PhotoSearchCopy.missed(failed),
@@ -74,6 +87,7 @@ data class PhotoSearchLayout(
                     footers = listOfNotNull(if (state.capped) PhotoSearchCopy.capped(state.hits.size) else null),
                 ),
                 retryInNotes = failed.isNotEmpty(),
+                setup = setup,
             )
         }
 

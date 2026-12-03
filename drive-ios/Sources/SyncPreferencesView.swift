@@ -39,7 +39,7 @@ struct SyncPreferencesView: View {
             } footer: {
                 // ⚠ Deliberately does not promise immediate eviction: enforcement is the
                 // offline keeper's periodic sweep, so a lowered limit applies on its next pass.
-                Text("Files you keep offline don't count towards this. When the cache goes over the limit, Tenshu removes the files you opened longest ago — they stay in your account and download again when you open them.")
+                Text("Files you keep offline don't count towards this. When the cache goes over the limit, Tenshu removes the files you opened longest ago. They stay in your account and download again when you open them.")
             }
 
             // Network policy (Wi-Fi only) moved to Control's Background Sync settings with the

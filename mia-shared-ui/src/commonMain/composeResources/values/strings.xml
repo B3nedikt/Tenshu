@@ -6,11 +6,11 @@
 
     <!-- Onboarding (§4, M5): a one-time skippable intro, never a gate on the product. -->
     <string name="mia_onboarding_welcome_title">Meet Mia</string>
-    <string name="mia_onboarding_welcome_body">Your assistant for everything in your realm — find photos from your Drive, places from your Timeline, and control your home. Private by design: Mia works for you, not on your data.</string>
+    <string name="mia_onboarding_welcome_body">Your assistant for everything in your realm. Find photos from your Drive, places from your Timeline, and control your home. Private by design: Mia works for you, not on your data.</string>
     <string name="mia_onboarding_assistant_title">Make Mia your assistant</string>
-    <string name="mia_onboarding_assistant_body">On Android you can set Mia as your system-wide assistant — a long press on home opens Mia from anywhere.</string>
+    <string name="mia_onboarding_assistant_body">On Android you can set Mia as your system-wide assistant: a long press on home opens Mia from anywhere.</string>
     <string name="mia_onboarding_done_title">All set</string>
-    <string name="mia_onboarding_done_body">Ask Mia anything — and find voice identification, model settings and more in Settings.</string>
+    <string name="mia_onboarding_done_body">Ask Mia anything, and find voice identification, model settings and more in Settings.</string>
     <string name="mia_onboarding_next">Next</string>
     <string name="mia_onboarding_back">Back</string>
     <string name="mia_onboarding_skip">Skip</string>
@@ -22,7 +22,7 @@
 
     <string name="mia_chat_title">Mia</string>
     <string name="mia_chat_greeting_title">Hi, I&#8217;m Mia</string>
-    <string name="mia_chat_greeting_body">Ask me to find photos from your Drive, places from your Timeline — or to control your home.</string>
+    <string name="mia_chat_greeting_body">Ask me to find photos from your Drive, places from your Timeline, or to control your home.</string>
     <string name="mia_chat_input_hint">Ask Mia…</string>
     <string name="mia_chat_send">Send</string>
     <string name="mia_chat_voice">Speak with Mia</string>
@@ -41,7 +41,7 @@
     <string name="mia_settings_grants_title">What Mia can read</string>
     <!-- ⚠ Says "per app" plainly: grants are per SERVICE and there is no per-file control,
          so copy implying otherwise would promise what the system cannot enforce (MQ-D6). -->
-    <string name="mia_settings_grants_body">Mia only reads what you allow, one app at a time. Turning something off here means Mia stops using it — it can't answer from it, and it will say so rather than pretending there is nothing there.</string>
+    <string name="mia_settings_grants_body">Mia only reads what you allow, one app at a time. Turning something off here means Mia stops using it. It can't answer from it, and it will say so rather than pretending there is nothing there.</string>
     <string name="mia_settings_grants_files">Files</string>
     <string name="mia_settings_grants_timeline">Timeline</string>
     <string name="mia_settings_grants_fitness">Workouts</string>
@@ -52,6 +52,7 @@
          different permissions, and the second is the one more likely to be refused. -->
     <string name="mia_settings_grants_labels">Photo contents</string>
     <string name="mia_settings_grants_visual_search">Photo search by appearance</string>
+    <string name="mia_settings_grants_document_text">Text inside documents</string>
     <string name="mia_settings_grants_devices">Smart-home devices</string>
     <string name="mia_settings_grants_routines">Routines</string>
     <!-- AV-1: dictation, and why it may be missing. ⚠⚠ "Absent and says so" (IN-D11) — the mic is
@@ -66,15 +67,22 @@
     <string name="mia_settings_assistant_open">Open assistant settings</string>
     <string name="mia_settings_assistant_active">Active</string>
     <string name="mia_settings_model_title">Model &amp; inference</string>
-    <string name="mia_settings_model_body">Choose where Mia thinks — on this device, or on your Tenshu Hub.</string>
+    <string name="mia_settings_model_body">Choose where Mia thinks: on this device, or on your Tenshu Hub.</string>
     <string name="mia_settings_skills_title">Skills</string>
     <string name="mia_settings_skills_body">Third-party voice skills arrive with the Tenshu Store.</string>
     <!-- The Control wall (ADR 0025 §Decision 1b / §Decision 8). -->
     <string name="mia_control_wall_title">Set up Tenshu Control</string>
-    <string name="mia_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Mia answers through Control — open it to start fresh or join your other devices, then come back.</string>
+    <string name="mia_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Mia answers through Control. Open it to start fresh or join your other devices, then come back.</string>
     <string name="mia_control_open_action">Open Control</string>
     <string name="mia_control_not_installed">Tenshu Control isn't installed on this device. Mia answers through Control, so there's nothing it can look up until it's installed.</string>
-    <string name="mia_control_not_installed_unpublished">Tenshu Control isn't installed on this device, and it isn't in the store yet — Mia can't answer anything until it is.</string>
+    <string name="mia_control_not_installed_unpublished">Tenshu Control isn't installed on this device, and it isn't in the store yet, so Mia can't answer anything until it is.</string>
     <string name="mia_control_not_installed_other_channel">Tenshu Control isn't installed on this device. Install it the same way you installed Mia.</string>
     <string name="mia_control_get_action">Get Control</string>
+    <!-- §29: the fence strip. Which binary to update follows who hosts the runtime (UpdateTarget);
+         unknown names nothing rather than guess. -->
+    <string name="mia_fenced_update_control">Tenshu Control on this device is older than your other devices, so new changes have stopped arriving and my answers may miss newer items. Updating Tenshu Control fixes it.</string>
+    <string name="mia_fenced_update_this_app">Mia on this device is older than your other devices, so new changes have stopped arriving and my answers may miss newer items. Updating Mia fixes it.</string>
+    <string name="mia_fenced_update_both">This device is older than your other devices, so new changes have stopped arriving and my answers may miss newer items. Updating Mia and Tenshu Control fixes it.</string>
+    <string name="mia_fenced_update_unknown">This device is older than your other devices, so new changes have stopped arriving and my answers may miss newer items. Updating Tenshu on this device fixes it.</string>
+    <string name="mia_update_action">Update</string>
 </resources>

@@ -1,10 +1,17 @@
 package org.tenshu.sync.proxy
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.toList
+import org.tenshu.core.messageOrNull
+import org.tenshu.core.time.HybridLogicalClock
+import org.tenshu.sync.common.PushOutcome
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
@@ -30,6 +37,7 @@ import org.tenshu.sync.common.DeviceSchemaVersion
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /**
  * A queue-wide push rejection must stop the **whole** outbound pass, tombstones included.
@@ -94,7 +102,7 @@ class DrainSplitOnRejectionTest {
      * Drives one real `tickOnce` with a block **and** a tombstone queued, where every `PushBlock`
      * fails carrying [marker] (a queue-wide rejection) while `PushTombstone` would happily succeed.
      */
-    private suspend fun tickWithRejection(marker: String): Pair<Int, Int> {
+    private suspend fun tickWithRejection(marker: String, queuedBlocks: Int = 1): Pair<Int, Int> {
         blockPushes = 0
         tombstonePushes = 0
 
@@ -168,17 +176,19 @@ class DrainSplitOnRejectionTest {
         )
 
         val ownerId = requireNotNull(syncManager.currentOwnerId)
-        proxy.executionContext.database.addToArray(
-            blocksRef(proxy),
-            SyncBlock.create(
-                context = proxy.tContext,
-                blockId = "b-1",
-                ownerId = ownerId,
-                hlc = syncManager.hlcManager.tick(),
-                encryptedPayload = byteArrayOf(1, 2, 3),
-                targetEntityIdHash = null,
-            ),
-        )
+        repeat(queuedBlocks) { index ->
+            proxy.executionContext.database.addToArray(
+                blocksRef(proxy),
+                SyncBlock.create(
+                    context = proxy.tContext,
+                    blockId = "b-${index + 1}",
+                    ownerId = ownerId,
+                    hlc = syncManager.hlcManager.tick(),
+                    encryptedPayload = byteArrayOf(1, 2, 3),
+                    targetEntityIdHash = null,
+                ),
+            )
+        }
         proxy.executionContext.database.addToArray(
             tombstonesRef(proxy),
             DeleteBlock.create(
@@ -220,5 +230,44 @@ class DrainSplitOnRejectionTest {
 
         assertEquals(0, pushed, "a 401 on the block drain still let the tombstone out")
         assertEquals(1, stillQueued, "the tombstone must stay queued")
+    }
+
+    /**
+     * ⚠⚠ The refusal comes through the real HTTP layer in production's h2 shape, because the classifier
+     * is what failed: a device whose account had moved to another realm sent its whole queue of about
+     * 700 blocks per pass, roughly 15 requests a second for at least ten hours, each refused `403`.
+     */
+    @Test
+    fun anOwnerMismatch403StopsThePassAndTheTombstoneDrain() = runTest {
+        val refusal = ownerMismatchRefusalFromTheRelayClient()
+
+        val (pushed, stillQueued) = tickWithRejection(refusal, queuedBlocks = 3)
+
+        assertEquals(1, blockPushes, "one refused block answers for the whole queue")
+        assertEquals(0, pushed, "the tombstone would land while the blocks it belongs with cannot")
+        assertEquals(1, stillQueued, "the tombstone must stay queued")
+    }
+
+    private suspend fun ownerMismatchRefusalFromTheRelayClient(): String {
+        val proxy = TestProxy().also { it.schemaRegistry.registerConfig(syncServiceCommonModule) }
+        val relay = RestSyncRelay(
+            baseUrl = "https://relay.example",
+            httpClient = HttpClient(
+                MockEngine { respond("""{"error":"entitlement_owner_mismatch"}""", HttpStatusCode(403, "")) },
+            ),
+            context = proxy.tContext,
+            authTokenProvider = { "device-jwt" },
+            ownerIdProvider = { "owner" },
+        )
+        val block = SyncBlock.create(
+            context = proxy.tContext,
+            blockId = "b-wire",
+            ownerId = "owner",
+            hlc = HybridLogicalClock.create(proxy.tContext, 1L, 0L, "device"),
+            encryptedPayload = byteArrayOf(1),
+            targetEntityIdHash = null,
+        )
+        val outcome = relay.pushEdged(block, emptyList(), emptyList())
+        return assertIs<PushOutcome.Failed>(outcome).error.messageOrNull().orEmpty()
     }
 }

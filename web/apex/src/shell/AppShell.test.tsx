@@ -24,6 +24,7 @@ function renderAt(path: string, shown: ShownAppsSource = fakeShownApps()) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/" element={<p>landing</p>} />
+        <Route path="/start" element={<p>onboarding</p>} />
         <Route path="/lock" element={<LockProbe />} />
         <Route element={<SessionLayout shownApps={shown} />}>
           <Route element={<AppShell />}>
@@ -93,9 +94,9 @@ describe('AppShell', () => {
     expect(screen.queryByRole('link', { name: /^Control/ })).toBeNull()
   })
 
-  it('sends a first-time browser to the landing', async () => {
+  it('sends a first-time browser to onboarding, so a product page can link an app directly', async () => {
     detect.mockResolvedValue({ kind: 'firstTime' })
     renderAt('/overview')
-    await waitFor(() => expect(screen.getByText('landing')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('onboarding')).toBeInTheDocument())
   })
 })

@@ -61,7 +61,7 @@ vi.mock('@tenshu/sdk/mia', () => ({
   MiaMethod,
   MAX_UTTERANCE_CHARS: 500,
   MAX_TURN_PAGE_SIZE: 100,
-  MIA_SOURCES: ['FILES', 'TIMELINE', 'FITNESS', 'PLACES', 'DEVICES', 'ROUTINES', 'LABELS', 'VISUAL_SEARCH', 'CALENDAR'],
+  MIA_SOURCES: ['FILES', 'TIMELINE', 'FITNESS', 'PLACES', 'DEVICES', 'ROUTINES', 'LABELS', 'VISUAL_SEARCH', 'DOCUMENT_TEXT', 'CALENDAR'],
 }))
 vi.mock('@tenshu/sdk/home', () => ({ Home: {}, MAX_ACTIVITY_PAGE_SIZE: 200 }))
 vi.mock('@tenshu/sdk/fit', () => ({ Fit: {}, MAX_WORKOUT_PAGE_SIZE: 200, MAX_ACTIVITY_FILE_BYTES: 33554432 }))

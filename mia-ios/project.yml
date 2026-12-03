@@ -78,6 +78,13 @@ targets:
         LSApplicationQueriesSchemes:
           - tenshu-control
         CFBundleDisplayName: Tenshu Mia
+        # AV-1: dictation, asked on the first tap of the mic. Recognition is on-device only.
+        NSMicrophoneUsageDescription: Mia listens only after you tap the microphone, to turn what you say into a question.
+        # ⚠⚠ Shown under Apple's own fixed line, which says speech data is sent to Apple. It is not:
+        # Mia binds a recogniser only where it runs on the device and every request requires that
+        # (`OnDeviceSpeechEngine`). So this line says which recogniser, rather than flatly
+        # contradicting the line above it (inference-service.md §8.6).
+        NSSpeechRecognitionUsageDescription: Mia only uses the speech recognition that runs on this device, so your voice never leaves it.
         # Export compliance (`docs/how-to/ios-testflight.md`): libsodium ships standard (IETF)
         # algorithms beside Apple's own, so App Store Connect's answer is "standard algorithms".
         ITSAppUsesNonExemptEncryption: true

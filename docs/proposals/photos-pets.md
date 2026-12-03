@@ -112,6 +112,10 @@ across it in lockstep. PT-3 owns that bump.
   argument applies to any feature that is fine when chosen: asking at first run is a nudge. Settings →
   Models (`inference-service.md` §38) is where downloads and what syncs are explained. Revisit once
   the feature has shipped.
+  ⭐ **Amended by the maintainer, 2026-11-22:** asking is not defaulting, and the IN-D3 argument was
+  about faces. Pets **may** be offered in onboarding as a neutral, unticked choice that states size and
+  battery cost. ⚠ The flag stays `false` until PT-5a has passed M7 and the cross-day re-measurement
+  shows no automatic merge (`control-settings-topics.md` §7). Face clustering is unaffected.
 - **Withdrawal mirrors People's F4: templates are deleted, names are kept.** Turning
   `PET_RECOGNITION` off deletes `pets.log` and keeps the typed names, which are the user's own words.
   ⚠ Face withdrawal is special-cased by capability (`JoinedModelSource`), so pets need their own
@@ -323,6 +327,7 @@ repository (the public-export rule).
 | **PT-D7** | **Whole-body crops first**; face or fused crops only if M2 says so | proposed |
 | **PT-D10** | **The embedder is DINOv2-S zero-shot**, no pet training data; the open-noodle candidate is rejected (Dogs-World is scraped, §5.3.3). A trained head only ever on consented photos | ⚖️ **decided 2026-11-18** by the maintainer as counsel; ⚠⚠ its first M2 failed (§10.6); ⭐ **re-decided 2026-11-19** under the amended M2 (PT-D11) after DINOv2-B did no better (§10.8) |
 | **PT-D11** | **Best-guess grouping**: auto-group at cosine **≥ 0.85** (DINOv2-S CLS), never below; **skip a crop whose box overlaps another animal's**; between two named pets whose scores are close, ask rather than suggest one; M2 judged as *no automatic merge* | ⚖️ **decided 2026-11-19** by the maintainer (*"go ahead with best guesses"*); ⚠ provisional — re-measure on cross-day photos, and the ambiguity margin is PT-5's to set |
+| **PT-D12** | **The 0.85 cut stays; what it leaves out is asked about.** A star at cosine ≥ 0.65 over the left-out animals becomes a card; a Yes is a typed name, a No a device-local cannot-link (§11) | proposed 2026-11-21; ⚠ M7's first half found no wrong card at 0.65 / 0.05, but recall rests on one dog, in-sample (§11.3) |
 | **PT-D8** | **Things shows `CONTENT_TAGGING` labels only** (allowlist), shipped before any pet name is written (§3) | built (PT-1) |
 | **PT-D9** | **The detector vetoes face boxes inside animal boxes in People** (§6), under face consent alone | built on iOS (PT-2a), ⚠ off until M5 |
 
@@ -348,7 +353,8 @@ repository (the public-export rule).
 | **PT-4b2a** ✅ | The inference-side pieces: `ReadinessSlot.PETS`, the pets preflight, the realm custody's clear of `pets.log`, the iOS readiness and `CoreMlPetBackend` — **built 2026-11-19**, §10.15 | PT-4b1 |
 | **PT-4b2b** ✅ | The wiring into Photos' graph: the owned pets store (after-prior-writer, relinquish, wipe, unowned), custody + readiness + preparer + preflight bound, the indexer and pet ops, withdrawal through `JoinedModelSource`, the processing wake, closes on teardown, the build flag — **built 2026-11-19**, §10.16 | PT-4b2a |
 | **PT-4c** ✅ | iOS Settings → Models (the pets switch, a row per pet model, the immediate withdrawal hook), the pets copy, the SwiftUI *People & pets* title, and the two `coreml` catalog entries (published 2026-11-19) — **built 2026-11-19**, §10.17 | PT-4b2b |
-| **PT-5** | Suggestions (*"Is this Mochi?"*): first F6c-s's label-anchored form, which needs no prototype; per-pet prototypes later, as F6c.3 plans them for people | PT-3 |
+| **PT-5a** | *"Are these the same pet?"*: confirm-to-name cards for animals the 0.85 cut left alone — **designed 2026-11-21, §11, not built** | PT-3 |
+| **PT-5b** | Suggestions (*"Is this Mochi?"*): first F6c-s's label-anchored form, which needs no prototype; per-pet prototypes later, as F6c.3 plans them for people. Takes §11's *join* candidates | PT-3, PT-5a |
 
 ⚠ **Not in this doc:** other species, pets in Mia's answers beyond what label search already gives,
 and linking a pet to anything outside Photos.
@@ -1114,3 +1120,125 @@ beside Control), and without a watch every resume would re-walk the whole tab. I
   cover the wire, the teardown and the repository's comparison; the view model's handling of
   `indexChanges` is iOS's, already tested.
 
+---
+
+## 11. PT-5a — *"Are these the same pet?"* (designed 2026-11-21, not built)
+
+### 11.1 Why
+
+On a real device the detector found one dog in each of four photographs of one session, at 0.97, and People & pets showed nothing. Their pairwise cosines ran 0.41–0.77, so no two reached PT-D11's
+0.85 and all four stayed singletons, which `minFaces = 2` hides. The dog's best match against **any other
+animal** in the library was 0.36: the embedder separates it and the cut still drops it.
+
+⚠⚠ **Lowering the cut is not the fix.** Under single-link the dog needs about 0.70, and by 0.80 the
+library's other clusters already combine. A merge at the automatic level is PT-D11's littermate failure.
+The cut answers *"may we group this without asking?"*. This section adds the second question, *"is this
+worth asking?"*, which tolerates being wrong because the user answers it.
+
+### 11.2 The rule
+
+Pure, in the proxy (templates never reach the app), over the output of the unchanged `clusterFaces`:
+
+1. **The pool** is every live template in no automatic group, minus templates on a photograph holding
+   more than one animal, minus every photograph that already has a user-typed pet name (a
+   `petRecognition` `MediaLabel` with `ModelProvenance.User`). ⚠⚠ A name is a label on a **photograph**,
+   so a Yes on a two-animal photograph would name both. ⚠⚠ And naming changes no template, group or
+   cannot-link: without the label filter an accepted card would come straight back.
+2. **Joins leave the pool.** A template whose best automatic-group centroid is ≥ `ASK_CUT` and at least
+   as close as its best pool neighbour minus `JOIN_MARGIN` belongs to that group's question, which is
+   PT-5b's. It must not seed a second card for a pet that already has one.
+3. **Stars, not chains.** Repeatedly take the anchor with the most pool neighbours at ≥ `ASK_CUT`
+   (ties by path, then index), make anchor + neighbours one candidate, remove them. Every member is
+   measured against **the anchor**, so A~B~C cannot drag in a C that looks nothing like A.
+4. **Never across a recorded No** (§11.4). A candidate needs at least two photographs.
+5. **Largest first**, at most `MAX_CARDS` candidates of at most `MAX_MEMBERS` members.
+
+`ASK_CUT = 0.65`, `JOIN_MARGIN = 0.05`, `MAX_CARDS = 5`, `MAX_MEMBERS = 12`. ⚠ The last two are UI
+bounds, not measurements.
+
+### 11.3 Measured on one real index (2026-11-21)
+
+48 templates; `clusterFaces` makes seven groups (7, 6, 4, 3, 2, 2, 2) and leaves 22 out. Rule 3 over those 22:
+
+| `ASK_CUT` (margin 0.05) | Cards | Joins | Still alone | The dog |
+|---|---|---|---|---|
+| 0.75 | 3, 2 | 3 | 14 | 3 of 4 |
+| 0.70 | 3, 2, 2, 2 | 3 | 10 | 3 of 4 |
+| **0.65** | **4, 3, 2, 2** | **3** | **8** | **4 of 4, no foreign member** |
+| 0.60 | 4, 3, 2, 2 | 4 | 7 | 4 of 4 |
+| 0.55 | 5, 4, 2 | 5 | 6 | 4 of 4 |
+
+⚠⚠ **Only the dog is labelled here.** Whether the other cards are right is unknown, and rule 1 was not
+applied in this run. 0.65 is the highest cut that recovers this one subject, not a calibration.
+
+**M7, first half (2026-11-23): the labelled household.** `scripts/inference/m7-pet-candidates.py` over
+M2's sorted set, run on the **original** photographs with each label carried to its detection: 22
+photographs, 28 stored animals across 9 labelled pets, 10 crops skipped by the overlap rule. All three
+automatic groups at 0.85 are pure. Over what they leave out:
+
+| `ASK_CUT` | `JOIN_MARGIN` | Cards | Mixed cards | Joins right |
+|---|---|---|---|---|
+| 0.75 | 0.05 | dog 3 of 4 | none | 2 of 2 |
+| **0.65** | **0.05** | **dog 4 of 4** | **none** | **2 of 2** |
+| 0.65 | rule 2 off | dog 4 of 4, plus one card | **the littermates** | none made |
+| 0.60 | 0.05 | dog 4 of 4 | none | 2 of 3 |
+| 0.55 | 0.05 | dog 4 of 4 | none | 3 of 4 |
+
+- ⭐ **Rule 2 is load-bearing.** Without it, one tabby from each littermate forms a card. With it, each
+  goes to its own automatic group's question instead. ⚠⚠ So PT-5a must not ship rule 2 as a mere
+  optimisation, and the joins it sets aside must stay out of every card until PT-5b asks about them.
+- ⚠ **The first wrong join appears at 0.60**, which is the case for not lowering `ASK_CUT` further. One
+  join is thin evidence.
+- ⚠⚠ **The dog here is §11.1's dog.** Its four photographs are the ones 0.65 was chosen on, so *dog 4 of 4*
+  is in-sample and shows no recall on a new animal. What this half does show is out-of-sample only for
+  **precision**: no cat formed a wrong card at 0.65 with the margin on.
+- ⚠ No cat earned a card at all, so the rule's recall on cats is unmeasured. One household, and its
+  multi-photo cats come from one burst (§10.7).
+
+**M7, still owed before PT-5a ships:** a **different** dog or cat with several photographs across days, and
+hand labels for the other cards in §11.3's device index. Keep 0.65 / 0.05 only if those cards are rarely
+mixed and the new animal is recovered. Photographs, crops and templates stay on the maintainer's machine.
+
+### 11.4 What Yes and No write
+
+- **Yes is a name.** The card asks for one and calls the existing `namePetGroup` over the ticked
+  photographs. ⚠⚠ No *"confirmed, unnamed"* state: a durable group would be the cluster identity IN-D5
+  keeps out of stored data. `petAlbums` already draws a named pet from its labels, so the card survives
+  re-clustering and reaches other devices the way every pet name does.
+- **Untick** removes a photograph from this Yes, and records a No between it and every ticked one.
+- **No** records a **cannot-link** for every pair on the card (at most 66), device-local, in the pet
+  store's existing `FaceRejections`. It inherits the custody: never synced, cleared with `pets.log` on
+  withdrawal.
+  ⚠⚠ **Except per-photograph deletion, which needs a change.** `FaceRejections.forget` matches only a
+  record's `filePath`, and a pair carries its second path inside the key, so a deleted photograph's path
+  and box would stay on disk. `forget` must parse the reserved key and drop the pair when **either**
+  endpoint goes, with a test deleting each side.
+  ⚠⚠ The record's `name` is a reserved key (`\u0001same:<other path>#<other box>`, the pair in canonical
+  order) that `rejectPetSuggestion` must refuse from a caller and `petSuggestionRejections` must filter
+  out, or a key reaches `nameSuggestions` as a pet's name. Pairs, not "this card": a card's anchor moves
+  as the library grows, and a card-keyed No would ask again.
+
+### 11.5 Surface
+
+- **Op:** `petGroupingCandidates(limit)`: read-only, `PET_RECOGNITION` consent and `petGroups`' store gate,
+  withdrawal-first, the same `FaceGroupsUnavailable` refusals. Returns `List<GroupedFace>` with `groupId` as
+  the candidate id, derived and never stored. One write op, `rejectPetGrouping(pairs)`, for §11.4.
+  ⚠ HR #9: inference v3 → v4 with an empty step, baseline, iOS pin, and `BundledAppManifestSource`
+  entries for Photos, or the ops are refused.
+- **Refresh:** ⚠ candidates depend on the store **and** on synced labels, so `peopleIndexChanges` (§10.19)
+  alone is not enough. A Yes here already re-reads (`CollectionsViewModel.name` → `changed()`). A name
+  arriving from another device is picked up by the next Collections walk, and **opening a card re-reads
+  the candidates first**, so a card named elsewhere is not asked about again.
+- **UI:** one quiet row under *People & pets*, *"3 possible pets to review"*, opening one card at a time:
+  the crops, all ticked, *Same pet* (then the name field) and *Not the same*. No badge or notification.
+  It never mixes unconfirmed cards into the People row. Compose and SwiftUI both; ⚠ a `UiState` change owes Swift.
+- **Threat model:** an amendment beside A40's pets paragraph: cannot-link records are identity-adjacent,
+  device-local derived data with the templates' custody, and no new realm write exists.
+
+### 11.6 Build order
+
+1. **M7's second half** (§11.3): a new animal and the device index's labels. It can move every number above.
+2. The pure rule + tests: the star bound, the same-photo and named-photo exclusions, joins, determinism,
+   No respected, a pair forgotten from either endpoint.
+3. Ops, HR #9, permissions, rejection-key filtering.
+4. Photos: the row and the card on Compose and SwiftUI, then a device pass.

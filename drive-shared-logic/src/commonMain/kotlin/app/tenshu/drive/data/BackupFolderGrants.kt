@@ -12,6 +12,8 @@ sealed interface BackupFolderPickResult {
     data object Unavailable : BackupFolderPickResult
     /** The pick failed for another reason (Control not reachable, picker error). */
     data object Failed : BackupFolderPickResult
+    /** The user chose Tenshu Drive's own location, which is already in the realm. */
+    data object RefusedOwnDrive : BackupFolderPickResult
 }
 
 interface BackupFolderGrants {
@@ -20,6 +22,9 @@ interface BackupFolderGrants {
 
     /** Release a platform grant when [id] is removed; tolerant of an absent grant. */
     suspend fun release(id: String)
+
+    /** What backup would take from grant [id]; `null` when that cannot be determined. */
+    suspend fun mediaCount(id: String): Int? = null
 }
 
 /** Desktop / preview default when no platform picker is available. */

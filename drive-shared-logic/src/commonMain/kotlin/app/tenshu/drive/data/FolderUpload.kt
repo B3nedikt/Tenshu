@@ -26,6 +26,9 @@ data class UploadProgress(
     val isOnlineOnly: Boolean = false,
 )
 
+/** The picked folder is Tenshu Drive's own location, whose files are already in the realm. */
+class OwnDriveLocationException : Exception()
+
 /** A single per-file name collision, surfaced to the user inline. */
 data class FileConflict(
     val fileName: String,

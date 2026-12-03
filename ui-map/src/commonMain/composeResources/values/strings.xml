@@ -1,12 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Offline-basemap chrome (ADR 0016; bare apostrophes only). -->
-    <string name="basemap_offline_attribution">Offline · MapLibre</string>
+    <string name="basemap_offline_attribution">Placeholder map</string>
+    <!-- Desktop with no map renderer: the route or pin sits on a plain surface. -->
+    <string name="basemap_not_available">Map not available</string>
     <!-- ⚠⚠ The ODbL credit for live OSM tiles (docs/oss-licences.md §3): "© OpenStreetMap" plus the
-         word for contributors, as osm.org/copyright words it in each language. Never shorten it away. -->
-    <string name="basemap_osm_attribution">Offline · © OpenStreetMap contributors</string>
+         word for contributors, as osm.org/copyright words it in each language. Never shorten it away.
+         It says nothing about where the tiles came from: the chip cannot tell streamed from downloaded. -->
+    <string name="basemap_osm_attribution">© OpenStreetMap contributors</string>
     <!-- Over the desktop's elected Apple Maps snapshot: Apple's data, so Apple's credit; the chip
          opens the acknowledgements page MapKit's own Legal link opens (docs/oss-licences.md §3). -->
     <string name="basemap_apple_attribution">© Apple Maps · Legal</string>
-    <string name="basemap_scale_200m">200 m</string>
+    <!-- ⚠⚠ The consent for sending map requests to Apple (ios-apple-maps-option.md D1, D9): keep
+         "off by default", what Apple learns, and "in this app". -->
+    <string name="basemap_apple_setting_title">Use Apple Maps</string>
+    <string name="basemap_apple_setting_body">Off by default. Without it, maps come from Tenshu's own map data and this app never contacts Apple for them. With it, place, trip and workout maps come from Apple, including full-screen routes, and Apple sees which place, trip or workout you open, and when. This applies in this app only, and you can turn it off at any time.</string>
+    <!-- First-use map question (control-settings-topics.md §7a). ⚠ Never call Tenshu Maps private or offline while it streams (T-MR-03). %1$s = the app's name. -->
+    <string name="map_choice_title">Which map should %1$s use?</string>
+    <string name="map_choice_tenshu_title">Tenshu Maps</string>
+    <string name="map_choice_tenshu_benefit">Better for your privacy.</string>
+    <string name="map_choice_tenshu_body">Apple never sees where you look. Our map server sees only the rough area, and nothing at all once you download it. Works offline after a download.</string>
+    <string name="map_choice_apple_title">Apple Maps</string>
+    <string name="map_choice_apple_benefit">The familiar look, everywhere.</string>
+    <string name="map_choice_apple_body">Apple sees which places, trips and workouts you open, and when. Needs a connection.</string>
+    <string name="map_choice_footer">You can change this in Settings at any time. This applies in this app only.</string>
+    <string name="map_choice_later">Decide later</string>
 </resources>

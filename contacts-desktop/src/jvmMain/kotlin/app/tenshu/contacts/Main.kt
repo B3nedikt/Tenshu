@@ -1,5 +1,7 @@
 package app.tenshu.contacts
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.Window
@@ -23,6 +25,8 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
 // ViewModelStore / SavedState infra, so we provide them manually (same shims as
 // :maps-desktop) before wrapping in TenshuTheme { App() }.
 fun main() {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
     // The client graph (IPC to Control-desktop over UDS) + the app modules. Requires the
     // Control desktop app to be running, like Drive-desktop and Maps-desktop; when it is
     // not, the shell's reachability banner says so rather than showing an empty list.
@@ -51,7 +55,9 @@ fun main() {
                 LocalLifecycleOwner provides savedStateRegistryOwner,
             ) {
                 TenshuTheme {
-                    App()
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App()
+                    }
                 }
             }
         }

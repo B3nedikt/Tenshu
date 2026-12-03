@@ -38,6 +38,7 @@
     <string name="mia_settings_grants_calendar">Kalender</string>
     <string name="mia_settings_grants_labels">Fotoinhalte</string>
     <string name="mia_settings_grants_visual_search">Fotosuche nach Aussehen</string>
+    <string name="mia_settings_grants_document_text">Text in Dokumenten</string>
     <string name="mia_settings_grants_devices">Smart-Home-Geräte</string>
     <string name="mia_settings_grants_routines">Routinen</string>
     <string name="mia_settings_dictation_title">Mit Mia sprechen</string>
@@ -60,4 +61,9 @@
     <string name="mia_control_not_installed_unpublished">Tenshu Control ist auf diesem Gerät nicht installiert und noch nicht im Store erhältlich – bis dahin kann Mia nichts beantworten.</string>
     <string name="mia_control_not_installed_other_channel">Tenshu Control ist auf diesem Gerät nicht installiert. Installiere es auf demselben Weg wie Mia.</string>
     <string name="mia_control_get_action">Control holen</string>
+    <string name="mia_fenced_update_control">Tenshu Control ist auf diesem Gerät älter als auf deinen anderen Geräten, daher kommen keine neuen Änderungen mehr an und meinen Antworten können neuere Einträge fehlen. Ein Update von Tenshu Control behebt das.</string>
+    <string name="mia_fenced_update_this_app">Mia ist auf diesem Gerät älter als auf deinen anderen Geräten, daher kommen keine neuen Änderungen mehr an und meinen Antworten können neuere Einträge fehlen. Ein Update von Mia behebt das.</string>
+    <string name="mia_fenced_update_both">Dieses Gerät ist älter als deine anderen Geräte, daher kommen keine neuen Änderungen mehr an und meinen Antworten können neuere Einträge fehlen. Ein Update von Mia und Tenshu Control behebt das.</string>
+    <string name="mia_fenced_update_unknown">Dieses Gerät ist älter als deine anderen Geräte, daher kommen keine neuen Änderungen mehr an und meinen Antworten können neuere Einträge fehlen. Ein Update von Tenshu auf diesem Gerät behebt das.</string>
+    <string name="mia_update_action">Aktualisieren</string>
 </resources>

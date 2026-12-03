@@ -4,6 +4,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import app.tenshu.photos.ui.setup.ClientFeatureOfferSource
+import app.tenshu.photos.ui.setup.FeatureOfferSource
+import app.tenshu.photos.ui.setup.FeatureOfferState
 import org.tenshu.core.common.TenshuClient
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
@@ -72,7 +75,10 @@ val photosSchemaConfigs: List<ModuleConfiguration> = listOf(
         // refusal, not as "no schema registered", which the repository would swallow as `Failed`.
         inferenceServiceCommonModule,
         inferenceServiceClientModule,
-        // The realm-wide storage answer, for `RealmStorageBannerHost`. Photos has the strongest
+        // People's contact-name question (F6c.10): reads `Person` display names, writes nothing.
+        org.tenshu.contact.common.contactServiceCommonModule,
+        org.tenshu.contact.client.contactServiceClientModule,
+        // The realm-wide storage answer, for `rememberRealmStorageState`. Photos has the strongest
         // claim of any app to say this out loud: it exists to put photos somewhere safe, and an
         // unfunded realm means the one thing it is for is silently not happening — `StorageSyncGate`
         // holds the personal realm's push at the scheduler until a plan is bound.
@@ -111,6 +117,9 @@ val photosClientModule = module {
         )
     }
 
+    // ST-3: the first-run feature offer's reads and its answer (control-settings-topics.md §7).
+    single<FeatureOfferSource> { ClientFeatureOfferSource(get()) }
+    single { FeatureOfferState(get()) }
     single<TenshuClient> {
         get<TenshuClient>(named("platformTenshuClient")).also { client ->
             // Schema announce (core-schema-evolution.md §6.4): the executor's session preflight, so

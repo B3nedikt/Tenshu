@@ -9,6 +9,7 @@ import app.tenshu.photos.data.LibraryWatch
 import app.tenshu.photos.data.PhotosRepository
 import app.tenshu.photos.model.FaceCover
 import app.tenshu.photos.model.withoutEditedCovers
+import app.tenshu.photos.model.ContactNameMatch
 import app.tenshu.photos.model.NamingOutcome
 import app.tenshu.photos.model.PeopleStatus
 import app.tenshu.photos.model.peopleFrom
@@ -165,6 +166,25 @@ data class CollectionsUiState(
      * lands — an unrelated person, a year, a place — and sits there until dismissed.
      */
     val nameFailureFor: String? = null,
+    /** Whether [nameFailure] came from a RENAME (F6c-1), so the page says "renamed", not "named". */
+    val nameFailureWasRename: Boolean = false,
+    /**
+     * The display names in the user's contacts (F6c.10), for *"Is this Anna Schmidt from your
+     * contacts?"*. ⚠ Empty when unread or unreadable: no question is asked from a list it does not have.
+     */
+    val contactNames: List<String> = emptyList(),
+    /**
+     * Person names whose contact question was answered No, [ContactNameMatch.normalised].
+     * ⚠ Held for this run of Photos only: Photos has no device-local store a No could live in without
+     * syncing, and a declined pairing of a person and a contact is not realm data (F6c.10).
+     */
+    val contactMatchDeclined: Set<String> = emptySet(),
+    /**
+     * Every address of a person renamed in this run → the name they were renamed to (F6c-1), so a
+     * page open on the old id follows the person ([smartAlbumFor]). ⚠ Asked only after the ids
+     * themselves miss, so a name that comes back (renamed back, or synced in) is found as itself.
+     */
+    val renamedTo: Map<String, String> = emptyMap(),
     /**
      * The person whose naming stopped part way and has not been completed since, by their
      * [SmartAlbum.id] — `null` when none has.
@@ -249,6 +269,12 @@ data class CollectionsUiState(
      */
     fun smartAlbumFor(id: String): SmartAlbum? =
         smartAlbums.firstOrNull { it.id == id || id in it.alternateIds }
+            // ⚠⚠ A RENAMED person (F6c-1): their old id names nobody once the re-read lands, and the
+            // page open on it would fall back to its last copy, the old name with no Rename. The
+            // route follows the new name, matched as People groups names (ignoring case).
+            ?: renamedTo[id]?.let { name ->
+                people.firstOrNull { !it.id.startsWith(PET_ID_PREFIX) && it.title.trim().equals(name, ignoreCase = true) }
+            }
 
     /**
      * What a section's own page shows for the route [smartId] (§36 step 2) — [smartAlbumFor], plus
@@ -938,6 +964,13 @@ class CollectionsViewModel(
         // Pets PT-3d: their own read, beside faces'. ⚠ Any failure — an older Control without the op
         // included — costs the pet cards only, never the People row.
         val petsRead = async { bounded("petGroups", timings) { repository.petGroups(PEOPLE_GROUP_LIMIT) } }
+        // F6c.10: the contact names People's question is built from. ⚠ Its own small read, never waited
+        // for: a failure costs the question, nothing else.
+        launch {
+            bounded("contactNames", timings) { repository.contactNames() }?.let { names ->
+                _state.update { it.copy(contactNames = names) }
+            }
+        }
 
         // ⚠⚠ ONE walk for every derived section. The alternative — `photosNear` per place — is an
         // O(files-in-realm) scan each. Here the walk happens once and the grouping is arithmetic.
@@ -1281,6 +1314,7 @@ class CollectionsViewModel(
             _state.value = _state.value.copy(
                 nameFailure = outcome.takeIf { it != NamingOutcome.Saved },
                 nameFailureFor = smartId.takeIf { outcome != NamingOutcome.Saved },
+                nameFailureWasRename = false,
                 // ⚠ Set by a partial save and cleared only by one that completes — never by
                 // dismissing the dialog, which would leave no way to retry. ⚠⚠ Cleared only
                 // for THIS person: finishing one naming must not retire another's retry.
@@ -1345,6 +1379,54 @@ class CollectionsViewModel(
     }
 
     /**
+     * Renames the person [smartId] shows to [name] on every photograph (IN-6 F6c-1). ⚠ A merge when
+     * [name] already names someone: the page asks first ([CollectionsUiState.mergeTarget]), this does not.
+     *
+     * ⚠⚠ The old name is read from the state the user was looking at, as [nameGroup] reads its
+     * photographs. ⚠ People only: a pet's name is a `petRecognition` label this op never touches.
+     */
+    fun renamePerson(smartId: String, name: String) {
+        val typed = name.trim()
+        if (smartId.startsWith(PET_ID_PREFIX)) return
+        val person = _state.value.people.firstOrNull { it.id == smartId }
+        val from = person?.title?.trim().orEmpty()
+        if (typed.isEmpty() || from.isEmpty() || typed == from) return
+        // ⚠ Before the write: the re-read that drops the old id can land before this coroutine resumes.
+        val addresses = listOf(smartId) + person?.alternateIds.orEmpty()
+        // ⚠⚠ And every earlier rename that led TO [from] now leads to [typed]: a page opened before
+        // "Ana → Anna" must still find the person after "Anna → Annie".
+        _state.update { state ->
+            val carried = state.renamedTo.mapValues { (_, name) -> if (name.equals(from, ignoreCase = true)) typed else name }
+            state.copy(renamedTo = carried + addresses.associateWith { typed })
+        }
+        viewModelScope.launch {
+            val outcome = repository.renamePerson(from, typed)
+            // ⚠⚠ The verdict, then the re-read on EVERY outcome, as [name] does: a torn rename leaves
+            // both names on screen, and that is what the user must see to finish it.
+            _state.update {
+                it.copy(
+                    nameFailure = outcome.takeIf { o -> o != NamingOutcome.Saved },
+                    nameFailureFor = smartId.takeIf { outcome != NamingOutcome.Saved },
+                    nameFailureWasRename = outcome != NamingOutcome.Saved,
+                )
+            }
+            changed()
+        }
+    }
+
+    /** Yes to *"Is this Anna Schmidt from your contacts?"*: the ordinary rename, to the contact's name. */
+    fun acceptContactMatch(smartId: String) {
+        val match = _state.value.contactMatchFor(smartId) ?: return
+        renamePerson(smartId, match)
+    }
+
+    /** No: the question is not asked again about this name while Photos runs. */
+    fun declineContactMatch(smartId: String) {
+        val title = _state.value.people.firstOrNull { it.id == smartId }?.title ?: return
+        _state.update { it.copy(contactMatchDeclined = it.contactMatchDeclined + ContactNameMatch.normalised(title)) }
+    }
+
+    /**
      * Dismiss the "that name did not save" surface.
      *
      * ⚠ The flag is cleared by the next [refresh] too, so this exists for the case where the
@@ -1353,7 +1435,7 @@ class CollectionsViewModel(
      */
     fun dismissNameRefusal() {
         if (_state.value.nameFailure != null) {
-            _state.value = _state.value.copy(nameFailure = null, nameFailureFor = null)
+            _state.value = _state.value.copy(nameFailure = null, nameFailureFor = null, nameFailureWasRename = false)
         }
     }
 

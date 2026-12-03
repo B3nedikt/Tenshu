@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tenshu.photos.model.Photo
 import app.tenshu.photos.model.PhotoHit
+import app.tenshu.photos.model.PhotoHitSource
+import app.tenshu.photos.shared.resources.*
 import app.tenshu.photos.ui.components.PhotoTile
 import app.tenshu.photos.ui.components.PreviewLoader
 import androidx.compose.foundation.layout.Row
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import app.tenshu.ui.theme.spacing
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Search over the Home tab (`photos-app.md` S2) — one bar, three sources, one list.
@@ -227,6 +230,8 @@ private fun SourceNotes(layout: PhotoSearchLayout, onRetry: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             layout.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            // ST-2: the page that turns search by description on, where Control owns it.
+            app.tenshu.photos.ui.setup.ModelSetupAction(topic = layout.setup)
         }
         if (layout.retryInNotes) {
             TextButton(onClick = onRetry) { Text(PhotoSearchCopy.RETRY) }
@@ -238,7 +243,12 @@ private fun SourceNotes(layout: PhotoSearchLayout, onRetry: () -> Unit) {
 /** Which source found this row — [PhotoSearchCopy.badge]. */
 @Composable
 private fun SourceBadge(hit: PhotoHit) {
-    val label = PhotoSearchCopy.badge(hit) ?: return
+    val label = when (hit.primarySource) {
+        PhotoHitSource.NAME -> return
+        PhotoHitSource.LABEL -> hit.matchedLabel?.let { stringResource(Res.string.photos_search_badge_tagged_as, it) }
+            ?: stringResource(Res.string.photos_search_badge_tagged)
+        PhotoHitSource.SEMANTIC -> stringResource(Res.string.photos_search_badge_semantic)
+    }
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,

@@ -2,12 +2,14 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.DataObserver
+import org.tenshu.core.common.proxy.LaneAwareDataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.compare
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.entity.getDataIdHash
+import org.tenshu.core.file.isStructuralFolderId
 import org.tenshu.core.id
 import org.tenshu.core.schema.hasTrait
 import org.tenshu.core.trait.Syncable
@@ -74,7 +76,7 @@ class TombstoneRegistry(
      * a data-loss guard should rest on.
      */
     private val localEventHlc: (() -> HybridLogicalClock)? = null
-) : DataObserver, SubtreeReapOrdering {
+) : LaneAwareDataObserver, SubtreeReapOrdering {
 
     private val tombstones = mutableMapOf<String, HybridLogicalClock>()
     private val idHashToDataId = mutableMapOf<String, DataId>()
@@ -140,14 +142,83 @@ class TombstoneRegistry(
         }
     }
 
-    override fun onDataSaved(data: Data, origin: WriteOrigin) {
+    /**
+     * Rows whose save has been announced ([prepareSave]) and not yet recorded ([onDataSaved]), by
+     * the hash of their `DataId`, with how many such saves are open.
+     *
+     * ⚠⚠ `ExecutionContext.saveData` writes the row, releases the database lock, and only then
+     * tells its observers. In that gap the row already holds the new content while its stamp and
+     * index entry are still the old ones, so anything that judges a row by them would judge the
+     * write before this one. The mark is set before the write and cleared in the transaction that
+     * records the save, so a reader under the lock sees the mark or the record, never neither.
+     *
+     * ⚠ A save that throws between the two leaves its mark. That only ever keeps a row
+     * ([saveInFlight]); past [IN_FLIGHT_LIMIT] no more are taken and [savesInFlightUnknown] says so.
+     */
+    private val savesInFlight = mutableMapOf<Long, Int>()
+
+    /**
+     * Whether saves are marked at all. ⚠ The mark costs every save of every session a lock
+     * acquisition, and only `StrandApply` reads it: it switches this on when it is built, which is
+     * while the runtime is assembled and before any client session can save, and off for good once
+     * its walk has ended. Off, [prepareSave] does nothing.
+     */
+    @kotlin.concurrent.Volatile
+    var trackSavesInFlight: Boolean = false
+        internal set
+
+    /** True once a save could not be marked: [saveInFlight] can then miss one. */
+    var savesInFlightUnknown: Boolean = false
+        private set
+
+    /** Whether a save of [dataId] is between its write and its record; see [savesInFlight]. */
+    fun saveInFlight(dataId: DataId): Boolean =
+        executionContext.database.transaction { dataId.getDataIdHash() in savesInFlight }
+
+    /** Called on the saving thread before the row is written, for every origin: marks the row in flight. */
+    override fun prepareSave(data: Data, origin: WriteOrigin): Any? {
+        if (!trackSavesInFlight) return null
+        val dataId = executionContext.getDataId(data) ?: return null
+        if (dataId.type.get() in SIDECAR_TYPES) return null
+        val hash = dataId.getDataIdHash()
+        return executionContext.database.transaction {
+            if (hash !in savesInFlight && savesInFlight.size >= IN_FLIGHT_LIMIT) {
+                savesInFlightUnknown = true
+                null
+            } else {
+                savesInFlight[hash] = (savesInFlight[hash] ?: 0) + 1
+                InFlight(hash)
+            }
+        }
+    }
+
+    /** The token [prepareSave] hands to the save's own [onDataSaved]. */
+    private class InFlight(val hash: Long)
+
+    /** Records the save and clears its mark in ONE transaction: see [savesInFlight]. */
+    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?) {
+        executionContext.database.transaction {
+            recordSave(data, origin)
+            val hash = (prepared as? InFlight)?.hash ?: return@transaction
+            val open = (savesInFlight[hash] ?: 0) - 1
+            if (open > 0) savesInFlight[hash] = open else savesInFlight.remove(hash)
+        }
+    }
+
+    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?) = recordSave(data, origin)
+
+    private fun recordSave(data: Data, origin: WriteOrigin) {
         val dataId = executionContext.getDataId(data) ?: return
         // Don't index our own durable sidecars (they have DataIds too) — avoids churn and any
         // chance of re-entrancy. ⚠ They are written at the `Database` level, which does not fire
         // observers, so this is belt-and-braces rather than the only guard.
         if (dataId.type.get() in SIDECAR_TYPES) return
         executionContext.database.transaction {
-            val idHash = wireIdFor(dataId) ?: return@transaction
+            val idHash = wireIdFor(dataId)
+            if (idHash == null) {
+                if (origin != WriteOrigin.SYNC_INGEST) noteUnnamedSave(dataId)
+                return@transaction
+            }
             idHashToDataId[idHash] = dataId
             // A reaped entity saved again is a recreate; its next local delete is an ordinary one.
             reapsInFlight.remove(idHash)
@@ -182,6 +253,29 @@ class TombstoneRegistry(
             }
         }
     }
+
+    /**
+     * Rows saved in this process while they could not be named (no realm keys: a locked realm), by
+     * the hash of their `DataId`. Such a save writes neither the index entry nor the last-write
+     * stamp, so until its held emit runs the row's recorded age is the age of an earlier write.
+     *
+     * ⚠ In memory, and never shrunk: it answers "was this row written here in a way nothing
+     * recorded", which stays true for the life of the process. Past [UNNAMED_SAVES_LIMIT] the set
+     * stops growing and [unnamedSavesUnknown] says the answer is no longer complete.
+     */
+    private val unnamedSaves = mutableSetOf<Long>()
+
+    private fun noteUnnamedSave(dataId: DataId) {
+        if (unnamedSaves.size >= UNNAMED_SAVES_LIMIT) unnamedSavesUnknown = true else unnamedSaves += dataId.getDataIdHash()
+    }
+
+    /** Whether [dataId] was saved in this process without a name; see [unnamedSaves]. */
+    fun savedUnnamed(dataId: DataId): Boolean =
+        executionContext.database.transaction { dataId.getDataIdHash() in unnamedSaves }
+
+    /** True once more rows were saved unnamed than [unnamedSaves] holds: [savedUnnamed] can then miss one. */
+    var unnamedSavesUnknown: Boolean = false
+        private set
 
     /**
      * Whether [data]'s own schema carries [Syncable] — the same gate
@@ -230,7 +324,7 @@ class TombstoneRegistry(
         }
 
     /** The row's last ingested HLC ([SyncMetadata]), or null if nothing was ever ingested for it. */
-    private fun ingestedHlc(idHash: String): HybridLogicalClock? =
+    internal fun ingestedHlc(idHash: String): HybridLogicalClock? =
         (
             executionContext.database.getData(
                 DataId.StringDataId.create(
@@ -427,10 +521,21 @@ class TombstoneRegistry(
         else -> if (b.compare(a) > 0) b else a
     }
 
+    /**
+     * The HLC of the tombstone this device recorded for [idHash] ([record]), or null. ⚠ The real
+     * tombstone alone: neither a reap point nor a local-delete marker, which name other events.
+     */
+    fun recordedTombstoneHlc(idHash: String): HybridLogicalClock? =
+        executionContext.database.transaction { persistedTombstoneHlc(idHash) }
+
     // ---- SubtreeReapOrdering (CR-2 B3b, §10.12 Q4 revised and accepted 2026-10-02) ----
 
     override fun deletionPointOf(dataId: DataId): HybridLogicalClock? =
-        executionContext.database.transaction {
+        // ⚠⚠ The root folder has no deletion point, whatever is stored for it. [SyncProcessor] drops a
+        // tombstone naming it at ingest, but one can be here all the same: recorded by a build without
+        // that drop, or by this device at emit. The root is an ancestor of every file, so honouring
+        // it would make the container gate refuse every older file block for good.
+        if (isStructuralFolderId(dataId)) null else executionContext.database.transaction {
             val idHash = wireIdFor(dataId) ?: return@transaction null
             // ⚠ The real tombstone or the reap point, never the local "now" marker: only those two are
             // the same on every device. A subfolder reaped in a cascade passes its T to its children.
@@ -550,6 +655,20 @@ class TombstoneRegistry(
         }
 
     /**
+     * Whether any tombstone recorded here could be for a row of [typeId].
+     *
+     * ⚠⚠ Not `tombstoneCountForType(typeId) > 0`. A tombstone is counted under the type it carried:
+     * the row's own type on the device that deleted the row, and the narrowed wire value
+     * ([TombstoneWireType.of]) on every device that ingested it. Asking for the row's type alone is
+     * false on every peer, which is where the answer is needed.
+     */
+    fun anyTombstoneCouldTarget(typeId: String): Boolean =
+        executionContext.database.transaction {
+            ensureCountsLoaded()
+            (typeCounts[typeId] ?: 0) > 0 || (typeCounts[TombstoneWireType.of(typeId)] ?: 0) > 0
+        }
+
+    /**
      * Local DataId for [idHash], populated as a side effect of saves; null if unknown.
      *
      * On an in-memory cache miss (e.g. the first lookup after a restart, when the map starts
@@ -606,6 +725,12 @@ class TombstoneRegistry(
 
 
     private companion object {
+        /** The most rows [unnamedSaves] holds; a lock window with more saves than this is rare, and is then refused. */
+        const val UNNAMED_SAVES_LIMIT = 4_096
+
+        /** The most rows [savesInFlight] holds; only saves that failed mid-way stay in it. */
+        const val IN_FLIGHT_LIMIT = 4_096
+
         /** Types this registry owns; indexing them would index its own bookkeeping. */
         val SIDECAR_TYPES = setOf(
             ResolvedDataId.ID,

@@ -35,4 +35,10 @@ interface RemoteTaskExecutor : AsyncTaskExecutor {
      * knowing what transport is underneath. Default `null` (*cannot tell*).
      */
     suspend fun controlInstalled(): Boolean? = null
+
+    /** See `TaskTransport.bindPending` — forwarded for `TenshuClient.proxyBindPending`. */
+    fun bindPending(): Boolean = false
+
+    /** See `TaskTransport.ping` — forwarded for `TenshuClient.proxyAlive`. Default `null`. */
+    suspend fun ping(): Boolean? = null
 }

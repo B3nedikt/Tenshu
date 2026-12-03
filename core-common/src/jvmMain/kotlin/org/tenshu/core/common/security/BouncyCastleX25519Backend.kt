@@ -51,7 +51,13 @@ class BouncyCastleX25519Backend : X25519Backend {
         val pub = X25519PublicKeyParameters(otherPublicKey, 0)
         val agreement = X25519Agreement().apply { init(priv) }
         val sharedSecret = ByteArray(X25519Backend.X25519_SHARED_SECRET_SIZE)
-        agreement.calculateAgreement(pub, sharedSecret, 0)
+        // BouncyCastle signals a low-order peer key (all-zero secret) with IllegalStateException;
+        // the contract, shared with the JS and iOS backends, is IllegalArgumentException.
+        try {
+            agreement.calculateAgreement(pub, sharedSecret, 0)
+        } catch (e: IllegalStateException) {
+            throw IllegalArgumentException("X25519 shared secret: peer public key is a low-order point", e)
+        }
         return sharedSecret
     }
 }

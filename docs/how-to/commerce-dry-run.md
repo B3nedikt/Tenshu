@@ -48,6 +48,7 @@ You should see:
 ==> Waiting for the commerce issuer public key
     issuer pubkey: rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc=
 ==> Starting sync relay on 0.0.0.0:8080 (enforce=true)
+==> Starting mail server on 0.0.0.0:8083
 ────────────────────────────────────────────────────────────────────────────
   Tenshu local plane is up.
   …
@@ -86,6 +87,27 @@ In a second terminal:
 accepts any six digits and grants tiers locally without ever contacting the commerce service. The
 whole dry run would appear to succeed while proving nothing. The script sets the mock off and points
 all three commerce seams at `localhost:8081`.
+
+⚠⚠ **The script gives this Control a data root and socket directory of its own**
+(`~/.tenshu-dev/data` and `~/.tenshu-dev/ipc`; override with `TENSHU_DATA_DIR` /
+`TENSHU_IPC_DIR`), so it never shares the installed Control's realm or its Keychain wrap key. A
+dev Control without them can replace the installed app's key. Two consequences:
+
+- Any other dev app that should talk to this Control needs the same two variables; the script
+  prints the line.
+- A realm you had under the old shared dev root is not the one this Control opens.
+
+For two users on one machine, run the script twice with two different pairs
+([`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.9, *The live
+run*).
+
+It also sets `TENSHU_MAIL_URL=http://localhost:8083`, so this Control exchanges mail with the
+stack's mail server. ⚠ Without a mail URL the mail service is local-only: its build default is
+empty, because no mail server is deployed
+([`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.6). The local
+mail server runs **without** `DEV_MODE`, so it takes only a real entitlement token for sending,
+as a deployed one would; collecting needs no credential. An Android emulator build needs
+`-Ptenshu.mailUrl=http://10.0.2.2:8083` beside the relay and commerce origins.
 
 Onboard as a new user. This bootstraps a genesis realm against your local relay.
 

@@ -155,9 +155,9 @@ vérifiée. Un code d’activation fonctionne sans.
 :::
 
 ::: android
-### Fit affiche « Not syncing — this device has no storage plan »
+### Fit affiche « Not syncing. This device has no storage plan »
 
-(« Pas de synchronisation — cet appareil n’a pas d’offre de stockage ».) Vos données sont en
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Vos données sont en
 sécurité sur cet appareil, mais ne peuvent pas encore atteindre vos autres appareils. Touchez
 **Set up storage** (Configurer le stockage), ou ouvrez Tenshu Control et choisissez une offre de
 stockage dans **Services**. L’offre gratuite demande une adresse e-mail vérifiée. Un code

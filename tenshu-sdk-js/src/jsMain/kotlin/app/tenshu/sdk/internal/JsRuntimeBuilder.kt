@@ -46,6 +46,7 @@ internal object JsRuntimeBuilder {
                 PhotoPlugin, // Photos run A: ops + relation maintainer, no background work (PhotoPlugin.kt)
                 MapRegionPlugin, // W-MAP: catalog + streamed ranges, nothing at init (MapRegionPlugin.kt)
                 MiaPlugin, // Mia run A: the planner's `askMia` only, no action, nothing at init (MiaPlugin.kt)
+                MailPlugin, // schema + merger + local ops; no transport, no attachments (MailPlugin.kt)
             ) + HomePlugins + // Home run A: schema + relation maintainer, NO ops — read-only (HomePlugin.kt)
                 SyncedServicePlugins + listOf(SyncPlugin, ContactPlugin, ThumbnailCachePlugin)
         ).forEach(::register)

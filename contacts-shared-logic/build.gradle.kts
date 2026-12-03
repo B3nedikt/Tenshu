@@ -39,6 +39,7 @@ kotlin {
                 // so :contacts-shared-data and :contacts-shared-ui both read it (SK-1b,
                 // `core-schema-skew-surface.md`).
                 api(project(":app-reachability"))
+                api(project(":app-list-state"))
                 // `ErrorCopyKey` — the catalogue key a typed error renders through
                 // (`core-error-copy-catalogue.md` §5.0).
                 api(project(":app-error-handling"))

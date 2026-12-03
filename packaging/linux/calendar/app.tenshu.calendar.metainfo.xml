@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.tenshu.calendar</id>
+  <name>Tenshu Calendar</name>
+  <summary>Private, encrypted calendar</summary>
+  <summary xml:lang="de">Dein verschlüsselter Kalender</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="app.tenshu">
+    <name>Tenshu</name>
+  </developer>
+  <description>
+    <p>Tenshu Calendar keeps your events and reminders encrypted and in sync across your devices.</p>
+    <p>Tenshu Calendar needs Tenshu Control, which holds your keys and connects your devices. It is installed with Calendar.</p>
+  </description>
+  <launchable type="desktop-id">app.tenshu.calendar.desktop</launchable>
+  <url type="homepage">https://tenshu.app</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

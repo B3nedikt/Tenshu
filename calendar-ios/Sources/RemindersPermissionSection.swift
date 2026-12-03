@@ -51,11 +51,13 @@ struct RemindersPermissionSection: View {
                 } header: {
                     Text("Reminders")
                 } footer: {
-                    Text(
-                        refused
-                            ? "Notifications are turned off for Calendar, so reminders cannot be shown."
-                            : "Reminders for your events are delivered by iOS, even when Calendar is closed."
-                    )
+                    // ⚠ Two `Text`s, not one over a ternary: a ternary of literals is a `String`, and
+                    // `Text(String)` is verbatim, so the footer stayed English in German.
+                    if refused {
+                        Text("Notifications are turned off for Calendar, so reminders cannot be shown.")
+                    } else {
+                        Text("Reminders for your events are delivered by iOS, even when Calendar is closed.")
+                    }
                 }
             }
         }

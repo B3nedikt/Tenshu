@@ -53,7 +53,7 @@ appears in any published set. And there are **no desktop captures at all** — e
 | # | Frame | Notes |
 |---|-------|-------|
 | 1 | The mosaic with the year scrubber | Hero frame. |
-| 2 | People — faces grouped into people, ideally with the *"Is this Anna?"* suggestion | ⚠ Android + macOS desktop only. iOS has it behind `TENSHU_PHOTOS_FACES` = `NO` ([`ios-face-grouping.md`](ios-face-grouping.md)); web shows named people only. [`photos-people-and-pets.md`](photos-people-and-pets.md). |
+| 2 | People — faces grouped into people, ideally with the *"Is this Anna?"* suggestion | ⚠ Android, macOS desktop, and iOS since 2026-11-29 (`TENSHU_PHOTOS_FACES` = `YES`, [`ios-face-grouping.md`](ios-face-grouping.md) §17.7); web shows named people only. [`photos-people-and-pets.md`](photos-people-and-pets.md). |
 | 3 | Search by what's in the photo ("beach", "dog") | ⚠ Not on iOS yet (PIO-7, [`ios-on-device-inference.md`](ios-on-device-inference.md)), hidden on web. Caption: it runs on your device. ⚠ Pick queries the stock content answers well — the relevance floor ([`inference-service.md`](inference-service.md) §35) shows nothing for a weak match. |
 | 4 | Editing — crop, adjust, filters | [`photos-editing.md`](photos-editing.md). |
 | 5 | Duplicate cleanup — choose the copy to keep | |
@@ -88,6 +88,77 @@ appears in any published set. And there are **no desktop captures at all** — e
 | 3 | Workout detail — route, laps, heart-rate curve | |
 | 4 | Sleep | |
 | 5 | Bring your history — Apple Health / Health Connect, Google Takeout, `.gpx` / `.tcx` | |
+
+## 3a. The sets with captions, v2 (2026-11-22, draft for the maintainer's review)
+
+Supersedes §3's frame lists once agreed. One story per app for every surface (§5b): the caption sits
+above the capture on stores and app pages, the hero shows frame 1 bare. Every frame 1 ends the same
+way ("readable only by you"), so the sets read as one family. ⚠ *Where* is a claim about what ships:
+check it again when capturing (rule 5). Windows follows Mac unless a row names it, and is unverified
+until the frame is captured there.
+
+### Control: "Your account lives on your devices"
+
+| # | Caption (en) | Caption (de) | Screen | Where |
+|---|---|---|---|---|
+| 1 | Your apps and devices, in one place | Deine Apps und Geräte an einem Ort | Home | All |
+| 2 | Only your devices hold the keys | Nur deine Geräte haben die Schlüssel | Protected / keys | Native |
+| 3 | 24 words bring your account back | 24 Wörter holen dein Konto zurück | Recovery phrase | Native, Web |
+| 4 | Add a device with a code | Füge ein Gerät per Code hinzu | Add device | Native |
+| 5 | Sync free up to 5 GB | Bis 5 GB kostenlos synchronisieren | Storage, no prices | All |
+
+### Drive: "Your files, readable only by you"
+
+| # | Caption (en) | Caption (de) | Screen | Where |
+|---|---|---|---|---|
+| 1 | Your files, readable only by you | Deine Dateien, lesbar nur für dich | Root folder list | All |
+| 2 | Right in Finder / File Explorer | Direkt im Finder / Explorer | System file manager | Mac, Windows |
+| 3 | Backs up on its own | Sichert sich von selbst | Photo backup; Synced Folders on desktop | Native |
+| 4 | A share link our server can't open | Ein Link, den unser Server nicht öffnen kann | Link sheet | All |
+| 5 | Open photos, PDFs and videos | Öffne Fotos, PDFs und Videos | Built-in viewer | All |
+
+**Shared folders, end-to-end encrypted** (`06-share-folder`, the owner's *Manage access*, titled *Share <folder>*; Android, iPhone and Mac) joined after the
+share lifecycle shipped, placed after 04 in the story: see §5f. German *Geteilte Ordner,
+Ende-zu-Ende-verschlüsselt*.
+
+### Photos: "A library that knows your photos, without anyone else seeing them"
+
+| # | Caption (en) | Caption (de) | Screen | Where |
+|---|---|---|---|---|
+| 1 | Your photos, readable only by you | Deine Fotos, lesbar nur für dich | Library by month | All |
+| 2 | People and pets, recognised on your device | Personen und Tiere, erkannt auf deinem Gerät | People & pets | Android, Mac |
+| 3 | Search what's in your photos, on your device | Suche nach Bildinhalten, direkt auf dem Gerät | Search results | Android, Mac |
+| 4 | Crop, adjust and add filters | Zuschneiden, anpassen, Filter wählen | Editor | Native |
+| 5 | Clear out duplicates | Räume Duplikate auf | Duplicate review | Native |
+
+### Calendar: "Your schedule, private even on the lock screen"
+
+| # | Caption (en) | Caption (de) | Screen | Where |
+|---|---|---|---|---|
+| 1 | Your schedule, readable only by you | Dein Kalender, lesbar nur für dich | Month | All |
+| 2 | Holidays and team calendars, kept up to date | Feiertage und Teamkalender, immer aktuell | *Calendars*, with the subscribed holidays | Native |
+| 3 | Reminders that keep the title private | Erinnerungen, die den Titel verbergen | Lock-screen reminder | Android, iOS |
+| 4 | Bring your calendar with you | Nimm deinen Kalender mit | `.ics` import | All |
+
+### Contacts: "No directory. People find you only if you let them."
+
+| # | Caption (en) | Caption (de) | Screen | Where |
+|---|---|---|---|---|
+| 1 | Your contacts, readable only by you | Deine Kontakte, lesbar nur für dich | List with portraits | All |
+| 2 | No directory: you choose who finds you | Kein Verzeichnis: Du entscheidest, wer dich findet | Invitation QR / link | Android, desktop, Web |
+| 3 | Check it's really them | Prüfe, ob es wirklich die Person ist | Six-digit code | Android, desktop, Web |
+| 4 | Bring your contacts with you | Nimm deine Kontakte mit | Import sheet | Android, desktop, Web |
+| 5 | Find and merge duplicates | Finde und vereine Duplikate | Duplicates | All |
+
+### Fit: "Your whole training history, without the cloud"
+
+| # | Caption (en) | Caption (de) | Screen | Where |
+|---|---|---|---|---|
+| 1 | Your activity, readable only by you | Deine Aktivität, lesbar nur für dich | Home | All |
+| 2 | Record runs, rides and walks | Zeichne Läufe, Touren und Spaziergänge auf | Live recording | Android, iOS |
+| 3 | Route, pace and heart rate | Route, Tempo und Herzfrequenz | Workout detail | All |
+| 4 | See how you slept | Sieh, wie du geschlafen hast | Sleep | Native |
+| 5 | Bring your history with you | Nimm deinen Verlauf mit | Import | Native, Web (GPX/TCX) |
 
 ## 4. What has to exist first
 
@@ -258,19 +329,354 @@ everywhere* block. The hero waits on the `desktop/macoslanding` frame 1 of all f
   already has its own drawing (`AnswerArt`), so `M1Hero` is simply off the page; and the "app
   ecosystem" lede stayed in the hero.
 
+## 5a. As built: the app pages' platform switch (2026-11-22)
+
+Every app page (`/apps/<app>/<lang>`) now shows **Mac | Android | iOS | Windows | Web**, and below
+the switch that platform's one way to get the app: Platform first, Distribution second.
+
+- **One table:** `web/apex/support-pages/platforms.ts`. The panels and the *Every device* row are
+  derived from it, so availability can no longer drift per app and language.
+- **URLs:** `/apps/<app>/<lang>/<platform>` is a static page, canonical to the language page. The
+  language page selects the visitor's system before first paint; Linux and unknown systems get Web.
+- **iOS** stays `soon` until App Review lets the apps through.
+- **Windows** goes through the Microsoft Store (`desktop-windows-port.md` D7). ⚠ An app turns
+  available only by setting `published: true` in `MICROSOFT_STORE`, after its listing is live.
+  **Control and Drive go first;** the other four follow in one go once the review has proven itself.
+- **Web** is `limited`, with a per-app note of what the browser lacks, checked against the code on
+  2026-11-22. ⚠ Re-check a note when that web app gains the feature.
+- ⚠ A first-time visitor to an app route now lands in onboarding (`SessionLayout`), not the landing
+  page, or "Open in your browser" would drop them back on the homepage.
+
+## 5b. Decisions for the next iteration (2026-11-22)
+
+1. **One story per app, for every surface.** Hero = frame 1, overview carousel = frames 1–3, app
+   page and stores = that platform's full set (§3). Today each surface has its own list of screens.
+2. **Captions above the screenshot, in the style of the Control and Photos Android frames**,
+   consistently for every app on stores and app pages. The hero stays bare (closes Q1).
+3. **Control gets a story too.** §3 does not cover it, and it is the first install on every native
+   platform.
+4. **Finished marketing assets live in the `tenshu-marketing` repository**, beside the product video.
+   This repository keeps the story definitions and manifests; nothing binary goes under `store/`.
+5. **Windows:** reserve every app in Partner Center, publish Control and Drive first.
+
+## 5c. As built: the site reads one story table (2026-11-22)
+
+`web/apex/support-pages/stories.ts` holds each app's published frames and their captions. The landing
+carousel shows them bare on Android. The app pages show them with the caption above the phone. The
+hero stays on each app's frame 1.
+
+- ⚠ A frame joins the table only once it is published under `android/phonehero`, so the stories are
+  short until the rest are captured: Drive 4, Calendar 3, Contacts 5, Fit 3, Photos 5.
+- ⚠ The landing carousel and the story apps' pages show the Android story to every visitor, with no
+  iPhone switch. The carousel defaults by OS, so Mac and iPhone visitors would otherwise get the old
+  captures. Bring the switch back per app once that app has iPhone story frames.
+- ⚠ Control's own page keeps its old captures and its switch. A caption must never sit over another screen.
+- The narrow landing cards and the support hub are unchanged. French captions are unreviewed.
+- **The app page's carousel follows its platform switch (decision 1, 2026-11-24).** Mac shows the
+  same frames and captions from the Mac window captures (`desktop/macoslanding/<lang>/NN-screen`,
+  2560 × 1600 with the title bar), in no device frame: the image's own 16:10, a small radius and the
+  frames' shadow, as wide as the hero column. Android, iOS, Windows and Web show the Android story,
+  since iPhone, Windows and web story frames do not exist yet. The carousel's own switch never
+  offers the Mac.
+  - ⚠ A frame with no Mac capture is skipped on Mac, and an app with none at all shows its Android
+    story there. Drive has its whole story on the Mac since 2026-11-25 (03-backup needed the desktop Synced Folders fix that reads Control's backup row, `drive-synced-folders-phase2.md` §4.2; ⚠ capture it mid-pass: add photos with distinct bytes, since Drive dedupes content and a re-added batch never starts a pass), and 06-share-folder since 2026-11-27 (§5f), Contacts 3 of 5, the others their whole story. ⚠ The Mac 04-share-link frames show links revoked right after capture. A throwaway realm on the Mac is a DEV run of the desktop apps with their own data root (`TENSHU_DATA_DIR`/`TENSHU_IPC_DIR`, as `run-control-desktop-local-commerce.sh` sets): the capture realm and the installed apps stay untouched (§5f).
+  - How: the entry carries `macShots` and a `shotSet` (`data-hub-set` on its panel; generate.ts
+    `appShotSet`). Each platform page renders its set already selected, so it works without
+    JavaScript; the language page renders the default (Mac) and its pre-paint script, now at the
+    hero's end, rewrites the set with the download panel. The hub script honours `data-hub-set` over
+    the stored `tenshu.shotPlatform`, so a landing page choice never overrides an app page. Switching
+    platforms is still navigation; there is no client-side switch to keep in step.
+  - The landing carousel and the support hub never set either, so they are unchanged.
+
+## 5d. Plan: the iPhone story round (2026-11-24)
+
+The app pages' switch (§5c) shows the Android story on iOS until this round lands; the same
+captures then serve the App Store screenshots and Apple's header and search-results assets
+(iOS 27 only, never an Android device: Guideline 2.3.10). Published under `ios/iphonehero`, and the
+app pages map iOS to that set exactly as they map Mac to `desktop/macoslanding`.
+
+**What iOS can show (rule 5: a platform shows only what it ships).** The renderer skips a frame
+with no capture, so a shorter story needs no second caption table.
+
+| App | Frames on iPhone | Left out, and why |
+|---|---|---|
+| Drive | 01-files, 03-backup, 04-share-link, 06-share-folder (§5f, 2026-11-27), 05-viewer | none |
+| Photos | 01-library, 03-search, 04-editor, 05-duplicates | 02-people. ⚠ Not for want of the feature (`TENSHU_PHOTOS_FACES` is `YES` since 2026-11-29): faces cannot run on a simulator, whose Vision returns wrong landmarks, so the shipping build's face check fails there (3 of 3, `ios-face-grouping.md` §14.4), and the 6.9" frames are simulator-only. A 6.1" phone capture was offered and declined (maintainer, 2026-11-29) |
+| Calendar | 01-month, 02-calendars, 04-import | none. ⚠ Never press *Copy from this iPhone* |
+| Contacts | 01-contacts, 03-verify, 05-duplicates | 02-invite and 04-import (not on iOS yet) |
+| Fit | 01-home, 03-workout, 04-sleep | none. ⚠ Never run its Apple Health import into the capture realm |
+
+**Steps**
+
+1. **One build.** Every first-party iOS app from one master commit (≥ 1.0.1, or the skew fence trips),
+   on a new simulator `tenshu-story-iphone69` (iPhone 17 Pro Max, 1320 × 2868). Never the
+   `tenshu-shots-*` sims: `store-screenshots.sh` erases them. A fresh sim, because left-over route-1
+   key material changes routing (`tech-debt.md`).
+2. **Join the capture realm, once for the device.** Control → *I have Tenshu on another device*; the
+   maintainer reads the code from the Mac's Control (*Realm Devices → Add new device*), it is typed
+   on the sim (no camera), and the maintainer approves after comparing the codes. Then unlock Control
+   once, or every app shows *Can't reach Tenshu Control* (route-1 provisioning publishes on unlock).
+3. **Walk the capture-realm frames,** light and dark, en and de (per-launch
+   `-AppleLanguages`/`-AppleLocale`, so the sim is never erased), status bar pinned with
+   `simctl status_bar`. By simulator taps first; the XCUITest walks seed their own data and cannot
+   be reused as they are (`FitScreenshots.testStoreScreenshotsFromSyncedRealm` is the one synced
+   precedent). Check folder and list counts against the Mac before capturing.
+4. **The secret frames from a throwaway realm** (Drive 03-backup and 04-share-link, Contacts
+   03-verify): a second sim with Debug builds launched with `TENSHU_DEV_RELAY` /
+   `TENSHU_COMMERCE_URL` at the local stack (`scripts/local-commerce-stack.sh`). ⚠ Plain http to
+   localhost under ATS is unconfirmed; try it first. Contacts' verify needs a connected contact: an
+   invitation from the Android throwaway emulator, redeemed in Drive's paste sheet. 03-backup is the
+   throwaway too, so the sim's photo library never backs up into the capture realm.
+5. **Review, publish, wire, render.** Look at every capture; publish only the new group; map iOS to
+   `ios/iphonehero` in `buildAppPages`; add an iPhone frame target to the marketing renderer.
+   ⚠ The App Store upload does not read `ios/iphonehero`: it takes the `ios/iphone69` / `ios/ipad13`
+   keys each `listing.json` names. Point each story app's iOS listing at the captioned renders
+   (the marketing repo's set, as `store-images/play.py` does for Play) before claiming the App Store
+   shows the story. ⚠ The uploader applies one `screens` list to both `iphone69` and `ipad13`, and
+   this round captures no iPad: an iPad story needs its own pass, so until then the switch must
+   leave the iPad's set as it is (a per-device list, or an iPad pass in the same change).
+   **As built (2026-11-24):** all 16 frames captured in en/de, light and dark, and published under
+   `ios/iphonehero`; `buildAppPages` gives a story app's iOS page that set (`IOS_STORY_DEVICE`,
+   `appShotSet('ios')`), skipping frames with no iPhone capture, and the language page's pre-paint
+   script sends iPhone and iPad visitors to it.
+   **As built, the App Store switch (2026-11-24):** `listing.json`'s `ios.screenshots` is one entry
+   per device slot now (`iphone69`, `ipad13`), each with its own `framed` and `screens`
+   ([`store-listings.md`](../how-to/store-listings.md) §4). The marketing renderer's iPhone target
+   (`store-images/render.ts --target iphone`, 1320 × 2868, captions from `STORIES`) is published as
+   `ios/iphone69framed/<lang>/NN-frame` for the five story apps, and each one's `iphone69` entry
+   names those frames, `framed: true`, in story order. Calendar and Photos list `de-DE` → `en` for
+   their plain captures (no German ones), so their iPhone entry overrides it with `"languages": {"de-DE": "de"}`. Every `ipad13` entry is unchanged, plain
+   captures; Control, Timeline and Mia are unchanged on both. A framed set is checked against the
+   manifest, not `screens.json`, since story frame names are not capture names. Nothing has been
+   pushed to App Store Connect: the next `store-push.sh` run sends it.
+   **Photos 03-search, added 2026-11-28**, once `TENSHU_PHOTOS_ON_DEVICE_AI` shipped on master: captured
+   on `tenshu-story-iphone69` from every app built at one master commit, after downloading SigLIP on the
+   sim, switching search on and *Index now* over the capture realm's 114 photos. Query "sunset" (en) and
+   "Sonnenuntergang" (de). ⚠ The German keyboard's first use draws a wide black Dynamic Island for about a
+   minute (iOS, not Photos): wait it out before capturing. Published under `ios/iphonehero` and, rendered,
+   `ios/iphone69framed`; listed in story order (`01-library, 03-search, 04-editor, 05-duplicates`).
+   ⚠ Contacts 03-verify on iOS is the contact page with the Verified badge and key, not the six-digit
+   code: Contacts iOS cannot send an invite, so the code shows only in Drive's redeem sheet.
+6. **Clean up.** The maintainer removes the sim from *Realm Devices*; shut both sims down. A booted
+   sim left on an old build has been a phantom relay client before.
+
+The maintainer's steps: the pairing code and its approval (2), and removing the device (6).
+
+## 5e. Plan: Control's story round (2026-11-25)
+
+§3a designed Control's five frames and §5b decided it gets a story, but the iPhone round (§5d) and
+§5c's table covered only the five apps with seeded content: `STORIES` has no `control` entry, so
+Control's app page, its App Store and Play images and its header/search asset still use the old plain
+captures. This round closes that, in the §5d order.
+
+| # | Frame (§3a) | Screen | Realm | Platforms |
+|---|---|---|---|---|
+| 01-home | Your apps and devices, in one place | Home | capture | Android, iPhone, Mac |
+| 02-protected | Only your devices hold the keys | Onboarding "Protected by your device" | throwaway | Android, iPhone, Mac |
+| 03-recovery | 24 words bring your account back | Recovery phrase | ⚠⚠ throwaway only | Android, iPhone, Mac |
+| 04-add-device | Add a device with a code | Add a device, code showing | throwaway | Android, iPhone, Mac |
+| 05-storage | Sync free up to 5 GB | Storage, no prices | capture | Android, iPhone, Mac |
+
+- ⚠⚠ **03-recovery shows a real phrase**: capture it only from a throwaway realm that is deleted after,
+  never the capture realm, whose phrase would then be public. 02 and 04 are onboarding and pairing
+  screens, so they come from a fresh throwaway install too (a code shown is never approved).
+- ⚠ **Throwaway frames on the Mac** need the desktop apps as DEV runs with their own data root (§5c, §5f); the
+  installed apps were not tried (`DesktopAppPaths.explicitDir()` reads `TENSHU_DATA_DIR` in any build). Control's 02–04 were left out of the Mac set before that was tried.
+- ⚠ Rule 5 still holds: a frame a platform does not ship is skipped, not drawn. Check each screen
+  exists on each platform before capture; drop the frame for that platform if it does not.
+- **Steps:** capture `android/phonehero`, `ios/iphonehero` and `desktop/macoslanding` (en/de,
+  light/dark); add `control` to `STORIES` with §3a's captions; then Control's page drops its old
+  captures and switch (§5c ⚠), the marketing renderer's targets publish its framed sets, its
+  `listing.json` entries point at them (iPad unchanged, §5d step 5), and its header/search asset moves
+  to `iphonehero` in `store/creative/apps.json`.
+- Header/search assets for all six apps stand on the apex website's white (`--surface`), like the
+  captioned iPhone and Mac images (`store-listings.md` §6a).
+
+**As built (2026-11-25).** Four frames on Android and iPhone, en/de, light and dark: 02-protected,
+03-recovery, 04-add-device, 05-storage. No Mac set this round.
+
+- ⚠⚠ **No frame 1, on any platform (maintainer, 2026-11-25).** iPhone's Home is an event list, empty in
+  a fresh realm, and its Apps tab says *No apps installed.*: route-1 apps never register with Control.
+  Android's Apps screen lists the apps, but with one generic icon for all and no working permissions, so
+  it does not carry *Your apps and devices, in one place* either. The frame comes back when the Apps tab
+  is worth showing.
+- **Every frame comes from a throwaway realm**, 05-storage included, so no capture-realm account or
+  phrase is ever on a store image. iPhone: `store-screenshots.sh control` against
+  `local-commerce-stack.sh` (`TENSHU_SHOTS_RELAY` / `_COMMERCE` / `_MAIL`, with a mailbox stand-in that
+  reads the OTP from the commerce log), the story frames copied from `ios/iphone69` under the story's
+  names. Android: the same walk (`android_shots.py control`) on a private AVD built against the same
+  stack. ⚠ `TENSHU_SHOTS_ACCOUNT_EMAIL=alex@example.com` pins the address the Storage frame shows; a
+  pinned address signs up once per pass, so raise the local commerce's `OTP_SEND_PER_EMAIL_PER_HOUR`
+  (the default budget runs out after about five passes).
+- **Wired:** `STORIES.control`, Control's landing carousel on Android, `listing.json`'s `iphone69` on
+  the captioned renders (`ios/iphone69framed`, iPad unchanged), and the header asset on `iphonehero`
+  02-protected + 04-add-device. Play's captioned set is rendered, not uploaded.
+
+## 5f. Drive's folder-sharing frame (2026-11-27)
+
+The share lifecycle (`shared-realm-lifecycle.md`, SL-0 to SL-8) makes a shared folder live, so §3a's reserved
+frame joins Drive's story as `06-share-folder`, after 04-share-link: the two sharing frames read as one pair, and
+the story stays at five (rule 4) on every platform: row 2 (Finder) is in no platform's set, so a Mac that ever gains it
+has to drop one. Caption *Shared folders, end-to-end encrypted*; it fits the owner's and the
+member's side alike.
+
+- **Screen:** the owner's *Manage access* (its title reads *Share <folder>*) for *Lisbon with Hannah*: the notice *Files you add to this folder later
+  are shared too*, *You* (Owner) and *Hannah Becker* (Member).
+- **Realms:** two throwaway realms on `local-commerce-stack.sh`, never the capture realm. The member is a real
+  second realm that redeemed the invite and accepted the grant, so the roster is the app's own.
+- **Names come from the handshake,** not commerce: the redeemer types *Your name as they'll see it* (shown on the
+  owner's list), the inviter types theirs in *Save contact* (shown on the member's *Pending* card).
+- **Mac (2026-11-27).** The owner is a DEV run of Control, Drive and Contacts on the Mac with their own data root
+  (`TENSHU_DEV_ROOT=~/.tenshu-sharestory scripts/run-control-desktop-local-commerce.sh`, and the same
+  `TENSHU_DATA_DIR`/`TENSHU_IPC_DIR` for `:drive-desktop:run` and `:contacts-desktop:run`), so the capture realm and the
+  installed apps are untouched; the member is Android. The window matches the installed app's (title, chrome,
+  1280 × 800 pt). ⚠ Gradle runs are processes named `java`, so `desktop_shots` cannot tell them apart by name, and the
+  Add/actions sheet rows carry no AX labels; the round used a private copy that takes `pid:<n>` and clicks by window
+  point. ⚠ A `-Duser.language` in `JAVA_TOOL_OPTIONS` did not take on the run task (Gradle's own `-Duser.language` on the
+  forked command line wins): pass it through the task's `jvmArgs` in `doFirst` (an init script), and the appearance as `--args="-AppleInterfaceStyle Light|Dark"`. No Keychain prompt this time.
+- **Android and iPhone.** The round found that iOS Drive could not share as the owner (a 402 on the share's first
+  upload: Drive's process had no commerce session to ask for the folder's allowance). The iPhone frames were captured
+  after that fix (`c036735b`), from a fresh realm whose Control signed in to storage **before** Drive first opened;
+  otherwise Drive is elected the runtime and gets 401s. The member is Android in both captures.
+- **Photos:** the iPhone owner's folder holds the generated *Lisbon with Hannah* photos (`store/fixtures/people/prompts.md` A5, D5),
+  which live outside the repo in `~/Movies/Tenshu promo/photos/`. The frame itself shows none.
+- ⚠ **Mechanics.** On the emulator, `cmd uimode night` and `cmd locale set-app-locales` both restart Drive onto Home:
+  navigate back to the screen after each switch, then capture. `settings put global sysui_demo_allowed 1` before
+  the demo status bar. `store-publish.sh` replaces each `<platform>/<device>/<lang>` folder whole, so the published
+  01–05 go back into the folder (by their manifest hashes) before 06 is published beside them.
+
+## 5g. Plan: the web story round (2026-11-28)
+
+Every app page's Web view shows the Android story today: no app has a browser capture. This round
+captures the story frames the web apps ship, in the browser, so the Web view shows them the way the Mac
+view shows its window captures.
+
+**Format.** `web/webhero/<lang>/[dark/]NN-screen`, 2560 × 1600: the web app's page at 1280 × 800 CSS px
+and device scale 2, with no browser chrome, drawn on the page as a plain window like the Mac captures
+(`appCarousel.css .hub-shot--web`). Same frame names as every other platform, so the captions apply
+unchanged.
+
+**What the web can show (rule 5).** From §3a's *Where* column and each app's web note
+(`support-pages/platforms.ts` `webNotes`); check each again on screen before capturing it:
+
+| App | Frames on web | Left out, and why |
+|---|---|---|
+| Control | 03-recovery, 05-storage | 02-protected (a device keystore screen; the browser holds keys differently), 04-add-device (approving needs a native app) |
+| Drive | 01-files, 04-share-link, 05-viewer, 06-share-folder | 03-backup (backup and synced folders need a native app) |
+| Photos | 01-library | 02-people (named people only, no grouping), 03-search (content search not on web), 04-editor and 05-duplicates (native, §3a) |
+| Calendar | 01-month, 04-import | 02-calendars (§3a: native; check whether the web list shows the subscribed holidays, and capture it if it does) |
+| Contacts | 01-contacts, 02-invite, 03-verify, 05-duplicates | 04-import (a file-picker button, no screen) |
+| Fit | 01-home (History), 03-workout | 04-sleep (§3a: native) |
+
+**The tool.** `pnpm -C web --filter @tenshu/store-frame web-shots` (`web/store-frame/src/webShots.ts`):
+one visible Chromium window on a saved profile (`~/.tenshu-web-shots`, mode 0700), driven over
+127.0.0.1:9333 (`/open` with locale and colour scheme, `/goto`, `/click`, `/fill`, `/text`, `/shot`).
+⚠ Every request carries the token the driver writes at start (`~/.tenshu-web-shots.token`, mode 0600,
+header `x-web-shots-token`) and a loopback Host: loopback alone would let any page in an everyday browser
+drive the window, and a DNS-rebinding page read the realm's text.
+`/shot` writes the published key form under `store/<app>/screenshots/web/webhero/…` and refuses a frame
+that is not 2560 × 1600. Once per machine it needs the full browser:
+`pnpm -C web --filter @tenshu/store-frame exec playwright-core install chromium`.
+
+**Steps**
+
+1. **Join the capture realm, once.** `/open`, `/goto https://tenshu.app/start` and take the web
+   onboarding's path for joining as another device; the maintainer approves it in the Mac's Control
+   (*Realm Devices → Add new device*) after comparing the codes. The profile keeps the session for the whole round. Check that every app
+   opens with the capture realm's content (folder and list counts as on the Mac) before the first frame.
+2. **Walk the capture-realm frames,** en and de, light and dark (`/open` with `locale` and
+   `colorScheme`; the web apps follow both). Drive, Photos, Calendar, Contacts and Fit, per the table.
+3. **Frames that show a secret or need a second person come from throwaways,** as on the other
+   platforms: Drive 04-share-link and Contacts 02-invite/03-verify show a real link or code
+   (revoke the link and cancel the invite right after the frame), Drive 06-share-folder needs a member
+   (§5f's local pair), and Control's 03-recovery shows a real phrase. Control's frames come from a fresh
+   browser profile on a local apex against `local-commerce-stack.sh` (`WEB_SHOTS_PROFILE=<scratch dir>`,
+   Turnstile off), never the capture realm, so its phrase and its throwaway account never reach a store
+   image; 05-storage shows the pinned `alex@example.com` (§5e).
+4. **Review, publish, wire.** Look at every frame; `scripts/store-publish.sh <app>` publishes the
+   `web/webhero` groups (nothing else is local); the app pages pick them up (as built below); deploy apex.
+5. **Clean up.** The maintainer removes the browser from *Realm Devices*; delete `~/.tenshu-web-shots`.
+
+The maintainer's steps: the pairing approval (1) and removing the device (5).
+
+**As built, the capture-realm frames (2026-11-28).** 36 frames published, en/de × light/dark: Drive
+01-files and 05-viewer (`IMG_5116`, as on the Mac), Photos 01-library, Calendar 01-month and 04-import
+(`/transfer`), Contacts 01-contacts (Aiko Tanaka open) and 05-duplicates, Fit 01-home and 03-workout.
+- **Contacts 04-import is left out on web:** it is only a button that opens the system file picker, so
+  there is no screen to show, and importing would add contacts to the capture realm.
+- **Calendar 02-calendars stays native:** the web Subscriptions page is one row and a note that the
+  phone and desktop fetch subscriptions.
+- **Fit 01-home is History on web:** the dashboard shows today, and the seeded activity is from the week
+  of Nov 16, so its rings read 0.
+- ⚠ **Web Drive was not translated yet:** its German frames show English UI (see the second batch below).
+- ⚠ Driving it: a hash URL does not open a Drive folder or the viewer on a fresh load, and Fit's workout
+  hash only works from History, so the walk clicks through (folder names and workout titles are the
+  same in every language). Move the mouse out of the frame before each shot (`/move`), or a row keeps
+  its hover. `WEB_SHOTS_CHANNEL=chrome` drives the installed Chrome when playwright-core's Chromium
+  download is unavailable.
+- ⚠ Check the realm's root before the first frame: a cleanup done in the Mac Finder left a visible
+  `Trash` folder at the root (removed by hand, with the maintainer's OK).
+
+**As built, the second batch (2026-11-28).** 12 more frames, en/de × light/dark:
+- **Drive 04-share-link and Contacts 02-invite** come from the capture realm. Each link or invitation
+  was revoked right after its frame (Drive → Shared links, Contacts → Invitations), so the realm keeps
+  no live link.
+- **Control 05-storage is the only Control frame on web.** It comes from a throwaway Free account
+  (`alex@example.com`) on `scripts/local-commerce-stack.sh` and a local apex (`:5173`), so the
+  maintainer's plan and email never show. Control web has no recovery-phrase screen yet ("coming
+  soon"), so 03-recovery stays native.
+- ⚠ **The apex keeps a stored language** and ignores the browser locale once one is set. Pick it in
+  Settings with `/select {"selector":"select","value":"de"}` (it is a native `<select>`), and set it
+  back to `auto` afterwards.
+- ⚠ **Hide the dev server's own overlay** ("mock devtools", "Reset local state") before a local-apex
+  shot: `/style {"css":".fixed.bottom-3.z-50{display:none!important}"}`.
+- **Contacts 03-verify** comes from two throwaway accounts on the local stack: Alex invites, Sam
+  redeems, and Alex's *Review* dialog shows the six digits, with *The codes match* ticked and *Your
+  name* filled. The invitation stays accepted but unsaved, so every pass reopens the same dialog.
+  The web Contacts UI follows the apex's stored language, so each pass sets it first (`/select`).
+- **Drive 06-share-folder** is the owner's Share screen for *Lisbon with Hannah*, as on the native
+  platforms: Alex shared the folder with the contact (renamed *Hannah Becker* in Contacts), and Sam
+  accepted the grant, so the roster is the app's own. The web screen keeps its notice that the browser
+  does not publish shared changes itself. It needed the roster to name *You* and the contact
+  (`web/drive/src/lib/members.ts`); before that, both rows read *Unnamed*.
+- ⚠ The pair needs accounts that sync. Before the `EntitlementWriter.saveSignedEntitlement` fix, a
+  web-only sign-up kept its dev-signed genesis entitlement and the relay refused every push
+  (`402 entitlement_invalid`) while the UI showed a working Free plan.
+- ⚠ **Redeeming on the local stack:** the link names `tenshu.app`, and the redeem page hands the
+  parser the URL as opened, which only accepts `https://tenshu.app/i#`, so a `localhost` redeem fails
+  as "Couldn't connect right now". The round patched `redeem.tsx` locally (not committed) to pass
+  the canonical prefix. Open each new link from `about:blank`: a hash-only navigation on `/i` keeps
+  the previous link's error. `/value` reads a link out of its input, `/console` the page's console.
+- **German web Drive retaken (2026-11-28)** once drive.tenshu.app ran the translated build: 01-files,
+  05-viewer and 04-share-link, light and dark, from the capture realm, each link revoked after its frame.
+- ⚠ **A capture profile can lose its realm.** Twice the browser's IndexedDB for tenshu.app was gone
+  at a window reopen (`/open`), both after the disk had filled while the window was open: Chrome
+  logged "Creating DB … since it was missing". Re-pair it, and check the root before a frame. To pair a
+  browser with desktop Control, copy the code under the QR on Add new device's **Show** tab into the
+  browser's "Or paste the pairing code". Pairing through a phone joins the phone's realm. Judge the
+  realm only after its first sync has finished (a few minutes): mid-sync the root shows a partial,
+  misleading listing.
+- ⚠ Photos' trash folder (`Trash`, UUID-prefixed names) came back at the capture realm's root within
+  hours of being deleted, with an older stray photo: check the root and clear it before 01-files.
+
+**As built, the site side (2026-11-28).** `ShotPlatform` gained `web` and an entry `webShots`;
+`buildAppPages` reads `web/webhero` (`WEB_STORY_PLATFORM` / `WEB_STORY_DEVICE`, stories.ts), the Web view
+selects that set (`appShotSet('web')`) and the language page's pre-paint script does too; an app with no
+web frames still shows Android there. The Mac window rules have `web` twins (`appCarousel.css`,
+`support.css`). `CAROUSEL_MAC_SHOT_SIZES` now names the wide right column, which it had lagged since the
+column grew.
+
 ## 6. Order of work
 
 1. Seeded content (§4.1), Calendar / Contacts / Fit first — every later step reads it.
 2. Desktop frame 1 for all five apps — unblocks the hero (§5).
 3. The hero itself, in `web/apex`.
 4. The remaining frames of §3 on every platform, then the manual desktop captures.
-5. Re-point each `store/<app>/listing.json` `ios.screenshots.screens` and `landingApps.ts`
+5. Re-point each `store/<app>/listing.json` `ios.screenshots.<device>.screens` and `landingApps.ts`
    `LANDING_SCREENS` at the new keys, in §3's order.
 
 ## 7. Open questions
 
-- **Q1 — captions.** Do the store frames carry a caption band (`captions.txt` exists per
-  locale), and does the hero use the bare capture? Recommendation: captions in the store, bare in
-  the hero.
-- **Q2 — Windows.** Desktop captures are macOS-only here; a Windows set waits for the Windows
-  store listings to need one.
+- **Q1 — captions.** Closed: §5b.2.
+- **Q2 — Windows.** Open: desktop captures are macOS-only here, and the Store listings for Control
+  and Drive now need a Windows set.

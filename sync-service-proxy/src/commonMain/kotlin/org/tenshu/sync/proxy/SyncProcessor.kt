@@ -3,11 +3,15 @@ package org.tenshu.sync.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.common.parser.BinaryParser
+import org.tenshu.sync.common.keyScopedManifestRefOf
+import org.tenshu.sync.common.manifestKeyTag
+import org.tenshu.core.common.proxy.RefusedFilePathException
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.schema.migration.PayloadUpcaster
 import org.tenshu.core.common.util.HLCManager
 import org.tenshu.core.time.HybridLogicalClock
+import org.tenshu.core.common.proxy.DELETE_CASCADE_SLICE_ROWS
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.externalPropertyWriter
 import org.tenshu.core.common.util.compare
@@ -35,6 +39,7 @@ import org.tenshu.sync.DataBlockPayload
 import org.tenshu.sync.common.BlockPayloadEnvelope
 import org.tenshu.sync.common.EnvelopeAuth
 import org.tenshu.sync.common.RetiredRealmKeys
+import org.tenshu.sync.common.SemanticMerger
 import org.tenshu.sync.common.SemanticMergerRegistry
 import org.tenshu.sync.common.SubtreeReapOrdering
 import org.tenshu.sync.common.SyncManager
@@ -146,8 +151,19 @@ class SyncProcessor(
      * reference as it is: the file does not surface and the resolve retries.
      */
     private val contentRepair: ContentRepair? = null,
+    /**
+     * The shared realm this processor ingests, set exactly when [realmKeys] is: a processor holding a
+     * realm's key always enforces that realm's [RealmWriteBoundary].
+     */
+    realmId: String? = null,
 
 ) {
+
+    init {
+        require((realmKeys == null) == (realmId == null)) { "A shared-realm processor needs both its keys and its id" }
+    }
+
+    private val writeBoundary: RealmWriteBoundary? = realmId?.let { RealmWriteBoundary(it, executionContext) }
 
     /**
      * The tombstones and reap points this processor records, read by `SliceSnapshotReader` so a slice
@@ -253,17 +269,83 @@ class SyncProcessor(
         applyVerifiedDeleteBlock(block)
     }
 
-    private fun applyVerifiedDeleteBlock(block: DeleteBlock): Unit = executionContext.database.transaction {
+    /**
+     * The tombstone is recorded in one transaction, and everything it then removes goes in bounded
+     * slices, each its own transaction.
+     *
+     * ⚠⚠ Why slices: run inside the tombstone's transaction, a folder's whole subtree went at once. A
+     * pulled tombstone for a big `/Backup` folder ran past the iOS replica's `HOLD_MAX`, the store
+     * fenced, and the next pull re-served the same tombstone and fenced it again, for good. Both outcomes
+     * are sliced: a delete drains its cascade first ([ExecutionContext.drainDeleteCascade]), and a
+     * tombstone that lost to a newer re-create reaps the old members slice by slice
+     * ([reapSupersededMembers]).
+     *
+     * Safe because the tombstone is recorded first: from then on the gate refuses every block at or
+     * below its HLC for anything beneath the target, so nothing re-enters the subtree between slices.
+     * A crash between slices is resumed on restart: the page was never acknowledged, so the tombstone
+     * is served again.
+     */
+    private fun applyVerifiedDeleteBlock(block: DeleteBlock) {
+        val (target, deletes) = executionContext.database.transaction { recordAndDecide(block) } ?: return
+        if (!deletes) {
+            reapSupersededMembers(target, block.hlc)
+            return
+        }
+        executionContext.drainDeleteCascade(target, origin = WriteOrigin.SYNC_INGEST)
+        val lost = executionContext.database.transaction {
+            // ⚠ Re-decided: a local write may have landed between the slices, and the guard is "newer
+            // than the entity's last write of ANY origin" at the moment of the delete. If it now loses,
+            // the slices already reaped by the reaper's rule, which reaps a member with no version where
+            // `reapSupersededMembers` would keep it. That is the outcome of the tombstone arriving first,
+            // which ingest already allows; it is not the outcome of the write arriving first.
+            if (supersedes(target, block)) {
+                executionContext.deleteData(target, origin = WriteOrigin.SYNC_INGEST)
+                false
+            } else {
+                true
+            }
+        }
+        if (lost) reapSupersededMembers(target, block.hlc)
+    }
+
+    /**
+     * Records [block] and returns the entity it names with whether it deletes it, or null when it
+     * touches nothing: an unknown target or an append-only type. `false` is an entity newer than the
+     * tombstone, whose members from before it are still reaped ([reapSupersededMembers]).
+     */
+    private fun recordAndDecide(block: DeleteBlock): Pair<DataId, Boolean>? {
         observe(block.hlc)
+        val idHash = block.targetEntityIdHash.get()
+        // ⚠⚠ Before it is recorded or applied: the root folder is never deleted. No op emits a
+        // tombstone for it; anyone with the realm key can author one. ⚠ The container gate does not
+        // rest on this drop: [TombstoneRegistry.deletionPointOf] answers null for the root even when
+        // a tombstone for it is stored.
+        if (idHash == structuralRootWireName()) {
+            println("SyncProcessor: dropping tombstone ${block.blockId.get()} — it names the root folder, which is never deleted")
+            return null
+        }
         tombstoneRegistry.record(block)
 
-        val idHash = block.targetEntityIdHash.get()
-        val dataId = tombstoneRegistry.resolveDataId(idHash) ?: return@transaction
+        val dataId = tombstoneRegistry.resolveDataId(idHash) ?: return null
         // ⚠⚠ §5b R6b: the device-record set is append-only. Anyone with the realm key can author a
         // tombstone, so honouring one here would let them erase a removal and bring the device back.
-        if (dataId.type.get() == org.tenshu.identity.DeviceRecord.ID) return@transaction
+        if (dataId.type.get() == org.tenshu.identity.DeviceRecord.ID) return null
         // MR-2: membership records are append-only for the same reason.
-        if (dataId.type.get() == org.tenshu.identity.MembershipRecord.ID) return@transaction
+        if (dataId.type.get() == org.tenshu.identity.MembershipRecord.ID) return null
+        return dataId to supersedes(dataId, block)
+    }
+
+    /**
+     * The wire name of the root folder's row, the one structural folder
+     * ([org.tenshu.core.file.isStructuralFolderPath]); null while this device has no realm key, when
+     * nothing can be matched against it.
+     */
+    private fun structuralRootWireName(): String? = wireIds.ofOrNull(
+        StringDataId.create(executionContext.context, org.tenshu.core.file.File.ID, org.tenshu.core.file.ROOT_PATH)
+    )
+
+    /** Whether [block] is newer than [dataId]'s last write of any origin, so it deletes it. */
+    private fun supersedes(dataId: DataId, block: DeleteBlock): Boolean {
 
         // Order-independence (`sync-lane-cursor-split.md` L1a). The block path already
         // handles "tombstone first, newer recreate second" — [resolveConflictAndSave]'s
@@ -305,12 +387,7 @@ class SyncProcessor(
             localHlc == null -> ingestedHlc
             else -> if (localHlc.compare(ingestedHlc) > 0) localHlc else ingestedHlc
         }
-        if (existingHlc != null && existingHlc.compare(block.hlc) > 0) {
-            reapSupersededMembers(dataId, block.hlc)
-            return@transaction
-        }
-
-        executionContext.deleteData(dataId, origin = WriteOrigin.SYNC_INGEST)
+        return existingHlc == null || existingHlc.compare(block.hlc) <= 0
     }
 
     /**
@@ -323,15 +400,18 @@ class SyncProcessor(
      * a member whose block arrives afterwards — the common case for a joiner, and the old children of a
      * folder re-created at the same path — has nothing else to refuse it.
      *
-     * ⚠ Cheap when it matters: a container type no tombstone has ever targeted ends the walk with one
-     * in-memory count, so a realm that never deleted a folder pays nothing per block.
+     * ⚠ The walk ends early only on a device that has recorded no tombstone that could be for a
+     * container of this type ([TombstoneRegistry.anyTombstoneCouldTarget]). A peer's tombstone
+     * carries the narrowed wire type and not the row's, so one ingested delete of any non-device
+     * row is enough to keep the walk: from then on a block costs a keyed hash and two point reads
+     * per ancestor, since a miss is not cached.
      */
     private fun diedWithAContainer(element: Data, hlc: HybridLogicalClock): Boolean {
         var current: Data = element
         var typeId = if (element is Entity<*>) element.type.get() else element.id
         repeat(MAX_CONTAINER_DEPTH) {
             val parent = containerOf(current, typeId) ?: return false
-            if (tombstoneRegistry.tombstoneCountForType(parent.type.get()) == 0) return false
+            if (!tombstoneRegistry.anyTombstoneCouldTarget(parent.type.get())) return false
             val point = tombstoneRegistry.deletionPointOf(parent)
             if (point != null && point.compare(hlc) >= 0) return true
             current = parent
@@ -362,9 +442,33 @@ class SyncProcessor(
      * means (`SemanticMerger.reapMembersDeletedAt`); the registry supplies versions and reap points.
      */
     private fun reapSupersededMembers(dataId: DataId, point: HybridLogicalClock) {
-        val row = executionContext.database.getData(dataId, asEntity = true) ?: return
-        val typeId = if (row is Entity<*>) row.type.get() else row.id
-        mergerRegistry.getMerger(typeId)?.reapMembersDeletedAt(executionContext, row, point, tombstoneRegistry)
+        // ⚠⚠ One slice per transaction, never the whole reap in one: a re-created folder's old members
+        // and the subtrees under them are as big as the deleted folder was (see [applyVerifiedDeleteBlock]).
+        // The row is read again in each slice, so a slice never works from a row another write replaced.
+        var cursor: Any? = null
+        var slices = 0
+        do {
+            // ⚠ A backstop, not the bound: a merger whose cursor stopped moving would otherwise spin this
+            // pull for ever. ⚠⚠ Past it, the whole reap in one transaction, never a stop: the page is
+            // acknowledged after this, so the tombstone is not served again and a stop would leave the
+            // old members listed for good.
+            if (++slices > MAX_REAP_SLICES) {
+                println("WARN SyncProcessor: superseded reap of $dataId passed $MAX_REAP_SLICES slices; reaping it whole")
+                executionContext.database.transaction {
+                    val row = executionContext.database.getData(dataId, asEntity = true) ?: return@transaction
+                    val typeId = if (row is Entity<*>) row.type.get() else row.id
+                    mergerRegistry.getMerger(typeId)?.reapMembersDeletedAt(executionContext, row, point, tombstoneRegistry)
+                }
+                return
+            }
+            cursor = executionContext.database.transaction {
+                val row = executionContext.database.getData(dataId, asEntity = true) ?: return@transaction null
+                val typeId = if (row is Entity<*>) row.type.get() else row.id
+                mergerRegistry.getMerger(typeId)?.reapMembersDeletedAtSlice(
+                    executionContext, row, point, tombstoneRegistry, DELETE_CASCADE_SLICE_ROWS, cursor,
+                )
+            }
+        } while (cursor != null)
     }
 
     /**
@@ -544,9 +648,66 @@ class SyncProcessor(
      */
     suspend fun contentChunkRefs(contentId: String): List<String>? {
         val applier = manifestApplier ?: return null
-        val cipher = applier.fetchManifestCiphertext(contentId) ?: return null
-        val manifest = decryptAndParseCipher(cipher) as? FileContentManifestPayload ?: return null
+        val manifest = (fetchContentManifest(applier, contentId) as? ManifestLookup.Opened)?.manifest ?: return null
         return runCatching { manifest.chunks.toList().map { it.ref.get() } }.getOrNull()
+    }
+
+    /** [cipher] opened as [contentId]'s manifest; `null` if unreadable or it names other content. */
+    private fun openContentManifest(cipher: ByteArray, contentId: String): FileContentManifestPayload? =
+        (decryptAndParseCipher(cipher) as? FileContentManifestPayload)?.ifManifestOf(contentId)
+
+    /** What [fetchContentManifest] found. */
+    private sealed interface ManifestLookup {
+        class Opened(val manifest: FileContentManifestPayload) : ManifestLookup
+        /** No manifest at any address: what a dangling reference, or an upload in flight, looks like. */
+        data object Absent : ManifestLookup
+        /** A manifest exists, and none this device holds a key for opens as [contentId]'s. */
+        data object Refused : ManifestLookup
+    }
+
+    /**
+     * [contentId]'s manifest, as this device can open it (`shared-realm-lifecycle.md` §5.6, SL-3).
+     *
+     * The original at [manifestContentRef] first: it is what every unrotated realm and every content written since
+     * the last rotation is read from, so they cost no extra request. Then, in a **shared** realm only, the key-scoped
+     * copy an owner device re-sealed after a rotation, for each key this processor holds, newest first. That is how a
+     * member who joined after a removal (it never held the key the original is sealed under) opens what was written
+     * before it, and how a member who adopted a newer key before the owner finished re-sealing for it still opens
+     * everything through the copy under its older key.
+     *
+     * ⚠ Each copy is opened under **its own** key only, and must name [contentId] ([ifManifestOf]), like the original.
+     * Which of them the relay serves is the relay's choice either way (T-R-09): the order is a cost decision.
+     */
+    private suspend fun fetchContentManifest(applier: FileContentManifestApplier, contentId: String): ManifestLookup {
+        var sawAny = false
+        applier.fetchManifestCiphertext(contentId)?.let { cipher ->
+            sawAny = true
+            openContentManifest(cipher, contentId)?.let { return ManifestLookup.Opened(it) }
+        }
+        val current = realmKeys
+        if (current != null) {
+            for (keys in listOf(current) + realmRetiredKeys.map { it.keys }) {
+                val ref = keyScopedManifestRefOf(contentId, manifestKeyTag(keys.sharedIdentityKey))
+                val cipher = applier.fetchCiphertext(ref) ?: continue
+                sawAny = true
+                openKeyScopedManifest(cipher, contentId, keys)?.let { return ManifestLookup.Opened(it) }
+            }
+        }
+        return if (sawAny) ManifestLookup.Refused else ManifestLookup.Absent
+    }
+
+    /** [cipher] opened under [keys] alone, as [contentId]'s manifest. */
+    private fun openKeyScopedManifest(
+        cipher: ByteArray,
+        contentId: String,
+        keys: SyncCryptoManager.DerivedKeys,
+    ): FileContentManifestPayload? {
+        val plain = try {
+            cryptoManager.decrypt(cipher, keys.sharedIdentityKey)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return (openAndParse(plain) as? FileContentManifestPayload)?.ifManifestOf(contentId)
     }
 
     /**
@@ -566,8 +727,10 @@ class SyncProcessor(
         propertyId: String? = null,
     ) {
         val applier = manifestApplier ?: return
-        val cipher = applier.fetchManifestCiphertext(contentId)
-        if (cipher == null) {
+        // Before the absent branch: a repair reads local bytes by the row's path.
+        if (writeBoundary?.admitsContentTarget(entityId) == false) return
+        val lookup = fetchContentManifest(applier, contentId)
+        if (lookup is ManifestLookup.Absent) {
             // `drive-upload-stop-and-reclamation.md` §4.18: the manifest is the only thing
             // that names a content's chunks, so its absence is what a **dangling reference** looks
             // like from here — a live row pointing at content the relay no longer holds.
@@ -579,7 +742,9 @@ class SyncProcessor(
             if (propertyId != null) contentRepair?.repair(entityId, propertyId, contentId)
             return
         }
-        val manifest = decryptAndParseCipher(cipher) as? FileContentManifestPayload ?: return
+        // ⚠ After the absent branch, so a manifest naming other content never reaches the repair.
+        val manifest = (lookup as? ManifestLookup.Opened)?.manifest ?: return
+        if (writeBoundary?.admitsManifest(entityId, manifest.propertyId.get()) == false) return
         applier.apply(
             executionContext = executionContext,
             manifest = manifest,
@@ -597,13 +762,21 @@ class SyncProcessor(
     internal suspend fun openContentStreamByContentId(
         contentId: String,
         propertyId: String,
+        /** Keep a verified copy here if the stream is read whole (`drive-streaming-preview.md` §3.6). */
+        keepAt: VerifiedCopyTarget? = null,
     ): StreamingContentSession? {
         val applier = manifestApplier ?: return null
-        val cipher = applier.fetchManifestCiphertext(contentId) ?: return null
-        val manifest = decryptAndParseCipher(cipher) as? FileContentManifestPayload ?: return null
+        val manifest = (fetchContentManifest(applier, contentId) as? ManifestLookup.Opened)?.manifest ?: return null
         if (manifest.propertyId.get() != propertyId) return null
-        return applier.openStreamingSession(manifest)
+        return applier.openStreamingSession(manifest, keepAt)
     }
+
+    /**
+     * A stream over this device's verified copy of [target], with this processor's realm deciding when it
+     * ends; `null` when there is no copy of the content [target] names. See [FileContentManifestApplier.openVerifiedCopy].
+     */
+    internal fun openVerifiedCopy(target: VerifiedCopyTarget): ContentRangeSession? =
+        manifestApplier?.openVerifiedCopy(target)
 
     /**
      * Synchronous ingest (the eager scheduler drain via
@@ -676,10 +849,19 @@ class SyncProcessor(
      * exactly as ingesting them would); it does **not** apply `DataBlockPayload`s — the streamed
      * file's metadata entity is already local (the user is previewing a listed file), and the
      * session reads chunks by ref straight from the content store, not via the entity.
+     *
+     * ⚠⚠ Only a block of [entityWireId] counts. The relay chooses what it returns, and another
+     * entity's manifest block opens and streams correctly; its envelope binds it to that entity,
+     * which is what makes this comparison sound.
      */
-    internal fun openContentStream(blocks: List<SyncBlock>, propertyId: String): StreamingContentSession? {
+    internal fun openContentStream(
+        blocks: List<SyncBlock>,
+        propertyId: String,
+        entityWireId: String,
+    ): StreamingContentSession? {
         val applier = manifestApplier ?: return null
         for (block in blocks) {
+            if (block.targetEntityIdHash?.get() != entityWireId) continue
             val payload = decryptAndParse(block)
             if (payload is FileContentManifestPayload && payload.propertyId.get() == propertyId) {
                 return applier.openStreamingSession(payload)
@@ -687,6 +869,14 @@ class SyncProcessor(
         }
         return null
     }
+
+    /**
+     * Whether [propertyId] of [entityId] may be streamed from this realm. A stream delivers content
+     * just as applying a manifest does, so a shared realm holds it to the same rule (T-GR-09). The
+     * personal processor has no boundary and admits everything.
+     */
+    fun admitsContentStream(entityId: org.tenshu.core.entity.DataId, propertyId: String): Boolean =
+        writeBoundary?.admitsManifest(entityId, propertyId) != false
 
     suspend fun processSyncBlockAsync(block: SyncBlock) {
         val payload = decryptAndParse(block) ?: return
@@ -696,6 +886,10 @@ class SyncProcessor(
             is FileContentManifestPayload -> {
                 val applier = manifestApplier ?: return
                 val targetEntityHash = block.targetEntityIdHash?.get() ?: return
+                if (writeBoundary != null) {
+                    val target = tombstoneRegistry.resolveDataId(targetEntityHash) ?: return
+                    if (!writeBoundary.admitsManifest(target, payload.propertyId.get())) return
+                }
                 applier.apply(
                     executionContext = executionContext,
                     manifest = payload,
@@ -767,6 +961,11 @@ class SyncProcessor(
         targetEntityHash: String,
         propertyId: String
     ) {
+        // A shared realm's content arrives only through a manifest ([RealmWriteBoundary]).
+        if (writeBoundary != null) {
+            println("SyncProcessor: dropping a property block — a shared realm's content arrives through a manifest")
+            return
+        }
         // Externally-stored property (e.g. file bytes routed through
         // `FileDatabase` rather than `Entity.properties`): dispatch to the
         // registered `ExternalPropertyWriter`. The hash→DataId reverse
@@ -777,12 +976,19 @@ class SyncProcessor(
         val writer = executionContext.context.externalPropertyWriter()
         if (writer != null && writer.supports(propertyId)) {
             val dataId = tombstoneRegistry.resolveDataId(targetEntityHash) ?: return
-            writer.write(
-                executionContext = executionContext,
-                targetEntityId = dataId,
-                propertyId = propertyId,
-                value = propertyData
-            )
+            // ⚠ Dropped rather than raised: this runs inside a page, so a throw would stop the cursor
+            // and re-pull the same page on every tick. Any other failure still propagates and retries.
+            try {
+                writer.write(
+                    executionContext = executionContext,
+                    targetEntityId = dataId,
+                    propertyId = propertyId,
+                    value = propertyData
+                )
+            } catch (_: RefusedFilePathException) {
+                println("SyncProcessor: dropping a property block — the store refused its path")
+                return
+            }
             // Bump the per-property sync metadata so subsequent fetches
             // can short-circuit on HLC if needed. Keyed by
             // "entityHash/propertyId" — distinct from the entity-level
@@ -824,6 +1030,10 @@ class SyncProcessor(
         blockLabel: String
     ): Unit = executionContext.database.transaction {
         val dataId = executionContext.getDataId(incomingData) ?: return@transaction
+        if (writeBoundary?.admitsRow(incomingData) == false) {
+            println("SyncProcessor: dropping block $blockLabel — its row is outside this shared realm")
+            return@transaction
+        }
         val dataIdHash = wireIds.of(dataId)
 
         // Tombstone short-circuit: if the entity is tombstoned at an HLC ≥ this update's HLC,
@@ -899,8 +1109,12 @@ class SyncProcessor(
         // one (`SyncProcessorOwnEchoTest`; `ContactHandshakeSystemTest`'s `COMPLETED` read back as
         // `REDEEMED`). Every strategy but Merge therefore compares against the later of the last
         // ingest and the last local write — the delete path's rule ([applyVerifiedDeleteBlock]).
-        // ⚠ Merge keeps the ingest-only basis: an older peer change must still be merged into a newer
-        // local row (a set-union field would otherwise drop the peer's members), not discarded.
+        // ⚠ Merge keeps the ingest-only basis: a peer change older than this device's last local
+        // write, but newer than the last ingest, must still be merged into the local row (a
+        // set-union field would otherwise drop the peer's members), not discarded.
+        // ⚠⚠ A block that is not newer than the last INGESTED one is merged only for a merger that
+        // declares [SemanticMerger.mergesOlderStates] ([mergeOlderState]); for every other merger it
+        // is dropped whole, because that merger reads `incoming` as the newer side.
         val ingestedHlc = existingMetadata?.hlc
         val existingHlc = if (strategy == ConflictStrategy.Merge) {
             ingestedHlc
@@ -958,9 +1172,59 @@ class SyncProcessor(
                     ),
                     origin = WriteOrigin.SYNC_INGEST
                 )
+            } else if (strategy == ConflictStrategy.Merge) {
+                // Not newer and a row is stored, so there is a last-ingested mark.
+                mergeOlderState(existingData!!, incomingData, hlc, lastIngested = existingHlc!!)
             }
         }
     }
+
+    /**
+     * A `Merge` row's block that is not newer than the last one ingested for it: merged into the
+     * stored row when the type's merger declares [SemanticMerger.mergesOlderStates], dropped otherwise.
+     *
+     * Without this the order blocks reach the relay decides who converges. A device pulls its own
+     * pushed block back, which moves its mark, so a device that pushes a later change first never
+     * applies a peer's earlier one, and a bystander that pulled the later block first is stranded
+     * the same way (`MailMessageMergeSyncSystemTest`).
+     *
+     *  - **The same HLC as the mark is skipped unread.** An HLC names one block (the comparison
+     *    includes the device id), so this is the block the mark came from, served again: the echo
+     *    of the exact state already merged. The merger is not called.
+     *  - **Saved only if the merge changed the stored row** ([wouldChangeTheStoredRow]), as an
+     *    ingest write. An ingest write is never
+     *    emitted, so two devices cannot send merged rows at each other; none needs to, because the
+     *    relay serves every block to every device and each one reaches the same join by itself.
+     *  - ⚠⚠ **[SyncMetadata] is left untouched.** It is the newest HLC ingested for the row. Moving
+     *    it back to this block's HLC would let every block between the two read as newer again and
+     *    take the newer-side path of a merger, and would un-protect the row against an older
+     *    tombstone ([supersedes]). There is nothing to move it forward to.
+     *  - Dead members are purged from the result as on the newer path. The tombstone and container
+     *    gates have already run: a block at or below its row's deletion point never reaches here.
+     */
+    private fun mergeOlderState(
+        existing: Data,
+        incoming: Data,
+        hlc: HybridLogicalClock,
+        lastIngested: HybridLogicalClock,
+    ) {
+        if (hlc.compare(lastIngested) == 0) return
+        val merger = mergerFor(existing)?.takeIf { it.mergesOlderStates } ?: return
+        val resolved = purgeDeadMembers(merger.merge(executionContext, existing, incoming))
+        if (!wouldChangeTheStoredRow(resolved)) return
+        executionContext.saveData(resolved, origin = WriteOrigin.SYNC_INGEST)
+    }
+
+    /**
+     * Whether saving [merged] would change what is stored, asked of the store itself
+     * ([org.tenshu.core.common.proxy.Database.wouldChange]): it compares the entries the save would
+     * write with the ones stored. ⚠ Not `equals` and not the wire encoding: the stored row is read
+     * as a bare composite and a merger may hand back an `Entity`, which neither sees through, so
+     * the same row would always read as changed. ⚠ A comparison that fails reads as "changed": the
+     * cost of a wrong `true` is one redundant ingest write, of a wrong `false` a lost merge.
+     */
+    private fun wouldChangeTheStoredRow(merged: Data): Boolean =
+        runCatching { executionContext.database.wouldChange(merged) }.getOrDefault(true)
 
     /**
      * §5b R6a: drop an incoming `Device` row for a device the realm's signed records say is **removed**
@@ -1156,16 +1420,15 @@ class SyncProcessor(
         }
     }
 
-    private fun mergeData(existing: Data, incoming: Data): Data {
-        val typeId = if (existing is Entity<*>) {
-            existing.type.get()
-        } else {
-            existing.id
-        }
-        val merger = mergerRegistry.getMerger(typeId)
-        return merger?.merge(executionContext, existing, incoming) ?: incoming
-    }
+    private fun mergeData(existing: Data, incoming: Data): Data =
+        mergerFor(existing)?.merge(executionContext, existing, incoming) ?: incoming
+
+    private fun mergerFor(existing: Data): SemanticMerger? =
+        mergerRegistry.getMerger(if (existing is Entity<*>) existing.type.get() else existing.id)
 }
 
 /** A bound on [SyncProcessor]'s container walk: deeper than any real tree, and no cycle can spin it. */
 private const val MAX_CONTAINER_DEPTH = 256
+
+/** [SyncProcessor]'s backstop on one superseded reap: 640k units at the default slice, far past any folder. */
+private const val MAX_REAP_SLICES = 10_000

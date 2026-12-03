@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -128,6 +129,11 @@ fun PhotosFeedScreen(
     onVisibleVideos: (List<String>) -> Unit = {},
     /** A tile finished its turn — the rotation's clock. */
     onMotionFinished: (path: String) -> Unit = {},
+    /**
+     * Room an overlay at the bottom takes (the first-run offer, ST-3), so the last rows can scroll
+     * clear of it and the scrubber stops above it. ⚠ Only end padding: it moves nothing on screen.
+     */
+    bottomInset: Dp = 0.dp,
 ) {
     val refresh = items.loadState.refresh
     // ⚠ `itemCount`, not a snapshot of the rows: with a paged list "is there anything on screen"
@@ -424,7 +430,7 @@ fun PhotosFeedScreen(
                     start = CELL_SPACING,
                     top = CELL_SPACING,
                     end = CELL_SPACING,
-                    bottom = CELL_SPACING + navBarClearance,
+                    bottom = CELL_SPACING + navBarClearance + bottomInset,
                 ),
                 verticalArrangement = Arrangement.spacedBy(CELL_SPACING),
             ) {
@@ -534,7 +540,7 @@ fun PhotosFeedScreen(
             FeedScrubber(
                 gridState = gridState,
                 // Stops above the floating nav pill rather than running under it.
-                modifier = Modifier.padding(bottom = navBarClearance),
+                modifier = Modifier.padding(bottom = navBarClearance + bottomInset),
                 // ⚠ Read off the layout, which only peeks: resolving the date must not tell Paging
                 // the row was displayed, or dragging the thumb would drive prefetching on its own.
                 // ⚠⚠ `null` for an unloaded row is deliberate and the bubble honours it — see

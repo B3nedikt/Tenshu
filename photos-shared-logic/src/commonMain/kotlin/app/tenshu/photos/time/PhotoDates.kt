@@ -35,8 +35,8 @@ import kotlin.time.TimeSource
  *
  * ⚠ The words come from a [DateWords]: [DateWords.English] by default, and the Compose shell passes
  * one read from its string resources, so a German launch reads *Oktober 2026*. ⚠ The SwiftUI shell
- * uses these *verbatim* (English) rather than `DateFormatter`, so the feed's headers and the
- * scrubber's bubble agree on both platforms by calling the same function.
+ * words its labels with `PhotosDates` in the device's locale, and takes the sections, years and
+ * time of day from here.
  */
 @OptIn(ExperimentalTime::class)
 object PhotoDates {
@@ -160,8 +160,8 @@ object PhotoDates {
 }
 
 /**
- * The words and orders [PhotoDates] spells dates with. Compose-free so the SwiftUI shell can keep
- * the English default; the Compose shell builds one from its resources (`rememberDateWords`).
+ * The words and orders [PhotoDates] spells dates with. Compose-free, as this module is; the Compose
+ * shell builds one from its resources (`rememberDateWords`).
  *
  * @param months twelve names, January first. @param shortMonths the same, abbreviated.
  * @param shortWeekdays seven, Monday first ([kotlinx.datetime.DayOfWeek] order).
@@ -189,7 +189,7 @@ class DateWords(
             "July", "August", "September", "October", "November", "December",
         )
 
-        /** What every shell drew before the words were localised, and what SwiftUI still draws. */
+        /** The default where a caller passes no words. */
         val English = DateWords(
             months = ENGLISH_MONTHS,
             shortMonths = ENGLISH_MONTHS.map { it.take(3) },

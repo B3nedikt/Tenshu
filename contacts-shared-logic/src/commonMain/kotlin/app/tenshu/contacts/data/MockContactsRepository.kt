@@ -8,6 +8,8 @@ import app.tenshu.contacts.model.ContactIdentity
 import app.tenshu.contacts.model.InviteConfirmation
 import app.tenshu.contacts.model.OutstandingInvite
 import app.tenshu.contacts.model.OwnProfile
+import app.tenshu.contacts.model.OwnProfileRead
+import app.tenshu.liststate.ListLoadState
 import app.tenshu.contacts.model.Verification
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,12 +37,12 @@ class MockContactsRepository(
 
     val contactsState: StateFlow<List<Contact>> get() = _contacts
 
-    override fun contacts(): Flow<List<Contact>> = _contacts
+    override fun contacts(): Flow<ListLoadState<Contact>> = _contacts.map { ListLoadState.Loaded(it) }
 
     override fun contact(personId: String): Flow<Contact?> =
         _contacts.map { list -> list.firstOrNull { it.personId == personId } }
 
-    override fun ownProfile(): Flow<OwnProfile> = _profile
+    override fun ownProfile(): Flow<OwnProfileRead> = _profile.map { OwnProfileRead.Loaded(it) }
 
     override suspend fun setOwnDisplayName(name: String) {
         _profile.update { it.copy(displayName = name) }
@@ -323,7 +325,7 @@ object ContactsMockData {
                 ),
             ),
             // A photo, so the render tests and previews exercise the avatar path. Not a real
-            // image: `decodeAvatar` returns null for it, which is exactly the fallback the
+            // image: `PersonAvatar`'s decode returns null for it, which is exactly the fallback the
             // list has to handle gracefully.
             avatar = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47),
         ),

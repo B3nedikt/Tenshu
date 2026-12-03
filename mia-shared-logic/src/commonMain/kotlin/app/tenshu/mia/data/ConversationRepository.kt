@@ -1,5 +1,7 @@
 package app.tenshu.mia.data
 
+import app.tenshu.mia.model.Hit
+
 import app.tenshu.mia.model.Conversation
 import app.tenshu.mia.model.MiaMessage
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +47,13 @@ interface ConversationRepository {
      * card is replaced by a new one; nothing is written. ⚠ Defaulted to sending the label.
      */
     suspend fun alternative(token: String, label: String, reply: String) = send(label)
+
+    /**
+     * The thumbnail of a cited photo, [sizePx] on its longer edge, or `null` to keep the glyph
+     * (`mia-query-layer.md` §27). ⚠ Only for a hit an answer cited: the proxy draws nothing else.
+     * Defaulted to `null`, so the mock and the not-connected repository draw glyphs.
+     */
+    suspend fun preview(hit: Hit, sizePx: Int): ByteArray? = null
 
     /**
      * Adds a line from Mia that answers something other than an utterance — today, a tap that

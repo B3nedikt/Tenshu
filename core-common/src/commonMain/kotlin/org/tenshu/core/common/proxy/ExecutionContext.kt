@@ -156,8 +156,26 @@ class ExecutionContext(
      * so it can't be constructor-supplied without a two-pass dance).
      */
     var errorEventRecorder: ErrorEventRecorder? = null,
-    private val initialization: ExecutionContext.() -> Unit = {}
+    private val initialization: ExecutionContext.() -> Unit = {},
+    /**
+     * Whether the [ClientRegistry] that minted this context also mints a system session
+     * ([ClientRegistry.systemContext]). `false` for a context built outside a registry.
+     * Read through [ownsProcessWork].
+     */
+    val hostMintsSystemSession: Boolean = false,
 ) : TContext {
+
+    /**
+     * Whether this context is the one that carries the process's own work: what must exist once
+     * per process and outlive every app's session (the sync engine, the holders an OS-woken
+     * worker reads, schedule registrations).
+     *
+     * On a host that mints a system session that is the system session alone. On a host that
+     * does not, no context outlives the others, so every session answers `true` and the work is
+     * rebuilt or overwritten per session.
+     */
+    val ownsProcessWork: Boolean
+        get() = !hostMintsSystemSession || clientId == ClientRegistry.SYSTEM_CLIENT_ID
 
     val schemaProvider get() = context.schemaProvider()
 
@@ -326,7 +344,8 @@ class ExecutionContext(
             // skip diagnostic capture for the duration they're scoped to
             // the per-request context.
             errorEventRecorder = errorEventRecorder,
-            initialization = {} // Don't re-initialize
+            initialization = {}, // Don't re-initialize
+            hostMintsSystemSession = hostMintsSystemSession,
         )
     }
 
@@ -693,8 +712,11 @@ class ExecutionContext(
      * Holding the lock across the fanout makes "deleted" atomic with "recorded as deleted",
      * so ingest either runs entirely before the delete (its save is then removed by it) or
      * entirely after (it sees the tombstone and drops). The lock is reentrant, so observers
-     * that open their own `transaction { }` are unaffected; deletes are rare enough that the
-     * extra hold time is not a contention concern.
+     * that open their own `transaction { }` are unaffected.
+     *
+     * ⚠⚠ The hold includes every cascade the observers run. A delete that may cascade far (a
+     * folder's subtree) calls [drainDeleteCascade] first, or the one transaction outgrows the iOS
+     * replica's `HOLD_MAX`.
      */
     fun deleteData(dataId: DataId, origin: WriteOrigin = WriteOrigin.USER) {
         database.transaction {
@@ -703,6 +725,46 @@ class ExecutionContext(
             database.deleteData(dataId)
             observerRegistry.onDataDeleted(dataId, origin)
         }
+    }
+
+    /**
+     * Runs every [StagedDeleteCascade]'s cascade for [dataId] **ahead of its delete**, each slice
+     * of at most [sliceRows] rows in its own transaction, and leaves [dataId] itself in place.
+     *
+     * ⚠⚠ For a delete whose cascade may be big. [deleteData]'s single transaction is right for
+     * the row and its bookkeeping, but not for a folder of thousands of files: on the iOS replica
+     * that one transaction runs past `HOLD_MAX` and the store fences (see [StagedDeleteCascade]).
+     *
+     * ⚠ Not atomic with the delete that follows. The caller must already have recorded the delete
+     * in a form that refuses late writes into the subtree, as a tombstone does, so that nothing
+     * re-enters it between slices.
+     */
+    fun drainDeleteCascade(
+        dataId: DataId,
+        origin: WriteOrigin = WriteOrigin.USER,
+        sliceRows: Int = DELETE_CASCADE_SLICE_ROWS,
+    ) {
+        observerRegistry.ofType<StagedDeleteCascade>().forEach { cascade ->
+            while (database.transaction { cascade.drainAhead(dataId, origin, sliceRows) } >= sliceRows) Unit
+        }
+    }
+
+    /**
+     * One slice of [drainDeleteCascade], **inside the caller's transaction**: at most [maxRows] rows
+     * of [dataId]'s cascade, across every [StagedDeleteCascade].
+     *
+     * For a caller that is itself working in bounded slices and must spend one budget on both its own
+     * rows and the cascades they set off (a superseded folder's reap deleting an old subfolder).
+     *
+     * @return how many rows it deleted. Fewer than [maxRows] means the cascade is drained.
+     */
+    fun drainDeleteCascadeSlice(dataId: DataId, origin: WriteOrigin, maxRows: Int): Int {
+        var used = 0
+        for (cascade in observerRegistry.ofType<StagedDeleteCascade>()) {
+            if (used >= maxRows) break
+            used += cascade.drainAhead(dataId, origin, maxRows - used)
+        }
+        return used
     }
 
 }

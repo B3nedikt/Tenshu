@@ -46,7 +46,7 @@ struct ContactPromptSheet: View {
                         .font(.footnote.monospaced())
                         .foregroundStyle(.secondary)
                 }
-                Text("They chose this name themselves — confirm it's really them before connecting.")
+                Text("They chose this name themselves. Confirm it's really them before connecting.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

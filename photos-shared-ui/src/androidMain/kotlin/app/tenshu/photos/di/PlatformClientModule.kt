@@ -41,12 +41,24 @@ import org.tenshu.files.util.SharedMemoryCache
  * The FD / SharedMemory caches are bound because `BinderTaskTransport` requires them.
  */
 val platformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     // PH-4b: Photos can now *add* a backup source, not only manage one. Both bindings come from
     // `:app-ingest` — the same engine Drive runs, reading the same device-scoped selection rows,
     // so a folder ticked in Photos is backed up by whichever app is running the drain.
     // ⚠ Android only: desktop's drain lives in Control's `FolderWatcher`, and a picker there would
     // write a selection this process never acts on.
     single<MediaSourceProvider> { AndroidMediaSourceProvider(get()) }
+    // Settings topics (control-settings-topics.md ST-2): Control returns a launch ticket, and Photos
+    // fires it from the foreground on the user's tap, which is what lets Control come forward.
+    single<app.tenshu.photos.ui.setup.ModelSetupOpener> {
+        app.tenshu.photos.ui.setup.ModelSetupOpener.overControl(
+            client = get(),
+            performLaunch = org.tenshu.core.common.app.LaunchPerformer { ticketId ->
+                org.tenshu.core.common.app.fireLaunchTicket(ticketId)
+            },
+        )
+    }
     single<BackupPreferences> { TenshuBackupPreferences(get()) }
     // ED-1: an edited copy is uploaded from a cache file, never inline (`AndroidEditedCopyUpload`).
     single<app.tenshu.photos.data.EditedCopyUpload> { app.tenshu.photos.edit.AndroidEditedCopyUpload(get()) }

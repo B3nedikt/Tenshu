@@ -49,9 +49,17 @@ SEARCH = (round((W - SEARCH_W) / 2), 0, SEARCH_W, H)
 # Apple documents no byte limit for creative-asset images; this is a sanity bound, not Apple's.
 MAX_BYTES = 20 * 1024 * 1024
 
-# Tenshu palette (web/shared/tokens.css, ADR 0026 §2).
-PRIMARY_SOFT = "#E6DEFF"
-ACCENT = "#7B5265"
+# The backdrop is the apex website's light theme, read from its tokens so the two cannot drift: the same
+# white the captioned iPhone and Mac store images stand on (tenshu-marketing store-images, `--surface`).
+TOKENS = os.path.join(ROOT, "web", "shared", "tokens.css")
+
+
+def light_token(name):
+    """The first (light, :root) value of a custom property in web/shared/tokens.css."""
+    m = re.search(r"--" + re.escape(name) + r":\s*(#[0-9A-Fa-f]{6})\b", read(TOKENS))
+    if not m:
+        sys.exit(f"store-creative-assets: --{name} not found in {TOKENS}")
+    return m.group(1)
 
 # Phone layout: two CSS-framed iPhones (1320 × 2868 screens), side by side, centred on the safe area, tops
 # level. The height is the binding constraint, not the width: the top sits just above the safe area (status
@@ -99,14 +107,6 @@ def load_store_listing():
 def read(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
-
-
-def hexcolour(rgb):
-    return "#%02X%02X%02X" % tuple(rgb[:3])
-
-
-def darken(rgb, k):
-    return tuple(round(c * (1 - k)) for c in rgb[:3])
 
 
 def find_chrome():
@@ -198,7 +198,7 @@ def preview_crop(asset, crop, label, icon, name, subtitle, path, width=1800):
     d.text((gx + (gw - tw) / 2, gy + gh * 0.22), "Get", font=gf, fill=(40, 30, 80, 255))
     # The art safe area, as Apple's template draws it.
     d.rectangle(scale_box(SAFE, (x, y), k), outline=(0, 255, 0, 200), width=3)
-    d.text((14, 10), label, font=font(30, bold=True), fill=(255, 255, 255, 230))
+    d.text((14, 10), label, font=font(30, bold=True), fill=(28, 27, 31, 230))
     img.alpha_composite(layer)
     img.convert("RGB").save(path, optimize=True)
 
@@ -246,18 +246,17 @@ def build(app, config, listing_mod, chrome):
     manifest = json.loads(read(os.path.join(STORE, app, "screenshots.manifest.json")))
     shots = []
     for screen in config["screens"]:
-        key = f"ios/iphone69/en/{screen}"
+        key = f"ios/{config.get('device', 'iphone69')}/en/{screen}"
         entry = manifest["screens"].get(key)
         if not entry:
             sys.exit(f"store-creative-assets: {app} — {key} is not in store/{app}/screenshots.manifest.json")
         shots.append(listing_mod.fetch_verified(manifest["base"] + entry["sha256"] + ".png", entry["sha256"]))
     icon_path = os.path.join(ROOT, f"{app}-ios", "Resources", "Assets.xcassets", "AppIcon.appiconset", "icon_1024.png")
     icon = Image.open(icon_path).convert("RGB")
-    base = icon.getpixel((10, 10))  # the tile colour runs to every edge (ADR 0026 §4)
     out = os.path.join(OUT, app)
     os.makedirs(out, exist_ok=True)
     slots = {
-        "base": hexcolour(base), "deep": hexcolour(darken(base, 0.55)), "glow": PRIMARY_SOFT, "accent": ACCENT,
+        "surface": light_token("surface"), "glow": light_token("primary-soft"), "primary": light_token("primary"),
         "phone_w": PHONE_W, "phone_h": PHONE_H, "bezel": BEZEL,
         "phone_r": round(PHONE_W * 0.135), "screen_r": round(PHONE_W * 0.135) - BEZEL,
         "left_x": LEFT_X, "left_y": LEFT_Y, "right_x": RIGHT_X, "right_y": RIGHT_Y,

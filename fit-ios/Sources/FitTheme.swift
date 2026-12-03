@@ -27,27 +27,35 @@ extension ActivityType {
     }
     var label: String {
         switch self {
-        case .running: return "Run"
-        case .walking: return "Walk"
-        case .cycling: return "Ride"
-        case .strength: return "Strength"
-        case .other: return "Workout"
-        @unknown default: return "Workout"
+        case .running: return String(localized: "Run")
+        case .walking: return String(localized: "Walk")
+        case .cycling: return String(localized: "Ride")
+        case .strength: return String(localized: "Strength")
+        case .other: return String(localized: "Workout")
+        @unknown default: return String(localized: "Workout")
         }
+    }
+}
+
+extension Workout {
+    /// The title to show: the saved one, or the activity's name when the recorder left it blank.
+    /// Compose's `workoutTitle` twin; leaving the title empty keeps it blank on purpose (`RecordViewModel`).
+    var displayTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? activityType.label : title
     }
 }
 
 extension CategoryId {
     var title: String {
         switch self {
-        case .activity: return "Activity"
-        case .body: return "Body"
-        case .vitals: return "Vitals"
-        case .sleep: return "Sleep"
-        case .nutrition: return "Nutrition"
-        case .cycle: return "Cycle"
-        case .medical: return "Medical"
-        @unknown default: return "Category"
+        case .activity: return String(localized: "Activity")
+        case .body: return String(localized: "Body")
+        case .vitals: return String(localized: "Vitals")
+        case .sleep: return String(localized: "Sleep")
+        case .nutrition: return String(localized: "Nutrition")
+        case .cycle: return String(localized: "Cycle")
+        case .medical: return String(localized: "Medical")
+        @unknown default: return String(localized: "Category")
         }
     }
     var sfSymbol: String {
@@ -79,20 +87,23 @@ extension CategoryId {
 extension Source {
     var label: String {
         switch self {
-        case .recorded: return "Recorded in Fit"
-        case .healthConnect: return "Health Connect"
-        case .appleHealth: return "Apple Health"
-        case .file: return "Imported file"
-        case .manual: return "Manual"
-        case .detected: return "Detected"
-        @unknown default: return "Unknown"
+        case .recorded: return String(localized: "Recorded in Fit")
+        // ⚠⚠ Never "Health Connect" on iOS: it is Android's health platform, and App Review
+        // Guideline 2.3.10 bars another mobile platform's name from the app's screenshots. Display
+        // only; the stored `Source` is unchanged (ios-fit-timeline-maps-parity.md D13).
+        case .healthConnect: return String(localized: "Imported")
+        case .appleHealth: return String(localized: "Apple Health")
+        case .file: return String(localized: "Imported file")
+        case .manual: return String(localized: "Manual")
+        case .detected: return String(localized: "Detected")
+        @unknown default: return String(localized: "Unknown")
         }
     }
 
     /// The workout footer's provenance when no device is named (`deviceLabel` in `FitFormatting.kt`).
     var provenance: String {
         switch self {
-        case .file: return "Imported from a file"
+        case .file: return String(localized: "Imported from a file")
         default: return label
         }
     }
@@ -173,7 +184,8 @@ extension Kotlinx_datetimeLocalDate {
 // A big serif-free stat used across cards.
 struct StatBlock: View {
     let value: String
-    let label: String
+    /// A key, not a `String`: `Text(String)` is verbatim, which left every label English in German.
+    let label: LocalizedStringKey
     var tint: Color = .primary
     var body: some View {
         VStack(spacing: 2) {

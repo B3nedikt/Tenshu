@@ -82,6 +82,7 @@ class BundledAppTablesTest {
             "app.tenshu.calendar" to "app.tenshu.calendar.ios",
             "app.tenshu.contacts" to "app.tenshu.contacts.ios",
             "app.tenshu.photos" to "app.tenshu.photos.ios",
+            "app.tenshu.mail" to "app.tenshu.mail.ios",
         )
         desktop.forEach { (appId, identifier) ->
             assertEquals(expected[appId], identifier, "unexpected desktop bundle identifier for $appId")
@@ -101,18 +102,26 @@ class BundledAppTablesTest {
         val apps = BundledAppCatalogue.apps.map { app ->
             app.appId to app.clients.filterIsInstance<ClientBinding.MacCodeSignature>().single().identifier
         } + ("app.tenshu.control" to macOsBundleIdFor("app.tenshu.control"))
-        assertEquals(10, apps.size, "ten first-party desktop apps: $apps")
+        assertEquals(11, apps.size, "eleven first-party desktop apps: $apps")
         apps.forEach { (appId, identifier) ->
             val name = appId.removePrefix("app.tenshu.")
             val gradle = File(root, "$name-desktop/build.gradle.kts")
             val declared = Regex("""bundleID = "([^"]+)"""").findAll(gradle.readText()).map { it.groupValues[1] }.toList()
             assertEquals(listOf(identifier), declared, "bundleID in $gradle for $appId")
+            assertEquals("app.tenshu.$name.ios", identifier, "$appId: macOS bundle id")
+            // ⚠ Mail is desktop only: it follows the naming rule above with no iOS project to
+            // agree with yet. Remove it from this set the day `mail-ios` exists.
+            if (name in DESKTOP_ONLY) {
+                assertTrue(!File(root, "$name-ios").exists(), "$name has an iOS project now: drop it from DESKTOP_ONLY")
+                return@forEach
+            }
             val iosIds = Regex("""PRODUCT_BUNDLE_IDENTIFIER(?:\[[^\]]*])?: *(\S+)""")
                 .findAll(File(root, "$name-ios/project.yml").readText()).map { it.groupValues[1] }.toSet()
             assertTrue(identifier in iosIds, "$appId: macOS id $identifier is not an iOS bundle id of $name-ios ($iosIds)")
-            assertEquals("app.tenshu.$name.ios", identifier, "$appId: macOS bundle id")
         }
     }
+
+    private val DESKTOP_ONLY = setOf("mail")
 
     private fun repoRoot(): File {
         var dir: File? = File(System.getProperty("user.dir")).absoluteFile
@@ -249,6 +258,7 @@ class BundledAppTablesTest {
                 // People (IN-6): grouping, naming, and the name-suggestion "No" (F6c-s)
                 "tenshu/inference/faceGroups",
                 "tenshu/inference/nameFaceGroup",
+                "tenshu/inference/renamePerson",
                 "tenshu/inference/rejectFaceSuggestion",
                 "tenshu/inference/faceSuggestionRejections",
                 // Pets (PT-3d): grouping and naming — the suggestion pair arrives with PT-5, which calls it

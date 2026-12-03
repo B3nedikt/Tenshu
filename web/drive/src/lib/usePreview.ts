@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import i18n from '../i18n'
 import { getData, getLargePreview } from './proxy'
 import { openVideoStream } from './videoStream'
 import {
@@ -54,7 +55,7 @@ export async function loadPreview(
   // whole file into memory. Everything else reads its bytes whole.
   if (kind === 'video') {
     const stream = await openVideoStream(path, mime)
-    if (!stream) return { status: 'error', message: `Couldn't open “${name}”.` }
+    if (!stream) return { status: 'error', message: i18n.t('preview.openFailed', { name }) }
     return {
       status: 'preview',
       preview: { name, url: stream.url, kind: 'video', cleanup: () => void stream.close() },
@@ -89,9 +90,9 @@ export async function loadPreview(
   }
 
   const read = await getData(path)
-  if (!read.ok) return { status: 'error', message: `Couldn't open “${name}” (${read.error.kind}).` }
+  if (!read.ok) return { status: 'error', message: i18n.t('preview.openFailedKind', { name, kind: read.error.kind }) }
   const bytes = read.bytes
-  if (!bytes) return { status: 'error', message: `“${name}” isn't downloaded to this device yet.` }
+  if (!bytes) return { status: 'error', message: i18n.t('preview.notDownloaded', { name }) }
 
   // `buildPreview` downloads a kind it cannot render itself, so the viewer's mode decides that
   // case before handing it the bytes.
@@ -110,8 +111,8 @@ export async function loadPreview(
  */
 export async function saveOriginal(path: string, name: string): Promise<string | null> {
   const read = await getData(path)
-  if (!read.ok) return `Couldn't download “${name}” (${read.error.kind}).`
-  if (!read.bytes) return `“${name}” isn't downloaded to this device yet.`
+  if (!read.ok) return i18n.t('download.fileFailed', { name, kind: read.error.kind })
+  if (!read.bytes) return i18n.t('preview.notDownloaded', { name })
   const copy = new Uint8Array(read.bytes.length)
   copy.set(read.bytes)
   const url = URL.createObjectURL(new Blob([copy], { type: previewKind(name).mime }))
@@ -153,7 +154,10 @@ export function usePreview(path: string | null): PreviewHandle {
     loadPreview(path, { autoDownload: false })
       .catch((e: unknown): Loaded => ({
         status: 'error',
-        message: `Couldn't open “${basename(path)}” (${e instanceof Error ? e.message : String(e)}).`,
+        message: i18n.t('preview.openFailedKind', {
+          name: basename(path),
+          kind: e instanceof Error ? e.message : String(e),
+        }),
       }))
       .then((loaded) => {
         if (cancelled) {
@@ -188,7 +192,10 @@ export function usePreview(path: string | null): PreviewHandle {
     try {
       error = await saveOriginal(path, basename(path))
     } catch (e) {
-      error = `Couldn't download “${basename(path)}” (${e instanceof Error ? e.message : String(e)}).`
+      error = i18n.t('download.fileFailed', {
+        name: basename(path),
+        kind: e instanceof Error ? e.message : String(e),
+      })
     }
     setDl((prev) => (prev && prev.path === path ? { path, busy: false, error } : prev))
   }, [path])

@@ -1,5 +1,7 @@
 package org.tenshu.sdk.ios
 
+import app.tenshu.drive.data.EndedShareModel
+import app.tenshu.drive.data.EndedSharesMonitor
 import app.tenshu.drive.data.ContactsRepository
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.drive.data.MembershipRepository
@@ -10,8 +12,18 @@ import app.tenshu.drive.ui.contacts.ContactPromptUiState
 import app.tenshu.drive.ui.contacts.ContactPromptViewModel
 import app.tenshu.drive.ui.contacts.RedeemInviteViewModel
 import app.tenshu.drive.ui.contacts.RedeemInviteUiState
+import app.tenshu.drive.ui.screens.shared.SharedBrowseViewModel
 import app.tenshu.drive.ui.screens.shared.SharedScreenViewModel
 import app.tenshu.drive.ui.share.CreateShareLinkViewModel
+import app.tenshu.drive.ui.share.CreateShareLinkUiState
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.allocArrayOf
+import kotlinx.cinterop.memScoped
+import org.tenshu.contact.common.personInitials
+import org.tenshu.core.common.util.formatTimestamp
+import platform.Foundation.NSData
+import platform.Foundation.create
+import org.tenshu.core.file.shared.SharedFile
 
 /**
  * Wires the file-**sharing** view models for the SwiftUI client (full-parity step B, sharing cluster):
@@ -75,7 +87,74 @@ object DriveShareSurface {
         contactsRepository: ContactsRepository,
         membershipRepository: MembershipRepository,
     ): SharedScreenViewModel =
-        SharedScreenViewModel(filesRepository, contactsRepository, membershipRepository)
+        SharedScreenViewModel(filesRepository, contactsRepository, membershipRepository, endedSharesMonitor)
+
+    // App-scoped: a viewer outlives the screen that opened it, and must hear that access ended.
+    internal val endedSharesMonitor by lazy { EndedSharesMonitor(DriveReadSurface.installedMembershipRepository()) }
+
+    /** At launch, once the real repositories are installed: the monitor binds the one installed when first read. */
+    internal fun startEndedShareChecks() = endedSharesMonitor.start()
+
+    /** The folder's name for the notice, or `null` if it never synced. */
+    fun endedShareName(share: EndedShareModel): String? = share.name
+
+    /** The owner stopped sharing the folder (`shared-realm-lifecycle.md` §6.2): the notice says so. */
+    fun endedShareWasStopped(share: EndedShareModel): Boolean = share.reason == org.tenshu.identity.EndedShare.Reason.STOPPED
+
+    /** This member left the folder (§6.1). */
+    fun endedShareWasLeft(share: EndedShareModel): Boolean = share.reason == org.tenshu.identity.EndedShare.Reason.LEFT
+
+    /** Manage access's removal, grant or share error, in the catalogue's words (SL-8's D1), or `null`. */
+    fun shareErrorLabel(state: app.tenshu.drive.ui.access.ManageAccessUiState): String? =
+        (state.removeError ?: state.grantError ?: state.shareError)?.let(ErrorCopySurface::labelForKey)
+
+    /**
+     * A person's monogram for the Share screen (`drive-manage-access-ux.md` §10.4): up to two initials, the same rule
+     * Contacts and the Compose Share screen draw with, so a person reads the same everywhere.
+     */
+    fun initials(name: String): String = personInitials(name)
+
+    /**
+     * The photos on the user's own Contacts cards for the people the Share screen draws, by `personId` (§10.4), as
+     * `NSData` because `KotlinByteArray`'s whole Swift surface is a per-byte getter. ⚠ A copy of every photo: call it
+     * when [app.tenshu.drive.ui.access.ManageAccessUiState.contactPhotosVersion] moves, never from a view's `body`.
+     */
+    fun photoData(state: app.tenshu.drive.ui.access.ManageAccessUiState): Map<String, NSData> =
+        state.contactPhotos.mapNotNull { (personId, bytes) -> bytes.toNSData()?.let { personId to it } }.toMap()
+
+    /** The `personId` of the contact holding key [fingerprint] (a member's or an invitee's), or `null` if none is mine. */
+    fun personIdForKey(state: app.tenshu.drive.ui.access.ManageAccessUiState, fingerprint: String): String? =
+        state.contactPersonIds[fingerprint]
+
+    /** Manage access's stop or undo error, in the catalogue's words, or `null`. */
+    fun stopErrorLabel(state: app.tenshu.drive.ui.access.ManageAccessUiState): String? =
+        state.stopError?.let(ErrorCopySurface::labelForKey)
+
+    /** *Undo until …* for a stopped folder, or empty when the relay gave no time. */
+    fun stoppedUntilLabel(stop: app.tenshu.drive.data.StoppedShareModel): String =
+        if (stop.erasesAt > 0L) {
+            org.tenshu.core.common.util.TimestampUtil.formatTimestamp(stop.erasesAt)
+        } else {
+            ""
+        }
+
+    /**
+     * SL-7 (`shared-realm-lifecycle.md` §7.2): the date a folder shared with me stops being available, from a closure
+     * record Control verified, or `null` when it is not ending. A helper because the state's map is awkward in Swift.
+     */
+    fun shareClosingLabel(state: app.tenshu.drive.ui.screens.shared.SharedScreenUiState, realmId: String): String? =
+        state.shareAvailability[realmId]?.erasesAt?.let { org.tenshu.core.common.util.TimestampUtil.formatTimestamp(it) }
+
+    /** SL-7: the relay says the folder is gone; the app offers *Remove from this device*. */
+    fun shareUnavailable(state: app.tenshu.drive.ui.screens.shared.SharedScreenUiState, realmId: String): Boolean =
+        state.shareAvailability[realmId]?.unavailable == true
+
+    /** The id of a shared realm's root, where a browse of the whole folder starts. */
+    val sharedRootParentId: String get() = SharedFile.ROOT_PARENT
+
+    /** One folder level of the shared realm [realmId]. */
+    fun sharedBrowse(realmId: String, parentFileId: String, title: String): SharedBrowseViewModel =
+        SharedBrowseViewModel(realmId, parentFileId, title, DriveReadSurface.installedRepository())
 
     /**
      * The inviter-side *completion prompt* for the REDEEMED invite [inviteId] (handshake §2.3): confirm
@@ -118,6 +197,10 @@ object DriveShareSurface {
     fun contactPromptErrorMessage(state: ContactPromptUiState): String? =
         state.errorCopyKey?.let { ErrorCopySurface.labelForKey(it) }
 
+    /** The share-link sheet's failure as copy, likewise resolved from its key. */
+    fun createShareLinkErrorMessage(state: CreateShareLinkUiState): String? =
+        state.errorCopyKey?.let { ErrorCopySurface.labelForKey(it) }
+
     /** The invite-link sheet's failure as copy, likewise resolved from its key. */
     fun inviteLinkErrorMessage(state: InviteLinkUiState): String? =
         state.errorCopyKey?.let { ErrorCopySurface.labelForKey(it) }
@@ -127,4 +210,11 @@ object DriveShareSurface {
 
     fun redeemInvite(contactsRepository: ContactsRepository, initialLink: String?): RedeemInviteViewModel =
         RedeemInviteViewModel(contactsRepository, initialLink)
+}
+
+/** `null` for an empty array, which has no address to take and is no photo either. */
+@OptIn(ExperimentalForeignApi::class)
+private fun ByteArray.toNSData(): NSData? {
+    if (isEmpty()) return null
+    return memScoped { NSData.create(bytes = allocArrayOf(this@toNSData), length = size.toULong()) }
 }

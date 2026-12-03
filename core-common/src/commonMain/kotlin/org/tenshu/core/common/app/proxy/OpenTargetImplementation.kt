@@ -8,6 +8,8 @@ import org.tenshu.core.app.OpenTarget
 import org.tenshu.core.app.OpenTargetRequest
 import org.tenshu.core.app.OpenTargetUnavailable
 import org.tenshu.core.common.app.HandlerTable
+import org.tenshu.core.common.app.SettingsTopic
+import org.tenshu.core.common.app.SettingsTopicRoutes
 import org.tenshu.core.common.proxy.ClientConnection
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.OperationContext
@@ -37,6 +39,9 @@ internal class OpenTargetImplementation(
     private val delivery: TargetDelivery?,
     private val deviceId: () -> String?,
     private val preferredHandlerFor: (ExecutionContext, type: String) -> String?,
+    private val topicRoutes: SettingsTopicRoutes = SettingsTopicRoutes.NONE,
+    private val hostAppId: String? = null,
+    private val callerInFront: (clientId: String?) -> Boolean? = { null },
 ) : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
@@ -55,6 +60,7 @@ internal class OpenTargetImplementation(
             )
 
         val type = target.type.get()
+        if (type == SettingsTopic.TYPE) return openTopic(executionContext, target) as T
 
         // 1. Which apps can show this, best first? ⚠ The compiled-in table today; the app's
         //    declared `handles` set and the user's primary-handler choice at TT-4 (CO-D2). Callers
@@ -92,6 +98,65 @@ internal class OpenTargetImplementation(
             )
 
         // 3. Hand it over — or say plainly that this build cannot (TT-1a).
+        return deliver(executionContext, appId, target) as T
+    }
+
+    /**
+     * A settings topic (`control-settings-topics.md` ST-1). Its own path, because three things differ
+     * from a row:
+     *
+     * - ⚠⚠ **The allowlist is the type.** Anything [SettingsTopic.parse] does not know is refused with
+     *   the same `NO_HANDLER` as an unknown row type, so a caller cannot aim at an arbitrary page.
+     * - ⚠⚠ **The owner is per platform** ([topicRoutes]): Control on Android and macOS, nothing yet on
+     *   iOS or Windows. An unrouted topic is `NO_HANDLER`, which callers read as "use the plain Open
+     *   Control route" (ST-D6).
+     * - ⚠⚠ **The caller must be in front** (CO-D6's gesture rule, enforced here for topics). On
+     *   Android the wiring answers `true` and the host enforces it instead: Control refuses a topic
+     *   while it is on screen, and drops one unless it comes up within seconds, which needs the caller
+     *   to fire the ticket from the foreground. On macOS Control asks which app is frontmost. An
+     *   unknown answer refuses.
+     *
+     * ⚠ The host itself (Control) is never `AppRegistration`-checked: it is the process answering.
+     */
+    private suspend fun openTopic(executionContext: ExecutionContext, target: DataId): OpenOutcome {
+        val topic = SettingsTopic.parse(target)
+            ?: unavailable(
+                executionContext,
+                OpenTargetUnavailable.Reasons.NO_HANDLER,
+                "No app opens this settings topic.",
+            )
+        val appId = topicRoutes.ownerOf(topic)
+            ?: unavailable(
+                executionContext,
+                OpenTargetUnavailable.Reasons.NO_HANDLER,
+                "Nothing on this platform opens ${topic.key}.",
+            )
+        if (callerInFront(executionContext.clientId) != true) {
+            unavailable(
+                executionContext,
+                OpenTargetUnavailable.Reasons.NOT_PERMITTED,
+                "Only the app in front may open a settings page.",
+            )
+        }
+        if (appId != hostAppId) {
+            val device = deviceId()
+                ?: unavailable(
+                    executionContext,
+                    OpenTargetUnavailable.Reasons.NOT_INSTALLED_HERE,
+                    "This device has no identity yet, so nothing is registered on it.",
+                )
+            if (!isRegisteredHere(executionContext, appId, device)) {
+                unavailable(
+                    executionContext,
+                    OpenTargetUnavailable.Reasons.NOT_INSTALLED_HERE,
+                    "$appId is not installed on this device.",
+                )
+            }
+        }
+        return deliver(executionContext, appId, target)
+    }
+
+    private suspend fun deliver(executionContext: ExecutionContext, appId: String, target: DataId): OpenOutcome {
         val deliverer = delivery
             ?: unavailable(
                 executionContext,
@@ -118,7 +183,7 @@ internal class OpenTargetImplementation(
             context = executionContext.context,
             appId = appId,
             launchTicketId = outcome.launchTicketId.orEmpty(),
-        ) as T
+        )
     }
 
     /**
@@ -218,17 +283,29 @@ interface TargetDelivery {
  *   here because it lives in `:preference-service`, which `:core-common` must not depend on — the
  *   per-platform wiring supplies it, exactly as it supplies [deviceId]. Defaults to "no choice",
  *   which is the compiled-in order.
+ * @param topicRoutes who owns each settings topic on this platform. Defaults to none, so a platform
+ *   that says nothing refuses every topic (`control-settings-topics.md` ST-1).
+ * @param hostAppId the proxy host's own `appId` (Control). It answers the call, so it needs no
+ *   `AppRegistration` row to receive a topic.
+ * @param callerInFront whether the calling client is the app in front, or `null` when that cannot be
+ *   told. ⚠⚠ Only `true` lets a topic through, so the default refuses.
  */
 fun appOpenTargetImplementationFactory(
     id: String,
     deviceId: () -> String?,
     delivery: TargetDelivery? = null,
     preferredHandlerFor: (ExecutionContext, type: String) -> String? = { _, _ -> null },
+    topicRoutes: SettingsTopicRoutes = SettingsTopicRoutes.NONE,
+    hostAppId: String? = null,
+    callerInFront: (clientId: String?) -> Boolean? = { null },
 ): OperationImplementation? = when (id) {
     OpenTarget.ID -> OpenTargetImplementation(
         delivery = delivery,
         deviceId = deviceId,
         preferredHandlerFor = preferredHandlerFor,
+        topicRoutes = topicRoutes,
+        hostAppId = hostAppId,
+        callerInFront = callerInFront,
     )
 
     else -> null

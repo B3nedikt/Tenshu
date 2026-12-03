@@ -95,10 +95,11 @@ hand-kept half only; today no iOS-linked library needs either.
 
 ⚠⚠ The basemap chip is the **only** attribution a Tenshu map carries — both renderers hide
 MapLibre's own button. The chip follows `LocalBasemapData`: over live tiles (`OsmDataContent`) it
-reads *"Offline · © OpenStreetMap contributors"*; over the desktop's elected Apple Maps snapshot
-(`AppleMapsDataContent`) *"© Apple Maps · Legal"*, linking MapKit's own acknowledgements page; only the schematic
-sketch, which draws no third-party data, keeps *"Offline · MapLibre"*. A new live render that calls
-`content()` directly ships OSM tiles uncredited — `BasemapAttributionTest` pins all three states.
+reads *"© OpenStreetMap contributors"*; over the desktop's elected Apple Maps snapshot
+(`AppleMapsDataContent`) *"© Apple Maps · Legal"*, linking MapKit's own acknowledgements page; the mobile placeholder
+sketch reads *"Placeholder map"* and the desktop's no-map surface *"Map not available"*, neither
+drawing third-party data. A new live render that calls `content()` directly ships OSM tiles
+uncredited — `BasemapAttributionTest` pins these states.
 
 ## 4. Licence audit (2026-10-23)
 

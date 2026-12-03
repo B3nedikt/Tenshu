@@ -41,6 +41,7 @@ dependencies {
     // X-Forwarded-For so the bucket keys on the real client behind Caddy, not Caddy's address.
     implementation(libs.ktor.server.rate.limit)
     implementation(libs.ktor.server.forwarded.header)
+    implementation(libs.ktor.server.body.limit)
     implementation(libs.ktorSerializationJson)
     implementation(libs.logback.classic)
 

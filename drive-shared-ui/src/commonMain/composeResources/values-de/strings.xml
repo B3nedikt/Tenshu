@@ -12,6 +12,7 @@
     <string name="create_folder_dialog_ok">OK</string>
     <string name="create_folder_dialog_error_name_taken">Dieser Name ist bereits vergeben. Behalte beide oder wähle einen anderen Namen.</string>
     <string name="create_folder_dialog_error_name_separator">Ein Name darf keinen Schrägstrich (/) enthalten. Erstelle den Ordner und öffne ihn dann, um darin Ordner hinzuzufügen.</string>
+    <string name="create_folder_dialog_error_name_reserved">Ein Element oder sein Ordner darf nicht „.“ oder „..“ heißen.</string>
     <string name="create_folder_dialog_error_storage">Nicht genug Speicher, um diesen Ordner zu erstellen.</string>
     <string name="create_folder_dialog_error_failed">Der Ordner konnte nicht erstellt werden. Bitte versuche es erneut.</string>
 
@@ -39,8 +40,8 @@
     <string name="drive_nav_files">Dateien</string>
     <string name="drive_nav_shared">Freigegeben</string>
 
-    <string name="folder_item_file_count_one">1 Datei</string>
-    <string name="folder_item_file_count">%1$d Dateien</string>
+    <string name="folder_item_count_one">1 Element</string>
+    <string name="folder_item_count">%1$d Elemente</string>
 
     <string name="rename_file_dialog_title">Datei umbenennen</string>
     <string name="rename_file_dialog_icon_description">Umbenennen</string>
@@ -49,6 +50,7 @@
     <string name="rename_file_dialog_placeholder">Neuer Name</string>
     <string name="rename_file_dialog_error_name_taken">Hier gibt es bereits ein Element mit diesem Namen.</string>
     <string name="rename_file_dialog_error_name_separator">Ein Name darf keinen Schrägstrich (/) enthalten. Verwende „Verschieben“, um das Element in einen anderen Ordner zu legen.</string>
+    <string name="rename_file_dialog_error_name_reserved">Ein Element oder sein Ordner darf nicht „.“ oder „..“ heißen.</string>
     <string name="rename_file_dialog_error_failed">Das Element konnte nicht umbenannt werden. Bitte versuche es erneut.</string>
     <string name="rename_file_dialog_error_still_syncing">Dieses Element wird noch mit diesem Gerät synchronisiert. Versuche es gleich noch einmal.</string>
     <string name="rename_file_dialog_error_move_needs_local_bytes">Du bist offline und dieses Element ist nicht heruntergeladen. Lade es zuerst herunter oder benenne es um, sobald du wieder online bist.</string>
@@ -68,9 +70,16 @@
     <string name="move_picker_title_multi">%1$d Elemente verschieben</string>
     <string name="move_picker_root_label">Meine Dateien</string>
     <string name="move_picker_confirm">Hierher verschieben</string>
+    <string name="move_done_one">Nach %1$s verschoben</string>
+    <string name="move_done_many">%1$d Elemente nach %2$s verschoben</string>
+    <string name="move_undo">Rückgängig</string>
+    <string name="move_undo_failed">Nicht alles konnte zurückverschoben werden.</string>
     <string name="move_picker_cancel">Abbrechen</string>
     <string name="move_picker_new_folder">Neuer Ordner</string>
+    <string name="move_picker_empty_title">Keine Ordner in %1$s</string>
+    <string name="move_picker_already_here">Bereits in diesem Ordner.</string>
     <string name="move_picker_already_exists">Hier gibt es bereits ein Element mit diesem Namen.</string>
+    <string name="move_picker_name_reserved">Dieses Element oder ein Element darin heißt „.“ oder „..“. Benenne es um, bevor du es verschiebst.</string>
     <string name="move_picker_failed">Das Element konnte nicht verschoben werden. Bitte versuche es erneut.</string>
     <string name="move_picker_still_syncing">Dieses Element wird noch mit diesem Gerät synchronisiert. Versuche es gleich noch einmal.</string>
     <string name="move_picker_move_needs_local_bytes">Du bist offline und dieses Element ist nicht heruntergeladen. Lade es zuerst herunter oder verschiebe es, sobald du wieder online bist.</string>
@@ -121,8 +130,9 @@
     <string name="folder_upload_summary_failed">%1$d fehlgeschlagen</string>
     <string name="folder_upload_summary_cloud_unavailable">%1$d konnten nicht aus der Cloud heruntergeladen werden</string>
     <string name="folder_upload_summary_cancelled">Upload abgebrochen</string>
-    <string name="folder_upload_summary_cancelled_partial">Upload abgebrochen – %1$d von %2$d erledigt</string>
+    <string name="folder_upload_summary_cancelled_partial">Upload abgebrochen: %1$d von %2$d erledigt</string>
     <string name="folder_upload_summary_failed_read">Dieser Ordner konnte nicht gelesen werden</string>
+    <string name="folder_upload_summary_own_drive">Dieser Ordner ist bereits in Tenshu Drive. Wähle einen Ordner außerhalb davon.</string>
     <string name="folder_upload_summary_insufficient_storage">Nicht genug Speicher, um diesen Ordner hochzuladen</string>
     <string name="folder_upload_conflict_title">Element existiert bereits</string>
     <string name="folder_upload_conflict_icon_description">Konflikt</string>
@@ -134,7 +144,7 @@
 
     <string name="folder_upload_cloud_preflight_title">Einige Dateien liegen in der Cloud</string>
     <string name="folder_upload_cloud_preflight_body">%1$d Datei(en) (%2$s) sind nur in der Cloud gespeichert (OneDrive, iCloud, Dropbox…). Sie werden zuerst auf dieses Gerät heruntergeladen und dann hochgeladen.</string>
-    <string name="folder_upload_cloud_preflight_skip">Diese überspringen – nur Dateien hochladen, die schon auf diesem Gerät sind</string>
+    <string name="folder_upload_cloud_preflight_skip">Diese überspringen und nur Dateien hochladen, die schon auf diesem Gerät sind</string>
     <string name="folder_upload_cloud_preflight_continue">Weiter</string>
     <string name="folder_upload_cloud_preflight_cancel">Abbrechen</string>
 
@@ -151,13 +161,26 @@
     <string name="file_view_switch_to_list">Zur Listenansicht wechseln</string>
 
     <string name="files_list_error_title">Dieser Ordner konnte nicht geladen werden</string>
-    <string name="files_list_error_body">Deine Dateien sind sicher – Drive konnte sie nur gerade nicht lesen.</string>
+    <string name="files_list_error_body">Deine Dateien sind sicher. Drive konnte sie nur gerade nicht lesen.</string>
     <string name="files_list_error_action">Erneut versuchen</string>
-    <string name="files_list_error_retrying_body">Deine Dateien sind sicher – Drive konnte sie gerade nicht lesen und versucht es erneut.</string>
+    <string name="files_list_error_retrying_body">Deine Dateien sind sicher. Drive konnte sie gerade nicht lesen und versucht es erneut.</string>
     <string name="search_results_error_title">Suche gerade nicht möglich</string>
-    <string name="search_results_error_body">Das ist kein Suchergebnis – Drive konnte deine Dateien für die Suche nicht erreichen.</string>
+    <string name="search_results_error_body">Das ist kein Suchergebnis. Drive konnte deine Dateien für die Suche nicht erreichen.</string>
+    <string name="search_pictures_header">Bilder, die so aussehen</string>
+    <string name="search_pictures_off">Die Suche nach Bildinhalten ist auf diesem Gerät ausgeschaltet. Aktiviere „Search photos by description“ in Control unter Settings → Models.</string>
+    <string name="search_pictures_no_model">Die Suche nach Bildinhalten braucht ein Modell auf diesem Gerät, und es ist noch keines vorhanden. Du bekommst eines in Control unter Settings → Models.</string>
+    <string name="search_pictures_not_indexed">Deine Bilder wurden auf diesem Gerät noch nicht durchgesehen.</string>
+    <string name="search_pictures_no_text_search">Das Modell auf diesem Gerät kann Bilder nicht nach Beschreibung durchsuchen.</string>
+    <string name="search_pictures_unavailable">Die Suche nach Bildinhalten ist auf diesem Gerät nicht verfügbar.</string>
+    <string name="search_pictures_failed">Die Suche nach Bildinhalten hat dieses Mal nicht funktioniert.</string>
+    <string name="search_documents_header">Dokumente, in denen das vorkommt</string>
+    <string name="search_documents_off">Die Suche in Dokumenten ist auf diesem Gerät ausgeschaltet. Aktiviere „Search inside documents“ in Control unter Settings → Models.</string>
+    <string name="search_documents_not_indexed">Auf diesem Gerät wurde noch nichts indexiert. Gelesen werden Textdateien, auf einem Computer auch PDFs, während das Gerät ruht und lädt.</string>
+    <string name="search_both_off">Die Suche nach Bild- und Dokumentinhalten ist auf diesem Gerät ausgeschaltet. Aktiviere sie in Control unter Settings → Models.</string>
+    <string name="search_documents_unavailable">Die Suche in Dokumenten ist auf diesem Gerät gerade nicht verfügbar.</string>
+    <string name="search_documents_failed">Die Suche in Dokumenten hat dieses Mal nicht funktioniert.</string>
     <string name="my_shares_error_title">Deine Freigaben konnten nicht geladen werden</string>
-    <string name="my_shares_error_body">Alle Links, die du erstellt hast, sind weiterhin aktiv – Drive konnte sie nur gerade nicht lesen.</string>
+    <string name="my_shares_error_body">Alle Links, die du erstellt hast, sind weiterhin aktiv. Drive konnte sie nur gerade nicht lesen.</string>
     <string name="files_list_empty_title">Noch keine Dateien hier</string>
     <string name="files_list_empty_body">Dateien und Ordner, die du hinzufügst, erscheinen in dieser Liste.</string>
 
@@ -175,44 +198,44 @@
     <string name="storage_gate_no_storage_title">Speicher erforderlich</string>
     <string name="storage_gate_no_storage_body">Zum Freigeben von Dateien und Ordnern brauchst du Tenshu-Speicher. Richte in Control Speicher ein, um mit dem Freigeben zu beginnen.</string>
     <string name="storage_gate_no_storage_cta">Speicher einrichten</string>
-    <string name="storage_gate_full_title">Kein Speicher mehr</string>
-    <string name="storage_gate_full_body">Du hast deinen gesamten Tenshu-Speicher belegt. Schaffe Platz oder erweitere deinen Speicher, um weiterhin Dateien freigeben zu können.</string>
+    <string name="storage_gate_full_title">Nicht genug Speicher</string>
+    <string name="storage_gate_full_body">Dein Tenshu-Speicher reicht dafür nicht mehr aus. Schaffe Platz oder erweitere deinen Speicher.</string>
     <string name="storage_gate_full_cta">Mehr Speicher</string>
     <string name="storage_gate_dismiss">Nicht jetzt</string>
 
     <string name="backup_delete_bucket_title">„%1$s“ löschen?</string>
-    <string name="backup_delete_bucket_body">Diese Dateien wurden von %1$s gesichert.\n\nDie Fotos auf %1$s sind nicht betroffen – nur die hier gespeicherten Kopien werden entfernt, und sie können nicht wiederhergestellt werden. %1$s sichert diesen Ordner weiterhin, neue Fotos kommen also weiter hier an.</string>
+    <string name="backup_delete_bucket_body">Diese Dateien wurden von %1$s gesichert.\n\nDie Fotos auf %1$s sind nicht betroffen. Nur die hier gespeicherten Kopien werden entfernt, und sie können nicht wiederhergestellt werden. %1$s sichert diesen Ordner weiterhin, neue Fotos kommen also weiter hier an.</string>
     <string name="backup_delete_device_title">Sicherung von „%1$s“ löschen?</string>
-    <string name="backup_delete_device_body">Dadurch werden alle Ordner entfernt, die von %1$s gesichert wurden, nicht nur einer.\n\nDie Fotos auf %1$s sind nicht betroffen – nur die hier gespeicherten Kopien werden entfernt, und sie können nicht wiederhergestellt werden. %1$s sichert weiterhin, neue Fotos kommen also weiter hier an.</string>
+    <string name="backup_delete_device_body">Dadurch werden alle Ordner entfernt, die von %1$s gesichert wurden, nicht nur einer.\n\nDie Fotos auf %1$s sind nicht betroffen. Nur die hier gespeicherten Kopien werden entfernt, und sie können nicht wiederhergestellt werden. %1$s sichert weiterhin, neue Fotos kommen also weiter hier an.</string>
     <string name="backup_delete_confirm">Löschen</string>
     <string name="backup_delete_cancel">Abbrechen</string>
     <string name="backup_delete_manage">Synchronisierte Ordner</string>
 
     <string name="change_lost_text">%1$s wurde auf einem anderen Gerät gelöscht, während deine Änderung noch ausstand</string>
     <string name="change_lost_dismiss">Schließen</string>
-    <string name="sync_banner_locked_text">Tenshu ist gesperrt – entsperre Control, um deine Dateien zu synchronisieren und die auf deinen anderen Geräten gespeicherten zu sehen.</string>
+    <string name="sync_banner_locked_text">Tenshu ist gesperrt. Entsperre Control, um deine Dateien zu synchronisieren und die auf deinen anderen Geräten gespeicherten zu sehen.</string>
     <string name="sync_banner_locked_action">Entsperren</string>
-    <string name="sync_banner_local_only_text">Keine Synchronisierung – dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren.</string>
+    <string name="sync_banner_local_only_text">Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren.</string>
     <string name="drive_control_wall_title">Tenshu Control einrichten</string>
-    <string name="drive_control_not_set_up">Tenshu Control ist installiert, aber auf diesem Gerät noch nicht eingerichtet. Drive bewahrt deine Dateien in Control auf – öffne es, um neu anzufangen oder dich deinen anderen Geräten anzuschließen, und komm dann zurück.</string>
+    <string name="drive_control_not_set_up">Tenshu Control ist installiert, aber auf diesem Gerät noch nicht eingerichtet. Drive bewahrt deine Dateien in Control auf. Öffne es, um neu anzufangen oder dich deinen anderen Geräten anzuschließen, und komm dann zurück.</string>
     <string name="drive_control_open_action">Control öffnen</string>
     <string name="drive_control_not_installed">Tenshu Control ist auf diesem Gerät nicht installiert. Drive hält deine Dateien über Control Ende-zu-Ende-verschlüsselt und synchronisiert, daher gibt es nichts anzuzeigen, bis es installiert ist.</string>
-    <string name="drive_control_not_installed_unpublished">Tenshu Control ist auf diesem Gerät nicht installiert und noch nicht im Store erhältlich – bis dahin bleibt Drive leer.</string>
+    <string name="drive_control_not_installed_unpublished">Tenshu Control ist auf diesem Gerät nicht installiert und noch nicht im Store erhältlich. Bis dahin bleibt Drive leer.</string>
     <string name="drive_control_not_installed_other_channel">Tenshu Control ist auf diesem Gerät nicht installiert. Installiere es auf dieselbe Weise wie Drive.</string>
     <string name="drive_control_get_action">Control holen</string>
     <string name="sync_banner_local_only_action">Speicher einrichten</string>
-    <string name="sync_banner_storage_full_text">Speicher voll – %1$s von %2$s belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst.</string>
+    <string name="sync_banner_storage_full_text">Speicher voll: %1$s von %2$s belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst.</string>
     <string name="sync_banner_storage_full_action">Speicher verwalten</string>
-    <string name="sync_banner_needs_attention_text">Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit – deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Melde dich an, um auf diesem Gerät zu synchronisieren.</string>
-    <string name="sync_banner_device_unrecognized_text">Dieses Gerät wird von deinem Konto nicht akzeptiert, daher wird hier nichts synchronisiert – deine Dateien darauf sind sicher. Öffne Control und füge dieses Gerät erneut hinzu: Es zeigt einen Code an, den eines deiner anderen Geräte bestätigen muss. Verwende nicht zuerst „Dieses Gerät vergessen“ – alles, was noch auf den Upload wartet, ginge sonst verloren.</string>
+    <string name="sync_banner_needs_attention_text">Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit. Deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Melde dich an, um auf diesem Gerät zu synchronisieren.</string>
+    <string name="sync_banner_device_unrecognized_text">Dieses Gerät wird von deinem Konto nicht akzeptiert, daher wird hier nichts synchronisiert. Deine Dateien darauf sind sicher. Öffne Control und füge dieses Gerät erneut hinzu: Es zeigt einen Code an, den eines deiner anderen Geräte bestätigen muss. Verwende nicht zuerst „Dieses Gerät vergessen“, sonst ginge alles verloren, was noch auf den Upload wartet.</string>
     <string name="sync_banner_device_unrecognized_action">Control öffnen</string>
-    <string name="sync_banner_needs_update_text">Update erforderlich – deine anderen Geräte nutzen eine neuere Version von Tenshu, daher werden ihre neuesten Änderungen hier nicht heruntergeladen. Deine Dateien auf diesem Gerät sind sicher und werden weiterhin hochgeladen.</string>
+    <string name="sync_banner_needs_update_text">Update erforderlich. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher werden ihre neuesten Änderungen hier nicht heruntergeladen. Deine Dateien auf diesem Gerät sind sicher und werden weiterhin hochgeladen.</string>
     <string name="sync_banner_needs_app_update_control">Drive ist auf diesem Gerät neuer als Tenshu Control. Aktualisiere Control, um deine Dateien wieder zu sehen.</string>
     <string name="sync_banner_needs_app_update_this_app">Tenshu Control ist auf diesem Gerät neuer als Drive. Aktualisiere Drive, um deine Dateien wieder zu sehen.</string>
     <string name="sync_banner_needs_app_update_both">Drive und Tenshu Control verwenden unterschiedliche Datenversionen. Aktualisiere beide, um deine Dateien wieder zu sehen.</string>
     <string name="sync_banner_needs_app_update_action">Aktualisieren</string>
-    <string name="sync_banner_disconnected_text">Control ist nicht erreichbar – deine Dateien sind auf diesem Gerät sicher. Verbindung wird wiederhergestellt…</string>
-    <string name="sync_banner_offline_text">Offline – deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist.</string>
+    <string name="sync_banner_disconnected_text">Control ist nicht erreichbar. Deine Dateien sind auf diesem Gerät sicher. Verbindung wird wiederhergestellt…</string>
+    <string name="sync_banner_offline_text">Offline. Deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist.</string>
     <string name="sync_banner_uploading_text">Hochladen: %1$d von %2$d · noch %3$s</string>
     <string name="sync_banner_uploading_retrying_text">Hochladen: %1$d von %2$d · Serverfehler, neuer Versuch folgt</string>
     <string name="sync_banner_deferred_text_one">Warten auf WLAN. 1 Datei (%1$s) muss noch hochgeladen werden. Alles andere ist auf dem neuesten Stand.</string>
@@ -261,14 +284,21 @@
 
     <string name="shared_browse_empty">Dieser Ordner ist leer</string>
     <string name="shared_browse_error">Dieser freigegebene Ordner konnte nicht geladen werden</string>
-    <string name="shared_browse_opened_bytes">%1$d Byte</string>
-    <string name="shared_browse_close">Schließen</string>
+    <string name="shared_file_save">Kopie speichern</string>
+    <string name="shared_file_saved">Gespeichert</string>
+    <string name="shared_file_save_failed">Diese Datei konnte nicht gespeichert werden</string>
+    <string name="shared_file_unavailable">Diese Datei kann gerade nicht geöffnet werden. Prüfe deine Verbindung und versuche es noch einmal.</string>
+    <string name="shared_file_no_preview">Für diesen Dateityp gibt es keine Vorschau. Du kannst eine Kopie speichern oder die Datei in einer anderen App öffnen.</string>
+    <string name="shared_file_no_preview_save_only">Für diesen Dateityp gibt es keine Vorschau. Du kannst eine Kopie speichern.</string>
+    <string name="shared_file_too_large">Dieses Bild ist zu groß für die Anzeige hier. Du kannst eine Kopie speichern oder es in einer anderen App öffnen.</string>
+    <string name="shared_file_text_truncated">Hier siehst du den Anfang der Datei. Speichere eine Kopie, um alles zu sehen.</string>
+    <string name="preview_text_truncated">Hier siehst du den Anfang der Datei. Öffne sie in einer anderen App, um alles zu sehen.</string>
 
     <string name="sync_preferences_title">Sync-Einstellungen</string>
     <string name="sync_preferences_keep_offline_title">Dateien auf diesem Gerät behalten</string>
     <string name="sync_preferences_keep_offline_body">Standardmäßig jede Datei herunterladen, damit sie offline verfügbar ist. Schalte die Option aus, um Dateien in der Cloud zu lassen und sie erst beim Öffnen herunterzuladen.</string>
     <string name="sync_preferences_cache_limit_title">Cache-Größenlimit</string>
-    <string name="sync_preferences_cache_limit_body">Dateien, die du offline behältst, zählen nicht dazu – nur Dateien, die beim Öffnen automatisch heruntergeladen wurden.</string>
+    <string name="sync_preferences_cache_limit_body">Es zählen nur Dateien, die beim Öffnen automatisch heruntergeladen wurden, nicht die, die du offline behältst.</string>
     <string name="sync_preferences_cache_limit_none">Kein Limit</string>
     <string name="sync_preferences_cache_limit_dialog_title">Cache-Größenlimit</string>
     <string name="sync_preferences_cache_limit_dialog_body">Wenn der Cache dieses Limit überschreitet, entfernt Tenshu die Dateien, die du am längsten nicht geöffnet hast. Sie bleiben in deinem Konto und werden beim nächsten Öffnen wieder heruntergeladen.</string>
@@ -302,8 +332,14 @@
     <string name="synced_folders_photo_location_title">Fotostandorte sind aus</string>
     <string name="synced_folders_photo_location_body">Deine Fotos werden normal gesichert, aber Android verbirgt, wo sie aufgenommen wurden. Erlaube es, und Timeline kann ein Foto dem Ort zuordnen, an dem du es aufgenommen hast, statt ihn anhand der Uhrzeit zu schätzen.</string>
     <string name="synced_folders_photo_location_cta">Fotostandorte erlauben</string>
+    <string name="synced_folders_choose_folder_title">Ordner zum Sichern auswählen</string>
+    <string name="synced_folders_choose_folder_body">Es wird nichts gesichert, bis du auswählst. Schalte unten einen Ordner ein oder füge einen hinzu.</string>
+    <string name="synced_folders_status_no_folder">Noch kein Ordner ausgewählt</string>
     <string name="synced_folders_folders_header">Ordner auf diesem Gerät</string>
     <string name="synced_folders_no_folders">Auf diesem Gerät wurden keine Ordner mit Fotos gefunden</string>
+    <string name="synced_folders_item_count_unknown">Anzahl nicht verfügbar</string>
+    <string name="synced_folders_own_drive_title">Dieser Ordner ist bereits in Tenshu Drive</string>
+    <string name="synced_folders_own_drive_body">Wähle einen Ordner auf diesem Mac außerhalb von Tenshu Drive. Dateien in Tenshu Drive sind bereits gesichert.</string>
     <string name="synced_folders_item_count">%1$d Elemente</string>
     <string name="synced_folders_document_folders_header">Andere Ordner</string>
     <string name="synced_folders_add_folder">Ordner hinzufügen</string>
@@ -314,16 +350,18 @@
     <string name="synced_folders_status_finished_all_held">Nichts Neues zu sichern · %1$d bereits in deinem Drive</string>
     <string name="synced_folders_status_finished_some_held">%1$d Dateien gesichert · %2$d bereits in deinem Drive</string>
     <string name="synced_folders_status_finished_with_failures">%1$d Dateien gesichert · %2$d konnten nicht hochgeladen werden</string>
-    <string name="synced_folders_status_finished_with_reason">%1$d Dateien gesichert · %2$d konnten nicht hochgeladen werden – %3$s</string>
-    <string name="synced_folders_status_finished_could_not_check">%1$d Dateien gesichert · %2$d warten – ob sie bereits gesichert sind, ließ sich nicht prüfen; neuer Versuch folgt</string>
-    <string name="synced_folders_status_paused_storage">Pausiert – kein Speicher</string>
-    <string name="synced_folders_status_paused_space">Pausiert – kein Platz mehr</string>
-    <string name="synced_folders_status_paused_metered">Pausiert – mobile Daten</string>
-    <string name="synced_folders_status_paused_charging">Pausiert – lädt nicht</string>
-    <string name="synced_folders_status_paused_network">Pausiert – keine Verbindung</string>
+    <string name="synced_folders_status_files_failed">%1$d Dateien konnten nicht hochgeladen werden. Sie werden erneut versucht.</string>
+    <string name="synced_folders_status_folder_unreadable">Ein gewählter Ordner lässt sich nicht öffnen. Entferne ihn und füge ihn erneut hinzu.</string>
+    <string name="synced_folders_status_finished_with_reason">%1$d Dateien gesichert · %2$d konnten nicht hochgeladen werden: %3$s</string>
+    <string name="synced_folders_status_finished_could_not_check">%1$d Dateien gesichert · %2$d warten. Ob sie bereits gesichert sind, ließ sich nicht prüfen. Neuer Versuch folgt.</string>
+    <string name="synced_folders_status_paused_storage">Pausiert: kein Speicher</string>
+    <string name="synced_folders_status_paused_space">Pausiert: kein Platz mehr</string>
+    <string name="synced_folders_status_paused_metered">Pausiert: mobile Daten</string>
+    <string name="synced_folders_status_paused_charging">Pausiert: lädt nicht</string>
+    <string name="synced_folders_status_paused_network">Pausiert: keine Verbindung</string>
     <string name="synced_folders_status_paused_waiting_one">%1$s · 1 Datei wartet</string>
     <string name="synced_folders_status_paused_waiting">%1$s · %2$d Dateien warten</string>
-    <string name="synced_folders_status_paused_by_user">Pausiert – du hast die Sicherung gestoppt</string>
+    <string name="synced_folders_status_paused_by_user">Pausiert: Du hast die Sicherung gestoppt</string>
     <string name="synced_folders_back_up_now">Jetzt sichern</string>
     <string name="synced_folders_override_metered_title">Dieses Mal mobile Daten verwenden?</string>
     <string name="synced_folders_override_metered_body">„Nur über WLAN“ bleibt aktiviert. Diese Sicherung verwendet jetzt mobile Daten; spätere warten wieder auf WLAN.</string>
@@ -342,21 +380,28 @@
     <string name="manage_access_member_you">Du</string>
     <string name="manage_access_invite_link_row">Einladungslink</string>
     <string name="manage_access_status_invited">Eingeladen</string>
-    <string name="manage_access_status_accepted_confirm">Angenommen – zum Bestätigen tippen</string>
-    <string name="manage_access_status_compromised">Link kompromittiert – sende eine neue Einladung</string>
+    <string name="manage_access_status_accepted_confirm">Angenommen. Zum Bestätigen tippen.</string>
+    <string name="manage_access_status_compromised">Link kompromittiert. Sende eine neue Einladung.</string>
     <string name="manage_access_revoke">Widerrufen</string>
     <string name="manage_access_invite_someone">Jemanden einladen</string>
     <string name="manage_access_empty_title">Noch hat niemand sonst Zugriff</string>
     <string name="manage_access_empty_body">Füge jemanden hinzu, mit dem du verbunden bist, oder lade über die Schaltfläche + jemand Neues ein.</string>
     <string name="manage_access_role_member">Mitglied</string>
-    <string name="manage_access_role_invited">Eingeladen – wartet auf Annahme</string>
+    <string name="manage_access_role_invited">Eingeladen, wartet auf Annahme</string>
     <string name="manage_access_grant_action">Einem Kontakt Zugriff gewähren</string>
     <string name="manage_access_grant_picker_title">Wer soll Zugriff erhalten?</string>
     <string name="manage_access_grant_picker_empty">Noch keine verbundenen Kontakte. Lade zuerst über die Schaltfläche + jemanden ein.</string>
     <string name="manage_access_grant_error">Zugriff konnte nicht gewährt werden: %1$s</string>
     <string name="manage_access_sharing">Ordner wird freigegeben …</string>
+    <string name="manage_access_live_notice">Dateien, die du diesem Ordner später hinzufügst, werden ebenfalls geteilt. Änderungen und Löschungen erreichen alle mit Zugriff.</string>
+    <string name="manage_access_live_notice_backup">Dieser Ordner enthält deine Kamera-Sicherung. Später gesicherte Fotos werden ebenfalls geteilt.</string>
     <string name="manage_access_share_error">Ordner konnte nicht freigegeben werden: %1$s</string>
     <string name="manage_access_remove">Entfernen</string>
+    <string name="manage_access_remove_title">%1$s entfernen?</string>
+    <string name="manage_access_remove_title_unnamed">Diese Person entfernen?</string>
+    <string name="manage_access_remove_body_member">Diese Person kann dann nichts mehr aus diesem Ordner abrufen. Tenshu entfernt seine Kopie, sobald ihre App das nächste Mal eine Verbindung herstellt, aber gespeicherte Dateien kann sie behalten haben.</string>
+    <string name="manage_access_remove_body_invited">Soweit dieses Gerät weiß, ist diese Person noch nicht beigetreten. Ihre Einladung funktioniert dann nicht mehr. Falls sie schon beigetreten ist, entfernt Tenshu seine Kopie, sobald ihre App das nächste Mal eine Verbindung herstellt, aber gespeicherte Dateien kann sie behalten haben.</string>
+    <string name="manage_access_remove_cancel">Abbrechen</string>
     <string name="manage_access_removing">Wird entfernt…</string>
     <string name="manage_access_remove_error">Mitglied konnte nicht entfernt werden: %1$s</string>
 
@@ -375,7 +420,7 @@
     <string name="invite_link_one_session">Dieser Link wird nur einmal angezeigt. Um ihn später erneut weiterzugeben, widerrufe ihn und erstelle einen neuen.</string>
     <string name="invite_link_error">Der Einladungslink konnte nicht erstellt werden: %1$s</string>
 
-    <string name="contact_prompt_banner">Eine Einladung wurde angenommen – bestätige deinen neuen Kontakt</string>
+    <string name="contact_prompt_banner">Eine Einladung wurde angenommen. Bestätige deinen neuen Kontakt</string>
     <string name="contact_prompt_header">„%1$s“ hat deine Einladung angenommen</string>
     <string name="contact_prompt_claim_note">Diesen Namen hat die Person selbst gewählt.</string>
     <string name="contact_prompt_unnamed">Neuer Kontakt</string>
@@ -400,7 +445,7 @@
     <string name="redeem_invite_name_label">Dein Name, wie die Person ihn sieht</string>
     <string name="redeem_invite_name_note">Wird mit der einladenden Person geteilt, damit sie weiß, wer sich verbindet.</string>
     <string name="redeem_invite_confirm">Verbinden</string>
-    <string name="redeem_invite_waiting">Warten auf Bestätigung – du kannst das hier schließen, wir prüfen weiter.</string>
+    <string name="redeem_invite_waiting">Warten auf Bestätigung. Du kannst das hier schließen, wir prüfen weiter.</string>
     <string name="redeem_invite_waiting_row">Warten auf Bestätigung…</string>
     <string name="redeem_invite_accepted_title">Ihr seid verbunden</string>
     <string name="redeem_invite_accepted_body">„%1$s“ ist jetzt ein Kontakt. Schlüssel der Person: %2$s</string>
@@ -424,4 +469,36 @@
          The acceptance is retried meanwhile; the free tier counts. -->
     <string name="shared_with_me_needs_account">Erstelle ein kostenloses Konto, um diesem Ordner beizutreten. Du hast angenommen; er öffnet sich, sobald du ein Konto hast.</string>
     <string name="shared_with_me_needs_account_action">Control öffnen</string>
+    <string name="shared_ended_notice">Du hast keinen Zugriff mehr auf %1$s. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen.</string>
+    <string name="shared_ended_notice_unnamed">Du hast keinen Zugriff mehr auf diesen Ordner. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen.</string>
+    <string name="shared_ended_notice_dismiss">OK</string>
+    <string name="shared_ended_notice_stopped">%1$s wird nicht mehr mit dir geteilt. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen.</string>
+    <string name="shared_ended_notice_stopped_unnamed">Dieser Ordner wird nicht mehr mit dir geteilt. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen.</string>
+    <string name="shared_ended_notice_left">Du hast %1$s verlassen. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen.</string>
+    <string name="shared_ended_notice_left_unnamed">Du hast diesen Ordner verlassen. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen.</string>
+    <string name="shared_with_me_leave">Verlassen</string>
+    <string name="shared_with_me_leave_title">%1$s verlassen?</string>
+    <string name="shared_with_me_leave_body">Der Ordner wird von deinen Geräten entfernt. Um ihn zurückzubekommen, bräuchtest du eine neue Einladung.</string>
+    <string name="shared_with_me_leave_cancel">Abbrechen</string>
+    <string name="shared_with_me_leave_error">Ordner konnte nicht verlassen werden: %1$s</string>
+    <string name="shared_with_me_closing">Dieser Ordner ist ab dem %1$s nicht mehr verfügbar.</string>
+    <string name="shared_with_me_unavailable">%1$s ist nicht mehr verfügbar</string>
+    <string name="shared_with_me_remove_from_device">Von diesem Gerät entfernen</string>
+    <string name="shared_with_me_remove_title">%1$s von diesem Gerät entfernen?</string>
+    <string name="shared_with_me_remove_body">Die Kopie dieses Ordners auf diesem Gerät wird gelöscht. Dateien, die du anderswo gespeichert hast, bleiben erhalten.</string>
+    <string name="shared_with_me_remove_cancel">Abbrechen</string>
+    <string name="shared_with_me_remove_error">Ordner konnte nicht entfernt werden: %1$s</string>
+    <string name="manage_access_stop_sharing">Teilen beenden</string>
+    <string name="manage_access_stop_title">Teilen von %1$s beenden?</string>
+    <string name="manage_access_stop_body_one">Eine Person verliert sofort den Zugriff. Tenshu entfernt seine Kopie von ihren Geräten, sobald ihre Apps das nächste Mal eine Verbindung herstellen, aber gespeicherte Dateien kann sie behalten haben. Deine eigenen Dateien bleiben, wie sie sind. Du kannst das 7 Tage lang rückgängig machen.</string>
+    <string name="manage_access_stop_body_people">%1$d Personen verlieren sofort den Zugriff. Tenshu entfernt seine Kopie von ihren Geräten, sobald ihre Apps das nächste Mal eine Verbindung herstellen, aber gespeicherte Dateien können sie behalten haben. Deine eigenen Dateien bleiben, wie sie sind. Du kannst das 7 Tage lang rückgängig machen.</string>
+    <string name="manage_access_stop_body_nobody">Noch niemand hat Zugriff. Deine eigenen Dateien bleiben, wie sie sind. Du kannst das 7 Tage lang rückgängig machen.</string>
+    <string name="manage_access_stop_confirm">Teilen beenden</string>
+    <string name="manage_access_stop_cancel">Abbrechen</string>
+    <string name="manage_access_stopped_no_date">Teilen beendet. Du kannst das einige Tage lang rückgängig machen.</string>
+    <string name="manage_access_stopped">Teilen beendet. Rückgängig machen bis %1$s.</string>
+    <string name="manage_access_stopped_undo">Rückgängig</string>
+    <string name="manage_access_stopped_undo_pending">Das Rückgängigmachen wartet auf eine Verbindung.</string>
+    <string name="manage_access_stopped_undo_note">Danach ist der Ordner mit niemandem geteilt. Lade Personen erneut ein, um ihnen Zugriff zu geben.</string>
+    <string name="manage_access_stop_error">Teilen konnte nicht beendet werden: %1$s</string>
 </resources>

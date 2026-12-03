@@ -9,6 +9,7 @@ import app.tenshu.contacts.data.RepositoryResult
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.ContactDetails
 import app.tenshu.contacts.model.ContactField
+import app.tenshu.liststate.ListLoadState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -17,6 +18,8 @@ import kotlinx.coroutines.launch
 data class ContactDetailUiState(
     val contact: Contact? = null,
     val loaded: Boolean = false,
+    /** The latest read failed; shown in place of the contact only while nothing has loaded. */
+    val loadFailed: Boolean = false,
     /** The rename dialog. */
     val renaming: Boolean = false,
     val draftName: String = "",
@@ -77,8 +80,20 @@ class ContactDetailViewModel(
 
     init {
         viewModelScope.launch {
-            repository.contact(personId).collect { v ->
-                _uiState.update { it.copy(contact = v, loaded = true) }
+            // The whole read, not `contact(personId)`: that one waits for an answer, and a failed
+            // read must reach this screen rather than leave it loading.
+            repository.contacts().collect { read ->
+                when (read) {
+                    is ListLoadState.Loaded -> _uiState.update { state ->
+                        state.copy(
+                            contact = read.items.firstOrNull { it.personId == personId },
+                            loaded = true,
+                            loadFailed = false,
+                        )
+                    }
+                    ListLoadState.Failed -> _uiState.update { it.copy(loadFailed = true) }
+                    ListLoadState.Loading -> Unit
+                }
             }
         }
     }

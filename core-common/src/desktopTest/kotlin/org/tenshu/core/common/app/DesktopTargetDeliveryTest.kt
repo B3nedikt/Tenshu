@@ -94,4 +94,37 @@ class DesktopTargetDeliveryTest {
         // waiting forever on a boot that failed. `runTest` skips the delay, so this is instant.
         assertNull(delivery.deliver("app.tenshu.drive", request(), Recording()))
     }
+
+    @Test
+    fun theHostIsDeliveredInProcessAndNeverLaunchedOrAwaited() = runTest {
+        // ⚠⚠ Control's window is in the daemon and never connects over the socket, so the normal
+        // path would `open -b` itself and then wait ten seconds for a connection that never comes.
+        val launched = mutableListOf<String>()
+        val here = mutableListOf<OpenTargetRequest>()
+        val delivery = desktopTargetDelivery(
+            connectionFor = { null },
+            launch = { launched += it; true },
+            hostAppId = "app.tenshu.control",
+            deliverHere = { here += it; true },
+        )
+
+        val outcome = delivery.deliver("app.tenshu.control", request(), Recording())
+
+        assertEquals(1, here.size)
+        assertEquals(emptyList(), launched)
+        assertNull(outcome?.launchTicketId)
+        assertEquals(true, outcome != null)
+    }
+
+    @Test
+    fun aHostThatCannotTakeTheRequestIsALaunchFailure() = runTest {
+        val delivery = desktopTargetDelivery(
+            connectionFor = { null },
+            launch = { true },
+            hostAppId = "app.tenshu.control",
+            deliverHere = { false },
+        )
+
+        assertNull(delivery.deliver("app.tenshu.control", request(), Recording()))
+    }
 }

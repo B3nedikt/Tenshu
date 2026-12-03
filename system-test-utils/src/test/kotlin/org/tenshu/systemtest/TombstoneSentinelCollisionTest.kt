@@ -14,7 +14,7 @@ import kotlin.test.fail
  * wire value would again name a concrete type (and a future reader that trusted it would misread
  * every delete).
  *
- * Judged over the whole service graph this module wires ([serviceGraphConfigs], all twenty
+ * Judged over the whole service graph this module wires ([serviceGraphConfigs], all twenty-one
  * services, common and client halves), so a type added anywhere in that graph cannot collide
  * silently. Every id the registry can resolve is checked: schema-mapping keys, each schema's own
  * id, and relation ids.

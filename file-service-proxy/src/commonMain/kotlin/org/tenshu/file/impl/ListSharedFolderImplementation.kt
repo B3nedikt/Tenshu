@@ -1,5 +1,6 @@
 package org.tenshu.file.impl
 
+import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
@@ -12,6 +13,7 @@ import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.read
 import org.tenshu.core.entity.DataId
+import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.shared.SharedFile
 import org.tenshu.core.file.system.ListSharedFolder
 
@@ -50,7 +52,20 @@ internal class ListSharedFolderImplementation : AsyncOperationImplementation {
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        val children = executionContext.getArrayData(childrenRef)?.toList() ?: emptyList()
+        // ⚠⚠ Only rows whose CURRENT parent is this folder (`shared-realm-lifecycle.md` §4.1). The relation adds a
+        // row to its parent's array and never removes it, so a moved row is still in its old folder's array and a
+        // soft-deleted one ([SharedFile.REMOVED_PARENT]) in its last folder's. The array is where to look, the row is
+        // what decides.
+        if (parentFileId.get() == SharedFile.REMOVED_PARENT) return SimpleTList(emptyList<Data>()) as T
+        val children = (executionContext.getArrayData(childrenRef)?.toList() ?: emptyList())
+            .filter { currentParentOf(it) == parentFileId.get() }
         return SimpleTList(children) as T
+    }
+
+    /** The row's own `parentFileId`, whichever shape the store returned it in; null if unreadable. */
+    private fun currentParentOf(row: Data): String? = when (row) {
+        is Entity<*> -> runCatching { row.getFieldValue<TString>(SharedFile.Field.PARENT_FILE_ID).get() }.getOrNull()
+        is Composite -> runCatching { row.getField<TString>(SharedFile.Field.PARENT_FILE_ID).get() }.getOrNull()
+        else -> null
     }
 }

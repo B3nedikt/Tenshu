@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class DesktopFolderEnumerationTest {
@@ -14,6 +15,46 @@ class DesktopFolderEnumerationTest {
     @AfterTest
     fun cleanup() {
         root.deleteRecursively()
+    }
+
+    private fun mount() = java.io.File(root, "Library/CloudStorage/TenshuDrive-TenshuDrive/Photos").apply {
+        mkdirs()
+        resolve("in-the-realm.jpg").writeText("x")
+    }
+
+    @Test
+    fun theMountOrAFolderInsideIt_isRefused() = runTest {
+        val photos = mount()
+        val delegate = DesktopFilesRepositoryPlatformDelegate()
+
+        assertFailsWith<OwnDriveLocationException> { delegate.listFolderEntries(photos.path) }
+        assertFailsWith<OwnDriveLocationException> { delegate.listFolderEntries(photos.parent) }
+    }
+
+    @Test
+    fun aSymlinkToTheMount_isRefused() = runTest {
+        val link = root.resolve("Holiday").toPath()
+        Files.createSymbolicLink(link, mount().toPath())
+
+        assertFailsWith<OwnDriveLocationException> {
+            DesktopFilesRepositoryPlatformDelegate().listFolderEntries(link.toString())
+        }
+    }
+
+    @Test
+    fun aParentOfTheMount_uploadsItsOwnFiles_butNothingFromTheMount() = runTest {
+        val photos = mount()
+        java.io.File(root, "keep.jpg").writeText("x")
+        val linkedDir = root.resolve("linked-dir").toPath()
+        val linkedFile = root.resolve("linked.jpg").toPath()
+        Files.createSymbolicLink(linkedDir, photos.toPath())
+        Files.createSymbolicLink(linkedFile, photos.resolve("in-the-realm.jpg").toPath())
+
+        val paths = DesktopFilesRepositoryPlatformDelegate().listFolderEntries(root.path)
+            .entries.map { it.relativePath }
+
+        assertTrue("keep.jpg" in paths)
+        assertTrue(paths.none { "TenshuDrive-" in it || "in-the-realm" in it || "linked" in it }, "$paths")
     }
 
     @Test

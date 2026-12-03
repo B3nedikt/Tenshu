@@ -94,12 +94,13 @@ import org.tenshu.core.file.system.createFolder
 import org.tenshu.core.file.system.deleteFile
 import org.tenshu.core.file.system.evictFileBytes
 import org.tenshu.core.file.system.hasLocalData
+import org.tenshu.core.file.system.isDotSegmentRefusal
 import org.tenshu.core.file.system.listPlacements
 import org.tenshu.core.file.system.listSharedFolder
 import org.tenshu.core.file.system.moveFile
 import org.tenshu.core.file.system.mountSharedRealm
-import org.tenshu.core.file.system.readSharedFile
 import org.tenshu.core.file.system.shareFolderIntoRealm
+import org.tenshu.file.client.FolderShareAttempts
 import org.tenshu.core.fold
 import org.tenshu.core.get
 import org.tenshu.core.resolve
@@ -120,6 +121,7 @@ import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncHealth
 import org.tenshu.sync.fencedServices
 import org.tenshu.sync.client.syncService
+import org.tenshu.sync.getEndedSharedRealms
 import org.tenshu.sync.closeContentStream
 import org.tenshu.sync.createSharedRealm
 import org.tenshu.sync.openContentStream
@@ -136,6 +138,8 @@ class TenshuFilesRepository(
     private val logUnexpectedError: LogUnexpectedErrorUseCase,
     private val delegate: FilesRepositoryPlatformDelegate
 ) : FilesRepository {
+
+    private val folderShareAttempts = FolderShareAttempts()
 
     override suspend fun uploadFile(
         uriString: String,
@@ -288,6 +292,41 @@ class TenshuFilesRepository(
                 )
             }
             .flowOn(Dispatchers.Default)
+    }
+
+    override suspend fun filesAt(paths: List<String>): List<FileModel>? {
+        val rows = mutableListOf<FileModel>()
+        for (path in paths.distinct()) {
+            // The parent's listing holds the row, so this is a direct-child key probe — the shape
+            // `getRemoteFile` uses. A whole-drive `traverse()` here would be a second full scan on
+            // every search, on top of the name search's own.
+            val result = client.fileService.defaultFileSystem.root
+                .files
+                .navigateTo(path.substringBeforeLast('/'))
+                .search<File> { this.path equalTo path }
+                .select {
+                    fields(File.Field.PATH)
+                    relations(
+                        File.Category,
+                        File.Size,
+                        File.CreatedAt,
+                        File.LastModifiedAt,
+                        File.ContentModifiedAt,
+                        Folder.FileCount,
+                    )
+                }
+                .resolve()
+            when (result) {
+                is TResult.Success -> result.value?.let { rows += fileMapper.map(it) }
+                else -> {
+                    // ⚠⚠ Only "no such file or folder" is an absent row. Anything else is a read
+                    // that failed, and the answer is then `null` — never the rows gathered so far.
+                    val error = (result as? TResult.Failure<*>)?.error
+                    if (error !is NotFoundError) return null
+                }
+            }
+        }
+        return rows
     }
 
     override fun fileDetails(path: String): Flow<FileDetailsModel?> {
@@ -480,6 +519,8 @@ class TenshuFilesRepository(
         // client-side. See docs/proposals/drive-folder-upload.md.
         val listing = try {
             delegate.listFolderEntries(uriString)
+        } catch (_: OwnDriveLocationException) {
+            return RepositoryResult.Error(RepositoryError.OwnDriveLocation)
         } catch (e: Throwable) {
             return RepositoryResult.Error(RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED))
         }
@@ -770,7 +811,7 @@ class TenshuFilesRepository(
             onFailure = { error ->
                 val repositoryError = when (error) {
                     is AlreadyExistsError -> RepositoryError.AlreadyExists
-                    else -> RepositoryError.Unknown(error.errorCopyKey())
+                    else -> error.dotSegmentOrUnknown()
                 }
                 RepositoryResult.Error(repositoryError)
             }
@@ -821,6 +862,9 @@ class TenshuFilesRepository(
             )
     }
 
+    private fun TError.dotSegmentOrUnknown(): RepositoryError =
+        if (isDotSegmentRefusal()) RepositoryError.InvalidName else RepositoryError.Unknown(errorCopyKey())
+
     override suspend fun renameFile(path: String, newName: String): RepositoryResult<String> {
         val parentPath = path.substringBeforeLast("/")
         val newPath = if (parentPath.isEmpty()) "/$newName" else "$parentPath/$newName"
@@ -834,7 +878,7 @@ class TenshuFilesRepository(
                     is AlreadyExistsError -> RepositoryError.AlreadyExists
                     is StillSyncingError -> RepositoryError.StillSyncing
                     is MoveNeedsLocalBytesError -> RepositoryError.MoveNeedsLocalBytes
-                    else -> RepositoryError.Unknown(error.errorCopyKey())
+                    else -> error.dotSegmentOrUnknown()
                 }
                 RepositoryResult.Error(repositoryError)
             }
@@ -861,7 +905,7 @@ class TenshuFilesRepository(
                     is AlreadyExistsError -> RepositoryError.AlreadyExists
                     is StillSyncingError -> RepositoryError.StillSyncing
                     is MoveNeedsLocalBytesError -> RepositoryError.MoveNeedsLocalBytes
-                    else -> RepositoryError.Unknown(error.errorCopyKey())
+                    else -> error.dotSegmentOrUnknown()
                 }
                 RepositoryResult.Error(repositoryError)
             }
@@ -904,12 +948,19 @@ class TenshuFilesRepository(
 
     override suspend fun openStreamingContent(path: String): RepositoryResult<StreamingContentHandle> {
         // Personal-file resolve triple (drive-streaming-preview.md SQ8): the generic op can't see
-        // File, so we pass (File.ID, path, File.Data.id). The same op also serves shared files;
-        // this wrapper is the personal-file convenience the video preview uses.
+        // File, so we pass (File.ID, path, File.Data.id).
+        return openContentStream(entityType = File.ID, entityKey = path, propertyId = File.Data.id)
+    }
+
+    private suspend fun openContentStream(
+        entityType: String,
+        entityKey: String,
+        propertyId: String,
+    ): RepositoryResult<StreamingContentHandle> {
         return client.syncService.openContentStream(
-            entityType = File.ID,
-            entityKey = path,
-            propertyId = File.Data.id,
+            entityType = entityType,
+            entityKey = entityKey,
+            propertyId = propertyId,
         ).fold(
             onSuccess = { opening ->
                 RepositoryResult.Success(
@@ -1228,19 +1279,21 @@ class TenshuFilesRepository(
     override suspend fun shareFolder(folderPath: String): RepositoryResult<SharedFolderModel> {
         // Mode-B share = bootstrap a realm + populate it + self-mount, none of which
         // touches the personal folder (drive-shared-realm-file-model.md §3 D5).
-        val realmResult = client.syncService.createSharedRealm()
-        val realmId = realmResult.getOrNull()?.let { it as? TString }?.get()
-            ?: return RepositoryResult.Error(
-                RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED)
-            )
-
         // shareFolderIntoRealm returns null on success (Shape A) — only a Failure is
         // an error; a null value is the expected success shape.
-        val shareResult = client.fileService.defaultFileSystem
-            .shareFolderIntoRealm(folderPath = folderPath, realmId = realmId)
-        if (shareResult is org.tenshu.core.TResult.Failure) {
-            return RepositoryResult.Error(RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED))
-        }
+        var shareFailure: org.tenshu.core.TError? = null
+        val attempt = folderShareAttempts.attempt(
+            folderPath = folderPath,
+            ownedRealmIds = ::ownedRealmIds,
+            createRealm = { client.syncService.createSharedRealm().getOrNull()?.let { it as? TString }?.get() },
+            shareInto = { realmId ->
+                val result = client.fileService.defaultFileSystem.shareFolderIntoRealm(folderPath = folderPath, realmId = realmId)
+                shareFailure = (result as? org.tenshu.core.TResult.Failure)?.error
+                result !is org.tenshu.core.TResult.Failure
+            },
+        )
+        val realmId = (attempt as? FolderShareAttempts.Outcome.Shared)?.realmId
+            ?: return RepositoryResult.Error(RepositoryError.Unknown(shareFailureCopyKey(shareFailure)))
 
         // The sharer mounts the realm into their own FS too, so it shows in *Shared*.
         // name = the shared folder's name; parentPath = its personal-FS parent.
@@ -1312,7 +1365,11 @@ class TenshuFilesRepository(
         val result = client.fileService.defaultFileSystem.listSharedFolder(realmId, parentFileId)
         return result.fold(
             onSuccess = { children ->
-                val entries = (children?.toList() ?: emptyList()).map { sharedFile ->
+                // ⚠ Filtered here too, on the row's current parent (`shared-realm-lifecycle.md` §4.1): an older
+                // Control lists a moved or deleted row under its old folder, and this Drive may run against one.
+                val entries = (children?.toList() ?: emptyList())
+                    .filter { it.parentFileId.get() == parentFileId }
+                    .map { sharedFile ->
                     SharedFolderEntry(
                         fileId = sharedFile.fileId.get(),
                         name = sharedFile.name.get(),
@@ -1328,22 +1385,15 @@ class TenshuFilesRepository(
         )
     }
 
-    override suspend fun readSharedFile(realmId: String, fileId: String): RepositoryResult<ByteArray> {
-        val result = client.fileService.defaultFileSystem.readSharedFile(realmId, fileId)
-        return result.fold(
-            onSuccess = { data ->
-                val bytes = (data as? TByteArray)?.get()
-                    ?: return@fold RepositoryResult.Error(
-                        RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED)
-                    )
-                RepositoryResult.Success(bytes)
-            },
-            onFailure = { error ->
-                logUnexpectedError(error)
-                RepositoryResult.Error(RepositoryError.Unknown(error.errorCopyKey()))
-            },
+    override suspend fun openSharedFileStream(
+        realmId: String,
+        fileId: String,
+    ): RepositoryResult<StreamingContentHandle> =
+        openContentStream(
+            entityType = SharedFile.ID,
+            entityKey = SharedFile.compositeKey(realmId, fileId),
+            propertyId = SharedFile.DATA_PROPERTY_ID,
         )
-    }
 
     override suspend fun sharedWithMe(): RepositoryResult<List<InboundSharedRealm>> {
         // `wrapperName` is a suspend call, so we can't fold over the result (its
@@ -1354,9 +1404,14 @@ class TenshuFilesRepository(
             return RepositoryResult.Error(RepositoryError.Unknown(result.error.errorCopyKey()))
         }
         val memberships = (result as org.tenshu.core.TResult.Success).value?.toList() ?: emptyList()
+        // ⚠⚠ A folder whose access ended here can keep a synced membership row without its key (share lifecycle's final
+        // review, finding 7): Control names those, and they are left out. An older Control has no such op, and then every
+        // membership is listed, as before.
+        val ended = (client.syncService.getEndedSharedRealms() as? org.tenshu.core.TResult.Success)
+            ?.value?.toList()?.map { it.get() }?.toSet().orEmpty()
         val inbound = mutableListOf<InboundSharedRealm>()
         memberships
-            .filter { it.role.get() == SharedRealmMembership.Role.MEMBER }
+            .filter { it.role.get() == SharedRealmMembership.Role.MEMBER && it.sharedRealmId.get() !in ended }
             .forEach { membership ->
                 val realmId = membership.sharedRealmId.get()
                 inbound += InboundSharedRealm(sharedRealmId = realmId, name = wrapperName(realmId))
@@ -1374,7 +1429,7 @@ class TenshuFilesRepository(
             .listSharedFolder(realmId, SharedFile.ROOT_PARENT)
             .getOrNull()
             ?.toList()
-            ?.firstOrNull()
+            ?.firstOrNull { it.parentFileId.get() == SharedFile.ROOT_PARENT }
             ?.name?.get()
 }
 
@@ -1495,3 +1550,13 @@ private fun TList<File>.navigateTo(parentPath: String): TList<File> {
 
 /** How many of the newest notifications [TenshuFilesRepository.changesLost] looks through. */
 private const val CHANGE_LOST_WINDOW = 50
+
+/**
+ * The words for a failed share (SL-8's D1): an upload still running says so, since waiting for it is the remedy; any other
+ * failure keeps its own derived key. Pinned by `ShareFailureCopyKeyTest`.
+ */
+fun shareFailureCopyKey(error: org.tenshu.core.TError?): ErrorCopyKey = when {
+    error == null -> ErrorCopyKey.UNEXPECTED
+    org.tenshu.core.file.system.ShareFolderIntoRealm.Refusal.isContentNotUploaded(error) -> ErrorCopyKey.SHARE_CONTENT_UPLOADING
+    else -> error.errorCopyKey()
+}

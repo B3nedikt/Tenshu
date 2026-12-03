@@ -278,6 +278,8 @@ object DriveLocalRuntime {
             assembly.client.contactsRepository,
             assembly.client.membershipRepository,
         )
+        // A removed share's decrypted temp files go even if the user never opens Shared again.
+        DriveShareSurface.startEndedShareChecks()
         // P5: the real per-device preference seams (offline pinning + sync rules + the listing
         // display prefs — sort + list/grid view mode) over the same in-process client — the
         // `:preference-service` store replaces the Noop seams, so the choices survive navigation

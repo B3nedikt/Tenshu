@@ -115,10 +115,6 @@
     <string name="timeline_trip_offline_failed">Download fehlgeschlagen – tippe, um es erneut zu versuchen</string>
     <string name="timeline_trip_offline_failed_hint">Die Route funktioniert weiter – sie braucht nur weiterhin eine Netzwerkverbindung</string>
     <string name="timeline_trip_offline_kept">Die Kartenbereiche dieser Reise sind offline verfügbar</string>
-    <string name="timeline_storage_no_plan_text">Keine Synchronisierung – dieses Gerät hat keinen Speicherplan, deshalb bleiben deine Daten auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren.</string>
-    <string name="timeline_storage_full_text">Speicher voll – %1$s von %2$s belegt. Deine Daten bleiben auf diesem Gerät und es wird nichts gelöscht, aber sie können erst wieder synchronisiert werden, wenn du Platz freigibst oder mehr Speicher holst.</string>
-    <string name="timeline_storage_action">Speicher verwalten</string>
-    <string name="timeline_storage_setup_action">Speicher einrichten</string>
     <string name="timeline_control_unreachable_text">Tenshu Control ist nicht erreichbar – deine Timeline kann nicht geladen werden. Stell sicher, dass Control installiert ist und läuft.</string>
     <string name="timeline_control_open_action">Control öffnen</string>
     <string name="timeline_control_not_installed">Tenshu Control ist auf diesem Gerät nicht installiert. Deine Timeline liegt in Control, deshalb gibt es nichts anzuzeigen, bis Control installiert ist.</string>

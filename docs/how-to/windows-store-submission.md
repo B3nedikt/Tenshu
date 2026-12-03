@@ -224,8 +224,8 @@ the free plan's size) is made in all three. `store-listing.py` reads only locale
 - **Restricted capability `runFullTrust` — justification**: `store/<app>/windows/certification/full_trust_justification.txt`
   (draft, 🔑 to confirm).
 - **Notes for certification**: `store/<app>/windows/certification/notes.txt` — how to start without an account,
-  and the demo sign-in for sync. 🔑 Replace `<DEMO EMAIL>` / `<DEMO CODE>` at submission with the values App Review
-  Information uses (App Store Connect holds them, not the repo): Partner Center has no separate sign-in field. Drive's notes link Control's Store page.
+  and the demo sign-in for sync. 🔑 Replace `<DEMO EMAIL>` / `<DEMO CODE>` at submission with Microsoft's own review
+  sign-in (Keychain `commerce-review-address-microsoft` / `commerce-review-signin-code-microsoft`, `play-console-answers.md` §14), in Partner Center only, never in the repo: it has no separate sign-in field. Drive's notes link Control's Store page.
   ⚠ The certification tester installs from the Store, so Control must be **published (or in the same certification
   window)** before Drive's notes make sense — submit Drive after Control is live.
 

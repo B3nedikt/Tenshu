@@ -12,6 +12,7 @@ import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.compare
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
+import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.core.entity.get
 import org.tenshu.core.file.CreatedAt
 import org.tenshu.core.file.File
@@ -19,6 +20,7 @@ import org.tenshu.core.file.Folder
 import org.tenshu.core.file.LastModifiedAt
 import org.tenshu.core.file.Size
 import org.tenshu.core.time.HybridLogicalClock
+import org.tenshu.file.impl.deleteBytesOfRow
 import org.tenshu.sync.common.SemanticMerger
 import org.tenshu.sync.common.SubtreeReapOrdering
 import org.tenshu.sync.common.resolveListField
@@ -150,22 +152,165 @@ class FolderMerger(
         reapUnder(executionContext, folderId, point, ordering)
     }
 
+    /**
+     * [reapMembersDeletedAt] in bounded slices: the same members, by the same rules, each slice at most
+     * [maxRows] units — a member examined, a member deleted, or a row of the subtree that delete would
+     * cascade through.
+     *
+     * ⚠⚠ Two costs, both bounded here. A re-created folder can hold thousands of **survivors** (the new
+     * copy's members), each examined for its version; and an old subfolder's delete cascades through
+     * its whole subtree in `DeletedFolderSubtreeReaper`. Run whole inside the tombstone's transaction,
+     * either one ran past the iOS replica's `HOLD_MAX`. A reaped subfolder's subtree is therefore drained
+     * ahead of its delete ([ExecutionContext.drainDeleteCascadeSlice]), within this slice's budget.
+     *
+     * ⚠ The cursor resumes each folder **after the last survivor's hash**, not at a position: between
+     * slices a peer's write may remove a member above it, which would shift a position and skip one. A
+     * survivor that has gone since restarts that folder from the top, which only costs a rescan.
+     */
+    override fun reapMembersDeletedAtSlice(
+        executionContext: ExecutionContext,
+        data: Data,
+        point: HybridLogicalClock,
+        ordering: SubtreeReapOrdering,
+        maxRows: Int,
+        cursor: Any?,
+    ): Any? {
+        val folderId = executionContext.getDataId(data) as? DataId.EntityDataId ?: return null
+        val frames = (cursor as? ReapCursor)?.frames ?: ArrayDeque<ReapFrame>().apply { add(ReapFrame(folderId)) }
+        var left = maxRows
+        while (frames.isNotEmpty()) {
+            if (left <= 0) return ReapCursor(frames)
+            val frame = frames.last()
+            val listRef = listRefOf(executionContext, frame.folderId)
+            val hashes = runCatching { executionContext.database.getArrayMemberHashes(listRef) }.getOrNull()
+            if (hashes == null) {
+                // No list row (a leaf), or a store without hash lists: the unbounded walk, as before.
+                reapUnder(executionContext, frame.folderId, point, ordering)
+                frames.removeLast()
+                continue
+            }
+            val start = frame.anchor.resumeIndex(hashes)
+            if (start >= hashes.size) {
+                frames.removeLast()
+                continue
+            }
+            val covered = minOf(left, hashes.size - start)
+            val window = runCatching {
+                executionContext.database.getArrayDataWindow(listRef, offset = start, limit = covered)?.toList().orEmpty()
+            }.getOrNull()
+            if (window == null) {
+                // ⚠⚠ A failed read is not "all dangling". Stepping past would leave old members listed for
+                // good: the page is acknowledged, so the tombstone is not served again. The old walk.
+                reapWholeFrame(executionContext, frames, point, ordering)
+                continue
+            }
+            if (window.isEmpty()) {
+                // Every member in range is dangling (its row gone), or unreadable: step past them.
+                frame.anchor.at(start + covered - 1, hashes[start + covered - 1])
+                // ⚠ Charged per position: each is a read that missed, and `covered` never exceeds the budget.
+                left -= covered
+                continue
+            }
+            // The window is the range in order, less its dangling members: each member is found at its
+            // raw position by hash, walking forward. `reaped` counts the rows this window took out ahead
+            // of the current one, which moved it left in the stored list.
+            var raw = start
+            var reaped = 0
+            for (member in window) {
+                if (left <= 0) return ReapCursor(frames)
+                left--
+                val anyId = executionContext.getDataId(member)
+                val hash = anyId?.getDataIdHash()
+                val from = raw
+                while (hash != null && raw < start + covered && hashes[raw] != hash) raw++
+                if (hash == null || raw >= start + covered) {
+                    // ⚠ Cannot place it, so cannot step past it. Stopping would leave the rest listed for
+                    // good (the page is acknowledged, the tombstone not served again): the old walk.
+                    println("WARN FolderMerger: cannot place a member of ${frame.folderId}; walking it whole")
+                    reapWholeFrame(executionContext, frames, point, ordering)
+                    break
+                }
+                // Dangling members stepped past on the way are charged too.
+                left -= raw - from
+                val position = raw - reaped
+                raw++
+                val memberId = anyId as? DataId.StringDataId
+                if (memberId == null) {
+                    // Not a file id: skipped, as [reapUnder] skips it.
+                    frame.anchor.at(position, hash)
+                    continue
+                }
+                val version = ordering.versionOf(memberId)
+                if (version == null || version.compare(point) > 0) {
+                    // Kept (see [reapMembersDeletedAt]); a kept subfolder is walked next, depth first.
+                    frame.anchor.at(position, hash)
+                    if (version != null && member.isFolder()) {
+                        frames.add(ReapFrame(memberId))
+                        break
+                    }
+                    continue
+                }
+                ordering.recordReap(memberId, point)
+                left -= executionContext.drainDeleteCascadeSlice(memberId, WriteOrigin.SYNC_INGEST, left)
+                // Its subtree may not be drained yet: the next slice examines it again and carries on.
+                if (left <= 0) return ReapCursor(frames)
+                removeAndDelete(executionContext, listRef, memberId)
+                reaped++
+                left--
+            }
+        }
+        return null
+    }
+
+    /** The unbounded [reapUnder] for the innermost folder, which is then done. */
+    private fun reapWholeFrame(
+        executionContext: ExecutionContext,
+        frames: ArrayDeque<ReapFrame>,
+        point: HybridLogicalClock,
+        ordering: SubtreeReapOrdering,
+    ) {
+        reapUnder(executionContext, frames.removeLast().folderId, point, ordering)
+    }
+
+    /** One folder of a resumable reap, resuming at its [anchor] (see [ListAnchor]). */
+    private class ReapFrame(val folderId: DataId.EntityDataId) {
+        val anchor = ListAnchor()
+    }
+
+    private class ReapCursor(val frames: ArrayDeque<ReapFrame>)
+
+    private fun listRefOf(executionContext: ExecutionContext, folderId: DataId.EntityDataId) = ArrayDatabaseReference(
+        arrayId = DataId.EntityFieldDataId.create(
+            context = executionContext.context,
+            type = TList.ID,
+            parentEntity = folderId,
+            fieldRef = Folder.Fields.FILES,
+        ),
+        isEntity = false,
+        elementSchemaId = File.ID,
+    )
+
+    private fun Data.isFolder(): Boolean = this is Folder || (this is Entity<*> && type.get() == Folder.ID)
+
+    /** A reaped member's removal, after its reap point is recorded: out of the list, bytes, then row. */
+    private fun removeAndDelete(executionContext: ExecutionContext, listRef: ArrayDatabaseReference, memberId: DataId.StringDataId) {
+        // Ingest origin: this replays a peer's delete, and must not broadcast as a new edit.
+        executionContext.database.removeFromArray(reference = listRef, dataId = memberId, origin = WriteOrigin.SYNC_INGEST)
+        // Bytes first, as `DeletedFolderSubtreeReaper` does: after the row is gone nothing else knows
+        // the path, and this delete is not ingest-origin, so no orphaned-bytes record is made either. A
+        // no-op for a folder (its subtree's leaves are the reaper's).
+        fileDatabase?.deleteBytesOfRow(memberId.keyValue.get())
+        // Default origin, as `DeletedFolderSubtreeReaper` deletes a reaped member.
+        executionContext.deleteData(memberId)
+    }
+
     private fun reapUnder(
         executionContext: ExecutionContext,
         folderId: DataId.EntityDataId,
         point: HybridLogicalClock,
         ordering: SubtreeReapOrdering,
     ) {
-        val listRef = ArrayDatabaseReference(
-            arrayId = DataId.EntityFieldDataId.create(
-                context = executionContext.context,
-                type = TList.ID,
-                parentEntity = folderId,
-                fieldRef = Folder.Fields.FILES,
-            ),
-            isEntity = false,
-            elementSchemaId = File.ID,
-        )
+        val listRef = listRefOf(executionContext, folderId)
         // Snapshot: the loop below edits the list it walks. A leaf has no list row and ends here.
         val members = runCatching { executionContext.database.getArrayData(listRef)?.toList() }
             .getOrNull() ?: return
@@ -177,18 +322,7 @@ class FolderMerger(
                 version.compare(point) > 0 -> reapUnder(executionContext, memberId, point, ordering)
                 else -> {
                     ordering.recordReap(memberId, point)
-                    // Ingest origin: this replays a peer's delete, and must not broadcast as a new edit.
-                    executionContext.database.removeFromArray(
-                        reference = listRef,
-                        dataId = memberId,
-                        origin = WriteOrigin.SYNC_INGEST,
-                    )
-                    // Bytes first, as `DeletedFolderSubtreeReaper` does: after the row is gone nothing
-                    // else knows the path, and this delete is not ingest-origin, so no orphaned-bytes
-                    // record is made either. A no-op for a folder (its subtree's leaves are the reaper's).
-                    fileDatabase?.deleteFile(memberId.keyValue.get())
-                    // Default origin, as `DeletedFolderSubtreeReaper` deletes a reaped member.
-                    executionContext.deleteData(memberId)
+                    removeAndDelete(executionContext, listRef, memberId)
                 }
             }
         }

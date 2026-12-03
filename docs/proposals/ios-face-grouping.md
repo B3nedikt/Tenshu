@@ -1,5 +1,10 @@
 # Face grouping on iOS — People in Photos (PIO-8, IN-6 F5)
 
+**⭐ Flipped 2026-11-29: `TENSHU_PHOTOS_FACES` is `YES`** in `photos-ios/project.yml`
+(`PhotosBuildFlagsDeclaredTest.facesAreDeclaredAndOn`), after the F8 device pass on the iPhone 17e
+([§17.7](#177-f8-as-run-2026-11-28--29)), with waivers recorded there. The status below is the
+pre-flip history.
+
 **Status:** v0.9, 2026-11-10. Design, plus the **F1a host spike: ⭐ GO** (§10), **the F1b phone spike:
 ⭐ GO** (§11), **F2 built and published** (§12), **F3 built** (§13), **F4 built** (§14), **F5 built,
 bound behind `TENSHU_PHOTOS_FACES` = `NO`** (§15; A40 amended) and **F6 built, flag still off** (§16:
@@ -450,10 +455,10 @@ These are targets, not measurements [I]:
 ### 6.2 The gate: reuse D12's shape, with a key of its own
 
 - **Static gate.** Faces are offered only where AI-L's `AiStaticGates.decide` admits the phone
-  (iOS 17+, `physicalMemory` ≥ the threshold) **and** a separate face build flag is on.
+  (iOS 26+, `physicalMemory` ≥ the threshold) **and** a separate face build flag is on.
   - The threshold is `PLACEHOLDER_MIN_PHYSICAL_MEMORY_BYTES` = 6.5 GiB today
     (`AiStaticGates.kt:31,52`) [C], and is re-set from the combined footprint in §6.1.
-  - ⚠ Photos' iOS 16 floor stays; faces, like AI-L, start at 17 [D: D12 ⓪].
+  - ⚠ Photos' iOS 16 floor stays; faces, like AI-L, start at 26 [D: D12 ⓪, raised from 17 on 2026-11-26].
 - **Runtime preflight**, after the download and before the first pass. It is keyed on a **face
   preflight key**: the embedder digest, compute units, OS build, Vision revision, `PREFLIGHT_REVISION`
   and the app build. It runs on sessions opened outside the registry, as SigLIP's does [D: §14.2]:
@@ -1411,7 +1416,7 @@ Applied by a script, one at a time, the file restored after each run (`--rerun`,
 | `FaceTemplateCustody`: SigLIP's file accepted | `itKeepsItsFingerprintInTheFaceSlotsFileAndNeverInSearchs` |
 | `FaceTemplateCustody`: the file written before the clear | `aClearThatThrowsLeavesTheOldFileAndNothingUsable` |
 | `faceBackendOver`: any slot accepted (F4's guard, re-run) | `theFaceBackendRefusesSearchsReadiness` |
-| `TENSHU_PHOTOS_FACES: "YES"` in `project.yml` | `facesAreDeclaredAndOff` |
+| `TENSHU_PHOTOS_FACES: "YES"` in `project.yml` (now the shipping value) | `facesAreDeclaredAndOn` |
 
 ⚠ Not pinned on its own: `realmUsable` inside the face readiness's `storesUsable`. Every route to a
 template (`faceGroups`, the pass) already stands behind the realm gate first, so removing it changes
@@ -1751,3 +1756,36 @@ titled, *Add another person*, never *Rename*; Mia's face once this phone has clu
   pass endings, not the library watch. ⚠ Still owed on the phone: a pass with the tab shown redraws when
   it ends, and a return after one walks (`Collections ->` timings, not `walk=skipped (clean)`). The pass
   line's new `faces=` field says whether the face half ran at all.
+
+### 17.7 F8 as run (2026-11-28 / 29)
+
+On the maintainer's iPhone 17e (iOS 26.6.1), all ten apps from master, Photos built with
+`TENSHU_PHOTOS_FACES=YES`, in the demo realm (the store-capture library, 114 indexable photos), with a
+OnePlus (Android 17) paired into the same realm for the round-trip.
+
+**Shown:**
+- **Real faces, from real rungs.** Face switch on, *Index now*: 114 photos, `facesFound=24
+  facesEmbedded=24`, no failures, 85 s. People draws face crops cut from the synced previews.
+- **Each empty-state line for real**: consent off, then *"People appear after… Tap Index now"* with the
+  Open Settings → Models button, then people once the pass ended.
+- **Withdrawal deletes `faces.log`** and leaves `pets.log` untouched (container listing before and after).
+- **Faces and pets are independent switches**: face off and on again left the pet switch on both times.
+- **Names round-trip**: the realm's names show on the OnePlus. A rename on the iPhone (F6c-1, built the
+  same day, `photos-people-and-pets.md` F6c-1) reached the OnePlus with the old name gone.
+- People refreshes after a pass that writes clusters: shown by the pass ending and the tab redrawing.
+
+**Waived, by the maintainer:**
+- The Benedikt suggestion case (F6c-s on the phone): the demo realm has no "Benedikt" photographs.
+- *A realm reset clears it with Photos not running*: skipped.
+- The floor-class phone (unsuitable verdict) and an OS-build change re-indexing (FD9): neither at hand.
+
+**Found, and where it went:**
+- ⚠ Twice a switch was stored differently from what the screen showed (the pet switch read off after a
+  session in which only the face switch was touched; a first face switch-off that did not land). Not
+  reproduced in a deliberate repro. Open; if it recurs, start at `ModelFeatureScreen`'s toggle binding
+  and `ModelsViewModel.persistConsent`.
+- People's status line does not refresh when the face switch changes (only a relaunch or a pass end).
+- A grouped card with a face is round, one without is a rounded square: intended (F7), looks uneven.
+- On the OnePlus: a realm join left Control without its root folder until a restart ("Couldn't load
+  people"), fixed by `RootFolderSeed`.
+

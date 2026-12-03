@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ADVANCE_MS } from '../src/landing/carousel/carouselModel.ts'
 import { buildSupportSite } from './generate.ts'
+import { STORIES } from './stories.ts'
 import { loadSupportChrome } from './loadChrome.ts'
 
 const site = await buildSupportSite({ chrome: await loadSupportChrome('test') })
@@ -55,6 +56,9 @@ describe('the hub carousel', () => {
     expect(document.querySelectorAll('.hub-stage > [data-hub-panel]')).toHaveLength(11)
     expect(selected()).toEqual(['getting-started'])
     expect(name('getting-started').getAttribute('aria-current')).toBe('true')
+    // The Mac story is an app page's alone: the hub never names a set or shows a Mac window.
+    expect(document.querySelector('[data-hub-set]')).toBeNull()
+    expect(document.querySelector('[data-hub-platform="mac"]')).toBeNull()
   })
 
   it('hovering or focusing a name selects it, without a click', () => {
@@ -440,5 +444,85 @@ describe('the hub carousel, the narrow row of cards', () => {
     reduced = true
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))
     expect(scrollTo).toHaveBeenLastCalledWith({ left: 620, behavior: 'auto' })
+  })
+})
+
+// An app page's hero runs the same script over one entry. A story app's panel names its set
+// (`data-hub-set`): the page's platform decides it, never the landing page's stored choice; the
+// language page's pre-paint script rewrites it to the visitor's system first.
+describe('an app page\'s carousel, following the page\'s platform', () => {
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+  const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  function mountPage(file: string, userAgent: string, storedPlatform?: string) {
+    const html = site.files.find((f) => f.file === file)!.content
+    const pageBody = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1]!
+    // The page's own two scripts, in page order: the platform switch's (language page only), then the carousel's.
+    const scripts = [...pageBody.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).filter((s) => s.includes('data-platform-auto') || s.includes('var cfg='))
+    Object.defineProperty(navigator, 'userAgent', { value: userAgent, configurable: true })
+    stored.clear()
+    if (storedPlatform) stored.set('tenshu.shotPlatform', storedPlatform)
+    document.body.innerHTML = pageBody.replace(/<script>[\s\S]*?<\/script>/g, '')
+    for (const s of scripts) new Function(s)()
+  }
+  const shown = () => document.querySelector('[data-hub-panel] [data-hub-viewer].is-shown')!.getAttribute('data-hub-platform')
+  const caption = () => document.querySelector('[data-hub-viewer].is-shown .hub-caption.is-current')!.textContent
+
+  it('the Mac page shows the Mac story, even to a visitor who chose iPhone on the landing page', () => {
+    for (const choice of [undefined, 'ios', 'android']) {
+      mountPage('apps/photos/en/macos/index.html', WINDOWS, choice)
+      expect(shown(), String(choice)).toBe('mac')
+      expect(caption()).toBe(STORIES.photos![0]!.captions.en)
+      // The cycle walks the Mac frames, each under its own caption.
+      vi.advanceTimersByTime(ADVANCE_MS)
+      expect(caption()).toBe(STORIES.photos![1]!.captions.en)
+      expect(localStorage.getItem('tenshu.shotPlatform')).toBe(choice ?? null)
+    }
+  })
+
+  it('the iOS page shows the iPhone story, even to a visitor who chose Android on the landing page', () => {
+    for (const choice of [undefined, 'android']) {
+      mountPage('apps/photos/en/ios/index.html', MAC, choice)
+      expect(shown(), String(choice)).toBe('ios')
+      expect(caption(), String(choice)).toBe(STORIES.photos![0]!.captions.en)
+    }
+  })
+
+  it('the Android and Windows pages show the Android story, the Web page its browser captures', () => {
+    for (const platform of ['android', 'windows']) {
+      mountPage(`apps/photos/en/${platform}/index.html`, MAC, 'ios')
+      expect(shown(), platform).toBe('android')
+      expect(caption(), platform).toBe(STORIES.photos![0]!.captions.en)
+    }
+    mountPage('apps/photos/en/web/index.html', MAC, 'ios')
+    expect(shown()).toBe('web')
+    expect(caption()).toBe(STORIES.photos![0]!.captions.en)
+  })
+
+  it('the language page shows the visitor\'s system\'s set', () => {
+    mountPage('apps/photos/de/index.html', MAC)
+    expect(shown()).toBe('mac')
+    expect(caption()).toBe(STORIES.photos![0]!.captions.de)
+    mountPage('apps/photos/de/index.html', WINDOWS, 'ios')
+    expect(shown()).toBe('android')
+    mountPage('apps/photos/de/index.html', IPHONE, 'android')
+    expect(shown()).toBe('ios')
+    expect(caption()).toBe(STORIES.photos![0]!.captions.de)
+  })
+
+  it('Control, with no Mac story, shows its Android story on the Mac page and its iPhone story on iOS', () => {
+    for (const choice of [undefined, 'ios']) {
+      mountPage('apps/control/en/macos/index.html', WINDOWS, choice)
+      expect(shown(), String(choice)).toBe('android')
+      expect(caption()).toBe(STORIES.control![0]!.captions.en)
+    }
+    mountPage('apps/control/en/ios/index.html', MAC, 'android')
+    expect(shown()).toBe('ios')
+    expect(caption()).toBe(STORIES.control![0]!.captions.en)
+    // A story page has one set: no iPhone | Android switch.
+    expect(document.querySelector('[data-hub-panel] [data-hub-pick]')).toBeNull()
   })
 })

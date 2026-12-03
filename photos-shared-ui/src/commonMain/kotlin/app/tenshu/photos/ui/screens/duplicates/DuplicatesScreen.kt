@@ -1,5 +1,7 @@
 package app.tenshu.photos.ui.screens.duplicates
 
+import app.tenshu.photos.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,9 +51,10 @@ import app.tenshu.photos.ui.components.PreviewLoader
  * "clean up all": the industry converged on asking (Apple, Amazon, Synology, digiKam all do), and
  * the reason is that a silent merge and a data loss look identical from the outside.
  *
- * ⚠⚠ This file draws; it decides and words nothing (`photos-ios.md` §8.18, PIO-D2). Which copy may
- * be chosen, what the confirmation says, what stands in place of the list and every sentence are
- * `DuplicatesUiState` / `DuplicatesCopy` — the same ones the iOS screen draws.
+ * ⚠⚠ This file draws; it decides nothing (`photos-ios.md` §8.18, PIO-D2). Which copy may be chosen,
+ * what a confirmation promises and what stands in place of the list are `DuplicatesUiState`, the
+ * same one the iOS screen draws. ⚠ The sentences are this module's resources, rendered from the
+ * state's facts by `DuplicatesStrings.kt`; `DuplicatesCopy` is the SwiftUI shell's English twin.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,11 +77,11 @@ fun DuplicatesScreen(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(DuplicatesCopy.TITLE) },
+                title = { Text(stringResource(Res.string.photos_duplicates_title)) },
                 navigationIcon = {
                     // ⚠ Not while a write runs — leaving would cancel it on Android (see `App`'s entry).
                     IconButton(onClick = onBack, enabled = state.canLeave) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.photos_back))
                     }
                 },
             )
@@ -96,13 +99,13 @@ fun DuplicatesScreen(
                 Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = status.text,
+                            text = duplicatesStatusText(status, state.filesScanned),
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         if (status.canRetry) {
                             Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
-                                Text(DuplicatesCopy.RETRY_ACTION)
+                                Text(stringResource(Res.string.photos_duplicates_retry))
                             }
                         }
                     }
@@ -114,9 +117,9 @@ fun DuplicatesScreen(
             ) {
                 item {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(text = state.summary, style = MaterialTheme.typography.bodyMedium)
+                        Text(text = duplicatesSummaryText(state.groups.size, state.filesScanned), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = DuplicatesCopy.EXACT_ONLY,
+                            text = stringResource(Res.string.photos_duplicates_exact_only),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 4.dp),
                         )
@@ -130,9 +133,9 @@ fun DuplicatesScreen(
                                 enabled = state.canSetDeletePermanently,
                             )
                             Column {
-                                Text(DuplicatesCopy.PERMANENT_SWITCH, style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(Res.string.photos_duplicates_permanent), style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    text = DuplicatesCopy.modeDescription(state.deletePermanently),
+                                    text = duplicatesModeText(state.deletePermanently),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -158,12 +161,12 @@ fun DuplicatesScreen(
     confirming?.let { confirmation ->
         AlertDialog(
             onDismissRequest = { confirming = null },
-            title = { Text(confirmation.title) },
+            title = { Text(duplicatesConfirmTitle(confirmation.permanently)) },
             text = {
                 Column {
-                    Text(confirmation.keeping)
+                    Text(stringResource(Res.string.photos_duplicates_keeping, confirmation.keepName))
                     Text(
-                        text = confirmation.consequence,
+                        text = duplicatesConsequenceText(confirmation.otherPaths.size, confirmation.permanently),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -173,10 +176,10 @@ fun DuplicatesScreen(
                 TextButton(onClick = {
                     onKeepOnly(confirmation)
                     confirming = null
-                }) { Text(confirmation.confirm) }
+                }) { Text(duplicatesConfirmAction(confirmation.permanently)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = null }) { Text(confirmation.cancel) }
+                TextButton(onClick = { confirming = null }) { Text(stringResource(Res.string.photos_cancel)) }
             },
         )
     }
@@ -185,9 +188,9 @@ fun DuplicatesScreen(
     state.report?.let { report ->
         AlertDialog(
             onDismissRequest = onDismissReport,
-            title = { Text(report.title) },
-            text = { Text(report.message) },
-            confirmButton = { TextButton(onClick = onDismissReport) { Text("OK") } },
+            title = { Text(duplicatesReportTitle(report.reason)) },
+            text = { Text(duplicatesReportMessage(report.reason)) },
+            confirmButton = { TextButton(onClick = onDismissReport) { Text(stringResource(Res.string.photos_ok)) } },
         )
     }
 }
@@ -205,9 +208,9 @@ private fun DuplicateGroupRow(
     onKeep: (Photo) -> Unit,
 ) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(text = state.heading(group), style = MaterialTheme.typography.titleSmall)
+        Text(text = duplicatesHeadingText(group.photos.size, state.isLocked(group)), style = MaterialTheme.typography.titleSmall)
         Text(
-            text = DuplicatesCopy.caption(group),
+            text = group.photos.firstOrNull()?.name.orEmpty(),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 8.dp),
         )

@@ -157,21 +157,33 @@ class SqlitePairingOfferStore(private val db: RelayDatabase) : PairingOfferRegis
             }
         }
 
-    override fun pendingAdmittedAt(ownerId: String, deviceId: String, nowMs: Long): org.tenshu.core.common.util.HlcStamp? =
+    override fun pendingRegistrations(
+        ownerId: String,
+        deviceId: String,
+        nowMs: Long,
+    ): List<PairingResponseInbox.PendingRegistration> =
         db.withConnection { conn ->
             conn.prepareStatement(
-                "SELECT reg_admitted_at FROM pairing_offer_response " +
-                    "WHERE owner_id = ? AND reg_device_id = ? AND expires_at > ? AND reg_admitted_at IS NOT NULL"
+                "SELECT reg_public_key, reg_admitted_at, reg_admission_chain FROM pairing_offer_response " +
+                    "WHERE owner_id = ? AND reg_device_id = ? AND expires_at > ? AND reg_public_key IS NOT NULL"
             ).use { ps ->
                 ps.setString(1, ownerId)
                 ps.setString(2, deviceId)
                 ps.setLong(3, nowMs)
                 ps.executeQuery().use { rs ->
-                    val stamps = mutableListOf<org.tenshu.core.common.util.HlcStamp>()
-                    while (rs.next()) decodeHlcStamp(rs.getString(1))?.let(stamps::add)
-                    stamps
+                    val queued = mutableListOf<PairingResponseInbox.PendingRegistration>()
+                    while (rs.next()) {
+                        queued += PairingResponseInbox.PendingRegistration(
+                            ownerId = ownerId,
+                            deviceId = deviceId,
+                            publicKey = rs.getBytes(1),
+                            admittedAt = decodeHlcStamp(rs.getString(2)),
+                            admissionCertChain = rs.getBytes(3),
+                        )
+                    }
+                    queued
                 }
-            }.maxOrNull()
+            }
         }
 
     override fun gcSweep(nowMs: Long, retentionMs: Long): Int = db.withConnection { conn ->

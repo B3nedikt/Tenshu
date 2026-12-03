@@ -6,6 +6,8 @@ import org.tenshu.photo.client.photoServiceClientModule
 import org.tenshu.photo.common.photoServiceCommonModule
 import org.tenshu.contact.client.contactServiceClientModule
 import org.tenshu.contact.common.contactServiceCommonModule
+import org.tenshu.mail.client.mailServiceClientModule
+import org.tenshu.mail.common.mailServiceCommonModule
 import org.tenshu.file.client.fileServiceClientModule
 import org.tenshu.file.common.fileServiceCommonModule
 import org.tenshu.health.client.healthServiceClientModule
@@ -76,6 +78,8 @@ internal fun serviceGraphConfigs(): List<ModuleConfiguration> = listOf(
             routineServiceClientModule,
             contactServiceCommonModule,
             contactServiceClientModule,
+            mailServiceCommonModule,
+            mailServiceClientModule,
             identityServiceCommonModule,
             identityServiceClientModule,
             syncServiceCommonModule,

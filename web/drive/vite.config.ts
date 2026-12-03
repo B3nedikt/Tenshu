@@ -23,8 +23,9 @@ export default tenshuAppConfig({
       },
     ],
   },
-  // ⚠ Drive's bundle is ~580 kB WITHOUT the Kotlin runtime (it holds no SDK value import — only
-  // `@tenshu/sdk/bridge`), so it sits above Vite's 500 kB default. Kept from before the app-kit;
+  // ⚠ Drive's bundle is ~740 kB (i18next and the three catalogues included) WITHOUT the Kotlin
+  // runtime (it holds no SDK value import — only `@tenshu/sdk/bridge`), so it sits above Vite's
+  // 500 kB default. Kept from before the app-kit;
   // a stray SDK value import would add ~1.7 MB and still trip this.
   chunkSizeWarningLimit: 1000,
 })

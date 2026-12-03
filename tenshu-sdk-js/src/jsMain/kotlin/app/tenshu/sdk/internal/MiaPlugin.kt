@@ -3,6 +3,7 @@ package app.tenshu.sdk.internal
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.mia.AskMia
 import org.tenshu.mia.ConfirmMiaAction
+import org.tenshu.mia.PreviewMiaHit
 import org.tenshu.mia.ReplyToMia
 import org.tenshu.mia.client.miaServiceClientModule
 import org.tenshu.mia.common.miaServiceCommonModule
@@ -60,7 +61,11 @@ internal object MiaPlugin : JsRuntimePlugin {
      * clarification. ⚠ A tab is WITHHELD, so it never asks one (§25, CL-D7), and a reply op with
      * nothing to answer would only be a second door into the action path.
      */
-    internal val EXCLUDED_OPS: Set<String> = setOf(ConfirmMiaAction.ID, ReplyToMia.ID)
+    //
+    // ⚠⚠ And `previewMiaHit` (§27): it projects `File.Preview`, which a tab must never do. On web
+    // `GetPreview` is async and the in-chain path cannot await it (`drive-web-parity.md` §1.2i).
+    // Web Mia draws its citations as glyphs until it reads `File.Thumbnail` instead.
+    internal val EXCLUDED_OPS: Set<String> = setOf(ConfirmMiaAction.ID, ReplyToMia.ID, PreviewMiaHit.ID)
 
     internal fun miaWebOperation(id: String) =
         if (id in EXCLUDED_OPS) {

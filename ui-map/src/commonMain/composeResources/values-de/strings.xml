@@ -2,8 +2,20 @@
 <!-- German (de). Mirrors ../values/strings.xml key for key; ADR 0016.
      See the English file for per-string developer notes. -->
 <resources>
-    <string name="basemap_offline_attribution">Offline · MapLibre</string>
-    <string name="basemap_osm_attribution">Offline · © OpenStreetMap-Mitwirkende</string>
+    <string name="basemap_offline_attribution">Platzhalterkarte</string>
+    <string name="basemap_not_available">Karte nicht verfügbar</string>
+    <string name="basemap_osm_attribution">© OpenStreetMap-Mitwirkende</string>
     <string name="basemap_apple_attribution">© Apple Karten · Rechtliches</string>
-    <string name="basemap_scale_200m">200 m</string>
+    <string name="basemap_apple_setting_title">Apple Karten verwenden</string>
+    <string name="basemap_apple_setting_body">Standardmäßig aus. Ohne diese Option stammen Karten aus Tenshus eigenen Kartendaten, und diese App kontaktiert dafür nie Apple. Mit ihr kommen Orts-, Fahrt- und Trainingskarten von Apple, auch Routen im Vollbild, und Apple sieht, welchen Ort, welche Fahrt oder welches Training du öffnest und wann. Das gilt nur für diese App und lässt sich jederzeit ausschalten.</string>
+    <!-- First-use map question (control-settings-topics.md §7a). %1$s = the app's name. -->
+    <string name="map_choice_title">Welche Karte soll %1$s verwenden?</string>
+    <string name="map_choice_tenshu_title">Tenshu Karten</string>
+    <string name="map_choice_tenshu_benefit">Besser für deine Privatsphäre.</string>
+    <string name="map_choice_tenshu_body">Apple sieht nie, wo du hinschaust. Unser Kartenserver sieht nur die ungefähre Gegend und nach einem Download gar nichts mehr. Funktioniert nach einem Download offline.</string>
+    <string name="map_choice_apple_title">Apple Karten</string>
+    <string name="map_choice_apple_benefit">Der vertraute Look, überall.</string>
+    <string name="map_choice_apple_body">Apple sieht, welche Orte, Fahrten und Trainings du öffnest und wann. Braucht eine Verbindung.</string>
+    <string name="map_choice_footer">Du kannst das jederzeit in den Einstellungen ändern. Das gilt nur für diese App.</string>
+    <string name="map_choice_later">Später entscheiden</string>
 </resources>

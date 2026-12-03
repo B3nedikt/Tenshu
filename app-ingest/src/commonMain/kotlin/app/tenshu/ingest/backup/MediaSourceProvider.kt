@@ -34,6 +34,17 @@ import kotlinx.coroutines.flow.Flow
 interface MediaSourceProvider {
 
     /**
+     * Whether turning backup on with nothing selected may select every [listBuckets] entry
+     * (§3.7). True only for an OS-curated gallery.
+     *
+     * ⚠⚠ `false` by default because the wrong answer uploads private files without being asked:
+     * a desktop bucket is a real directory, so "every bucket" is the user's whole Pictures folder.
+     * ⚠ iOS answers `false` too, and still defaults on: `DriveBackupSurface.setEnabled` selects
+     * the user library alone, because selecting its albums as well would upload each member twice.
+     */
+    val selectsAllBucketsByDefault: Boolean get() = false
+
+    /**
      * Settings UI: enumerate the candidate source folders ("buckets").
      *
      * - **Android**: the device's `MediaStore` image (and, when [includeVideo],
@@ -90,6 +101,8 @@ data class MediaBucket(
     val itemCount: Int,
     /** Best-effort preview for the settings row; `null` when none is resolvable. */
     val sampleThumbnailUri: String? = null,
+    /** False when [itemCount] could not be determined, so a row must not claim an empty folder. */
+    val itemCountKnown: Boolean = true,
 )
 
 /**

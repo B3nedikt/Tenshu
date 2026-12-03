@@ -22,9 +22,9 @@ import org.tenshu.core.schema.valueTraitRequirement
  * relay holds no handle and nothing derives one (`content-plane-cr2-b6-spec.md` §1, quorumless §10.8).
  *
  * ⚠ A type that declares this trait but does not bind [CONTENT_ID] answers "cannot say" from
- * `contentEdgesOf`, never "references nothing". `SharedFile` is that case on purpose: its content
- * id is a positional composite field and its content property is not registered, so it joins only
- * once shared realms have a tombstone path (§10.12 Q6).
+ * `contentEdgesOf`, never "references nothing". `SharedFile` binds nothing on purpose: its content id is
+ * a positional composite field, and whether it pushes an edge depends on its realm's reclaim marker, so
+ * its edge comes from `SharedFileContentEdges` in `:sync-service-proxy` (`shared-realm-lifecycle.md` §4.2).
  *
  * ## ⚠ Why this is a requirement rather than a fixed property id
  *

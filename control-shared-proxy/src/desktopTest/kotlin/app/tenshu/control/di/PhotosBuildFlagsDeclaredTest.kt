@@ -7,8 +7,9 @@ import kotlin.test.assertTrue
 
 /**
  * Photos' two on-device build flags, as `photos-ios/project.yml` declares them: each written into
- * the Info.plist key `PhotosLocalRuntime` reads, and each **off** (`ios-on-device-inference.md`
- * §14.18.16, `ios-face-grouping.md` FD10). ⚠⚠ Plist keys live in `project.yml`; `Info.plist` is
+ * the Info.plist key `PhotosLocalRuntime` reads. The AI flag is **on** since PIO-7's phone session
+ * (`pio7-phone-session.md`, *Shown 2026-11-26*); faces stay **off** until F8 (`ios-face-grouping.md`
+ * FD10). ⚠⚠ Plist keys live in `project.yml`; `Info.plist` is
  * generated. A key that is not written there reads as absent, which is off, silently.
  */
 class PhotosBuildFlagsDeclaredTest {
@@ -21,15 +22,16 @@ class PhotosBuildFlagsDeclaredTest {
 
     private val yml: String by lazy { File(repoRoot(), "photos-ios/project.yml").readText() }
 
-    private fun assertDeclaredOff(plistKey: String, setting: String) {
+    private fun assertDeclared(plistKey: String, setting: String, value: String) {
         assertTrue(Regex("""\n\s+${Regex.escape(plistKey)}: \$\(${Regex.escape(setting)}\)\n""").containsMatchIn(yml), "$plistKey is not fed from $setting")
-        val values: List<String> = Regex("""\n\s+${Regex.escape(setting)}(\[[^\]]*\])?: (.+)\n""").findAll(yml).map { it.groupValues[2].trim() }.toList()
-        assertEquals(listOf("\"NO\""), values, "$setting is not exactly one NO")
+        // ⚠ Per line (`(?m)`): a match that ate its trailing newline hid an override on the very next line.
+        val values: List<String> = Regex("""(?m)^\s+${Regex.escape(setting)}(\[[^\]]*\])?: (.+)$""").findAll(yml).map { it.groupValues[2].trim() }.toList()
+        assertEquals(listOf("\"$value\""), values, "$setting is not exactly one $value")
     }
 
     @Test
-    fun onDeviceAiIsDeclaredAndOff() = assertDeclaredOff("TenshuPhotosOnDeviceAi", "TENSHU_PHOTOS_ON_DEVICE_AI")
+    fun onDeviceAiIsDeclaredAndOn() = assertDeclared("TenshuPhotosOnDeviceAi", "TENSHU_PHOTOS_ON_DEVICE_AI", "YES")
 
     @Test
-    fun facesAreDeclaredAndOff() = assertDeclaredOff("TenshuPhotosFaces", "TENSHU_PHOTOS_FACES")
+    fun facesAreDeclaredAndOn() = assertDeclared("TenshuPhotosFaces", "TENSHU_PHOTOS_FACES", "YES")
 }

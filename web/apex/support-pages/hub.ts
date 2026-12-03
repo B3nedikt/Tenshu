@@ -246,7 +246,9 @@ export function gettingStartedUrl(lang: string): string {
  *   - the "iPhone | Android" switch under the dots (static markup, `hidden` until now) picks which
  *     platform's captures every entry shows, in that platform's frame: the visitor's stored choice
  *     (`tenshu.shotPlatform`), else defaultShotPlatform's rule. An entry with one platform's
- *     captures shows those, its switch disabled with a note (static markup);
+ *     captures shows those, its switch disabled with a note (static markup). A panel with a
+ *     `data-hub-set` (an app page's story: `mac` on the Mac page, `ios` on the iOS page, `web` on the Web page, else `android`) shows that set
+ *     whatever `plat` is, so the landing page's stored choice never overrides an app page's;
  *   - each support link is pointed at the visitor's own platform, if the app has a page for it
  *     (the static href is the app's defaultPlatform);
  *   - the narrow layout's row of cards (`[data-hub-mobile]`, AppCarousel.tsx CardRow; it swipes
@@ -276,7 +278,7 @@ var cur=null,slide=0,stopped=false,hover=false,focusIn=false,away=false,timer=0;
 ${defaultShotPlatform.toString()}
 var SPK='tenshu.shotPlatform',plat=null;try{plat=localStorage.getItem(SPK)}catch(e){}
 if(plat!=='ios'&&plat!=='android')plat=defaultShotPlatform(navigator.userAgentData&&navigator.userAgentData.platform||'',navigator.userAgent);
-function shown(pn){var vs=pn.querySelectorAll('[data-hub-viewer]'),j;for(j=0;j<vs.length;j++)if(vs[j].getAttribute('data-hub-platform')===plat)return vs[j];return vs[0]||null}
+function shown(pn){var vs=pn.querySelectorAll('[data-hub-viewer]'),w=pn.getAttribute('data-hub-set')||plat,j;for(j=0;j<vs.length;j++)if(vs[j].getAttribute('data-hub-platform')===w)return vs[j];return vs[0]||null}
 function viewer(id){var pn=stage.querySelector('[data-hub-panel="'+id+'"]');return pn?shown(pn):null}
 function platform(){var j,k;hub.setAttribute('data-shot-platform',plat);
 for(j=0;j<panels.length;j++){var s=shown(panels[j]),vs=panels[j].querySelectorAll('[data-hub-viewer]'),on=s&&s.getAttribute('data-hub-platform'),b=panels[j].querySelectorAll('[data-hub-pick]');
@@ -289,6 +291,7 @@ function render(){var v=viewer(cur),s=slides(v),j,n=s.length;
 var run=n>1&&!stopped&&!hover&&!focusIn&&!away&&!document.hidden&&!(rm&&rm.matches);
 clearTimeout(timer);if(!v)return;
 for(j=0;j<n;j++)s[j].classList.toggle('is-current',j===slide);
+var cap=v.querySelectorAll('[data-hub-caption]');for(j=0;j<cap.length;j++)cap[j].classList.toggle('is-current',j===slide);
 var d=v.querySelectorAll('[data-hub-dot]');
 for(j=0;j<d.length;j++){if(j===slide)d[j].setAttribute('aria-current','true');else d[j].removeAttribute('aria-current');}
 var sh=v.querySelector('.hub-shots');if(n>1&&sh)sh.setAttribute('aria-live',run?'off':'polite');

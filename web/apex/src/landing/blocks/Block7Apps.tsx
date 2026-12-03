@@ -33,7 +33,9 @@ export function Block7Apps() {
       tagline: t(`block7.apps.${app.id}.tagline`),
       note: app.comingLater ? t('block7.comingLater') : undefined,
       shots: landingShots(app.id, app.screens.android, lang, t('block7.screenshotAlt', { name }), undefined, 'android'),
-      iosShots: landingShots(app.id, app.screens.ios, lang, t('block7.screenshotAlt', { name }), undefined, 'ios'),
+      // One set for every visitor until the iPhone has story frames: a default by OS would show Mac
+      // and iPhone visitors the old captures (store-screenshot-stories.md §5c).
+      oneSet: true,
     }
   })
   return (

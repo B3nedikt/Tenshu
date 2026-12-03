@@ -45,6 +45,39 @@
         }
       }
     },
+    "%lld of 24 words" : {
+      "comment" : "Recovery entry word counter",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld von 24 Wörtern"
+          }
+        }
+      }
+    },
+    "6-digit code" : {
+      "comment" : "Control SignInStrings.codeLabel",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6-stelliger Code"
+          }
+        }
+      }
+    },
+    "A new code is on its way." : {
+      "comment" : "Control SignInStrings.resent",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein neuer Code ist unterwegs."
+          }
+        }
+      }
+    },
     "About" : {
       "comment" : "Photo info action / About section",
       "localizations" : {
@@ -78,6 +111,28 @@
         }
       }
     },
+    "Add \"%@\" to your realm?" : {
+      "comment" : "Control PairingStrings.responderHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ zu deinem Realm hinzufügen?"
+          }
+        }
+      }
+    },
+    "Add This Device" : {
+      "comment" : "Control PairingStrings.titleResponderApproval",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät hinzufügen"
+          }
+        }
+      }
+    },
     "Add a device" : {
       "comment" : "Settings row",
       "localizations" : {
@@ -85,6 +140,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gerät hinzufügen"
+          }
+        }
+      }
+    },
+    "Add a passphrase for extra security" : {
+      "comment" : "Control OnboardingStrings.protectAddLock",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase für zusätzliche Sicherheit hinzufügen"
           }
         }
       }
@@ -111,6 +177,28 @@
         }
       }
     },
+    "Adding device…" : {
+      "comment" : "Control PairingStrings.responderAdding",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerät wird hinzugefügt…"
+          }
+        }
+      }
+    },
+    "Already have a Tenshu account? Enter the same email. You'll be signed back in on this device, with your plan and storage unchanged. We use your email only to verify you're a real person and to recover your account if you lose your devices. We never see your files." : {
+      "comment" : "Control SignInStrings.body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast schon ein Tenshu-Konto? Gib dieselbe E-Mail-Adresse ein. Du wirst auf diesem Gerät wieder angemeldet, Plan und Speicher bleiben unverändert. Wir nutzen deine E-Mail-Adresse nur, um zu prüfen, dass du ein echter Mensch bist, und um dein Konto wiederherzustellen, wenn du deine Geräte verlierst. Deine Dateien sehen wir nie."
+          }
+        }
+      }
+    },
     "Anyone holding the link to %@ loses access immediately." : {
       "comment" : "Confirmation message; %@ = file name",
       "localizations" : {
@@ -118,6 +206,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle, die den Link zu %@ haben, verlieren sofort den Zugriff."
+          }
+        }
+      }
+    },
+    "Anyone with these words has full access to your account. Keep them offline: a password manager or paper, not a note or a message." : {
+      "comment" : "Control RecoveryPhraseStrings.settingsFooter",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wer diese Wörter hat, hat vollen Zugriff auf dein Konto. Bewahre sie offline auf: in einem Passwort-Manager oder auf Papier, nicht in einer Notiz oder Nachricht."
           }
         }
       }
@@ -155,6 +254,17 @@
         }
       }
     },
+    "Approve" : {
+      "comment" : "Control PairingStrings.responderApprove",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätigen"
+          }
+        }
+      }
+    },
     "Apps" : {
       "comment" : "Screen title / section",
       "localizations" : {
@@ -162,6 +272,62 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apps"
+          }
+        }
+      }
+    },
+    "Ask about your own data, and get your own data back." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frag nach deinen eigenen Daten und bekomm deine eigenen Daten zurück."
+          }
+        }
+      }
+    },
+    "Authorization Request" : {
+      "comment" : "Control PairingStrings.titleHostApproval",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisierungsanfrage"
+          }
+        }
+      }
+    },
+    "By continuing you accept our terms of use and confirm that you are 16 or older. How we handle your data is explained in our privacy policy." : {
+      "comment" : "Control SignInStrings.legalNotice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit dem Fortfahren akzeptierst du unsere Nutzungsbedingungen und bestätigst, dass du mindestens 16 Jahre alt bist. Wie wir mit deinen Daten umgehen, erklärt unsere Datenschutzerklärung."
+          }
+        }
+      }
+    },
+    "Camera unavailable on this device.\nEnter the pairing code instead." : {
+      "comment" : "Control PairingStrings.scanNoCamera",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera auf diesem Gerät nicht verfügbar.\nGib stattdessen den Kopplungscode ein."
+          }
+        }
+      }
+    },
+    "Can't reach the relay. Retrying…" : {
+      "comment" : "Control PairingStrings.connectionLost",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relay nicht erreichbar. Neuer Versuch läuft…"
           }
         }
       }
@@ -188,6 +354,50 @@
         }
       }
     },
+    "Check this code matches the one now shown on the new device. If it doesn't, remove that device and try again." : {
+      "comment" : "Control PairingStrings.responderSuccessMatchNote",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe, ob dieser Code mit dem übereinstimmt, der jetzt auf dem neuen Gerät angezeigt wird. Falls nicht, entferne dieses Gerät und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Check this code matches the one on your other device, then approve there." : {
+      "comment" : "Control PairingStrings.offerScannedBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe, ob dieser Code mit dem auf deinem anderen Gerät übereinstimmt, und bestätige dann dort."
+          }
+        }
+      }
+    },
+    "Code scanned" : {
+      "comment" : "Control PairingStrings.offerScannedHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code gescannt"
+          }
+        }
+      }
+    },
+    "Code shown on both devices" : {
+      "comment" : "Control PairingStrings.offerSasLabel",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf beiden Geräten angezeigter Code"
+          }
+        }
+      }
+    },
     "Compare this code with your contact in person or over a trusted channel, then confirm." : {
       "comment" : "Instructions",
       "localizations" : {
@@ -199,6 +409,72 @@
         }
       }
     },
+    "Computing…" : {
+      "comment" : "Control PairingStrings.approvalComputing",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird berechnet…"
+          }
+        }
+      }
+    },
+    "Confirm on Your Other Device" : {
+      "comment" : "Control PairingStrings.titleApproval",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dem anderen Gerät bestätigen"
+          }
+        }
+      }
+    },
+    "Confirm on your other device" : {
+      "comment" : "Control PairingStrings.approvalHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf deinem anderen Gerät bestätigen"
+          }
+        }
+      }
+    },
+    "Confirm passphrase" : {
+      "comment" : "Control OnboardingStrings.setupUnlockConfirmLabel",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase bestätigen"
+          }
+        }
+      }
+    },
+    "Confirm this code matches on the other device:" : {
+      "comment" : "Control PairingStrings.hostSasPrompt",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige, dass dieser Code auf dem anderen Gerät übereinstimmt:"
+          }
+        }
+      }
+    },
+    "Confirm this code matches on your other device:" : {
+      "comment" : "Control PairingStrings.approvalMatchPrompt",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige auf deinem anderen Gerät, dass dieser Code übereinstimmt:"
+          }
+        }
+      }
+    },
     "Connect an app" : {
       "comment" : "Settings row",
       "localizations" : {
@@ -206,6 +482,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App verbinden"
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "comment" : "Control PairingStrings.successContinue",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter"
+          }
+        }
+      }
+    },
+    "Continue as this device" : {
+      "comment" : "Control ReinstallGateStrings.continueAsThisDevice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als dieses Gerät fortfahren"
           }
         }
       }
@@ -251,6 +549,39 @@
         }
       }
     },
+    "Copied" : {
+      "comment" : "Control RecoveryPhraseStrings.copied",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiert"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "comment" : "Control RecoveryPhraseStrings.copy",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieren"
+          }
+        }
+      }
+    },
+    "Copy to clipboard" : {
+      "comment" : "Control PairingStrings.copyClipboard",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Zwischenablage kopieren"
+          }
+        }
+      }
+    },
     "Copyright 2022 The Noto Project Authors" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -258,6 +589,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copyright 2022 The Noto Project Authors"
+          }
+        }
+      }
+    },
+    "Couldn't create a pairing code. Check your connection and try again." : {
+      "comment" : "Control PairingStrings.offerFailed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopplungscode konnte nicht erstellt werden. Prüfe deine Verbindung und versuche es erneut."
           }
         }
       }
@@ -317,6 +659,17 @@
         }
       }
     },
+    "Deny" : {
+      "comment" : "Control PairingStrings.responderDeny",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ablehnen"
+          }
+        }
+      }
+    },
     "Device" : {
       "comment" : "Section header",
       "localizations" : {
@@ -324,6 +677,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gerät"
+          }
+        }
+      }
+    },
+    "Device \"%@\" wants to join your realm." : {
+      "comment" : "Control PairingStrings.hostJoinRequest",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Gerät „%@“ möchte deinem Realm beitreten."
+          }
+        }
+      }
+    },
+    "Device Added" : {
+      "comment" : "Control PairingStrings.titleResponderSuccess",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerät hinzugefügt"
+          }
+        }
+      }
+    },
+    "Device added" : {
+      "comment" : "Control PairingStrings.responderSuccessHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerät hinzugefügt"
           }
         }
       }
@@ -339,6 +725,17 @@
         }
       }
     },
+    "Discarding this identity…" : {
+      "comment" : "Control ReinstallGateStrings.discarding",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identität wird verworfen…"
+          }
+        }
+      }
+    },
     "Dismiss" : {
       "comment" : "Dismiss a notification",
       "localizations" : {
@@ -350,6 +747,28 @@
         }
       }
     },
+    "Don't share this phrase with anyone, including Tenshu." : {
+      "comment" : "Control OnboardingStrings.recoveryEntryWarning",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib diese Phrase an niemanden weiter, auch nicht an Tenshu."
+          }
+        }
+      }
+    },
+    "Don't worry if sync takes a few minutes on slower connections." : {
+      "comment" : "Control PairingStrings.successNote",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Sorge, wenn die Synchronisierung bei langsamen Verbindungen ein paar Minuten dauert."
+          }
+        }
+      }
+    },
     "Downloaded separately; each model shows its licence under Settings → Models" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -357,6 +776,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Werden separat geladen; jedes Modell zeigt seine Lizenz unter Einstellungen → Modelle"
+          }
+        }
+      }
+    },
+    "Email address" : {
+      "comment" : "Control SignInStrings.emailLabel",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-Mail-Adresse"
+          }
+        }
+      }
+    },
+    "Email me a code" : {
+      "comment" : "Control SignInStrings.submit",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code per E-Mail senden"
+          }
+        }
+      }
+    },
+    "End-to-end encrypted mail between you and your contacts." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ende-zu-Ende-verschlüsselte Mail zwischen dir und deinen Kontakten."
+          }
+        }
+      }
+    },
+    "Enter code instead" : {
+      "comment" : "Control PairingStrings.scanEnterCode",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stattdessen Code eingeben"
+          }
+        }
+      }
+    },
+    "Enter the pairing code" : {
+      "comment" : "Control PairingStrings.manualHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopplungscode eingeben"
+          }
+        }
+      }
+    },
+    "Enter your code" : {
+      "comment" : "Control SignInStrings.codeHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code eingeben"
+          }
+        }
+      }
+    },
+    "Error generating pairing code" : {
+      "comment" : "Control PairingStrings.pairingError",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fehler beim Erstellen des Kopplungscodes"
+          }
+        }
+      }
+    },
+    "Every picture you've backed up, newest first." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Bild, das du gesichert hast, das neueste zuerst."
           }
         }
       }
@@ -383,6 +892,18 @@
         }
       }
     },
+    "Files, folders, and sync across your devices." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien, Ordner und Sync über all deine Geräte."
+          }
+        }
+      }
+    },
     "Folder Added" : {
       "comment" : "Home → Recent Events",
       "localizations" : {
@@ -405,6 +926,39 @@
         }
       }
     },
+    "Forget this device" : {
+      "comment" : "Control LockedStrings.forgetDevice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät vergessen"
+          }
+        }
+      }
+    },
+    "Forget this device?" : {
+      "comment" : "Control LockedStrings.forgetConfirmTitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät vergessen?"
+          }
+        }
+      }
+    },
+    "Hold the QR code from your existing device inside the box." : {
+      "comment" : "Control PairingStrings.scanHint",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte den QR-Code deines vorhandenen Geräts in den Rahmen."
+          }
+        }
+      }
+    },
     "Home" : {
       "comment" : "Tab title (as the other apps' German home tab, e.g. Fit and Drive on Android)",
       "localizations" : {
@@ -416,6 +970,17 @@
         }
       }
     },
+    "How to add a device" : {
+      "comment" : "Control PairingStrings.modePickerLabel",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So fügst du ein Gerät hinzu"
+          }
+        }
+      }
+    },
     "How we handle your data is explained in our privacy policy." : {
       "comment" : "Sign-in sheet, under the submit button, above the privacy-policy link. Informs; never asks for agreement",
       "localizations" : {
@@ -423,6 +988,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Informationen zum Datenschutz findest du in unserer Datenschutzerklärung."
+          }
+        }
+      }
+    },
+    "I have Tenshu on another device" : {
+      "comment" : "Control OnboardingStrings.welcomeExistingDevice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ich habe Tenshu auf einem anderen Gerät"
+          }
+        }
+      }
+    },
+    "I'll do this later" : {
+      "comment" : "Control RecoveryPhraseStrings.onboardingSkip",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das mache ich später"
+          }
+        }
+      }
+    },
+    "I've saved it" : {
+      "comment" : "Control RecoveryPhraseStrings.onboardingDone",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ich habe sie gesichert"
+          }
+        }
+      }
+    },
+    "If the codes don't match, don't continue. Make sure both devices are on the latest version of Tenshu." : {
+      "comment" : "Control PairingStrings.sasVersionHint",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn die Codes nicht übereinstimmen, fahre nicht fort. Stelle sicher, dass auf beiden Geräten die neueste Version von Tenshu läuft."
+          }
+        }
+      }
+    },
+    "If you've lost access to all your devices, enter your 24-word recovery phrase below to recover your realm." : {
+      "comment" : "Control OnboardingStrings.recoveryEntryBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du den Zugriff auf alle deine Geräte verloren hast, gib unten deine 24-Wörter-Wiederherstellungsphrase ein, um dein Realm wiederherzustellen."
           }
         }
       }
@@ -482,6 +1102,17 @@
         }
       }
     },
+    "Lock Tenshu when you're not using it" : {
+      "comment" : "Control OnboardingStrings.setupUnlockTitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu sperren, wenn du es nicht nutzt"
+          }
+        }
+      }
+    },
     "Manage storage" : {
       "comment" : "Storage banner button",
       "localizations" : {
@@ -489,6 +1120,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speicher verwalten"
+          }
+        }
+      }
+    },
+    "Manual Code:" : {
+      "comment" : "Control PairingStrings.manualCodeLabel",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manueller Code:"
           }
         }
       }
@@ -515,6 +1157,17 @@
         }
       }
     },
+    "Name This Device" : {
+      "comment" : "Control PairingStrings.titleNameDevice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerät benennen"
+          }
+        }
+      }
+    },
     "Name for this contact" : {
       "comment" : "Text field placeholder",
       "localizations" : {
@@ -522,6 +1175,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Name für diesen Kontakt"
+          }
+        }
+      }
+    },
+    "Name this device" : {
+      "comment" : "Control PairingStrings.nameHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerät benennen"
           }
         }
       }
@@ -570,6 +1234,39 @@
         }
       }
     },
+    "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Nothing will sync to it yet, because this realm has no storage plan." : {
+      "comment" : "Control PairingStrings.unfundedHostNote",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch wird nichts dorthin synchronisiert, denn dieses Realm hat keinen Speicherplan."
+          }
+        }
+      }
+    },
+    "Nothing will sync yet" : {
+      "comment" : "Control PairingStrings.unfundedHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch wird nichts synchronisiert"
+          }
+        }
+      }
+    },
     "Notifications" : {
       "comment" : "Screen title",
       "localizations" : {
@@ -614,6 +1311,51 @@
         }
       }
     },
+    "Offline maps and places, without anyone watching where you look." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline-Karten und Orte, ohne dass jemand sieht, wohin du schaust."
+          }
+        }
+      }
+    },
+    "Offline. Your changes are saved on this device and will sync when you reconnect." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline. Deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist."
+          }
+        }
+      }
+    },
+    "On a device that already has Tenshu, open Control, choose Add a device, and scan this code. Then approve the request there." : {
+      "comment" : "Control PairingStrings.offerBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne auf einem Gerät, auf dem Tenshu bereits läuft, Control, wähle „Gerät hinzufügen“ und scanne diesen Code. Bestätige die Anfrage dann dort."
+          }
+        }
+      }
+    },
+    "On the new device, scan the code shown on a device that's already signed in." : {
+      "comment" : "Control PairingStrings.scanBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanne auf dem neuen Gerät den Code, der auf einem bereits angemeldeten Gerät angezeigt wird."
+          }
+        }
+      }
+    },
     "On-device models" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -621,6 +1363,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modelle auf dem Gerät"
+          }
+        }
+      }
+    },
+    "Open Control" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control öffnen"
           }
         }
       }
@@ -658,6 +1411,28 @@
         }
       }
     },
+    "Passphrase" : {
+      "comment" : "Control LockedStrings.passphraseLabel",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase"
+          }
+        }
+      }
+    },
+    "Paste from clipboard" : {
+      "comment" : "Control OnboardingStrings.recoveryEntryPaste",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus Zwischenablage einfügen"
+          }
+        }
+      }
+    },
     "Pending" : {
       "comment" : "Section header / device status",
       "localizations" : {
@@ -676,6 +1451,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Photon-Ortssuche (komoot)"
+          }
+        }
+      }
+    },
+    "Pick a name for this device. You'll see it in your realm's device list: \"Sarah's MacBook\", \"Living Room Hub\", anything you'll recognise." : {
+      "comment" : "Control PairingStrings.nameBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Namen für dieses Gerät. Du siehst ihn in der Geräteliste deines Realms: „Sarahs MacBook“, „Wohnzimmer-Hub“, alles, was du wiedererkennst."
+          }
+        }
+      }
+    },
+    "Pick a passphrase to seal your realm on this device. You'll enter it when Tenshu locks." : {
+      "comment" : "Control OnboardingStrings.setupUnlockPassphraseBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle eine Passphrase, um dein Realm auf diesem Gerät zu versiegeln. Du gibst sie ein, wenn Tenshu sich sperrt."
           }
         }
       }
@@ -713,6 +1510,17 @@
         }
       }
     },
+    "Protected by your device" : {
+      "comment" : "Control OnboardingStrings.protectTitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durch dein Gerät geschützt"
+          }
+        }
+      }
+    },
     "Protomaps basemap" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -720,6 +1528,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Protomaps-Basiskarte"
+          }
+        }
+      }
+    },
+    "Reading pairing code…" : {
+      "comment" : "Control PairingStrings.responderReading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopplungscode wird gelesen…"
           }
         }
       }
@@ -735,6 +1554,50 @@
         }
       }
     },
+    "Recover" : {
+      "comment" : "Control OnboardingStrings.recoveryEntryRecover",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederherstellen"
+          }
+        }
+      }
+    },
+    "Recover from a recovery phrase" : {
+      "comment" : "Control OnboardingStrings.welcomeRecoverPhrase",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Wiederherstellungsphrase wiederherstellen"
+          }
+        }
+      }
+    },
+    "Recover your realm" : {
+      "comment" : "Control OnboardingStrings.recoveryEntryTitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Realm wiederherstellen"
+          }
+        }
+      }
+    },
+    "Recovering your realm…" : {
+      "comment" : "Control OnboardingStrings.recoveryProcessingHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Realm wird wiederhergestellt…"
+          }
+        }
+      }
+    },
     "Recovery" : {
       "comment" : "Section header",
       "localizations" : {
@@ -742,6 +1605,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wiederherstellung"
+          }
+        }
+      }
+    },
+    "Recovery phrase" : {
+      "comment" : "Control RecoveryPhraseStrings.title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederherstellungsphrase"
           }
         }
       }
@@ -764,6 +1638,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Neue App registriert: %@"
+          }
+        }
+      }
+    },
+    "Registering your realm" : {
+      "comment" : "Control OnboardingStrings.newUserRegistering",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Realm wird registriert"
           }
         }
       }
@@ -878,6 +1763,39 @@
         }
       }
     },
+    "Scan a code" : {
+      "comment" : "Control PairingStrings.tabScan",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code scannen"
+          }
+        }
+      }
+    },
+    "Scan this code with the device you want to add." : {
+      "comment" : "Control PairingStrings.showBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanne diesen Code mit dem Gerät, das du hinzufügen möchtest."
+          }
+        }
+      }
+    },
+    "Scan with your other device" : {
+      "comment" : "Control PairingStrings.offerHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit deinem anderen Gerät scannen"
+          }
+        }
+      }
+    },
     "Security" : {
       "comment" : "Section header",
       "localizations" : {
@@ -889,6 +1807,28 @@
         }
       }
     },
+    "Send a new code" : {
+      "comment" : "Control SignInStrings.resend",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuen Code senden"
+          }
+        }
+      }
+    },
+    "Sending…" : {
+      "comment" : "Control SignInStrings.sending",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gesendet…"
+          }
+        }
+      }
+    },
     "Services" : {
       "comment" : "Section header",
       "localizations" : {
@@ -896,6 +1836,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dienste"
+          }
+        }
+      }
+    },
+    "Set passphrase" : {
+      "comment" : "Control OnboardingStrings.setupUnlockSetPassphrase",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passphrase festlegen"
+          }
+        }
+      }
+    },
+    "Set up storage" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher einrichten"
+          }
+        }
+      }
+    },
+    "Setting up…" : {
+      "comment" : "Control OnboardingStrings.setupUnlockSettingUp",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird eingerichtet…"
           }
         }
       }
@@ -933,6 +1906,83 @@
         }
       }
     },
+    "Show a code" : {
+      "comment" : "Control PairingStrings.tabShow",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code zeigen"
+          }
+        }
+      }
+    },
+    "Show a new code" : {
+      "comment" : "Control PairingStrings.offerRetry",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuen Code zeigen"
+          }
+        }
+      }
+    },
+    "Show my recovery phrase" : {
+      "comment" : "Control RecoveryPhraseStrings.reveal",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Wiederherstellungsphrase anzeigen"
+          }
+        }
+      }
+    },
+    "Show this on your new device" : {
+      "comment" : "Control PairingStrings.showHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit deinem neuen Gerät scannen"
+          }
+        }
+      }
+    },
+    "Sign in or create" : {
+      "comment" : "Control SignInStrings.title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmelden oder registrieren"
+          }
+        }
+      }
+    },
+    "Sign in or create your free Tenshu account" : {
+      "comment" : "Control SignInStrings.heading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich an oder erstelle dein kostenloses Tenshu-Konto"
+          }
+        }
+      }
+    },
+    "Start fresh on this device" : {
+      "comment" : "Control ReinstallGateStrings.startFresh",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät neu beginnen"
+          }
+        }
+      }
+    },
     "Status" : {
       "comment" : "Row label",
       "localizations" : {
@@ -955,6 +2005,17 @@
         }
       }
     },
+    "Stop" : {
+      "comment" : "Control PairingStrings.showStop",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beenden"
+          }
+        }
+      }
+    },
     "Storage" : {
       "comment" : "Section header / screen title",
       "localizations" : {
@@ -962,6 +2023,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speicher"
+          }
+        }
+      }
+    },
+    "Storage full. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage full: %@ of %@ used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner); %1$@ = used, %2$@ = limit",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll: %1$@ von %2$@ belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage needs attention on this device. Your changes are saved here but can't sync yet. Open Control to sync on this device." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit. Deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Öffne Control, um auf diesem Gerät zu synchronisieren."
           }
         }
       }
@@ -988,6 +2082,83 @@
         }
       }
     },
+    "Syncing with your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird mit deinen anderen Geräten synchronisiert"
+          }
+        }
+      }
+    },
+    "Syncing…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird synchronisiert…"
+          }
+        }
+      }
+    },
+    "Tenshu found an existing device identity in this device's keychain. It stays there when the app is deleted, so reinstalling picks up where you left off. You can carry on as this device, or discard it and set this device up from scratch." : {
+      "comment" : "Control ReinstallGateStrings.body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu hat im Schlüsselbund dieses Geräts eine vorhandene Geräteidentität gefunden. Sie bleibt dort, wenn die App gelöscht wird, daher macht eine Neuinstallation dort weiter, wo du aufgehört hast. Du kannst als dieses Gerät weitermachen oder die Identität verwerfen und dieses Gerät neu einrichten."
+          }
+        }
+      }
+    },
+    "Tenshu is a private place for your files. Everything is encrypted on this device, so nobody else can read it, including us." : {
+      "comment" : "Control OnboardingStrings.welcomeBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu ist ein privater Ort für deine Dateien. Alles wird auf diesem Gerät verschlüsselt. Niemand sonst kann es lesen, auch wir nicht."
+          }
+        }
+      }
+    },
+    "Tenshu is locked. Unlock Control to sync with your other devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu ist gesperrt. Entsperre Control, um mit deinen anderen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Tenshu secures your keys with this device's secure storage, so your files start syncing right away, even after a restart, with no passphrase to remember." : {
+      "comment" : "Control OnboardingStrings.protectBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu schützt deine Schlüssel mit dem sicheren Speicher dieses Geräts, sodass die Synchronisierung deiner Dateien sofort beginnt, auch nach einem Neustart und ohne Passphrase, die du dir merken musst."
+          }
+        }
+      }
+    },
+    "Terms of use" : {
+      "comment" : "Control SignInStrings.termsLink",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutzungsbedingungen"
+          }
+        }
+      }
+    },
     "The codes match" : {
       "comment" : "Toggle",
       "localizations" : {
@@ -1006,6 +2177,51 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der vollständige Lizenztext ist online verfügbar."
+          }
+        }
+      }
+    },
+    "The new device has been paired. Your data will sync to it over the next few minutes." : {
+      "comment" : "Control PairingStrings.responderSuccessBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das neue Gerät wurde gekoppelt. Deine Daten werden in den nächsten Minuten darauf synchronisiert."
+          }
+        }
+      }
+    },
+    "The other device declined the request." : {
+      "comment" : "Control PairingStrings.offerDenied",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das andere Gerät hat die Anfrage abgelehnt."
+          }
+        }
+      }
+    },
+    "The people you know, kept on your devices and nowhere else." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Menschen, die du kennst, auf deinen Geräten und nirgendwo sonst."
+          }
+        }
+      }
+    },
+    "These words are the only way back into your account if you lose every device." : {
+      "comment" : "Control RecoveryPhraseStrings.settingsCaption",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Wörter sind der einzige Weg zurück in dein Konto, wenn du alle Geräte verlierst."
           }
         }
       }
@@ -1043,6 +2259,105 @@
         }
       }
     },
+    "This device already has an identity" : {
+      "comment" : "Control ReinstallGateStrings.title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät hat bereits eine Identität"
+          }
+        }
+      }
+    },
+    "This device is now part of your realm. Your existing data will sync over the next few minutes." : {
+      "comment" : "Control PairingStrings.successBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist jetzt Teil deines Realms. Deine vorhandenen Daten werden in den nächsten Minuten synchronisiert."
+          }
+        }
+      }
+    },
+    "This device isn't connected to your account any more, so nothing syncs here. Your data on it is safe. Open Control and add this device again from one of your other devices. Don't use Forget this device first, or anything still waiting to upload would be lost." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist nicht mehr mit deinem Konto verbunden, daher wird hier nichts synchronisiert. Deine Daten darauf sind sicher. Öffne Control und füge dieses Gerät von einem deiner anderen Geräte aus erneut hinzu. Verwende nicht zuerst „Dieses Gerät vergessen“, sonst ginge alles verloren, was noch auf den Upload wartet."
+          }
+        }
+      }
+    },
+    "This device isn't recognised by your account any more. Its access was removed, or the account data was reset. Pair this device again to restore it. Your local data is safe." : {
+      "comment" : "Control PairingStrings.deviceNotRecognized",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät wird von deinem Konto nicht mehr erkannt. Sein Zugriff wurde entfernt oder die Kontodaten wurden zurückgesetzt. Kopple dieses Gerät erneut, um es wiederherzustellen. Deine lokalen Daten sind sicher."
+          }
+        }
+      }
+    },
+    "This device joined your account from another device, so it doesn't hold the recovery phrase. Open Recovery phrase on the device you first set up." : {
+      "comment" : "Control RecoveryPhraseStrings.noPhrase",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist deinem Konto von einem anderen Gerät aus beigetreten und hat daher keine Wiederherstellungsphrase. Öffne „Wiederherstellungsphrase“ auf dem Gerät, das du zuerst eingerichtet hast."
+          }
+        }
+      }
+    },
+    "This device showed a pairing code. Approve only if you're adding it yourself. Check that the code below matches the one it shows." : {
+      "comment" : "Control PairingStrings.responderBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät hat einen Kopplungscode angezeigt. Bestätige nur, wenn du es selbst hinzufügst. Prüfe, ob der Code unten mit dem übereinstimmt, den es anzeigt."
+          }
+        }
+      }
+    },
+    "This is a slow operation by design: it takes a few seconds to derive your master key from your recovery phrase. That delay is what protects your phrase from brute-force guessing." : {
+      "comment" : "Control OnboardingStrings.recoveryEntrySlowNote",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Vorgang ist absichtlich langsam: Es dauert einige Sekunden, deinen Hauptschlüssel aus deiner Wiederherstellungsphrase abzuleiten. Diese Verzögerung schützt deine Phrase vor Brute-Force-Angriffen."
+          }
+        }
+      }
+    },
+    "This may take 5–10 seconds." : {
+      "comment" : "Control OnboardingStrings.recoveryProcessingBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das kann 5–10 Sekunden dauern."
+          }
+        }
+      }
+    },
+    "This realm has no storage plan, so the relay is refusing writes. Everything stays on your devices and nothing is lost, but changes won't reach your other devices until storage is set up." : {
+      "comment" : "Control PairingStrings.unfundedBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Realm hat keinen Speicherplan, daher lehnt das Relay Schreibvorgänge ab. Alles bleibt auf deinen Geräten und nichts geht verloren, aber Änderungen erreichen deine anderen Geräte erst, wenn Speicher eingerichtet ist."
+          }
+        }
+      }
+    },
     "This realm's devices" : {
       "comment" : "Settings row",
       "localizations" : {
@@ -1050,6 +2365,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geräte dieses Realms"
+          }
+        }
+      }
+    },
+    "This removes this device's access to your Tenshu realm. You'll need your recovery phrase, or another device that's still signed in, to get back in. Downloaded files on this device will be cleared. This can't be undone." : {
+      "comment" : "Control LockedStrings.forgetConfirmMessage",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit verliert dieses Gerät den Zugriff auf dein Tenshu-Realm. Um wieder hineinzukommen, brauchst du deine Wiederherstellungsphrase oder ein anderes Gerät, das noch angemeldet ist. Heruntergeladene Dateien auf diesem Gerät werden gelöscht. Das kann nicht rückgängig gemacht werden."
+          }
+        }
+      }
+    },
+    "Too many tries. Recovery from your phrase is the cleanest path." : {
+      "comment" : "Control LockedStrings.tooManyTries",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Versuche. Am besten stellst du dein Realm jetzt mit deiner Phrase wieder her."
+          }
+        }
+      }
+    },
+    "Turn on sync" : {
+      "comment" : "Control OnboardingStrings.newUserTurnOnSync",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync einschalten"
+          }
+        }
+      }
+    },
+    "Unlock" : {
+      "comment" : "Control LockedStrings.unlock",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperren"
           }
         }
       }
@@ -1065,6 +2424,83 @@
         }
       }
     },
+    "Unlocking…" : {
+      "comment" : "Control LockedStrings.unlocking",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird entsperrt…"
+          }
+        }
+      }
+    },
+    "Uploading %lld of %lld" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld werden hochgeladen"
+          }
+        }
+      }
+    },
+    "Uploading to your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird auf deine anderen Geräte hochgeladen"
+          }
+        }
+      }
+    },
+    "Uploading…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird hochgeladen…"
+          }
+        }
+      }
+    },
+    "Use a different email" : {
+      "comment" : "Control SignInStrings.editEmail",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere E-Mail-Adresse verwenden"
+          }
+        }
+      }
+    },
+    "Use device protection instead" : {
+      "comment" : "Control OnboardingStrings.protectBack",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stattdessen Geräteschutz verwenden"
+          }
+        }
+      }
+    },
+    "Use passphrase instead" : {
+      "comment" : "Control LockedStrings.usePassphrase",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stattdessen Passphrase verwenden"
+          }
+        }
+      }
+    },
     "Verification code" : {
       "comment" : "Label",
       "localizations" : {
@@ -1076,6 +2512,28 @@
         }
       }
     },
+    "Verify" : {
+      "comment" : "Control SignInStrings.verify",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätigen"
+          }
+        }
+      }
+    },
+    "Verifying…" : {
+      "comment" : "Control SignInStrings.verifying",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird geprüft…"
+          }
+        }
+      }
+    },
     "Version" : {
       "comment" : "Row label",
       "localizations" : {
@@ -1083,6 +2541,230 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Version"
+          }
+        }
+      }
+    },
+    "We emailed a 6-digit code to %@. Enter it below to finish." : {
+      "comment" : "Control SignInStrings.codeBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wir haben einen 6-stelligen Code an %@ gesendet. Gib ihn unten ein, um abzuschließen."
+          }
+        }
+      }
+    },
+    "Welcome back" : {
+      "comment" : "Control LockedStrings.welcomeBack",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Willkommen zurück"
+          }
+        }
+      }
+    },
+    "Welcome to Tenshu" : {
+      "comment" : "Control OnboardingStrings.welcomeTitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Willkommen bei Tenshu"
+          }
+        }
+      }
+    },
+    "Where you have been, recorded on your devices and nowhere else." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wo du warst, aufgezeichnet auf deinen Geräten und nirgendwo sonst."
+          }
+        }
+      }
+    },
+    "Workouts, sleep, and health history on your own devices." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workouts, Schlaf und Gesundheitsverlauf auf deinen eigenen Geräten."
+          }
+        }
+      }
+    },
+    "Write these words down and keep them somewhere safe. They are the only way back into your account if you lose every device." : {
+      "comment" : "Control RecoveryPhraseStrings.onboardingCaption",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schreib diese Wörter auf und bewahre sie sicher auf. Sie sind der einzige Weg zurück in dein Konto, wenn du alle Geräte verlierst."
+          }
+        }
+      }
+    },
+    "You can rename this later in Settings → Realm Devices." : {
+      "comment" : "Control PairingStrings.nameRenameLater",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst das Gerät später unter Einstellungen → Realm-Geräte umbenennen."
+          }
+        }
+      }
+    },
+    "You're In Your Realm" : {
+      "comment" : "Control PairingStrings.titleSuccess",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist in deinem Realm"
+          }
+        }
+      }
+    },
+    "You're in your realm" : {
+      "comment" : "Control PairingStrings.successHeading",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist in deinem Realm"
+          }
+        }
+      }
+    },
+    "You're set up" : {
+      "comment" : "Control OnboardingStrings.newUserYoureSetUp",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles eingerichtet"
+          }
+        }
+      }
+    },
+    "You're signed in, so sync is on. Everything is encrypted on this device before it leaves." : {
+      "comment" : "Control OnboardingStrings.newUserYoureSetUpSignedInBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist angemeldet, die Synchronisierung ist also an. Alles wird auf diesem Gerät verschlüsselt, bevor es das Gerät verlässt."
+          }
+        }
+      }
+    },
+    "Your Tenshu realm is locked. Enter your unlock passphrase to continue." : {
+      "comment" : "Control LockedStrings.passphraseBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Tenshu-Realm ist gesperrt. Gib deine Entsperr-Passphrase ein, um fortzufahren."
+          }
+        }
+      }
+    },
+    "Your Tenshu realm is locked. Unlock with Face ID to continue." : {
+      "comment" : "Control LockedStrings.biometricBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Tenshu-Realm ist gesperrt. Entsperre es mit Face ID, um fortzufahren."
+          }
+        }
+      }
+    },
+    "Your days, planned and synced across your own devices." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Tage, geplant und synchronisiert auf deinen eigenen Geräten."
+          }
+        }
+      }
+    },
+    "Your lights, plugs and hubs, controlled from your own devices." : {
+      "comment" : "A first-party app's one-line description on the Apps screen (AppsView: the Kotlin manifest's English text, looked up here).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Lampen, Steckdosen und Hubs, gesteuert von deinen eigenen Geräten."
+          }
+        }
+      }
+    },
+    "Your other device received the request. Look there for the approval prompt." : {
+      "comment" : "Control PairingStrings.approvalBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein anderes Gerät hat die Anfrage erhalten. Dort findest du die Bestätigungsaufforderung."
+          }
+        }
+      }
+    },
+    "Your realm is ready on this device. Until you turn on sync, everything stays here. Nothing leaves this device." : {
+      "comment" : "Control OnboardingStrings.newUserYoureSetUpBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Realm ist auf diesem Gerät bereit. Bis du die Synchronisierung einschaltest, bleibt alles hier. Nichts verlässt dieses Gerät."
+          }
+        }
+      }
+    },
+    "Your realm is recovered. This device is now your only realm device. If you find your other devices later, you'll need to re-pair them." : {
+      "comment" : "Control OnboardingStrings.recoverySuccessBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Realm ist wiederhergestellt. Dieses Gerät ist jetzt dein einziges Realm-Gerät. Wenn du deine anderen Geräte später wiederfindest, musst du sie erneut koppeln."
+          }
+        }
+      }
+    },
+    "e.g. Work Laptop" : {
+      "comment" : "Control PairingStrings.namePlaceholder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "z. B. Arbeitslaptop"
+          }
+        }
+      }
+    },
+    "tenshu://join..." : {
+      "comment" : "Control PairingStrings.manualPlaceholder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tenshu://join..."
           }
         }
       }

@@ -16,9 +16,10 @@ actual fun rememberOpenFileLauncher(): OpenFileLauncher {
         OpenFileLauncher(canOpenExternally = supported) { filePath, _ ->
             try {
                 Desktop.getDesktop().open(File(filePath))
+                true
             } catch (_: Throwable) {
-                // No registered handler / IO error — swallow so it never crashes the
-                // preview screen.
+                // No registered handler / IO error. It must not crash the preview screen.
+                false
             }
         }
     }

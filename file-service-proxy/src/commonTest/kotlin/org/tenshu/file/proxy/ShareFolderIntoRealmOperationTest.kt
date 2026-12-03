@@ -21,6 +21,9 @@ import org.tenshu.core.file.system.shareFolderIntoRealm
 import org.tenshu.core.file.system.uploadFile
 import org.tenshu.file.test.createFileProxy
 import org.tenshu.sync.common.FileContentSyncEmitter
+import org.tenshu.sync.common.ContentResolvability
+import org.tenshu.sync.common.EmitWaitResult
+import org.tenshu.sync.common.SyncBlockEmitter
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -182,6 +185,15 @@ class ShareFolderIntoRealmOperationTest {
         /** Recorded (contentId, targetRealmOwnerId, targetPropertyId) per cross-realm share. */
         val shareCalls = mutableListOf<Triple<String, String, String>>()
 
+        /** Answers each cross-realm copy; the default lands all of them. */
+        var onShare: (contentId: String) -> Boolean = { true }
+
+        /** What the relay can say about each file's content; the default has all of it. */
+        var resolvability: (contentId: String) -> ContentResolvability = { ContentResolvability.RESOLVABLE }
+
+        override suspend fun contentResolvability(targetEntityId: DataId, contentId: String) =
+            resolvability(contentId)
+
         override suspend fun emitFileContent(
             targetEntityId: DataId,
             propertyId: String,
@@ -197,8 +209,108 @@ class ShareFolderIntoRealmOperationTest {
             targetPropertyId: String,
         ): Boolean {
             shareCalls += Triple(contentId, targetRealmOwnerId, targetPropertyId)
-            return true
+            return onShare(contentId)
         }
+    }
+
+    @Test
+    fun aFailedContentCopyIsReported_andLeavesNoRowNobodyCouldOpen() = runTest {
+        val emitter = RecordingContentEmitter()
+        val holder = SyncBlockEmitterHolder().apply { fileContentEmitter = emitter }
+        val proxy = createFileProxy(backgroundScope, deviceId = "device-A", syncBlockEmitterHolder = holder)
+        val fs = env(proxy).defaultFileSystem
+        assertTrue(fs.createFolder("/shared") is TResult.Success)
+        assertTrue(fs.uploadFile("/shared", "a.txt", byteArrayOf(1, 2)) is TResult.Success)
+        assertTrue(fs.uploadFile("/shared", "b.txt", byteArrayOf(3, 4)) is TResult.Success)
+        var copies = 0
+        emitter.onShare = { copies++ == 0 }
+
+        val result = fs.shareFolderIntoRealm("/shared", realm)
+
+        assertTrue(result is TResult.Failure<*>, "a copy that failed must fail the share, was $result")
+        assertTrue(children(proxy, SharedFile.ROOT_PARENT).isEmpty(), "no row may name content the realm lacks")
+    }
+
+    /** The first write into a realm reserves shared-folder allowance, so a share that cannot finish must not start. */
+    @Test
+    fun aFileNotOnTheRelay_failsTheShareBeforeAnythingIsCopied() = runTest {
+        for (answer in listOf(ContentResolvability.ABSENT, ContentResolvability.UNKNOWN)) {
+            val emitter = RecordingContentEmitter()
+            val holder = SyncBlockEmitterHolder().apply { fileContentEmitter = emitter }
+            val proxy = createFileProxy(backgroundScope, deviceId = "device-A", syncBlockEmitterHolder = holder)
+            val fs = env(proxy).defaultFileSystem
+            assertTrue(fs.createFolder("/shared") is TResult.Success)
+            assertTrue(fs.uploadFile("/shared", "a.txt", byteArrayOf(1, 2)) is TResult.Success)
+            assertTrue(fs.uploadFile("/shared", "b.txt", byteArrayOf(3, 4)) is TResult.Success)
+            var asked = 0
+            emitter.resolvability = { if (asked++ == 0) ContentResolvability.RESOLVABLE else answer }
+
+            val result = fs.shareFolderIntoRealm("/shared", realm)
+
+            assertTrue(result is TResult.Failure<*>, "$answer must fail the share, was $result")
+            // ⚠ SL-8's D1: typed, so the app can say "wait for the upload to finish" rather than "unexpected".
+            assertTrue(
+                org.tenshu.core.file.system.ShareFolderIntoRealm.Refusal.isContentNotUploaded(result.error),
+                "$answer: refused as an upload still running, was ${result.error}",
+            )
+            assertTrue(emitter.shareCalls.isEmpty(), "$answer: nothing may reach the realm")
+            assertTrue(children(proxy, SharedFile.ROOT_PARENT).isEmpty(), "$answer: and no row")
+        }
+    }
+
+    @Test
+    fun everyContentIsInTheRealmBeforeAnyRowNamesIt() = runTest {
+        val emitter = RecordingContentEmitter()
+        val holder = SyncBlockEmitterHolder().apply { fileContentEmitter = emitter }
+        val proxy = createFileProxy(backgroundScope, deviceId = "device-A", syncBlockEmitterHolder = holder)
+        val fs = env(proxy).defaultFileSystem
+        assertTrue(fs.createFolder("/shared") is TResult.Success)
+        assertTrue(fs.uploadFile("/shared", "a.txt", byteArrayOf(1, 2)) is TResult.Success)
+        val rowsAtCopy = mutableListOf<Int>()
+        emitter.onShare = {
+            rowsAtCopy += children(proxy, SharedFile.ROOT_PARENT).size
+            true
+        }
+
+        assertTrue(fs.shareFolderIntoRealm("/shared", realm) is TResult.Success)
+
+        assertEquals(listOf(0), rowsAtCopy, "the row is written only after its content landed")
+        assertEquals(1, children(proxy, SharedFile.ROOT_PARENT).size, "and then it is written")
+    }
+
+    /**
+     * The share's last step waits for its rows to be sealed into outbound blocks, and the rows are
+     * saved by then. A wait that says the session's emit consumer is gone does not fail the share: a
+     * failure would report a stored share as not made. Running it again sends the rows
+     * (`ShareFolderIntoRealmRerunTest`).
+     */
+    @Test
+    fun aShareWhoseRowsNobodySealed_keepsItsRowsAndSucceeds() = runTest {
+        var consumerGone = false
+        val blocks = object : SyncBlockEmitter {
+            override fun emitPropertyBlock(targetEntityId: DataId, propertyId: String, value: Data) = Unit
+            override suspend fun awaitEmitIdleResult() = if (consumerGone) EmitWaitResult.ConsumerGone else EmitWaitResult.Sealed
+        }
+        val holder = SyncBlockEmitterHolder().apply {
+            emitter = blocks
+            fileContentEmitter = RecordingContentEmitter()
+        }
+        val proxy = createFileProxy(backgroundScope, deviceId = "device-A", syncBlockEmitterHolder = holder)
+        val fs = env(proxy).defaultFileSystem
+        assertTrue(fs.createFolder("/shared") is TResult.Success)
+        assertTrue(fs.uploadFile("/shared", "a.txt", byteArrayOf(1, 2)) is TResult.Success)
+
+        consumerGone = true
+        val result = fs.shareFolderIntoRealm("/shared", realm)
+
+        assertTrue(result is TResult.Success, "a share whose rows are saved answered $result")
+        val wrappers = children(proxy, SharedFile.ROOT_PARENT)
+        assertEquals(1, wrappers.size, "the share's wrapper row is not there")
+        assertEquals(
+            setOf("a.txt"),
+            children(proxy, wrappers.single().field(SharedFile.Field.FILE_ID)).names(),
+            "the share's file row is not there",
+        )
     }
 
     @Test

@@ -54,8 +54,9 @@ struct InviteSomeoneSheet: View {
                         Button {
                             model.copy()
                         } label: {
-                            Label(model.copied ? "Copied" : "Copy Link",
-                                  systemImage: model.copied ? "checkmark" : "doc.on.doc")
+                            model.copied
+                                ? Label("Copied", systemImage: "checkmark")
+                                : Label("Copy Link", systemImage: "doc.on.doc")
                         }
                     }
                 } else {
@@ -72,7 +73,7 @@ struct InviteSomeoneSheet: View {
                         .disabled(model.state.isCreating)
                         .accessibilityIdentifier("invite-generate")
                     } footer: {
-                        Text("Creates a one-time link. Share it in person or send it — it works only until you connect.")
+                        Text("Creates a one-time link. Share it in person or send it. It works only until you connect.")
                     }
                 }
 

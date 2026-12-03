@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import type { ContactInviteItem, ContactItem } from '@tenshu/sdk/contact'
 import type { MemberItem } from '@tenshu/sdk/membership'
 import {
@@ -17,6 +18,8 @@ import { queryKeys } from '../lib/queryKeys'
 import { ConfirmDialog } from './Dialog'
 import { ContactCompletionDialog } from './ContactCompletionDialog'
 import { InviteDialog, SHARE_FOLDER } from './InviteDialog'
+import { holdsBackups } from '../lib/liveFolder'
+import { contactNamesByKey, memberName, ownerFirst, type MemberName } from '../lib/members'
 
 // A folder's Share screen — the one place a folder is shared from (drive-manage-access-ux.md §11;
 // MB-4, GR-4/GR-6). Lists the realm's members, adds a connected contact, invites someone new, and
@@ -34,7 +37,7 @@ export function ManageAccessView({
   folderPath,
   folderName,
   realmId: knownRealmId = null,
-  backLabel = 'Back',
+  backLabel,
   onBack,
 }: {
   folderPath: string
@@ -44,6 +47,7 @@ export function ManageAccessView({
   backLabel?: string
   onBack: () => void
 }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [granting, setGranting] = useState(false)
   const [inviting, setInviting] = useState(false)
@@ -82,6 +86,14 @@ export function ManageAccessView({
   const members = membersQuery.data ?? []
   const memberFingerprints = new Set(members.map((m) => m.contactFingerprint).filter(Boolean))
   const contacts = contactsQuery.data ?? []
+  const contactNames = contactNamesByKey(contacts)
+  // A member's row name, or null when nothing names them; the owner row reads "You" instead.
+  const nameOf = (member: MemberItem): string | null => {
+    const name = memberName(member, contactNames)
+    return name.kind === 'named' ? name.name : null
+  }
+  const rowName = (name: MemberName): string =>
+    name.kind === 'you' ? t('manage.you') : name.kind === 'named' ? name.name : t('common.unnamed')
   const grantable = contacts.filter(
     (c: ContactItem) => c.grantable && !memberFingerprints.has(c.fingerprint),
   )
@@ -109,7 +121,7 @@ export function ManageAccessView({
       // Unknown is not "not shared": settle the lookup before deciding to share.
       if (!sharedQuery.isSuccess) {
         const lookup = await sharedQuery.refetch()
-        if (!lookup.isSuccess) throw new Error(`Couldn't check whether “${folderName}” is already shared.`)
+        if (!lookup.isSuccess) throw new Error(t('manage.checkFailed', { name: folderName }))
         const found = lookup.data.find((f) => joinPath(f.parentPath, f.name) === folderPath)
         if (found) {
           setCreatedRealmId(found.sharedRealmId)
@@ -120,8 +132,9 @@ export function ManageAccessView({
       // ⚠⚠ Naming the step is not cosmetic: 'share' and 'mount' both mean a shared realm was
       // already created on the relay, so the user's next attempt is not starting from nothing.
       if (!result.ok) {
-        const where = result.error.kind === 'realm' ? '' : ' (a shared realm was already created)'
-        throw new Error(`Couldn't share “${folderName}”${where}.`)
+        throw new Error(
+          t(result.error.kind === 'realm' ? 'manage.shareFailed' : 'manage.shareFailedAfterRealm', { name: folderName }),
+        )
       }
       setCreatedRealmId(result.item.sharedRealmId)
       queryClient.invalidateQueries({ queryKey: queryKeys.sharedFolders() })
@@ -139,7 +152,7 @@ export function ManageAccessView({
     mutationFn: async (contact: ContactItem) => {
       const realm = await ensureRealm()
       const ok = await grantMembership(realm, contact.personId, folderName)
-      if (!ok) throw new Error(`Couldn't add ${contact.displayName || 'this contact'}.`)
+      if (!ok) throw new Error(t('manage.addFailed', { name: contact.displayName || t('manage.thisContact') }))
       return realm
     },
     onSuccess: (realm) => {
@@ -159,14 +172,14 @@ export function ManageAccessView({
   async function onRemove(member: MemberItem): Promise<string | null> {
     if (!realmId) return null
     const ok = await removeMember(realmId, member.memberId)
-    if (!ok) return "Couldn't remove this member."
+    if (!ok) return t('manage.removeFailed')
     queryClient.invalidateQueries({ queryKey: queryKeys.realmMembers(realmId) })
     return null
   }
 
   async function onRevoke(invite: ContactInviteItem): Promise<string | null> {
     const ok = await revokeContactInvite(invite.inviteId)
-    if (!ok) return "Couldn't cancel this invite."
+    if (!ok) return t('manage.cancelFailed')
     queryClient.invalidateQueries({ queryKey: queryKeys.contactInvites() })
     return null
   }
@@ -175,15 +188,15 @@ export function ManageAccessView({
     <div className="space-y-4">
       <nav className="flex items-center gap-1 text-sm">
         <button type="button" onClick={onBack} className="text-text-2 hover:text-text">
-          {backLabel}
+          {backLabel ?? t('manage.back')}
         </button>
         <span className="text-text-3">/</span>
-        <span className="text-text">Share “{folderName}”</span>
+        <span className="text-text">{t('manage.title', { name: folderName })}</span>
       </nav>
 
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-text-3">
-          People with access
+          {t('manage.people')}
         </h2>
         <div className="flex items-center gap-2">
           <button
@@ -192,7 +205,7 @@ export function ManageAccessView({
             onClick={() => inviteMutation.mutate()}
             className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-3 disabled:opacity-50"
           >
-            Invite someone
+            {t('manage.invite')}
           </button>
           <button
             type="button"
@@ -200,26 +213,31 @@ export function ManageAccessView({
             onClick={() => setGranting((g) => !g)}
             className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
           >
-            Add people
+            {t('manage.add')}
           </button>
         </div>
       </div>
 
-      {busy && !realmId && <p className="text-sm text-text-2">Sharing this folder…</p>}
+      {/* T-SR-05 (shared-realm-lifecycle.md §3.5): the folder stays live, so consent covers what it shares later. */}
+      <p className="text-sm text-text-2">{t('manage.live')}</p>
+      {holdsBackups(folderPath) && (
+        <p className="text-sm text-danger">{t('manage.backup')}</p>
+      )}
+      {busy && !realmId && <p className="text-sm text-text-2">{t('manage.sharing')}</p>}
       {error && <p className="text-sm text-danger">{error.message}</p>}
 
       {granting && (
         <div className="overflow-hidden rounded-xl border border-line bg-surface">
           {contactsQuery.isPending ? (
-            <Message>Loading contacts…</Message>
+            <Message>{t('manage.loadingContacts')}</Message>
           ) : grantable.length === 0 ? (
-            <Message>No contacts left to add. Invite someone new instead.</Message>
+            <Message>{t('manage.noContacts')}</Message>
           ) : (
             <ul className="divide-y divide-line">
               {grantable.map((contact) => (
                 <li key={contact.personId} className="flex items-center gap-3 px-4 py-2.5">
                   <span className="min-w-0 flex-1 truncate text-sm text-text">
-                    {contact.displayName || 'Unnamed'}
+                    {contact.displayName || t('common.unnamed')}
                   </span>
                   <button
                     type="button"
@@ -227,7 +245,7 @@ export function ManageAccessView({
                     onClick={() => grantMutation.mutate(contact)}
                     className="shrink-0 rounded-lg px-2.5 py-1 text-sm font-medium text-text hover:bg-surface-3 disabled:opacity-50"
                   >
-                    Add
+                    {t('manage.addOne')}
                   </button>
                 </li>
               ))}
@@ -243,9 +261,9 @@ export function ManageAccessView({
               <li key={invite.inviteId} className="flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-text">
-                    {contact.displayName || 'Your contact'} is connected
+                    {t('manage.connected', { name: contact.displayName || t('manage.yourContact') })}
                   </p>
-                  <p className="truncate text-xs text-text-3">Not added to this folder yet</p>
+                  <p className="truncate text-xs text-text-3">{t('manage.notAdded')}</p>
                 </div>
                 <button
                   type="button"
@@ -253,7 +271,7 @@ export function ManageAccessView({
                   onClick={() => grantMutation.mutate(contact)}
                   className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
                 >
-                  Add to folder
+                  {t('manage.addToFolder')}
                 </button>
               </li>
             ))}
@@ -272,26 +290,26 @@ export function ManageAccessView({
       <div className="overflow-hidden rounded-xl border border-line">
         {realmId === null ? (
           sharedQuery.isPending && knownRealmId === null ? (
-            <Message>Loading…</Message>
+            <Message>{t('common.loading')}</Message>
           ) : (
-            <Message>Only you have access. Add people or invite someone to share this folder.</Message>
+            <Message>{t('manage.onlyYou')}</Message>
           )
         ) : membersQuery.isPending ? (
-          <Message>Loading…</Message>
+          <Message>{t('common.loading')}</Message>
         ) : membersQuery.isError ? (
           <Message tone="error">{String(membersQuery.error)}</Message>
         ) : members.length === 0 ? (
-          <Message>Just you, for now. Add people to share this folder.</Message>
+          <Message>{t('manage.justYou')}</Message>
         ) : (
           <ul className="divide-y divide-line">
-            {members.map((member) => (
+            {ownerFirst(members).map((member) => (
               <li key={member.memberId} className="flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-text">
-                    {member.displayName || 'Unnamed'}
-                    {member.role === 'owner' && <span className="text-text-3"> · owner</span>}
+                    {rowName(memberName(member, contactNames))}
+                    {member.role === 'owner' && <span className="text-text-3"> · {t('common.owner')}</span>}
                   </p>
-                  {member.contactFingerprint && (
+                  {member.role !== 'owner' && member.contactFingerprint && (
                     <p className="truncate font-mono text-xs text-text-3">
                       {displayFingerprint(member.contactFingerprint)}
                     </p>
@@ -303,7 +321,7 @@ export function ManageAccessView({
                     onClick={() => setRemoving(member)}
                     className="shrink-0 rounded-lg px-2.5 py-1 text-sm font-medium text-danger hover:bg-danger/10"
                   >
-                    Remove
+                    {t('common.remove')}
                   </button>
                 )}
               </li>
@@ -335,23 +353,21 @@ export function ManageAccessView({
       )}
       {revoking && (
         <ConfirmDialog
-          title="Cancel invite"
-          confirmLabel="Cancel invite"
-          message="Cancel this invite? The link will stop working."
+          title={t('manage.cancelInviteTitle')}
+          confirmLabel={t('manage.cancelInviteTitle')}
+          message={t('manage.cancelInviteMessage')}
           onConfirm={() => onRevoke(revoking)}
           onClose={() => setRevoking(null)}
         />
       )}
       {removing && (
         <ConfirmDialog
-          title="Remove member"
-          confirmLabel="Remove"
-          message={
-            <>
-              Remove “<strong>{removing.displayName || 'this member'}</strong>” from{' '}
-              {folderName}? They&rsquo;ll lose access.
-            </>
-          }
+          title={t('manage.removeTitle')}
+          confirmLabel={t('common.remove')}
+          message={t('manage.removeMessage', {
+            name: nameOf(removing) ?? t('manage.thisMember'),
+            folder: folderName,
+          })}
           onConfirm={() => onRemove(removing)}
           onClose={() => setRemoving(null)}
         />
@@ -373,6 +389,7 @@ function InviteRow({
   onConfirm: () => void
   onCancel: () => void
 }) {
+  const { t } = useTranslation()
   const redeemed = invite.status === 'REDEEMED'
   return (
     <li className="flex items-center gap-3 px-4 py-3">
@@ -380,7 +397,7 @@ function InviteRow({
         {redeemed ? (
           <>
             <p className="truncate text-sm text-text">
-              “{invite.claimedName || 'Someone'}” responded
+              {t('manage.responded', { name: invite.claimedName || t('manage.someone') })}
             </p>
             <p className="truncate font-mono text-xs text-text-3">
               {displayFingerprint(invite.claimedFingerprint)}
@@ -388,8 +405,8 @@ function InviteRow({
           </>
         ) : (
           <>
-            <p className="truncate text-sm text-text">Waiting for a response…</p>
-            <p className="truncate text-xs text-text-3">Invite sent</p>
+            <p className="truncate text-sm text-text">{t('manage.waiting')}</p>
+            <p className="truncate text-xs text-text-3">{t('manage.sent')}</p>
           </>
         )}
       </div>
@@ -399,7 +416,7 @@ function InviteRow({
           onClick={onConfirm}
           className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-sm font-medium text-on-primary hover:bg-primary/90"
         >
-          Confirm
+          {t('manage.confirm')}
         </button>
       ) : (
         <button
@@ -407,7 +424,7 @@ function InviteRow({
           onClick={onCancel}
           className="shrink-0 rounded-lg px-2.5 py-1 text-sm font-medium text-danger hover:bg-danger/10"
         >
-          Cancel
+          {t('common.cancel')}
         </button>
       )}
     </li>

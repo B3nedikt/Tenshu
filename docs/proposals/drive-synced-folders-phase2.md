@@ -415,6 +415,17 @@ sensor, and Control + Drive ship as a same-team suite under the MAS sandbox anyw
 Linux/Windows have no such grant, so this is a macOS-only note. Recorded as a
 threat-model nuance in §6.
 
+**As-built (2026-11-24): the desktop footer reads Control's row.** Drive-desktop runs no drain
+(`startRegistrationOnly`), so its `SyncedFolderController.state` never leaves the idle states, and
+the Synced Folders footer read "Up to date" through a whole backup. On desktop the view model takes
+its state from the `IngestSource` row for `drive.gallery` on this device (`HostedBackupStatus` /
+`IngestRecordBackupStatus`, folded by `HostedBackupStateFolder`). An ERROR row is never "Up to date": with the run seen it is a finished run with failures, without it `FilesFailed` (the upload count unknown, never 0), and with no failed files a folder Control cannot open (`FolderUnreadable`); both are `HostedBackupProblem`s beside `BackupState`, which the iOS surface and notification share. `FolderWatcher` refreshes that
+row's pending count during a pass at most every 10 s (`progressIntervalMs`): the row syncs, so
+never per file. ⚠ A granted folder's count asks Control, which is busy uploading that folder; the
+count is per folder and bounded (3 s), and a failed one reads "unknown" instead of emptying the
+list (`DesktopMediaSourceProvider`). Still open: Drive's Files upload banner counts each of
+Control's uploads as its own "1 of 1".
+
 ### 4.3 iOS — `BGTaskScheduler`, in-app, by force
 
 iOS has no local Control (External Proxy Connection). The iOS app holds its own
@@ -582,6 +593,24 @@ dependency. The small cost — the dir-walk exists in two places (Drive's settin
 enumerator + the engine's `FolderWatcher`) — is accepted: they serve different
 processes with different lifetimes, and forcing them to share an interface would
 re-introduce exactly the app↔engine coupling this split removes.
+
+**As built: the master switch is enforced in the watcher.** `FolderWatcher` reads the stored
+`drive.backup.enabled` row for this device before each pass and before each file. `watchedPaths`
+keeps the selection while backup is off, so turning it back on restores the same folders, and the
+switch holds with Drive closed. Only a stored `true` uploads. An unreadable switch skips the pass
+without reporting off. A stop lands at the next file boundary, because the desktop upload call has
+no cancel.
+
+**As built: the macOS picker and the watcher's upload contract.** The panel opens at the user's real
+Pictures folder, derived from the sandbox container path. Tenshu Drive's own File Provider mount is
+refused before a bookmark exists, as `InvalidParameter` (`PickSecurityScopedFolder.Refusal`), and the
+watcher also skips a source saved there earlier. `CountSecurityScopedFolderMedia` is a new additive
+op, so an older Control answers "unsupported" and Drive shows the count as unavailable, never 0. It
+counts what the watcher uploads: images directly in the folder, not videos or sub-folders. The watcher
+creates `/Backup/<device>/<bucket>` itself, treats a `TResult` failure as a retry and an `ERROR`
+status, and tracks handled files by path and mtime because a copied photo keeps its older mtime.
+Upload folder shares the same location check (`TenshuDriveLocation`): it refuses the mount or a folder
+inside it, and a walk from a parent folder skips the mount and symlinks into it.
 
 **Module decision (recommended):** a new generic `:ingest-service` family for the
 registry **+ the desktop folder-watcher** (the watcher belongs with the engine now

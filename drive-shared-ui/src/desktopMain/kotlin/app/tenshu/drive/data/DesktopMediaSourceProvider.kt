@@ -6,7 +6,9 @@ import app.tenshu.ingest.backup.MediaItem
 import org.tenshu.core.ingest.SecurityScopedFolderGrant
 import app.tenshu.ingest.backup.MediaSourceProvider
 import app.tenshu.ingest.backup.MediaType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
@@ -34,6 +36,7 @@ import kotlin.concurrent.thread
 class DesktopMediaSourceProvider(
     private val roots: List<String> = defaultRoots(),
     private val preferences: BackupPreferences? = null,
+    private val countGrantedMedia: suspend (grant: String) -> Int? = { null },
 ) : MediaSourceProvider {
 
     override suspend fun listBuckets(includeVideo: Boolean): List<MediaBucket> {
@@ -54,11 +57,23 @@ class DesktopMediaSourceProvider(
         // persisted independently from selection state, so an unchecked folder remains available.
         val grantedBuckets = preferences?.readGrantedBuckets().orEmpty().mapNotNull { id ->
             SecurityScopedFolderGrant.decode(id)?.let { grant ->
+                // Only Control can open the folder. No answer stays "unknown", never "0 items".
+                // ⚠⚠ Per grant, and bounded: Control is busy uploading the very folder it is asked
+                // to count, so the count can fail or stall. One failed count once threw out of
+                // listBuckets and the screen showed "No folders" for a folder being backed up.
+                val count = try {
+                    withTimeoutOrNull(COUNT_TIMEOUT_MS) { countGrantedMedia(id) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
                 MediaBucket(
                     id = id,
                     displayName = grant.displayName,
-                    itemCount = 0,
+                    itemCount = count ?: 0,
                     sampleThumbnailUri = null,
+                    itemCountKnown = count != null,
                 )
             }
         }
@@ -156,3 +171,6 @@ class DesktopMediaSourceProvider(
         }
     }
 }
+
+/** How long the settings screen waits for Control to count one granted folder. */
+internal const val COUNT_TIMEOUT_MS = 3_000L

@@ -141,6 +141,9 @@ class ShareFolderOnDemandBytesTest {
             return true
         }
 
+        override suspend fun contentResolvability(targetEntityId: DataId, contentId: String) =
+            org.tenshu.sync.common.ContentResolvability.RESOLVABLE
+
         override suspend fun shareContentToRealm(
             contentId: String,
             targetRealmOwnerId: String,

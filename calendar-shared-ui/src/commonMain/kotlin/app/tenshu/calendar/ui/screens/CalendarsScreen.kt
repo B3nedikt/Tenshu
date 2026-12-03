@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,12 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
@@ -30,8 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.AlertDialog as M3AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tenshu.calendar.data.CalendarSubscriptionSummary
@@ -68,11 +64,9 @@ import app.tenshu.calendar.ui.SubscribeDraft
 import app.tenshu.calendar.ui.CalendarInteropViewModel
 import app.tenshu.calendar.ui.CalendarManagementViewModel
 import app.tenshu.calendar.ui.ExternalCopyViewModel
-import app.tenshu.calendar.ui.external.rememberDeviceCalendarAccess
 import app.tenshu.calendar.shared.resources.Res
 import app.tenshu.calendar.shared.resources.calendar_cancel
 import app.tenshu.calendar.shared.resources.calendar_colour
-import app.tenshu.calendar.shared.resources.calendar_copy_from_device
 import app.tenshu.calendar.shared.resources.calendar_default_for_new
 import app.tenshu.calendar.shared.resources.calendar_delete
 import app.tenshu.calendar.shared.resources.calendar_delete_message
@@ -107,6 +101,7 @@ import app.tenshu.calendar.shared.resources.calendar_subscribe_title
 import app.tenshu.calendar.shared.resources.calendar_subscribed
 import app.tenshu.calendar.shared.resources.calendar_subscription_paused
 import app.tenshu.calendar.shared.resources.calendar_unsubscribe
+import app.tenshu.calendar.ui.external.DeviceCalendarAccess
 import app.tenshu.calendar.ui.external.DeviceKind
 import app.tenshu.calendar.ui.external.word
 import org.jetbrains.compose.resources.stringResource
@@ -128,21 +123,22 @@ import app.tenshu.calendar.ui.i18n.text
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarsScreen(
+internal fun CalendarsScreen(
     viewModel: CalendarManagementViewModel,
+    addActions: CalendarAddActions,
+    deviceCalendars: DeviceCalendarAccess,
+    /** ⚠ `false` from `Medium` up, where the pane's top bar carries the add menu instead. */
+    showAddFab: Boolean,
     /** ⚠ Optional: a host with no interop surface simply does not offer the rows. */
     interopViewModel: CalendarInteropViewModel? = null,
     /**
-     * *Copy from this phone* (CX-1). ⚠ Optional, and offered only where both the view model has
-     * a reader and the platform has a store — Android today; a calendar copied there reaches
-     * every other device by sync.
+     * *Copy from this device* (CX-1). `null` unless both the view model has a reader and the
+     * platform has a store; a calendar copied there reaches every other device by sync.
      */
     externalCopyViewModel: ExternalCopyViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val deviceCalendars = rememberDeviceCalendarAccess()
-    val copyFromPhone = externalCopyViewModel?.takeIf { it.supported && deviceCalendars.supported }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -150,35 +146,7 @@ fun CalendarsScreen(
         // whose padding already clears the status bar. Taking them again here drew a blank band
         // the height of the status bar between the top bar and the first calendar.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // ⚠ A small secondary button rather than a second full FAB or a
-                // speed dial: subscribing is the rarer action, and a speed dial
-                // would hide the common one behind a tap.
-                SmallFloatingActionButton(onClick = viewModel::startSubscribing) {
-                    Icon(Icons.Default.Refresh, contentDescription = stringResource(Res.string.calendar_subscribe_title))
-                }
-                copyFromPhone?.let { copy ->
-                    SmallFloatingActionButton(
-                        onClick = {
-                            // ⚠⚠ The permission is asked for here, at the button that needs it,
-                            // and nowhere else (§4.4, the Contacts `READ_CONTACTS` precedent).
-                            deviceCalendars.requestRead { granted ->
-                                if (granted) copy.open() else copy.permissionDenied()
-                            }
-                        },
-                    ) {
-                        Icon(
-                            if (deviceCalendars.deviceKind == DeviceKind.PHONE) Icons.Default.PhoneAndroid else Icons.Default.Computer,
-                            contentDescription = stringResource(Res.string.calendar_copy_from_device, deviceCalendars.deviceKind.word()),
-                        )
-                    }
-                }
-                FloatingActionButton(onClick = viewModel::startCreating) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.calendar_new_calendar))
-                }
-            }
-        },
+        floatingActionButton = { if (showAddFab) CalendarAddFab(addActions) },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when {
@@ -189,7 +157,13 @@ fun CalendarsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> CalendarList(state, viewModel, interopViewModel, deviceKind = deviceCalendars.deviceKind)
+                else -> CalendarList(
+                    state,
+                    viewModel,
+                    interopViewModel,
+                    deviceKind = deviceCalendars.deviceKind,
+                    bottomClearance = if (showAddFab) FabClearance else 0.dp,
+                )
             }
         }
     }
@@ -209,8 +183,21 @@ fun CalendarsScreen(
     // the user was looking at. This screen only *starts* it, from a row.
     state.subscribeDraft?.let { draft -> SubscribeDialog(draft, viewModel) }
 
-    copyFromPhone?.let { ExternalCopySheet(it, deviceCalendars) }
+    externalCopyViewModel?.let { ExternalCopySheet(it, deviceCalendars) }
 }
+
+/** ⚠ The FAB's 56 dp and its 16 dp margins: the last row's overflow menu must scroll clear of it. */
+private val FabClearance = 88.dp
+
+/**
+ * The colour a stored calendar value draws as.
+ *
+ * ⚠⚠ Forces the alpha opaque. Rows with alpha 0 exist (subscriptions store `0xF4B400`, and the first
+ * calendar used to be seeded as `0x4285F4`), and `Color(Int)` honours that byte, drawing nothing.
+ */
+internal fun calendarColor(argb: Int): Color = Color(argb or OPAQUE_ALPHA)
+
+private const val OPAQUE_ALPHA: Int = -0x1000000 // 0xFF000000
 
 /**
  * The subscribe dialog (CA-7b).
@@ -273,8 +260,9 @@ private fun CalendarList(
     viewModel: CalendarManagementViewModel,
     interopViewModel: CalendarInteropViewModel?,
     deviceKind: DeviceKind = DeviceKind.PHONE,
+    bottomClearance: Dp = 0.dp,
 ) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomClearance)) {
         items(state.calendars, key = { it.calendarId }) { calendar ->
             CalendarRow(
                 calendar = calendar,
@@ -336,7 +324,7 @@ private fun CalendarRow(
             Modifier.padding(horizontal = 12.dp)
                 .size(16.dp)
                 .clip(CircleShape)
-                .background(Color(calendar.colorArgb)),
+                .background(calendarColor(calendar.colorArgb)),
         )
         Column(Modifier.weight(1f)) {
             Text(calendar.name, style = MaterialTheme.typography.bodyLarge)

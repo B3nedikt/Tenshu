@@ -92,8 +92,8 @@ whenever `store/` is staged), at the start of every `store-push.sh`, and in web 
   §4.4: a claim with no source is not published). Editing a privacy sentence therefore means editing
   its claim, which is where a reviewer sees the source next to it. ⚠ A threat-model amendment that
   weakens a claim has to change the listing too (House Rule 2);
-- categories, the age rating answers' names and types, and `listing.json`'s screens against
-  `screens.json`;
+- categories, the age rating answers' names and types, and `listing.json`'s screens: a plain set's
+  against `screens.json`, a framed set's against the manifest (published in every listed language);
 - the review folder holds `notes.txt` only. The review **contact** (name, phone, email) is personal
   data: it comes from the Keychain and is pushed with `store-push.sh --review-info` only (§5).
 
@@ -128,16 +128,29 @@ local files, so the dry run renders it without logging in.
 ## 4. Screenshots: R2 → a local folder, by sha256
 
 deliver uploads local files; the images live in R2 ([`store-screenshots.md`](store-screenshots.md) §7).
-`store-listing.py screenshots` takes `listing.json`'s screens, **in its order**, for each device in
-`devices` (`iphone69`, `ipad13`), looks each up in `store/<app>/screenshots.manifest.json`
-(`ios/<device>/en/NN-screen`; `ios/<device>framed/…` when `framed` is true), downloads
+`listing.json`'s `ios.screenshots` has one entry per device slot, each with its own list:
+
+```json
+"screenshots": {
+  "iphone69": {"framed": true, "screens": ["01-files", "03-backup", "04-share-link", "06-share-folder", "05-viewer"]},
+  "ipad13": {"framed": false, "screens": ["01-files", "02-photos", "03-preview"]}
+}
+```
+
+The two are independent, so the iPhone can show the captioned story while the iPad keeps its plain
+captures (no iPad story exists). A slot may carry its own `languages` (store locale → manifest
+language), which overrides `ios.languages` for that slot only: Calendar's and Photos' plain captures
+are English-only (`de-DE` → `en`), but their German story renders exist, so the iPhone entry says
+`"languages": {"de-DE": "de"}`. `store-listing.py screenshots` takes each device's screens, **in its
+order**, looks each up in `store/<app>/screenshots.manifest.json` (`ios/<device>/en/NN-screen`;
+`ios/<device>framed/…` when that device's `framed` is true), downloads
 `https://assets.tenshu.app/sha256/<sha256>.png` into `build/store/screenshot-cache/`, **fails unless the
 bytes hash to the manifest**, checks the size is one App Store Connect accepts for the slot, and copies
 it to `screenshots/en-US/<device>-NN-<screen>.png`. deliver sorts each slot by file name, so `NN` is the
 listing order. It then prints, per device, how many of the listed screens it found, and:
 
 - **no `iphone69` screenshot at all: it stops.** App Store Connect requires the 6.9" slot, and no other
-  set (landing, framed when `framed` is false) stands in for it. `--no-screenshots` pushes the text alone;
+  set (landing, framed when the iPhone's `framed` is false) stands in for it. `--no-screenshots` pushes the text alone;
 - **no `ipad13` screenshot at all: one warning**, not one per screen — every app builds with
   `TARGETED_DEVICE_FAMILY` "1,2", so a submission needs the 13" iPad slot, and a push
   (`overwrite_screenshots`) removes any iPad set uploaded by hand. Today that is every app;
@@ -262,8 +275,10 @@ misleading listing), writes exactly the frame's `output` size, and takes each pl
 `store-publish.sh` publishes them unchanged as manifest keys `ios/iphone69framed/en/NN-screen`. That is
 the existing key form with a device id of its own: the 16 published plain keys stay valid,
 `check-store-assets.py` accepts it, and the support pages, which read `SUPPORT_DEVICE` (`iphone69`)
-only, keep showing the unframed captures. The store listing takes the framed set when
-`listing.json` says `"framed": true`.
+only, keep showing the unframed captures. The store listing takes a device's framed set when its
+entry in `listing.json` says `"framed": true`. The captioned iPhone story renders from the private
+marketing repo take the same route: published as `ios/iphone69framed/<lang>/NN-frame`, named by the
+iPhone entry under the story's frame names, which need no `screens.json` entry.
 
 Tests: `pnpm -C web -F @tenshu/store-frame test`. The end-to-end test draws a synthetic bezel and
 capture in Chromium at test time (nothing committed), frames them, and reads the output back pixel by
@@ -277,7 +292,8 @@ results** image in place of the first screenshots
 [guidance](https://developer.apple.com/app-store/asset-best-practices/)). Both are optional. Apple takes a
 21:9 header (3840 × 1646, JPEG/PNG), a 3:2 search image (1920 × 1280 up to 3840 × 2560), or **one 16:9
 universal PNG at 5244 × 2950 that serves both** — opaque, no alpha. We make the universal one, per app,
-from repo data: the app's icon colour, the Tenshu palette and two of its published iPhone screenshots in
+from repo data: the apex website's white (`--surface` from `web/shared/tokens.css`, the backdrop the captioned
+iPhone and Mac store images also stand on) and two of its published iPhone screenshots in
 plain CSS-drawn frames (never Apple's bezels). It is a first version; hand-made art can replace it.
 
 ```bash
@@ -287,9 +303,10 @@ open build/store/creative/drive/                    # the asset and its three pr
 ```
 
 Inputs: `scripts/store-creative-assets.html` (the layout), `store/creative/apps.json` (which two screens of
-`ios/iphone69/en/` each app shows — fetched by their `screenshots.manifest.json` URL, sha256-checked, into
-`build/store/screenshot-cache/`), the app's `<app>-ios/…/AppIcon.appiconset/icon_1024.png` (its tile
-colour is sampled) and `store/<app>/en-US/name.txt` + `subtitle.txt` (previews only). Outputs, all in
+`ios/<device>/en/` each app shows, `iphonehero` for an app with an iPhone story — fetched by their
+`screenshots.manifest.json` URL, sha256-checked, into `build/store/screenshot-cache/`), the backdrop
+colours from `web/shared/tokens.css`, the app's `<app>-ios/…/AppIcon.appiconset/icon_1024.png` (previews
+only) and `store/<app>/en-US/name.txt` + `subtitle.txt` (previews only). Outputs, all in
 `build/store/creative/<app>/` and never committed:
 
 | File | What |

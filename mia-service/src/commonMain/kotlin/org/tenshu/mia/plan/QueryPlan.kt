@@ -180,6 +180,56 @@ sealed interface QueryPlan {
         override val source: MiaSource get() = MiaSource.VISUAL_SEARCH
     }
 
+    /**
+     * Files whose **contents** mention [text] — "find the document that mentions the marmalade
+     * order", "which file says invoice 2024-113" (`drive-content-search.md` CS-D9).
+     *
+     * Lowers to the CS-1 `filesContaining` op, exactly as [FindPhotosLike] lowers to `photosLike`,
+     * and its hits pass the same live-file check before they are cited. ⚠⚠ Like `photosLike` the op
+     * **can refuse** — the device switch is off, nothing is indexed yet, the platform has no index,
+     * the phrase is too short — and each refusal must reach the user as *unavailable*, never as an
+     * `ANSWERED` with nothing (§14.1). See `contentSearchUnavailableText`.
+     *
+     * ⚠ Distinct from [FindFilesNamed], not a fallback for it: a name search is a chain over file
+     * rows under [MiaSource.FILES]; this quotes passages of the documents and runs under its own
+     * grant. The grammar reaches it only on an explicit *contents* verb ("mentions", "says",
+     * "contains"), so every utterance that was a name search before still is one.
+     */
+    data class FindFilesContaining(
+        val text: String,
+        val limit: Int,
+        override val explanation: String,
+    ) : QueryPlan {
+        override val source: MiaSource get() = MiaSource.DOCUMENT_TEXT
+    }
+
+    /**
+     * **How much the user paid for [text]**, from the money their documents mention
+     * (`core-chain-aggregates.md` A4) — "how much did I pay for marmalade", "was hat die Reparatur
+     * gekostet".
+     *
+     * Lowers in stages, as the place join does: `filesContaining(text)` finds the documents, their
+     * `AmountMention`s on lines naming [text] are read and cited, and the total is one sum per
+     * currency. When no line names [text], the documents' `total` lines are used instead.
+     * ⚠⚠ Never a `0` for "I found nothing to add": every way the answer can be incomplete is said —
+     * nothing indexed, no document, no amount, amounts whose currency is unknown, more documents
+     * than the search returns, more amounts than one read holds.
+     *
+     * ⚠ Runs under [MiaSource.DOCUMENT_TEXT]: it reads document contents (the search, and the lines
+     * it cites), so it is exactly as allowed as a contents search.
+     */
+    data class SumPaid(
+        val text: String,
+        override val explanation: String,
+        /**
+         * Only documents DATED inside this span (`core-chain-aggregates.md` §4.6) — by the date the
+         * document states, never its upload. `null`: every document, whatever its date.
+         */
+        val window: TimeWindow? = null,
+    ) : QueryPlan {
+        override val source: MiaSource get() = MiaSource.DOCUMENT_TEXT
+    }
+
     /** Workouts started inside [window] (`how far did I run this week`). */
     data class FindWorkouts(
         val window: TimeWindow,
@@ -374,7 +424,27 @@ sealed interface QueryPlan {
         override val source: MiaSource get() = MiaFrames.of(op).source
     }
 
-    data class NoMatch(override val explanation: String) : QueryPlan {
+    /**
+     * The user dismissed Mia with nothing open: "never mind", "no", "cancel" (§28).
+     *
+     * ⚠⚠ **Its own plan rather than a [NoMatch], for [ActionWithheld]'s reason:** a `NoMatch` may be
+     * overruled by a model (§16.3), and a guess at "never mind" is the file search this replaces.
+     * Nothing is read.
+     */
+    data class Dismissed(override val explanation: String) : QueryPlan {
+        override val source: MiaSource? get() = null
+    }
+
+    data class NoMatch(
+        override val explanation: String,
+        /**
+         * ⚠⚠ The grammar DID place the sentence, and refuses on purpose: a source the user
+         * revoked, or a contents question with no words to look for. A model must not overrule it
+         * (§16.3): a second opinion would turn "I'm not allowed to read that" into a confident
+         * answer from a source that was never asked.
+         */
+        val final: Boolean = false,
+    ) : QueryPlan {
         override val source: MiaSource? get() = null
     }
 }

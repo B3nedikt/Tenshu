@@ -121,6 +121,9 @@ data class BillingSubscription(val id: String, val priceIds: List<String>)
 /** See [StripeClient.invoicePaymentEvidence]. Either half may be absent on its own. */
 data class InvoicePaymentEvidence(val paymentRef: String?, val cardCountry: String?)
 
+/** Stripe metadata key naming the buying account; see [CheckoutSessionRequest.accountId]. */
+const val ACCOUNT_ID_METADATA_KEY = "account_id"
+
 /** What [StripeClient.createCheckoutSession] needs; assembled by the checkout route from config. */
 data class CheckoutSessionRequest(
     val priceId: String,
@@ -129,16 +132,24 @@ data class CheckoutSessionRequest(
     val successUrl: String,
     val cancelUrl: String,
     /**
+     * The signed-in account that is buying. Carried as Stripe metadata on the session **and** the
+     * subscription, so every event of this purchase, renewals included, names the account it
+     * belongs to.
+     *
+     * ⚠⚠ This is what the webhook grants by. The email on a Stripe event is whatever the payer's
+     * customer carries, which is not proof of who owns an account here (threat model T-CB-16).
+     */
+    val accountId: String,
+    /**
      * Terms version the customer acknowledged immediate performance against (policy §5.4). Carried
-     * as Stripe metadata so it comes back on the event: at checkout time there is no account to
-     * attach it to, because the account is created from the email Stripe collects.
+     * as Stripe metadata so it comes back on the event, and the waiver is recorded only for a
+     * purchase that completed.
      */
     val withdrawalAckTosVersion: String = "",
     /**
-     * Who is buying, when the buyer is signed in: their existing Stripe customer, else the account
-     * email. Either one fixes the email on the hosted page, so the webhook finds the account the
-     * session belongs to instead of minting a second one from whatever was typed. At most one is
-     * set — Stripe rejects both together.
+     * The buyer's existing Stripe customer, else the account email. Either one fixes the email on
+     * the hosted page, so the receipt and the invoice name the account's own address. At most one
+     * is set — Stripe rejects both together.
      */
     val customerId: String? = null,
     val customerEmail: String? = null,
@@ -184,6 +195,10 @@ class RealStripeClient(
                 append("metadata[owner_id]", request.ownerId)
                 append("subscription_data[metadata][product_id]", request.productId)
                 append("subscription_data[metadata][owner_id]", request.ownerId)
+                // On both, like the tier: a renewal arrives only as `invoice.paid`, which carries
+                // the subscription's metadata and never the session's.
+                append("metadata[$ACCOUNT_ID_METADATA_KEY]", request.accountId)
+                append("subscription_data[metadata][$ACCOUNT_ID_METADATA_KEY]", request.accountId)
                 if (request.withdrawalAckTosVersion.isNotBlank()) {
                     append("metadata[withdrawal_ack_tos]", request.withdrawalAckTosVersion)
                 }

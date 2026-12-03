@@ -91,6 +91,37 @@ interface TaskTransport {
      */
     suspend fun controlInstalled(): Boolean? = null
 
+    /**
+     * Whether a connect is **on its way**: the platform accepted the bind and has not yet said how
+     * it ended (`core-client-resubscription.md` §4.10, *launch grace*). Android: `bindService`
+     * returned `true` and no `onServiceConnected` / `onNullBinding` / `onBindingDied` has landed.
+     *
+     * ⚠⚠ Why it exists: a Control that has to start under load takes far longer than the launch
+     * grace to deliver its binder — measured ~8 s mid-backup on an emulator — and a not-connected
+     * channel read in that window put *"Can't reach Tenshu Control"* on a cold start. A bind in
+     * flight is a Control starting, not one that is down.
+     *
+     * Default `false`: a transport whose connect is synchronous (the desktop socket) has nothing in
+     * flight — a failed connect is already an answer. ⚠ A local, non-blocking read.
+     */
+    fun bindPending(): Boolean = false
+
+    /**
+     * Whether the proxy process is **alive and answering at all**, asked without touching its store
+     * (`core-client-resubscription.md` §4.10). `true` once the proxy answered; `false` when the
+     * channel is gone; `null` when this transport has no such question to ask.
+     *
+     * ⚠⚠ **Liveness, never usability.** The answer comes from below the proxy's request handling — the
+     * Binder runtime (`pingBinder`), or the socket server's read loop (a hello) — so it says nothing
+     * about schema agreement, the announce gate or the store. It exists because the store-read probe
+     * cannot tell *frozen* from *busy*: under a big backup that probe queues behind the very calls
+     * that made it ask, and misses its deadline on a Control that is merely slow.
+     *
+     * ⚠ May block for as long as the proxy stays frozen — no cancellation reaches a Binder
+     * transaction. A caller bounds its *wait*, never the call (`ControlReachability`).
+     */
+    suspend fun ping(): Boolean? = null
+
     fun sendFile(uri: String)
     var onCallback: ((ByteArray) -> Unit)?
 

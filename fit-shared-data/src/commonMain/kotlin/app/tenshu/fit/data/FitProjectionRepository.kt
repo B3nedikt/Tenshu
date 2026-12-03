@@ -360,6 +360,13 @@ class FitProjectionRepository(
         // One event per call the proxy served, used to WAKE the probe rather than to answer for
         // it — see `ControlReachability.answered`.
         answered = client.proxyAnswered,
+        // The other direction: a call left unanswered re-checks a reachable engine, so a Control that
+        // is alive and bound but frozen is reported (`core-client-resubscription.md` §4.10).
+        overdue = client.proxyOverdue,
+        // A store-free ping for that overdue check: frozen, not busy (§4.10).
+        liveness = { client.proxyAlive() },
+        // A bind still in flight at launch is Control starting, not down (§4.10).
+        bindPending = { client.proxyBindPending() },
         controlHasRealm = controlHasRealm,
     )
 
@@ -386,6 +393,8 @@ class FitProjectionRepository(
     private val zone: TimeZone get() = TimeZone.currentSystemDefault()
 
     override val today: LocalDate get() = clock.todayIn(zone)
+
+    override fun todayUpdates(): Flow<LocalDate> = calendarDayUpdates(clock)
 
     private val importProgressState = MutableStateFlow<List<ImportProgress>?>(null)
     private val importStatusState = MutableStateFlow<ImportStatus>(ImportStatus.Idle)

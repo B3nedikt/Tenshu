@@ -267,11 +267,14 @@ To ensure that only authorized Tenshu apps can talk to the Proxy:
        (`BundledAppCatalogue`) to be **registered**. ⚠ It does not gate *access* — any
        admitted peer can call anything; see item #5 of the same audit.
 
-  ⚠⚠ **macOS and Windows.** Windows identifies the peer by its MSIX package (`SIO_AF_UNIX_GETPEERPID`
-  → package family name + a signed package origin, `WindowsPeerCredentialVerifier`;
-  [`desktop-windows-port.md`](../proposals/desktop-windows-port.md) §3.2). `SO_PEERCRED` (Linux) is
-  **not implemented**: there every peer resolves unattested, so a packaged build would admit no one
-  and a dev run admits everyone. See
+  ⚠⚠ **Each OS identifies the peer its own way.** Windows identifies the peer by its MSIX package
+  (`SIO_AF_UNIX_GETPEERPID` → package family name + a signed package origin,
+  `WindowsPeerCredentialVerifier`; [`desktop-windows-port.md`](../proposals/desktop-windows-port.md)
+  §3.2). Linux identifies it by the root-owned install path of the binary it runs (`SO_PEERCRED` +
+  `SO_PEERPIDFD` → `/proc/<pid>/exe` exactly `/opt/tenshu/<app>/bin/<launcher>`,
+  `LinuxPeerCredentialVerifier`; [`desktop-linux-port.md`](../proposals/desktop-linux-port.md) §3.1, §12). ⚠ The Linux gate is the weakest of the three: it stops
+  an impostor binary, not a same-user process borrowing a genuine launcher (threat model T-C-11). An
+  OS with no branch attests nobody. See
   [`docs/proposals/tenshu-rei.md`](../proposals/tenshu-rei.md) §5.F.49 for the longer-term
   edge cases (dev-build bypass, signature-cache invalidation on app update, Windows peer-PID
   race window).
@@ -418,9 +421,9 @@ mapping to the binary protocol and the permission checks.
 > its channel closed before a frame is served.
 >
 > ⚠⚠ Three carve-outs, all narrow: **developer mode (A16)** admits-with-warning, sourced from
-> a build-type flag the packaged app never passes; the verifier exists for **macOS and Windows**
-> only, so nothing resolves on Linux (`SO_PEERCRED` is described, not built) and a dev run there
-> admits everyone; and an admitted peer's **identity is not
+> a build-type flag the packaged app never passes; the verifier is **per OS and the three are not
+> equally strong**, the Linux one being the weakest, which is why this socket does not serve the
+> file methods on Linux at all; and an admitted peer's **identity is not
 > used for per-method authorization** here, so any admitted first-party bundle can call the
 > File Provider methods, not only the tray agent and the `.appex`. The App Group container is
 > reachability, not a boundary (§6.1). See [`threat-model.md`](../sync/threat-model.md)

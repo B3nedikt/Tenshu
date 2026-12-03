@@ -1,5 +1,7 @@
 package app.tenshu.control
 
+import app.tenshu.ui.window.LinuxUpgrade
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,7 +20,6 @@ import java.util.concurrent.TimeUnit
 import app.tenshu.control.data.AppLockController
 import app.tenshu.control.data.shouldRaiseOnUnlock
 import app.tenshu.control.data.FolderWatcher
-import app.tenshu.control.data.FirstPartyDesktopPeers
 import app.tenshu.control.data.SyncPauseState
 import app.tenshu.control.di.dataModule
 import app.tenshu.control.di.platformProxyModule
@@ -55,6 +56,8 @@ import app.tenshu.ui.layout.rememberPersistedWindowState
 import app.tenshu.ui.theme.TenshuTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.swing.Swing
@@ -69,11 +72,10 @@ import org.tenshu.core.common.storage.SingleInstanceLock
 import kotlin.system.exitProcess
 import org.tenshu.core.common.transport.PeerCredentialPolicy
 import org.tenshu.core.common.transport.UnixSocketServer
-import app.tenshu.control.ipc.AttestedPeerCredentialVerifier
-import app.tenshu.control.ipc.FirstPartyTeamPolicy
-import app.tenshu.control.ipc.PeerTrustAnchor
-import app.tenshu.control.ipc.FirstPartyPublisherPolicy
-import app.tenshu.control.ipc.WindowsPeerCredentialVerifier
+import app.tenshu.control.ipc.DesktopHost
+import app.tenshu.control.ipc.bridgeServesFileMethods
+import app.tenshu.control.ipc.desktopPeerVerifiers
+import app.tenshu.linux.LinuxPeerSocket
 import org.tenshu.core.common.transport.SocketPathResolver
 import org.tenshu.core.common.util.DesktopSavedStateRegistryOwner
 import org.tenshu.core.common.util.DesktopViewModelStoreOwner
@@ -85,7 +87,7 @@ fun main() {
     // touch the store, the sockets or the tray. It asks the running one to show its window and
     // exits 0. A login autostart (started hidden) exits without asking, so two login items firing
     // at once do not pop a window up.
-    val startHidden = System.getenv("TENSHU_CONTROL_START_HIDDEN")?.toBoolean() == true
+    val startHidden = System.getenv(START_HIDDEN_ENV)?.toBoolean() == true
     when (
         val decision = ControlInstanceGuard.decide(
             lockFile = DesktopAppPaths.sharedFile(ControlInstanceGuard.LOCK_FILE),
@@ -107,6 +109,9 @@ fun main() {
         is ControlInstanceGuard.Decision.Run -> instanceLock = decision.lock
     }
 
+    // ⚠⚠ Before anything touches AWT, and on this thread: it decides the window class on Linux
+    // (LinuxWindowClass). After the instance guard, so a copy that defers opens no display.
+    LinuxWindowClass.claim()
     Dispatchers.setMain(Dispatchers.Swing)
 
     // ⚠⚠ FIRST after the instance guard, before Koin and the store (desktop-tray-liveness.md §4.5). The tray is the
@@ -128,9 +133,9 @@ fun main() {
     val proxyGateway = koinApp.koin.get<ProxyGateway>()
     val serializer = koinApp.koin.get<BinarySerializer>()
     // Desktop IPC peer-credential gate (desktop-ipc-client-identity.md — enforcing).
-    // The verifier resolves each peer's identity from its code signature and the policy is
-    // **strict**: a peer whose running code does not satisfy a requirement pinning
-    // `anchor apple generic` + our Team ID is rejected and its channel closed.
+    // The verifier resolves each peer's identity from what the OS says about its process and the
+    // policy is **strict**: a peer the OS does not vouch for as one of ours is rejected and its
+    // channel closed.
     //
     // ⚠ The bridge gets the same verifier but its own quiet instance: NativeBridgeServer
     // opens a fresh connection per call, so a per-connection log there is per-call spam. Its
@@ -147,37 +152,18 @@ fun main() {
         println(line)
         gateLog.append(if ("unattested" in line) LogLevel.WARN else LogLevel.INFO, "ipc", line, null)
     }
-    // ⚠⚠ Windows attests by MSIX package identity, not by signature (desktop-windows-port.md §3.2,
-    // D1): a different verifier, the same strict policy and the same chokepoint.
-    val onWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
-    val peerVerifier = if (onWindows) {
-        WindowsPeerCredentialVerifier(
-            policy = FirstPartyPublisherPolicy(PeerTrustAnchor.FIRST_PARTY_WINDOWS_PUBLISHER_IDS),
-            log = logGate,
-        )
-    } else {
-        AttestedPeerCredentialVerifier(
-            policy = FirstPartyTeamPolicy(PeerTrustAnchor.FIRST_PARTY_TEAM_IDS),
-            log = logGate,
-        )
-    }
-    // ⚠ The bridge also admits Control's own identifier: a second Control refused by the instance
-    // guard asks this one to show its window over the bridge. It grants nothing new; that copy
-    // could already open the data root. ipc.sock does not admit it (it is not an app).
-    val bridgeVerifier = if (onWindows) {
-        WindowsPeerCredentialVerifier(
-            policy = FirstPartyPublisherPolicy(
-                PeerTrustAnchor.FIRST_PARTY_WINDOWS_PUBLISHER_IDS,
-                knownPackages = FirstPartyDesktopPeers.WINDOWS_BRIDGE_PACKAGES,
-            ),
-        )
-    } else {
-        AttestedPeerCredentialVerifier(
-            policy = FirstPartyTeamPolicy(
-                PeerTrustAnchor.FIRST_PARTY_TEAM_IDS,
-                knownIdentifiers = FirstPartyDesktopPeers.BRIDGE_IDENTIFIERS,
-            ),
-        )
+    // ⚠⚠ Each OS identifies a peer its own way (a code signature, an MSIX package identity, a
+    // root-owned install path), behind the same strict policy and the same chokepoint.
+    // `desktopPeerVerifiers` names a branch per OS, so none falls into another's.
+    val host = DesktopHost.current
+    val onWindows = host == DesktopHost.WINDOWS
+    val peerVerifiers = desktopPeerVerifiers(host, logGate)
+    val peerVerifier = peerVerifiers.ipc
+    val bridgeVerifier = peerVerifiers.bridge
+    // Linux: a process that is not dumpable cannot be read by the gate of the app it serves, so
+    // every packaged app would refuse this Control (desktop-linux-port.md §3.1). Say so in the log.
+    if (host == DesktopHost.LINUX && LinuxPeerSocket.isDumpable() == false) {
+        logGate("[ipc] unattested: this Control is not dumpable, so its apps cannot verify it and will refuse to connect")
     }
     // A16 developer mode (D5/Q4). Sourced from the **build-type** flag the dev `run` task
     // sets, not from a runtime setting or an env var: a bypass an attacker can turn on is
@@ -211,7 +197,16 @@ fun main() {
     // hides it (the daemon + socket servers keep running); the tray re-opens it
     // over the bridge. TENSHU_CONTROL_START_HIDDEN lets the LaunchAgent
     // start straight to the menu bar; dev `:run` starts visible.
-    val windowController = WindowController(initiallyVisible = !startHidden)
+    // ⚠ Read here, on the main thread, and never first inside `application { }`: on Linux the first
+    // read asks the session bus whether a tray host is there, a blocking call that must not run in
+    // a composition on the UI thread.
+    val shell = DesktopShellSupport.current
+    // ⚠⚠ Hidden only where something can bring the window back: with no tray, a Control started
+    // hidden would be resident and unreachable.
+    val windowController = WindowController(initiallyVisible = !startHidden || !shell.trayAvailable)
+    // Settings topics (control-settings-topics.md ST-D7): a topic another app sent shows the window.
+    // The proxy's in-process delivery activates the app itself.
+    koinApp.koin.get<app.tenshu.control.topics.ControlTopics>().raise = windowController::show
     // Desktop-local "close hides to tray vs quits" preference,
     // re-read on each window close so a Settings toggle takes effect immediately.
     val controlSettings = DesktopControlSettings()
@@ -240,10 +235,14 @@ fun main() {
         journal = DesktopAppPaths.sharedFile("fileprovider-ids.tsv"),
         stagingDir = DesktopAppPaths.sharedFile("fileprovider-staging"),
     )
-    nativeBridgeServer.registerFileMethods(koinApp.koin, fileProviderState)
-    // File-write methods (createFolder / createFile / modifyContents /
-    // moveItem / deleteItem) for the File Provider's write path.
-    nativeBridgeServer.registerFileWriteMethods(koinApp.koin, fileProviderState)
+    // ⚠⚠ Not on Linux (`bridgeServesFileMethods`): these hand out and accept file plaintext, nothing
+    // there calls them, and the Linux peer gate is the weakest of the three (threat model T-C-15).
+    if (bridgeServesFileMethods(host)) {
+        nativeBridgeServer.registerFileMethods(koinApp.koin, fileProviderState)
+        // File-write methods (createFolder / createFile / modifyContents /
+        // moveItem / deleteItem) for the File Provider's write path.
+        nativeBridgeServer.registerFileWriteMethods(koinApp.koin, fileProviderState)
+    }
     // Central notifications (control-central-notifications.md §4.3.4):
     // serves the inbound actionable-requests feed to the macOS tray, which polls
     // it and posts a system notification when one arrives — OS-level elevation so
@@ -305,6 +304,25 @@ fun main() {
     // background. Latched so opting out later sticks. (Packaged bundle only.)
     ensureStartAtLoginDefault()
 
+    // Linux, installed from a package: an upgrade leaves this process running a launcher that is no
+    // longer at its path, and every app started from the new files refuses it. Quit the ordinary way
+    // and start the new one (the end of `main`).
+    LinuxUpgrade.ownLauncherIfPackaged()?.let { ownLauncher ->
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val upgraded = LinuxUpgrade.awaitUpgradedLauncher(ownLauncher::state)
+            // ⚠ Only where nobody has quit Control already: a Control the person just closed must
+            // not come back because an upgrade settled while it was shutting down.
+            if (!quitClaimed.compareAndSet(false, true)) return@launch
+            println("Control: the package was upgraded; restarting from $upgraded")
+            successor = Successor(upgraded, hidden = !windowController.visible.value)
+            // Asked again until the process is gone: a request made while nothing collects it is dropped.
+            while (true) {
+                windowController.requestQuit()
+                delay(LinuxUpgrade.POLL_MS)
+            }
+        }
+    }
+
     // ⚠⚠ Opening Control while it runs (Finder, Spotlight, `open -a`) starts NO second process:
     // LaunchServices sends this one a reopen event, so the instance guard above never sees it.
     // Unanswered, a hidden Control with a dead tray does nothing at all when the person opens
@@ -348,7 +366,10 @@ fun main() {
         // Quit is explicit (tray Quit → bridge quitApp / the Windows tray → requestQuit, or
         // Cmd+Q): only then does application { } return and the proxy quiesce below.
         LaunchedEffect(Unit) {
-            windowController.quitRequested.collect { exitApplication() }
+            windowController.quitRequested.collect {
+                quitClaimed.set(true)
+                exitApplication()
+            }
         }
 
         // Windows without a working native agent — a plain dev run, or an agent the supervisor gave up
@@ -366,6 +387,20 @@ fun main() {
             )
         }
 
+        // Linux: the icon is a StatusNotifierItem this process publishes (desktop-linux-port.md §3.4),
+        // and only where a tray host was on the session bus at startup. Composed here for the same
+        // reason as the Windows one.
+        val linuxTray = if (DesktopShellSupport.current.statusNotifierTray) {
+            rememberLinuxControlTray(
+                windowController = windowController,
+                syncPauseState = syncPauseState,
+                koin = koinApp.koin,
+                onOpen = { windowController.show() },
+            )
+        } else {
+            null
+        }
+
         // Always emit the Window — never conditionally removed — so toggling
         // `visible` to false hides it without dropping the window count to zero
         // (which would make application { } exit and kill the daemon).
@@ -373,7 +408,9 @@ fun main() {
             onCloseRequest = {
                 // ⚠⚠ Hide only where a tray exists to bring the window back. Elsewhere a hidden
                 // window is a resident Control nobody can reach (desktop-windows-port.md §3.4).
-                if (DesktopShellSupport.current.trayAvailable && controlSettings.closeToTray()) {
+                // ⚠ On Linux the tray host can have left since startup, so the live answer decides.
+                val trayReachable = DesktopShellSupport.current.trayAvailable && (linuxTray?.hosted?.value ?: true)
+                if (trayReachable && controlSettings.closeToTray()) {
                     windowController.hide()
                 } else {
                     windowController.requestQuit()
@@ -501,11 +538,18 @@ fun main() {
     // ⚠ Bounded: one loop that ignores cancellation would otherwise keep this process alive,
     // invisible, holding the instance lock — and every later launch would defer to it.
     // Stop serving Explorer before the proxy goes: a fetch in flight reads through it.
-    ExplorerIntegration.shutdown()
-    val quiesced = runBlocking {
-        withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) { proxyGateway.shutdownAndJoin() } != null
-    }
-    if (!quiesced) println("WARN Control: proxy did not quiesce within ${SHUTDOWN_TIMEOUT_MS} ms; exiting anyway.")
+    //
+    // ⚠⚠ Nothing here may keep the process from reaching `exitProcess`: a Control that threw on the
+    // way out would stay up on its non-daemon threads, holding the lock, and every later start
+    // would defer to it. After an upgrade the classes this path loads come from jars that have
+    // been replaced, so a throw is not far-fetched.
+    runCatching {
+        ExplorerIntegration.shutdown()
+        val quiesced = runBlocking {
+            withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) { proxyGateway.shutdownAndJoin() } != null
+        }
+        if (!quiesced) println("WARN Control: proxy did not quiesce within ${SHUTDOWN_TIMEOUT_MS} ms; exiting anyway.")
+    }.onFailure { System.err.println("WARN Control: shutdown failed (${it::class.simpleName}: ${it.message}); exiting anyway.") }
 
     // Take the socket files with us. A client connecting to a leftover file gets "connection
     // refused" — the same answer a Control that is still starting gives — and a person looking
@@ -513,15 +557,29 @@ fun main() {
     // as what it is: nothing is there. (A killed Control still leaves them; `start` removes
     // stale ones before binding.) ⚠ Each server removes only the file it bound: a second
     // Control started meanwhile owns these paths now, and its sockets must outlive this quit.
-    nativeBridgeServer.stop()
-    unixSocketServer.removeSocketFile()
+    runCatching { nativeBridgeServer.stop() }
+    runCatching { unixSocketServer.removeSocketFile() }
     // Last, so a successor cannot start until our socket files are gone.
-    instanceLock?.release()
+    runCatching { instanceLock?.release() }
+    // A Control that sat in the tray comes back in the tray, one that was on screen comes back on screen.
+    successor?.let { LinuxUpgrade.startSuccessor(it.launcher, extra = mapOf(START_HIDDEN_ENV to it.hidden.toString())) }
     // AWT, OkHttp and the store's writer are non-daemon threads; without this the JVM stays up.
     // A quit macOS asked for is answered through its response, so a logout carries on.
-    pendingQuitResponse?.performQuit()
+    runCatching { pendingQuitResponse?.performQuit() }
     exitProcess(0)
 }
+
+/** Read at the top of `main` and set for the successor after an upgrade: one name, spelled once. */
+private const val START_HIDDEN_ENV = "TENSHU_CONTROL_START_HIDDEN"
+
+/** The upgraded Control to start when this one has shut down; null for every other quit. */
+private class Successor(val launcher: java.nio.file.Path, val hidden: Boolean)
+
+@Volatile
+private var successor: Successor? = null
+
+/** Set by the first to ask for a quit: the person (tray, window, session) or the upgrade watcher. */
+private val quitClaimed = java.util.concurrent.atomic.AtomicBoolean(false)
 
 /** The macOS quit request being held while Control shuts down; null for a tray quit. */
 @Volatile

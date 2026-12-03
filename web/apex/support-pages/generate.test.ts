@@ -4,6 +4,7 @@
 // every page the content declares is generated, every privacy claim cites a source (§4.4),
 // and every cited source is a file in this repo — so a doc move cannot silently orphan a
 // public claim.
+import { IOS_STORY_DEVICE, MAC_STORY_DEVICE, MAC_STORY_PLATFORM, STORIES, STORY_DEVICE, WEB_STORY_DEVICE, WEB_STORY_PLATFORM } from './stories.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +14,6 @@ import { describe, expect, it } from 'vitest'
 import {
   APEX_DIR,
   REQUIRED_SECTIONS,
-  STORE_DIR,
   SUPPORT_DEVICE,
   buildSupportSite,
   loadContent,
@@ -23,16 +23,15 @@ import {
   resolveShot,
   selectPlatform,
   slugify,
-  withWindowsRelease,
 } from './generate.ts'
-import { loadWindowsRelease } from './windowsDownload.ts'
 import { loadSupportChrome } from './loadChrome.ts'
 import { IMPRINT } from './imprint.ts'
 import { PRIVACY, PRIVACY_POLICY_DATE } from './privacy.ts'
 import { TERMS, TERMS_DATE } from './terms.ts'
 import { ROADMAP, ROADMAP_DATE } from './roadmap.ts'
 import { PRICING, START_HREF, planStorage } from './pricing.ts'
-import { APP_PAGES, BUTTON_DETECTED, BUTTON_PRIMARY } from './appPages.ts'
+import { APP_PAGES } from './appPages.ts'
+import { MICROSOFT_STORE, PLATFORMS as APP_PLATFORMS, PLATFORM_COPY, everyDeviceLine, platformOffer } from './platforms.ts'
 import { HUB_SCRIPT_BODY } from './hub.ts'
 import { PLANS, formatEuro } from '../src/control/services/plans.ts'
 
@@ -513,9 +512,7 @@ describe('support pages', () => {
   // The app marketing pages (appPages.ts). Rules: no price (they link the pricing page), a store
   // button only where the app is, no "open source", no em dash, and the page works without JavaScript.
   it('builds every app page in every language, with its store links, its screenshots and the download script', () => {
-    // As built: the Windows button links only an app the committed store/windows-release.json carries.
-    const windowsRelease = loadWindowsRelease(STORE_DIR)
-    for (const set of APP_PAGES.map((s) => withWindowsRelease(s, windowsRelease))) {
+    for (const set of APP_PAGES) {
       for (const lang of ['en', 'de', 'fr']) {
         const where = `${set.app} ${lang}`
         const file = site.files.find((f) => f.file === `apps/${set.app}/${lang}/index.html`)
@@ -527,9 +524,13 @@ describe('support pages', () => {
         expect(html, where).toContain(`<link rel="canonical" href="https://tenshu.app/apps/${set.app}/${lang}">`)
         expect(html, where).toContain(`<link rel="alternate" hreflang="x-default" href="https://tenshu.app/apps/${set.app}">`)
         expect(html, where).toContain('<h1 id="app-heading"')
-        // Each store link twice (hero and closing row); every target without one links nowhere.
-        for (const { href } of set.downloads.filter((d) => d.href)) expect(html.split(`href="${href}"`).length - 1, where).toBe(2)
-        expect([...html.matchAll(/<li data-os="[a-z]+" data-soon><span /g)], where).toHaveLength(2 * set.downloads.filter((d) => !d.href).length)
+        // Every platform's offer once; one that is not there yet links nowhere.
+        for (const platform of APP_PLATFORMS) {
+          const offer = platformOffer(set.app, platform)
+          const panel = html.slice(html.indexOf(`data-platform-panel="${platform}"`), html.indexOf('</div>', html.indexOf(`data-platform-panel="${platform}"`)))
+          if (offer.href) expect(panel, `${where} ${platform}`).toContain(`href="${offer.href}"`)
+          else expect(panel, `${where} ${platform}`).not.toContain('<a class="inline-flex min-h-12')
+        }
         expect(html, where).not.toContain('apps.apple.com')
         // The hero's carousel: one app, its Android viewer the page's three captures, published ones
         // (no placeholder): a light and dark pair each, or one image where only one appearance was
@@ -538,16 +539,31 @@ describe('support pages', () => {
         const hero = html.slice(html.indexOf('<div class="app-hero__shots">'), html.indexOf('</section>', html.indexOf('<div class="app-hero__shots">')))
         expect(hero.match(/data-hub-panel="/g), where).toHaveLength(1)
         expect(hero, where).not.toContain('hub-placeholder')
-        const android = hero.slice(hero.indexOf('data-hub-platform="android"'), hero.indexOf('data-hub-platform="ios"'))
+        const androidAt = hero.indexOf('data-hub-platform="android"')
+        // Up to the next viewer, whichever platform it is (a story's iPhone or Mac set, else Control's iPhone).
+        const android = hero.slice(androidAt, hero.indexOf('data-hub-platform="', androidAt + 1))
         const frames = android.split('data-hub-slide=""').slice(1)
-        expect(frames, where).toHaveLength(3)
-        expect(hero, where).toContain('data-hub-platform="ios"')
+        const story = STORIES[set.app]
+        expect(frames, where).toHaveLength(story?.length ?? 3)
+        if (story) for (const f of story) expect(android, where).toContain(`data-hub-caption="">${f.captions[lang as 'en' | 'de' | 'fr']}</p>`)
+        // A story is one set per platform, picked by the page: no switch. Its iPhone viewer, when it has
+        // one, is the story's own iPhone frames (checked frame by frame below), never older captures.
+        if (STORIES[set.app]) {
+          expect(hero, where).not.toContain('data-hub-pick')
+          const ios = hero.indexOf('data-hub-platform="ios"')
+          if (ios >= 0) {
+            const next = hero.indexOf('data-hub-platform="', ios + 1)
+            expect(hero.slice(ios, next < 0 ? undefined : next), where).toContain('data-hub-caption=')
+          }
+        } else expect(hero, where).toContain('data-hub-platform="ios"')
         expect(html, where).toContain(HUB_SCRIPT_BODY)
         for (const frame of frames) expect([1, 2], where).toContain([...frame.matchAll(/<img class="shot/g)].length)
         // Where the manifest has an English dark capture, the English page shows the pair: a lost dark one must fail.
         const manifest = loadShotManifest(set.app)!
-        set.screens.forEach((screen, i) => {
-          if (lang === 'en' && manifest.screens[`android/${set.device}/en/dark/${screen}`]) {
+        const screens = story?.map((f) => f.screen) ?? set.screens
+        const device = story ? STORY_DEVICE : set.device
+        screens.forEach((screen, i) => {
+          if (lang === 'en' && manifest.screens[`android/${device}/en/dark/${screen}`]) {
             expect([...frames[i]!.matchAll(/<img class="shot shot--(light|dark)"/g)], `${where} ${screen}`).toHaveLength(2)
           }
         })
@@ -569,9 +585,9 @@ describe('support pages', () => {
   })
 
   // Runs the page's own inline script against its own markup, with the user agent stubbed.
-  it('the download script turns an available system into a large "Download for" button, only hints at a coming one, and leaves the closing row alone', () => {
+  it('the platform switch selects the visitor\'s system on the language page, and each platform has its own page', () => {
     const html = site.files.find((f) => f.file === 'apps/drive/en/index.html')!.content
-    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((body) => body.includes('data-download'))!
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((body) => body.includes('data-platform-auto'))!
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>') + '</main>'.length)
     const run = (userAgent: string, touch = 0) => {
       const dom = new JSDOM(`<!doctype html><body>${main}</body>`, { runScripts: 'outside-only' })
@@ -579,54 +595,172 @@ describe('support pages', () => {
       Object.defineProperty(dom.window.navigator, 'maxTouchPoints', { get: () => touch })
       dom.window.eval(script)
       const document = dom.window.document
-      const [hero, closing] = [...document.querySelectorAll('main ul.flex')] as unknown as HTMLElement[]
-      const order = (ul: HTMLElement) => [...ul.querySelectorAll('li')].map((li) => li.dataset.os)
-      const withClass = (ul: HTMLElement, cls: string) => [...ul.querySelectorAll('a')].filter((a) => a.className === cls).map((a) => a.closest('li')!.dataset.os)
-      const detected = hero!.querySelector('a')!
-      return {
-        hero: order(hero!),
-        primary: withClass(hero!, BUTTON_PRIMARY),
-        detected: withClass(hero!, BUTTON_DETECTED),
-        label: detected.className === BUTTON_DETECTED ? detected.textContent : null,
-        closing: order(closing!),
-        closingPrimary: withClass(closing!, BUTTON_PRIMARY),
-        hint: document.querySelector('[data-download-hint]')!.textContent,
+      const shown = [...document.querySelectorAll('[data-platform-panel]')].filter((e) => !(e as HTMLElement).hidden).map((e) => e.getAttribute('data-platform-panel'))
+      const current = [...document.querySelectorAll('[data-platforms] [aria-current="page"]')].map((e) => e.getAttribute('data-platform-link'))
+      return { shown, current }
+    }
+    const on = (platform: string) => ({ shown: [platform], current: [platform] })
+    expect(run('Mozilla/5.0 (Linux; Android 15; Pixel 8)')).toEqual(on('android'))
+    expect(run('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toEqual(on('ios'))
+    // iPadOS reports a Mac; touch points give it away.
+    expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toEqual(on('ios'))
+    expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toEqual(on('macos'))
+    expect(run('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toEqual(on('windows'))
+    // No native app for Linux: the web.
+    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toEqual(on('web'))
+
+    for (const set of APP_PAGES) {
+      for (const lang of ['en', 'de', 'fr']) {
+        for (const platform of APP_PLATFORMS) {
+          const where = `${set.app} ${lang} ${platform}`
+          const page = site.files.find((f) => f.file === `apps/${set.app}/${lang}/${platform}/index.html`)!.content
+          // One page for search engines; the language picker stays on this platform.
+          expect(page, where).toContain(`<link rel="canonical" href="https://tenshu.app/apps/${set.app}/${lang}">`)
+          expect(page, where).toContain(`href="/apps/${set.app}/${lang === 'en' ? 'de' : 'en'}/${platform}"`)
+          expect(page, where).not.toContain('data-platform-auto')
+          const dom = new JSDOM(page)
+          const panels = [...dom.window.document.querySelectorAll('[data-platform-panel]')].filter((e) => !(e as HTMLElement).hidden)
+          expect(panels.map((e) => e.getAttribute('data-platform-panel')), where).toEqual([platform])
+        }
       }
     }
-    const built = ['android', 'ios', 'macos', 'windows', 'web']
-    const unchanged = { hero: built, primary: ['android'], detected: [], label: null, closing: built, closingPrimary: [] }
-    // Android: its button is first already, and becomes the large one; no "we think" line.
-    expect(run('Mozilla/5.0 (Linux; Android 15; Pixel 8)')).toEqual({ ...unchanged, primary: [], detected: ['android'], label: 'Download for Android', hint: '' })
-    // iPhone: Drive is not there yet, so nothing moves and the line says it is coming.
-    expect(run('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toEqual({ ...unchanged, hint: 'We think you’re on iPhone and iPad. Tenshu Drive for it is coming soon.' })
-    // iPadOS reports a Mac; touch points give it away.
-    expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5).hint).toContain('iPhone and iPad')
-    // Mac: moves first as the large button.
-    expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toEqual({
-      hero: ['macos', 'android', 'ios', 'windows', 'web'], primary: [], detected: ['macos'], label: 'Download for Mac', closing: built, closingPrimary: [], hint: '',
-    })
-    // Windows: a target, but Drive is not released there until store/windows-release.json carries it, so
-    // nothing moves and the line says it is coming. Once released it becomes the button like Mac.
-    const windows = run('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
-    if (loadWindowsRelease(STORE_DIR)?.apps.drive) {
-      expect(windows).toMatchObject({ hero: ['windows', 'android', 'ios', 'macos', 'web'], detected: ['windows'], label: 'Download for Windows', hint: '' })
-    } else {
-      expect(windows).toEqual({ ...unchanged, hint: 'We think you’re on Windows. Tenshu Drive for it is coming soon.' })
+  }, 30_000) // Runs the page's own script in jsdom once per platform: ~6 s on a CI runner.
+
+  // The hero's carousel follows the platform switch (store-screenshot-stories.md §5c): a story app's
+  // Mac page shows its Mac window captures, its iOS page its iPhone captures, every other platform its
+  // Android story; the language page carries all of them, the default's selected. Control, with no
+  // story, keeps its iPhone | Android switch.
+  it('a story app page shows the Mac story on Mac, the iPhone story on iOS and the Android story elsewhere', () => {
+    let macPages = 0
+    let iosPages = 0
+    for (const set of APP_PAGES) {
+      const story = STORIES[set.app]
+      const manifest = loadShotManifest(set.app)!
+      for (const lang of ['en', 'de', 'fr'] as const) {
+        const key = (l: string, screen: string, dark = false) => `${MAC_STORY_PLATFORM}/${MAC_STORY_DEVICE}/${l}/${dark ? 'dark/' : ''}${screen}`
+        const own = (l: string, screen: string) => manifest.screens[key(l, screen)] ?? manifest.screens[key(l, screen, true)]
+        const macFrames = (story ?? []).filter((f) => own(lang, f.screen) ?? own('en', f.screen))
+        const iosKey = (l: string, screen: string, dark = false) => `ios/${IOS_STORY_DEVICE}/${l}/${dark ? 'dark/' : ''}${screen}`
+        const iosOwn = (l: string, screen: string) => manifest.screens[iosKey(l, screen)] ?? manifest.screens[iosKey(l, screen, true)]
+        const iosFrames = (story ?? []).filter((f) => iosOwn(lang, f.screen) ?? iosOwn('en', f.screen))
+        const webKey = (l: string, screen: string, dark = false) => `${WEB_STORY_PLATFORM}/${WEB_STORY_DEVICE}/${l}/${dark ? 'dark/' : ''}${screen}`
+        const webOwn = (l: string, screen: string) => manifest.screens[webKey(l, screen)] ?? manifest.screens[webKey(l, screen, true)]
+        const webFrames = (story ?? []).filter((f) => webOwn(lang, f.screen) ?? webOwn('en', f.screen))
+        for (const platform of [null, ...APP_PLATFORMS]) {
+          const where = `${set.app} ${lang} ${platform ?? 'language page'}`
+          const file = platform ? `apps/${set.app}/${lang}/${platform}/index.html` : `apps/${set.app}/${lang}/index.html`
+          const doc = new JSDOM(site.files.find((f) => f.file === file)!.content).window.document
+          const panel = doc.querySelector('.app-hero__shots [data-hub-panel]')!
+          const viewers = [...panel.querySelectorAll('[data-hub-viewer]')]
+          const platforms = viewers.map((v) => v.getAttribute('data-hub-platform'))
+          if (!story) {
+            // Control: exactly as before, both phones and the switch between them, no set of its own.
+            expect(platforms, where).toEqual(['android', 'ios'])
+            expect(panel.hasAttribute('data-hub-set'), where).toBe(false)
+            expect(panel.querySelector('[data-hub-pick]'), where).not.toBeNull()
+            continue
+          }
+          expect(panel.querySelector('[data-hub-pick]'), where).toBeNull()
+          expect(platforms, where).toEqual(['android', ...(iosFrames.length ? ['ios'] : []), ...(macFrames.length ? ['mac'] : []), ...(webFrames.length ? ['web'] : [])])
+          if (!macFrames.length && !iosFrames.length && !webFrames.length) {
+            expect(panel.hasAttribute('data-hub-set'), where).toBe(false)
+            continue
+          }
+          // The language page's default platform is the Mac (appPages.ts DEFAULT_PLATFORM). A platform
+          // with no story frames of its own shows the Android story (Control has no Mac set).
+          const shown = platform ?? 'macos'
+          const expected = shown === 'macos' && macFrames.length ? 'mac' : shown === 'ios' && iosFrames.length ? 'ios' : shown === 'web' && webFrames.length ? 'web' : 'android'
+          expect(panel.getAttribute('data-hub-set'), where).toBe(expected)
+          if (platform === 'macos' && macFrames.length) macPages++
+          if (platform === 'ios' && iosFrames.length) iosPages++
+          // Every iPhone slide is its story frame's iPhone capture, under that frame's own caption.
+          if (iosFrames.length) {
+            const ios = panel.querySelector('[data-hub-platform="ios"]')!
+            expect([...ios.querySelectorAll('[data-hub-caption]')].map((c) => c.textContent), where).toEqual(iosFrames.map((f) => f.captions[lang]))
+            const iosShas = (screen: string) => [false, true].flatMap((dark) => [manifest.screens[iosKey(lang, screen, dark)]?.sha256, manifest.screens[iosKey('en', screen, dark)]?.sha256])
+            const iosSlides = [...ios.querySelectorAll('[data-hub-slide]')]
+            expect(iosSlides, where).toHaveLength(iosFrames.length)
+            iosSlides.forEach((slide, i) => {
+              const frame = iosFrames[i]!
+              const at = `${where} ios ${frame.screen}`
+              const imgs = [...slide.querySelectorAll('img')]
+              expect(imgs.length, at).toBeGreaterThan(0)
+              for (const img of imgs) {
+                expect(img.getAttribute('alt'), at).toBe(frame.captions[lang])
+                expect([img.getAttribute('width'), img.getAttribute('height')], at).toEqual(['1320', '2868'])
+                expect(iosShas(frame.screen), at).toContain(/([0-9a-f]{64})\.png$/.exec(img.getAttribute('src')!)![1])
+              }
+            })
+          }
+          if (!macFrames.length) continue
+          // Every Mac slide is its story frame's Mac capture, under that frame's own caption.
+          const mac = panel.querySelector('[data-hub-platform="mac"]')!
+          const captions = [...mac.querySelectorAll('[data-hub-caption]')].map((c) => c.textContent)
+          expect(captions, where).toEqual(macFrames.map((f) => f.captions[lang]))
+          const slides = [...mac.querySelectorAll('[data-hub-slide]')]
+          expect(slides, where).toHaveLength(macFrames.length)
+          slides.forEach((slide, i) => {
+            const frame = macFrames[i]!
+            const at = `${where} ${frame.screen}`
+            expect(slide.className, at).toBe('hub-shot hub-shot--mac')
+            const imgs = [...slide.querySelectorAll('img')]
+            expect(imgs.length, at).toBeGreaterThan(0)
+            const shas = [false, true].flatMap((dark) => [manifest.screens[key(lang, frame.screen, dark)]?.sha256, manifest.screens[key('en', frame.screen, dark)]?.sha256])
+            for (const img of imgs) {
+              expect(img.getAttribute('alt'), at).toBe(frame.captions[lang])
+              expect([img.getAttribute('width'), img.getAttribute('height')], at).toEqual(['2560', '1600'])
+              expect(img.getAttribute('sizes') ?? '', at).not.toContain('75mm')
+              expect(shas, at).toContain(/([0-9a-f]{64})\.png$/.exec(img.getAttribute('src')!)![1])
+            }
+          })
+          // And the Android story is all there too, with its own captions.
+          const androidCaptions = [...viewers[0]!.querySelectorAll('[data-hub-caption]')].map((c) => c.textContent)
+          expect(androidCaptions, where).toEqual(story.map((f) => f.captions[lang]))
+        }
+      }
     }
-    // Linux: no target at all, nothing moves, no hint.
-    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toEqual({ ...unchanged, hint: '' })
-    // Control's Mac target is the macOS download page (macosDownload.ts), and the German page says so in German.
-    const control = site.files.find((f) => f.file === 'apps/control/de/index.html')!.content
-    const controlMain = control.slice(control.indexOf('<main'), control.indexOf('</main>') + '</main>'.length)
-    const dom = new JSDOM(`<!doctype html><body>${controlMain}</body>`, { runScripts: 'outside-only' })
-    Object.defineProperty(dom.window.navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' })
-    Object.defineProperty(dom.window.navigator, 'maxTouchPoints', { get: () => 0 })
-    dom.window.eval(script)
-    const mac = dom.window.document.querySelector('[data-download] li[data-os="macos"] a')
-    expect(dom.window.document.querySelector('[data-download] li').dataset.os).toBe('macos')
-    expect(mac.className).toBe(BUTTON_DETECTED)
-    expect(mac.textContent).toBe('Für Mac herunterladen')
-    expect(mac.getAttribute('href')).toBe('/apps/control/download/macos')
+    // Five story apps have Mac captures and all six have iPhone ones (Control has no Mac set), in three languages.
+    expect(macPages).toBe(15)
+    expect(iosPages).toBe(18)
+  }, 30_000) // Runs the page's own script in jsdom once per platform: ~6 s on a CI runner.
+
+  it('the language page selects the visitor\'s screenshot set before the first paint', () => {
+    const html = site.files.find((f) => f.file === 'apps/photos/en/index.html')!.content
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((body) => body.includes('data-platform-auto'))!
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>') + '</main>'.length)
+    // It runs after the carousel is in the markup, so it can reach it.
+    expect(main.indexOf(script), 'after the carousel').toBeGreaterThan(main.indexOf('data-hub-set='))
+    const run = (userAgent: string, touch = 0) => {
+      const dom = new JSDOM(`<!doctype html><body>${main}</body>`, { runScripts: 'outside-only' })
+      Object.defineProperty(dom.window.navigator, 'userAgent', { get: () => userAgent })
+      Object.defineProperty(dom.window.navigator, 'maxTouchPoints', { get: () => touch })
+      dom.window.eval(script)
+      return dom.window.document.querySelector('[data-hub-panel]')!.getAttribute('data-hub-set')
+    }
+    expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('mac')
+    // An iPad reports a Mac user agent with touch: the iOS page, so the iPhone story.
+    expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe('ios')
+    expect(run('Mozilla/5.0 (Linux; Android 15; Pixel 8)')).toBe('android')
+    expect(run('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe('ios')
+    expect(run('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('android')
+    // Linux and unknown systems get the Web platform, and with it the browser captures.
+    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toBe('web')
+  })
+
+  it('the availability table: iOS and unpublished Windows link nowhere, the web is limited and says how', () => {
+    for (const set of APP_PAGES) {
+      expect(platformOffer(set.app, 'ios'), set.app).toMatchObject({ status: 'soon', href: null })
+      expect(platformOffer(set.app, 'web').status, set.app).toBe('limited')
+      const store = MICROSOFT_STORE[set.app]
+      expect(platformOffer(set.app, 'windows').href, set.app).toBe(store.published && store.storeId ? `https://apps.microsoft.com/detail/${store.storeId}` : null)
+      for (const lang of ['en', 'de', 'fr']) {
+        expect(PLATFORM_COPY[lang]!.webNotes[set.app], `${set.app} ${lang}`).not.toContain('—')
+        const line = everyDeviceLine(set.app, lang)
+        expect(line, `${set.app} ${lang}`).toContain('Mac')
+        expect(line, `${set.app} ${lang}`).toContain('Windows')
+      }
+    }
+    expect(everyDeviceLine('drive', 'en')).toBe('On Mac, Android, and the web today. iPhone, iPad, and Windows coming soon.')
   })
 
   it('an app page translation keeps every row and question; the translations are unreviewed', () => {
@@ -908,6 +1042,67 @@ describe('screenshot manifests (§3.3)', () => {
       }
       const driveIos = built.pages.find((p) => p.url === '/apps/drive/support/ios/en')!
       expect(driveIos.html).toContain(`${BASE}${SHA('a')}.png`)
+    })
+  })
+
+  it('a story app with iPhone frames but no Mac ones never names the Mac set', async () => {
+    const fit = STORIES.fit!
+    const screens = Object.fromEntries(fit.flatMap((f, i) => [
+      [`android/${STORY_DEVICE}/en/${f.screen}`, entry(String.fromCharCode(0x61 + i), 1080, 2400)],
+      [`ios/${IOS_STORY_DEVICE}/en/${f.screen}`, entry(String(i + 1), 1320, 2868)],
+    ]))
+    await withStore({ fit: { version: 1, base: BASE, screens } }, async (dir) => {
+      const built = await buildSupportSite({ chrome, storeDir: dir })
+      const file = (f: string) => built.files.find((x) => x.file === f)!.content
+      const set = (f: string) => new JSDOM(file(f)).window.document.querySelector('[data-hub-panel]')!.getAttribute('data-hub-set')
+      // The no-JS CSS hides every viewer but the named one: a named Mac set here would hide them all.
+      expect(set('apps/fit/en/macos/index.html')).toBe('android')
+      expect(set('apps/fit/en/index.html')).toBe('android')
+      expect(set('apps/fit/en/ios/index.html')).toBe('ios')
+      // And the language page's pre-paint script sends a Mac visitor to Android, an iPhone one to iOS.
+      const script = [...file('apps/fit/en/index.html').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((b) => b.includes('data-platform-auto'))!
+      expect(script).toContain('"macos":"android"')
+      expect(script).toContain('"ios":"ios"')
+    })
+  })
+
+  it('the Mac page skips story frames with no Mac capture; an app with none shows its Android story', async () => {
+    const android = (frames: readonly { readonly screen: string }[]) =>
+      Object.fromEntries(frames.map((f, i) => [`android/${STORY_DEVICE}/en/${f.screen}`, entry(String.fromCharCode(0x61 + i), 1080, 2400)]))
+    const photos = STORIES.photos!
+    const fit = STORIES.fit!
+    const manifests = {
+      photos: {
+        version: 1,
+        base: BASE,
+        screens: {
+          ...android(photos),
+          // Only the first and the fourth frame have a Mac capture (light only).
+          [`desktop/macoslanding/en/${photos[0]!.screen}`]: entry('9', 2560, 1600),
+          [`desktop/macoslanding/en/${photos[3]!.screen}`]: entry('8', 2560, 1600),
+        },
+      },
+      fit: { version: 1, base: BASE, screens: android(fit) },
+    }
+    await withStore(manifests, async (dir) => {
+      const built = await buildSupportSite({ chrome, storeDir: dir })
+      const doc = (file: string) => new JSDOM(built.files.find((f) => f.file === file)!.content).window.document
+      const mac = doc('apps/photos/en/macos/index.html').querySelector('[data-hub-panel]')!
+      expect(mac.getAttribute('data-hub-set')).toBe('mac')
+      const viewer = mac.querySelector('[data-hub-platform="mac"]')!
+      expect([...viewer.querySelectorAll('[data-hub-caption]')].map((c) => c.textContent)).toEqual([photos[0]!.captions.en, photos[3]!.captions.en])
+      expect([...viewer.querySelectorAll('[data-hub-slide] img')].map((i) => i.getAttribute('src'))).toEqual([`${BASE}${SHA('9')}.png`, `${BASE}${SHA('8')}.png`])
+      // German has no Mac capture of its own: the English ones, under the German captions.
+      const de = doc('apps/photos/de/macos/index.html').querySelector('[data-hub-platform="mac"]')!
+      expect([...de.querySelectorAll('[data-hub-caption]')].map((c) => c.textContent)).toEqual([photos[0]!.captions.de, photos[3]!.captions.de])
+      expect(doc('apps/photos/en/android/index.html').querySelector('[data-hub-panel]')!.getAttribute('data-hub-set')).toBe('android')
+      // Fit has no Mac capture at all: its Mac page is its Android story, with no set of its own.
+      for (const file of ['apps/fit/en/macos/index.html', 'apps/fit/en/index.html']) {
+        const panel = doc(file).querySelector('[data-hub-panel]')!
+        expect(panel.hasAttribute('data-hub-set'), file).toBe(false)
+        expect([...panel.querySelectorAll('[data-hub-viewer]')].map((v) => v.getAttribute('data-hub-platform')), file).toEqual(['android'])
+        expect([...panel.querySelectorAll('[data-hub-caption]')].map((c) => c.textContent), file).toEqual(fit.map((f) => f.captions.en))
+      }
     })
   })
 

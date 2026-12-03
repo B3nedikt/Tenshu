@@ -167,6 +167,9 @@ internal interface RuntimeContext {
     //    the registry's relay factory, the grant op impls and `MemberSelfBindObserver`.
     val realmRegistryHolder: RealmRegistryHolder
     val grantedRelayFactory: (RealmContext) -> SyncRelay?
+
+    /** The owner's write credential for shared realms (`commerce-billing-plane.md` §10). */
+    val sharedRealmEntitlements: org.tenshu.sync.proxy.SharedRealmEntitlements
     val nowMs: () -> Long
 
     // Mode-B file read content plane (drive-web-mode-b-sharing.md MB-3). A

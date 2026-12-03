@@ -40,28 +40,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import app.tenshu.drive.shared.resources.move_done_many
+import app.tenshu.drive.shared.resources.move_done_one
+import app.tenshu.drive.shared.resources.move_picker_root_label
+import app.tenshu.drive.shared.resources.move_undo
+import app.tenshu.drive.shared.resources.move_undo_failed
+import app.tenshu.drive.ui.screens.movepicker.MoveUndoViewModel
+import app.tenshu.drive.ui.screens.movepicker.MovedBatch
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.tenshu.drive.ui.common.MultiSelectBottomSheet
-import app.tenshu.drive.ui.common.isImagePreviewSupported
-import app.tenshu.drive.ui.common.isVideoPlaybackSupported
 import app.tenshu.drive.ui.common.folderupload.FolderUploadConflictDialog
 import app.tenshu.drive.ui.common.folderupload.FolderUploadPreflightDialog
 import app.tenshu.drive.ui.common.folderupload.FolderUploadStatusBar
 import app.tenshu.drive.ui.common.addfileactions.AddFileActionsViewModel
 import app.tenshu.drive.ui.common.details.FileActionsBottomSheet
 import app.tenshu.drive.ui.common.details.LocalFileActionsViewModelFactory
-import app.tenshu.drive.ui.common.preview.ImagePreviewScreen
-import app.tenshu.drive.ui.common.preview.LocalImagePreviewViewModelFactory
-import app.tenshu.drive.ui.common.preview.LocalOpenExternallyViewModelFactory
-import app.tenshu.drive.ui.common.preview.LocalPdfPreviewViewModelFactory
-import app.tenshu.drive.ui.common.preview.LocalVideoPreviewViewModelFactory
-import app.tenshu.drive.ui.common.preview.PdfPreviewScreen
-import app.tenshu.drive.ui.common.preview.UnsupportedPreviewScreen
-import app.tenshu.drive.ui.common.preview.VideoPreviewScreen
 import app.tenshu.drive.ui.common.rename.RenameFileDialog
 import app.tenshu.drive.ui.contacts.InviteBadgeViewModel
 import app.tenshu.drive.ui.contacts.RedeemInviteScreen
@@ -74,13 +78,15 @@ import app.tenshu.drive.ui.screens.folder.FolderScreen
 import app.tenshu.drive.ui.screens.home.HomeScreen
 import app.tenshu.drive.ui.screens.home.HomeScreenViewModel
 import app.tenshu.drive.ui.screens.movepicker.MovePickerScreen
+import app.tenshu.drive.ui.screens.movepicker.movePickerTrail
+import app.tenshu.drive.ui.navigation.popMovePickerTo
 import app.tenshu.drive.ui.screens.settings.SyncPreferencesScreen
 import app.tenshu.drive.ui.screens.settings.SyncedFoldersScreen
 import app.tenshu.drive.ui.screens.shared.SharedBrowseScreen
+import app.tenshu.drive.ui.common.preview.FilePreviewScreen
+import app.tenshu.drive.ui.common.preview.filePreviewViewModel
+import app.tenshu.drive.ui.screens.preview.FileSource
 import app.tenshu.drive.ui.screens.shared.SharedScreen
-import org.tenshu.core.file.FileCategory
-import org.tenshu.core.file.fileCategoryForName
-import org.tenshu.core.file.isPdf
 import org.tenshu.core.file.shared.SharedFile
 import app.tenshu.drive.ui.access.ManageAccessScreen
 import app.tenshu.drive.ui.access.ManageAccessViewModel
@@ -109,6 +115,7 @@ fun App(
     selectionViewModel: SelectionViewModel = koinViewModel(),
     fabViewModel: AddFileActionsViewModel = koinViewModel(),
     inviteBadgeViewModel: InviteBadgeViewModel = koinViewModel(),
+    moveUndoViewModel: MoveUndoViewModel = koinViewModel(),
     onUploadFile: (parentPath: String) -> Unit = { _ -> },
     onUploadFolder: (parentPath: String) -> Unit = { _ -> },
     onUploadImages: (parentPath: String) -> Unit = { _ -> },
@@ -204,6 +211,45 @@ fun App(
     val goBack: () -> Unit = { backStack.popOrLeaveApp(exitApp) }
 
     val showFileDetails: (String) -> Unit = { path -> backStack.add(Destination.FileDetails(path)) }
+
+    // Feedback after a move: "Moved to Photos" with *Undo*. The snackbar outlives the picker, and
+    // the undo runs on [moveUndoViewModel] (app scope), not on a picker level that is already gone.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val showMoved: (MovedBatch) -> Unit = { batch ->
+        snackbarScope.launch {
+            val where = batch.destinationName.ifEmpty { getString(Res.string.move_picker_root_label) }
+            val message = if (batch.count == 1) {
+                getString(Res.string.move_done_one, where)
+            } else {
+                getString(Res.string.move_done_many, batch.count, where)
+            }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = getString(Res.string.move_undo),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) moveUndoViewModel.undo(batch)
+        }
+    }
+    val undoFailures by moveUndoViewModel.undoFailures.collectAsState()
+    LaunchedEffect(undoFailures) {
+        if (undoFailures != null) {
+            // ⚠ Shown from [snackbarScope], not this effect: marking it shown changes the key, which
+            // restarts the effect, and a cancelled `showSnackbar` takes its snackbar down with it.
+            moveUndoViewModel.undoFailureShown()
+            snackbarScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(getString(Res.string.move_undo_failed))
+            }
+        }
+    }
+    // A move's snackbar would sit on the next picker's Cancel / Move here bar: opening one ends it.
+    val pickerOnTop = backStack.lastOrNull() is Destination.MovePicker
+    LaunchedEffect(pickerOnTop) {
+        if (pickerOnTop) snackbarHostState.currentSnackbarData?.dismiss()
+    }
     // Manage access screen (drive-manage-access-ux.md §10) — folder-only entry
     // from the file-actions sheet.
     val showManageAccess: (String) -> Unit = { path -> backStack.add(Destination.ManageAccess(path)) }
@@ -211,10 +257,17 @@ fun App(
     // delete: the selection it names lives on the source device, so this is a pointer, not
     // an action (`drive-synced-folders.md` §3.9).
     val showSyncedFolders: () -> Unit = { backStack.add(Destination.SyncedFolders) }
-    // Open the "Move to" picker rooted at the item's current parent folder.
+    // Open the "Move to" picker showing [folderPath], with one level per ancestor beneath it: the
+    // picker's Back and breadcrumb climb by popping, so a level that is not on the stack is a
+    // folder the user cannot reach (`movePickerTrail`).
+    val openMovePicker: (List<String>, String) -> Unit = { sources, folderPath ->
+        backStack.addAll(
+            movePickerTrail(folderPath).map { Destination.MovePicker(sourcePaths = sources, folderPath = it.path) }
+        )
+    }
+    // Per-item *Move*: the picker opens in the item's current parent folder.
     val showMovePicker: (String) -> Unit = { path ->
-        val parent = path.substringBeforeLast("/").ifEmpty { "/" }
-        backStack.add(Destination.MovePicker(sourcePaths = listOf(path), folderPath = parent))
+        openMovePicker(listOf(path), path.substringBeforeLast("/").ifEmpty { "/" })
     }
     val selectedPaths by selectionViewModel.selectedPaths.collectAsState()
     // Multi-select *Move*: open the picker seeded with the whole selection,
@@ -226,7 +279,7 @@ fun App(
                 .map { it.substringBeforeLast("/").ifEmpty { "/" } }
                 .distinct()
                 .singleOrNull() ?: "/"
-            backStack.add(Destination.MovePicker(sourcePaths = paths, folderPath = sharedParent))
+            openMovePicker(paths, sharedParent)
             selectionViewModel.clearSelection()
         }
     }
@@ -358,7 +411,13 @@ fun App(
             }
         }
     ) { _ ->
-        AdaptiveNavScaffold(navItems = navItems) {
+        AdaptiveNavScaffold(
+            navItems = navItems,
+            // The picker is a task with its own Cancel / Move here bar; the app's tabs under it
+            // would offer a way out that silently drops the move.
+            showNav = backStack.lastOrNull() !is Destination.MovePicker,
+            overlay = { SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter)) },
+        ) {
             KmpNavHost(
                 backStack = backStack,
                 modifier = Modifier,
@@ -463,6 +522,25 @@ fun App(
                                     )
                                 )
                             },
+                            onOpenFile = { fileId, name ->
+                                backStack.add(
+                                    Destination.SharedFilePreview(
+                                        realmId = destination.realmId,
+                                        fileId = fileId,
+                                        name = name,
+                                    )
+                                )
+                            },
+                        )
+                    }
+
+                    entry<Destination.SharedFilePreview> { destination ->
+                        // A member's read-only viewer: the same screen as a personal file's, over a shared source.
+                        FilePreviewScreen(
+                            viewModel = filePreviewViewModel(
+                                FileSource.Shared(destination.realmId, destination.fileId, destination.name)
+                            ),
+                            onBack = goBack,
                         )
                     }
 
@@ -496,68 +574,15 @@ fun App(
                         var actionsForPath by remember { mutableStateOf<String?>(null) }
                         var renameForPath by remember { mutableStateOf<String?>(null) }
 
-                        // Route to the viewer for the file type (derived from the
-                        // name's extension). Images use the zoomable bitmap viewer,
-                        // PDFs the paginated viewer (drive-content-preview.md §4);
-                        // everything else gets the honest fallback until its per-type
-                        // viewer lands (video — §5). All branches share the actions
-                        // sheet hosted below.
-                        //
-                        // The image branch also asks `isImagePreviewSupported`: being
-                        // an image isn't enough, the platform has to be able to draw
-                        // it. HEIC on a non-Mac desktop can't be (Skia has no HEIF
-                        // codec), so it takes the fallback and its open-in-another-app
-                        // hand-off instead of failing inside the viewer.
-                        //
-                        // ⚠ The video branch asks the same question for the same reason.
-                        // Desktop has no bundled codec, and a viewer whose whole content
-                        // is "playback isn't available" is a dead end — the fallback at
-                        // least hands the file to the OS's own player, which every
-                        // desktop has. Keeping the test here rather than inside the
-                        // viewer is what leaves `VideoPreviewScreen` with no unsupported
-                        // state to render.
-                        val navigateUp: () -> Unit = goBack
-                        val showActions: () -> Unit = { actionsForPath = destination.path }
-                        val fileName = destination.path.substringAfterLast('/')
-                        when {
-                            fileCategoryForName(fileName) == FileCategory.Image &&
-                                isImagePreviewSupported(fileName) -> ImagePreviewScreen(
-                                filePath = destination.path,
-                                navigateUp = navigateUp,
-                                showFileActions = showActions,
-                                viewModel = LocalImagePreviewViewModelFactory.current(
-                                    destination.path
-                                )
-                            )
-
-                            isPdf(fileName) -> PdfPreviewScreen(
-                                filePath = destination.path,
-                                navigateUp = navigateUp,
-                                showFileActions = showActions,
-                                viewModel = LocalPdfPreviewViewModelFactory.current(
-                                    destination.path
-                                )
-                            )
-
-                            fileCategoryForName(fileName) == FileCategory.Video &&
-                                isVideoPlaybackSupported() -> VideoPreviewScreen(
-                                filePath = destination.path,
-                                navigateUp = navigateUp,
-                                showFileActions = showActions,
-                                viewModel = LocalVideoPreviewViewModelFactory.current(
-                                    destination.path
-                                )
-                            )
-
-                            else -> UnsupportedPreviewScreen(
-                                filePath = destination.path,
-                                navigateUp = navigateUp,
-                                showFileActions = showActions,
-                                viewModel = LocalOpenExternallyViewModelFactory.current(
-                                    destination.path
-                                )
-                            )
-                        }
+                        // One viewer for every kind (drive-content-preview.md §2.1): it picks image, PDF, video, text
+                        // or the open-in-another-app fallback from the name and what this platform can draw, so a
+                        // HEIC on a desktop without a HEIF codec, or a video where there is no player, reaches the
+                        // OS hand-off rather than failing inside a viewer. The owner's actions sheet is hosted below.
+                        FilePreviewScreen(
+                            viewModel = filePreviewViewModel(FileSource.Personal(destination.path)),
+                            onBack = goBack,
+                            showFileActions = { actionsForPath = destination.path },
+                        )
 
                         AppBottomSheet(
                             visible = actionsForPath != null,
@@ -573,7 +598,7 @@ fun App(
                                 onDetailsRequested = showFileDetails,
                                 // The preview shows exactly the deleted file, so
                                 // pop back to the list once it's gone.
-                                onDeleteCompleted = navigateUp,
+                                onDeleteCompleted = goBack,
                             )
                         }
 
@@ -612,6 +637,8 @@ fun App(
                                 },
                             ),
                             onNavigateUp = goBack,
+                            // Every ancestor is a level on the stack, so a breadcrumb tap pops to it.
+                            onNavigateToAncestor = { path -> backStack.popMovePickerTo(path) },
                             onOpenFolder = { path ->
                                 backStack.add(
                                     Destination.MovePicker(
@@ -620,6 +647,7 @@ fun App(
                                     )
                                 )
                             },
+                            onMoved = showMoved,
                             onFinish = popPicker,
                         )
                     }

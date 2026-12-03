@@ -111,7 +111,7 @@ class PhotosPeopleGroupingTest {
     private val eightGigabytes = 8L * 1024 * 1024 * 1024
 
     private fun inputs(ai: Boolean = true, faces: Boolean = true) =
-        PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = ai, osMajorVersion = 17, physicalMemoryBytes = eightGigabytes, facesBuildFlag = faces)
+        PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = ai, osMajorVersion = 26, physicalMemoryBytes = eightGigabytes, facesBuildFlag = faces)
 
     private val replica: String = temp("photos-people-replica")
 
@@ -145,7 +145,7 @@ class PhotosPeopleGroupingTest {
     fun aGraphWithNoFaceBackendGroupsNoFaces() {
         assertNull(PhotosLocalRuntime.faceGrouping(photos(onDeviceAi = inputs(faces = false))), "the face flag is off")
         assertNull(PhotosLocalRuntime.faceGrouping(photos(onDeviceAi = inputs(ai = false))), "the AI flag is off")
-        assertNull(PhotosLocalRuntime.faceGrouping(photos(onDeviceAi = null)), "production: the Info.plist says NO")
+        assertNull(PhotosLocalRuntime.faceGrouping(photos(onDeviceAi = null)), "no key in the test host's Info.plist")
     }
 
     @Test

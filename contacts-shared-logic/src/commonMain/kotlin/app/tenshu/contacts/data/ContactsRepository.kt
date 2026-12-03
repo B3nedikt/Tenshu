@@ -4,7 +4,10 @@ import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.ContactDetails
 import app.tenshu.contacts.model.InviteConfirmation
 import app.tenshu.contacts.model.OutstandingInvite
-import app.tenshu.contacts.model.OwnProfile
+import app.tenshu.contacts.model.OwnProfileRead
+import app.tenshu.liststate.ListLoadState
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -34,14 +37,16 @@ interface ContactsRepository {
     /**
      * Every contact, re-emitting on change: the `Person` rows joined to their keyrings.
      * Sorted by petname so the list order is the repository's answer, not each caller's.
+     *
+     * A failed read is [ListLoadState.Failed], never an empty address book.
      */
-    fun contacts(): Flow<List<Contact>>
+    fun contacts(): Flow<ListLoadState<Contact>>
 
     /** One contact by `personId`; emits `null` once it is known not to exist. */
     fun contact(personId: String): Flow<Contact?>
 
-    /** The user's own card (D6). */
-    fun ownProfile(): Flow<OwnProfile>
+    /** The user's own card (D6). A failed read is [OwnProfileRead.Failed], never the default profile. */
+    fun ownProfile(): Flow<OwnProfileRead>
 
     suspend fun setOwnDisplayName(name: String)
 
@@ -229,3 +234,10 @@ interface ContactsRepository {
      */
     fun recheckControl() = Unit
 }
+
+/**
+ * [ContactsRepository.contacts] for a consumer that can simply wait for an answer: emits only the
+ * rows of reads that answered. A screen that shows the list renders all three states instead.
+ */
+fun ContactsRepository.loadedContacts(): Flow<List<Contact>> =
+    contacts().filterIsInstance<ListLoadState.Loaded<Contact>>().map { it.items }

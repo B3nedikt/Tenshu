@@ -55,6 +55,10 @@ kotlin {
                 api(project(":inference-service"))
                 api(project(":inference-service-common"))
                 api(project(":inference-service-client"))
+                // People's "Is this Anna Schmidt from your contacts?" reads contact names, on this
+                // device, and writes nothing to the contact (`photos-people-and-pets.md` F6c.10).
+                api(project(":contact-service"))
+                api(project(":contact-service-client"))
                 // PH-4: the shared ingest-source registry behind the Settings tab.
                 api(project(":app-ingest"))
                 // K-4: the feed's keyset pager. `api`, not `implementation`, because the view

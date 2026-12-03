@@ -51,6 +51,10 @@ final class MapRendererControl: ObservableObject {
     /// controls read as siblings in a defaults dump.
     static let storageKey = "tenshu_basemap_renderer"
 
+    /// Set once the first-use question (`MapChoiceCard`) has been answered, by either map or by
+    /// *Decide later* (`control-settings-topics.md` §7a). ⚠ Never synced, like the election (D3).
+    static let choiceKey = "tenshu_basemap_choice_asked"
+
     private let defaults: UserDefaults
 
     /// The elected renderer. Absence is `mapLibre`: an unset default, an unreadable value and a
@@ -58,9 +62,23 @@ final class MapRendererControl: ObservableObject {
     /// Apple's — the same "absence = NO" rule the platform's other consent switches follow.
     @Published private(set) var renderer: BasemapRenderer
 
+    /// Whether the first-use question is settled. ⚠ A user who already elected Apple Maps has
+    /// answered it, so the card never asks them again.
+    @Published private(set) var choiceAsked: Bool
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.renderer = Self.read(from: defaults)
+        let renderer = Self.read(from: defaults)
+        self.renderer = renderer
+        self.choiceAsked = defaults.bool(forKey: Self.choiceKey) || renderer == .mapKit
+    }
+
+    /// The first-use answer: a map, or `nil` for *Decide later*, which keeps Tenshu Maps (D1) and
+    /// does not ask again. Settings stays the way back.
+    func answerChoice(_ renderer: BasemapRenderer?) {
+        if let renderer { select(renderer) }
+        defaults.set(true, forKey: Self.choiceKey)
+        choiceAsked = true
     }
 
     /// Record the user's choice. Persists first, then publishes, so a crash between the two cannot

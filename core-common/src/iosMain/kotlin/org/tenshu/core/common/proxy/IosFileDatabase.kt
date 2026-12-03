@@ -24,6 +24,12 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileModificationDate
 import platform.Foundation.NSFileSize
 import platform.Foundation.NSFileSystemFreeSize
+import platform.Foundation.NSNumber
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLVolumeAvailableCapacityForImportantUsageKey
+import platform.Foundation.NSFileType
+import platform.Foundation.NSFileTypeDirectory
+import platform.Foundation.NSFileTypeRegular
 import platform.Foundation.closeFile
 import platform.Foundation.create
 import platform.Foundation.dataWithContentsOfFile
@@ -35,6 +41,8 @@ import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeData
 import platform.Foundation.writeToFile
 import platform.posix.memcpy
+import platform.posix.rmdir
+import platform.posix.unlink
 
 /**
  * Durable iOS [FileDatabase] — the plaintext content cache on disk, replacing the
@@ -79,10 +87,12 @@ class IosFileDatabase(
     private val root: String = sharedReplicaDirectory(CONTENT_SUBDIRECTORY),
 ) : FileDatabase {
 
+    private val normalizedRoot: String = normalize(root)
+
     override fun writeRawByteArray(filePath: String, bytes: ByteArray) {
-        require(filePath.isNotBlank()) { "File path cannot be blank." }
-        val target = absolutePathFor(filePath)
+        val target = resolveForWrite(filePath)
         ensureParentDirectory(target)
+        clearEmptyDirectory(filePath, target)
         // `atomically = true` writes a temp file and renames, so a crash mid-write
         // leaves the previous bytes rather than a truncated file. The reassembly
         // path already promotes through `moveFile`, but the direct writers
@@ -116,17 +126,20 @@ class IosFileDatabase(
     }
 
     override fun readBytes(filePath: String): TByteArray? {
-        if (filePath.isBlank()) return null
-        val data = NSData.dataWithContentsOfFile(absolutePathFor(filePath)) ?: return null
+        val path = resolve(filePath) ?: return null
+        val data = NSData.dataWithContentsOfFile(path) ?: return null
         return TByteArrayDto(data.toByteArray())
     }
 
-    /** O(1) — reads the directory entry, never the file (interface note). */
+    /**
+     * O(1) — reads the directory entry, never the file (interface note).
+     *
+     * ⚠⚠ `null` for a directory. This is how callers ask "are the bytes here?", and a folder's
+     * leftover directory would otherwise answer with its own entry size for a file row at that path.
+     */
     override fun fileSize(filePath: String): Long? {
-        if (filePath.isBlank()) return null
-        val attributes = NSFileManager.defaultManager
-            .attributesOfItemAtPath(absolutePathFor(filePath), error = null)
-            ?: return null
+        val path = resolve(filePath) ?: return null
+        val attributes = regularFileAttributes(path) ?: return null
         return (attributes[NSFileSize] as? Number)?.toLong()
     }
 
@@ -136,9 +149,8 @@ class IosFileDatabase(
      * matching every other implementation.
      */
     override fun readBytesRange(filePath: String, offset: Long, length: Int): ByteArray? {
-        if (filePath.isBlank()) return null
-        val path = absolutePathFor(filePath)
-        if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return null
+        val path = resolve(filePath) ?: return null
+        if (regularFileAttributes(path) == null) return null
         // ⚠⚠ The pool is what makes this bounded. `readDataOfLength` returns an AUTORELEASED
         // `NSData`, and a worker thread with no run loop drains nothing until it ends — so a
         // caller reading a 555 MB file in 1 MiB windows held all 555 MB (measured on a phone,
@@ -160,9 +172,9 @@ class IosFileDatabase(
      * created empty first — the reassembly path always starts from nothing.
      */
     override fun writeBytesRange(filePath: String, offset: Long, bytes: ByteArray) {
-        require(filePath.isNotBlank()) { "File path cannot be blank." }
-        val path = absolutePathFor(filePath)
+        val path = resolveForWrite(filePath)
         ensureParentDirectory(path)
+        clearEmptyDirectory(filePath, path)
         if (!NSFileManager.defaultManager.fileExistsAtPath(path)) {
             NSFileManager.defaultManager.createFileAtPath(path, contents = null, attributes = null)
         }
@@ -186,12 +198,26 @@ class IosFileDatabase(
      * O(1) rename, so the manifest applier's promote step stays `O(CHUNK)`.
      * ⚠ The destination is removed first: `moveItemAtPath` fails rather than
      * replacing, unlike `File.renameTo`.
+     *
+     * ⚠ Only a regular file moves. A directory source is the absent-source no-op, as on the JVM and
+     * Android: `moveItemAtPath` would carry the whole tree, and the removal below would first clear
+     * the destination for it.
      */
     override fun moveFile(fromPath: String, toPath: String) {
-        val from = absolutePathFor(fromPath)
-        val to = absolutePathFor(toPath)
+        // A source outside the root holds no bytes of this store, so it is the absent case below.
+        val from = resolve(fromPath) ?: return
         val fm = NSFileManager.defaultManager
-        if (!fm.fileExistsAtPath(from)) return
+        if (regularFileAttributes(from) == null) return
+        // ⚠ Resolved only once there are bytes to move: `MoveFileImplementation` has already detached
+        // the row by now, so a metadata-only move must not start throwing here.
+        val to = resolveForWrite(toPath)
+        clearEmptyTree(to)
+        // ⚠⚠ A path such as `/folder/.` normalises to a real directory, and the removal below is
+        // recursive. What a removed folder left empty is cleared above; a directory still holding
+        // files, possibly this source, is refused.
+        if (fm.contentsOfDirectoryAtPath(to, error = null)?.isNotEmpty() == true) {
+            throw RefusedFilePathException(toPath, "names a directory that holds files")
+        }
         ensureParentDirectory(to)
         if (fm.fileExistsAtPath(to)) fm.removeItemAtPath(to, error = null)
         // ⚠⚠ The failure is NOT swallowed, unlike every other `error = null` in this file.
@@ -221,17 +247,30 @@ class IosFileDatabase(
         }
     }
 
+    /**
+     * Removes the file at [filePath] and never a directory, as on the JVM and Android.
+     *
+     * ⚠⚠ `unlink`, because `removeItemAtPath` is recursive. A folder's path reaches this call while
+     * files under it must stay: a folder reap keeps children newer than the delete, and their bytes
+     * may not have been uploaded yet. `unlink` refuses a directory itself, so no check can go stale
+     * before the removal.
+     */
     override fun deleteFile(filePath: String) {
-        if (filePath.isBlank()) return
-        NSFileManager.defaultManager.removeItemAtPath(absolutePathFor(filePath), error = null)
+        val path = resolve(filePath) ?: return
+        unlink(path)
     }
 
-    /** Reads the directory entry — no file content is touched. */
+    override fun deleteTree(directoryPath: String): Boolean {
+        // `resolve` answers only for a path strictly inside the root, so this cannot reach the root itself.
+        val path = resolve(directoryPath) ?: return false
+        val files = NSFileManager.defaultManager
+        return !files.fileExistsAtPath(path) || files.removeItemAtPath(path, error = null)
+    }
+
+    /** Reads the directory entry — no file content is touched. `null` for a directory. */
     override fun lastModifiedMs(filePath: String): Long? {
-        if (filePath.isBlank()) return null
-        val attributes = NSFileManager.defaultManager
-            .attributesOfItemAtPath(absolutePathFor(filePath), error = null)
-            ?: return null
+        val path = resolve(filePath) ?: return null
+        val attributes = regularFileAttributes(path) ?: return null
         val modified = attributes[NSFileModificationDate] as? NSDate ?: return null
         // ⚠ NSDate is seconds-since-2001 as a Double; the SPI contract is epoch millis.
         return (modified.timeIntervalSince1970 * 1000.0).toLong()
@@ -244,14 +283,108 @@ class IosFileDatabase(
         return (attributes[NSFileSystemFreeSize] as? Number)?.toLong()?.takeIf { it > 0L }
     }
 
+    /** ⚠ Falls back to the free blocks when the volume does not answer: unknown is not none. */
+    override fun availableSpaceForUserRequestBytes(): Long? {
+        val values = NSURL.fileURLWithPath(root)
+            .resourceValuesForKeys(listOf(NSURLVolumeAvailableCapacityForImportantUsageKey), error = null)
+        val important: Long? = (values?.get(NSURLVolumeAvailableCapacityForImportantUsageKey) as? NSNumber)
+            ?.longLongValue
+            ?.takeIf { it > 0L }
+        return important ?: availableSpaceBytes()
+    }
+
     /**
-     * ⚠ Callers pass paths that may be absolute-looking (`/.health/streams/x`) —
-     * they are keys in a virtual tree, not host paths, so a leading separator is
-     * stripped rather than treated as the filesystem root. The JVM impls get this
-     * for free from `File(dir, path)`; here it has to be explicit.
+     * Maps a logical path onto a file strictly inside the content root, or `null` when it names
+     * none: blank, carrying a NUL (the C string the OS receives would end there, naming a different
+     * file from the one checked), outside the root once normalised, or the root itself. The single
+     * resolver behind every entry point here, and the returned path is the normalised one, so what
+     * was checked is what gets opened.
+     *
+     * ⚠⚠ The root is refused outright because `removeItemAtPath` is recursive: a path that
+     * normalises to it would otherwise delete the whole store.
+     *
+     * ⚠ Callers pass paths that may be absolute-looking (`/.health/streams/x`): they are keys in a
+     * virtual tree, not host paths, so joining them under the root is what a leading separator means.
+     *
+     * A refused path follows the side of the contract it is on. A reader answers as for an absent
+     * file and [deleteFile] has nothing to do, so one bad row cannot abort a sweep over many. A
+     * writer, and the destination of [moveFile], raises through [resolveForWrite], because its
+     * caller goes on to believe the bytes landed.
      */
-    private fun absolutePathFor(filePath: String): String =
-        "$root/${filePath.trimStart('/')}"
+    private fun resolve(filePath: String): String? {
+        if (filePath.isBlank() || '\u0000' in filePath) return null
+        return normalize("$normalizedRoot/$filePath").takeIf { it.startsWith("$normalizedRoot/") }
+    }
+
+    private fun resolveForWrite(filePath: String): String {
+        require(filePath.isNotBlank()) { "File path cannot be blank." }
+        return resolve(filePath) ?: throw RefusedFilePathException(filePath)
+    }
+
+    /**
+     * Lexical, like `File.normalize` on the JVM and Android: drops empty and `.` segments and folds
+     * `..` into its parent. A `..` with no parent left is **kept**, so a path climbing above the
+     * filesystem root still fails the prefix check rather than clamping back inside it.
+     */
+    private fun normalize(path: String): String {
+        val segments = ArrayList<String>()
+        for (segment in path.split('/')) {
+            when {
+                segment.isEmpty() || segment == "." -> Unit
+                segment == ".." && segments.isNotEmpty() && segments.last() != ".." ->
+                    segments.removeAt(segments.lastIndex)
+                else -> segments.add(segment)
+            }
+        }
+        return (if (path.startsWith('/')) "/" else "") + segments.joinToString("/")
+    }
+
+    /** The entry's attributes when [absolutePath] is a regular file, else `null`. */
+    private fun regularFileAttributes(absolutePath: String): Map<Any?, *>? =
+        NSFileManager.defaultManager.attributesOfItemAtPath(absolutePath, error = null)
+            ?.takeIf { it[NSFileType] == NSFileTypeRegular }
+
+    /**
+     * Lets a file take a path where only empty directories are left. [deleteFile] does not remove
+     * directories, so a deleted or moved folder leaves its tree, and neither writer can replace it.
+     *
+     * ⚠ Judged on the logical [filePath], because normalising drops it: a trailing separator names
+     * a directory rather than a file.
+     */
+    private fun clearEmptyDirectory(filePath: String, absolutePath: String) {
+        if (filePath.endsWith('/')) return
+        clearEmptyTree(absolutePath)
+    }
+
+    /**
+     * Removes the directory at [absolutePath] when it holds nothing but directories, else changes
+     * nothing, so a write that is about to fail over a folder with files leaves that folder as it was.
+     *
+     * ⚠ `rmdir` refuses a directory that holds anything and any path that is not a directory, so
+     * this cannot cost a byte, even if a file lands in the tree after it was walked.
+     */
+    private fun clearEmptyTree(absolutePath: String) {
+        val directories = ArrayList<String>()
+        if (collectEmptyTree(absolutePath, directories)) directories.forEach { rmdir(it) }
+    }
+
+    /**
+     * Adds [path] and every directory under it to [into], deepest first. `false` at the first entry
+     * that is not a directory.
+     *
+     * ⚠⚠ The type comes from `attributesOfItemAtPath`, which does not follow a symbolic link, so the
+     * walk cannot leave the content root through one.
+     */
+    private fun collectEmptyTree(path: String, into: MutableList<String>): Boolean {
+        val fm = NSFileManager.defaultManager
+        if (fm.attributesOfItemAtPath(path, error = null)?.get(NSFileType) != NSFileTypeDirectory) return false
+        val entries = fm.contentsOfDirectoryAtPath(path, error = null) ?: return false
+        for (entry in entries) {
+            if (!collectEmptyTree("$path/$entry", into)) return false
+        }
+        into.add(path)
+        return true
+    }
 
     private fun ensureParentDirectory(absolutePath: String) {
         val parent = absolutePath.substringBeforeLast('/', missingDelimiterValue = "")

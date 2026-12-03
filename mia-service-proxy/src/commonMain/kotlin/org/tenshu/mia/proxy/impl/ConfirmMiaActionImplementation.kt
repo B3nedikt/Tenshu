@@ -56,7 +56,7 @@ internal class ConfirmMiaActionImplementation(
                 // ⚠ Says the shape of the problem rather than "failed". An expired or
                 // already-tapped confirmation is an ordinary thing to hit, and the useful
                 // instruction is to ask again — not to retry the tap.
-                text = "That's no longer waiting to be confirmed — ask me again if you still want it.",
+                text = "That's no longer waiting to be confirmed. Ask me again if you still want it.",
             ) as T
 
         return dispatch(executionContext, implementationFactory, action) as T

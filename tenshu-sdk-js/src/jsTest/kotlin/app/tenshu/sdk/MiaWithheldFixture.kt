@@ -19,14 +19,14 @@ import org.tenshu.routine.Routine
 internal object MiaWithheldFixture {
 
     const val WITHHELD_DEVICE =
-        "I can't switch anything on or off from this device yet — here I can only look things " +
+        "I can't switch anything on or off from this device yet. Here I can only look things " +
             "up. I can tell you what state something is in: “is the kitchen light on”."
 
     const val WITHHELD_ROUTINE =
-        "I can't run routines from this device yet — here I can only look things up."
+        "I can't run routines from this device yet. Here I can only look things up."
 
     const val WITHHELD_EVENT =
-        "I can't add anything to your calendar from this device yet — here I can only look " +
+        "I can't add anything to your calendar from this device yet. Here I can only look " +
             "things up. I can tell you what is already there: “what's on my calendar tomorrow”."
 
     /** Utterance → the sentence it must be refused with. */

@@ -119,6 +119,18 @@ class ModelsViewModelTest {
         val laterPasses = MutableSharedFlow<IndexProgressState>(extraBufferCapacity = 64)
         var indexStarts = 0
 
+        /** §17 — the document pass, `null` for a platform with none (the default, as the interface's). */
+        val documents = MutableStateFlow<DocumentIndexingState?>(null)
+        var documentStart: IndexStartOutcome = IndexStartOutcome.Started
+        var documentStarts = 0
+
+        override fun documentIndexing(): Flow<DocumentIndexingState?> = documents
+
+        override suspend fun startDocumentIndexing(): IndexStartOutcome {
+            documentStarts++
+            return documentStart
+        }
+
         override val capabilities = ControlModelsCapabilities
 
         private val fetching = mutableMapOf<String, ModelBytes?>()
@@ -447,6 +459,37 @@ class ModelsViewModelTest {
 
         assertNull(vm.uiState.value.featureOffer)
         assertEquals(emptyList(), repo.landed)
+    }
+
+    /**
+     * ⚠⚠ A second model landing under the first question does not change what *Turn on* consents
+     * to: the question on screen is answered first, and the other is asked after it.
+     */
+    @Test
+    fun anOfferLandingUnderAnotherWaitsItsTurn() = vmTest { vms ->
+        val faces = InferenceCapability.FACE_CLUSTERING
+        val repo = FakeRepo(
+            listOf(model(capabilityIds = listOf(search.id)), model(id = "faces", capabilityIds = listOf(faces.id))),
+            consentsInitially = listOf(CapabilityConsent(search), CapabilityConsent(faces)),
+        )
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+
+        vm.download("siglip")
+        advanceUntilIdle()
+        assertEquals(search, vm.uiState.value.featureOffer)
+        vm.download("faces")
+        advanceUntilIdle()
+        assertEquals(search, vm.uiState.value.featureOffer, "the question on screen was replaced")
+
+        vm.dismissFeatureOffer()
+        advanceUntilIdle()
+        assertEquals(faces, vm.uiState.value.featureOffer, "the waiting question comes next")
+        assertEquals(emptyList(), repo.landed)
+
+        vm.dismissFeatureOffer()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.featureOffer)
     }
 
     /**
@@ -1484,6 +1527,65 @@ class ModelsViewModelTest {
         vm.consumeMessage()
 
         assertNull(vm.uiState.value.message)
+    }
+
+    // ---- Index now for documents (`drive-content-search.md` §17) --------------------------------
+
+    @Test
+    fun theDocumentPass_reachesTheState_andIsAbsentWhereThereIsNone() = vmTest { vms ->
+        val repo = FakeRepo(listOf(model(installed = true)))
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.documentIndexing, "a platform with no document pass was given one")
+
+        repo.documents.value = DocumentIndexingState(indexing = true, done = 3, total = 9, searchable = 4)
+        advanceUntilIdle()
+
+        assertEquals(DocumentIndexingState(indexing = true, done = 3, total = 9, searchable = 4), vm.uiState.value.documentIndexing)
+    }
+
+    @Test
+    fun indexDocumentsNow_startsADocumentPass_andSaysSoInItsOwnWords() = vmTest { vms ->
+        val repo = FakeRepo(listOf(model(installed = true)))
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+
+        vm.indexDocumentsNow()
+        advanceUntilIdle()
+
+        assertEquals(1, repo.documentStarts)
+        assertEquals(0, repo.indexStarts, "the document press started the photo pass")
+        assertEquals(ModelsMessage.DocumentIndexingStarted, vm.uiState.value.message)
+        assertFalse(vm.uiState.value.startingDocumentIndex)
+    }
+
+    /** ⚠ Each refusal its own sentence; a pause is THE pause's, and no model is ever named. */
+    @Test
+    fun eachDocumentRefusalKeepsItsOwnMessage() = vmTest { vms ->
+        val expected = mapOf(
+            IndexStartOutcome.NoConsent to ModelsMessage.DocumentIndexNoConsent,
+            IndexStartOutcome.Paused to ModelsMessage.IndexPaused,
+            IndexStartOutcome.NotReady to ModelsMessage.DocumentIndexNotReady,
+            IndexStartOutcome.Failed to ModelsMessage.DocumentIndexFailed,
+            IndexStartOutcome.NoModel to ModelsMessage.DocumentIndexFailed,
+        )
+        for ((outcome, message) in expected) {
+            val repo = FakeRepo(listOf(model(installed = true))).apply { documentStart = outcome }
+            val vm = vms.own(ModelsViewModel(repo))
+            advanceUntilIdle()
+            vm.indexDocumentsNow()
+            advanceUntilIdle()
+            assertEquals(message, vm.uiState.value.message, "for $outcome")
+        }
+    }
+
+    @Test
+    fun aDocumentRefusalTypedByTheOp_mapsToItsOutcome() {
+        assertEquals(IndexStartOutcome.NoConsent, documentStartOutcomeFor(org.tenshu.inference.IndexPassRefused.Reasons.NO_CONSENT))
+        assertEquals(IndexStartOutcome.Paused, documentStartOutcomeFor(org.tenshu.inference.IndexPassRefused.Reasons.PAUSED))
+        assertEquals(IndexStartOutcome.NotReady, documentStartOutcomeFor(org.tenshu.inference.IndexPassRefused.Reasons.NOT_READY))
+        assertEquals(IndexStartOutcome.Failed, documentStartOutcomeFor(org.tenshu.inference.IndexPassRefused.Reasons.NO_INDEX))
+        assertEquals(IndexStartOutcome.Failed, documentStartOutcomeFor(null))
     }
 
     // ---- Index now (§34) ----------------------------------------------------------------------

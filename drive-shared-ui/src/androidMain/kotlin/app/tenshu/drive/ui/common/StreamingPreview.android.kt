@@ -22,11 +22,15 @@ actual fun isStreamingPreviewSupported(): Boolean =
  * decryption. Each player read drives [ProxyFileDescriptorCallback.onRead] on a dedicated
  * [HandlerThread]; it blocks on [StreamingContentHandle.readRange] (decrypting only the chunk(s)
  * the range touches) and copies the bytes out. The whole-file plaintext never lands on disk
- * (threat-model A5 streaming amendment). The session is closed and the thread quit on
+ * (threat-model A5 streaming amendment). The thread quits on
  * [ProxyFileDescriptorCallback.onRelease] (when the fd is closed).
  *
- * `runBlocking` in `onRead`/`onRelease` is intentional: `ProxyFileDescriptorCallback` expects a
- * synchronous return, and these callbacks already run off the main thread on the [HandlerThread].
+ * ⚠⚠ Releasing the fd must **not** close [handle]: the ViewModel owns it and outlives the player. A
+ * rotation releases the player and builds a new one over the same handle, which then read a closed
+ * session and failed as "can't play this video". The ViewModel closes it when the screen is gone.
+ *
+ * `runBlocking` in `onRead` is intentional: `ProxyFileDescriptorCallback` expects a synchronous
+ * return, and these callbacks already run off the main thread on the [HandlerThread].
  *
  * API 26+ only ([isStreamingPreviewSupported]); below it the caller uses the D2a temp-file path.
  */
@@ -52,7 +56,6 @@ internal fun openStreamingProxyFd(
         // onWrite / onFsync keep their defaults (throw EBADF) — this fd is read-only.
 
         override fun onRelease() {
-            runBlocking { handle.close() }
             thread.quitSafely()
         }
     }

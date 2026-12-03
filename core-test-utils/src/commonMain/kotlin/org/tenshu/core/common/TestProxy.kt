@@ -59,6 +59,10 @@ class TestProxy(
     // which binds to the last param.
     objectStore: ObjectStore = InMemoryObjectStore(),
     lock: DatabaseLock = TestDatabaseLock(),
+    /** As `ClientRegistry.mintSystemSession`: the registry mints the proxy's own session first. */
+    mintSystemSession: Boolean = false,
+    /** As `ClientRegistry.initialization`: runs on every session this proxy mints. */
+    sessionInitialization: ExecutionContext.() -> Unit = {},
     private val implementationFactoryOverride: ((String, TestProxy) -> OperationImplementation?)? = null,
 ) {
 
@@ -219,7 +223,9 @@ class TestProxy(
         materializer = materializer,
         pureOperationRunner = tContext.components[PureOperationRunner.ID] as PureOperationRunner,
         baseContext = tContext,
-        serviceScope = effectiveScope
+        serviceScope = effectiveScope,
+        initialization = sessionInitialization,
+        mintSystemSession = mintSystemSession,
     )
 
     val executionContext: ExecutionContext by lazy {

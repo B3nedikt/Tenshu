@@ -18,5 +18,27 @@
                 <action android:name="app.tenshu.control.debug.RUN_CONTENT_MAINTENANCE" />
             </intent-filter>
         </receiver>
+        <!--
+          ⚠ Debug-only for the same reason: soft-deletes one shared file by name, the write SL-5's
+          reconciler will make (`shared-realm-lifecycle.md` §4.1). See RemoveSharedFileReceiver's KDoc.
+        -->
+        <receiver
+            android:name="app.tenshu.control.android.debug.RemoveSharedFileReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.tenshu.control.debug.REMOVE_SHARED_FILE" />
+            </intent-filter>
+        </receiver>
+        <!--
+          ⚠ Debug-only: drives a two-account live-folder pass from the shell (SL-5). See
+          LiveFolderDeviceReceiver's KDoc.
+        -->
+        <receiver
+            android:name="app.tenshu.control.android.debug.LiveFolderDeviceReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.tenshu.control.debug.LIVE_FOLDER" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

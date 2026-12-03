@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { displayFingerprint, formatSas } from '../lib/contacts'
 
 // The §5.3 SAS compare panel (drive-web-mode-b-sharing.md §5, MB-5). Both sides
@@ -21,11 +22,11 @@ export function SasConfirmPanel({
   onConfirm: () => void
   onReject: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <div className="space-y-4">
       <p className="text-sm text-text-2">
-        Check that {peerName ? <strong>{peerName}</strong> : 'the other person'} sees the same
-        code. Only confirm if they match.
+        {peerName ? t('sas.check', { name: peerName }) : t('sas.checkAnon')}
       </p>
 
       <div className="rounded-xl border border-line bg-surface px-4 py-5 text-center">
@@ -46,7 +47,7 @@ export function SasConfirmPanel({
           onClick={onReject}
           className="rounded-lg px-3 py-1.5 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50"
         >
-          They don&rsquo;t match
+          {t('sas.noMatch')}
         </button>
         <button
           type="button"
@@ -54,7 +55,7 @@ export function SasConfirmPanel({
           onClick={onConfirm}
           className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
         >
-          {busy ? 'Confirming…' : 'They match'}
+          {busy ? t('sas.confirming') : t('sas.match')}
         </button>
       </div>
     </div>

@@ -50,6 +50,6 @@ class CreateShareLinkTest {
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.link)
-        assertTrue(vm.uiState.value.errorMessage != null)
+        assertTrue(vm.uiState.value.errorCopyKey != null)
     }
 }

@@ -13,8 +13,8 @@ import TenshuSdk
 /// The Android/desktop banner is Compose and no iOS app links a Compose UI module, so this is a
 /// second renderer rather than a port. What it is *not* is a second decision: the `NoPlan` / `Full`
 /// / `Ok` rule stays in Kotlin (`evaluateRealmStorage`, in `:storage-service-common` with its own
-/// tests) and `RealmStorageSurface` hands over a finished string — the same shape
-/// `DriveBackupSurface.observeStatusText()` already uses. Two renderers, one rule, so the platforms
+/// tests) and `RealmStorageSurface` hands over the decision as data (`SyncStripCopy`), worded below
+/// — the shape `DriveBackupSurface.observeStatus()` uses too. Two renderers, one rule, so the platforms
 /// cannot come to disagree about when a realm counts as full.
 ///
 /// ⚠⚠ iOS is where this gap is worst, not least. `ios-services-status-and-purchase.md` §3.5
@@ -121,9 +121,10 @@ final class RealmStorageModel: ObservableObject {
         canOpenControl = RealmStorageSurface.shared.canOpenControl()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
-                for await text in RealmStorageSurface.shared.observeBannerText() {
+                for await strip in RealmStorageSurface.shared.observeStrip() {
                     guard self.run == mine else { return }
-                    self.text = text
+                    self.text = strip.map(SyncStripWords.text)
+                    self.actionLabel = strip.flatMap(SyncStripWords.actionLabel)
                 }
             }
             group.addTask { @MainActor in
@@ -132,12 +133,47 @@ final class RealmStorageModel: ObservableObject {
                     self.isError = isError.boolValue
                 }
             }
-            group.addTask { @MainActor in
-                for await label in RealmStorageSurface.shared.observeActionLabel() {
-                    guard self.run == mine else { return }
-                    self.actionLabel = label
-                }
+        }
+    }
+}
+
+/// The strip's words in the app's language, keyed by `SyncStripCopy.key`.
+///
+/// ⚠⚠ Translation only: Kotlin decided which strip shows (`RealmStorageSurface.observeStrip`), and
+/// its English is the fallback for a key this table does not know. The German is word for word
+/// `:ui-core`'s `suite_sync_*` / `realm_storage_*`, the Compose apps' copy of the same strip.
+/// ⚠ This file compiles into every app, so each of the ten apps' `Localizable.xcstrings` carries
+/// these keys.
+enum SyncStripWords {
+    static func text(_ strip: SyncStripCopy) -> String {
+        switch strip.key {
+        case "storage_full":
+            if let used = strip.used, let limit = strip.limit {
+                return String(localized: "Storage full: \(used) of \(limit) used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.")
             }
+            return String(localized: "Storage full. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.")
+        case "no_plan":
+            return String(localized: "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.")
+        case "locked":
+            return String(localized: "Tenshu is locked. Unlock Control to sync with your other devices.")
+        case "device_unrecognized":
+            return String(localized: "This device isn't connected to your account any more, so nothing syncs here. Your data on it is safe. Open Control and add this device again from one of your other devices. Don't use Forget this device first, or anything still waiting to upload would be lost.")
+        case "needs_attention":
+            return String(localized: "Storage needs attention on this device. Your changes are saved here but can't sync yet. Open Control to sync on this device.")
+        case "offline":
+            return String(localized: "Offline. Your changes are saved on this device and will sync when you reconnect.")
+        default:
+            return strip.text
+        }
+    }
+
+    static func actionLabel(_ strip: SyncStripCopy) -> String? {
+        switch strip.actionLabel {
+        case nil: return nil
+        case "Set up storage": return String(localized: "Set up storage")
+        case "Manage storage": return String(localized: "Manage storage")
+        case "Open Control": return String(localized: "Open Control")
+        case let other?: return other
         }
     }
 }

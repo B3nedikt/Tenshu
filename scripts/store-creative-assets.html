@@ -2,7 +2,7 @@
 <!--
   The App Store "Header and Search Results" universal creative asset (16:9, 5244 × 2950), one per app.
   Rendered by scripts/store-creative-assets.sh, which fills the {{…}} slots from store/creative/apps.json,
-  the app's icon and its published iPhone screenshots. docs/how-to/store-listings.md §6a.
+  its published iPhone screenshots and the apex website's light tokens. docs/how-to/store-listings.md §6a.
 
   Geometry (canvas pixels), from Apple's own template (creative_assets-templates.sketch, "16x9 Universal"):
     art safe area  x 1921–3323, y 660–1622 (1402 × 962): centred horizontally, ABOVE the vertical centre.
@@ -16,25 +16,22 @@
 <meta charset="utf-8">
 <style>
   :root {
-    --base: {{base}};        /* the app icon's tile colour (sampled from icon_1024.png) */
-    --deep: {{deep}};        /* base darkened — the edges */
-    --glow: {{glow}};        /* Tenshu primary-soft, the light behind the phones */
-    --accent: {{accent}};    /* Tenshu accent — the warm corner */
-    --device: #0b0b0d;       /* web/apex appCarousel.css --device-body */
-    --rim: #2a2833;
+    --surface: {{surface}};  /* the apex website's white (web/shared/tokens.css --surface, light) */
+    --glow: {{glow}};        /* Tenshu primary-soft, a faint light behind the phones */
+    --ring: {{primary}};     /* Tenshu primary — the rings, barely there */
+    --device: #0d0d0f;       /* the store images' --device-bezel */
+    --rim: #b4b4ba;          /* the store images' --device-rim */
   }
   html, body { margin: 0; padding: 0; }
   body {
     width: 5244px; height: 2950px; overflow: hidden; position: relative;
     background:
-      radial-gradient(1500px 1100px at 2622px 1180px, color-mix(in srgb, var(--glow) 40%, transparent), transparent 70%),
-      radial-gradient(2300px 1500px at 4700px 2900px, color-mix(in srgb, var(--accent) 70%, transparent), transparent 72%),
-      radial-gradient(2200px 1500px at 500px 0px, color-mix(in srgb, var(--base) 85%, white 6%), transparent 70%),
-      linear-gradient(165deg, var(--base) 0%, color-mix(in srgb, var(--base) 55%, var(--deep)) 52%, var(--deep) 100%);
+      radial-gradient(1700px 1200px at 2622px 1180px, color-mix(in srgb, var(--glow) 55%, transparent), transparent 70%),
+      var(--surface);
   }
   /* Concentric rings about the art safe area's centre — the apex hero's motif, static and faint. */
   .rings { position: absolute; inset: 0; }
-  .rings circle { fill: none; stroke: #ffffff; }
+  .rings circle { fill: none; stroke: var(--ring); }
 
   .phone {
     position: absolute;
@@ -45,9 +42,8 @@
     background: var(--device);
     box-shadow:
       0 0 0 5px var(--rim),
-      0 0 0 6px rgba(255,255,255,0.10),
-      0 60px 120px rgba(8, 4, 24, 0.45),
-      0 18px 40px rgba(8, 4, 24, 0.35);
+      0 60px 140px rgba(28, 27, 31, 0.16),
+      0 18px 44px rgba(28, 27, 31, 0.12);
   }
   .phone img {
     display: block; width: 100%; height: 100%;

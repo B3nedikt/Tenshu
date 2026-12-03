@@ -37,7 +37,7 @@ struct ContactsDuplicatesView: View {
             } else if state?.loaded == true {
                 ContentUnavailableCompat(
                     title: "No duplicates found",
-                    body: "Nobody in your contacts looks like anyone else. Imported contacts are never combined for you — this is where they would show up if they were."
+                    body: "Nobody in your contacts looks like anyone else. Imported contacts are never combined for you. This is where they would show up if they were."
                 )
             }
         }
@@ -79,15 +79,15 @@ struct ContactsDuplicatesView: View {
         // (`.sharedPhone`) rather than the Obj-C export's flattened `sharedphone` — and the switch
         // is exhaustive, so a fourth reason in Kotlin fails the build instead of quietly reading as
         // "Same name".
-        let headline: String
-        switch candidate.headlineReason {
-        case .sharedPhone: headline = "Same phone number"
-        case .sharedEmail: headline = "Same email address"
-        case .sameName: headline = "Same name"
-        }
         // Two people genuinely can share a name, so a name-only match is a question rather than a
-        // finding, and the copy says so.
-        return candidate.isNameOnly ? "\(headline) — which two people can share." : headline
+        // finding, and the copy says so. (`isNameOnly` is "the only reason is the name", so it is
+        // always the `.sameName` headline: one whole sentence to translate, not a spliced one.)
+        if candidate.isNameOnly { return String(localized: "Same name, which two people can share.") }
+        switch candidate.headlineReason {
+        case .sharedPhone: return String(localized: "Same phone number")
+        case .sharedEmail: return String(localized: "Same email address")
+        case .sameName: return String(localized: "Same name")
+        }
     }
 }
 

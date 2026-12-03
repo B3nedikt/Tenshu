@@ -31,7 +31,7 @@ import platform.UIKit.UIApplication
  * ## Why iOS needs its own surface at all
  *
  * The Android/desktop banner is Compose, and **no iOS app links a Compose UI module** — iOS is
- * SwiftUI end to end. So `RealmStorageBanner` and `rememberControlServicesLauncher()` cannot be
+ * SwiftUI end to end. So `RealmStorageBanner` and `rememberControlLauncher()` cannot be
  * reached here, and this is new rendering rather than adoption.
  *
  * ⚠⚠ **iOS is where the gap is worst, not least.** `StorageSyncGate` holds the personal realm's
@@ -44,8 +44,8 @@ import platform.UIKit.UIApplication
  *
  * The **rule** stays [evaluateRealmStorage] — the same pure function the Compose banner uses, with
  * its own tests — so Android and iOS cannot drift about when a realm counts as full. What crosses
- * to Swift is a *rendered string*, following [DriveBackupSurface.observeStatusText]'s precedent
- * rather than exporting the state type.
+ * to Swift is the decision as plain data (a stable key, the figures and an English fallback,
+ * [SyncStripCopy]) rather than the state type; `DriveBackupSurface.observeStatus` does the same.
  *
  * ⚠ That choice is deliberate: an umbrella `export(...)` can silently rename an exported type, and
  * a sealed hierarchy crossing into Swift is precisely the shape that goes wrong quietly. A `String?`
@@ -100,6 +100,15 @@ object RealmStorageSurface {
      * instructions to the view, and the second one renders an empty coloured strip.
      */
     fun observeBannerText(): Flow<String?> = observeProblem().map(::stripText)
+
+    /**
+     * The strip as data, for the Swift banner to word in the app's own language: [stripText] and
+     * [stripActionLabel] are English, and Kotlin/Native has no access to the app's string catalog.
+     *
+     * ⚠ The *decision* (which problem, if any) is still made here, once; Swift only translates the
+     * [SyncStripCopy.key], and falls back to [SyncStripCopy.text] for a key it does not know.
+     */
+    fun observeStrip(): Flow<SyncStripCopy?> = observeProblem().map(::stripCopy)
 
     /**
      * Whether the banner should read as an error rather than information.
@@ -185,30 +194,69 @@ object RealmStorageSurface {
 }
 
 /**
- * The strip's words for [problem], or `null` for none (`suite-sync-status.md` SS-1b). English, as the
- * storage copy before it; the same sentences as `:ui-core`'s `suite_sync_*` strings.
+ * The strip's words for [problem], or `null` for none (`suite-sync-status.md` SS-1b). English, word for
+ * word `:ui-core`'s `realm_storage_*` and `suite_sync_*` strings: the Compose apps' copy of the same strip.
  */
 internal fun stripText(problem: SuiteSyncProblem): String? = when (problem) {
     SuiteSyncProblem.None, is SuiteSyncProblem.Control -> null
     is SuiteSyncProblem.StorageFull -> problem.state?.let {
-        "Storage full — ${formatStorageBytes(it.usedBytes)} of ${formatStorageBytes(it.limitBytes)} " +
-            "used. New files stay on this device and nothing is deleted, but they can't " +
-            "sync until you free up space or get more."
-    } ?: ("Storage full — your data stays on this device and nothing is deleted, but it can't sync " +
+        "Storage full: ${formatStorageBytes(it.usedBytes)} of ${formatStorageBytes(it.limitBytes)} " +
+            "used. Your data stays on this device and nothing is deleted, but it can't sync until " +
+            "you free up space or get more."
+    } ?: ("Storage full. Your data stays on this device and nothing is deleted, but it can't sync " +
         "until you free up space or get more.")
     SuiteSyncProblem.NoPlan ->
-        "Not syncing — this device has no storage plan, so your files stay on this device. " +
-            "Nothing is lost."
-    SuiteSyncProblem.Locked -> "Tenshu is locked — unlock Control to sync with your other devices."
+        "Not syncing. This device has no storage plan, so your data stays on this device. " +
+            "Set up storage to sync across your devices."
+    SuiteSyncProblem.Locked -> "Tenshu is locked. Unlock Control to sync with your other devices."
     SuiteSyncProblem.DeviceUnrecognized ->
         "This device isn't connected to your account any more, so nothing syncs here. Your data on " +
             "it is safe. Open Control and add this device again from one of your other devices. " +
-            "Don't use Forget this device first — anything still waiting to upload would be lost."
+            "Don't use Forget this device first, or anything still waiting to upload would be lost."
     SuiteSyncProblem.NeedsAttention ->
-        "Storage needs attention on this device — your changes are saved here but can't sync yet. " +
+        "Storage needs attention on this device. Your changes are saved here but can't sync yet. " +
             "Open Control to sync on this device."
     SuiteSyncProblem.Offline ->
-        "Offline — your changes are saved on this device and will sync when you reconnect."
+        "Offline. Your changes are saved on this device and will sync when you reconnect."
+}
+
+/**
+ * One strip's words as data (see [RealmStorageSurface.observeStrip]).
+ *
+ * [key] is stable and names the sentence: `locked`, `device_unrecognized`, `no_plan`,
+ * `storage_full`, `needs_attention` or `offline`. [used] and [limit] are a full realm's formatted
+ * figures, both or neither. [text] and [actionLabel] are the English copy, for a key the renderer
+ * does not know.
+ */
+class SyncStripCopy(
+    val key: String,
+    val used: String?,
+    val limit: String?,
+    val text: String,
+    val actionLabel: String?,
+)
+
+internal fun stripKey(problem: SuiteSyncProblem): String? = when (problem) {
+    SuiteSyncProblem.None, is SuiteSyncProblem.Control -> null
+    is SuiteSyncProblem.StorageFull -> "storage_full"
+    SuiteSyncProblem.NoPlan -> "no_plan"
+    SuiteSyncProblem.Locked -> "locked"
+    SuiteSyncProblem.DeviceUnrecognized -> "device_unrecognized"
+    SuiteSyncProblem.NeedsAttention -> "needs_attention"
+    SuiteSyncProblem.Offline -> "offline"
+}
+
+internal fun stripCopy(problem: SuiteSyncProblem): SyncStripCopy? {
+    val key = stripKey(problem) ?: return null
+    val text = stripText(problem) ?: return null
+    val full = (problem as? SuiteSyncProblem.StorageFull)?.state
+    return SyncStripCopy(
+        key = key,
+        used = full?.let { formatStorageBytes(it.usedBytes) },
+        limit = full?.let { formatStorageBytes(it.limitBytes) },
+        text = text,
+        actionLabel = stripActionLabel(problem),
+    )
 }
 
 /**
@@ -221,7 +269,9 @@ internal fun stripIsError(problem: SuiteSyncProblem): Boolean = when (problem) {
 }
 
 internal fun stripActionLabel(problem: SuiteSyncProblem): String? = when (problem) {
-    SuiteSyncProblem.NoPlan, is SuiteSyncProblem.StorageFull -> "Manage storage"
+    // ⚠ The button says what the sentence says: there is nothing to manage on a realm with no plan.
+    SuiteSyncProblem.NoPlan -> "Set up storage"
+    is SuiteSyncProblem.StorageFull -> "Manage storage"
     SuiteSyncProblem.Locked, SuiteSyncProblem.DeviceUnrecognized, SuiteSyncProblem.NeedsAttention -> "Open Control"
     SuiteSyncProblem.Offline, SuiteSyncProblem.None, is SuiteSyncProblem.Control -> null
 }

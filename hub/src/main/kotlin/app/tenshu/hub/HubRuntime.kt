@@ -200,6 +200,9 @@ class HubRuntime private constructor(
      * background loops (sync scheduler, schedule drain, constraint gate) — then
      * close the Koin application. The same clean-exit contract `control-desktop`'s
      * `main()` honours.
+     *
+     * Those loops run on the proxy's system session, which the Hub mints because it assembles
+     * the desktop platform module (`MINT_SYSTEM_SESSION`); `shutdownAndJoin` joins it last.
      */
     suspend fun shutdown() {
         backupJob?.cancelAndJoin()

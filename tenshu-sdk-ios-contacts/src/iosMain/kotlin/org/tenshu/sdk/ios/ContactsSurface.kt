@@ -9,6 +9,8 @@ import app.tenshu.contacts.model.ContactDetails
 import app.tenshu.contacts.model.InviteConfirmation
 import app.tenshu.contacts.model.OutstandingInvite
 import app.tenshu.contacts.model.OwnProfile
+import app.tenshu.contacts.model.OwnProfileRead
+import app.tenshu.liststate.ListLoadState
 import app.tenshu.contacts.ui.screens.detail.ContactDetailViewModel
 import app.tenshu.contacts.ui.screens.list.ContactListViewModel
 import app.tenshu.contacts.ui.screens.merge.MergeViewModel
@@ -114,11 +116,14 @@ private class NotConnectedContactsRepository : ContactsRepository {
         // absent, so the action was never attempted.
         RepositoryResult.Failure(ErrorCopyKey.CONTROL_NOT_RUNNING)
 
-    override fun contacts(): Flow<List<Contact>> = flowOf(emptyList())
+    // ⚠ An answered empty read, deliberately unchanged: the iOS views render neither
+    // `loaded` nor `loadFailed`, so `ListLoadState.Failed` here would draw a blank list where the
+    // banner now explains an empty one (`docs/tech-debt.md`, the Contacts launch-spinner entry).
+    override fun contacts(): Flow<ListLoadState<Contact>> = flowOf(ListLoadState.Loaded(emptyList()))
 
     override fun contact(personId: String): Flow<Contact?> = flowOf(null)
 
-    override fun ownProfile(): Flow<OwnProfile> = flowOf(OwnProfile())
+    override fun ownProfile(): Flow<OwnProfileRead> = flowOf(OwnProfileRead.Loaded(OwnProfile()))
 
     override suspend fun setOwnDisplayName(name: String) = Unit
 

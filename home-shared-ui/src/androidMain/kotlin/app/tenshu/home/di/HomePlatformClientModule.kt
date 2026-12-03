@@ -40,6 +40,8 @@ import org.tenshu.files.util.SharedMemoryCache
  * honest fallback the HD-1 seams were built around. Home always launches standalone.
  */
 val homePlatformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     single { ParcelFileDescriptorCache() }
     single { SharedMemoryCache() }
     single<TComponent>(named(ParcelFileDescriptorCache.ID)) { get<ParcelFileDescriptorCache>() }

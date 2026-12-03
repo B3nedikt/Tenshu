@@ -62,9 +62,12 @@ final class FitScreenshots: XCTestCase {
             XCTAssertTrue(app.isShellUp, "Fit opened on neither onboarding nor Home")
             tab(4).tap()
             let importHealth = app.buttons[l: "Import from Apple Health"].firstMatch
-            // ⚠ Below the fold: Profile is a List, which builds its rows only as they scroll in.
-            XCTAssertTrue(app.staticTexts[l: "Data sources"].firstMatch.waitForExistence(timeout: 30), "Profile")
-            for _ in 0..<5 where !(importHealth.exists && importHealth.isHittable) {
+            // ⚠ Below the fold: Profile is a List, which builds its rows only as they scroll in. So
+            // the screen is recognised by its FIRST section, never by "Data sources": under a sync
+            // banner (the offline run's "not connected" strip) that header was not built yet, and the
+            // walk failed here before it ever scrolled.
+            XCTAssertTrue(app.staticTexts[l: "Personal data"].firstMatch.waitForExistence(timeout: 30), "Profile")
+            for _ in 0..<8 where !(importHealth.exists && importHealth.isHittable) {
                 app.swipeUp(velocity: .slow)
             }
             XCTAssertTrue(importHealth.exists, "Profile's Import from Apple Health")

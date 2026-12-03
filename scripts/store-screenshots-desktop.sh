@@ -104,6 +104,20 @@ walk_drive() { # lang appearance
   settled TenshuDrive
   sleep 3 # thumbnails and counts finish drawing
   shot TenshuDrive drive "$1" "$2" 01-files
+  # Frame 5 (store-screenshot-stories.md §3a): a landscape in the viewer. A row's own element takes
+  # the press, two levels above its "More actions" button; matched by the file's name, the one part
+  # of that translated label that is the same in every language.
+  ds press TenshuDrive "~Dolomites 2026" 1 2
+  sleep 2
+  ds press TenshuDrive "~IMG_5116.jpg" 1 2
+  for _ in $(seq 1 40); do ds has TenshuDrive "IMG_5116" && break; sleep 0.5; done
+  sleep 5 # the full image decodes
+  shot TenshuDrive drive "$1" "$2" 05-viewer
+}
+
+# Press the label in whichever language the app shows: strings get translated between captures.
+press_either() { # proc en de [index]
+  ds press "$1" "$2" ${4:+"$4"} 2>/dev/null || ds press "$1" "$3" ${4:+"$4"}
 }
 
 walk_photos() { # lang appearance
@@ -129,6 +143,74 @@ walk_photos() { # lang appearance
   ds frontmost TenshuPhotos; sleep 1
   ds scroll TenshuPhotos 2 "$dir/01-library.png"
   echo "  $1 ${2}: $dir/01-library.png"
+
+  # The story's other frames (store-screenshot-stories.md §3a). ⚠ People, search and duplicates need
+  # the realm's indexing on for this Mac (Control → Settings → Models, §10.1).
+  local collections="~Collection"; [ "$1" = de ] && collections="~Sammlung"
+  ds press TenshuPhotos "$collections"; sleep 2
+  press_either TenshuPhotos "View all" "Alle ansehen" 1; sleep 3
+  shot TenshuPhotos photos "$1" "$2" 02-people
+  press_either TenshuPhotos Back "Zurück"; sleep 1.5
+
+  local query=forest field=Search input=Search; [ "$1" = de ] && { query=Wald; field=Suchen; input=Suche; }
+  ds press TenshuPhotos Photos; sleep 1.5
+  ds press TenshuPhotos "$field"; sleep 1.5
+  ds frontmost TenshuPhotos
+  ds set TenshuPhotos "$input" "$query"; sleep 5
+  shot TenshuPhotos photos "$1" "$2" 03-search
+  press_either TenshuPhotos Back "Zurück"; sleep 1.5
+  ds has TenshuPhotos "$field" || press_either TenshuPhotos Back "Zurück"
+  sleep 1
+
+  # ⚠ The filter is only previewed: never Save, the original stays as it is.
+  ds press TenshuPhotos Photos; sleep 2
+  ds pressrole TenshuPhotos AXUnknown 12; sleep 3
+  press_either TenshuPhotos Edit Bearbeiten; sleep 3
+  press_either TenshuPhotos Filters Filter 1; sleep 1.5
+  ds press TenshuPhotos Ember; sleep 2.5
+  shot TenshuPhotos photos "$1" "$2" 04-editor
+  press_either TenshuPhotos "Close editor" "Editor schließen"; sleep 1.5
+  ds has TenshuPhotos Discard && ds press TenshuPhotos Discard
+  ds has TenshuPhotos Verwerfen && ds press TenshuPhotos Verwerfen
+  sleep 1.5
+  press_either TenshuPhotos Back "Zurück"; sleep 1.5
+
+  ds press TenshuPhotos "$collections"; sleep 2
+  ds pressrole TenshuPhotos AXStaticText 2; sleep 4 # Duplicates, the second row
+  shot TenshuPhotos photos "$1" "$2" 05-duplicates
+  press_either TenshuPhotos Back "Zurück"; sleep 1
+}
+
+# The month's holidays in the capture's language: one subscribed feed at a time, so the sidebar never
+# lists two holiday calendars. Replaced through the app's own sheets when the language changes.
+CALENDAR_FEED_LANG="${CALENDAR_FEED_LANG:-}" # set it to skip the swap when that feed is already in
+calendar_holiday_feed() { # lang
+  local url=https://www.thunderbird.net/media/caldata/autogen/UKHolidays.ics name="Public holidays"
+  local manage="Manage calendars" more="More for" unsub=Unsubscribe add="Subscribe to a calendar"
+  local address="Calendar address" go=Subscribe back=Back
+  if [ "$1" = de ]; then
+    url=https://www.thunderbird.net/media/caldata/autogen/GermanHolidays.ics name=Feiertage
+    manage="Kalender verwalten" more="Mehr für" unsub="Abo beenden" add="Kalender abonnieren"
+    address=Kalenderadresse go=Abonnieren back="Zurück"
+  fi
+  ds press TenshuCalendar "$manage"; sleep 1.5
+  local old
+  for old in "Public holidays" Feiertage "Subscribed calendar" "Abonnierter Kalender"; do
+    if ds has TenshuCalendar "$more $old"; then
+      ds press TenshuCalendar "$more $old"; sleep 1.2
+      ds press TenshuCalendar "$unsub"; sleep 1.5
+    fi
+  done
+  # ⚠⚠ The add menu also holds "Copy a calendar from this Mac": only ever press Subscribe in it.
+  press_either TenshuCalendar "Add calendar" "Kalender hinzufügen"; sleep 1
+  ds press TenshuCalendar "$add"; sleep 1.2
+  ds frontmost TenshuCalendar
+  ds set TenshuCalendar "$address" "$url"; sleep 1
+  ds frontmost TenshuCalendar
+  ds set TenshuCalendar "Name (optional)" "$name"; sleep 1
+  ds press TenshuCalendar "$go"; sleep 8
+  ds has TenshuCalendar "~$name" || { echo "store-screenshots-desktop: the holiday feed did not subscribe" >&2; exit 1; }
+  { ds press TenshuCalendar "$back" 2>/dev/null || ds press TenshuCalendar Back; }; sleep 1
 }
 
 walk_calendar() { # lang appearance
@@ -136,11 +218,30 @@ walk_calendar() { # lang appearance
   # (store/fixtures/calendar/generate_calendar.py): Today shows a full month only around then.
   # A later run re-generates and re-imports (§10.1), or the month comes out nearly empty.
   relaunch TenshuCalendar "$2" "$1" "Manage calendars|Kalender verwalten"
+  if [ "$CALENDAR_FEED_LANG" != "$1" ]; then
+    calendar_holiday_feed "$1"
+    CALENDAR_FEED_LANG="$1"
+    # Fresh, so the sheet's expanded add button is not in the Calendars frame.
+    relaunch TenshuCalendar "$2" "$1" "Manage calendars|Kalender verwalten"
+  fi
   # Both languages: these were English literals until Calendar's strings were translated.
   ds press TenshuCalendar Month 2>/dev/null || ds press TenshuCalendar Monat
   ds press TenshuCalendar Today 2>/dev/null || ds press TenshuCalendar Heute
   sleep 3
   shot TenshuCalendar calendar "$1" "$2" 01-month
+
+  # Frame 4 (store-screenshot-stories.md §3a).
+  # ⚠⚠ Never "Copy a calendar from this Mac": it reads the maintainer's real calendars into the realm.
+  local manage="Manage calendars" more="More for Family" io="Import or export…" back=Back
+  [ "$1" = de ] && { manage="Kalender verwalten"; more="Mehr für Family"; io="Importieren oder exportieren…"; back="Zurück"; }
+  ds press TenshuCalendar "$manage"; sleep 2
+  shot TenshuCalendar calendar "$1" "$2" 02-calendars
+  ds press TenshuCalendar "$more"; sleep 1.2
+  ds press TenshuCalendar "$io"; sleep 1.5
+  shot TenshuCalendar calendar "$1" "$2" 04-import
+  ds frontmost TenshuCalendar
+  osascript -e 'tell application "System Events" to key code 53'; sleep 1
+  { ds press TenshuCalendar "$back" 2>/dev/null || ds press TenshuCalendar Back; }; sleep 1
 }
 
 walk_contacts() { # lang appearance
@@ -151,6 +252,19 @@ walk_contacts() { # lang appearance
   # The duplicates row ("2 possible duplicates") stays: the fixture makes exactly two on purpose.
   sleep 4 # portraits decode
   shot TenshuContacts contacts "$1" "$2" 01-contacts
+
+  # Frame 5, then frame 4 (store-screenshot-stories.md §3a). Frames 2 and 3 show a live invitation
+  # and a verification code, so they come from a throwaway realm, never this one.
+  local dup="~possible duplicates" add="Add a contact" imp="~Import contacts" vcf="~.vcf" back=Back
+  [ "$1" = de ] && { dup="~mögliche Duplikate"; add="Kontakt hinzufügen"; imp="~Kontakte importieren"; back="Zurück"; }
+  ds press TenshuContacts "$dup" 1 1; sleep 2.5
+  shot TenshuContacts contacts "$1" "$2" 05-duplicates
+  ds press TenshuContacts "$back" 2>/dev/null || ds press TenshuContacts Back
+  sleep 1.5
+  ds press TenshuContacts "$add"; sleep 1.2
+  ds press TenshuContacts "$imp" 1 1; sleep 2
+  ds has TenshuContacts "$vcf" # the sheet is up
+  shot TenshuContacts contacts "$1" "$2" 04-import
 }
 
 walk_fit() { # lang appearance
@@ -160,6 +274,22 @@ walk_fit() { # lang appearance
   ds press TenshuFit Home 2>/dev/null || ds press TenshuFit Start
   sleep 3
   shot TenshuFit fit "$1" "$2" 01-home
+
+  # Frames 3 and 4 (store-screenshot-stories.md §3a).
+  local history=History browse=Browse sleep_card="~Sleep," back=Back
+  [ "$1" = de ] && { history=Verlauf; browse=Entdecken; sleep_card="~Schlaf,"; back="Zurück"; }
+  ds press TenshuFit "$history"; sleep 2.5
+  ds press TenshuFit "~Morning run along the Arno"; sleep 7 # the map's tiles and the route
+  # ⚠ Held until desktop draws a real map or an honest "not available": the schematic's invented
+  # streets must never be published. FIT_WORKOUT_FRAME=1 takes it once that has shipped.
+  [ "${FIT_WORKOUT_FRAME:-}" = 1 ] && shot TenshuFit fit "$1" "$2" 03-workout
+  ds press TenshuFit "$back" 2>/dev/null || ds press TenshuFit Back
+  sleep 1.5
+  ds press TenshuFit "$browse"; sleep 2.5
+  ds press TenshuFit "$sleep_card"; sleep 3
+  shot TenshuFit fit "$1" "$2" 04-sleep
+  ds press TenshuFit "$back" 2>/dev/null || ds press TenshuFit Back
+  # ⚠ No frame 5 on desktop: its import screen is a log of the fixture's own file names and device.
 }
 
 for app in "${apps[@]}"; do

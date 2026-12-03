@@ -10,6 +10,8 @@ import app.tenshu.control.inference.StoredIndex
 import app.tenshu.control.inference.IndexCoverage
 import app.tenshu.control.inference.IndexCoverageSource
 import app.tenshu.control.inference.IndexProgressSource
+import app.tenshu.control.inference.DocumentIndexSource
+import app.tenshu.control.inference.LastDocumentPass
 import app.tenshu.control.inference.ModelActionResult
 import app.tenshu.control.inference.ModelRow
 import app.tenshu.control.inference.ModelSetup
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
@@ -56,6 +59,7 @@ import org.tenshu.inference.downloadModel
 import org.tenshu.inference.IndexingPaused
 import org.tenshu.inference.downloadProgress
 import org.tenshu.inference.installedModels
+import org.tenshu.inference.startDocumentIndexPass
 import org.tenshu.inference.startMediaIndexPass
 import org.tenshu.preference.client.preferenceService
 import org.tenshu.preference.client.read
@@ -255,6 +259,30 @@ data class IndexProgressState(
 )
 
 /**
+ * The document pass as the Models screen shows it (`drive-content-search.md` §17).
+ *
+ * ⚠ Its own state beside [IndexProgressState], never folded into it: the two passes take turns
+ * in one slot, and a single bar would show photos moving through documents.
+ */
+data class DocumentIndexingState(
+    /** A document pass is running — or waiting for the slot the photo pass holds. */
+    val indexing: Boolean = false,
+    /** Documents visited. ⚠ Meaningless unless [indexing]. */
+    val done: Int = 0,
+    /** Documents the pass was handed; `0` while it waits for the slot or walks the library. */
+    val total: Int = 0,
+    /** Documents whose words can be searched here; `null` when the index could not be read. */
+    val searchable: Int? = null,
+    /**
+     * A pass has been through the whole library. ⚠ What separates "not indexed yet" from "nothing
+     * readable": `false` before the first complete pass, and again after a withdrawal or a wipe.
+     */
+    val passCompleted: Boolean = false,
+    /** What the last pass in this process could not reach; `null` before one ended. */
+    val lastPass: LastDocumentPass? = null,
+)
+
+/**
  * One capability's two IN-D3 answers, as this device sees them. Both must be yes for anything to
  * run here (`inference-service.md` §9.2).
  */
@@ -286,6 +314,9 @@ data class OtherDeviceConsent(
  *   pass would emit nothing (§27; calibration is what adds it).
  * - `QUERY_PLANNING` — no backend implements `classifyIntent`.
  * - `TEXT_IN_IMAGES`, `SPEECH_TO_TEXT` — no backend at all.
+ * ⭐ `TEXT_IN_DOCUMENTS` (`drive-content-search.md` §15): the pass is scheduled on Android and
+ * desktop and Drive's search reads it. ⚠ It needs no model, so no download asks for it: the
+ * feature screen's switch is the only way on.
  *
  * ⭐ `FACE_CLUSTERING` is offered with its backend (`MediaPipeFaceBackend`).
  * ⚠⚠ Settings-only and off by default (IN-D3) — never offered in onboarding
@@ -294,7 +325,12 @@ data class OtherDeviceConsent(
  * terms: Settings-only, off, and withdrawing it deletes `pets.log` — never the faces — and keeps names.
  */
 internal val OfferedConsents: List<InferenceCapability> =
-    listOf(InferenceCapability.SEMANTIC_IMAGE_SEARCH, InferenceCapability.FACE_CLUSTERING, InferenceCapability.PET_RECOGNITION)
+    listOf(
+        InferenceCapability.SEMANTIC_IMAGE_SEARCH,
+        InferenceCapability.FACE_CLUSTERING,
+        InferenceCapability.PET_RECOGNITION,
+        InferenceCapability.TEXT_IN_DOCUMENTS,
+    )
 
 /**
  * Control on Android and desktop. ⚠ No cancel and no cellular choice: the in-process downloader
@@ -515,6 +551,21 @@ interface ModelsRepository : ModelsConsents {
      * [indexProgress] is what reports the rest.
      */
     suspend fun startIndexing(): IndexStartOutcome
+
+    /**
+     * The document pass (`drive-content-search.md` §17), live: emits at once and never completes.
+     * ⚠⚠ `null` on a platform with no text index — iOS, and a test double — and the screen then
+     * draws no document row. ⚠ Defaulted to that, so Photos-on-iOS owes nothing.
+     */
+    fun documentIndexing(): Flow<DocumentIndexingState?> = flowOf(null)
+
+    /**
+     * *Index now* for documents (`startDocumentIndexPass`). ⚠ Returns when the pass has STARTED;
+     * [documentIndexing] reports the rest. Answers [IndexStartOutcome.Started], `NoConsent`,
+     * `Paused`, `NotReady` or `Failed` — never `NoModel` (no model is involved) or `Waiting`.
+     * ⚠ Only asked where [documentIndexing] is not `null`.
+     */
+    suspend fun startDocumentIndexing(): IndexStartOutcome = IndexStartOutcome.Failed
 }
 
 /**
@@ -541,6 +592,11 @@ class ClientModelsRepository(
      * `STORE_NOT_OWNED` refusal instead of the notice, which is the backstop, not the design.
      */
     private val storeAccess: ModelStoreAccessSource? = null,
+    /**
+     * Process-local, like [indexProgress] — the document pass's runner, holder and index
+     * (`drive-content-search.md` §17). ⚠ `null`, or one with no index here, draws no document row.
+     */
+    private val documentIndex: DocumentIndexSource? = null,
     /** ⚠ The process's, not a screen's: a download goes on, and is followed, with no screen open. */
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val consentHalf: ClientModelsConsents = ClientModelsConsents(client, devices, ControlModelsCapabilities.features),
@@ -584,6 +640,17 @@ class ClientModelsRepository(
     override suspend fun setIndexingPaused(paused: Boolean) {
         client.preferenceService.setForDevice(IndexingPaused, paused, consentHalf.deviceIdOrPlaceholder())
     }
+
+    override fun documentIndexing(): Flow<DocumentIndexingState?> {
+        val source = documentIndex?.takeIf { it.indexedHere } ?: return flowOf(null)
+        return documentIndexingStates(source, consentHalf.consents())
+    }
+
+    override suspend fun startDocumentIndexing(): IndexStartOutcome =
+        client.inferenceService.startDocumentIndexPass().fold(
+            onSuccess = { IndexStartOutcome.Started },
+            onFailure = { error -> documentStartOutcomeFor((error as? IndexPassRefused)?.reason?.get()) },
+        )
 
     override suspend fun startIndexing(): IndexStartOutcome =
         client.inferenceService.startMediaIndexPass().fold(
@@ -756,6 +823,46 @@ internal fun pausedOver(
     readOnce: suspend (String) -> Boolean,
 ): Flow<Boolean> =
     deviceIds.distinctUntilChanged().flatMapLatest { id -> read(id).onStart { emit(readOnce(id)) } }.distinctUntilChanged()
+
+/**
+ * The document pass as the screen's state (`drive-content-search.md` §17): its position, what the
+ * index holds and what the last pass could not reach.
+ *
+ * ⚠⚠ The index is read again whenever a pass starts or ends, a pass reports, or the document
+ * consent changes — a withdrawal deletes the index, and a screen still saying "12 documents can be
+ * searched" over a deleted index would be the lie this section exists to stop.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun documentIndexingStates(
+    source: DocumentIndexSource,
+    consents: Flow<List<CapabilityConsent>>,
+): Flow<DocumentIndexingState> {
+    val documentConsent = consents
+        .map { all -> all.firstOrNull { it.capability == InferenceCapability.TEXT_IN_DOCUMENTS }?.let { it.realm && it.device } }
+        .onStart { emit(null) }
+        .distinctUntilChanged()
+    val running = source.progress.map { it != null }.distinctUntilChanged()
+    val reread = combine(running, source.lastPass, documentConsent) { _, last, _ -> last }
+        .mapLatest { last -> source.standing() to last }
+    return combine(source.progress, reread) { position, (standing, last) ->
+        DocumentIndexingState(
+            indexing = position != null,
+            done = position?.done ?: 0,
+            total = position?.total ?: 0,
+            searchable = standing?.searchable,
+            passCompleted = standing?.passCompleted == true,
+            lastPass = last,
+        )
+    }.distinctUntilChanged()
+}
+
+/** `startDocumentIndexPass`'s typed refusal as the screen's outcome. ⚠ Anything untyped is [IndexStartOutcome.Failed]. */
+internal fun documentStartOutcomeFor(reason: String?): IndexStartOutcome = when (reason) {
+    IndexPassRefused.Reasons.NO_CONSENT -> IndexStartOutcome.NoConsent
+    IndexPassRefused.Reasons.PAUSED -> IndexStartOutcome.Paused
+    IndexPassRefused.Reasons.NOT_READY -> IndexStartOutcome.NotReady
+    else -> IndexStartOutcome.Failed
+}
 
 /** The holder's position as the screen's state: no pass running reads as `indexing = false`. */
 internal fun indexProgressStates(source: IndexProgressSource): Flow<IndexProgressState> =

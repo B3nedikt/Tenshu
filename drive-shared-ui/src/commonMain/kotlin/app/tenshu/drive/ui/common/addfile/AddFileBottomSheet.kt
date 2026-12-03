@@ -43,7 +43,8 @@ fun AddFileBottomSheet(
 ) {
     AddFileBottomSheetContent(
         onCreateFolderClicked = showCreateFolderDialog,
-        onCreateFileClicked = { /* TODO */ },
+        // SL-8's D3: creating an empty file is not built, so the row is not offered (it did nothing).
+        onCreateFileClicked = null,
         onUploadFileClicked = onUploadFile,
         onUploadFolderClicked = onUploadFolder,
         onUploadImagesClicked = onUploadImages
@@ -53,7 +54,8 @@ fun AddFileBottomSheet(
 @Composable
 fun AddFileBottomSheetContent(
     onCreateFolderClicked: () -> Unit,
-    onCreateFileClicked: () -> Unit,
+    /** `null` hides *Create > File*. */
+    onCreateFileClicked: (() -> Unit)?,
     onUploadFileClicked: () -> Unit,
     onUploadFolderClicked: () -> Unit,
     onUploadImagesClicked: () -> Unit
@@ -79,11 +81,13 @@ fun AddFileBottomSheetContent(
             onClick = onCreateFolderClicked
         )
 
-        ContentRow(
-            icon = Icons.Default.FilePresent,
-            text = stringResource(Res.string.add_file_create_file),
-            onClick = onCreateFileClicked
-        )
+        if (onCreateFileClicked != null) {
+            ContentRow(
+                icon = Icons.Default.FilePresent,
+                text = stringResource(Res.string.add_file_create_file),
+                onClick = onCreateFileClicked
+            )
+        }
 
         HorizontalDivider()
 
@@ -119,7 +123,8 @@ private fun ContentRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.clickable(onClick = onClick),
+        // SL-8's D4: the whole row's width takes the tap, not only the icon and its label.
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.l)
     ) {

@@ -587,6 +587,12 @@ internal object JsRuntime : RuntimeContext {
 
     override val nowMs: () -> Long = { systemClock.nowEpochMillis() }
 
+    // ⚠ No issuer: the browser runtime holds no commerce session, so a web device presents a realm
+    // record only once one of the owner's native devices has obtained it and it has synced here.
+    override val sharedRealmEntitlements: org.tenshu.sync.proxy.SharedRealmEntitlements by lazy {
+        org.tenshu.sync.proxy.SharedRealmEntitlements(issuer = null, nowMs = nowMs)
+    }
+
     // `perRealmDeviceRelay`: a granted (cross-user) realm's relay JWT is signed
     // with that member's fresh per-realm device key (D2 unlinkability), not the
     // personal A4. Built per dispatch from the realm context; construction dials
@@ -598,6 +604,7 @@ internal object JsRuntime : RuntimeContext {
             context = tContext,
             cryptoManager = syncCryptoManager,
             realm = realm,
+            entitlements = sharedRealmEntitlements,
             nowEpochSec = { systemClock.nowEpochMillis() / 1000 },
         )
     }
@@ -618,6 +625,7 @@ internal object JsRuntime : RuntimeContext {
             context = tContext,
             syncManager = syncManager,
             cryptoManager = syncCryptoManager,
+            entitlements = sharedRealmEntitlements,
             nowEpochSec = { systemClock.nowEpochMillis() / 1000 },
         )
     }
@@ -744,6 +752,17 @@ internal object JsRuntime : RuntimeContext {
             propertyId: String,
         ): String? =
             propertyWriterDelegate.resolveContentHash(executionContext, targetEntityId, propertyId)
+
+        /**
+         * ⚠⚠ Deliberately NOT forwarded: the web keeps no verified copies (`drive-streaming-preview.md` §3.6). Its
+         * store writes in the background, so a record could be persisted before the bytes it vouches for, and web
+         * Drive reads a shared file through `readSharedFile`, not a stream. `null` streams from the relay as before.
+         */
+        override fun verifiedCopyRecordPath(
+            executionContext: ExecutionContext,
+            targetEntityId: org.tenshu.core.entity.DataId,
+            propertyId: String,
+        ): String? = null
     }
 
     // web-storage-status.md Bucket 3: the in-process dev-key minter, used by

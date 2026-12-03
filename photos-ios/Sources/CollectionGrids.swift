@@ -61,7 +61,7 @@ struct PhotoGrid: View {
                                 }
                             }
                             if let line = caption?(photo) {
-                                Text(line)
+                                Text(PhotosWords.say(line))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -72,7 +72,7 @@ struct PhotoGrid: View {
                     }
                 }
                 ForEach(footers, id: \.self) { footer in
-                    Text(footer)
+                    Text(PhotosWords.say(footer))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -122,7 +122,7 @@ struct AlbumGridScreen: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let status = model.state.statusText {
                 // The shared sentence — the error, else the empty copy (`AlbumDetailUiState.statusText`).
-                Text(status)
+                Text(PhotosWords.say(status))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -183,16 +183,16 @@ struct AlbumGridScreen: View {
                 model.viewModel.delete { outcome in report = AlbumEdit.delete.report(outcome: outcome) }
             }
         } message: {
-            Text(AlbumDetailViewModelKt.ALBUM_DELETE_CONFIRMATION)
+            Text(PhotosWords.say(AlbumDetailViewModelKt.ALBUM_DELETE_CONFIRMATION))
         }
         .alert(
-            report?.title ?? "",
+            report.map { PhotosWords.say($0.title) } ?? "",
             isPresented: Binding(get: { report != nil }, set: { if !$0 { report = nil } }),
             presenting: report
         ) { _ in
             Button("OK") {}
         } message: { report in
-            Text(report.message)
+            Text(PhotosWords.say(report.message))
         }
         // ⚠⚠ Leaves only once the delete HAPPENED — answered, or confirmed late — never on a refusal:
         // the viewer's trash rule.
@@ -256,6 +256,10 @@ struct SmartGridScreen: View {
     @State private var choosing = false
     @State private var naming = false
     @State private var typedName = ""
+    /// IN-6 F6c-1: the rename sheet, its field, and the merge it would be (asked before it happens).
+    @State private var renaming = false
+    @State private var renamedTo = ""
+    @State private var merging: (typed: String, target: MergeTarget)?
 
     /// The section as the Collections state resolves it right now — `nil` once its id and every alias
     /// are gone. ⚠ Only a LIVE resolution: a card drawn from the on-device snapshot (§36 step 2) has no
@@ -284,6 +288,8 @@ struct SmartGridScreen: View {
         // ⚠⚠ No naming while narrowed: naming writes the name to EVERY photo of this person, not the
         // intersection on screen — from "Anna & Bob" it would label Anna-only photos nobody can see.
         let nameId: String? = second == nil ? person.nameId : nil
+        // ⚠ A rename is offered on a NAMED person only, and not while narrowed, for naming's reason.
+        let renameId: String? = person.renameFrom == nil ? nil : nameId
         let title = album?.title ?? ""
         Group {
             if page.loading {
@@ -320,6 +326,16 @@ struct SmartGridScreen: View {
                                 onNo: { collections.viewModel.rejectSuggestion(smartId: nameId) }
                             )
                         }
+                        // F6c.10: "Is this Anna Schmidt from your contacts?" — ⚠ after any face question,
+                        // never beside one, and only where a rename is offered: a Yes IS a rename.
+                        if let renameId, let contact = person.contactMatch,
+                           person.suggestedName == nil, person.unconfirmedCount == 0 {
+                            ContactMatchView(
+                                contact: contact,
+                                onYes: { collections.viewModel.acceptContactMatch(smartId: renameId) },
+                                onNo: { collections.viewModel.declineContactMatch(smartId: renameId) }
+                            )
+                        }
                     })
                 )
             } else {
@@ -332,24 +348,66 @@ struct SmartGridScreen: View {
             .toolbar {
                 // ⚠⚠ Always offered on a person, and never "Rename": naming is ADDITIVE, so on a named
                 // card it adds a SECOND person (`PersonPageCopy`). ⚠ Absent, not inert, elsewhere.
+                if renameId != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(PhotosWords.say(PersonPageCopy.shared.RENAME)) {
+                            renamedTo = person.renameFrom ?? ""
+                            renaming = true
+                        }
+                    }
+                }
                 if nameId != nil {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(PersonPageCopy.shared.nameAction(unfinished: person.unfinishedName != nil, titleBlank: title.isEmpty)) {
+                        Button(PhotosWords.say(PersonPageCopy.shared.nameAction(unfinished: person.unfinishedName != nil, titleBlank: title.isEmpty))) {
                             startNaming(unfinished: person.unfinishedName)
                         }
                     }
                 }
             }
-            .alert(PersonPageCopy.shared.dialogTitle(initial: person.unfinishedName ?? ""), isPresented: $naming) {
-                TextField(PersonPageCopy.shared.NAME_FIELD, text: $typedName)
-                Button(PersonPageCopy.shared.CANCEL, role: .cancel) {}
-                Button(PersonPageCopy.shared.SAVE) {
+            .alert(PhotosWords.say(PersonPageCopy.shared.dialogTitle(initial: person.unfinishedName ?? "")), isPresented: $naming) {
+                TextField(PhotosWords.say(PersonPageCopy.shared.NAME_FIELD), text: $typedName)
+                Button(PhotosWords.say(PersonPageCopy.shared.CANCEL), role: .cancel) {}
+                Button(PhotosWords.say(PersonPageCopy.shared.SAVE)) {
                     if let nameId { collections.viewModel.nameGroup(smartId: nameId, name: typedName) }
                 }
                 // ⚠ Disabled rather than accepting-then-ignoring: a blank name is a no-op.
                 .disabled(typedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: {
-                Text(PersonPageCopy.shared.NAME_SYNCS)
+                Text(PhotosWords.say(PersonPageCopy.shared.NAME_SYNCS))
+            }
+            .alert(PhotosWords.say(PersonPageCopy.shared.RENAME_TITLE), isPresented: $renaming) {
+                TextField(PhotosWords.say(PersonPageCopy.shared.NAME_FIELD), text: $renamedTo)
+                Button(PhotosWords.say(PersonPageCopy.shared.CANCEL), role: .cancel) {}
+                Button(PhotosWords.say(PersonPageCopy.shared.SAVE)) {
+                    guard let renameId else { return }
+                    // ⚠⚠ A merge cannot be undone by a second rename, so it is asked about first (F6c.4).
+                    if let target = PhotosSurface.shared.mergeTarget(state: collections.state, smartId: renameId, typed: renamedTo) {
+                        merging = (renamedTo, target)
+                    } else {
+                        collections.viewModel.renamePerson(smartId: renameId, name: renamedTo)
+                    }
+                }
+                .disabled(renamedTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text(PhotosWords.say(PersonPageCopy.shared.RENAME_SYNCS))
+            }
+            .alert(
+                merging.map { PhotosWords.say(PersonPageCopy.shared.mergeQuestion(target: $0.target)) } ?? "",
+                isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })
+            ) {
+                Button(PhotosWords.say(PersonPageCopy.shared.CANCEL), role: .cancel) { merging = nil }
+                Button(PhotosWords.say(PersonPageCopy.shared.MERGE)) {
+                    if let renameId, let typed = merging?.typed {
+                        collections.viewModel.renamePerson(smartId: renameId, name: typed)
+                    }
+                    merging = nil
+                }
+            } message: {
+                Text(PhotosWords.say(PersonPageCopy.shared.MERGE_EXPLAINED))
+            }
+            .onChange(of: renamedTo) { typed in
+                let limit = Int(PersonPageCopy.shared.NAME_MAX_LENGTH)
+                if typed.count > limit { renamedTo = String(typed.prefix(limit)) }
             }
             // ⚠ Bounded at the field: the name is repeated in every call the write is split into.
             .onChange(of: typedName) { typed in
@@ -359,15 +417,23 @@ struct SmartGridScreen: View {
             // ⚠⚠ Rendering a refusal is not optional: the alert closes on Save, so without this the
             // person is simply still unnamed and the user concludes it worked.
             .alert(
-                person.nameFailure.map { PersonPageCopy.shared.failureTitle(outcome: $0) } ?? "",
+                person.nameFailure.map {
+                    PhotosWords.say(person.renameFailed
+                        ? PersonPageCopy.shared.renameFailureTitle(outcome: $0)
+                        : PersonPageCopy.shared.failureTitle(outcome: $0))
+                } ?? "",
                 isPresented: Binding(
                     get: { person.nameFailure != nil },
                     set: { if !$0 { collections.viewModel.dismissNameRefusal() } }
                 )
             ) {
-                Button(PersonPageCopy.shared.OK) { collections.viewModel.dismissNameRefusal() }
+                Button(PhotosWords.say(PersonPageCopy.shared.OK)) { collections.viewModel.dismissNameRefusal() }
             } message: {
-                Text(person.nameFailure.map { PersonPageCopy.shared.failureText(outcome: $0) } ?? "")
+                Text(person.nameFailure.map {
+                    PhotosWords.say(person.renameFailed
+                        ? PersonPageCopy.shared.renameFailureText(outcome: $0)
+                        : PersonPageCopy.shared.failureText(outcome: $0))
+                } ?? "")
             }
             .sheet(isPresented: $choosing) {
                 CompanionPicker(companions: person.header?.companions ?? []) { chosen in
@@ -438,15 +504,15 @@ private struct PersonHeaderView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     if let second {
-                        Text(copy.both(first: name, second: second.title)).font(.title2.weight(.semibold))
+                        Text("\(PhotosWords.personName(name)) & \(PhotosWords.personName(second.title))").font(.title2.weight(.semibold))
                     } else if !name.isEmpty {
                         Text(name).font(.title2.weight(.semibold))
                     } else if let onAddName {
-                        Button(copy.ADD_A_NAME, action: onAddName).font(.title3)
+                        Button(PhotosWords.say(copy.ADD_A_NAME), action: onAddName).font(.title3)
                     } else {
-                        Text(copy.UNNAMED).font(.title2.weight(.semibold))
+                        Text(PhotosWords.say(copy.UNNAMED)).font(.title2.weight(.semibold))
                     }
-                    Text(PhotoCountKt.photoCount(count: Int32(shownCount))).font(.subheadline).foregroundStyle(.secondary)
+                    Text(PhotosWords.say(PhotoCountKt.photoCount(count: Int32(shownCount)))).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             // ⚠ Absent when there is nobody else to pick, rather than a chip that opens an empty list.
@@ -454,17 +520,17 @@ private struct PersonHeaderView: View {
                 if let second {
                     // ⚠ Tapping the chip anywhere removes the second person — the ✕ says so.
                     Button(action: onClearWith) {
-                        Label(copy.withChip(second: second.title), systemImage: "xmark")
+                        Label(PhotosWords.named("With %@", PhotosWords.personName(second.title)), systemImage: "xmark")
                     }
                     .buttonStyle(.bordered)
-                    .accessibilityLabel(copy.removeWith(second: second.title))
+                    .accessibilityLabel(PhotosWords.named("Remove %@", PhotosWords.personName(second.title)))
                 } else {
-                    Button(action: onChooseWith) { Label(copy.WITH, systemImage: "plus") }
+                    Button(action: onChooseWith) { Label(PhotosWords.say(copy.WITH), systemImage: "plus") }
                         .buttonStyle(.bordered)
                 }
             }
             if second != nil && shownCount == 0 {
-                Text(copy.NO_PHOTOS_TOGETHER)
+                Text(PhotosWords.say(copy.NO_PHOTOS_TOGETHER))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -494,19 +560,19 @@ private struct NameSuggestionView: View {
         if asked != nil || folded > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 if let asked {
-                    Text(copy.suggestionQuestion(name: asked)).font(.headline)
-                    Text(copy.SUGGESTION_EXPLAINED).font(.footnote).foregroundStyle(.secondary)
+                    Text(PhotosWords.named("Is this %@?", asked)).font(.headline)
+                    Text(PhotosWords.say(copy.SUGGESTION_EXPLAINED)).font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    Text(copy.unconfirmed(count: Int32(folded), name: name)).font(.subheadline)
+                    Text(PhotosWords.say(copy.unconfirmed(count: Int32(folded), name: name))).font(.subheadline)
                 }
                 if person.suggestionRejectFailed {
-                    Text(copy.SUGGESTION_NOT_SAVED).font(.footnote).foregroundStyle(.red)
+                    Text(PhotosWords.say(copy.SUGGESTION_NOT_SAVED)).font(.footnote).foregroundStyle(.red)
                 }
                 HStack(spacing: 12) {
-                    Button(asked != nil ? copy.SUGGESTION_YES : copy.CONFIRM, action: onYes)
+                    Button(PhotosWords.say(asked != nil ? copy.SUGGESTION_YES : copy.CONFIRM), action: onYes)
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("suggestion.yes")
-                    Button(asked != nil ? copy.SUGGESTION_NO : copy.notThem(name: name), action: onNo)
+                    Button(asked != nil ? PhotosWords.say(copy.SUGGESTION_NO) : PhotosWords.named("Not %@", name), action: onNo)
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("suggestion.no")
                 }
@@ -515,6 +581,34 @@ private struct NameSuggestionView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// F6c.10: a named person whose name looks like a contact's. ⚠⚠ A question: Yes renames to the
+/// contact's name, and nothing links the two.
+private struct ContactMatchView: View {
+    let contact: String
+    let onYes: () -> Void
+    let onNo: () -> Void
+
+    private var copy: PersonPageCopy { PersonPageCopy.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(PhotosWords.named("Is this %@ from your contacts?", contact)).font(.headline)
+            Text(PhotosWords.say(copy.CONTACT_EXPLAINED)).font(.footnote).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button(PhotosWords.say(copy.SUGGESTION_YES), action: onYes)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("contact.yes")
+                Button(PhotosWords.say(copy.SUGGESTION_NO), action: onNo)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("contact.no")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -531,15 +625,15 @@ private struct CompanionPicker: View {
                 Button { onChoose(companion) } label: {
                     HStack(spacing: 16) {
                         FaceCoverView(cover: companion.coverFace, edge: 40, fallback: CoverRef(smart: companion))
-                        Text(PersonPageCopy.shared.name(title: companion.title)).foregroundStyle(.primary)
+                        Text(PhotosWords.personName(companion.title)).foregroundStyle(.primary)
                     }
                 }
             }
-            .navigationTitle(PersonPageCopy.shared.PICKER_TITLE)
+            .navigationTitle(PhotosWords.say(PersonPageCopy.shared.PICKER_TITLE))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(PersonPageCopy.shared.CANCEL) { dismiss() }
+                    Button(PhotosWords.say(PersonPageCopy.shared.CANCEL)) { dismiss() }
                 }
             }
         }
@@ -560,7 +654,7 @@ struct SectionScreen: View {
             // ⚠ This phone's `groupingRunsHere`, as the tab's (`PhotosSurface.sectionFailure`).
             if let failure = PhotosSurface.shared.sectionFailure(section: section, state: collections.state) {
                 HStack {
-                    Text(failure).font(.footnote).foregroundStyle(.red)
+                    Text(PhotosWords.say(failure)).font(.footnote).foregroundStyle(.red)
                     Spacer()
                     Button("Try Again") { collections.viewModel.retry() }.font(.footnote)
                 }
@@ -573,7 +667,7 @@ struct SectionScreen: View {
                         NavigationLink(value: CollectionsRoute.album(id: album.albumId, title: album.name)) {
                             CollectionCardView(
                                 title: album.name,
-                                subtitle: PhotoCountKt.photoCount(count: album.photoCount),
+                                subtitle: PhotosWords.say(PhotoCountKt.photoCount(count: album.photoCount)),
                                 cover: album.coverPath.map { CoverRef(path: $0, width: album.coverPixelWidth?.int32Value ?? 0,
                                                                        height: album.coverPixelHeight?.int32Value ?? 0) },
                                 placeholderSymbol: "rectangle.stack",
@@ -594,7 +688,7 @@ struct SectionScreen: View {
                 default:
                     ForEach(smartAlbums, id: \.id) { smart in
                         NavigationLink(value: CollectionsRoute.smart(id: smart.id)) {
-                            CollectionCardView(title: smart.title, subtitle: smart.subtitle,
+                            CollectionCardView(title: smart.title, subtitle: PhotosWords.collectionCount(smart.subtitle),
                                                cover: CoverRef(smart: smart), placeholderSymbol: "photo", edge: 150)
                         }
                         .buttonStyle(.plain)
@@ -603,7 +697,7 @@ struct SectionScreen: View {
             }
             .padding(16)
         }
-        .navigationTitle(PhotosSurface.shared.sectionTitle(section: section, state: collections.state))
+        .navigationTitle(PhotosWords.say(PhotosSurface.shared.sectionTitle(section: section, state: collections.state)))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             collections.viewModel.setShown(surface: "section", shown: true)

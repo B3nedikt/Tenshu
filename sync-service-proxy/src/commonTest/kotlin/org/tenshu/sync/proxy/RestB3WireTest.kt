@@ -34,6 +34,8 @@ import org.tenshu.sync.common.ContentDescription
 import org.tenshu.sync.common.ReapRemoval
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.Test
+import org.tenshu.core.messageOrNull
+import kotlin.test.assertIs
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -78,6 +80,27 @@ class RestB3WireTest {
         context = context,
         authTokenProvider = { "jwt" },
     )
+
+    private suspend fun refusalMessage(body: String): String {
+        val engine = MockEngine { respond(body, HttpStatusCode.InsufficientStorage) }
+        val result = RestContentBlobStore(
+            baseUrl = "https://relay.example",
+            httpClient = HttpClient(engine),
+            context = context,
+            authTokenProvider = { "jwt" },
+        ).putChunk("blob-1", byteArrayOf(1))
+        return assertIs<org.tenshu.core.TResult.Failure<*>>(result).error.messageOrNull().orEmpty()
+    }
+
+    /** ⚠⚠ A share draws more of the owner's plan only on this mark, never for a relay-wide ceiling. */
+    @Test
+    fun onlyTheOwnersOwnQuotaRefusalIsMarkedAsSuch() = runTest {
+        val own = refusalMessage("""{"error":"over_quota"}""")
+        val ceiling = refusalMessage("""{"error":"storage_ceiling"}""")
+
+        assertTrue(STORAGE_REJECTION_MARKER in own && OWNER_QUOTA_REFUSAL_MARKER in own, own)
+        assertTrue(STORAGE_REJECTION_MARKER in ceiling && OWNER_QUOTA_REFUSAL_MARKER !in ceiling, ceiling)
+    }
 
     private fun hlc() = HybridLogicalClock.create(context, 1_000, 2, "device-a")
 

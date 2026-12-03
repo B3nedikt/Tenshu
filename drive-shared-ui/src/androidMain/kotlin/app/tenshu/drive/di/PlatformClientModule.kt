@@ -31,10 +31,9 @@ import org.tenshu.files.util.ParcelFileDescriptorCache
 import org.tenshu.files.util.SharedMemoryCache
 
 val platformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     single<FilesRepositoryPlatformDelegate> { AndroidFilesRepositoryPlatformDelegate(get()) }
-    single<app.tenshu.drive.data.StorageSetupLauncher> {
-        app.tenshu.drive.data.AndroidStorageSetupLauncher(get())
-    }
     // Synced Folders auto-backup source + environment (android actuals).
     single<app.tenshu.ingest.backup.MediaSourceProvider> {
         app.tenshu.ingest.backup.AndroidMediaSourceProvider(get())

@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import app.tenshu.fit.data.CurrentDay
 import app.tenshu.fit.data.FitRepository
 import app.tenshu.fit.model.Workout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
@@ -51,16 +53,20 @@ class HistoryViewModel(
     private val repository: FitRepository,
 ) : ViewModel() {
 
+    private val currentDay = CurrentDay(repository)
+
     /**
      * The dataset's today — the feed's day headers are relative to it.
      *
-     * ⚠⚠ A **getter**, not a captured `val`. It was captured here, and a view model outlives
-     * midnight as readily as the process-scoped repository does: on 2026-08-13 a Fit process that
-     * had been up since the previous evening drew `Today` over the whole of 12 Aug (the date chip
-     * beside the header still read *Aug 12*, which is how it was caught). Every read of this — the
-     * per-row header, the week roll-up window — must be a fresh one. See [FitRepository.today].
+     * ⚠⚠ Observable, never a captured date: a view model outlives midnight as readily as the
+     * process-scoped repository does. On 2026-08-13 a Fit process that had been up since the
+     * previous evening drew `Today` over the whole of 12 Aug. It moves while a screen runs
+     * [followToday].
      */
-    val today: LocalDate get() = repository.today
+    val today: StateFlow<LocalDate> = currentDay.value
+
+    /** Keeps History on the current date until cancelled; a screen runs this while it is visible. */
+    suspend fun followToday() = currentDay.follow()
 
     /**
      * The Compose feed: every workout, newest first, a page at a time
@@ -100,10 +106,10 @@ class HistoryViewModel(
         // this collect is shared, not a second trip to the store. The same read still feeds
         // `days` for iOS.
         viewModelScope.launch {
-            repository.workouts().collect { workouts ->
+            combine(repository.workouts(), today) { workouts, today ->
                 val sorted = workouts.sortedByDescending { it.start }
                 val thisWeek = sorted.filter { it.start.date.daysUntil(today) in 0..6 }
-                _uiState.value = HistoryUiState(
+                HistoryUiState(
                     weekWorkoutCount = thisWeek.size,
                     weekDistanceM = thisWeek.sumOf { it.distanceM ?: 0 },
                     weekDurationSec = thisWeek.sumOf { it.durationSec },
@@ -119,7 +125,7 @@ class HistoryViewModel(
                             )
                         },
                 )
-            }
+            }.collect { _uiState.value = it }
         }
     }
 }

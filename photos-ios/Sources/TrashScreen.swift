@@ -22,7 +22,7 @@ struct TrashScreen: View {
 
     var body: some View {
         content
-            .navigationTitle(TrashCopy.shared.TITLE)
+            .navigationTitle(PhotosWords.say(TrashCopy.shared.TITLE))
             .navigationBarTitleDisplayMode(.inline)
             // ⚠⚠ No leaving while a write runs — the Back button AND the swipe: a pop
             // and a reopen builds a second view model whose own single-flight guard lets a restore
@@ -31,42 +31,42 @@ struct TrashScreen: View {
             .toolbar {
                 if !model.state.items.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(TrashCopy.shared.EMPTY_ACTION, role: .destructive) { confirmingEmpty = true }
+                        Button(PhotosWords.say(TrashCopy.shared.EMPTY_ACTION), role: .destructive) { confirmingEmpty = true }
                             .disabled(!model.state.canEmpty)
                     }
                 }
             }
             .task { await model.observe() }
             .confirmationDialog(
-                TrashCopy.shared.DELETE_ONE_TITLE,
+                PhotosWords.say(TrashCopy.shared.DELETE_ONE_TITLE),
                 isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                 titleVisibility: .visible,
                 presenting: confirming
             ) { item in
-                Button(TrashCopy.shared.DELETE_ONE_CONFIRM, role: .destructive) {
+                Button(PhotosWords.say(TrashCopy.shared.DELETE_ONE_CONFIRM), role: .destructive) {
                     model.viewModel.deleteForever(contentId: item.contentId)
                 }
-                Button(TrashCopy.shared.DELETE_ONE_CANCEL, role: .cancel) {}
+                Button(PhotosWords.say(TrashCopy.shared.DELETE_ONE_CANCEL), role: .cancel) {}
             } message: { _ in
-                Text(TrashCopy.shared.DELETE_ONE_MESSAGE)
+                Text(PhotosWords.say(TrashCopy.shared.DELETE_ONE_MESSAGE))
             }
-            .confirmationDialog(TrashCopy.shared.EMPTY_TITLE, isPresented: $confirmingEmpty, titleVisibility: .visible) {
-                Button(TrashCopy.shared.EMPTY_CONFIRM, role: .destructive) { model.viewModel.emptyTrash() }
-                Button(TrashCopy.shared.EMPTY_CANCEL, role: .cancel) {}
+            .confirmationDialog(PhotosWords.say(TrashCopy.shared.EMPTY_TITLE), isPresented: $confirmingEmpty, titleVisibility: .visible) {
+                Button(PhotosWords.say(TrashCopy.shared.EMPTY_CONFIRM), role: .destructive) { model.viewModel.emptyTrash() }
+                Button(PhotosWords.say(TrashCopy.shared.EMPTY_CANCEL), role: .cancel) {}
             } message: {
                 // ⚠ What Empty will actually delete — locked items are skipped (`emptyCount`).
-                Text(TrashCopy.shared.emptyMessage(count: model.state.emptyCount))
+                Text(PhotosWords.say(TrashCopy.shared.emptyMessage(count: model.state.emptyCount)))
             }
             // ⚠⚠ Rendering this is not optional: no result here may be dropped unsaid
             // (photos-app.md §22).
             .alert(
-                model.state.report?.title ?? "",
+                model.state.report.map { PhotosWords.say($0.title) } ?? "",
                 isPresented: Binding(get: { model.state.report != nil }, set: { if !$0 { model.viewModel.dismissReport() } }),
                 presenting: model.state.report
             ) { _ in
                 Button("OK") {}
             } message: { report in
-                Text(report.message)
+                Text(PhotosWords.say(report.message))
             }
     }
 
@@ -76,7 +76,7 @@ struct TrashScreen: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let status = model.state.statusText {
             // The shared sentence — the error, else the empty copy (`TrashUiState.statusText`).
-            Text(status)
+            Text(PhotosWords.say(status))
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -104,7 +104,7 @@ struct TrashScreen: View {
                         // ⚠ Nor an item whose write was abandoned unanswered (`TrashUiState.uncertain`).
                         .disabled(!model.state.canAct(contentId: item.contentId))
                         .accessibilityIdentifier(item.photo.path.split(separator: "/").last.map(String.init) ?? item.photo.path)
-                        .accessibilityHint(TrashCopy.shared.RESTORE_ACTION)
+                        .accessibilityHint(PhotosWords.say(TrashCopy.shared.RESTORE_ACTION))
                         .contextMenu {
                             // ⚠ `.disabled` above stops the tap, not the long-press: the
                             // menu's buttons are their own, and offered actions `canAct` then drops — a
@@ -112,10 +112,10 @@ struct TrashScreen: View {
                             // No content, no menu.
                             if model.state.canAct(contentId: item.contentId) {
                                 Button { model.viewModel.restore(contentId: item.contentId) } label: {
-                                    Label(TrashCopy.shared.RESTORE_ACTION, systemImage: "arrow.uturn.backward")
+                                    Label(PhotosWords.say(TrashCopy.shared.RESTORE_ACTION), systemImage: "arrow.uturn.backward")
                                 }
                                 Button(role: .destructive) { confirming = item } label: {
-                                    Label(TrashCopy.shared.DELETE_ACTION, systemImage: "trash")
+                                    Label(PhotosWords.say(TrashCopy.shared.DELETE_ACTION), systemImage: "trash")
                                 }
                             }
                         }

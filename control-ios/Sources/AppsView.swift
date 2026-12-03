@@ -39,7 +39,9 @@ struct AppsView: View {
                     ForEach(model.apps, id: \.appId) { app in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(app.name).font(.headline)
-                            Text(app.shortDescription)
+                            // The manifest's description is English; the catalogue has its German. A plain lookup: no
+                            // markdown or format specifiers read into an app's own text, which is its own fallback.
+                            Text(Bundle.main.localizedString(forKey: app.shortDescription, value: app.shortDescription, table: nil))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

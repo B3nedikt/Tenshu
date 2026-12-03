@@ -274,7 +274,8 @@ class BackgroundModelDownloader(
 
         fun readRange(path: String, offset: Long, length: Int): ByteArray? = files.readBytesRange(path, offset, length)
 
-        fun freeSpace(): Long? = files.availableSpaceBytes()
+        // ⚠ The user pressed Download: purgeable space counts, as Settings counts it (FileDatabase).
+        fun freeSpace(): Long? = files.availableSpaceForUserRequestBytes()
 
         fun journal(): JournalRead = journal.read()
     }

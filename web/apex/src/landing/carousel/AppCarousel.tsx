@@ -34,7 +34,10 @@
 //     row as wide as the phone; appCarousel.css), picks which platform's captures EVERY entry
 //     shows, each in its own device frame; the stored choice (`tenshu.shotPlatform`) else the OS
 //     rule (hub.ts defaultShotPlatform). An entry with captures on one platform only shows those,
-//     its switch disabled with a note. Without JavaScript: Android, no switch.
+//     its switch disabled with a note. Without JavaScript: Android, no switch;
+//   - an entry with a `shotSet` (an app page's story, `data-hub-set` on its panel) shows that set
+//     whatever the switch says, with and without JavaScript: the Mac window captures (in no device
+//     frame) on the Mac page, the Android story everywhere else. The switch never offers `mac`.
 //
 // ⚠ The classes are `hub-*` and the attributes `data-hub-*` because the hub's script, its tests and
 // its no-JS CSS were written against them first. They are the carousel's names now, on both pages.
@@ -42,6 +45,7 @@ import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type 
 import { defaultShotPlatform } from '../../../support-pages/hub.ts'
 import {
   ADVANCE_MS,
+  CAROUSEL_MAC_SHOT_SIZES,
   CAROUSEL_SHOT_SIZES,
   SHOT_PLATFORM_STORAGE_KEY,
   oneFrameVendor,
@@ -133,7 +137,7 @@ function LiveCarousel({ entries, listLabel, initial, cards = false, labels }: Ap
   const [tabHidden, setTabHidden] = useState(() => typeof document !== 'undefined' && document.hidden)
   const [offscreen, setOffscreen] = useState(false)
   const reduced = useReducedMotion()
-  const [platform, setPlatform] = useState<ShotPlatform>(initialShotPlatform)
+  const [platform, setPlatform] = useState<ShotPlatform>(() => (entries.every((e) => e.oneSet) ? 'android' : initialShotPlatform()))
   // Which layout and theme the page opened in: the screenshots on screen then load eagerly, the
   // rest lazily (EagerShot). Read once — later changes only ever reveal lazy images, which load.
   const [view] = useState(initialView)
@@ -143,7 +147,7 @@ function LiveCarousel({ entries, listLabel, initial, cards = false, labels }: Ap
   const touch = useRef(false)
   const [left, right] = splitEntries(entries)
   const selectedEntry = entries.find((e) => e.id === selected)
-  const count = selectedEntry ? (platformSets(selectedEntry).find((set) => set.platform === shownPlatform(selectedEntry, platform))?.shots.length ?? 0) : 0
+  const count = selectedEntry ? (platformSets(selectedEntry).find((set) => set.platform === shownPlatform(selectedEntry, selectedEntry.shotSet ?? platform))?.shots.length ?? 0) : 0
   const running = count > 1 && !reduced && !stopped && !hover && !focusIn && !tabHidden && !offscreen
 
   useEffect(() => {
@@ -416,7 +420,8 @@ function Panel({
   readonly eager?: Appearance
 }) {
   const sets = platformSets(entry)
-  const shown = live ? shownPlatform(entry, live.platform) : (sets[0]?.platform ?? null)
+  // An app page's entry names its own set (shotSet); otherwise the visitor's choice decides.
+  const shown = live ? shownPlatform(entry, entry.shotSet ?? live.platform) : (sets[0]?.platform ?? null)
   const viewers = sets.length ? (
     sets.map((set) => (
       <Viewer
@@ -443,7 +448,7 @@ function Panel({
   const button = !cards && entry.href !== null && entry.openLabel ? <a {...linkProps(entry, OPEN_CLASSES)}>{entry.openLabel}</a> : null
   const className = ['hub-panel', cards && 'hub-panel--card', selected && 'is-selected'].filter(Boolean).join(' ')
   return (
-    <div className={className} data-hub-panel={entry.id}>
+    <div className={className} data-hub-panel={entry.id} data-hub-set={entry.shotSet}>
       {cards && (
         <div className="hub-card__text">
           {/* The body is what sits at --stage-text-anchor of the phone's height (appCarousel.css). */}
@@ -458,7 +463,7 @@ function Panel({
       )}
       <div className="hub-device">
         <div className="hub-views">{viewers}</div>
-        <PlatformSwitch sets={sets.map((set) => set.platform)} shown={shown} labels={labels} live={live} />
+        {!entry.oneSet && <PlatformSwitch sets={sets.map((set) => set.platform)} shown={shown} labels={labels} live={live} />}
       </div>
       {button}
     </div>
@@ -500,6 +505,16 @@ function Viewer({
       aria-label={rotates && live ? entry.name : undefined}
       aria-hidden={live && !shown ? true : undefined}
     >
+      {/* aria-hidden: each capture's alt text is its caption already. */}
+      {shots.some((s) => s.caption) && (
+        <div className="hub-captions" aria-hidden="true">
+          {shots.map((shot, i) => (
+            <p key={i} className={live && i === current ? 'hub-caption is-current' : 'hub-caption'} data-hub-caption="">
+              {shot.caption}
+            </p>
+          ))}
+        </div>
+      )}
       <div className="hub-shots" aria-live={rotates && live ? (live.running && shown ? 'off' : 'polite') : undefined} {...hold}>
         {shots.map((shot, i) => (
           <div
@@ -511,7 +526,7 @@ function Viewer({
             aria-label={rotates ? label(i) : undefined}
           >
             <ShotLink entry={entry}>
-              <Shot shot={shot} eager={i === current ? eager : undefined} priority />
+              <Shot shot={shot} eager={i === current ? eager : undefined} priority sizes={platform === 'mac' || platform === 'web' ? CAROUSEL_MAC_SHOT_SIZES : CAROUSEL_SHOT_SIZES} />
             </ShotLink>
           </div>
         ))}
@@ -616,7 +631,18 @@ function ShotLink({ entry, children }: { readonly entry: CarouselEntry; readonly
  * row's first two cards): that one image loads eagerly, at [priority] on the stage, so the first
  * screenshot is never waiting on layout; its other-theme twin stays lazy.
  */
-function Shot({ shot, eager, priority = false }: { readonly shot: CarouselShot; readonly eager?: Appearance; readonly priority?: boolean }) {
+function Shot({
+  shot,
+  eager,
+  priority = false,
+  sizes = CAROUSEL_SHOT_SIZES,
+}: {
+  readonly shot: CarouselShot
+  readonly eager?: Appearance
+  readonly priority?: boolean
+  /** The `sizes` for its WebP copies: the phone's width, or a Mac window's (CAROUSEL_MAC_SHOT_SIZES). */
+  readonly sizes?: string
+}) {
   const img = (image: NonNullable<CarouselShot['light']>, variant: string, appearance: Appearance | null) => {
     const now = eager !== undefined && (appearance === null || appearance === eager)
     return (
@@ -624,7 +650,7 @@ function Shot({ shot, eager, priority = false }: { readonly shot: CarouselShot; 
         className={`shot${variant}`}
         src={image.url}
         srcSet={shotSrcset(image)}
-        sizes={image.variants?.length ? CAROUSEL_SHOT_SIZES : undefined}
+        sizes={image.variants?.length ? sizes : undefined}
         alt={shot.alt}
         width={image.width}
         height={image.height}
@@ -801,23 +827,25 @@ function CardRow({
 
   return (
     <div className={cards ? 'hub hub-m hub-m--cards' : 'hub hub-m'} data-hub-mobile="" data-shot-platform={live?.platform}>
-      <div className="hub-platform hub-m__switch" hidden={isLive ? undefined : true}>
-        <div className="hub-platform__switch" role="group" aria-label={labels.platform.group}>
-          {(['ios', 'android'] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="hub-platform__option"
-              data-hub-pick={p}
-              aria-pressed={(live?.platform ?? 'android') === p}
-              disabled={switchable ? undefined : true}
-              onClick={live ? () => live.choose(p) : undefined}
-            >
-              {p === 'ios' ? labels.platform.ios : labels.platform.android}
-            </button>
-          ))}
+      {!entries.every((e) => e.oneSet) && (
+        <div className="hub-platform hub-m__switch" hidden={isLive ? undefined : true}>
+          <div className="hub-platform__switch" role="group" aria-label={labels.platform.group}>
+            {(['ios', 'android'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                className="hub-platform__option"
+                data-hub-pick={p}
+                aria-pressed={(live?.platform ?? 'android') === p}
+                disabled={switchable ? undefined : true}
+                onClick={live ? () => live.choose(p) : undefined}
+              >
+                {p === 'ios' ? labels.platform.ios : labels.platform.android}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       <div ref={row} className="hub-row" role="region" aria-label={listLabel} data-hub-row="" onKeyDown={isLive ? onKeyDown : undefined} onFocus={isLive ? onFocus : undefined}>
         {entries.map((entry, i) => (
           <RowCard
@@ -914,7 +942,7 @@ function RowCard({
       )}
       {entry.soonLabel && <span className="hub-mcard__soon">{entry.soonLabel}</span>}
       <span className="hub-mcard__phone">{views}</span>
-      {only && <span className="hub-mcard__fallback">{only === 'android' ? labels.platform.onlyAndroid : labels.platform.onlyIos}</span>}
+      {only && !entry.oneSet && <span className="hub-mcard__fallback">{only === 'android' ? labels.platform.onlyAndroid : labels.platform.onlyIos}</span>}
       {cta && (
         <span className={CTA_CLASSES} aria-hidden="true">
           {cta}

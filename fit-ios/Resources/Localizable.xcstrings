@@ -1,6 +1,39 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ breaths/min" : {
+      "comment" : "Browse tile teaser",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Atemzüge/min"
+          }
+        }
+      }
+    },
+    "%@ steps" : {
+      "comment" : "Bar callout",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Schritte"
+          }
+        }
+      }
+    },
+    "%@ today" : {
+      "comment" : "Browse tile teaser; %@ = energy, e.g. 1,200 kcal",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute %@"
+          }
+        }
+      }
+    },
     "%@ uses Tenshu Control to %@. Get Control from the App Store, then come back to %@." : {
       "comment" : "Set-up screen body when Control is not installed; %1$@ = app name, %2$@ = what the app uses Control for (an infinitive clause), %3$@ = app name",
       "localizations" : {
@@ -34,6 +67,17 @@
         }
       }
     },
+    "%lld active min today" : {
+      "comment" : "Browse tile teaser",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute %lld aktive Minuten"
+          }
+        }
+      }
+    },
     "%lld bpm" : {
       "comment" : "Fit workout detail: lap average heart rate",
       "localizations" : {
@@ -45,6 +89,50 @@
         }
       }
     },
+    "%lld bpm resting" : {
+      "comment" : "Browse tile teaser",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm in Ruhe"
+          }
+        }
+      }
+    },
+    "%lld days ago" : {
+      "comment" : "Relative day",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vor %lld Tagen"
+          }
+        }
+      }
+    },
+    "%lld items" : {
+      "comment" : "Import count",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Einträge"
+          }
+        }
+      }
+    },
+    "%lld min" : {
+      "comment" : "Bar callout, active minutes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Min."
+          }
+        }
+      }
+    },
     "%lld records" : {
       "comment" : "Fit onboarding: estimated record count per category",
       "localizations" : {
@@ -52,6 +140,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Einträge"
+          }
+        }
+      }
+    },
+    "%lld workouts" : {
+      "comment" : "Import run detail",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Trainings"
+          }
+        }
+      }
+    },
+    "%lld%% blood oxygen" : {
+      "comment" : "Browse tile teaser",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld %% Blutsauerstoff"
+          }
+        }
+      }
+    },
+    "1 day ago" : {
+      "comment" : "Browse tile: last update",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vor 1 Tag"
+          }
+        }
+      }
+    },
+    "1 item" : {
+      "comment" : "Import count",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Eintrag"
+          }
+        }
+      }
+    },
+    "1 workout" : {
+      "comment" : "Import run detail",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Training"
           }
         }
       }
@@ -144,6 +287,17 @@
         }
       }
     },
+    "Applies the next time Fit opens on %@" : {
+      "comment" : "Data source auto-import hint; %@ = device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gilt ab dem nächsten Öffnen von Fit auf %@"
+          }
+        }
+      }
+    },
     "Back" : {
       "comment" : "Button",
       "localizations" : {
@@ -162,6 +316,49 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stapelimport"
+          }
+        }
+      }
+    },
+    "Birth date" : {
+      "comment" : "Profile row and editor title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geburtsdatum"
+          }
+        }
+      }
+    },
+    "Blood oxygen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blutsauerstoff"
+          }
+        }
+      }
+    },
+    "Body" : {
+      "comment" : "Browse category tile",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Körpermaße"
+          }
+        }
+      }
+    },
+    "Breathing" : {
+      "comment" : "Vitals reading switcher, short",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atmung"
           }
         }
       }
@@ -232,6 +429,17 @@
         }
       }
     },
+    "Category" : {
+      "comment" : "Fallback category title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kategorie"
+          }
+        }
+      }
+    },
     "Centimetres" : {
       "comment" : "Fit profile editor: height field (metric)",
       "localizations" : {
@@ -239,6 +447,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zentimeter"
+          }
+        }
+      }
+    },
+    "Check for new data each time Fit opens" : {
+      "comment" : "Data source auto-import hint",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei jedem Öffnen von Fit nach neuen Daten suchen"
           }
         }
       }
@@ -331,6 +550,17 @@
         }
       }
     },
+    "Cycle" : {
+      "comment" : "Browse category tile and the cycle screen's title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zyklus"
+          }
+        }
+      }
+    },
     "Cycle day %lld" : {
       "comment" : "Fit cycle card: current cycle day",
       "localizations" : {
@@ -375,6 +605,17 @@
         }
       }
     },
+    "Day" : {
+      "comment" : "Chart range",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag"
+          }
+        }
+      }
+    },
     "Details" : {
       "comment" : "Accessibility hint: a Home card or value opens its detail (as fit_home_details)",
       "localizations" : {
@@ -393,6 +634,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aktivitäten automatisch erkennen"
+          }
+        }
+      }
+    },
+    "Detected" : {
+      "comment" : "Where a reading came from",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erkannt"
+          }
+        }
+      }
+    },
+    "Detecting automatically" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatische Erkennung"
+          }
+        }
+      }
+    },
+    "Detection off" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erkennung aus"
           }
         }
       }
@@ -430,6 +704,17 @@
         }
       }
     },
+    "Done" : {
+      "comment" : "Basemap: closes the full-screen Apple map",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        }
+      }
+    },
     "Downloaded separately; each model shows its licence under Settings → Models" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -452,6 +737,16 @@
         }
       }
     },
+    "Energy burned" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbrannte Energie"
+          }
+        }
+      }
+    },
     "Entries" : {
       "comment" : "Fit category detail: heading",
       "localizations" : {
@@ -459,6 +754,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Einträge"
+          }
+        }
+      }
+    },
+    "Failed" : {
+      "comment" : "Import run headline",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fehlgeschlagen"
           }
         }
       }
@@ -507,6 +813,17 @@
         }
       }
     },
+    "Full history" : {
+      "comment" : "Import run detail",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesamter Verlauf"
+          }
+        }
+      }
+    },
     "Get Tenshu Control" : {
       "comment" : "Button: opens Control's App Store page",
       "localizations" : {
@@ -518,6 +835,17 @@
         }
       }
     },
+    "Health data" : {
+      "comment" : "Data sources row for another device's health store",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesundheitsdaten"
+          }
+        }
+      }
+    },
     "Heart rate" : {
       "comment" : "Fit workout detail: chart label",
       "localizations" : {
@@ -525,6 +853,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herzfrequenz"
+          }
+        }
+      }
+    },
+    "Heavy" : {
+      "comment" : "Cycle flow",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stark"
+          }
+        }
+      }
+    },
+    "Height" : {
+      "comment" : "Profile row and editor title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Größe"
           }
         }
       }
@@ -606,6 +956,17 @@
         }
       }
     },
+    "Import failed · %@" : {
+      "comment" : "Data source status; %@ = date",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import fehlgeschlagen · %@"
+          }
+        }
+      }
+    },
     "Import from Apple Health" : {
       "comment" : "Fit Today / Profile: button that starts the first Apple Health import (shows the Health permission sheet)",
       "localizations" : {
@@ -661,6 +1022,61 @@
         }
       }
     },
+    "Imported" : {
+      "comment" : "Where a reading came from: another device's health store (never named on iOS), or a card imported rather than updated",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importiert"
+          }
+        }
+      }
+    },
+    "Imported file" : {
+      "comment" : "Where a reading came from",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importierte Datei"
+          }
+        }
+      }
+    },
+    "Imported from a file" : {
+      "comment" : "Workout footer provenance",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus einer Datei importiert"
+          }
+        }
+      }
+    },
+    "Importing…" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird importiert…"
+          }
+        }
+      }
+    },
+    "Importing… %lld so far" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird importiert… bisher %lld"
+          }
+        }
+      }
+    },
     "Inches" : {
       "comment" : "Fit profile editor: height field (imperial)",
       "localizations" : {
@@ -668,6 +1084,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zoll"
+          }
+        }
+      }
+    },
+    "Kilograms" : {
+      "comment" : "Weight editor field",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilogramm"
           }
         }
       }
@@ -694,6 +1121,17 @@
         }
       }
     },
+    "Last import: %@" : {
+      "comment" : "Batch import row; %@ = date",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letzter Import: %@"
+          }
+        }
+      }
+    },
     "Libraries" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -705,6 +1143,17 @@
         }
       }
     },
+    "Light" : {
+      "comment" : "Cycle flow",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leicht"
+          }
+        }
+      }
+    },
     "Log walks, runs and rides your phone already noticed, without pressing start." : {
       "comment" : "Fit data source: toggle footer",
       "localizations" : {
@@ -712,6 +1161,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erfasse Spaziergänge, Läufe und Radfahrten, die dein Telefon bereits bemerkt hat – ohne auf Start zu tippen."
+          }
+        }
+      }
+    },
+    "Logged" : {
+      "comment" : "Cycle flow, unspecified",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erfasst"
           }
         }
       }
@@ -734,6 +1194,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speicher verwalten"
+          }
+        }
+      }
+    },
+    "Manual" : {
+      "comment" : "Where a reading came from",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuell"
           }
         }
       }
@@ -771,6 +1242,17 @@
         }
       }
     },
+    "Medium" : {
+      "comment" : "Cycle flow",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mittel"
+          }
+        }
+      }
+    },
     "Metric" : {
       "comment" : "Fit profile: unit system option",
       "localizations" : {
@@ -778,6 +1260,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Metrisch"
+          }
+        }
+      }
+    },
+    "Month" : {
+      "comment" : "Chart range",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monat"
+          }
+        }
+      }
+    },
+    "Never imported" : {
+      "comment" : "Batch import row",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nie importiert"
           }
         }
       }
@@ -804,6 +1308,17 @@
         }
       }
     },
+    "No entries yet" : {
+      "comment" : "Browse tile teaser",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Einträge"
+          }
+        }
+      }
+    },
     "No imports yet. Pick a Google Takeout export and its history lands here." : {
       "comment" : "Fit batch import: empty state",
       "localizations" : {
@@ -822,6 +1337,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Für diesen Bereich gibt es keine Offline-Karte."
+          }
+        }
+      }
+    },
+    "Not available on this device" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät nicht verfügbar"
+          }
+        }
+      }
+    },
+    "Not imported yet" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht importiert"
           }
         }
       }
@@ -848,6 +1385,50 @@
         }
       }
     },
+    "Not set up" : {
+      "comment" : "Browse tile teaser",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht eingerichtet"
+          }
+        }
+      }
+    },
+    "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Nothing found" : {
+      "comment" : "Import run headline",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts gefunden"
+          }
+        }
+      }
+    },
+    "Nothing found · %@" : {
+      "comment" : "Data source status; %@ = date",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts gefunden · %@"
+          }
+        }
+      }
+    },
     "Nothing imported yet." : {
       "comment" : "Fit data source: empty import history",
       "localizations" : {
@@ -866,6 +1447,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noto Sans (Kartenbeschriftungen)"
+          }
+        }
+      }
+    },
+    "Nutrition" : {
+      "comment" : "Browse category tile",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ernährung"
           }
         }
       }
@@ -892,13 +1484,13 @@
         }
       }
     },
-    "Offline · © OpenStreetMap contributors" : {
-      "comment" : "Map attribution chip — the ODbL credit (ios-basemap)",
+    "Offline. Your changes are saved on this device and will sync when you reconnect." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Offline · © OpenStreetMap-Mitwirkende"
+            "value" : "Offline. Deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist."
           }
         }
       }
@@ -925,6 +1517,17 @@
         }
       }
     },
+    "Open Control" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control öffnen"
+          }
+        }
+      }
+    },
     "Open Fit on %@ to import from there" : {
       "comment" : "Fit data source: hint (%@ = device name)",
       "localizations" : {
@@ -932,6 +1535,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Öffne Fit auf %@, um von dort zu importieren"
+          }
+        }
+      }
+    },
+    "Open full-screen map" : {
+      "comment" : "Basemap: accessibility label of the full-screen button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karte im Vollbild öffnen"
           }
         }
       }
@@ -1002,6 +1616,17 @@
         }
       }
     },
+    "Permission needed" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berechtigung erforderlich"
+          }
+        }
+      }
+    },
     "Personal data" : {
       "comment" : "Fit profile: section header",
       "localizations" : {
@@ -1042,6 +1667,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ortsnamen stammen bei aktivierter Online-Suche aus OpenStreetMap-Daten über Photon, betrieben von komoot"
+          }
+        }
+      }
+    },
+    "Pounds" : {
+      "comment" : "Weight editor field",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pfund"
           }
         }
       }
@@ -1156,6 +1792,17 @@
         }
       }
     },
+    "Recorded in Fit" : {
+      "comment" : "Where a reading came from",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Fit aufgezeichnet"
+          }
+        }
+      }
+    },
     "Recovered from an interrupted recording — the last few seconds may be missing." : {
       "comment" : "Fit record: recovered-recording note",
       "localizations" : {
@@ -1163,6 +1810,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aus einer unterbrochenen Aufzeichnung wiederhergestellt – die letzten Sekunden fehlen möglicherweise."
+          }
+        }
+      }
+    },
+    "Respiratory rate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atemfrequenz"
+          }
+        }
+      }
+    },
+    "Resting HR" : {
+      "comment" : "Vitals reading switcher, short",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruhepuls"
+          }
+        }
+      }
+    },
+    "Resting heart rate" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruheherzfrequenz"
+          }
+        }
+      }
+    },
+    "Ride" : {
+      "comment" : "Activity type",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Radfahren"
+          }
+        }
+      }
+    },
+    "Run" : {
+      "comment" : "Activity type",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laufen"
+          }
+        }
+      }
+    },
+    "Sample data, not yours" : {
+      "comment" : "Data source status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beispieldaten, nicht deine"
           }
         }
       }
@@ -1266,6 +1977,17 @@
         }
       }
     },
+    "Set up storage" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher einrichten"
+          }
+        }
+      }
+    },
     "Sex" : {
       "comment" : "Fit profile editor: picker label",
       "localizations" : {
@@ -1284,6 +2006,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird in deinem Profil und bei Freigaben für andere angezeigt."
+          }
+        }
+      }
+    },
+    "Sleep" : {
+      "comment" : "Browse category tile and the sleep screen's title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlaf"
           }
         }
       }
@@ -1310,6 +2043,17 @@
         }
       }
     },
+    "Steps, workouts, sleep and vitals" : {
+      "comment" : "Data source hint",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schritte, Trainings, Schlaf und Vitalwerte"
+          }
+        }
+      }
+    },
     "Steps: %lld" : {
       "comment" : "Fit profile: goal stepper",
       "localizations" : {
@@ -1317,6 +2061,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schritte: %lld"
+          }
+        }
+      }
+    },
+    "Storage full. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage full: %@ of %@ used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner); %1$@ = used, %2$@ = limit",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll: %1$@ von %2$@ belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage needs attention on this device. Your changes are saved here but can't sync yet. Open Control to sync on this device." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit. Deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Öffne Control, um auf diesem Gerät zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Strength" : {
+      "comment" : "Activity type",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krafttraining"
           }
         }
       }
@@ -1376,6 +2164,17 @@
         }
       }
     },
+    "Tenshu is locked. Unlock Control to sync with your other devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu ist gesperrt. Entsperre Control, um mit deinen anderen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
     "The full licence text is available online." : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -1427,6 +2226,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dieser Build enthält keine Lizenzliste."
+          }
+        }
+      }
+    },
+    "This device isn't connected to your account any more, so nothing syncs here. Your data on it is safe. Open Control and add this device again from one of your other devices. Don't use Forget this device first, or anything still waiting to upload would be lost." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist nicht mehr mit deinem Konto verbunden, daher wird hier nichts synchronisiert. Deine Daten darauf sind sicher. Öffne Control und füge dieses Gerät von einem deiner anderen Geräte aus erneut hinzu. Verwende nicht zuerst „Dieses Gerät vergessen“, sonst ginge alles verloren, was noch auf den Upload wartet."
           }
         }
       }
@@ -1486,6 +2296,47 @@
         }
       }
     },
+    "Unknown" : {
+      "comment" : "Where a reading came from",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbekannt"
+          }
+        }
+      }
+    },
+    "Updated %lld days ago" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vor %lld Tagen aktualisiert"
+          }
+        }
+      }
+    },
+    "Updated 1 day ago" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vor 1 Tag aktualisiert"
+          }
+        }
+      }
+    },
+    "Updated today" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute aktualisiert"
+          }
+        }
+      }
+    },
     "Use Apple Maps" : {
       "comment" : "Settings toggle: map renderer election",
       "localizations" : {
@@ -1519,6 +2370,49 @@
         }
       }
     },
+    "Vitals" : {
+      "comment" : "Browse category tile",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vitalwerte"
+          }
+        }
+      }
+    },
+    "Walk" : {
+      "comment" : "Activity type",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gehen"
+          }
+        }
+      }
+    },
+    "Week" : {
+      "comment" : "Chart range",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Woche"
+          }
+        }
+      }
+    },
+    "Weight" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gewicht"
+          }
+        }
+      }
+    },
     "Welcome to Fit" : {
       "comment" : "Fit onboarding: title",
       "localizations" : {
@@ -1541,6 +2435,17 @@
         }
       }
     },
+    "Workout" : {
+      "comment" : "Activity type: other",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Training"
+          }
+        }
+      }
+    },
     "Workout complete" : {
       "comment" : "Fit record: summary title",
       "localizations" : {
@@ -1559,6 +2464,49 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trainings, die du in Fit aufzeichnest, von Hand einträgst oder die anhand deiner Bewegung erkannt werden. Hier wird nichts importiert – hier liegen sie bereits."
+          }
+        }
+      }
+    },
+    "Workouts you record, enter or that are detected" : {
+      "comment" : "Data source hint",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trainings, die du aufzeichnest, einträgst oder die erkannt werden"
+          }
+        }
+      }
+    },
+    "Year" : {
+      "comment" : "Chart range",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jahr"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestern"
+          }
+        }
+      }
+    },
+    "You" : {
+      "comment" : "Profile header when no name is set",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du"
           }
         }
       }
@@ -1596,6 +2544,116 @@
         }
       }
     },
+    "avg bpm" : {
+      "comment" : "Stat label: average heart rate",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ø bpm"
+          }
+        }
+      }
+    },
+    "avg hr" : {
+      "comment" : "Stat label: average heart rate",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ø HF"
+          }
+        }
+      }
+    },
+    "bpm" : {
+      "comment" : "Live stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bpm"
+          }
+        }
+      }
+    },
+    "daily avg" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tagesdurchschnitt"
+          }
+        }
+      }
+    },
+    "distance" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distanz"
+          }
+        }
+      }
+    },
+    "duration" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dauer"
+          }
+        }
+      }
+    },
+    "energy" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Energie"
+          }
+        }
+      }
+    },
+    "goal" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ziel"
+          }
+        }
+      }
+    },
+    "max bpm" : {
+      "comment" : "Stat label: maximum heart rate",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max. bpm"
+          }
+        }
+      }
+    },
+    "max hr" : {
+      "comment" : "Stat label: maximum heart rate",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max. HF"
+          }
+        }
+      }
+    },
     "of %lld active min" : {
       "comment" : "Fit Today ring: under the minutes value (%lld = goal)",
       "localizations" : {
@@ -1607,6 +2665,17 @@
         }
       }
     },
+    "pace" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pace"
+          }
+        }
+      }
+    },
     "record and sync your workouts, end-to-end encrypted" : {
       "comment" : "Set-up screen: completes “%@ uses Tenshu Control to …”. German: an infinitive clause ending in “zu …”, completing “…, um”",
       "localizations" : {
@@ -1614,6 +2683,213 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "deine Trainings Ende-zu-Ende-verschlüsselt aufzuzeichnen und zu synchronisieren"
+          }
+        }
+      }
+    },
+    "steps" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schritte"
+          }
+        }
+      }
+    },
+    "time" : {
+      "comment" : "Stat label: moving time",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeit"
+          }
+        }
+      }
+    },
+    "workouts" : {
+      "comment" : "Stat label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trainings"
+          }
+        }
+      }
+    },
+    "Syncing…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird synchronisiert…"
+          }
+        }
+      }
+    },
+    "Uploading %lld of %lld" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld werden hochgeladen"
+          }
+        }
+      }
+    },
+    "Uploading…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird hochgeladen…"
+          }
+        }
+      }
+    },
+    "Syncing with your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird mit deinen anderen Geräten synchronisiert"
+          }
+        }
+      }
+    },
+    "Uploading to your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird auf deine anderen Geräte hochgeladen"
+          }
+        }
+      }
+    },
+    "© OpenStreetMap contributors" : {
+      "comment" : "Map attribution chip — the ODbL credit (ios-basemap)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "© OpenStreetMap-Mitwirkende"
+          }
+        }
+      }
+    },
+    "Which map should %@ use?" : {
+      "comment" : "First-use map question title; %@ = this app's name (control-settings-topics.md §7a)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welche Karte soll %@ verwenden?"
+          }
+        }
+      }
+    },
+    "Tenshu Maps" : {
+      "comment" : "First-use map question: option name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Karten"
+          }
+        }
+      }
+    },
+    "Better for your privacy." : {
+      "comment" : "First-use map question: Tenshu Maps benefit",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Besser für deine Privatsphäre."
+          }
+        }
+      }
+    },
+    "Apple Maps" : {
+      "comment" : "First-use map question: option name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Karten"
+          }
+        }
+      }
+    },
+    "The familiar look, everywhere." : {
+      "comment" : "First-use map question: Apple Maps benefit",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der vertraute Look, überall."
+          }
+        }
+      }
+    },
+    "Apple sees which places, trips and workouts you open, and when. Needs a connection." : {
+      "comment" : "First-use map question: Apple Maps detail",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple sieht, welche Orte, Fahrten und Trainings du öffnest und wann. Braucht eine Verbindung."
+          }
+        }
+      }
+    },
+    "You can change this in Settings at any time. This applies in this app only." : {
+      "comment" : "First-use map question footer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst das jederzeit in den Einstellungen ändern. Das gilt nur für diese App."
+          }
+        }
+      }
+    },
+    "Decide later" : {
+      "comment" : "First-use map question: keeps Tenshu Maps and does not ask again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Später entscheiden"
+          }
+        }
+      }
+    },
+    "Apple never sees where you look, and nor does anyone else: the map comes from data on this device, so it works offline. Areas without map data show a simple sketch." : {
+      "comment" : "First-use map question: Tenshu Maps detail on iOS, where heroes never stream tiles. ⚠ False if iOS ever streams",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple sieht nie, wo du hinschaust, und sonst auch niemand: Die Karte kommt aus Daten auf diesem Gerät und funktioniert deshalb offline. Gegenden ohne Kartendaten erscheinen als einfache Skizze."
           }
         }
       }

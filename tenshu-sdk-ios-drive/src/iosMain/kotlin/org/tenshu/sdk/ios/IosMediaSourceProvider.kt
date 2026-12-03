@@ -16,8 +16,10 @@ import platform.Foundation.NSNumber
 import platform.Foundation.NSPredicate
 import platform.Foundation.NSSortDescriptor
 import platform.Foundation.dateWithTimeIntervalSince1970
+import platform.Foundation.dateWithTimeIntervalSinceReferenceDate
 import platform.Foundation.numberWithInt
 import platform.Foundation.timeIntervalSince1970
+import platform.Foundation.timeIntervalSinceReferenceDate
 import platform.Photos.PHAsset
 import platform.Photos.PHAssetCollection
 import platform.Photos.PHAssetCollectionSubtypeAny
@@ -41,7 +43,7 @@ import platform.Photos.PHFetchOptions
  * **Buckets:** the user's photo library ("All Photos", the `smartAlbumUserLibrary` smart album),
  * plus — only when All Photos is *not* selected — the user's own albums, so the "a new album
  * appeared" prompt has something to diff (see [userLibrarySelected] for why that condition is
- * load-bearing). The per-item **cursor is the asset's `creationDate` epoch-millis** — a
+ * load-bearing). The per-item **cursor is the asset's exact `creationDate`** ([IosPhotoCursor]) — a
  * monotonic watermark the engine advances as each upload lands (§3.5); `listNewItems` fetches
  * strictly-newer assets oldest-first via a `creationDate > cursor` predicate.
  *
@@ -169,19 +171,26 @@ class IosMediaSourceProvider(
             collection,
             options = fetchOptions(sinceCursor, includeVideo),
         )
-        val items = ArrayList<MediaItem>(result.count.toInt())
+        val assets = ArrayList<PHAsset>(result.count.toInt())
         for (index in 0 until result.count.toInt()) {
-            val asset = result.objectAtIndex(index.toULong()) as? PHAsset ?: continue
-            val createdMillis = (asset.creationDate?.timeIntervalSince1970 ?: 0.0).times(1000.0).toLong()
-            items += MediaItem(
+            (result.objectAtIndex(index.toULong()) as? PHAsset)?.let(assets::add)
+        }
+        // The fetch is coarse (`>=` the watermark's date); [IosPhotoCursor.newerThan] orders by
+        // (date, id) and drops what the watermark has already passed, ties included.
+        val byId = assets.associateBy { it.localIdentifier }
+        IosPhotoCursor.newerThan(
+            assets.map { IosPhotoCursor.Row(IosPhotoCursor.secondsOf(it.creationDate), it.localIdentifier) },
+            sinceCursor,
+        ).map { row ->
+            val asset = byId.getValue(row.id)
+            MediaItem(
                 uri = IosPhotoLibrary.uriFor(asset.localIdentifier),
                 fileName = IosPhotoLibrary.originalFileName(asset),
-                addedAtMillis = createdMillis,
-                cursor = createdMillis.toString(),
+                addedAtMillis = (asset.creationDate?.timeIntervalSince1970 ?: 0.0).times(1000.0).toLong(),
+                cursor = IosPhotoCursor.encode(row),
                 type = if (asset.mediaType == PHAssetMediaTypeVideo) MediaType.VIDEO else MediaType.IMAGE,
             )
         }
-        items
     }
 
     /** Resolve a bucket id back to its collection: the user-library sentinel, else a
@@ -213,7 +222,7 @@ class IosMediaSourceProvider(
             predicate = buildPredicate(sinceCursor, includeVideo)
         }
 
-    private fun buildPredicate(sinceCursor: String?, includeVideo: Boolean): NSPredicate {
+    internal fun buildPredicate(sinceCursor: String?, includeVideo: Boolean): NSPredicate {
         val mediaClause = if (includeVideo) {
             "(mediaType == %@ OR mediaType == %@)"
         } else {
@@ -224,14 +233,91 @@ class IosMediaSourceProvider(
         } else {
             listOf(NSNumber.numberWithInt(PHAssetMediaTypeImage.toInt()))
         }
-        return if (sinceCursor != null) {
-            val sinceDate = NSDate.dateWithTimeIntervalSince1970(sinceCursor.toLong() / 1000.0)
+        val watermark = sinceCursor?.let(IosPhotoCursor::decode)
+        return if (watermark != null) {
+            // `>=` when the watermark names its asset: a tie on the date is settled by the id, in
+            // [IosPhotoCursor.newerThan], never by the fetch.
+            val op = if (watermark.afterId != null) ">=" else ">"
             NSPredicate.predicateWithFormat(
-                "creationDate > %@ AND $mediaClause",
-                argumentArray = listOf(sinceDate) + mediaArgs,
+                "creationDate $op %@ AND $mediaClause",
+                argumentArray = listOf(NSDate.dateWithTimeIntervalSinceReferenceDate(watermark.seconds)) + mediaArgs,
             )
         } else {
             NSPredicate.predicateWithFormat(mediaClause, argumentArray = mediaArgs)
+        }
+    }
+}
+
+/**
+ * The photo-library watermark: an asset's **exact** `creationDate`, plus its `localIdentifier`.
+ *
+ * ⚠⚠ It was once epoch-millis, truncated, under a `creationDate > cursor` predicate. A real
+ * `creationDate` carries sub-millisecond digits, so the newest backed-up asset sat a fraction of a
+ * millisecond *after* its own cursor and every drain offered it again: the run's total grew by it
+ * each time, and the cursor write that followed was a synced preference write, so a push, whose
+ * sync-health change re-triggered the drain. On a 14-photo library that was "Uploading 828 of 828"
+ * and over a thousand `POST /sync/push` in two minutes with nothing to back up
+ * (`ios-drive-parity.md` §31).
+ *
+ * The date is `timeIntervalSinceReferenceDate` — the double `NSDate` stores — written with Kotlin's
+ * round-tripping `Double.toString`, so decoding gives back the identical date.
+ *
+ * ⚠⚠ The id is what makes an exact date safe. Photos' *Duplicate* and edited copies keep the
+ * original's `creationDate` to the bit, so a date alone under `>` would skip the second of a pair
+ * for good once the first advanced the cursor and the second failed (the cursor freezes there).
+ * Order is (date, id) everywhere, and the watermark passes an asset only by both.
+ *
+ * ⚠ A legacy millisecond cursor (digits only) still decodes, to `> that instant` as it always
+ * meant: the newest asset is offered once more, and the cursor written after it is the new kind.
+ */
+internal object IosPhotoCursor {
+    private const val PREFIX = "ref:"
+    private const val ID_SEPARATOR = '|'
+
+    /**
+     * Where an undated asset sorts: before every real date. ⚠ Not `0.0`, which is 2001-01-01 — an
+     * undated asset there would move the watermark past every scan and import dated 1970–2001.
+     */
+    const val UNDATED_SECONDS = -1.0e12
+
+    /** One fetched asset, as the watermark orders it. */
+    data class Row(val seconds: Double, val id: String)
+
+    /** What a cursor says has been passed. [afterId] is `null` for a legacy cursor (date only). */
+    data class Watermark(val seconds: Double, val afterId: String?)
+
+    fun secondsOf(created: NSDate?): Double = created?.timeIntervalSinceReferenceDate ?: UNDATED_SECONDS
+
+    fun encode(row: Row): String = "$PREFIX${row.seconds}$ID_SEPARATOR${row.id}"
+
+    /** The watermark a cursor names, or `null` for one this provider never wrote (read as "no cursor"). */
+    fun decode(cursor: String): Watermark? {
+        if (cursor.startsWith(PREFIX)) {
+            val body = cursor.removePrefix(PREFIX)
+            val cut = body.indexOf(ID_SEPARATOR)
+            if (cut < 0) return body.toDoubleOrNull()?.let { Watermark(it, afterId = null) }
+            val seconds = body.substring(0, cut).toDoubleOrNull() ?: return null
+            return Watermark(seconds, afterId = body.substring(cut + 1))
+        }
+        val legacyMillis = cursor.toLongOrNull() ?: return null
+        // The same instant `> legacyMillis` always named, expressed against the reference date.
+        val legacy = NSDate.dateWithTimeIntervalSince1970(legacyMillis / 1000.0)
+        return Watermark(legacy.timeIntervalSinceReferenceDate, afterId = null)
+    }
+
+    /**
+     * [rows] oldest-first by (date, id), minus everything [cursor] has passed. The fetch only bounds
+     * by date; this is the authority, so the fetch may over-include and never under-include.
+     */
+    fun newerThan(rows: List<Row>, cursor: String?): List<Row> {
+        val sorted = rows.sortedWith(compareBy<Row>({ it.seconds }, { it.id }))
+        val mark = cursor?.let(::decode) ?: return sorted
+        return sorted.filter { row ->
+            when {
+                row.seconds > mark.seconds -> true
+                row.seconds < mark.seconds -> false
+                else -> mark.afterId != null && row.id > mark.afterId
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ package app.tenshu.fit.ui.screens.category
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tenshu.fit.data.CurrentDay
 import app.tenshu.fit.data.FitRepository
 import app.tenshu.fit.model.CategoryId
 import app.tenshu.fit.model.ChartMath
@@ -153,41 +154,49 @@ class CategoryDetailViewModel(
     )
     val uiState: StateFlow<CategoryDetailUiState> get() = _uiState
 
+    private val currentDay = CurrentDay(repository)
+
     /**
-     * ⚠⚠ Read per emission, never captured: this view model is built once and outlives midnight,
-     * and these `observe*` collects run for its whole life. Passing `repository.today` in as a
-     * parameter here — which is what this did — pinned every "N days ago" label to the date the
-     * screen was first opened. See [FitRepository.today].
+     * ⚠⚠ Read per emission, never captured: this view model is built once and outlives midnight.
+     * Passing `repository.today` in as a parameter here — which is what this did — pinned every
+     * "N days ago" label to the date the screen was first opened. See [FitRepository.today].
      */
-    private val today: LocalDate get() = repository.today
+    private val today: LocalDate get() = currentDay.value.value
 
     init {
         viewModelScope.launch {
-            when (categoryId) {
-                CategoryId.Activity -> when (metric) {
-                    CategoryMetric.ActiveMinutes -> observeDaily({ it.activeMinutes }, { it.activeMinutes })
-                    CategoryMetric.Distance -> observeDaily({ it.distanceM }, { 0 }) // no distance goal
-                    CategoryMetric.ActiveEnergy -> observeDaily({ it.activeEnergyKj }, { 0 }) // no energy goal
-                    else -> observeDaily({ it.steps }, { it.steps })
-                }
-                CategoryId.Nutrition -> observeNutrition()
-                CategoryId.Sleep -> observeSleep()
-                CategoryId.Body -> observeSamples(Metric.Weight, restingOnly = false)
-                // `collectLatest`: a switch cancels the previous metric's read before the next
-                // one's first emission, so a slow old read can never overwrite the new metric.
-                CategoryId.Vitals -> selectedMetric.collectLatest { m ->
-                    when (m) {
-                        CategoryMetric.BloodOxygen -> observeSamples(Metric.BloodOxygen, restingOnly = false)
-                        CategoryMetric.RespiratoryRate -> observeSamples(Metric.RespiratoryRate, restingOnly = false)
-                        else -> observeSamples(Metric.HeartRate, restingOnly = true)
+            // Re-run per day: every row's `daysAgo` is stamped when its read emits, so a new date
+            // needs a new emission even if no data changed.
+            currentDay.value.collectLatest {
+                when (categoryId) {
+                    CategoryId.Activity -> when (metric) {
+                        CategoryMetric.ActiveMinutes -> observeDaily({ it.activeMinutes }, { it.activeMinutes })
+                        CategoryMetric.Distance -> observeDaily({ it.distanceM }, { 0 }) // no distance goal
+                        CategoryMetric.ActiveEnergy -> observeDaily({ it.activeEnergyKj }, { 0 }) // no energy goal
+                        else -> observeDaily({ it.steps }, { it.steps })
                     }
+                    CategoryId.Nutrition -> observeNutrition()
+                    CategoryId.Sleep -> observeSleep()
+                    CategoryId.Body -> observeSamples(Metric.Weight, restingOnly = false)
+                    // `collectLatest`: a switch cancels the previous metric's read before the next
+                    // one's first emission, so a slow old read can never overwrite the new metric.
+                    CategoryId.Vitals -> selectedMetric.collectLatest { m ->
+                        when (m) {
+                            CategoryMetric.BloodOxygen -> observeSamples(Metric.BloodOxygen, restingOnly = false)
+                            CategoryMetric.RespiratoryRate -> observeSamples(Metric.RespiratoryRate, restingOnly = false)
+                            else -> observeSamples(Metric.HeartRate, restingOnly = true)
+                        }
+                    }
+                    CategoryId.Cycle -> observeCycle()
+                    // Medical has its own screen — never navigates here.
+                    else -> Unit
                 }
-                CategoryId.Cycle -> observeCycle()
-                // Medical has its own screen — never navigates here.
-                else -> Unit
             }
         }
     }
+
+    /** Keeps this screen on the current date until cancelled; it runs while the screen is visible. */
+    suspend fun followToday() = currentDay.follow()
 
     fun selectRange(newRange: ChartRange) {
         range.value = newRange

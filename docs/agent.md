@@ -70,6 +70,11 @@ In practice:
 their `Service` KDoc plus the design doc it names. The orientation table for all of them is in
 the [repository README](../README.md#feature-services); `settings.gradle.kts` is the full list.
 
+⚠⚠ **A service ships when it is in the proxy's schema list, not when its tests are green.** Wiring
+a new one into Control touches about a dozen places across Android, desktop, iOS, the browser and
+the test baselines, and most of them fail silently when skipped. The ordered checklist is
+[`how-to/add-a-feature-service.md`](how-to/add-a-feature-service.md).
+
 * **[:notification-service](../notification-service/notification-agent.md)**: System events,
   alerting,
   and broadcast mechanisms.
@@ -554,7 +559,7 @@ implementations.
 
 #### Feature Services (Concrete Examples)
 
-Three of the twenty, to show the shape — the full table is in the
+Three of the twenty-one, to show the shape — the full table is in the
 [repository README](../README.md#feature-services).
 
 * **`:notification-service`**: Service-specific interfaces and schemas.
@@ -573,6 +578,9 @@ Three of the twenty, to show the shape — the full table is in the
 * **`:[service]-proxy`**: Service Implementations (depends on `:[service]-common` and
   `:core-proxy`).
 * **`:[service]-test-utils`**: Service-specific test helpers.
+
+Joining a proxy is a separate step from building these modules:
+[`how-to/add-a-feature-service.md`](how-to/add-a-feature-service.md).
 
 ## 9. Package & Namespace Conventions
 

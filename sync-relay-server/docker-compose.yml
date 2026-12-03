@@ -109,6 +109,13 @@ services:
       ACCOUNT_CLOSURE_RECLAIM: "${ACCOUNT_CLOSURE_RECLAIM:-false}"
       # D4 requires the grace window stay CONFIGURABLE. Empty => the relay's default (30 d).
       ACCOUNT_CLOSURE_GRACE_MS: "${ACCOUNT_CLOSURE_GRACE_MS:-}"
+      # SL-6 *Stop sharing*: a stopped share is erased this long after the stop (empty => 7 d), unless
+      # the owner cancels. ⚠ Never shorten it in production: it is the brake on a stolen recovery phrase.
+      REALM_STOP_HOLD_MS: "${REALM_STOP_HOLD_MS:-}"
+      REALM_STOP_SWEEP_INTERVAL_MS: "${REALM_STOP_SWEEP_INTERVAL_MS:-}"
+      # ⚠⚠ Comma-separated owners whose held closure was reviewed (T-CB-15): each is PERMANENTLY erased.
+      # Empty => every closure needs an account witness. docs/policy/erasure-request-runbook.md.
+      ACCOUNT_CLOSURE_RELEASED_OWNERS: "${ACCOUNT_CLOSURE_RELEASED_OWNERS:-}"
       # ⚠⚠ Enables the loopback-only operator routes (/ops/content-reclaim/*, /ops/share/takedown),
       # which can DELETE ciphertext. Empty => the routes do not exist. Set PERMANENTLY on production
       # (takedown must not need a restart); brakes: loopback peer, constant-time token, Caddy's

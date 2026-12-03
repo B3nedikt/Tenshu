@@ -12,14 +12,12 @@ import { Block1Hero } from './blocks/Block1Hero'
 import { Block2Problem } from './blocks/Block2Problem'
 import { Block3Answer } from './blocks/Block3Answer'
 import { Block4Realm } from './blocks/Block4Realm'
-import { Block5Limits } from './blocks/Block5Limits'
 import { Block6Multiplatform } from './blocks/Block6Multiplatform'
 import { Block7Apps } from './blocks/Block7Apps'
 import { Block8Hardware } from './blocks/Block8Hardware'
 import { Block9Signup } from './blocks/Block9Signup'
-import { BlockDevelopers } from './blocks/BlockDevelopers'
 import { BlockFounder } from './blocks/BlockFounder'
-import { BlockPublishing } from './blocks/BlockPublishing'
+import { BlockOpen } from './blocks/BlockOpen'
 import { LandingCtaProvider } from './LandingCtaProvider'
 import { MarketingFooter } from './MarketingFooter'
 import { MarketingHeader } from './MarketingHeader'
@@ -37,11 +35,9 @@ export function LandingPage() {
           <Block2Problem />
           <Block3Answer />
           <Block4Realm />
-          <Block5Limits />
           <Block6Multiplatform />
           <Block7Apps />
-          <BlockDevelopers />
-          <BlockPublishing />
+          <BlockOpen />
           <Block8Hardware />
           <BlockFounder />
           <Block9Signup />

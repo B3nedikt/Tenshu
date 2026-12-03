@@ -93,6 +93,9 @@ class InMemoryContentBlobStore(private val context: TContext) : ContentBlobStore
      */
     val failPutsForRefs = mutableSetOf<String>()
 
+    /** The reason a [failPutsForRefs] ref fails with — a relay status as `RestContentBlobStore` words it. */
+    var failPutsForRefsWith: String? = null
+
     /** Every ref [putChunk] was asked to store, including attempts that failed. */
     val attemptedRefs = mutableListOf<String>()
 
@@ -124,7 +127,7 @@ class InMemoryContentBlobStore(private val context: TContext) : ContentBlobStore
         if (ref in failPutsForRefs) {
             return TResult.Failure.create(
                 context = context,
-                error = org.tenshu.core.GenericError.create(context, "content store refused $ref"),
+                error = org.tenshu.core.GenericError.create(context, failPutsForRefsWith ?: "content store refused $ref"),
             )
         }
         if (failPutsOverQuota) {

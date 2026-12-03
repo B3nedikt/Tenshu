@@ -66,6 +66,8 @@ export interface ContactItem {
   readonly personId: string
   readonly displayName: string
   readonly fingerprint: string
+  // Every key fingerprint linked to this contact, `fingerprint` included.
+  readonly keys: readonly string[]
   readonly grantable: boolean
   // The Q2b rule (`ContactTrust`): true iff the keyring's trust is 'verified' — every key VERIFIED
   // or ATTESTED. A mixed keyring is NOT verified (it needs re-verification).

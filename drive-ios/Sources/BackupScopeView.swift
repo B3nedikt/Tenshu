@@ -20,14 +20,14 @@ struct BackupScopeView: View {
         List {
             Section {
                 scopeRow(
-                    title: "All Photos",
-                    subtitle: "Everything in your library, including new photos as you take them.",
+                    title: String(localized: "All Photos"),
+                    subtitle: String(localized: "Everything in your library, including new photos as you take them."),
                     isSelected: model.allPhotos
                 ) { model.chooseAllPhotos() }
 
                 scopeRow(
-                    title: "Selected albums",
-                    subtitle: "Only the albums you choose. Drive will ask you when a new album appears.",
+                    title: String(localized: "Selected albums"),
+                    subtitle: String(localized: "Only the albums you choose. Drive will ask you when a new album appears."),
                     isSelected: !model.allPhotos
                 ) { model.chooseAlbums() }
             } header: {
@@ -49,16 +49,20 @@ struct BackupScopeView: View {
                         // genuinely are none — and albums are made in Photos, not here, so
                         // hunting for an "add" button in Drive is a dead end.
                         VStack(alignment: .leading, spacing: 6) {
+                            // ⚠ `String(localized:)` on each arm: a ternary of literals is a `String`,
+                            // which `Text` and `Button` show verbatim, in English in every language.
                             Text(model.mediaAccess == "limited"
-                                 ? "No albums visible"
-                                 : "No albums yet")
+                                 ? String(localized: "No albums visible")
+                                 : String(localized: "No albums yet"))
                                 .foregroundStyle(.primary)
                             Text(model.mediaAccess == "limited"
-                                 ? "Drive can only see the photos you selected, so it cannot see your albums. Give Drive access to all photos to choose albums."
-                                 : "Albums are created in the Photos app. Make one there and it will show up here.")
+                                 ? String(localized: "Drive can only see the photos you selected, so it cannot see your albums. Give Drive access to all photos to choose albums.")
+                                 : String(localized: "Albums are created in the Photos app. Make one there and it will show up here."))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            Button(model.mediaAccess == "limited" ? "Open Settings" : "Open Photos") {
+                            Button(model.mediaAccess == "limited"
+                                   ? String(localized: "Open Settings")
+                                   : String(localized: "Open Photos")) {
                                 model.openAlbumSource()
                             }
                             .font(.footnote)
@@ -72,7 +76,9 @@ struct BackupScopeView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(album.name).foregroundStyle(.primary)
-                                        Text("\(album.itemCount) photos")
+                                        Text(album.itemCount == 1
+                                             ? String(localized: "1 photo")
+                                             : String(localized: "\(Int(album.itemCount)) photos"))
                                             .font(.footnote)
                                             .foregroundStyle(.secondary)
                                     }
@@ -90,9 +96,13 @@ struct BackupScopeView: View {
                 } footer: {
                     // The honest empty state: per-album mode with nothing ticked backs up
                     // nothing, and saying so beats a silently idle backup.
+                    // Explicit plurals rather than `inflect`: a ternary made that markdown a plain
+                    // `String`, and the catalog carries each form with its German.
                     Text(model.selectedCount == 0
-                         ? "No albums selected — nothing is being backed up."
-                         : "^[\(model.selectedCount) album](inflect: true) selected.")
+                         ? String(localized: "No albums selected, so nothing is being backed up.")
+                         : model.selectedCount == 1
+                         ? String(localized: "1 album selected.")
+                         : String(localized: "\(model.selectedCount) albums selected."))
                 }
             }
         }

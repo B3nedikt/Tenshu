@@ -73,4 +73,6 @@ val miaServiceCommonModule = tModule {
     // rewrite. The registration is what keeps a v1 store migrating instead of wiping
     // (`ServiceMigrationChainsReachTheirVersionTest`). ⚠ Never delete it.
     schemaMigration(schemaMigration(MiaService.ID, fromVersion = 1) {})
+    // HR #9: v3 (`previewMiaHit`, §27). Empty for the same reason. ⚠ Never delete it.
+    schemaMigration(schemaMigration(MiaService.ID, fromVersion = 2) {})
 }

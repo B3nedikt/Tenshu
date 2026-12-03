@@ -5,8 +5,9 @@
 //   - The release comes from the committed `store/windows-release.json`, read at BUILD time: no runtime
 //     fetch, so no CSP change. `scripts/windows-direct-publish.sh` writes it after the objects are
 //     uploaded; its schema is docs/how-to/windows-release.md §3 (schema 1).
-//   - ⚠ No file, or no entry for an app, renders "not available yet" and links nowhere — and the app
-//     page's Windows button is "Coming soon" (generate.ts withWindowsRelease). A malformed file fails the build.
+//   - ⚠ No file, or no entry for an app, renders "not available yet" and links nowhere. A malformed
+//     file fails the build. The app pages do not link here: Windows goes through the Microsoft Store
+//     (platforms.ts MICROSOFT_STORE, desktop-windows-port.md D7).
 //   - ⚠⚠ The packages are signed with our own certificate, which Windows does not trust by itself. The
 //     page hands out that certificate and the one command that trusts it, and prints its thumbprint so the
 //     reader can check what they trust. That trust is threat model A45: say plainly what it means.

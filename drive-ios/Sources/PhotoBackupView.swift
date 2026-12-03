@@ -50,7 +50,7 @@ struct PhotoBackupSection: View {
 
                 if model.scopeIsAllPhotos {
                     // Say WHY it is inert rather than leaving a greyed switch unexplained.
-                    Text("Applies when you back up selected albums — with All Photos, a new album is already included.")
+                    Text("Applies when you back up selected albums. With All Photos, a new album is already included.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -69,13 +69,15 @@ struct PhotoBackupSection: View {
             // every fetch happily and the library just looks smaller than it is.
             if model.enabled, model.mediaAccess != "full" {
                 VStack(alignment: .leading, spacing: 8) {
+                    // `String(localized:)` on each arm: a ternary of literals is a `String`, which
+                    // `Text` shows verbatim, so these read English in every language.
                     Text(model.mediaAccess == "limited"
-                         ? "Drive can only see selected photos"
-                         : "Drive cannot see your photos")
+                         ? String(localized: "Drive can only see selected photos")
+                         : String(localized: "Drive cannot see your photos"))
                         .font(.subheadline.weight(.semibold))
                     Text(model.mediaAccess == "limited"
-                         ? "You chose to share specific photos, so Drive cannot see your albums or notice new ones. Only the photos you picked are backed up."
-                         : "Photo backup needs access to your photo library. Without it, nothing is backed up.")
+                         ? String(localized: "You chose to share specific photos, so Drive cannot see your albums or notice new ones. Only the photos you picked are backed up.")
+                         : String(localized: "Photo backup needs access to your photo library. Without it, nothing is backed up."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Button("Open Settings") { model.openSystemSettings() }
@@ -89,34 +91,48 @@ struct PhotoBackupSection: View {
             Text(model.footer)
         }
         .task { await model.start() }
-        .onAppear {
-            model.refreshMediaAccess()
-            model.refreshScope()
-        }
+        .onAppear { model.refreshMediaAccess() }
     }
 }
 
 @MainActor
 final class PhotoBackupModel: ObservableObject {
     @Published var enabled = false
-    @Published var status = ""
+    /// The engine's status as data, worded by [BackupStatusWords]; nil until the first value.
+    @Published var status: BackupStatusCopy?
     @Published var busy = false
     /// "full" | "limited" | "denied", read live from Kotlin (never cached — the grant
     /// can change in Settings while Drive is backgrounded).
     @Published var mediaAccess = "full"
-    /// Right-hand summary on the "Photos to back up" row.
-    @Published var scopeSummary = "All Photos"
     /// Whether the new-album prompt is on (its own preference, not the master switch).
     @Published var askAboutNewAlbums = true
     /// In All Photos mode the prompt has nothing to announce, so its switch is inert.
     @Published var scopeIsAllPhotos = true
+    /// The albums picked in per-album mode.
+    @Published var selectedAlbumCount = 0
 
+    /// Right-hand summary on the "Photos to back up" row.
+    ///
+    /// ⚠⚠ Derived from the OBSERVED selection, never a one-off read. It used to be read once on
+    /// appear — while backup was still off, when no bucket is stored and the selection reads as
+    /// "per-album, nothing picked" — so the row said "None" for the whole first backup, beside
+    /// "Backing up 10 of 14…". Turning backup on writes the library bucket; the flow sees it land.
+    var scopeSummary: String {
+        if scopeIsAllPhotos { return String(localized: "All Photos") }
+        switch selectedAlbumCount {
+        case 0: return String(localized: "None")
+        case 1: return String(localized: "1 album")
+        default: return String(localized: "\(selectedAlbumCount) albums")
+        }
+    }
+
+    /// ⚠ Already in the app's language: `Text` shows a `String` verbatim, so every arm localizes here.
     var footer: String {
         if !enabled {
-            return "Automatically back up your photos and videos to Drive, end-to-end encrypted. "
-                + "iOS backs up in the background when it can — open Drive to catch up."
+            return String(localized: "Automatically back up your photos and videos to Drive, end-to-end encrypted. iOS backs up in the background when it can. Open Drive to catch up.")
         }
-        return status.isEmpty ? "Backing up your photo library." : status
+        guard let status else { return String(localized: "Backing up your photo library.") }
+        return BackupStatusWords.text(status)
     }
 
     private var started = false
@@ -126,10 +142,20 @@ final class PhotoBackupModel: ObservableObject {
         if started { return }
         started = true
         Task { for await on in DriveBackupSurface.shared.observeEnabled() { self.enabled = on.boolValue } }
-        Task { for await text in DriveBackupSurface.shared.observeStatusText() { self.status = text } }
+        Task { for await status in DriveBackupSurface.shared.observeStatus() { self.status = status } }
         Task {
             for await on in DriveBackupSurface.shared.observeAskAboutNewAlbums() {
                 self.askAboutNewAlbums = on.boolValue
+            }
+        }
+        Task {
+            for await all in DriveBackupSurface.shared.observeIsAllPhotosScope() {
+                self.scopeIsAllPhotos = all.boolValue
+            }
+        }
+        Task {
+            for await ids in DriveBackupSurface.shared.observeSelectedAlbumIds() {
+                self.selectedAlbumCount = ids.count
             }
         }
         refreshMediaAccess()
@@ -140,22 +166,6 @@ final class PhotoBackupModel: ObservableObject {
     /// can plausibly have changed rather than cached.
     func refreshMediaAccess() {
         mediaAccess = DriveBackupSurface.shared.mediaAccessState()
-    }
-
-    /// Re-read the backup scope for the row summary. Called on appear so it
-    /// reflects a change made in the picker.
-    func refreshScope() {
-        Task {
-            let all = (try? await DriveBackupSurface.shared.isAllPhotosScope())?.boolValue ?? true
-            scopeIsAllPhotos = all
-            if all {
-                scopeSummary = "All Photos"
-            } else {
-                let count = ((try? await DriveBackupSurface.shared.listAlbums()) ?? [])
-                    .filter(\.selected).count
-                scopeSummary = count == 0 ? "None" : "\(count) album\(count == 1 ? "" : "s")"
-            }
-        }
     }
 
     func openSystemSettings() {
@@ -197,6 +207,62 @@ final class PhotoBackupModel: ObservableObject {
             busy = true
             _ = try? await DriveBackupSurface.shared.backupNow()
             busy = false
+        }
+    }
+}
+
+/// The backup status in the app's language, keyed by `BackupStatusCopy.key`.
+///
+/// ⚠⚠ Translation only: Kotlin decided the state (`DriveBackupSurface.observeStatus`), and its
+/// English is the fallback for a key this table does not know. Same split as `SyncStripWords`.
+/// Each German line translates this file's own English, which differs from Compose's in places
+/// (e.g. "Paused: storage full" where Compose splits no storage / out of space).
+enum BackupStatusWords {
+    static func text(_ status: BackupStatusCopy) -> String {
+        switch status.key {
+        case "off":
+            return String(localized: "Off")
+        case "up_to_date":
+            return String(localized: "Your photos are backed up")
+        case "backing_up":
+            return String(localized: "Backing up \(Int(status.current)) of \(Int(status.total))…")
+        case "paused_by_user":
+            return String(localized: "Paused: you stopped backup")
+        case "paused_storage":
+            return String(localized: "Paused: storage full") + waiting(status)
+        case "paused_no_connection":
+            return String(localized: "Paused: no connection") + waiting(status)
+        case "waiting_wifi":
+            return String(localized: "Waiting for Wi-Fi") + waiting(status)
+        case "waiting_charging":
+            return String(localized: "Waiting to charge") + waiting(status)
+        case "nothing_new":
+            return String(localized: "Nothing new to back up · \(Int(status.alreadyInRealm)) already in your Drive")
+        case "finished":
+            let uploaded = Int(status.uploaded)
+            let done = uploaded == 1
+                ? String(localized: "Backed up 1 photo")
+                : String(localized: "Backed up \(uploaded) photos")
+            return status.alreadyInRealm > 0
+                ? done + String(localized: " · \(Int(status.alreadyInRealm)) already in your Drive")
+                : done
+        case "finished_with_failures":
+            let done = String(localized: "Backed up \(Int(status.uploaded)), \(Int(status.failed)) failed")
+            if status.failureKind == "could_not_check" {
+                return done + String(localized: ": couldn't check whether they're already backed up, will retry")
+            }
+            // The engine's own reason is English; shown as it is rather than dropped.
+            return status.failureReason.map { "\(done): \($0)" } ?? done
+        default:
+            return status.text
+        }
+    }
+
+    private static func waiting(_ status: BackupStatusCopy) -> String {
+        switch Int(status.waiting) {
+        case 0: return ""
+        case 1: return String(localized: " · 1 file waiting")
+        case let n: return String(localized: " · \(n) files waiting")
         }
     }
 }

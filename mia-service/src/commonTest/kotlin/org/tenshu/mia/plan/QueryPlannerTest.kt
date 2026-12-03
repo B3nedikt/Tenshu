@@ -916,4 +916,240 @@ class QueryPlannerTest {
             assertIs<QueryPlan.NoMatch>(plan(it), it)
         }
     }
+
+    // ---- §28: what an iPhone's keyboard sends ------------------------------------
+
+    /**
+     * ⚠⚠ iOS's smart punctuation types `’` (U+2019), so "what’s the weather" missed §22's openers
+     * and searched file names for "what’s weather" on a simulator pass. Every curly form must plan
+     * exactly as its straight twin does.
+     */
+    @Test
+    fun aCurlyApostrophePlansAsTheStraightOne() {
+        listOf(
+            "what’s the weather",
+            "what’s the weather tomorrow",
+            "who’s there",
+            "how’s it going",
+        ).forEach { curly ->
+            assertIs<QueryPlan.NoMatch>(plan(curly), curly)
+            assertEquals(plan(curly.replace('’', '\'')), plan(curly), curly)
+        }
+        // The calendar cue reads "what's on" as two words; the curly one used to break it.
+        assertIs<QueryPlan.QueryCalendar>(plan("what’s on tomorrow"))
+        assertEquals(plan("what's on tomorrow"), plan("what’s on tomorrow"))
+    }
+
+    /**
+     * ⚠⚠ The other half (review of §28): the rule words learn the curly form, and the user's words
+     * keep it. iOS stores names with ’, so a needle straightened to ' never finds "Anna’s lamp",
+     * and a saved title must be what was typed.
+     */
+    @Test
+    fun aCurlyApostropheInANameOrTitleIsKeptAsTyped() {
+        assertEquals("anna’s notes", assertIs<QueryPlan.FindFilesNamed>(plan("find anna’s notes")).text)
+        assertEquals("anna’s lamp", assertIs<QueryPlan.ControlDevice>(plan("turn off anna’s lamp")).text)
+        val event = assertIs<QueryPlan.CreateEvent>(plan("add Anna’s birthday tomorrow at 9am"))
+        assertEquals("Anna’s birthday", event.title)
+    }
+
+    // ---- §28: a dismissal with nothing open --------------------------------------
+
+    /**
+     * ⚠⚠ "never mind" with no question open searched file names for it (§28). It is its own plan,
+     * not a `NoMatch`: a model may overrule a `NoMatch` (§16.3), and a guess at "never mind" is
+     * the search this replaces.
+     */
+    @Test
+    fun aDismissalWithNothingOpenIsAnswered_neverSearched() {
+        listOf("never mind", "Never mind.", "nevermind", "forget it", "cancel", "no thanks").forEach {
+            val plan = assertIs<QueryPlan.Dismissed>(plan(it), it)
+            assertEquals(QueryPlanner.DISMISSED_TEXT, plan.explanation)
+        }
+        // ⚠ The whole utterance only: these are requests that happen to contain the words.
+        assertIs<QueryPlan.FindFilesNamed>(plan("find the cancel form"))
+        assertTrue(plan("never mind the weather, photos from last summer") !is QueryPlan.Dismissed)
+    }
+
+    // ---- how much did I pay (core-chain-aggregates A4) ----------------------------
+
+    @Test
+    fun aSpendQuestionIsASumOverTheDocumentsMentions() {
+        fun text(u: String) = assertIs<QueryPlan.SumPaid>(plan(u), u).text
+        assertEquals("marmalade", text("how much did I pay for marmalade"))
+        assertEquals("marmalade", text("How much did I pay for the marmalade?"))
+        assertEquals("coffee", text("how much have I spent on coffee so far"))
+        assertEquals("repair", text("how much did the repair cost"))
+        assertEquals("repair", text("what did the repair cost me"))
+        assertEquals("dentist", text("what did I pay for the dentist"))
+        assertEquals("rewe", text("wie viel hab ich bisher für rewe ausgegeben"))
+        assertEquals("summer camp", text("how much did I pay for \"summer camp\""))
+        assertEquals("marmelade", text("wie viel habe ich für marmelade bezahlt"))
+        assertEquals("reparatur", text("Wieviel habe ich für die Reparatur ausgegeben?"))
+        assertEquals("reparatur", text("was hat die reparatur gekostet"))
+        assertEquals("rewe", text("was habe ich für rewe bezahlt"))
+        // ⚠ Runs under the document grant: it quotes document lines.
+        assertEquals(org.tenshu.mia.MiaSource.DOCUMENT_TEXT, plan("how much did I pay for marmalade").source)
+    }
+
+    /** §4.6: a span is now a filter on each document's stated date, and its words are not the thing. */
+    @Test
+    fun aSpendQuestionOverATimeSpan_carriesTheWindow_andTheThingWithoutTheTimeWords() {
+        val plan = assertIs<QueryPlan.SumPaid>(plan("how much did I spend on coffee last month"))
+        assertEquals("coffee", plan.text)
+        assertTrue(plan.window != null, "the span is kept as a window")
+        assertEquals(null, assertIs<QueryPlan.SumPaid>(plan("how much did I pay for coffee")).window)
+        assertTrue(assertIs<QueryPlan.SumPaid>(plan("how much did I spend on coffee in 2023")).window != null)
+    }
+
+    /** ⚠⚠ The time grammar is English: a German span is refused, never dropped into an all-time total. */
+    @Test
+    fun aGermanSpan_isRefused_neverDropped() {
+        for (u in listOf("wie viel habe ich im märz für kaffee ausgegeben", "wie viel habe ich letzten monat für kaffee ausgegeben", "was habe ich für kaffee im märz bezahlt")) {
+            val refused = assertIs<QueryPlan.NoMatch>(plan(u), u)
+            assertTrue(refused.final && "German" in refused.explanation, refused.explanation)
+        }
+        // Without a span, German is answered as before.
+        assertEquals("kaffee", assertIs<QueryPlan.SumPaid>(plan("wie viel habe ich bisher für kaffee ausgegeben")).text)
+    }
+
+    /** A time word inside the thing is not a span: refused with the quote hint, never read as one. */
+    @Test
+    fun aTimeWordInsideTheThing_isNotASpan() {
+        for (u in listOf("how much did I pay for spring water", "how much did I pay for sun cream", "how much did I pay for the may festival", "how much did I pay for sat nav last month")) {
+            val refused = assertIs<QueryPlan.NoMatch>(plan(u), u)
+            assertTrue("quotes" in refused.explanation, refused.explanation)
+        }
+        val quoted = assertIs<QueryPlan.SumPaid>(plan("how much did I pay for \"sat nav\" last month"))
+        assertEquals("sat nav", quoted.text)
+        assertTrue(quoted.window != null)
+    }
+
+    @Test
+    fun sinceADate_isRefused_notNarrowedToIt() {
+        assertTrue("since" in assertIs<QueryPlan.NoMatch>(plan("how much did I spend on coffee since march")).explanation)
+    }
+
+    /** ⚠⚠ The spend arm runs ahead of every other: a sentence it wrongly takes is a question lost. */
+    @Test
+    fun sentencesThatOnlyLookLikeSpendQuestions_keepTheirOwnArms() {
+        assertTrue(plan("was hat anna gesagt") !is QueryPlan.SumPaid)
+        assertTrue(plan("how much were the photos from paris") !is QueryPlan.SumPaid)
+        assertTrue(plan("how much was the weather") !is QueryPlan.SumPaid)
+        // A timeline question in German stays one, not a refused sum over a span.
+        val recall = plan("was haben wir letzten samstag gemacht")
+        assertTrue(recall !is QueryPlan.SumPaid && !(recall is QueryPlan.NoMatch && "span of time" in recall.explanation), "$recall")
+    }
+
+    @Test
+    fun aDateInsideTheNameIsKeptWhenQuoted() {
+        // Unquoted, "summer" inside the thing is refused; quoted, the whole is the thing, over all time.
+        assertIs<QueryPlan.NoMatch>(plan("how much did I pay for the summer camp"))
+        val quoted = assertIs<QueryPlan.SumPaid>(plan("how much did I pay for \"summer camp\""))
+        assertEquals("summer camp", quoted.text)
+        assertEquals(null, quoted.window)
+    }
+
+    @Test
+    fun ordinarySentencesWithPayOrCostAreNotSums() {
+        assertTrue(plan("find the document that mentions the cost estimate") !is QueryPlan.SumPaid)
+        assertTrue(plan("find my payslip") !is QueryPlan.SumPaid)
+        assertTrue(plan("how much is left on my phone") !is QueryPlan.SumPaid)
+        assertIs<QueryPlan.NoMatch>(plan("how much did I pay for"))
+    }
+
+    // ---- inside documents (CS-D9) ------------------------------------------------
+
+    @Test
+    fun aContentsVerbAfterAFileNounSearchesInsideDocuments() {
+        fun text(u: String) = assertIs<QueryPlan.FindFilesContaining>(plan(u), u).text
+        assertEquals("marmalade order", text("find the document that mentions the marmalade order"))
+        assertEquals("invoice 2024-113", text("which file says invoice 2024-113"))
+        assertEquals("lease renewal", text("does any document mention the words lease renewal"))
+        assertEquals("tax", text("which files contain something about tax"))
+        // ⚠ A quoted phrase after the verb is the text, verbatim — not the name search a quote is
+        // everywhere else.
+        assertEquals("Marmalade Order", text("which document says \"Marmalade Order\""))
+        val plan = assertIs<QueryPlan.FindFilesContaining>(plan("which file says invoice 2024-113"))
+        assertEquals(org.tenshu.mia.MiaSource.DOCUMENT_TEXT, plan.source)
+        assertEquals(QueryPlanner.DEFAULT_LIMIT, plan.limit)
+        assertTrue(plan.explanation.contains("inside your documents"), plan.explanation)
+    }
+
+    /**
+     * ⚠⚠ The ambiguous phrasings keep the existing grammar's answer: leftover text beside a file
+     * noun is a NAME (§22). Only an explicit contents verb moves a sentence.
+     */
+    @Test
+    fun withoutAContentsVerb_itIsStillANameSearch() {
+        assertEquals("marmalade", assertIs<QueryPlan.FindFilesNamed>(plan("search my documents for marmalade")).text)
+        assertIs<QueryPlan.FindFilesNamed>(plan("find the documents about the move"))
+        assertEquals("invoice", assertIs<QueryPlan.FindFilesNamed>(plan("which files are named invoice")).text)
+        // A verb inside the quoted NAME is part of the name.
+        assertEquals("she says hi", assertIs<QueryPlan.FindFilesNamed>(plan("find the file called \"she says hi\"")).text)
+        // A contents verb with no file noun before it is not a document question.
+        assertTrue(plan("what did anna say about dinner") !is QueryPlan.FindFilesContaining)
+        assertTrue(plan("photos that mention paris") !is QueryPlan.FindFilesContaining)
+        // ⚠ A contents verb about the NAME stays a name search.
+        assertTrue(plan("find documents whose name contains invoice") !is QueryPlan.FindFilesContaining)
+        assertTrue(plan("find the file called report that says nothing") !is QueryPlan.FindFilesContaining)
+        // ⚠ The past tense without "that"/"which" is not about what a file says.
+        assertTrue(plan("find the file anna said she sent") !is QueryPlan.FindFilesContaining)
+        assertTrue(plan("find the document mentioned in the email") !is QueryPlan.FindFilesContaining)
+        assertEquals("lease", assertIs<QueryPlan.FindFilesContaining>(plan("find the file that said lease")).text)
+    }
+
+    /** ⚠ Pronouns and time words are not text: the op ANDs every term, so they would only empty the result. */
+    @Test
+    fun pronounsAndTimeWordsAreNotSearchedFor() {
+        assertEquals("lease", assertIs<QueryPlan.FindFilesContaining>(plan("which document mentions my lease from last week")).text)
+        // A quoted phrase that repeats the file noun keeps the noun outside it.
+        assertEquals("file", assertIs<QueryPlan.FindFilesContaining>(plan("which file says \"file\"")).text)
+    }
+
+    @Test
+    fun aContentsQuestionIsNotAWrite_unlessItOpensWithOne() {
+        // "schedule" and "routine" each trigger a write arm on their own; two ordered signals win.
+        assertIs<QueryPlan.FindFilesContaining>(plan("which document mentions the schedule"))
+        assertIs<QueryPlan.FindFilesContaining>(plan("find the file that says run the morning routine"))
+        // ⚠ Opening with the write verb keeps it a write.
+        assertTrue(plan("remind me tomorrow at 9 to read the document that mentions the lease") !is QueryPlan.FindFilesContaining)
+        // ⚠ A write verb anywhere BEFORE the file noun keeps it a write, not only as the first word.
+        assertTrue(plan("tomorrow at 9 remind me to sign the document that says lease") !is QueryPlan.FindFilesContaining)
+        assertTrue(plan("turn on the lamp the document says is broken") !is QueryPlan.FindFilesContaining)
+    }
+
+    @Test
+    fun aContentsVerbWithNothingAfterItAsksWhatToLookFor() {
+        val plan = assertIs<QueryPlan.NoMatch>(plan("which document mentions"))
+        assertTrue(plan.explanation.contains("Which words"), plan.explanation)
+        assertTrue(plan.final)
+    }
+
+    @Test
+    fun aRevokedDocumentTextGrantIsRefusedByName_andFilesAloneDoesNotCoverIt() {
+        val granted = org.tenshu.mia.MiaSource.entries.toSet() - org.tenshu.mia.MiaSource.DOCUMENT_TEXT
+        val plan = QueryPlanner.plan("which file says invoice 2024-113", now, zone, MiaActionOffer.OFFERED, granted)
+        assertIs<QueryPlan.NoMatch>(plan)
+        assertTrue(plan.explanation.contains("documents' contents"), plan.explanation)
+        // ⚠⚠ Final: a model's second opinion must not replace a refusal the user caused.
+        assertTrue(plan.final)
+        // ⚠ And revoking FILES does not revoke this one: they are different permissions.
+        val namesOff = org.tenshu.mia.MiaSource.entries.toSet() - org.tenshu.mia.MiaSource.FILES
+        assertIs<QueryPlan.FindFilesContaining>(
+            QueryPlanner.plan("which file says invoice 2024-113", now, zone, MiaActionOffer.OFFERED, namesOff),
+        )
+    }
+
+    /** §16.2: a model may choose the intent; the slot still comes from the grammar's verb. */
+    @Test
+    fun aModelChosenContentsIntentNeedsTheGrammarsSlot() {
+        assertEquals(
+            "marmalade",
+            assertIs<QueryPlan.FindFilesContaining>(
+                QueryPlanner.planForIntent("my docs mentioning marmalade", now, zone, MiaIntent.FIND_FILES_CONTAINING),
+            ).text,
+        )
+        assertEquals(null, QueryPlanner.planForIntent("marmalade order", now, zone, MiaIntent.FIND_FILES_CONTAINING))
+    }
 }

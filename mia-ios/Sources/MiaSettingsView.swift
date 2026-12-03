@@ -1,4 +1,5 @@
 import SwiftUI
+import TenshuSdk
 
 // Settings (home-and-mia-apps.md §4, D7): every entry present, gated until its machinery
 // exists. iOS cannot replace Siri — the honest integration ceiling is the Action Button,
@@ -6,6 +7,16 @@ import SwiftUI
 struct MiaSettingsView: View {
     var body: some View {
         List {
+            // AV-1 (IN-D11): live, unlike the entries below. ⚠ "Absent and says so": where speech
+            // cannot be recognised on this device there is no mic, and this line is the reason.
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Speaking to Mia").font(.body.weight(.medium))
+                Text(MiaSurface.shared.canDictate
+                     ? "Your words are turned into text on this device. Nothing is recorded and no audio is sent anywhere."
+                     : "This device can't recognise speech without sending the audio away, so Mia has no microphone here. Typing works exactly the same.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
             entry(
                 title: "Siri & the Action Button",
                 body: "Siri can't be replaced on iOS. Bind the Action Button to Mia, or say \u{201C}Hey Siri, ask Mia\u{201D} once App Intents land.",
@@ -16,7 +27,7 @@ struct MiaSettingsView: View {
             )
             entry(
                 title: "Model & inference",
-                body: "Choose where Mia thinks — on this device, or on your Tenshu Hub.",
+                body: "Choose where Mia thinks: on this device, or on your Tenshu Hub.",
             )
             entry(
                 title: "Skills",

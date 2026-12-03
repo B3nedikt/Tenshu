@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import org.tenshu.commerce.EntitlementTokenMinter
 import org.tenshu.commerce.ProductCatalog
 import org.tenshu.commerce.store.CommerceStore
+import org.tenshu.core.common.security.AccountOwnerWitness
 
 /**
  * `POST /commerce/entitlement/token` — issues the short-lived bearer **entitlement token** the
@@ -49,6 +50,7 @@ fun Route.configureTokenRouting(
                     tier = tier,
                     quotaBytes = quotaBytes,
                     nowMs = nowMs,
+                    accountWitness = AccountOwnerWitness.of(gate.accountId, gate.ownerId),
                 )
                 call.respond(HttpStatusCode.OK, TokenResponse(token = token, tier = tier, quotaBytes = quotaBytes))
             }

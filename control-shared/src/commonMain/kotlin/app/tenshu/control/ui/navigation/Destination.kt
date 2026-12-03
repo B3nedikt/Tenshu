@@ -121,6 +121,15 @@ sealed class Destination {
     }
 
     /**
+     * Offline maps with one region pinned at the top: another app asked for it
+     * (`control-settings-topics.md` ST-5, `maps.offline/<regionId>`). A `data class` for the argument.
+     */
+    @Serializable
+    data class OfflineMapsRegion(val regionId: String) : Destination() {
+        override val icon: ImageVector get() = Icons.Default.Map
+    }
+
+    /**
      * Settings → Models (`inference-service.md` IN-2c / IN-D10): the canonical management surface
      * for on-device inference models (shared by Photos/Mia, so it lives in Control, the store
      * owner). ⚠ The only route by which a model reaches a device.

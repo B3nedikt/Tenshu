@@ -1,5 +1,6 @@
 package app.tenshu.drive.data
 
+import org.tenshu.core.ingest.TenshuDriveLocation
 import app.tenshu.macos.MacDatalessProbe
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
@@ -41,11 +42,13 @@ class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
             if (!root.exists() || !root.isDirectory) {
                 error("Folder not found: $uriString")
             }
+            if (isOwnDriveLocation(root)) throw OwnDriveLocationException()
             val entries = mutableListOf<FolderEntry>()
             // walkTopDown visits a directory before its entries — directories
             // therefore precede the files they contain, as the contract requires.
-            for (file in root.walkTopDown()) {
-                if (file == root) continue
+            // A parent of the mount stays allowed, but its walk must not descend into the realm.
+            for (file in root.walkTopDown().onEnter { !isOwnDriveLocation(it) }) {
+                if (file == root || (file.isFile && isOwnDriveLocation(file))) continue
                 val relativePath = file.relativeTo(root).invariantSeparatorsPath
                 if (file.isDirectory) {
                     entries += FolderEntry(relativePath, isDirectory = true, fileName = file.name, leafUriString = "")
@@ -65,6 +68,11 @@ class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
             }
             FolderListing(rootFolderName = root.name, entries = entries)
         }
+
+    private fun isOwnDriveLocation(file: java.io.File): Boolean =
+        TenshuDriveLocation.contains(file.path) ||
+            // `toRealPath`, not `canonicalPath`: on Windows the latter does not resolve links.
+            runCatching { TenshuDriveLocation.contains(file.toPath().toRealPath().toString()) }.getOrDefault(false)
 
     override suspend fun uploadPlatformFile(
         client: TenshuClient,

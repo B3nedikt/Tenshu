@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
  * Compose module — a native PDFKit reader is the iOS path (proposal §4.1).
  *
  * **Not thread-safe.** Both platform renderers reject concurrent access;
- * [PdfPreviewViewModel] serialises every call with a `Mutex`. Call [close] when
+ * the viewer (`FilePreviewScreen`) serialises every call with a `Mutex`. Call [close] when
  * done to release native resources (Android keeps a temp file + descriptor open;
  * PDFBox holds the parsed document in memory).
  */
@@ -35,3 +35,9 @@ expect class PdfDocument {
 
 /** Opens [bytes] as a [PdfDocument], or `null` if they aren't a readable PDF. */
 expect fun openPdfDocument(bytes: ByteArray): PdfDocument?
+
+/**
+ * Opens the PDF at [path] without reading it into memory, or `null` if it isn't readable. The file
+ * stays where it is after [PdfDocument.close]; whoever wrote it deletes it.
+ */
+expect fun openPdfDocumentFile(path: String): PdfDocument?

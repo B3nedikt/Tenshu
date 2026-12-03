@@ -731,7 +731,7 @@ class SharedReplicaBindingTest {
     fun theRuntimesLoopsStartAgainOnlyAfterRulePStoppedThem() {
         val scheduler = Loop("scheduler")
         val drain = Loop("drain")
-        val loops = SyncRuntimeLoops { listOf(scheduler.asRuntimeLoop(), drain.asRuntimeLoop()) }
+        val loops = SyncEngineLoops { listOf(scheduler.asRuntimeLoop(), drain.asRuntimeLoop()) }
         loops.start()
         assertEquals(emptyList(), scheduler.calls, "a start with no stop before it starts nothing")
         loops.stop()
@@ -743,11 +743,11 @@ class SharedReplicaBindingTest {
 
     @Test
     fun noRuntimeAndAThrowingLoopAreContained() {
-        SyncRuntimeLoops { null }.apply { stop(); start(); awaitStopped(1_000) }
-        SyncRuntimeLoops { throw IllegalStateException("made up") }.apply { stop(); start() }
+        SyncEngineLoops { null }.apply { stop(); start(); awaitStopped(1_000) }
+        SyncEngineLoops { throw IllegalStateException("made up") }.apply { stop(); start() }
         val throwing = Loop("scheduler").also { it.throws = true }
         val after = Loop("drain")
-        val loops = SyncRuntimeLoops { listOf(throwing.asRuntimeLoop(), after.asRuntimeLoop()) }
+        val loops = SyncEngineLoops { listOf(throwing.asRuntimeLoop(), after.asRuntimeLoop()) }
         loops.stop()
         loops.start()
         assertEquals(listOf("stop", "start"), after.calls, "a throwing loop does not keep the next from its call")

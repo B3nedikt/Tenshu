@@ -737,6 +737,18 @@ tasks.register("embedMasNativeLibraries") {
         val nativeSuffixes = setOf(".dylib", ".jnilib", ".so", ".dll")
         val onnxPrefix = "ai/onnxruntime/native/"
         val skikoArm64 = appContents.resolve("libskiko-macos-arm64.dylib")
+        // The live map's engine and its LWJGL loader (`desktop-basemap-renderer.md` §4a).
+        val mapLibreEntry = "META-INF/maplibre-native-ffi/natives-macos-arm64/libmaplibre-native-c.dylib"
+        val mapLibreTarget = "native/maplibre/libmaplibre-native-c.dylib"
+        val lwjglEntry = "macos/arm64/org/lwjgl/liblwjgl.dylib"
+        val lwjglSidecars = setOf(
+            "META-INF/macos/arm64/org/lwjgl/liblwjgl.dylib.git",
+            "META-INF/macos/arm64/org/lwjgl/liblwjgl.dylib.sha1",
+        )
+        val lwjglTarget = "native/lwjgl/liblwjgl.dylib"
+        // The live full-screen Apple map's bridge (`ios-apple-maps-option.md` §8.6).
+        val mapViewEntry = "libtenshu-map-view.dylib"
+        val mapViewTarget = "native/mapview/libtenshu-map-view.dylib"
         val nativeProperties = linkedMapOf<String, String>()
         var rewrittenJars = 0
 
@@ -800,11 +812,17 @@ tasks.register("embedMasNativeLibraries") {
                     .toList()
             }
             val helperEntries = machOEntries.filter { it in jarHelpers }
+            val hasMapLibre = mapLibreEntry in names
+            val hasLwjgl = lwjglEntry in names
+            val hasMapView = mapViewEntry in names
             val isKnownNative = { name: String ->
                 (hasOnnx && name.startsWith(onnxPrefix)) ||
                     (hasSqlite && name.startsWith("natives/")) ||
                     name in skikoEntries ||
-                    name in helperEntries
+                    name in helperEntries ||
+                    (hasMapLibre && name == mapLibreEntry) ||
+                    (hasLwjgl && name == lwjglEntry) ||
+                    (hasMapView && name == mapViewEntry)
             }
             val unsupported = (nativeEntries + machOEntries).distinct().filterNot(isKnownNative)
             if (unsupported.isNotEmpty()) {
@@ -834,6 +852,21 @@ tasks.register("embedMasNativeLibraries") {
                 nativeProperties["androidx.sqlite.driver.bundled.path"] = "native/sqlite"
                 rewriteJar(jar) { it.startsWith("natives/") }
             }
+            if (hasMapLibre) {
+                ZipFile(jar).use { zip -> extract(zip, mapLibreEntry, appContents.resolve(mapLibreTarget)) }
+                nativeProperties["org.maplibre.nativeffi.library.path"] = mapLibreTarget
+                rewriteJar(jar) { it == mapLibreEntry }
+            }
+            if (hasLwjgl) {
+                ZipFile(jar).use { zip -> extract(zip, lwjglEntry, appContents.resolve(lwjglTarget)) }
+                nativeProperties["org.lwjgl.librarypath"] = "native/lwjgl"
+                rewriteJar(jar) { it == lwjglEntry || it in lwjglSidecars }
+            }
+            if (hasMapView) {
+                ZipFile(jar).use { zip -> extract(zip, mapViewEntry, appContents.resolve(mapViewTarget)) }
+                nativeProperties["tenshu.mapview.library"] = mapViewTarget
+                rewriteJar(jar) { it == mapViewEntry }
+            }
             if (skikoEntries.isNotEmpty()) {
                 if (!skikoArm64.isFile) {
                     error("${app.name}: ${jar.name} contains Skiko native code but the extracted arm64 dylib is missing")
@@ -853,6 +886,16 @@ tasks.register("embedMasNativeLibraries") {
         if (appContents.resolve("native/sqlite/libsqliteJni.dylib").isFile) {
             nativeProperties["androidx.sqlite.driver.bundled.path"] = "native/sqlite"
         }
+        if (appContents.resolve(mapLibreTarget).isFile) {
+            nativeProperties["org.maplibre.nativeffi.library.path"] = mapLibreTarget
+        }
+        if (appContents.resolve(mapViewTarget).isFile) {
+            nativeProperties["tenshu.mapview.library"] = mapViewTarget
+        }
+        val bundlesLwjgl = appContents.resolve(lwjglTarget).isFile
+        if (bundlesLwjgl) nativeProperties["org.lwjgl.librarypath"] = "native/lwjgl"
+        // ⚠ Signing changes the dylib's hash, so LWJGL's own check would report a false mismatch.
+        val lwjglNoHashCheck = "java-options=-Dorg.lwjgl.util.NoHashChecks=true"
 
         if (nativeProperties.isNotEmpty()) {
             val cfgs = appContents.listFiles { file -> file.isFile && file.extension == "cfg" }.orEmpty()
@@ -860,12 +903,14 @@ tasks.register("embedMasNativeLibraries") {
             cfgs.forEach { cfg ->
                 val lines = cfg.readLines()
                     .filterNot { line -> nativeProperties.keys.any { key -> line.startsWith("java-options=-D$key=") } }
+                    .filterNot { it == lwjglNoHashCheck }
                     .toMutableList()
                 val section = lines.indexOf("[JavaOptions]")
                 if (section < 0) error("${app.name}: ${cfg.name} has no [JavaOptions] section")
                 nativeProperties.entries.forEachIndexed { index, (key, relativePath) ->
                     lines.add(section + 1 + index, "java-options=-D$key=\$APPDIR/$relativePath")
                 }
+                if (bundlesLwjgl) lines.add(section + 1, lwjglNoHashCheck)
                 cfg.writeText(lines.joinToString("\n") + "\n")
             }
         }

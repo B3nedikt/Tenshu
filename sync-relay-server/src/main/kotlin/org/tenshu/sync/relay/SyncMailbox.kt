@@ -479,8 +479,8 @@ class SyncMailbox(
      * explicitly [ackPairingResponse]s. Fixes the destructive-read footgun where a
      * device that crashes between fetch and processing loses the pairing.
      */
-    override fun pendingPairingAdmittedAt(ownerId: String, deviceId: String) =
-        pairingResponses.pendingAdmittedAt(ownerId, deviceId)
+    override fun pendingPairingRegistrations(ownerId: String, deviceId: String) =
+        pairingResponses.pendingRegistrations(ownerId, deviceId)
 
     override fun getPairingResponse(pairingSecretHash: String): PairingResponseInbox.Delivery? {
         return pairingResponses.peek(pairingSecretHash)

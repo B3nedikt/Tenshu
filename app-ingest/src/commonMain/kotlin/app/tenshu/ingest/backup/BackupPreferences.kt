@@ -394,7 +394,7 @@ class TenshuBackupPreferences(
         val current = BackupCursors.decode(
             client.preferenceService.readOnceForDevice(IngestPreferences.BackupCursors, id)
         )
-        val next = current + (BackupCursors.key(sourceId, bucketId) to cursor)
+        val next = BackupCursors.withCursor(current, sourceId, bucketId, cursor) ?: return
         client.preferenceService.setForDevice(
             IngestPreferences.BackupCursors, BackupCursors.encode(next), id,
         )
@@ -452,6 +452,20 @@ object BackupCursors {
         val prefix = "$sourceId/"
         return all.filterKeys { it.startsWith(prefix) }
             .mapKeys { it.key.removePrefix(prefix) }
+    }
+
+    /**
+     * [all] with one (source, bucket) cursor set, or `null` when it already holds exactly that.
+     *
+     * ⚠ `null` means "do not write". The blob is a synced device setting, so every write is a block
+     * and a push, and a push moves sync health, which re-triggers the drain: a provider that
+     * re-offered its newest item turned an identical re-store into a push storm
+     * (`ios-drive-parity.md` §31). Nothing a drain does needs an unchanged value written again.
+     */
+    fun withCursor(all: Map<String, String>, sourceId: String, bucketId: String, cursor: String): Map<String, String>? {
+        val key = key(sourceId, bucketId)
+        if (all[key] == cursor) return null
+        return all + (key to cursor)
     }
 
     fun encode(map: Map<String, String>): List<String> =

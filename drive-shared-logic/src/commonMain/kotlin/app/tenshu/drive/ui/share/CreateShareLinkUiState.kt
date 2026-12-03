@@ -1,5 +1,7 @@
 package app.tenshu.drive.ui.share
 
+import app.tenshu.error.ErrorCopyKey
+
 /**
  * State for [CreateShareLinkSheet] (`docs/file-sharing.md`).
  *
@@ -19,8 +21,12 @@ data class CreateShareLinkUiState(
     val isCreating: Boolean = false,
     /** Set once the op succeeds. */
     val link: ShareLinkUrl? = null,
-    /** Inline error string for the sheet. Populated when the op fails. */
-    val errorMessage: String? = null,
+    /**
+     * Why the last *Generate link* failed, as a catalogue **key** (`core-error-copy-catalogue.md`
+     * §5.0). ⚠⚠ It used to be `result.error.toString()`, which put
+     * `Unknown(copyKey=ErrorCopyKey(value=error_generic))` on screen.
+     */
+    val errorCopyKey: ErrorCopyKey? = null,
 ) {
     val advancedExpanded: Boolean
         get() = expiresAtMillis != null || maxOpens != null

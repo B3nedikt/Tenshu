@@ -113,6 +113,35 @@ class ContentStreamOpsTest {
         )
     }
 
+    /**
+     * A file with no content id streams from its entity's manifest block. The envelope binds that
+     * block to its own entity, so a relay answering for A with B's block is caught by comparing them.
+     */
+    @Test
+    fun aRelayServingAnotherEntitysManifestBlock_opensNoStream() = runTest {
+        val blockA = emitManifestBlock("/a.bin", ByteArray(4_096) { 0x41 })
+        fileDatabase.writeRawByteArray("/b.bin", ByteArray(4_096) { 0x42 })
+        assertTrue(observer.emitFileContent(fileEntityId("/b.bin"), propertyId, "/b.bin"))
+        val ref = ArrayDatabaseReference(
+            arrayId = DataId.RelationDataId.create(
+                context = testProxy.tContext,
+                type = SyncBlock.ID,
+                relationId = SyncService.Collections.PENDING_BLOCKS
+            ),
+            isEntity = false,
+            elementSchemaId = SyncBlock.ID
+        )
+        val blockB = testProxy.executionContext.getArrayData(ref)!!.toList().filterIsInstance<SyncBlock>()
+            .first { it.blockId.get() != blockA.blockId.get() }
+        val entityA = fileEntityId("/a.bin")
+
+        assertTrue(
+            resolverServing(blockA).openContentStream(testProxy.executionContext, entityA, propertyId) != null,
+            "control: A's own block opens",
+        )
+        assertNull(resolverServing(blockB).openContentStream(testProxy.executionContext, entityA, propertyId))
+    }
+
     @Test
     fun open_read_close_roundTrip() = runTest {
         val size = (chunkSize * 2) + 4_096 // 3 chunks

@@ -27,8 +27,12 @@ include(":macos-helpers")
 // Its Windows twin: Win32 over FFM (DPAPI, the peer gate, power and network probes, Cloud Files) —
 // docs/proposals/desktop-windows-port.md.
 include(":windows-helpers")
+// The Linux one: the kernel's peer credentials and pidfd over FFM, and the `/proc` + install-path
+// checks behind the IPC peer gate — docs/proposals/desktop-linux-port.md §3.1.
+include(":linux-helpers")
 // Reusable offline MapLibre basemap surface (extracted from Maps Ph7b; used by Maps, later Timeline).
 include(":ui-map")
+include(":ui-map-maplibre")
 // The Compose-free core of that basemap — style JSON, palette, camera framing, source resolution.
 // Split out of :ui-map so iOS can share the map's *logic* and write the view in SwiftUI over
 // MapLibre's native SDK, instead of dragging the Compose runtime into every iOS app
@@ -224,6 +228,13 @@ include(":contact-service-common")
 include(":contact-service-client")
 include(":contact-service-proxy")
 include(":contact-service-test-utils")
+// Mail — the client-side feature service (docs/proposals/mail-private-email-service.md §3.6).
+// Wired into the Control proxy on every platform; `:mail-server` is the server, not yet deployed.
+include(":mail-service")
+include(":mail-service-common")
+include(":mail-service-client")
+include(":mail-service-proxy")
+include(":mail-service-test-utils")
 // Calendar — docs/proposals/calendar-app.md. CA-0 shipped the schema + the
 // recurrence engine; CA-1 adds the operation surface (`-client` / `-proxy`)
 // that makes Calendar a Mia query-layer source and action target (§6.3).
@@ -259,6 +270,14 @@ include(":sync-service-proxy")
 include(":epc-rendezvous-client")
 include(":sync-relay-server")
 include(":commerce-service")
+// The mail delivery mailbox: a ciphertext queue between two contacts, on its own host and
+// database so mail load and mail deploys never touch sync (mail-private-email-service.md §3.5).
+// ⚠ `:mail-server`, not `:mail-service`: that name is kept for the client-side feature service.
+include(":mail-server")
+// The Mail app. ⚠ Desktop only for now: no Android or iOS shell, and it is in no release build.
+include(":mail-shared-logic")
+include(":mail-shared-ui")
+include(":mail-desktop")
 include(":tenshu-sdk-js")
 // Per-app iOS frameworks (`docs/proposals/ios-per-app-frameworks.md`): the app-agnostic core every
 // app framework exports, and the region stager the map-drawing apps share. Each iOS app links its

@@ -120,7 +120,7 @@ class AskMiaClarifyTest {
         assertEquals("OK, I've left it.", declined.explanation.get())
 
         val late = reply(proxy, asked.token.get(), "9")
-        assertEquals("That question is no longer open — ask me again.", late.explanation.get())
+        assertEquals("That question is no longer open. Ask me again.", late.explanation.get())
         assertTrue(proxy.events().isEmpty())
     }
 

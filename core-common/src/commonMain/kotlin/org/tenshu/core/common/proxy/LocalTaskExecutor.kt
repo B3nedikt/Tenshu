@@ -18,6 +18,8 @@ import org.tenshu.core.common.request.AsyncTaskExecutor
 import org.tenshu.core.common.request.CancellableLocalTaskExecutor
 import org.tenshu.core.common.request.CancellableReadTaskExecutor
 import org.tenshu.core.common.request.SynchronousViolationException
+import org.tenshu.core.core.DataFactory
+import org.tenshu.core.core.TContext
 import org.tenshu.core.id
 
 class LocalTaskExecutor(
@@ -44,7 +46,7 @@ class LocalTaskExecutor(
             )
         }
 
-        return TResult.Success.create(context = executionContext.context, value = resultValue)
+        return buildResult(cause = null) { context -> TResult.Success.create(context = context, value = resultValue) }
     }
 
     override suspend fun executeAsync(task: TList<Data>): TResult<Data> {
@@ -74,10 +76,9 @@ class LocalTaskExecutor(
                 currentData = asyncResult
                 currentStack = resultValue.remainingCallstack
             } else {
-                return TResult.Success.create(
-                    context = executionContext.context,
-                    value = resultValue
-                )
+                return buildResult(cause = null) { context ->
+                    TResult.Success.create(context = context, value = resultValue)
+                }
             }
         }
     }
@@ -258,30 +259,72 @@ class LocalTaskExecutor(
                 // Best-effort.
             }
         }
-        return try {
-            TResult.Failure.create(
-                context = executionContext.context,
-                error = typedError
-            )
-        } catch (_: CancellationException) {
-            throw e
+        return buildResult(cause = e) { context -> TResult.Failure.create(context = context, error = typedError) }
+    }
+
+    /**
+     * Builds the [TResult] this executor hands back. Building any result needs a live context:
+     * `create` resolves `dataFactory()` / `schemaProvider()` out of the context's component map,
+     * which on a DI-backed graph is a **live lookup** (`coreCommonModule`'s `TContext` asks Koin on
+     * every read). Once that graph's Koin is closed every lookup answers null, and `create` dies
+     * with `NullPointerException: null cannot be cast to non-null type DataFactory`.
+     *
+     * ⚠⚠ That is not a test-only edge. On iOS route 1 the shared store's host closes an app's
+     * graph and builds a new one when the store finishes migrating (`ios-shared-store-sqlite.md`
+     * §6): a call in flight on the old graph — Control's launch-time `landingStateKey()` —
+     * returned into a closed Koin, the NPE escaped a SKIE suspend wrapper's coroutine as an
+     * uncaught exception and **aborted the app on the first launch of every migrating upgrade**
+     * (B.25 (443)). Pinned by `ClosedGraphResultTest`.
+     *
+     * So, in order:
+     * 1. The live context, as always. While the graph is open this is the only path taken.
+     * 2. If that failed **and the context no longer resolves a [DataFactory]** (the graph is
+     *    closed — never a guess about an open one), the session's own component snapshot:
+     *    [ExecutionContext.components] copied the map's entries the first time the session used
+     *    it, so it still holds the closed graph's schema registry and the answer the op already
+     *    computed reaches its caller.
+     * 3. If even that cannot build one (a session that never used its components), the call
+     *    ends as a [ProxyGraphClosedException] — a cancellation, since the graph it ran on is
+     *    being torn down with everything else on it, and the one outcome with no `Data` in it.
+     *
+     * An open context whose `create` failed for any other reason is not this case: the original
+     * [cause] (or that failure) is thrown as before, so a real defect is never dressed up as a
+     * teardown. [cause] is what the caller was trying to report (the error path); on the success
+     * path it is null.
+     */
+    private inline fun buildResult(
+        cause: Throwable?,
+        build: (TContext) -> TResult<Data>,
+    ): TResult<Data> {
+        val liveFailure = try {
+            return build(executionContext.context)
+        } catch (c: CancellationException) {
+            throw cause ?: c
+        } catch (t: Throwable) {
+            t
+        }
+        if (executionContext.context.components[DataFactory.COMPONENT_ID] != null) {
+            // An open graph: a genuine failure, surfaced as the original cause rather than the
+            // red herring of whatever collaborator `create` tripped over.
+            throw cause ?: liveFailure
+        }
+        try {
+            return build(executionContext)
+        } catch (c: CancellationException) {
+            throw c
         } catch (_: Throwable) {
-            // Building the Failure needs a live context: `create` resolves
-            // `dataFactory()` / `schemaProvider()` out of the (DI-backed)
-            // component map, and after teardown those resolve to null. The
-            // catch-all then died *inside the error path* with a
-            // `NullPointerException: null cannot be cast to non-null type
-            // DataFactory` naming a collaborator that has nothing to do with
-            // the original failure — landing uncaught on whatever dispatcher
-            // the op ran on, which in tests is attributed to an unrelated test
-            // (`docs/tech-debt.md` "Proxy Background Lifecycle …").
-            //
-            // There is no honest `TResult` to return here — without a context
-            // no `Data` can be constructed at all — so surface the *original*
-            // cause instead of the red herring. Callers that already had to
-            // handle a throw still do; what they no longer get is a misleading
-            // one.
-            throw e
+            throw ProxyGraphClosedException(cause ?: liveFailure)
         }
     }
 }
+
+/**
+ * The call's graph was closed before its result could be built, and no context remains that can
+ * build one (`LocalTaskExecutor.buildResult`, step 3). A [CancellationException] on purpose: the
+ * graph's own work is being cancelled with it, a coroutine ending this way is not an uncaught
+ * crash, and a Swift caller through SKIE sees an ordinary cancellation error. A caller that must
+ * have an answer asks the graph that now serves (e.g. `ControlSurface.landingStateKey`).
+ */
+class ProxyGraphClosedException(override val cause: Throwable?) : CancellationException(
+    "the proxy graph this call ran on was closed before its result could be built"
+)

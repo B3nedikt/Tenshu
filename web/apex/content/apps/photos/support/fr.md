@@ -71,6 +71,14 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
    ![Les collections de Tenshu Photos : favoris, doublons, albums avec leurs couvertures, les années et la corbeille](shot:02-collections)
 9. **Recherchez.** Touchez **Search** (Rechercher) et tapez une partie d’un nom de fichier, par
    exemple `IMG_74`.
+10. **Regroupez les photos par personne (facultatif).** À partir d’iOS 26, Photos peut afficher
+    les personnes présentes sur vos photos sous **Collections** → **People & pets** (Personnes et
+    animaux). C’est désactivé tant que vous ne l’activez pas : dans Photos, ouvrez **Settings** →
+    **Models** (Modèles), téléchargez le modèle de visages, ouvrez **Group photos by people**
+    (Regrouper les photos par personne) et activez-le pour cet iPhone. Les personnes apparaissent
+    une fois que Photos a parcouru vos photos, ce qu’il fait lorsque l’iPhone est inactif et en
+    charge, ou tout de suite si vous touchez **Index now** (Indexer maintenant). Pour corriger un
+    nom, ouvrez la personne et touchez **Rename** (Renommer).
 :::
 
 ::: android
@@ -156,6 +164,12 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
   vous choisissez, et Photos les affiche depuis votre photothèque chiffrée.
   {source: photos-ios/project.yml | Pas de PhotoKit ni de justification d’accès à la photothèque}
   {source: store/photos/privacy-label.md | « Photos ne lit lui-même aucune photothèque »}
+- **Le regroupement par personne se fait sur votre iPhone, et seulement une fois activé.** Photos
+  trouve et compare les visages sur l’appareil, avec Vision d’Apple et un modèle de visages qu’il
+  télécharge depuis Tenshu. Ce qu’il apprend d’un visage ne quitte jamais votre iPhone. Les noms
+  que vous donnez aux personnes sont conservés dans votre photothèque chiffrée, comme vos albums.
+  {source: docs/sync/threat-model.md | Modèle de menace A40 : les empreintes de visage restent sur l’appareil ; les noms des personnes sont des données chiffrées du realm}
+  {source: docs/proposals/ios-face-grouping.md | Visages sur iOS : Apple Vision et AuraFace sur Core ML, consentement à deux interrupteurs}
 :::
 
 ::: android
@@ -219,13 +233,11 @@ photothèque, mais son image n’a pas encore atteint cet iPhone. Elle arrive d�
 l’a sauvegardée l’a envoyée et que les deux appareils sont en ligne. Cet autre appareil a besoin
 d’une offre de stockage (voir ci-dessous).
 
-### Photos affiche « Not syncing — this device has no storage plan »
+### Photos affiche « Not syncing. This device has no storage plan »
 
-(« Pas de synchronisation — cet appareil n’a pas d’offre de stockage ».) Le bandeau en haut de
-Photos indique que vos fichiers restent sur cet appareil : sur iPhone et iPad, il est formulé de la
-même façon dans toutes les apps Tenshu, et ici il s’agit de vos photos. Elles sont en sécurité,
-mais ne peuvent pas encore atteindre vos autres appareils. Touchez **Manage storage** (Gérer le
-stockage) pour ouvrir Tenshu Control, puis choisissez une offre de stockage (voir ci-dessous).
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Le bandeau en haut de
+Photos indique que vos données restent sur cet appareil, c’est-à-dire vos photos. Elles sont en sécurité,
+mais ne peuvent pas encore atteindre vos autres appareils. Touchez **Set up storage** (Configurer le stockage) pour ouvrir Tenshu Control, puis choisissez une offre de stockage (voir ci-dessous).
 
 ### Photos affiche « Storage full »
 
@@ -250,9 +262,9 @@ affiche les personnes regroupées par un téléphone Android de votre realm, une
 :::
 
 ::: android
-### Photos affiche « Not syncing — this device has no storage plan »
+### Photos affiche « Not syncing. This device has no storage plan »
 
-(« Pas de synchronisation — cet appareil n’a pas d’offre de stockage ».) Vos photos sont en
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Vos photos sont en
 sécurité sur cet appareil, mais ne peuvent pas encore atteindre vos autres appareils. Touchez
 **Set up storage** (Configurer le stockage), ou ouvrez Tenshu Control et choisissez une offre de
 stockage dans **Services**. L’offre gratuite demande une adresse e-mail vérifiée. Un code

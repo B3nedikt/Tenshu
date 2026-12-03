@@ -1,11 +1,11 @@
 {
-  "about": "Which published iPhone screens each app's App Store header/search creative asset shows (scripts/store-creative-assets.sh, docs/how-to/store-listings.md §6a). Screens are keys of store/<app>/screenshots.manifest.json under ios/iphone69/en/; the left phone sits higher than the right. The colour is not here: it is sampled from the app's icon_1024.png.",
+  "about": "Which published iPhone screens each app's App Store header/search creative asset shows (scripts/store-creative-assets.sh, docs/how-to/store-listings.md §6a). Screens are keys of store/<app>/screenshots.manifest.json under ios/<device>/en/, where device defaults to iphone69; an app with an iPhone story uses its story captures (iphonehero), so the header shows what the listing shows; the left phone sits higher than the right. The backdrop is not here either: it is the apex website's light --surface, read from web/shared/tokens.css.",
   "apps": {
-    "control":  {"screens": ["01-welcome", "06-settings"]},
-    "drive":    {"screens": ["01-files", "02-photos"]},
-    "calendar": {"screens": ["01-month", "02-agenda"]},
-    "contacts": {"screens": ["01-contacts", "02-contact"]},
-    "photos":   {"screens": ["01-library", "02-collections"]},
-    "fit":      {"screens": ["01-home", "03-workout"]}
+    "control":  {"device": "iphonehero", "screens": ["02-protected", "04-add-device"]},
+    "drive":    {"device": "iphonehero", "screens": ["01-files", "03-backup"]},
+    "calendar": {"device": "iphonehero", "screens": ["01-month", "02-calendars"]},
+    "contacts": {"device": "iphonehero", "screens": ["01-contacts", "03-verify"]},
+    "photos":   {"device": "iphonehero", "screens": ["01-library", "04-editor"]},
+    "fit":      {"device": "iphonehero", "screens": ["01-home", "03-workout"]}
   }
 }

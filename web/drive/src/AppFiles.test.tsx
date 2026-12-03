@@ -82,6 +82,17 @@ describe('Drive files — + New', () => {
     await waitFor(() => expect(createFolder).toHaveBeenCalledWith('/Docs/Taxes'))
   })
 
+  it.each(['.', '..', 'x\\..\\y'])('refuses a folder named %s and says why', async (name) => {
+    listFiles.mockResolvedValue([])
+    renderApp()
+    await userEvent.click(screen.getByRole('button', { name: '+ New' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'New folder' }))
+    await userEvent.type(screen.getByLabelText('Folder name'), name)
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByText('“.” and “..” can’t be used as names.')).toBeInTheDocument()
+    expect(createFolder).not.toHaveBeenCalled()
+  })
+
   it('recreates a picked folder’s tree, parents before children', async () => {
     listFiles.mockResolvedValue([])
     createFolder.mockResolvedValue(true)

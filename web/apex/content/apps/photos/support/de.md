@@ -8,7 +8,7 @@
 # Papierkorb legen, Mehr, Info, Albumoptionen, Speicher verwalten, Einrichten); the rest of the iOS
 # app and almost all of Android Photos (photos-shared-ui values-de holds only the Control walls)
 # still show English: those labels stay in English, in bold, with a German gloss in parentheses on
-# first use — the Android storage banner (RealmStorageBannerHost) included. Control's labels as on Contacts' German page. ⚠ The iOS screenshots are English
+# first use — the Android storage banner (ui-core RealmStorageStrip) included. Control's labels as on Contacts' German page. ⚠ The iOS screenshots are English
 # captures, so their alt texts name the English labels.
 app: photos
 name: Tenshu Photos
@@ -74,6 +74,13 @@ Auf dem iPhone und iPad sichert Photos selbst nichts: Das macht Tenshu Drive.
    wiederherstellen, endgültig löschen oder den ganzen Papierkorb leeren.
    ![Sammlungen in Tenshu Photos: Favoriten, Duplikate, Alben mit ihren Titelbildern, die Jahre und der Papierkorb](shot:02-collections)
 9. **Suche.** Tippe auf **Suche** und gib einen Teil eines Dateinamens ein, etwa `IMG_74`.
+10. **Gruppiere Fotos nach Personen (optional).** Ab iOS 26 kann Photos die Personen in deinen
+    Fotos unter **Sammlungen** → **Personen & Haustiere** zeigen. Das ist aus, bis du es
+    einschaltest: Öffne in Photos **Einstellungen** → **Modelle**, lade das Gesichtsmodell
+    herunter, öffne **Fotos nach Personen gruppieren** und schalte es für dieses iPhone ein.
+    Personen erscheinen, nachdem Photos deine Fotos durchgesehen hat. Das tut es, wenn das iPhone
+    nicht benutzt wird und lädt, oder sofort, wenn du auf **Jetzt indexieren** tippst. Um einen
+    Namen zu korrigieren, öffne die Person und tippe auf **Umbenennen**.
 :::
 
 ::: android
@@ -158,6 +165,12 @@ Auf dem iPhone und iPad sichert Photos selbst nichts: Das macht Tenshu Drive.
   du auswählst, und Photos zeigt sie aus deiner verschlüsselten Mediathek.
   {source: photos-ios/project.yml | Kein PhotoKit und keine Begründung für den Zugriff auf die Fotomediathek}
   {source: store/photos/privacy-label.md | „Photos selbst liest keine Fotomediathek“}
+- **Das Gruppieren nach Personen geschieht auf deinem iPhone, und erst, wenn du es einschaltest.**
+  Photos findet und vergleicht die Gesichter auf dem Gerät, mit Apples Vision und einem
+  Gesichtsmodell, das es von Tenshu lädt. Was es über ein Gesicht lernt, verlässt dein iPhone nie.
+  Die Namen, die du Personen gibst, liegen in deiner verschlüsselten Mediathek, wie deine Alben.
+  {source: docs/sync/threat-model.md | Bedrohungsmodell A40: Gesichtsmerkmale bleiben auf dem Gerät; Namen von Personen sind verschlüsselte Realm-Daten}
+  {source: docs/proposals/ios-face-grouping.md | Gesichter auf iOS: Apple Vision und AuraFace auf Core ML, Zustimmung mit zwei Schaltern}
 :::
 
 ::: android
@@ -218,12 +231,11 @@ Das Foto ist in deiner Mediathek, aber sein Bild hat dieses iPhone noch nicht er
 an, sobald das Gerät, das es gesichert hat, es hochgeladen hat und beide Geräte online sind. Jenes
 Gerät braucht einen Speicherplan (siehe unten).
 
-### Photos zeigt „Not syncing — this device has no storage plan“
+### Photos zeigt „Not syncing. This device has no storage plan“
 
-(„Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“.) Der Hinweis oben in Photos
-sagt, dass deine Dateien auf diesem Gerät bleiben: Auf dem iPhone und iPad steht er in jeder
-Tenshu-App gleich da, und hier sind deine Fotos gemeint. Sie sind sicher, können deine anderen
-Geräte aber noch nicht erreichen. Tippe auf **Speicher verwalten**, um Tenshu Control zu öffnen,
+(„Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“.) Der Hinweis oben in Photos
+sagt, dass deine Daten auf diesem Gerät bleiben, hier also deine Fotos. Sie sind sicher, können deine anderen
+Geräte aber noch nicht erreichen. Tippe auf **Speicher einrichten**, um Tenshu Control zu öffnen,
 und wähle dort einen Speicherplan (siehe unten).
 
 ### Photos zeigt „Storage full“
@@ -248,19 +260,17 @@ sind. **Places** (Orte) zeigt die Orte, die Tenshu Timeline synchronisiert hat.
 :::
 
 ::: android
-### Photos zeigt „Not syncing — this device has no storage plan“
+### Photos zeigt „Not syncing. This device has no storage plan“
 
-(„Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“.) Deine Fotos sind auf diesem
-Gerät sicher, können deine anderen Geräte aber noch nicht erreichen. Tippe auf **Set up storage**
-(Speicher einrichten) oder öffne Tenshu Control und wähle unter **Dienste** einen
+(„Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“.) Deine Fotos sind auf diesem
+Gerät sicher, können deine anderen Geräte aber noch nicht erreichen. Tippe auf **Speicher einrichten** oder öffne Tenshu Control und wähle unter **Dienste** einen
 Speicherplan. Der kostenlose Plan braucht eine bestätigte E-Mail-Adresse. Ein Einlösecode
 funktioniert auch ohne.
 
 ### Photos zeigt „Storage full“
 
 („Speicher voll“.) Deine Fotos bleiben auf diesem Gerät und nichts wird gelöscht, aber neue Fotos
-können nicht synchronisiert werden. Schaffe Platz oder tippe auf **Manage storage** (Speicher
-verwalten) und wähle in Tenshu Control unter **Dienste** einen größeren Plan.
+können nicht synchronisiert werden. Schaffe Platz oder tippe auf **Speicher verwalten** und wähle in Tenshu Control unter **Dienste** einen größeren Plan.
 
 ### Photos sagt, es sei neuer oder älter als Tenshu Control
 

@@ -27,15 +27,16 @@ crash-reporting dependency in `photos-ios` or `tenshu-sdk-ios-photos`.
 |---|---|---|
 | User Content → Photos or Videos | not collected: Photos shows what Drive's backup put in the realm, which leaves a device only encrypted. Photos itself reads no photo library (no PhotoKit; no `NSPhotoLibraryUsageDescription`) | `photos-ios/project.yml`; House Rule 1 |
 | Search History | not collected: search matches file names, and tags another device wrote and sync delivered, in the local replica; the query never leaves the device | `photos-ios/Sources/SearchScreen.swift`; `PhotoSearchViewModel.kt` |
-| Sensitive Info / Other User Content (on-device labels, embeddings, faces) | not collected — and not made in the shipping build: on-device AI is off (`TENSHU_PHOTOS_ON_DEVICE_AI = NO`), so there is no indexing, no face grouping (PIO-8) and no Models row. Where it is switched on, inference runs on the device (Core ML) and the results are stored in the encrypted realm | `photos-ios/project.yml`; `inference-service.md` |
+| Sensitive Info / Other User Content (on-device labels, embeddings, faces) | not collected: on-device AI is on in the shipping build since 2026-11-27 (`TENSHU_PHOTOS_ON_DEVICE_AI = YES`), on iOS 26 or later with enough memory, and only after the user downloads the model and switches the feature on in Photos' Settings → Models. Search by description, pets and faces are indexed on the device (Core ML, Apple Vision for faces); the vectors and face templates stay in Photos' own container on that device, and nothing about them leaves it. Face grouping is on since 2026-11-29 (`TENSHU_PHOTOS_FACES = YES`), off until the user turns it on. ⚠ A **name** the user gives a person is realm data (threat model A40): it syncs end-to-end encrypted like an album name, so under the E2EE reading above it is not collected either | `photos-ios/project.yml`; `inference-service.md`; `ios-on-device-inference.md` |
 | Diagnostics | not collected: `:diagnostics` is device-local | `diagnostics/.../LogItem.kt` |
 | Everything else | not collected | `scripts/ios-archive.sh` `allowed_sensitive_for` (AVFoundation only) |
 
-The shipping build downloads no model (the Models row exists only with on-device AI on). Where it is on,
-the model files come from Tenshu's own CDN (`models.service.tenshu.app`) and only when the user asks
-for them in the settings (as the privacy policy says, `web/apex/support-pages/privacy.ts`, "Maps and
-models from our servers"); the request carries no user data beyond what any download does (IP address,
-see item 2). ⚠ Re-derive this file the day the flag turns on.
+The shipping build downloads a model only when the user asks for one under Settings → Models (on
+since 2026-11-27). The files come from Tenshu's own CDN (`models.service.tenshu.app`), as the privacy
+policy says (`web/apex/support-pages/privacy.ts`, "Maps and models from our servers"); the request
+carries no user data beyond what any download does (IP address, see item 2). Re-derived 2026-11-29 for
+`TENSHU_PHOTOS_FACES = YES`: the face model is one more download of the same kind, and person names
+are the one face artifact that leaves the device, end-to-end encrypted.
 
 ## ⚖️ Open — answers that need a decision before they are entered
 

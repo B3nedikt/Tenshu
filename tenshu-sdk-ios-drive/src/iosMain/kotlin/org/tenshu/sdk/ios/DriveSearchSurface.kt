@@ -1,6 +1,8 @@
 package org.tenshu.sdk.ios
 
 import app.tenshu.drive.data.FilesRepository
+import app.tenshu.drive.data.DocumentTextSource
+import app.tenshu.drive.data.PictureSearchSource
 import app.tenshu.drive.ui.common.search.FilesSearchBarViewModel
 
 /**
@@ -25,6 +27,11 @@ object DriveSearchSurface {
     /** The search bar over the installed repository. */
     fun search(): FilesSearchBarViewModel = search(DriveReadSurface.installedRepository())
 
+    /**
+     * ⚠⚠ [PictureSearchSource.NotBuiltHere], in so many words: this shell's client does not
+     * register the inference service, and reaching it would throw at `getService`. Picture hits
+     * arrive here with the iOS slice of `drive-content-search.md`, not by flipping this argument.
+     */
     fun search(repository: FilesRepository): FilesSearchBarViewModel =
-        FilesSearchBarViewModel(repository)
+        FilesSearchBarViewModel(repository, PictureSearchSource.NotBuiltHere, DocumentTextSource.NotBuiltHere)
 }

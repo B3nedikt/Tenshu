@@ -86,7 +86,7 @@ class MultiRealmPullIsolationTest {
         // The shared block decrypted under the shared keys and applied.
         val applied = fixture.proxy.executionContext.database.getData(sharedDataId) as? SyntheticTestData
         assertNotNull(applied, "shared-realm block must apply when pulled under its own keys")
-        assertEquals("shared.txt", applied.name.get())
+        assertEquals("shared-1::shared.txt", applied.name.get())
         assertEquals(7L, applied.value.get())
 
         // The shared realm's own cursor advanced (relay arrival seq = 1)…
@@ -376,7 +376,7 @@ class MultiRealmPullIsolationTest {
         // mirroring `SyncObserver.generateSyncBlock`'s wire shape exactly.
         val entity = Entity.create<SyntheticTestData>(
             context = proxy.tContext,
-            composite = SyntheticTestData.Factory.create(proxy.tContext, name = "shared.txt", value = 7L),
+            composite = SyntheticTestData.Factory.create(proxy.tContext, name = "shared-1::shared.txt", value = 7L),
             properties = emptyMap(),
         )
         val sharedDataId = proxy.executionContext.getDataId(entity)!!

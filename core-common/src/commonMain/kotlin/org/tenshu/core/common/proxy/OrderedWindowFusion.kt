@@ -353,9 +353,9 @@ internal fun classifySortKey(
         val field = elementSchema.values.toList().firstOrNull { it.id.get() == id }
             ?: return null
         if (field.isParameterized) return null
-        // Optional fields fall through: the unfused per-element read (`getField`)
-        // rejects them, and the fusion must not be more permissive than the path
-        // it replaces.
+        // Optional fields fall through to the unfused path, which reads an absent one as no key
+        // (`AbsentFieldException` in `extractListKey`); the fused read does not, so it must not
+        // take them.
         if (field.isOptional.get()) return null
         if (tail.isEmpty()) return SortKeyAccess.Field(id)
         val transforms = tail.map { step ->

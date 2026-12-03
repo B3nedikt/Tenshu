@@ -22,6 +22,7 @@
 // logged, not taken silently: a refusal that happens on *every* file is a defect, and the
 // silence is what hid one for weeks (`tech-debt.md`, 2026-09-01).
 
+import i18n from '../i18n'
 import { closeContentStream, getData, openContentStream, readContentRange } from './proxy'
 import { STREAM_RESPONSE_WINDOW } from './streamProtocol'
 
@@ -77,7 +78,7 @@ export async function streamToDisk(
   } catch (error) {
     // The user dismissing the picker is an AbortError, and is not a failure to report.
     if (error instanceof DOMException && error.name === 'AbortError') return { kind: 'cancelled' }
-    return { kind: 'failed', reason: 'Could not open the save dialog.' }
+    return { kind: 'failed', reason: i18n.t('download.saveDialog') }
   }
 
   const writable = await handle.createWritable()
@@ -125,7 +126,7 @@ export async function streamToDisk(
   } catch {
     // ⚠ Abort rather than close: closing would publish a truncated file that looks complete.
     await writable.abort().catch(() => undefined)
-    return { kind: 'failed', reason: "Couldn't download this file." }
+    return { kind: 'failed', reason: i18n.t('download.failed') }
   }
 }
 

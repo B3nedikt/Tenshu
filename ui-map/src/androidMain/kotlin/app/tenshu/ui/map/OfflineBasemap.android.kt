@@ -106,7 +106,7 @@ actual fun OfflineBasemap(
                     maxLongitude = cameraPos.first,
                 )
                 if (streamSource != null) {
-                    buildStreamedPartial(context, streamSource, cameraPos.first, cameraPos.second)
+                    buildStreamedPartial(context.cacheDir, streamSource, cameraPos.first, cameraPos.second)
                         ?: resolveTilePath(context, regionBundlePath, target)
                 } else {
                     resolveTilePath(context, regionBundlePath, target)

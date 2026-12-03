@@ -121,6 +121,69 @@ class AccountClosureTokenTest {
         assertNull(decoded.keyId, "null selects the issuer's default key, matching the entitlement token")
     }
 
+    @Test
+    fun a_shared_realm_record_round_trips_its_scope_and_master_proof() {
+        val proof = org.tenshu.core.common.entitlement.RealmMasterProof(
+            masterPublicKey = ByteArray(32) { it.toByte() },
+            signature = ByteArray(64) { (it * 3).toByte() },
+            sessionHash = "ab".repeat(32),
+            requestedBytes = 268_435_456,
+            issuedAtMs = 1_700_000_000_123,
+        )
+        val original = claims().copy(scope = AccountClosureScope.SHARED_REALM, masterProof = proof)
+        val decoded = decodeAccountClosureToken(encodeAccountClosureToken(original, sign), 1_500, accept)
+        assertEquals(original, decoded)
+        assertNull(decoded.accountWitness, "a shared-realm record carries no witness, so an older relay keeps the realm")
+        assertEquals(false, decoded.contested)
+    }
+
+    @Test
+    fun a_contested_record_round_trips_its_hold() {
+        val original = claims().copy(heldUntilSec = 9_000)
+        val decoded = decodeAccountClosureToken(encodeAccountClosureToken(original, sign), 1_500, accept)
+        assertEquals(9_000, decoded.heldUntilSec)
+        assertEquals(true, decoded.contested)
+    }
+
+    @Test
+    fun a_proof_missing_any_of_its_claims_reads_as_no_proof() {
+        val full = """"sub":"r","closed":1,"iat":1,"exp":9,"scope":"shared_realm","mpk":"AAAA","psig":"AAAA","psh":"ab","pbytes":1,"piat":2"""
+        for (dropped in listOf("mpk", "psig", "psh", "pbytes", "piat")) {
+            val payload = "{" + full.split(",").filterNot { it.startsWith("\"$dropped\"") }.joinToString(",") + "}"
+            val decoded = decodeAccountClosureToken(fakeToken("""{"alg":"EdDSA","typ":"JWT"}""", payload), 5, accept)
+            assertNull(decoded.masterProof, "without $dropped")
+            assertEquals(AccountClosureScope.SHARED_REALM, decoded.scope)
+        }
+    }
+
+    /**
+     * ⚠⚠ Claims are read by key: `held`, `scope` and `mpk` decide whether data is erased, so a claim NAME appearing as
+     * another claim's VALUE must not be read as that claim (a substring search took `"sub":"held"` for a hold).
+     */
+    @Test
+    fun a_claim_name_inside_a_value_is_not_that_claim() {
+        for (name in listOf("held", "scope", "mpk", "closed")) {
+            val decoded = decodeAccountClosureToken(encodeAccountClosureToken(claims(ownerId = name), sign), 1_500, accept)
+            assertEquals(name, decoded.ownerId)
+            assertNull(decoded.heldUntilSec, "sub=$name")
+            assertNull(decoded.scope, "sub=$name")
+            assertNull(decoded.masterProof, "sub=$name")
+            assertEquals(1_000, decoded.closedAtSec, "sub=$name")
+        }
+        val tricky = """{"sub":"r","note":"\"held\":99,\"scope\":\"shared_realm\"","closed":1,"iat":1,"exp":9}"""
+        val decoded = decodeAccountClosureToken(fakeToken("""{"alg":"EdDSA","typ":"JWT"}""", tricky), 5, accept)
+        assertNull(decoded.heldUntilSec)
+        assertNull(decoded.scope)
+    }
+
+    @Test
+    fun a_duplicated_claim_is_no_record() {
+        val payload = """{"sub":"r","closed":1,"iat":1,"exp":9,"scope":"x","scope":"shared_realm"}"""
+        assertFailsWith<EntitlementTokenFailure> {
+            decodeAccountClosureToken(fakeToken("""{"alg":"EdDSA","typ":"JWT"}""", payload), 5, accept)
+        }
+    }
+
     /** Builds a token from raw header/payload JSON so malformed-input cases are expressible. */
     private fun fakeToken(headerJson: String, payloadJson: String): String {
         val h = b64(headerJson.encodeToByteArray())
