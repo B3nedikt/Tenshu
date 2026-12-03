@@ -43,4 +43,5 @@ object UnownedFaceTemplateStore : FaceTemplateStore {
     override suspend fun clear() = Unit
     override suspend fun rejections(): List<FaceRejection> = emptyList()
     override suspend fun reject(rejections: List<FaceRejection>): Int = 0
+    override suspend fun renameRejections(from: String, to: String): Int = 0
 }

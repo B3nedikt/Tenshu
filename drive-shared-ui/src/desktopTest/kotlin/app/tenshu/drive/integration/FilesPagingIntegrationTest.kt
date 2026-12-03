@@ -150,7 +150,7 @@ class FilesPagingIntegrationTest {
         val snapshot: List<FileModel> =
             filesRepository.getFilesPaged("/").settledItemsWithTimeline()
         val folderRow = snapshot.filterIsInstance<FileModel.Folder>().single { it.name == "docs" }
-        assertEquals("4 files", folderRow.subLine)
+        assertEquals("4 items", folderRow.subLine)
         assertTrue(snapshot.any { it.name == "loose.txt" }, "file rows must survive the Folder-only relation")
     }
 

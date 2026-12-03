@@ -3,10 +3,12 @@ package org.tenshu.mia.proxy
 import org.tenshu.core.common.proxy.executor.OperationImplementation
 import org.tenshu.mia.AskMia
 import org.tenshu.mia.ConfirmMiaAction
+import org.tenshu.mia.PreviewMiaHit
 import org.tenshu.mia.ReplyToMia
 import org.tenshu.mia.plan.MiaActionOffer
 import org.tenshu.mia.proxy.impl.AskMiaImplementation
 import org.tenshu.mia.proxy.impl.ConfirmMiaActionImplementation
+import org.tenshu.mia.proxy.impl.PreviewMiaHitImplementation
 import org.tenshu.mia.proxy.impl.ReplyToMiaImplementation
 
 /**
@@ -49,6 +51,8 @@ fun miaServiceProxyImplementationFactory(
             actions = actions,
             ask = AskMiaImplementation(actions = actions, actionOffer = actionOffer, photoSearch = photoSearch, newToken = newId),
         )
+        // §27: shares the registry the answers cited their files into.
+        PreviewMiaHit.ID -> PreviewMiaHitImplementation(actions = actions)
         else -> null
     }
 

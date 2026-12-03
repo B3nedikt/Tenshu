@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Mia
+Comment=Ask about your Tenshu data
+Comment[de]=Fragen zu deinen Tenshu-Daten
+Exec=/opt/tenshu/mia/bin/TenshuMia
+TryExec=/opt/tenshu/mia/bin/TenshuMia
+Icon=app.tenshu.mia
+Terminal=false
+Categories=Utility;
+StartupWMClass=app-tenshu-mia-MainKt

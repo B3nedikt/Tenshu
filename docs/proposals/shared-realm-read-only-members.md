@@ -105,6 +105,11 @@ Allowed for viewers: `/sync/changes` (including recording the viewer's signed ti
 `/sync/log`, content `GET`, grant pickup, and self-removal (§D6). The check sits beside the
 T-GR-08 guard and reuses `isMemberDevice`.
 
+⚠⚠ *Built ahead for every member, 2026-11-23 (threat model T-GR-10, `refuseMemberWrite`):* no member device can
+write yet, since no role exists to allow it, and the answer is **`402`**. An installed client's drain stops on
+`402` but retries a `403` per block on every tick. RO-1 must let `EDITOR` through this guard, and may move a
+viewer to `403 READ_ONLY_MEMBER` only once every supported client treats that as terminal (D5).
+
 ### D4. Client enforcement — authored blocks
 
 Every block emitted into a **shared** realm wraps its payload, **inside the encryption**, in
@@ -315,6 +320,7 @@ shipping independently.
 | Editor corrupts content | possible, relay-attributable only | unchanged | still possible, **peer-attributable** |
 | Owner device compromised | full compromise | unchanged (accepted) | unchanged (accepted) |
 | Viewer evicts devices (T-GR-08) | stopgap guard | viewer can't push tombstones at all | — |
+| Key holder + relay forge a content-plane manifest (T-R-09) | possible | **still possible** | **still possible** (see below) |
 
 Amendments, landing with the code (House Rule 2):
 
@@ -322,6 +328,14 @@ Amendments, landing with the code (House Rule 2):
 - A12's attribution claim is corrected (done with this proposal).
 - A new entry for the authored-block check, and its residual: an editor's pre-downgrade blocks,
   pending §8 Q1.
+
+⚠⚠ **Open gap: authored blocks do not cover content-plane manifests.** A manifest is a content blob,
+not a `SyncBlock`, and is authenticated only by the realm key. Readers now refuse a manifest whose
+`fileId` differs from the id they asked for (T-R-09, 2026-11-22), which stops a relay with no keys
+swapping two files. It does not stop a **viewer, or a removed member holding a retired key**, working
+with the relay to forge a manifest with the right `fileId`, so "Can view" is not yet a guarantee about
+file **bytes** against a hostile relay, even after RO-3. Closing it needs an author signature on the
+manifest, verified against the writer credentials, and is a wire change (§7).
 
 ## 6. Phases
 
@@ -345,6 +359,9 @@ Each must be refused for viewers (D5) and signed for editors (D4) before RO-3 en
 - [x] `SharedRealmGrantManager.accept` → own `Member` row — gone: D7 is built, so the owner writes every `Member` row
 - [ ] Drive file create / rename / move / delete inside a shared folder
 - [ ] content `PUT` / `declare` / `reap` from a member (`SharedRealmContentBlobStoreFactory`)
+- [ ] ⚠⚠ content-plane **manifests** (`emitFileContent`, `shareContentToRealm`): not `SyncBlock`s, so
+      RO-2/RO-3 as designed do not sign or verify them. Readers must verify an author before RO-3 can
+      claim a viewer cannot change file bytes (§5, T-R-09)
 - [ ] derived data minted on a member device for shared files: thumbnails
       (`drive-synced-thumbnails.md`), previews, inference labels. A viewer's device must keep
       these local, never push them into the realm.

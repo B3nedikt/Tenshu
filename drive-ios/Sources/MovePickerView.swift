@@ -7,7 +7,8 @@ import TenshuSdk
 // mirroring the Files list.
 struct MovePickerView: View {
     let sourcePath: String
-    var onMoved: () -> Void
+    /// The move landed; carries what it did, for the caller's "Moved to …" and *Undo*.
+    var onMoved: (MovedBatch?) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -20,9 +21,9 @@ struct MovePickerView: View {
         }
     }
 
-    private func handleMoved() {
+    private func handleMoved(_ batch: MovedBatch?) {
         dismiss()
-        onMoved()
+        onMoved(batch)
     }
 }
 
@@ -30,11 +31,11 @@ struct MovePickerLevel: View {
     let sourcePath: String
     let folderPath: String
     var onClose: () -> Void
-    var onMoved: () -> Void
+    var onMoved: (MovedBatch?) -> Void
 
     @StateObject private var model: MoveModel
 
-    init(sourcePath: String, folderPath: String, onClose: @escaping () -> Void, onMoved: @escaping () -> Void) {
+    init(sourcePath: String, folderPath: String, onClose: @escaping () -> Void, onMoved: @escaping (MovedBatch?) -> Void) {
         self.sourcePath = sourcePath
         self.folderPath = folderPath
         self.onClose = onClose
@@ -70,6 +71,16 @@ struct MovePickerLevel: View {
                     .padding()
                     .background(.bar)
                     .accessibilityIdentifier("move-error")
+            } else if !model.canMoveHere {
+                // A disabled "Move Here" with no reason reads as a broken one. Keyed on `canMoveHere`
+                // alone, not the button's `|| isMoving`: a running move is not a reason to explain.
+                Text("Already in this folder.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .background(.bar)
+                    .accessibilityIdentifier("move-already-here")
             }
         }
         .navigationTitle(model.title)
@@ -84,7 +95,7 @@ struct MovePickerLevel: View {
             }
         }
         .task { await model.observe() }
-        .onChange(of: model.moved) { moved in if moved { onMoved() } }
+        .onChange(of: model.moved) { moved in if moved { onMoved(model.movedBatch) } }
     }
 
     /// The view model reports a stable token; the UI owns the copy (ADR 0016). The Compose twin
@@ -98,6 +109,8 @@ struct MovePickerLevel: View {
             return "This item is still syncing to this device. Try again shortly."
         case MovePickerViewModel.companion.ERROR_MOVE_NEEDS_LOCAL_BYTES:
             return "You're offline and this item isn't downloaded. Download it first, or move it once you're online."
+        case MovePickerViewModel.companion.ERROR_NAME_IS_RESERVED:
+            return "This item, or something inside it, is named “.” or “..”. Rename it before moving it."
         default:
             return "Couldn't move the item. Please try again."
         }
@@ -116,6 +129,7 @@ final class MoveModel: ObservableObject {
     @Published var canMoveHere: Bool
     @Published var isMoving: Bool = false
     @Published var moved: Bool = false
+    @Published var movedBatch: MovedBatch?
     @Published var errorMessage: String?
     let title: String
 
@@ -149,6 +163,7 @@ final class MoveModel: ObservableObject {
         for await state in bound.viewModel.uiState {
             canMoveHere = state.canMoveHere
             isMoving = state.isMoving
+            movedBatch = state.movedBatch
             moved = state.moved
             errorMessage = state.errorMessage
         }

@@ -114,7 +114,7 @@ class PhotosFaceBindingTest {
 
     private val eightGigabytes = 8L * 1024 * 1024 * 1024
 
-    private fun inputs(ai: Boolean = true, faces: Boolean = true, os: Int = 17, memory: Long = eightGigabytes) =
+    private fun inputs(ai: Boolean = true, faces: Boolean = true, os: Int = 26, memory: Long = eightGigabytes) =
         PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = ai, osMajorVersion = os, physicalMemoryBytes = memory, facesBuildFlag = faces)
 
     /** The realm the device is on; a test moves it. */
@@ -207,7 +207,7 @@ class PhotosFaceBindingTest {
 
     @Test
     fun eachStaticGateKeepsTheFaceBackendOutWithBothFlagsOn() = runBlocking {
-        assertNoFaceBackend(photos(onDeviceAi = inputs(os = 16)), "iOS 16")
+        assertNoFaceBackend(photos(onDeviceAi = inputs(os = 25)), "iOS 25")
         val below: Long = AiStaticGates.PLACEHOLDER_MIN_PHYSICAL_MEMORY_BYTES - 1
         assertNoFaceBackend(photos(onDeviceAi = inputs(memory = below)), "too little memory")
         assertFalse(PhotosOnDeviceAi.facesAdmitted(aiBuildFlag = true, facesBuildFlag = true, osMajorVersion = 26, physicalMemoryBytes = below))

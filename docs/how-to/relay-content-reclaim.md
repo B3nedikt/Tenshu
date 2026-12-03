@@ -100,6 +100,9 @@ the lifecycle machinery works.
    - ⚠ Archived bytes are **outside** the relay's `content_blob` index, so they do not count against
      the owner's quota. The quota comes back at drain time, as intended.
 5. **Know the owner id** (realm `owner_id`) whose garbage you are reclaiming. Every call is scoped to it.
+   ⚠⚠ **Never a shared realm's id** until SL-4 ships realm descriptions (`shared-realm-lifecycle.md` §4.2). A shared
+   realm describes nothing, so every blob in it is a candidate: its chunks, its manifests, and the key-scoped manifest
+   copies a rotation writes (§5.6), which are what a member invited after a removal reads.
 6. **The maintainer approves the plan**: its candidate count, its bytes and its digest.
 
 ## Verification: what tells us the machinery works (not gates)

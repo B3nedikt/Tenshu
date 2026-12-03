@@ -1,11 +1,22 @@
 package org.tenshu.core.common.proxy
 
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.tenshu.core.PureOperationRunner
+import org.tenshu.core.common.proxy.db.RetryableStoreRefusal
+import org.tenshu.core.common.proxy.db.StoreHandleFenced
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.core.TContext
@@ -62,8 +73,25 @@ class ClientRegistry(
      * that stands up a scheduler per pass — so each host opts in once it has checked, rather than
      * inheriting it from a core default. It also keeps every existing caller (JS runtime, system
      * tests, plain test registries) byte-for-byte unchanged.
+     *
+     * Every context this registry mints carries the choice
+     * ([ExecutionContext.hostMintsSystemSession]), so a host's initialisation can tell the context
+     * that owns the process's work from an app's ([ExecutionContext.ownsProcessWork]).
      */
-    private val mintSystemSession: Boolean = false,
+    val mintSystemSession: Boolean = false,
+    /**
+     * One step of a wait for the system session's mint, for a host where the thread inside that
+     * initialisation can be stopped by something only the waiting thread can lift. Called again
+     * and again while another thread holds the mint, so it must pause briefly and return.
+     *
+     * ⚠⚠ iOS binds it (Control): a worker inside the initialisation parks at the shared store's
+     * gate when the process loses its protection, and the gate is reopened from the main thread.
+     * A main thread blocked on the mint would never reopen it. With this set, no thread blocks
+     * on the mint: each waits in steps, and the main thread's step asks for the protection
+     * itself, as its own refused access would. `null`: a waiter blocks, which is right for a host
+     * whose initialisation never waits on another thread.
+     */
+    val systemMintWait: (() -> Unit)? = null,
 ) {
     companion object {
         /**
@@ -71,6 +99,12 @@ class ClientRegistry(
          * one: real ids are package names, which cannot contain `/`.
          */
         const val SYSTEM_CLIENT_ID = "tenshu/proxy/system"
+
+        /** How often [shutdownAndJoin] looks again for a system initialisation to have ended. */
+        private const val SYSTEM_MINT_POLL_MS = 10L
+
+        /** How far a failure's cause chain is followed; a bound, in case it loops. */
+        private const val MAX_CAUSE_DEPTH = 16
     }
 
     private data class ClientSession(
@@ -190,6 +224,16 @@ class ClientRegistry(
         }
     }
 
+    /** [drain], leaving the entry under [kept] (if any) published; returns what was taken out. */
+    private fun <V> AtomicReference<Map<String, V>>.drainExcept(kept: String?): Map<String, V> {
+        if (kept == null) return drain()
+        while (true) {
+            val current = load()
+            val staying = current.filterKeys { it == kept }
+            if (compareAndSet(current, staying)) return current - kept
+        }
+    }
+
     /**
      * Set by the *final* teardown paths ([shutdown] / [shutdownAndJoin]) —
      * after them the process is exiting (or the test world is being disposed),
@@ -204,13 +248,12 @@ class ClientRegistry(
     /**
      * The proxy's own session — one [ExecutionContext] belonging to **no client**
      * (`drive-upload-progress.md` P7). Proxy-owned subsystems whose lifetime is the *process*, not
-     * any app's binding, run here: the sync runtime (`SyncRuntimeHolder`).
+     * any app's binding, run here: the sync engine (`SyncEngineHolder`).
      *
      * ## Why a session that belongs to no client
      *
      * Run per client session, `initSyncService` puts the sync scheduler on whichever app happened
-     * to connect first, and it **dies when that app disconnects**. Re-electing a new runtime at the
-     * next session init bounds the damage, but re-election is churn: the runtime cannot outlive its
+     * to connect first, and it **dies when that app disconnects**: the runtime cannot outlive its
      * context, and every client context belongs to a client. Handing the scheduler a
      * longer-lived *scope* does not help — `destroy()` clears the observer/stream registries and
      * `quiesceSessions` destroys every session's context, and the teardown KDoc on
@@ -222,9 +265,9 @@ class ClientRegistry(
      * Created lazily on first use (never at construction — [initialization] resolves DI
      * collaborators, and running it while this registry's own singleton is still being built is a
      * re-entrancy trap), kept **out of [clients]** so [unregisterClient] and [quiesceSessions]
-     * cannot reach it, and destroyed only by [shutdown] / [shutdownAndJoin]. So it survives every
-     * app disconnect and every service teardown that keeps the process alive — which is precisely
-     * the window a client-owned sync runtime dies in.
+     * cannot reach it, and destroyed only by [shutdown] / [shutdownAndJoin], after every client
+     * session. So it survives every app disconnect and every service teardown that keeps the
+     * process alive — which is precisely the window a client-owned sync engine dies in.
      *
      * ⚠ [onSessionEstablished] is deliberately **not** fired for it: that hook writes an app
      * registration, and the proxy is not an app.
@@ -236,42 +279,233 @@ class ClientRegistry(
      * [closed], so a late caller degrades rather than resurrecting proxy loops against dropped
      * collaborators.
      *
-     * ⚠ Check-then-act without a lock, matching [getExecutionContext]'s discipline. ⚠⚠ "The
-     * binder/socket thread is the only caller" holds for the transports and not for the
-     * in-process client, which calls [getExecutionContext] from whichever thread runs the op — so
-     * two first calls CAN mint twice (`ClientRegistryConcurrencyTest`). What makes a mint safe is
-     * not a lock but the publish being a compare-and-set, with the loser torn down before it runs
-     * [initialization]: see [mintSession]. This path has the same shape.
+     * ⚠⚠ **The mint and its initialisation are one critical section** ([systemMintLock]). A
+     * session is published before its initialisation runs ([mintSession]), so without the lock a
+     * second thread would be handed the system session while its hook was still running, mint its
+     * own client session and run that session's hook to the end first. Process-scoped subsystems
+     * elect on whichever context initialises first (`SyncEngineHolder`), so the sync engine
+     * would land on a client. A caller on another thread therefore waits here until the system
+     * session's initialisation has returned.
+     *
+     * ⚠ The lock is reentrant because the hook re-enters on its own thread ([mintSession]'s
+     * KDoc): that caller gets the session whose initialisation it is inside, which is the only
+     * answer that does not deadlock. So the guarantee is for other threads; work the hook starts
+     * synchronously on its own thread is not held back.
+     *
+     * ⚠ It blocks, and it is held for one whole initialisation. The same threads already block
+     * for the runtime build (`SyncEngineHolder.electionLock`); this is that wait, moved earlier.
+     *
+     * ⚠⚠ **An initialisation that throws is final for this registry, unless the store refused it
+     * (below).** The half-built session is unpublished and torn down, and this call and every
+     * later one throws, so [getExecutionContext] throws for every app too. Handing the
+     * half-built session out instead would be silent: an app's first request would fail at the
+     * runtime refusal and its second would be served by a session with no sync observer, whose
+     * saves are never sealed. It is not tried again either, because work the failed hook started
+     * on other threads is waiting on this lock and would each run the hook once more, back to
+     * back.
+     *
+     * ⚠⚠ **Two failures are not final, both the store's, and both only iOS's shared store
+     * throws.**
+     *
+     * **A fence** ([StoreHandleFenced]: the not-ready stand-in, a fenced handle). Such a graph can
+     * save nothing, its host has stopped it or is about to, and it is replaced by a rebuilt graph
+     * with a registry of its own, or stays the process's stand-in. Until then its ops must go on
+     * answering (reads absent, writes a typed refusal), from callers that do not expect the
+     * session lookup to throw. So the half-built system session is torn down, and **from then on
+     * this registry is a host without a system session, in every respect**: this answers `null`,
+     * no system session is minted again, and every context minted afterwards carries
+     * `hostMintsSystemSession = false` ([hostsSystemSession]). Each client's initialisation meets
+     * the same refusal, which its first caller sees, and its session stays published for the
+     * callers after it.
+     * ⚠ **The invariant this rests on: a fence is for good for this registry's store.** It holds
+     * by the store's contract. If a store ever served again after a fence, a client's
+     * initialisation would run to its end and build the sync engine on that client's session,
+     * which is what a host without a system session does. That is why the contexts are minted
+     * with the flag off: with it on, that initialisation would be refused the runtime and leave
+     * a published session with no sync observer, whose saves are never sealed.
+     *
+     * **A refusal that may lift** ([RetryableStoreRefusal]: an admission deferred, an unverified
+     * `-wal` reset, a closed gate, a failed statement). Nothing was fenced, so no rebuild follows
+     * and nothing but a later attempt can recover. The half-built system session is torn down,
+     * **this call throws the store's own refusal, and the next call mints again** on a new
+     * context. No client session is minted meanwhile: without a system session its
+     * initialisation could not be given a runtime. ⚠ So every call throws until a mint succeeds
+     * or meets a fence, and each attempt runs the initialisation up to the access that is
+     * refused. A second attempt finds what the first left on the process: singletons it filled
+     * are filled again from the new context, and a runtime the first attempt built and published
+     * is dead with its scope, which `initSyncService` replaces when the context owns the
+     * process's work.
+     * ⚠⚠ **Only a caller that arrives after the failed attempt tries again.** One that was
+     * already waiting for the mint while the attempt ran is thrown that attempt's refusal and
+     * mints nothing ([lastRefusedAttempt]). Those waiters are mostly the failed attempt's own
+     * work (a collector the initialisation launched, reading through the in-process client): if
+     * each of them minted, the initialisation would run again and again with no request behind
+     * it, each run leaving the next one's waiter.
      */
     fun systemContext(): ExecutionContext? {
-        // ⚠ Known gap, inert while `mintSystemSession` is off: a caller that loses the mint race
-        // here is handed the winner's session BEFORE the winner's initialisation has finished, so
-        // its own client session's init can race the system session's for `SyncRuntimeHolder` —
-        // the election `getExecutionContext` calls this first to decide. The real fix is a loser
-        // that awaits the winner's init, which needs a blocking wait this common code has no
-        // primitive for; `docs/tech-debt.md` "A session that lost the mint
-        // race kept the whole sync runtime alive" tracks it for when P7 is enabled.
-        if (!mintSystemSession || closed.load()) return null
-        systemSession.load()?.let { return it.context }
-        // Published inside mintSession, before initialisation runs — see its KDoc. Deliberately
-        // NOT into `clients`: keeping it out is what stops unregisterClient / quiesceSessions from
-        // tearing the proxy's own session down when an app disconnects.
-        return mintSession(
-            clientId = SYSTEM_CLIENT_ID,
-            sessionIdentity = SYSTEM_CLIENT_ID,
-            connectionFactory = { SystemClientConnection() },
-            publish = { if (systemSession.compareAndSet(null, it)) null else systemSession.load() },
-        ).session.context
+        if (!mintSystemSession || closed.load() || systemRefusedByStore.load()) return null
+        if (systemInitialised.load()) return systemSession.load()?.context
+        // Read before the wait: an attempt that fails while this caller waits is not its to repeat.
+        val refusedBefore = lastRefusedAttempt.load()
+        return holdingSystemMint {
+            if (closed.load() || systemRefusedByStore.load()) return@holdingSystemMint null
+            systemInitFailure.load()?.let { throw systemInitFailed(it) }
+            // Published and not yet initialised: this thread is inside the hook. Published and
+            // initialised: another thread finished while this one waited for the lock.
+            systemSession.load()?.let { return@holdingSystemMint it.context }
+            lastRefusedAttempt.load()?.let { if (it !== refusedBefore) throw it.refusal }
+            // Published inside mintSession, before initialisation runs. Deliberately NOT into
+            // `clients`: keeping it out is what stops unregisterClient / quiesceSessions from
+            // tearing the proxy's own session down when an app disconnects.
+            val minted = try {
+                mintSession(
+                    clientId = SYSTEM_CLIENT_ID,
+                    sessionIdentity = SYSTEM_CLIENT_ID,
+                    connectionFactory = { SystemClientConnection() },
+                    publish = { if (systemSession.compareAndSet(null, it)) null else systemSession.load() },
+                )
+            } catch (failure: Throwable) {
+                val refusal = failure.storeRefusal()
+                when (refusal) {
+                    StoreRefusal.FENCED -> {
+                        systemRefusedByStore.store(true)
+                        println("TenshuProxy -> the proxy's own session was not initialised, the store's handle is fenced (${failure.message}); this registry serves without one until its graph is rebuilt")
+                    }
+                    StoreRefusal.MAY_LIFT -> {
+                        lastRefusedAttempt.store(RefusedAttempt(failure))
+                        println("TenshuProxy -> the proxy's own session was not initialised, the store refused for now (${failure::class.simpleName}: ${failure.message}); the next request tries again")
+                    }
+                    null -> {
+                        systemInitFailure.store(failure)
+                        println("TenshuProxy -> ERROR the proxy's own session failed to initialise; every request fails until the process restarts: ${failure.stackTraceToString()}")
+                    }
+                }
+                systemSession.exchange(null)?.let {
+                    it.sessionScope.cancel("The system session's initialisation failed")
+                    it.context.destroy()
+                }
+                when (refusal) {
+                    StoreRefusal.FENCED -> return@holdingSystemMint null
+                    StoreRefusal.MAY_LIFT -> throw failure
+                    null -> throw systemInitFailed(failure)
+                }
+            }
+            systemInitialised.store(true)
+            minted.session.context
+        }
+    }
+
+    /**
+     * Held for the system session's mint and the whole of its initialisation; see [systemContext].
+     * Teardown takes it too, so it never tears down a session whose hook is still running.
+     */
+    private val systemMintLock = reentrantLock()
+
+    /**
+     * Runs [block] holding [systemMintLock]. With [systemMintWait] the lock is never blocked on:
+     * the caller waits in the host's steps, so a thread the holder depends on is not parked here.
+     */
+    private inline fun <T> holdingSystemMint(block: () -> T): T {
+        val step = systemMintWait
+        if (step == null) systemMintLock.lock() else while (!systemMintLock.tryLock()) step()
+        try {
+            return block()
+        } finally {
+            systemMintLock.unlock()
+        }
+    }
+
+    /** What the system session's initialisation threw, once it has; see [systemContext]. */
+    private val systemInitFailure = AtomicReference<Throwable?>(null)
+
+    /**
+     * Set when the system session's initialisation met a fenced store; see [systemContext]. From
+     * then on this registry has no system session and mints none.
+     */
+    private val systemRefusedByStore = AtomicReference(false)
+
+    /**
+     * Whether this registry mints a system session now: the host's choice, until a fenced store
+     * took it back. What every context it mints is told, and what a teardown that spares the
+     * process's own session asks.
+     */
+    private val hostsSystemSession: Boolean get() = mintSystemSession && !systemRefusedByStore.load()
+
+    /** One attempt at the system mint that the store refused for now, with what it threw. */
+    private class RefusedAttempt(val refusal: Throwable)
+
+    /**
+     * The last attempt the store refused for now. A caller compares it across its wait for the
+     * mint: a different one means an attempt failed meanwhile, and the caller is thrown its
+     * refusal; see [systemContext].
+     */
+    private val lastRefusedAttempt = AtomicReference<RefusedAttempt?>(null)
+
+    /** How the store refused, when it did. */
+    private enum class StoreRefusal { FENCED, MAY_LIFT }
+
+    /**
+     * Whether this throw, or a cause of it, is the store's refusal, and which. A fence anywhere
+     * in the chain wins: it is the one that is for good.
+     */
+    private fun Throwable.storeRefusal(): StoreRefusal? {
+        val chain = generateSequence(this) { it.cause }.take(MAX_CAUSE_DEPTH).toList()
+        return when {
+            chain.any { it is StoreHandleFenced } -> StoreRefusal.FENCED
+            chain.any { it is RetryableStoreRefusal } -> StoreRefusal.MAY_LIFT
+            else -> null
+        }
+    }
+
+    private fun systemInitFailed(cause: Throwable) = IllegalStateException(
+        "The proxy's own session failed to initialise, so no session can be served until the process restarts",
+        cause,
+    )
+
+    /** Set once the system session's initialisation has returned; the lock-free path of [systemContext]. */
+    private val systemInitialised = AtomicReference(false)
+
+    /**
+     * Streams open across every live **client** session, summed.
+     *
+     * For a consumer that outlives the sessions and has to know whether any app is watching: the
+     * sync scheduler polls faster while one is, and it runs on the system session, whose own
+     * stream registry never has a client's stream in it.
+     *
+     * A session parked in [deferredTeardown] still counts: its streams are still open. The figure
+     * follows each session's count from a collector on that session's scope, so it settles a
+     * dispatch later than the registries it sums.
+     */
+    val clientStreamCount: StateFlow<Int> get() = _clientStreamCount.asStateFlow()
+    private val _clientStreamCount = MutableStateFlow(0)
+
+    /** Adds [session]'s open streams to [clientStreamCount] until its scope ends. */
+    private fun countStreamsOf(session: ClientSession) {
+        session.sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var counted = 0
+            try {
+                session.context.streamRegistry.activeStreamCount.collect { now ->
+                    val delta = now - counted
+                    counted = now
+                    _clientStreamCount.update { it + delta }
+                }
+            } finally {
+                val last = counted
+                counted = 0
+                _clientStreamCount.update { it - last }
+            }
+        }
     }
 
     fun getExecutionContext(clientId: String, sessionIdentity: Any? = null): ExecutionContext {
         check(!closed.load()) {
             "ClientRegistry is shut down — no new client sessions can be minted"
         }
-        // Ensure the proxy's own session exists BEFORE any client's. Ordering is load-bearing:
-        // process-scoped subsystems elect on whichever context initialises first
-        // (`SyncRuntimeHolder`), so the system session must win that race — otherwise the runtime
-        // lands on a client session again and the system session buys nothing.
+        // Ensure the proxy's own session exists AND is initialised before any client's. Ordering
+        // is load-bearing: process-scoped subsystems elect on whichever context initialises first
+        // (`SyncEngineHolder`), so the system session must win that race — otherwise the runtime
+        // lands on a client session again and the system session buys nothing. A caller on
+        // another thread waits here for the system session's initialisation.
         systemContext()
 
         while (true) {
@@ -290,6 +524,7 @@ class ClientRegistry(
                 sessionIdentity = sessionIdentity,
                 connectionFactory = { clientConnectionFactory(clientId) },
                 publish = { clients.putIfAbsent(clientId, it) },
+                countStreams = true,
             )
             if (minted.fresh) {
                 // A concurrent caller with a DIFFERENT identity may have displaced this session
@@ -340,6 +575,8 @@ class ClientRegistry(
          * silently overwrite the first — see the race note below.
          */
         publish: (ClientSession) -> ClientSession?,
+        /** Whether the session's open streams count towards [clientStreamCount]: a client's do. */
+        countStreams: Boolean = false,
     ): Minted {
         val clientConnection = connectionFactory()
         // SupervisorJob is *parented* to the serviceScope's Job so a
@@ -368,7 +605,8 @@ class ClientRegistry(
             // The attested identity this session belongs to — see ExecutionContext.clientId.
             clientId = clientId,
             errorEventRecorder = errorEventRecorder,
-            initialization = initialization
+            initialization = initialization,
+            hostMintsSystemSession = hostsSystemSession,
         )
         context.init()
         // ⚠⚠ BEFORE `publish`, and that is the whole point. `publish` makes this context reachable
@@ -400,7 +638,7 @@ class ClientRegistry(
         // the op. Two concurrent FIRST calls for one clientId can both see no session and both
         // mint; with a plain `put` the second overwrites the first, so the session that already ran
         // the platform init hook — and therefore owns the sync scheduler and the schedule drain
-        // loop, via `SyncRuntimeHolder` — is reachable from nothing. `shutdownAndJoin` quiesces
+        // loop, via `SyncEngineHolder` — is reachable from nothing. `shutdownAndJoin` quiesces
         // only the published one; the orphan's loops outlive the Koin app and throw
         // `NullPointerException: null cannot be cast to … DataFactory` / `ClosedScopeException`
         // every tick until the JVM exits. So the loser is cancelled and destroyed before it runs
@@ -412,6 +650,7 @@ class ClientRegistry(
             context.destroy()
             return Minted(winner, fresh = false)
         }
+        if (countStreams) countStreamsOf(session)
         context.runInitialization()
         return Minted(session, fresh = true)
     }
@@ -500,7 +739,7 @@ class ClientRegistry(
         // The proxy's own session goes LAST: process-scoped subsystems live on it (the sync
         // runtime), and tearing it down before the client sessions could pull the registries out
         // from under work those sessions are still unwinding.
-        systemSession.exchange(null)?.let {
+        takeSystemSession()?.let {
             it.sessionScope.cancel("Registry shutdown")
             it.context.destroy()
         }
@@ -508,8 +747,18 @@ class ClientRegistry(
     }
 
     /**
-     * Quiesce every session — cancel **and join** its background work, then
-     * dispose the context — while keeping the registry **open** for fresh
+     * Unpublishes the system session for teardown. Under [systemMintLock], so a mint whose
+     * initialisation is still running on another thread finishes first and is then torn down,
+     * instead of being left running with nothing holding it. Call with [closed] already set.
+     */
+    private fun takeSystemSession(): ClientSession? = systemMintLock.withLock {
+        systemInitialised.store(false)
+        systemSession.exchange(null)
+    }
+
+    /**
+     * Quiesce the sessions of the service's clients — cancel **and join** their background
+     * work, then dispose the contexts — while keeping the registry **open** for fresh
      * sessions. This is the Android `ProxyService.onDestroy` teardown: the
      * *service* is going away but the *process* may live on, and both the
      * re-binding Binder clients and the in-process local client
@@ -517,9 +766,24 @@ class ClientRegistry(
      * afterwards. The final teardown paths ([shutdown] / [shutdownAndJoin])
      * additionally [closed] the registry so nothing can resurrect background
      * loops after the DI world is dropped.
+     *
+     * The system session is never among them: the sync engine on it keeps running, and a
+     * session minted afterwards finds it.
+     *
+     * [processClientId] is the id of the host's own in-process client (Control's UI). ⚠⚠ On a
+     * host that mints a system session its session stays, for two reasons. It is not one of the
+     * service's: no binding holds it. And the system session's own collectors read through it
+     * (the sync constraint gate and the background-sync registration follow the realm's
+     * preferences over the in-process client). A stream opened in process is not opened again
+     * when its session is replaced, so ending that session here would leave those collectors on
+     * their last value for the rest of the process, while the runtime they steer runs on.
+     * Ignored on a host without a system session, and once a fenced store took this registry's
+     * back ([systemContext]): there the runtime may sit on that very session and this teardown is
+     * what stops it.
      */
-    suspend fun quiesceSessionsAndJoin() {
-        (clients.drain().values + deferredTeardown.drain().values.flatten()).forEach { it.context.quiesce() }
+    suspend fun quiesceSessionsAndJoin(processClientId: String? = null) {
+        val kept = processClientId?.takeIf { hostsSystemSession }
+        (clients.drainExcept(kept).values + deferredTeardown.drain().values.flatten()).forEach { it.context.quiesce() }
     }
 
     /**
@@ -530,12 +794,26 @@ class ClientRegistry(
      * process. Closes the teardown race the synchronous [shutdown] only narrows
      * (cancellation there is fire-and-forget). Use this from contexts that can
      * suspend (tests, app/JS shutdown); [shutdown] stays for paths that can't.
+     *
+     * The system session is quiesced too, and last, as in [shutdown]: the sync engine's loops run
+     * on its scope, so this returns only once they have completed.
      */
     suspend fun shutdownAndJoin() {
         closed.store(true)
         // Same atomic-drain-then-snapshot as [shutdown]: draining to immutable
         // snapshots removes the `clients.values + deferredTeardown.values` race.
         quiesceSessionsAndJoin()
+        // Waits for a running system initialisation by suspending, not by blocking on the lock:
+        // a caller's timeout can end a suspension, and cannot end a thread parked on a lock. The
+        // lock is taken and released on one thread, with no suspension in between.
+        while (!systemMintLock.tryLock()) delay(SYSTEM_MINT_POLL_MS)
+        val system = try {
+            systemInitialised.store(false)
+            systemSession.exchange(null)
+        } finally {
+            systemMintLock.unlock()
+        }
+        system?.context?.quiesce()
         fallbackDetachScope.cancel("Registry shutdown")
     }
 }

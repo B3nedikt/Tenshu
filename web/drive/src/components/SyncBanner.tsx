@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { schemaFence, subscribeSyncHealth, syncHealth, syncNow } from '../lib/proxy'
 import { queryKeys } from '../lib/queryKeys'
 
@@ -25,33 +27,33 @@ const POLL_MS = 15_000
 
 type Tone = 'warn' | 'error'
 
-function describe(connectivity: string): { tone: Tone; title: string; body: string } | null {
+function describe(t: TFunction, connectivity: string): { tone: Tone; title: string; body: string } | null {
   switch (connectivity) {
     case 'device_unrecognized':
       return {
         tone: 'error',
-        title: "This browser is no longer part of your realm",
+        title: t('sync.unrecognizedTitle'),
         // The one action that works — and it is not discoverable from the error otherwise
         // (drive-web-parity.md W10b).
-        body: 'It was removed, or the relay lost its registration. Disconnect this browser in Tenshu, then pair it again from another device.',
+        body: t('sync.unrecognizedBody'),
       }
     case 'locked':
       return {
         tone: 'warn',
-        title: 'Tenshu is locked on this device',
-        body: 'Unlock it to start syncing again. Your files stay where they are.',
+        title: t('sync.lockedTitle'),
+        body: t('sync.lockedBody'),
       }
     case 'needs_attention':
       return {
         tone: 'warn',
-        title: "Your changes aren't being saved to the cloud",
-        body: 'This realm has no active storage plan, so uploads are refused. Everything still works on this device.',
+        title: t('sync.attentionTitle'),
+        body: t('sync.attentionBody'),
       }
     case 'offline':
       return {
         tone: 'warn',
-        title: "Can't reach Tenshu",
-        body: "Changes are saved here and will sync when the connection returns.",
+        title: t('sync.offlineTitle'),
+        body: t('sync.offlineBody'),
       }
     default:
       return null
@@ -59,6 +61,7 @@ function describe(connectivity: string): { tone: Tone; title: string; body: stri
 }
 
 export function SyncBanner() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   // The snapshot still seeds it — a subscriber gets nothing until the row next changes, and the
   // banner must be right on first paint.
@@ -93,22 +96,20 @@ export function SyncBanner() {
   if (fence?.fenced) {
     return (
       <div role="status" className="mb-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-        <p className="font-medium">This browser needs to reload to keep syncing</p>
-        <p className="mt-1 opacity-90">
-          Your other devices are using a newer version of Tenshu. Reloading picks it up.
-        </p>
+        <p className="font-medium">{t('sync.fenceTitle')}</p>
+        <p className="mt-1 opacity-90">{t('sync.fenceBody')}</p>
         <button
           type="button"
           onClick={() => window.location.reload()}
           className="mt-2 rounded-md bg-danger px-3 py-1.5 text-xs font-medium text-on-primary hover:opacity-90"
         >
-          Reload
+          {t('sync.reload')}
         </button>
       </div>
     )
   }
 
-  const state = data ? describe(data.connectivity) : null
+  const state = data ? describe(t, data.connectivity) : null
 
   // Connectivity says nothing is wrong: nothing to act on, so nothing to show (see the note above).
   if (!state) return null
@@ -133,7 +134,7 @@ export function SyncBanner() {
           onClick={() => kick.mutate()}
           className="mt-2 rounded-md border border-current px-3 py-1.5 text-xs font-medium hover:bg-current/10 disabled:opacity-50"
         >
-          {kick.isPending ? 'Trying…' : 'Try now'}
+          {kick.isPending ? t('sync.trying') : t('sync.tryNow')}
         </button>
       )}
     </div>

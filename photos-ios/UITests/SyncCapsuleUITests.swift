@@ -115,8 +115,8 @@ final class SyncCapsuleUITests: XCTestCase {
         XCTAssertFalse(geometries.first?.hasSuffix("offset=0.0,0.0") ?? true, "the grid was scrolled: \(geometries)")
     }
 
-    /// Nobody outlives the view: each live observation holds two collectors of the scripted input
-    /// (the line and the label), and `SyncCapsuleProbe.runLifetime` counts them.
+    /// Nobody outlives the view: each live observation holds one collector of the scripted input
+    /// (`observeCopy`), and `SyncCapsuleProbe.runLifetime` counts them.
     func testCollectorsEndWithTheirMount_andARestartLeavesOne() {
         launch(["-photosSyncCapsuleLifetime"])
 
@@ -124,11 +124,11 @@ final class SyncCapsuleUITests: XCTestCase {
         XCTAssertEqual(
             samples().map { "\($0.step)=\($0.geometry)" },
             [
-                "mounted=2",
-                "second-mount=4",
-                "second-mount-removed=2",       // removed while the scene stayed active
-                "restarted-twenty-times=4",     // twenty starts of one model leave ONE observation
-                "last-restart-cancelled=2",
+                "mounted=1",
+                "second-mount=2",
+                "second-mount-removed=1",       // removed while the scene stayed active
+                "restarted-twenty-times=2",     // twenty starts of one model leave ONE observation
+                "last-restart-cancelled=1",
             ]
         )
 
@@ -143,7 +143,7 @@ final class SyncCapsuleUITests: XCTestCase {
         // Long enough for a cancelled observation to unwind, and for a leaked one to still be there.
         Thread.sleep(forTimeInterval: 4)
         let value = live.value as? String ?? ""
-        XCTAssertTrue(value.hasPrefix("collectors=2 "), "one observation after the returns: \(value)")
+        XCTAssertTrue(value.hasPrefix("collectors=1 "), "one observation after the returns: \(value)")
         XCTAssertFalse(value.hasSuffix("activations=0"), "the scene did leave and come back: \(value)")
         print("[capsule-lifetime] \(value)")
     }

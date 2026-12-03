@@ -32,8 +32,11 @@ import app.tenshu.contacts.shared.resources.contacts_profile_name_label
 import app.tenshu.contacts.shared.resources.contacts_profile_name_save
 import app.tenshu.contacts.shared.resources.contacts_profile_name_supporting
 import app.tenshu.contacts.shared.resources.contacts_profile_name_unset
+import app.tenshu.contacts.shared.resources.contacts_profile_load_failed_body
+import app.tenshu.contacts.shared.resources.contacts_profile_load_failed_title
 import app.tenshu.contacts.shared.resources.contacts_profile_title
 import app.tenshu.contacts.ui.components.ContactAvatar
+import app.tenshu.ui.chrome.AppEmptyState
 import app.tenshu.ui.chrome.AppTopAppBar
 import app.tenshu.ui.feedback.AppLoadingIndicator
 import app.tenshu.ui.input.AppTextField
@@ -71,7 +74,15 @@ fun ProfileScreen(
         AppTopAppBar(title = stringResource(Res.string.contacts_profile_title))
 
         if (!state.loaded) {
-            AppLoadingIndicator(Modifier.padding(MaterialTheme.spacing.xxl))
+            if (state.loadFailed) {
+                AppEmptyState(
+                    title = stringResource(Res.string.contacts_profile_load_failed_title),
+                    modifier = Modifier.weight(1f),
+                    body = stringResource(Res.string.contacts_profile_load_failed_body),
+                )
+            } else {
+                AppLoadingIndicator(Modifier.padding(MaterialTheme.spacing.xxl))
+            }
             // ⚠ The legal links show in every state, loading included (App Store 5.1.1(i)).
             AppPrivacyPolicyListItem(Modifier.fillMaxWidth())
             OpenSourceLicencesListItem(onClick = onOpenLicences, modifier = Modifier.fillMaxWidth())

@@ -1,5 +1,8 @@
 package org.tenshu.core.common.security
 
+import org.tenshu.core.common.entitlement.RealmMasterProof
+import org.tenshu.core.common.util.sha256
+import org.tenshu.core.common.util.toHexLower
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -36,7 +39,28 @@ data class EntitlementTokenClaims(
     val expiresAtSec: Long,
     /** Issuer signing-key id for rotation; `null` = the issuer's default key. */
     val keyId: String? = null,
+    /** The [AccountOwnerWitness] of the account this token was minted for; `null` when blinded. */
+    val accountWitness: String? = null,
 )
+
+/**
+ * An opaque value naming one commerce account **for one owner** (threat model T-CB-15).
+ *
+ * ⚠⚠ Commerce takes an account's `ownerId` on the client's word, so "this account names that realm"
+ * proves nothing. The relay records this value when a device that authenticated **as the owner**
+ * presents a token carrying it, and erases a realm only for a closure record naming a value it has
+ * seen. A stranger can mint a token naming someone's realm but cannot present it as that realm.
+ *
+ * The owner is hashed in so one account's values cannot be linked across realms, and the account id
+ * is a random UUID the relay never sees. It needs no secret: only values inside a commerce-signed
+ * credential count.
+ */
+object AccountOwnerWitness {
+    private const val DOMAIN = "tenshu-account-owner-witness-v1"
+
+    fun of(accountId: String, ownerId: String): String =
+        sha256("$DOMAIN\n$accountId\n$ownerId".encodeToByteArray()).toHexLower()
+}
 
 /**
  * How far into the future an entitlement token's `iat` may sit and still verify.
@@ -143,6 +167,7 @@ fun decodeEntitlementToken(
         issuedAtSec = iat,
         expiresAtSec = exp,
         keyId = keyId,
+        accountWitness = extractStringClaim(payloadJson, "wit"),
     )
 }
 
@@ -160,6 +185,19 @@ fun peekEntitlementTokenExpiresAtSec(token: String): Long? {
     if (parts.size != 3) return null
     val payloadJson = runCatching { decodeB64UrlNoPad(parts[1]).decodeToString() }.getOrNull() ?: return null
     return extractLongClaim(payloadJson, "exp")
+}
+
+/**
+ * Read a token's `sub` **without verifying its signature**, so a client can avoid presenting a token
+ * the relay will refuse as another owner's. Like [peekEntitlementTokenExpiresAtSec] this is **not** an
+ * authorization check. `null` means the token names no owner (a blinded token) or cannot be read.
+ */
+@OptIn(ExperimentalEncodingApi::class)
+fun peekEntitlementTokenOwnerId(token: String): String? {
+    val parts = token.split(".")
+    if (parts.size != 3) return null
+    val payloadJson = runCatching { decodeB64UrlNoPad(parts[1]).decodeToString() }.getOrNull() ?: return null
+    return extractStringClaim(payloadJson, "sub")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -203,7 +241,47 @@ data class AccountClosureClaims(
     val expiresAtSec: Long,
     /** Issuer signing-key id for rotation; `null` = the issuer's default key. */
     val keyId: String? = null,
-)
+    /** The closed account's [AccountOwnerWitness]. The relay erases only for a value it has seen. */
+    val accountWitness: String? = null,
+    /**
+     * `null` for an account's own (personal) realm; [AccountClosureScope.SHARED_REALM] for a shared realm the closed
+     * account paid for (`shared-realm-lifecycle.md` §7.2), which then carries [masterProof].
+     *
+     * ⚠⚠ A verifier treats any other value as a record it cannot act on, and keeps the data. A relay older than this
+     * field ignores it: a shared-realm record carries no [accountWitness], so such a relay keeps the realm too.
+     */
+    val scope: String? = null,
+    /** The realm master's [RealmMasterProof] commerce kept for a [AccountClosureScope.SHARED_REALM] record. */
+    val masterProof: RealmMasterProof? = null,
+    /**
+     * Set only on a **contested** record (`shared-realm-lifecycle.md` §7.4): an open account is bound to the same
+     * `ownerId`. The relay holds the erasure while a credential issued after [closedAtSec] has been presented by one of
+     * the realm's own devices, and otherwise until this time (seconds).
+     *
+     * ⚠⚠ A relay older than this field ignores it and erases as for any closure, so commerce mints a contested record
+     * only behind its own flag, once every relay it posts to understands it.
+     */
+    val heldUntilSec: Long? = null,
+    /**
+     * On a [AccountClosureScope.SHARED_REALM] record: a second, separately signed record with scope
+     * [AccountClosureScope.SHARED_REALM_NOTICE] and no proof, which the relay shows the realm's members.
+     * ⚠⚠ Members are never handed the actionable record: `standing` needs no authentication, and posting a captured
+     * actionable record after the owner reclaimed or reopened would erase the realm. A notice erases nothing anywhere.
+     */
+    val notice: String? = null,
+) {
+    /** Whether this record was minted while an open account shared its owner (§7.4). */
+    val contested: Boolean get() = heldUntilSec != null
+}
+
+/** The values [AccountClosureClaims.scope] may take. */
+object AccountClosureScope {
+    /** A shared realm the closed account paid for, erased on the realm master's proof (`shared-realm-lifecycle.md` §7.2). */
+    const val SHARED_REALM = "shared_realm"
+
+    /** What members are shown of a [SHARED_REALM] closure: the same realm and closure time, no proof, never actionable. */
+    const val SHARED_REALM_NOTICE = "shared_realm_notice"
+}
 
 /** Encode and sign [claims]. Header is fixed at `{"alg":"EdDSA","typ":"JWT"}` (alg-pinning). */
 @OptIn(ExperimentalEncodingApi::class)
@@ -220,6 +298,17 @@ fun encodeAccountClosureToken(
         "\"exp\":${claims.expiresAtSec}",
     )
     claims.keyId?.let { parts += "\"kid\":\"${escapeJson(it)}\"" }
+    claims.accountWitness?.let { parts += "\"wit\":\"${escapeJson(it)}\"" }
+    claims.scope?.let { parts += "\"scope\":\"${escapeJson(it)}\"" }
+    claims.masterProof?.let { proof ->
+        parts += "\"mpk\":\"${B64_STD.encode(proof.masterPublicKey)}\""
+        parts += "\"psig\":\"${B64_STD.encode(proof.signature)}\""
+        parts += "\"psh\":\"${escapeJson(proof.sessionHash)}\""
+        parts += "\"pbytes\":${proof.requestedBytes}"
+        parts += "\"piat\":${proof.issuedAtMs}"
+    }
+    claims.heldUntilSec?.let { parts += "\"held\":$it" }
+    claims.notice?.let { parts += "\"notice\":\"${escapeJson(it)}\"" }
     val signingInput = base64UrlNoPad(headerJson.encodeToByteArray()) +
         "." +
         base64UrlNoPad("{${parts.joinToString(",")}}".encodeToByteArray())
@@ -289,10 +378,28 @@ fun decodeAccountClosureToken(
         issuedAtSec = iat,
         expiresAtSec = exp,
         keyId = keyId,
+        accountWitness = extractStringClaim(payloadJson, "wit"),
+        scope = extractStringClaim(payloadJson, "scope"),
+        masterProof = readMasterProof(payloadJson),
+        heldUntilSec = extractLongClaim(payloadJson, "held"),
+        notice = extractStringClaim(payloadJson, "notice"),
     )
 }
 
-/** Payload uses short JWT-style names: `sub` (ownerId, omitted when blinded), `tier`, `quota`, `iat`, `exp`, `kid`. */
+/** A record's master proof, or `null` when any of its five claims is missing or unreadable (the verifier then keeps the realm). */
+@OptIn(ExperimentalEncodingApi::class)
+private fun readMasterProof(payloadJson: String): RealmMasterProof? {
+    val masterPublicKey = extractStringClaim(payloadJson, "mpk") ?: return null
+    val signature = extractStringClaim(payloadJson, "psig") ?: return null
+    val sessionHash = extractStringClaim(payloadJson, "psh") ?: return null
+    val requestedBytes = extractLongClaim(payloadJson, "pbytes") ?: return null
+    val issuedAtMs = extractLongClaim(payloadJson, "piat") ?: return null
+    return runCatching {
+        RealmMasterProof(B64_STD.decode(masterPublicKey), B64_STD.decode(signature), sessionHash, requestedBytes, issuedAtMs)
+    }.getOrNull()
+}
+
+/** Payload uses short JWT-style names: `sub` (ownerId, omitted when blinded), `tier`, `quota`, `iat`, `exp`, `kid`, `wit`. */
 private fun buildEntitlementPayloadJson(claims: EntitlementTokenClaims): String {
     val parts = mutableListOf<String>()
     claims.ownerId?.let { parts += "\"sub\":\"${escapeJson(it)}\"" }
@@ -301,8 +408,12 @@ private fun buildEntitlementPayloadJson(claims: EntitlementTokenClaims): String 
     parts += "\"iat\":${claims.issuedAtSec}"
     parts += "\"exp\":${claims.expiresAtSec}"
     claims.keyId?.let { parts += "\"kid\":\"${escapeJson(it)}\"" }
+    claims.accountWitness?.let { parts += "\"wit\":\"${escapeJson(it)}\"" }
     return "{${parts.joinToString(",")}}"
 }
+
+@OptIn(ExperimentalEncodingApi::class)
+private val B64_STD = Base64.Default
 
 @OptIn(ExperimentalEncodingApi::class)
 private val B64_URL_NO_PAD = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
@@ -317,43 +428,91 @@ private fun escapeJson(s: String): String =
     s.replace("\\", "\\\\").replace("\"", "\\\"")
 
 /**
- * Minimal scalar-claim reader for the flat, machine-generated payloads this module produces — not
- * a general JSON parser (matching `Jwt.kt`'s deliberately small claim extraction). Reads
- * `"name":"value"` (string) ignoring surrounding whitespace.
+ * A flat claim object, parsed **by key** (`{"k":"text","n":123,...}`), for the machine-generated payloads this
+ * module produces. ⚠⚠ Anchored to keys, never a substring search: a closure record's `scope`, `held` and `mpk` decide
+ * whether data is erased, so a claim name inside another claim's string value (`"sub":"held"`) must never be read as
+ * that claim. Nested values, duplicate keys or anything malformed read as no claims at all, which fails closed.
  */
-private fun extractStringClaim(json: String, name: String): String? {
-    val key = "\"$name\""
-    var i = json.indexOf(key)
-    if (i < 0) return null
-    i += key.length
-    while (i < json.length && json[i] != ':') i++
-    i++
-    while (i < json.length && json[i].isWhitespace()) i++
-    if (i >= json.length || json[i] != '"') return null
-    i++
-    val sb = StringBuilder()
-    while (i < json.length) {
-        val c = json[i]
-        when {
-            c == '\\' && i + 1 < json.length -> { sb.append(json[i + 1]); i += 2 }
-            c == '"' -> return sb.toString()
-            else -> { sb.append(c); i++ }
-        }
-    }
-    return null
+private sealed interface ClaimValue {
+    class Text(val value: String) : ClaimValue
+    class Number(val raw: String) : ClaimValue
+    data object Other : ClaimValue
 }
 
-/** Reads `"name":<digits>` (long). */
-private fun extractLongClaim(json: String, name: String): Long? {
-    val key = "\"$name\""
-    var i = json.indexOf(key)
-    if (i < 0) return null
-    i += key.length
-    while (i < json.length && json[i] != ':') i++
+private fun parseFlatClaims(json: String): Map<String, ClaimValue>? {
+    val out = HashMap<String, ClaimValue>()
+    var i = 0
+    fun skipWs() { while (i < json.length && json[i].isWhitespace()) i++ }
+    fun readString(): String? {
+        if (i >= json.length || json[i] != '"') return null
+        i++
+        val sb = StringBuilder()
+        while (i < json.length) {
+            val c = json[i]
+            when {
+                c == '\\' -> {
+                    if (i + 1 >= json.length) return null
+                    when (val e = json[i + 1]) {
+                        '"', '\\', '/' -> sb.append(e)
+                        'b' -> sb.append('\b')
+                        'f' -> sb.append('\u000C')
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> {
+                            if (i + 5 >= json.length) return null
+                            sb.append(json.substring(i + 2, i + 6).toIntOrNull(16)?.toChar() ?: return null)
+                            i += 4
+                        }
+                        else -> return null
+                    }
+                    i += 2
+                }
+                c == '"' -> { i++; return sb.toString() }
+                else -> { sb.append(c); i++ }
+            }
+        }
+        return null
+    }
+    skipWs()
+    if (i >= json.length || json[i] != '{') return null
     i++
-    while (i < json.length && json[i].isWhitespace()) i++
-    val start = i
-    if (i < json.length && (json[i] == '-' || json[i] == '+')) i++
-    while (i < json.length && json[i].isDigit()) i++
-    return json.substring(start, i).toLongOrNull()
+    skipWs()
+    if (i < json.length && json[i] == '}') return out
+    while (true) {
+        skipWs()
+        val key = readString() ?: return null
+        skipWs()
+        if (i >= json.length || json[i] != ':') return null
+        i++
+        skipWs()
+        if (i >= json.length) return null
+        val value: ClaimValue = when (json[i]) {
+            '"' -> ClaimValue.Text(readString() ?: return null)
+            '{', '[' -> return null
+            else -> {
+                val start = i
+                while (i < json.length && json[i] != ',' && json[i] != '}' && !json[i].isWhitespace()) i++
+                val raw = json.substring(start, i)
+                if (raw.isEmpty()) return null
+                if (raw.first() == '-' || raw.first().isDigit()) ClaimValue.Number(raw) else ClaimValue.Other
+            }
+        }
+        if (out.put(key, value) != null) return null
+        skipWs()
+        if (i >= json.length) return null
+        when (json[i]) {
+            ',' -> i++
+            '}' -> { i++; skipWs(); return if (i == json.length) out else null }
+            else -> return null
+        }
+    }
 }
+
+/** The string claim [name] of [json], or `null` when absent, not a string, or the payload is not a flat object. */
+private fun extractStringClaim(json: String, name: String): String? =
+    (parseFlatClaims(json)?.get(name) as? ClaimValue.Text)?.value
+
+/** The integer claim [name] of [json], or `null` when absent, not an integer, or the payload is not a flat object. */
+private fun extractLongClaim(json: String, name: String): Long? =
+    (parseFlatClaims(json)?.get(name) as? ClaimValue.Number)?.raw?.toLongOrNull()

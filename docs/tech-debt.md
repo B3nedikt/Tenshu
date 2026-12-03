@@ -8,6 +8,13 @@ architectural conventions — they are things that should be fixed or revisited 
 
 ## Platform / client wiring
 
+### A route crossing the antimeridian is framed the wrong way round (2026-11-22)
+
+`normalizeRoute`, `fitRouteToSurface`, `routeCameraFrame` and `map-snapshot-helper` treat longitude as
+linear, so a short hop from 179.95° to -179.95° draws as a line across the whole surface, and the
+camera centres on the wrong side of the planet. Fix all four together by unwrapping across the largest
+longitude gap, or the renderers will disagree.
+
 ### ⚠ Nine packaged desktop apps ship no locale data, so `java.text` dates fall back to CLDR root (2026-11-20)
 
 **Files**: every `*-desktop/build.gradle.kts` `nativeDistributions` except `:calendar-desktop`.
@@ -86,6 +93,20 @@ until repaired by hand. The personal realm has self-repair (`reregisterThisDevic
 **Fix:** on a shared-realm 401, re-run the matching admission — the owner path for a realm this
 device holds the master for, the member binding for one it holds an A26 for — behind the existing
 per-realm backoff. ~1 day incl. tests.
+
+### ⚠ R8 9.5 does not write the same dex twice, so Control and Photos are not reproducible (2026-11-30)
+
+For one commit and the same inputs, R8 gives one of two outputs for Control and for Photos; the
+other eight apps gave one in six runs each. It blocks only the F-Droid route that ships our own
+signature (`android-direct-apk-distribution.md` Phase 3); every other channel is unaffected.
+R8 9.6.0-alpha16 gives one output for all ten. Nothing in the build was changed; the F-Droid
+build alone takes that pre-release R8, on the public repository's `fdroid-release` branch
+(`scripts/fdroid-release-branch.sh`).
+
+- **Follow-up (about an hour of machine time, no code):** when the Android Gradle plugin ships R8
+  9.6 as stable, run `scripts/android-r8-repeat.sh`, retire the `fdroid-release` branch and its
+  script if every app gives one output, and update `android-release.md` *Reproducible
+  builds*, which has the measurements, what was tried, and what is still unmeasured.
 
 ### ⚠⚠ No gate runs the R8 build — the release checks are structural and table-driven (2026-11-11)
 
@@ -245,7 +266,7 @@ The test treats this as **inconclusive**: it prints the full diagnostic (both vi
 
 ### ⚠⚠ A session whose initialisation threw stays published, half set up (2026-10-30)
 
-`ClientRegistry.mintSession` publishes the session **before** `runInitialization()` (deliberately: the init re-enters the lookup, see its KDoc), and `runInitialization` sets `initializationRan` before calling the hook. So when the hook throws part-way — `initFileService`'s first write over iOS's stand-in or a fenced store, or any `init<X>Service()` — the session stays published and is handed to every later caller, with `initFileService` and every service initialised after it **never set up**, and nothing retries them. ⚠ Swallowing the mint's throw (the schema announcer's catch, and since B.16.15's follow-up the pairing monitor's, the grant poll's, and a stream start's `Failure`) means the process now **keeps running on that degraded session**. On iOS's stand-in that is harmless, because the graph is rebuilt. On Android it is not: before, an uncaught throw on one of those scopes crashed Control (it installs no default handler), and the restart minted a fresh session, so the crash was the recovery; now Control runs on until something else restarts it. Nothing known throws there off iOS, so this is latent. Fix: on a throwing `runInitialization`, unpublish (compare-and-remove) and destroy the session so the next caller mints again, with care for the re-entrant lookup the publish-first order exists for.
+`ClientRegistry.mintSession` publishes the session **before** `runInitialization()` (deliberately: the init re-enters the lookup, see its KDoc), and `runInitialization` sets `initializationRan` before calling the hook. So when the hook throws part-way — `initFileService`'s first write over iOS's stand-in or a fenced store, or any `init<X>Service()` — the session stays published and is handed to every later caller, with `initFileService` and every service initialised after it **never set up**, and nothing retries them. ⚠ Swallowing the mint's throw (the schema announcer's catch, and since B.16.15's follow-up the pairing monitor's, the grant poll's, and a stream start's `Failure`) means the process now **keeps running on that degraded session**. On iOS's stand-in that is harmless, because the graph is rebuilt. On Android it is not: before, an uncaught throw on one of those scopes crashed Control (it installs no default handler), and the restart minted a fresh session, so the crash was the recovery; now Control runs on until something else restarts it. Nothing known throws there off iOS, so this is latent. Fix: on a throwing `runInitialization`, unpublish (compare-and-remove) and destroy the session so the next caller mints again, with care for the re-entrant lookup the publish-first order exists for. ⚠ Two things that fix must keep. On a host that mints a system session, the system session's own throw is already handled in `ClientRegistry.systemContext`: final for the registry, except for the store's two refusals: after a fence the registry goes on as a host without a system session, and a refusal that may lift is thrown to that caller and the mint tried again on the next (`sync-runtime-process-owner.md` §14.4). And over iOS's stand-in an app's session must stay published after its throw: unpublishing it there would make every caller pay an initialisation and a throw until the graph is rebuilt.
 
 ### ⚠ A stopped content backfill starts again from zero, so a large corpus may never finish (2026-10-25)
 
@@ -406,6 +427,18 @@ The procedures and their manual steps are in `docs/how-to/back-up-the-relay-data
 is an open item for the launch review: the ICO's "beyond use" guidance accepts erased data lingering
 in backups only if it is never put back into use.
 
+### The redeem route has no request budget, and codes are stored as unsalted SHA-256 (2026-11-25)
+
+`POST /commerce/entitlement/redeem` is unauthenticated and unlimited, and `redemption_code.code_hash`
+is `sha256(code)` with no salt or pepper. Neither is a defect while every seeded code is long and
+random; both become one the day a short code is seeded (threat model T-CB-18, residual 1 and 2).
+Owed: a per-IP budget on **failed** redeems, built the way the OTP budgets are, which is why it was
+not folded into the T-CB-18 fix: a budget here has a knob (`CommerceConfig`, its hand-written
+`equals`/`hashCode`/`toString`, the compose `environment:` line `ComposeEnvPassthroughTest` demands,
+the startup log line), not a constant. Then either a keyed hash (HMAC under a commerce secret, with a
+re-seed, since `REDEMPTION_CODES` is re-imported at startup anyway) or a minimum code length enforced
+in `parseRedemptionSeeds`. **S** for the budget, **S** for the length floor.
+
 ### No operator path erases a commerce account (2026-10-28)
 
 `eraseAccount` is reachable only through `/commerce/account/delete/confirm`, which needs the code
@@ -464,6 +497,285 @@ maintainer's "move only big photos out". A card whose bulk is a giant `NOTE`, `L
 mechanism is property-agnostic, only the name test changes, and it owes no bump (the placeholder
 already exists) — and refuse at import, with a typed error, a card whose remaining text alone is over
 `ROW_MAX`. Q0 (w) on a real phone says whether any user has one.
+
+### ⚠⚠ A tombstone for a row saved through an app's session deleted nothing (cause fixed 2026-11-26; stranded rows of a few leaf types removed by `StrandApply` on desktop and Android; files, folders and the rest stay)
+
+On a host with one sync runtime per process and one client session per app (desktop Control; any
+host built on `SyncEngineHolder`), `TombstoneRegistry` observed saves only on the session that
+built it. Its wire name to `DataId` index is filled from saves, so a row an app wrote through its
+own session was never indexed on the device that wrote it, and a peer's tombstone for that row
+resolved to nothing and was dropped without a word (`SyncProcessor`'s `resolveDataId(...) ?: return
+null`). Rows that arrived by ingest were indexed, so the delete worked in the other direction. Found
+by the mail second-device run (`mail-private-email-service.md` §3.9): a delivered outbox entry stayed
+on the device that queued it. `registerSessionObservers` now adds the registry to every session
+(`TombstoneForALaterSessionsRowTest`).
+
+That fixed rows saved from then on. A row saved before it was still not in the index, so a delete
+arriving later resolved to nothing as well. `TombstoneIndexBackfill` walks every syncable row once
+per store and gives it its index entry (`docs/sync/design.md` §2.6, *"Rows the index never held"*;
+`TombstoneIndexBackfillTest`). ⚠ `File` rows were not protected by the content path:
+`rememberDataId` runs only from `OnDemandResolutionImpl.resolve`, when a file's bytes are fetched,
+which the device that wrote the file does not do for it.
+
+⚠⚠ **Rows stranded before the fix are removed only where the delete can be shown to be safe.**
+`StrandApply` (`docs/sync/design.md` §2.6; `docs/proposals/sync-stranded-row-recovery.md`;
+`StrandApplyTest`) walks every syncable row once per store, **on desktop and Android**, and deletes
+a row that is of a listed type (`StrandApplyTypes.ELIGIBLE`: mail outbox entries,
+trash records, photo edits, workouts, import runs, notifications), has a recorded tombstone, no index entry, no ingest on record,
+no save under way, and a last-write stamp not newer than the tombstone. A listed row whose stamp
+is newer is indexed and stays. Everything else is counted and left as it was. Three facts about
+folders and stamps shaped that, and they still hold:
+
+- **The delete cascades by a looser rule than the one guarding its target.** A deleted folder's
+  descendants are reaped by `SubtreeReapOrdering`'s rule, under which a child with no recorded
+  write counts as older than the tombstone. Keeping a *target* whose age is unknown therefore
+  protected the folder row alone: an unstamped child under a stranded folder would be destroyed,
+  with no copy anywhere.
+- **A stranded folder may have been in use ever since.** The device kept the folder, so the user
+  kept adding to it. Deleting the folder now leaves the newer children without a parent, and
+  `OrphanedFileSweeper` then deletes them and tombstones them for the whole realm.
+- **A row's recorded write can be older than the row.** `TombstoneRegistry.recordEmittedWrite`
+  does not stamp a row that was ingested once and has no local stamp, so a row ingested, deleted,
+  and created again through an unobserved session still reads as its first ingest until its own
+  echo comes back. A recorded tombstone between the two reads as newer than a row that is in fact
+  newer than it.
+
+Owed:
+
+- ⚠⚠ **Stranded files and folders are not removed**, and neither is a row of any type off the
+  list (96 of the 109 `Syncable` types). A file's delete does more than remove its row: it deletes
+  the file's history rows, notes the path for plaintext collection, and wakes `ShareReconciler`,
+  which can remove the file from a shared folder for every member. Rows other rows hang off
+  (album, person, event, reminder, mail message, routine) are off the list because they may have
+  gained dependants since, and rows deleted with such a parent (mail attachments, album entries,
+  contact sources, event overrides, reminder states) are off it because the parent stays. Listing a type means reading every delete observer that reacts to it;
+  the mail outbox entry that started this is listed.
+- **Nothing is removed on iOS.** The apps there are sibling processes over one store, and the
+  pass's "no save under way" checks see one process. Owed: trace it, or give the marks a
+  cross-process form.
+- **Three more groups are kept and only counted** in the pass's closing line: once ingested, no
+  recorded write, and a save under way or made while the realm was locked in the running process.
+- ⚠ **Accepted cost of the pass.** A write an earlier process made that never reached
+  `recordEmittedWrite` left the row's stamp at the write before it; with a tombstone between the
+  two, a listed row is deleted with that write (routes: the proposal's §1.3).
+- **The pass has run on one real store, a small desktop one** (the proposal's §0.2: one stranded
+  mail outbox entry, removed). Its closing counts on an Android store and on a large one are
+  owed, and its wait for every session's emit consumer (up to one second a cycle while the
+  walk lasts) is unmeasured. Neither is the extra lock acquisition each save now pays for its
+  in-flight mark.
+- ⚠ **A stranded row is closed to later deletes too, until it is saved again.** The walk leaves
+  it out of the index on purpose: indexed, the same tombstone served again (a cursor reset, the
+  catch-up below the floor) would resolve it and take the ordinary ingest path, cascade included,
+  which is the first two cases above
+  (`TombstoneIndexBackfillTest.theSameTombstoneServedAgainAfterTheWalk_stillDeletesNothing`). The
+  price is that a fresh delete of such a row from another device still does nothing.
+- **Rows the walk leaves out stay closed to deletes**: one with a recorded tombstone, and one with
+  no recorded write (a save from before writes were stamped, or one made while locked through a
+  session whose held saves were not replayed). Each is counted in the walk's closing line. A save
+  brings such a row back.
+- **The wait for an unopened shared realm is counted in passes, not time.** A device that is
+  catching up ticks without pause, so the 20 passes can go by in seconds and that realm's rows are
+  then left unindexed.
+- **A type registered after the walk has passed its place, or finished, is not walked.**
+- **The walk has not run on a real store.** Its cost on a large one (a keyed hash and a point read
+  or two per syncable row, 250 rows a sync cycle) is estimated, not measured.
+- **A shared realm that never opens keeps its rows out of the walk.** The walk waits 20 passes for
+  it and then finishes without them; nothing re-arms it when the realm opens later.
+
+### ⚠⚠ One sync runtime, one session per app: what is still done for one session only (audit 2026-11-26)
+
+Design for the process-lifetime owner, and what it invalidates below:
+[`proposals/sync-runtime-process-owner.md`](proposals/sync-runtime-process-owner.md).
+
+The audit the entry above owed. `ExecutionContext.observerRegistry` is per client session, a save
+fires only its own session's observers, and the runtime and every ingest live on the ONE session
+that built the runtime. ⚠ Which session that is depends on the host. Control on every host
+(desktop, the Hub, Android, iOS) mints a system session and builds the runtime on it, so it ends
+only with the proxy graph. The iOS route-1 apps do not: there it is the app's one session, which
+ends with the graph too (`docs/proposals/sync-runtime-process-owner.md` §1, §11, §13 and §14). Two more cases of the tombstone defect were fixed with it
+(`LaterSessionRuntimeDutiesTest`): the share reconciler observed one session, so an owner's change
+to a shared folder made from an app did not reach the members until an ingest or a restart; and the
+unlock edge replayed one session's locked-window saves, so another app's stayed on the device.
+
+Still open, by reading only. None has a test, and none has been seen on a device:
+
+- **Fixed: the emitter holders no longer name whichever session initialised last**
+  (`SessionEmittersTest`). `SyncProxyComponents` hands every session the runtime's emitters, so
+  each host's overwrite of `TombstoneEmitterHolder` / `SyncBlockEmitterHolder` stores the same
+  thing; a wait or a task lane through the holder reaches every live session
+  (`RuntimeSyncBlockEmitter`), an operation waits for its own
+  (`SyncBlockEmitterHolder.awaitEmitIdle(executionContext)`), `RegisterTask`/`TransitionTask` and
+  the lease sweep find the lane on the session that staged into it, and nothing waits on a consumer
+  whose session has ended. What that left:
+  - **Fixed: a session that ends no longer leaves its staged lanes and held saves behind**
+    (`EndedSessionLeftoversTest`; `sync-runtime-process-owner.md` "As built (P3)"). The
+    runtime's observer replays the lane journal when an ended session left deltas in a lane, and
+    takes over every save it was given and did not seal: held during a lock, dropped undelivered
+    by its emit channel at the cancel, or still queued on it. The unlock edge takes a cancelled
+    session's saves before it publishes held content. What that left:
+    - The replay is of the whole journal, which records no session, so it also seals what other
+      sessions' open lanes staged; their own checkpoint seals those again (duplicate blocks,
+      skipped by receivers at equal HLC).
+    - On an enabled realm a cancelled session's saves wait for its Job to complete, which an
+      uncancellable child (an upload) can hold off; only the unlock edge looks earlier.
+    - Not verified: that every `Merge`-strategy merger is idempotent on a re-applied delta (the
+      duplicates rely on it), and that no save's `Data` needs the ended client's context.
+    - On a host without a system session the building session's own leftovers have no one to
+      take them, and no engine is built after it: an app's dead engine is refused, not rebuilt
+      (`sync-runtime-process-owner.md` §16.1). In production that session ends only with its
+      graph, and the next graph's engine replays the journal at its build.
+  - A caller that still waits through the holder (anything outside the four operations that
+    save and then emit bytes) waits for every app's backlog, not only its own.
+  - **A save that races a lock loses its block** (the unlock replay itself is ordered: every
+    answering session's held saves are sealed before any held content goes, and the tick's wait
+    ends with the session — `UnlockReplayOrderTest`). What remains: a save already handed to
+    its emit consumer when a second lock lands finds no realm and is logged as not queued, so the
+    row reaches peers only at its next save, while its content is still published on the next
+    unlock. The same holds for any save that races a lock, replayed or not. And a session whose
+    consumer is alive but never gets a turn no longer holds the unlock tick: the tick waits for it
+    for 1 s (`SessionSyncObservers.SEAL_HELD_SAVES_BOUND_MS`) and asks again on the next tick, on
+    the same barrier, so a session that is only slow or busy is waited out. What remains: while a
+    session is alive and can never answer, the edge is never consumed, every tick pays that
+    second, and the held content and the tick's content-journal drain wait, for every app
+    (`sync-runtime-process-owner.md` §9 item 8).
+    ⚠ A lock followed by an unlock between two ticks leaves the remaining held content parked
+    until the next observed lock edge: the scheduler re-arms its enabled latch only on a tick that
+    observes the realm locked (`SyncScheduler`). Saves parked in such a window were already
+    stranded the same way.
+  - **Fixed: a wait that returns because the consumer is gone no longer reads as "sealed".**
+    The wait has a result (`EmitWaitResult`, from `awaitEmitIdleResult()` and
+    `closeSyncLaneResult()`). On `ConsumerGone`, `SharedRealmFiles` and `ShareReconciler` record
+    nothing and send again on a later pass, and `TransitionTask` returns the terminal row and
+    logs that the lane was not sealed. The runtime observer's
+    consumer runs on the runtime's scope (`sync-runtime-process-owner.md` §9; `SessionEmittersTest`,
+    `ShareReconcilerTest`, `LaterSessionRuntimeDutiesTest`). What that left: `UploadFile`,
+    `RecordWorkout` and `ContactPhotoStorage` still send their bytes when their own session's
+    consumer is gone, so the row reaches peers only at its next save. `ShareFolderIntoRealm`
+    succeeds and logs too (its rows are saved by then): the reconciler's next pass saves again
+    only the file rows of a realm whose rows push content edges, so a folder's row, the
+    wrapper's included, waits for its next change.
+    **Fixed 2026-11-30: running the share again is safe, and it is what sends those rows.**
+    A row's `fileId` is the id of the row already at that place, or else derived from the place
+    (`derivedSharedFileId`, the reconciler's rule), so a second run, a run after one that stopped
+    partway and another owner device's run all address the same rows, and every run saves each
+    row again (`ShareFolderIntoRealmRerunTest`, and under real sync
+    `SharedRealmLiveFolderSystemTest`'s two `theShareRunAgain…` tests). Before, a second run
+    succeeded and wrote a whole second tree under a second wrapper, so a member saw the folder
+    twice. What that left:
+    - **Nothing runs the share again by itself.** The op still answers success on
+      `ConsumerGone`, and its only retry is `FolderShareAttempts`, which retries a *failed*
+      attempt, in memory, when the user shares again. Whoever re-dispatches work after a
+      `ConsumerGone` has to call the op again; whether the op should fail there instead, now that
+      failing is safe, is the runtime owner's decision
+      (`proposals/sync-runtime-process-owner.md` §9 item 4).
+    - **A second tree written before the fix stays.** The run picks the lowest id among
+      same-named rows in a folder and writes that one; it deletes nothing. The reconciler's
+      twin rule removes only rows with a publication.
+    - **A run does not remove rows.** A file deleted between two runs keeps its row until the
+      reconciler proves the delete. And a run on a device whose personal tree is behind writes
+      rows from that stale tree, as a first run on such a device always did; they are now the
+      rows the reconciler manages rather than copies beside them.
+    - **A run restores a deleted row without asking why it was deleted.** The reconciler
+      restores a row only on personal news since the delete; the op writes a deleted row of the
+      same name and kind live again whenever the personal file is still there. So an owner who
+      removed a file from the shared view alone gets it back when the share runs again. Found by
+      review, by reading; reach is narrow (only owners delete, and the only re-run is a retried
+      attempt on a realm not yet mounted).
+    - **Two owner devices agree only on equal content.** The derived id includes the content id,
+      so a device that holds an older version of a file and has not pulled the realm's rows yet
+      writes a second live row at the same name. The twin rule does not remove it.
+    - **A row renamed in the realm but not in the personal tree is not matched by name**, so a
+      re-run adds a second row beside it. No production path renames only the realm's row today.
+    - **A deleted row with an id that is not derived is not found.** A deleted row at the derived
+      id is written again in place. One under another id (a share from before the fix) is not
+      looked up, so re-running the share after its file was deleted and made again adds a new
+      row, and the reconciler may restore the old one beside it.
+  - **Storage refusal and plane backoff are one flag per observer, now shared by every app.** A
+    `507` on a shared realm (its owner's quota) defers personal-realm inline uploads from every
+    app until the drain clears it; only the entitlement hold is keyed by realm.
+  - **The session that built the engine ending** while its graph lives is not a production state
+    any more: on Control it is the system session, and a route-1 app's one session ends with its
+    graph (`sync-runtime-process-owner.md` §16.1). If it happened, the holders and the emitters
+    some factories capture at build time would name an observer whose context was destroyed,
+    and no other session could rebuild the engine. Nothing pins it.
+  - `tenshu-sdk-js` and `:system-test-utils` pass no `SyncEngineHolder`, so each of their
+    sessions still builds a whole runtime of its own; the holders there name the last one's.
+- **Sync-cycle and maintenance hooks are still never removed, and no longer pile up on any
+  production host** (`sync-runtime-process-owner.md` "As built (P3)", which re-derives the
+  inventory). The four host duties (invite pickup, mail tick, orphaned-file sweeper, `renewDue`)
+  sit in the hooks' per-process part, which runs on the system session alone on every Control
+  host, and a route-1 graph has one session. What remains, none of it reachable today by
+  reading:
+  - A host without a system session that runs several sessions over one `SyncEngineHolder`
+    would install one copy per session (`SystemSessionRuntimeOwnerTest` pins that shape). None
+    does: iOS Control after a fence becomes such a host, but its hooks throw at the first write,
+    before the duties.
+  - A system initialisation the store refused after it installed the duties leaves them on the
+    torn-down runtime's scheduler. Only a by-hand tick of that dead scheduler runs them, and the
+    one path to one (`DrainSync` through `SyncSchedulerHolder`) is refused while no session
+    can be minted.
+- **Every session's unlock replay reads the one lane journal.** They run side by side now, so N
+  live sessions can each seal the same held lane deltas. A receiver skips a delta at an HLC it
+  holds, so the cost is duplicate blocks. And a replay that meets a second lock drops the saves it
+  had moved on, as the single replay did before. Neither has a test.
+- **The scheduler reads the building session's observer for content state**, and since the
+  holders name that same observer every inline upload now runs on it. By reading only: no test
+  pins that an app's upload is counted in `contentChunksLandedTotal`/`contentEmitsLandedTotal` or
+  that its storage refusal reaches `consumeStorageRefusal`.
+- **Android: `ScheduledOpDispatcherHolder` and `ManualIndexContextHolder` hold the last session's
+  context**, so work the OS wakes after that app has gone is deferred until another app binds.
+  `SharedRealmEntitlements.bind` has the same shape. ⚠ When Android ends a session was not traced.
+- **The container gate now does its walk on almost every device, unmeasured.**
+  `SyncProcessor.diedWithAContainer` used to end early when no tombstone was counted under the
+  container's own type, and a peer's tombstone is counted under the narrowed wire type, so the
+  gate fired only where the folder had been deleted (or where counts predate the narrowing) and an
+  old child was accepted under a re-created folder everywhere else. It asks
+  `TombstoneRegistry.anyTombstoneCouldTarget` now (`FolderRecreatedOverTombstoneTest`,
+  `ReapOrderingTest`). The price: on any device that has ingested one non-device delete, each
+  ingested file block costs a keyed hash and two point reads per ancestor folder, inside the
+  block's own transaction. Measured 2026-11-29 (`ContainerGateCostBenchmarkTest`: 20,000 file
+  blocks, median of 5, on a 4-core cloud sandbox, so the ratios count and the times are
+  indicative): the walk added 2 × (depth + 1) point reads, every one a miss, and 2 × depth + 1
+  nested transactions per file block. ⚠ It now adds 2 × depth of each: the root has no deletion
+  point by rule, so it is not looked up. The times below predate that and were not taken again,
+  so they overstate the walk by one ancestor. Against the early exit that is +2 % / +2 % / +19 % of
+  ingest time at folder depth 1 / 4 / 8 on the in-memory store; +2 % / +13 % / +31 % on the JVM
+  `SqliteObjectStore` (0.44 ms a block without the walk, so +5.7 s and +13.7 s per 100,000 files
+  at depth 4 and 8); and +12 % / +24 % / +49 % where each miss also pays a SQLite `SELECT`, which
+  emulates the iOS replica on that machine and is not a device measurement. ⚠ On the JVM store
+  the nested transactions' commit barriers cost more than the reads do.
+- **Around that gate, by reading:**
+  - One order still ends differently on two devices: an old child arrives, then its folder's
+    tombstone while the folder row is not here yet (`recordAndDecide` resolves nothing and reaps
+    nothing), then the re-create. That device keeps the old child.
+  - The per-type tombstone counts are loaded once per process (`ensureCountsLoaded`). Where
+    sibling processes share a store (iOS), one that loaded zero before a sibling recorded the
+    first tombstone keeps the gate's early exit until it restarts.
+  - **Fixed:** the root folder could be deleted, moved and written over, and a tombstone for `/`
+    emptied the library and made the gate refuse every older file block. One predicate,
+    `isStructuralFolderPath` (`:file-service`), now guards it: the ops throw `InvalidParameter`
+    before their first mutation (`refuseStructuralFolder`), `SyncProcessor.recordAndDecide` drops
+    a tombstone naming the root, and a tombstone for it that is stored anyway is no deletion point
+    for the gate or the subtree reaper (`isStructuralFolderId`; threat model §8.5, amended 2026-11-29).
+    Pinned by `RootFolderIsPermanentTest` and `RootFolderTombstoneRefusedTest`.
+    ⚠ A path is a row's key as written, so `""` and `//` are other keys than `/`; the ops refuse
+    those too. A dot-segment spelling (`/.`) stays an ordinary key and never reaches the root's row.
+    - Open: the emit side is unguarded. `SyncObserver` records and queues a tombstone for the
+      root if anything deletes its row locally, and so does a `DataIdMigrator` journal replayed
+      from a move of `/` begun on older code. Peers drop it at ingest; a build without the drop
+      applies it.
+    - Open: a row already stored under `""` or `//` can no longer be deleted or moved, since
+      every op refuses those paths.
+    ⚠ `/Trash` and a shared folder's mount are ordinary folders and are not covered: both are
+    created on demand, and deleting `/Trash` in Drive takes Photos' live edit renditions
+    (`/Trash/.edits`) with it.
+    ⚠ Still open: `ReplaceFile` over any **other** folder's path writes a file row over the folder
+    and strands its children; and `OrphanedFileSweeper` reads a missing root row as every
+    top-level row being orphaned, so the window between a store wipe and `RootFolderSeed.reseed`
+    rests on its history-pulled check alone.
+
+Not looked at: how many sessions the iOS first-party runtime has, and the routine, photo and mail
+proxies beyond their wiring.
 
 ### ⚠ A delete during the lock window stays device-local (2026-11-10)
 
@@ -876,6 +1188,10 @@ at both sites (`SyncObserver.enqueueTombstone`, `SyncScheduler.drainPendingTombs
 
 ⚠ Pre-existing, not introduced by the EI-1 tombstone-naming work — before it, the same blocks were
 stamped personal and reached the same wrong stream.
+
+⚠ **Shared files no longer need it** (2026-11-24, `shared-realm-lifecycle.md` SL-4): a delete in a shared realm
+is a row write to a sentinel parent, on `/sync/push`, so any key holder cannot mint one (T-GR-08). The gap stays
+for any other row a shared realm might delete, and nothing reaches it today.
 
 ### A signal-only stream evaluates a full projection per change, where a row-hash diff would do (2026-09-15)
 
@@ -1777,7 +2093,11 @@ check belongs to a first-party app (threat model T-C-20, residual (b)).
 
 #### Adjacent findings from the same read, recorded so they are not lost
 
-- **Peer attestation is macOS-only.** `desktop-ipc.md` §3 describes `SO_PEERCRED` (Linux) and
+- **Peer attestation is macOS-only.** ⚠ **Outdated since 2026-11-30:** Windows
+  (`WindowsPeerCredentialVerifier`) and Linux (`LinuxPeerCredentialVerifier`) each have a verifier, and
+  an OS with none attests nobody (`desktopPeerVerifiers`). What still holds is the last part: a dev
+  `run` is fully open on every development machine. Original entry: `desktop-ipc.md` §3 describes
+  `SO_PEERCRED` (Linux) and
   `GetNamedPipeClientProcessId` (Windows); the implementation is `MacPeerAttestation` via
   `LOCAL_PEERTOKEN`. Elsewhere every peer resolves `Unattested`, so a packaged build would reject
   everything and a dev run admits everything — `control-desktop/build.gradle.kts` sets
@@ -2766,7 +3086,7 @@ with it, same forcing both arms):
   (`registerIdlingResource` returns `false`). Forced pair: an 11 s real-time upload fails both old
   tests (`ComposeTimeoutException`, 10 000 ms) and passes both new ones; `testASlowUploadIsAwaitedNotTimed`
   holds an upload for ten idle polls and goes red with the resource unregistered. ⚠ The detail
-  bitmap is still a condition wait: `ImagePreviewViewModel` decodes on `Dispatchers.Default`.
+  bitmap is still a condition wait: `FilePreviewScreen` decodes on `Dispatchers.Default`.
 - `DefaultRegionDownloaderTest` — ⚠⚠ the deschedule in `resumedProgressStartsFromTheStagedBytesNotZero`
   is **load-bearing**: `progress` is a conflated StateFlow, and without it the assertion stops
   testing anything. The test's comments carry the rule.
@@ -3100,12 +3420,13 @@ A regression shows up after a `shutdown()` as a flood of `DataFactory` NPEs from
 `ScheduleDrainLoop.tick` and `ClosedScopeException` from `SyncScheduler.reportSyncHealth` — loops still
 ticking against a closed Koin app.
 
-⚠ **Left open, inert while `mintSystemSession` is off** (the "Known gap" KDoc in `ClientRegistry`): a
-caller that loses the mint race for the *system* session is handed the winner before the winner's
-initialisation has finished, so its client session's init can race the system session's for
-`SyncRuntimeHolder`. The fix is a loser that awaits the winner's init, which needs a blocking wait
-`commonMain` has no primitive for (JS is single-threaded and never races, so an `expect` yield is the
-shape). ⚠ Do this before enabling P7.
+**Closed for the system session** (`sync-runtime-process-owner.md` §3.10 and §11): its mint and its
+initialisation run under one reentrant lock in `ClientRegistry.systemContext`, so a caller on another
+thread is handed the system session only once its initialisation has returned, and cannot run a client
+session's hook to the `SyncEngineHolder` election first. `kotlinx.atomicfu.locks` is the blocking
+primitive; on JS it is a no-op, which is right for a single thread. Pinned by
+`ClientRegistryConcurrencyTest.sessionsArrivingAtOnce_neverInitialiseBeforeTheSystemSession` and
+`SystemSessionRuntimeOwnerTest`.
 
 ⚠⚠ **A diagnostic trap, unresolved**: a test that calls `TestSystem.shutdown()` **mid-body** (the two
 backup/restart tests, the routine-event test) loses Gradle's capture of BOTH stdout and stderr from
@@ -3778,20 +4099,22 @@ data_app_anr` still carries the CPU-usage breakdown, RSS/swap, and the per-threa
 
 ### Every client session runs its own `SyncScheduler`, and they all write the same single-row status relations (2026-08-02)
 
-**One scheduler per process, by election** — `SyncRuntimeHolder` (`drive-upload-progress.md` §7),
-pinned by `SyncRuntimeElectionTest`; the election runs under a lock, because sessions rebinding at
-once after a Control restart otherwise each build a runtime. What remains is §7's *"the runtime still dies
-with the session that elected it"*: no platform passes `processScope` to `initSyncService`, so when
-the electing app disconnects no scheduler runs until the next session elects a new one — and the
-surviving sessions' observers still hold the DEAD runtime's `wakeSignal`, `emitKeyLocks` and
-`tombstoneCascades`, so their enqueues stop waking the new scheduler and their emits no longer
-contend with its drain (the duplicate-upload class, reopened for those sessions).
+**One scheduler per process, by election** — `SyncEngineHolder` (`drive-upload-progress.md` §7),
+pinned by `SyncEngineElectionTest`; the election runs under a lock, because sessions rebinding at
+once after a Control restart otherwise each build an engine. **The engine no longer dies with an
+app's session** (`sync-runtime-process-owner.md`): Control mints a system session on desktop, the
+Hub, Android and iOS and builds the engine on it, so it lives as long as the proxy graph, and an
+iOS route-1 app's engine is on its one session, which ends with its graph. Re-election by an app
+session was deleted (§16 there): a dead engine is replaced only when a system session built it
+(iOS Control's retry after a store refusal), and an app's is refused rather than rebuilt.
+`processScope` is gone.
 
 The single-row derived relations the runtime publishes — `SyncHealthStatus`, `SchemaFenceStatus`
 (E2d-2) and `ContentTransferStatus` (`sync-metered-plane-split.md` §8) — are last-writer-wins, and a
 **freshly constructed holder starts at `SyncHealthFigures()` defaults** (`online = true`,
-`deferred = false`, counts 0), which `initSyncHealth` publishes immediately on collect. Each
-re-election therefore overwrites a correct verdict until the new runtime's first tick corrects it.
+`deferred = false`, counts 0), which `initSyncHealth` publishes immediately on collect. A newly
+built engine therefore overwrites a correct verdict until its first tick corrects it: today at a
+process start, a graph rebuild on iOS, or the retry after a store refusal.
 
 ⚠ Treat every single-row derived signal as **advisory**, and do not build a consumer that assumes
 monotonic or coherent transitions on one. Any new derived row inherits this.
@@ -3994,8 +4317,8 @@ revocation; the strip re-fires on the next A1-holder removal) and logs each per-
 **Still discarded** (each a bare call whose Failure — e.g. "Proxy not connected" — vanishes):
 
 *Silent data loss:*
-- **`control-shared` desktop `FolderWatcher.uploadFile` + `updateSourceStatus`** — synced-folders
-  auto-backup drops uploads silently when the proxy is unavailable.
+- **`control-shared` desktop `FolderWatcher` `updateSourceStatus`** — a status report can still
+  vanish when the proxy is unavailable. Upload failures are now retried and reported.
 - `timeline-shared-data/TimelineProjectionRepository:~165 recordTrip` (accepting a trip
   suggestion), `MapsPlaceSeeder.recordPlace`, `PlaceLabelEnricher.recordPlace` (known residual —
   blank-only fill self-retries), `SyncedFolderController.registerSource`, the preference writers
@@ -5207,8 +5530,6 @@ test that flooded **one** owner, the shape the fix was written for and not the s
 fresh `ownerId` per request grew the outer map).
 
 What is still owed:
-- ⏳ **Not re-audited: `POST /sync/pairing/hub-offer`**, the other credential-less pairing write. It
-  carries no `rateLimit(` wrapper (`SyncRouting.kt`).
 - ⚠ Not verified in this sweep: the hub flow (T-P-09..T-P-12) and the EPC pairing path.
 
 ### ⚠ A device's identity is a client-minted random UUID that nothing binds to its key (2026-08-28)
@@ -6354,8 +6675,8 @@ What did not, in rough order of value:
    see the design doc). If revocation is ever to read differently from amnesia, the *realm* has to
    say so (a synced tombstone the device can still read), not the relay's `401`.
 3. **A joiner's 401 is terminal and only says so in a banner.** It holds no A1, so it cannot repair
-   itself; the offered action ("Open Control") is inert on desktop, where `StorageSetupLauncher` is a
-   v1 no-op — the same limitation `LocalOnly`/`Locked` already carry.
+   itself; on desktop there is no "Open Control" button at all (no plain launch path,
+   `control-settings-topics.md` §16) — the same limitation `Locked` carries.
    ⚠⚠ **Confirmed in the field 2026-08-27, and worse than stated here** — the `realmRelayRegistered`
    latch closes the *second* repair path too, so the state is permanent, not merely un-self-healing.
    See *"A joiner that loses its relay registration is wedged permanently"* at the top of this
@@ -7402,8 +7723,33 @@ Also not reproduced: whatever depends on x86-64 specifically, since the containe
     been deleted fenced the replica `COMMIT_FAILED` inside `applyVerifiedDeleteBlock` →
     `DeletedFolderSubtreeReaper` → `cascadeDeleteHistory` on every pull, for good ("Storage isn't
     ready"; `photos-pets.md` §10.18). Pinned by `FileHistoryRelationTest`'s `…NotTheRealmWideLog` cases.
-  - **`DeletedFolderSubtreeReaper`** (same file): reads all children and deletes recursively inside
-    the delete — O(children) in one transaction (the per-child `MODIFICATIONS` read is gone, above).
+  - ✅ **`DeletedFolderSubtreeReaper` on a pulled tombstone — FIXED 2026-11-25.** It reaped the whole
+    subtree recursively inside the folder delete's one transaction, so a big `/Backup` folder's
+    tombstone fenced an iPhone on every pull even after the history fix above. `applyVerifiedDeleteBlock`
+    now records the tombstone, drains the subtree ahead of the delete in slices of
+    `DELETE_CASCADE_SLICE_ROWS` (one transaction each, `StagedDeleteCascade`), then deletes the row.
+    Pinned by `BigFolderTombstoneSlicesTest` (302 file rows in one transaction without the drain).
+    ⚠ The slice size is a placeholder; a phone's time per reaped file settles it. ⚠ A slice bounds
+    rows, not cost: each reaped member rewrites its parent's whole `FILES` row (`removeFromArray`), so
+    a very large flat folder makes a slice 64 rewrites of a long row.
+  - ✅ **`FolderMerger` superseded reap — FIXED 2026-11-25, same change.** A tombstone that lost to a
+    newer re-create (`rm -rf` then re-copy) reaped every old member, and each old subfolder's whole
+    subtree, inside the tombstone's transaction. `reapSupersededMembers` now runs
+    `reapMembersDeletedAtSlice` one transaction per slice. A slice charges each examined member too
+    (the new copy's survivors), resumes after the last survivor's hash, and drains an old subfolder's
+    subtree within its budget. Pinned by `BigFolderTombstoneSlicesTest.aSupersededTombstone…` (301 file
+    rows in one transaction without it). ⚠ The cursor is in-process: a restart rescans from the top.
+    ⚠⚠ It is **positional and checked** (index + hash): resuming by `indexOf(hash)` re-entered behind a
+    member listed twice and spun ingest for good (the cross-slice test: 10,001 transactions). A store
+    without hash lists (`getArrayMemberHashes` null) still walks a folder whole.
+  - ✅ **Kept members are charged too (same change).** A deleted folder whose members are mostly newer
+    than its tombstone was walked whole in one slice, then judged whole again by its delete. The drain
+    now charges every examined member, resumes each folder at its `ListAnchor`, and a folder judged to
+    the end lets its delete skip the second reading (`aFolderOfMostlyNewerMembers_…`: 420 members in
+    one transaction without the charge, 400 without the skip). ⚠ The skip is in memory and voided by
+    any save to or directly under the folder, so the delete then reads the list itself, unbounded.
+  - ⚠ **`OrphanedFileSweeper` — still one transaction per orphan.** Its delete of an orphaned
+    subfolder cascades through `DeletedFolderSubtreeReaper.onDataDeleted` whole.
   - **`RelationMaintainer.memberCount`** (`core-common`): reads the relation's whole member-hash list
     per saved member (and `addToArray` rewrites it) — cheap per row, but linear in `MOMENTS` /
     `HEALTH_SAMPLES` / `WORKOUTS` on every ingested row.
@@ -7665,6 +8011,19 @@ ticks that stamp synchronously, during the save. The outgoing block's HLC is tic
 - **Shared realm:** the block is stamped by the realm's clock and the local-write stamp by the
   personal clock. That would refuse peer writes every other device accepts, and the devices would
   diverge permanently. Scope any fix to the personal processor.
+
+### Ingest moves the last-ingested mark backwards when the row is absent (2026-11-30, open)
+
+**Files**: `sync-service-proxy/.../SyncProcessor.kt` (`resolveConflictAndSave`). The save branch is
+taken when the block is newer than the mark **or the row is absent** (`existingData == null`), and
+it always writes `SyncMetadata` with the block's HLC. So a block older than the mark, arriving while
+the row is not stored (it was deleted locally, or never landed), is saved and moves the mark back to
+its own HLC. Every block between the two then reads as newer again, and a tombstone between the two
+is no longer covered by the mark (`supersedes` reads it). The older-block merge path
+(`mergeOlderState`) deliberately leaves the mark alone; this branch predates it and does not.
+Candidate fix: in that branch keep the later of the stored mark and the block's HLC. It needs its
+own review against `SliceSnapshotProducer.applySlice`, which relies on a missing mark meaning
+"anything incoming is newer" (next entry).
 
 ### A tombstone deleted a row this device had just written — the "ghost file" data loss (2026-08-25)
 
@@ -8066,19 +8425,11 @@ helper — because no proxy process installs the global façade and the store's 
 beside the store. That does not settle the question above for the 76; it only shows the "both at
 the call site" shape costs one helper when the call sites are few.
 
-### `VideoPreviewViewModelTest` left its load running across its own `resetMain()` (2026-09-07)
+### A preview view model's load outlived its test's `resetMain()` (2026-09-07; RESOLVED 2026-11-24)
 
-`VideoPreviewViewModel`'s `init` load hops to `withContext(fileWriteContext) { writePreviewTempFile(...) }`
-and resumes onto `viewModelScope`'s `Main`. On a real dispatcher that resumption outlives the test and
-can collide with the next test's `setMain` (`Dispatchers.Main is used concurrently with setting it`).
-The hop's context is a constructor parameter (`fileWriteContext`, default `Dispatchers.Default`) and
-the tests pass `StandardTestDispatcher(testScheduler)`, so `advanceUntilIdle()` completes it in-body.
-
-⚠ **Three sibling view models carry the identical hazard and are untouched**: `PdfPreviewViewModel`
-(two hops), `OpenExternallyViewModel`, `ImagePreviewViewModel`. They have **no tests** in
-`drive-shared-ui/src/desktopTest/.../preview/` today, so nothing leaks; adding the parameter with
-no test to use it would be dead configurability. Add it in the same commit as their first test,
-not before.
+The video viewer's load hopped to a real dispatcher and resumed onto `viewModelScope`'s `Main`, so it could collide
+with the next test's `setMain`. The one viewer that replaced the four (`FilePreviewViewModel`,
+`drive-content-preview.md` §2.1) takes that hop's context as `ioContext`, and every test passes its own scheduler.
 
 ⚠⚠ **Before bridging a test to real threads, check whether the component actually forces you to.**
 `TenshuPagingPresenter` and `Pager.flow` are fully injectable, so `TenshuPagingPresenterTest` runs on
@@ -8579,3 +8930,15 @@ admission once per pin and caches it, so a realm-epoch rotation (a device remove
 approves in one pairing session leaves the cache stale and the re-approve fails until a new
 pairing session starts. Rare, and nothing is lost: the user restarts pairing. Fix: key the cache
 by the epoch too, or re-mint when the epoch moved. Client-only, can land any time.
+
+---
+
+## Contacts: the launch spinner that was never reproduced
+
+Seen during store captures: the You tab on its spinner for over 150 s after a force-stop and relaunch, cured by relaunching. **The original hang was not reproduced.** About 400 emulator launches (plain, CPU-loaded, Control killed mid-launch, activity recreated mid-subscribe) delivered every first read. Each "stuck stream" the traces flagged was a collector that had been cancelled normally.
+
+Freezing Control (`kill -STOP`) during launch is the one condition that misbehaved, and it showed the real defect: a **failed** read rendered as an answer that holds nothing. The profile card said "No name set" with *Edit name* live for a user whose name was saved, because `PreferenceService.read` resolves a failed read to the default. `ContactsRepository.contacts()` now returns `ListLoadState` and `ownProfile()` an `OwnProfileRead`, so both screens show "couldn't load, still trying" instead.
+
+- ⚠⚠ **Every other `PreferenceService.read` caller still folds a failed read into the default.** Audit the ones that show the value as a fact about the user; `TList<RealmSetting>.valueOf` is the decoder for a caller that folds the `TResult` itself.
+- ⚠ The invitation reads (`outstandingInvites`, `pendingConfirmations`) still fold a failure to an empty list.
+- ⚠ The iOS Contacts views render neither `loaded` nor `loadFailed`, so `ContactsSurface`'s not-connected repository still answers empty rather than failed.

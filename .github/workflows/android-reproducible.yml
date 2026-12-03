@@ -1,0 +1,171 @@
+name: Android reproducible build
+
+# Builds one app's release APK for outside Play on x86-64 Debian, the platform F-Droid builds on, so
+# it can be compared with the APK built on the maintainer's machine:
+#
+#   scripts/android-apk-compare.py <the maintainer's APK> <this run's APK>
+#
+# ⚠ A check, not a release. The APK is signed with a key made in this run and thrown away with it,
+# so it installs over nothing and must never be published. The release key is not here and is never
+# needed here: the comparison leaves the signature out.
+# ⚠ Started by hand only, from the default branch. WHAT it builds is the `ref` input (a tag, a
+# commit, or `fdroid-release`), not "Use workflow from": GitHub takes the workflow file from that
+# ref, and a release tag cut before this file existed does not have it.
+# Background and measurements: docs/how-to/android-release.md "Reproducible builds".
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: What to build (tag, commit or branch)
+        required: true
+      app:
+        description: App to build
+        type: choice
+        default: home
+        options: [control, drive, maps, timeline, calendar, contacts, fit, photos, home, mia]
+      version_code:
+        description: versionCode of the release being compared (a number)
+        required: true
+      version_name:
+        description: versionName of the release being compared (like 1.0.2)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # Debian, not the runner's Ubuntu: F-Droid's build server is Debian.
+    container: debian:trixie
+    # ⚠ Never timed on this runner. A cold build of one app's whole module graph took 17 min in an
+    # emulated container on the maintainer's Mac; Control is the heaviest app.
+    timeout-minutes: 120
+    env:
+      ANDROID_HOME: /opt/android-sdk
+      # ⚠ Must equal `ndkVersion` in the root build.gradle.kts; the "NDK" step fails when it does not.
+      NDK_VERSION: 28.2.13676358
+      NDK_ARCHIVE: android-ndk-r28c-linux.zip
+      NDK_SHA1: a7b54a5de87fecd125a17d54f73c446199e72a64
+      APP: ${{ inputs.app }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      VERSION_NAME: ${{ inputs.version_name }}
+    steps:
+      # Before anything is built: the build reads a versionCode that is not a number as 1, without
+      # a word, and both values end up in file and artifact names.
+      - name: Check the inputs
+        run: |
+          echo "$VERSION_CODE" | grep -Eq '^[1-9][0-9]*$' \
+            || { echo "::error::version_code must be a number, got '$VERSION_CODE'"; exit 1; }
+          echo "$VERSION_NAME" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._-]*$' \
+            || { echo "::error::version_name may hold letters, digits, dot, dash and underscore only"; exit 1; }
+
+      # git before the checkout, or the checkout action falls back to a download without `.git`.
+      - name: Debian packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            openjdk-21-jdk-headless git ca-certificates curl unzip python3
+
+      # Two checkouts: what is built, and this workflow's own commit for the comparison script,
+      # which an older tag does not carry.
+      - name: Check out what is built
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          path: src
+      - name: Check out the tools
+        uses: actions/checkout@v5
+        with:
+          path: tools
+
+      # The plugin fetches the platform and build-tools by itself once the licence is accepted.
+      # ⚠ Writing this hash IS accepting the Android SDK licence, for this run.
+      - name: Android SDK licence
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf '\n24333f8a63b6825ea9c5514f83c2829b004d1fee' > "$ANDROID_HOME/licenses/android-sdk-license"
+
+      # ⚠⚠ Not optional. Without the NDK the build still succeeds and packages one native library
+      # unstripped, so the APK differs from the maintainer's.
+      - name: NDK
+        run: |
+          grep -q "ndkVersion = \"$NDK_VERSION\"" src/build.gradle.kts \
+            || { echo "::error::the build at this ref does not pin NDK $NDK_VERSION: update NDK_* in this workflow"; exit 1; }
+          curl -fsSL -o /tmp/ndk.zip "https://dl.google.com/android/repository/$NDK_ARCHIVE"
+          echo "$NDK_SHA1  /tmp/ndk.zip" | sha1sum -c -
+          mkdir -p "$ANDROID_HOME/ndk"
+          unzip -q /tmp/ndk.zip -d "$ANDROID_HOME/ndk"
+          mv "$ANDROID_HOME/ndk/${NDK_ARCHIVE%-linux.zip}" "$ANDROID_HOME/ndk/$NDK_VERSION"
+          rm /tmp/ndk.zip
+
+      - name: Throwaway signing key
+        run: |
+          PASS=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -keystore /tmp/throwaway.jks -storepass "$PASS" -keypass "$PASS" \
+            -alias throwaway -keyalg RSA -keysize 2048 -validity 1 -dname "CN=throwaway, O=not a release"
+          {
+            echo "TENSHU_RELEASE_STORE_FILE=/tmp/throwaway.jks"
+            echo "TENSHU_RELEASE_STORE_PASSWORD=$PASS"
+            echo "TENSHU_RELEASE_KEY_ALIAS=throwaway"
+            echo "TENSHU_RELEASE_KEY_PASSWORD=$PASS"
+          } >> "$GITHUB_ENV"
+
+      # ⚠⚠ The project's gradle.properties is tuned for the maintainer's Mac (a 5 GB daemon, a 4 GB
+      # Kotlin daemon, 6 workers) and got a 16 GB runner shut down twice: android.yml has the
+      # measurements these numbers come from. A user-home gradle.properties overrides the project's.
+      # Heap and worker count do not reach the APK.
+      - name: Fit the build to the runner
+        run: |
+          mkdir -p ~/.gradle
+          cat >> ~/.gradle/gradle.properties <<'PROPS'
+          org.gradle.workers.max=2
+          org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8 -Dkotlin.daemon.jvm.options=-Xmx3g
+          PROPS
+
+      # The arguments `scripts/android-release.sh --direct` builds with, and no build cache: a
+      # restored output would agree with anything.
+      # ⚠ Debian's JDK 21 runs Gradle. The JDKs the modules compile with (17, and 25 for the desktop
+      # modules every configuration touches) are fetched by Gradle's toolchain resolver, so this
+      # step needs that service reachable.
+      - name: Build
+        shell: bash
+        working-directory: src
+        run: |
+          if [ "$APP" = control ]; then MODULE=control; else MODULE="$APP-android"; fi
+          echo "MODULE=$MODULE" >> "$GITHUB_ENV"
+          set -o pipefail
+          ./gradlew ":$MODULE:assembleRelease" \
+            -Ptenshu.android.billingRail=stripe \
+            "-Ptenshu.versionCode=$VERSION_CODE" "-Ptenshu.versionName=$VERSION_NAME" \
+            --no-build-cache --no-configuration-cache --no-daemon 2>&1 | tee /tmp/build.log
+          df -h . | tail -1
+
+      - name: Refuse an unstripped library
+        run: |
+          if grep -q "Unable to strip" /tmp/build.log; then
+            echo "::error::a native library was packaged unstripped: the NDK step did not take effect"
+            exit 1
+          fi
+
+      - name: Collect
+        run: |
+          mkdir out
+          cp "src/$MODULE"/build/outputs/apk/release/*.apk "out/$APP-$VERSION_CODE-linux-NOT-A-RELEASE.apk"
+          python3 -I tools/scripts/android-apk-compare.py --list out/*.apk > "out/$APP-$VERSION_CODE-entries.txt"
+          {
+            echo "### $APP $VERSION_CODE at \`$(git -c safe.directory='*' -C src rev-parse HEAD)\`"
+            echo
+            echo "Digest without the signature: \`$(tail -1 out/*-entries.txt)\`"
+            echo
+            echo "Compare with \`scripts/android-apk-compare.py <your APK> <the artifact's APK>\`."
+            echo "R8: \`$(grep -h '^android.r8.versionOverride' src/gradle.properties || echo "the plugin's own")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.app }}-${{ inputs.version_code }}-linux
+          path: out/
+          retention-days: 14

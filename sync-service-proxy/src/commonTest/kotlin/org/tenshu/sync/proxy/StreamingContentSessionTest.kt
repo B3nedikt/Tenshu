@@ -114,6 +114,8 @@ class StreamingContentSessionTest {
     private fun session(
         manifest: FileContentManifestPayload,
         maxCachedChunks: Int = 4,
+        expectedWholeFileHash: String? = null,
+        hasEnded: () -> Boolean = { false },
     ) = StreamingContentSession(
         decryptor = FileChunkDecryptor(
             cryptoManager = testProxy.tContext.syncCryptoManager(),
@@ -129,8 +131,151 @@ class StreamingContentSessionTest {
             )
         ),
         totalSize = manifest.totalSize.get(),
-        maxCachedChunks = maxCachedChunks
+        maxCachedChunks = maxCachedChunks,
+        expectedWholeFileHash = expectedWholeFileHash,
+        hasEnded = hasEnded,
     )
+
+    @Test
+    fun anOpenStreamStopsWhenAccessEnds_evenForAChunkItHasCached() = runTest {
+        val manifest = emit("/ending.bin", ByteArray(100) { it.toByte() })
+        var ended = false
+        val stream = session(manifest, hasEnded = { ended })
+        assertEquals(10, stream.readRange(0, 10)?.size)
+
+        ended = true
+
+        assertNull(stream.readRange(0, 10), "a cached chunk is not served either")
+    }
+
+    @Test
+    fun aReadInFlightWhenAccessEnds_returnsNothing() = runTest {
+        val manifest = emit("/ending-mid.bin", ByteArray(100) { it.toByte() })
+        var checks = 0
+        val stream = session(manifest, hasEnded = { ++checks > 1 })
+
+        assertNull(stream.readRange(0, 10), "the chunk fetched as access ended is not handed out")
+    }
+
+    /** Every byte of [s], in order, in reads the size a client uses; null once any read fails. */
+    private suspend fun readInOrder(s: StreamingContentSession): ByteArray? {
+        var out = ByteArray(0)
+        while (out.size < s.totalSize) {
+            val next = s.readRange(out.size.toLong(), 256 * 1024) ?: return null
+            if (next.isEmpty()) return null
+            out += next
+        }
+        return out
+    }
+
+    @Test
+    fun anInOrderReadPassesTheWholeFileHash() = runTest {
+        val original = ByteArray((chunkSize * 2) + 777) { ((it * 11 + 5) and 0xFF).toByte() }
+        val manifest = emit("/whole.bin", original)
+
+        val read = readInOrder(session(manifest, expectedWholeFileHash = manifest.wholeFileHash.get()))
+
+        assertContentEquals(original, read)
+    }
+
+    @Test
+    fun anInOrderReadThatContradictsTheWholeFileHashFails() = runTest {
+        val original = ByteArray((chunkSize * 2) + 777) { ((it * 11 + 5) and 0xFF).toByte() }
+        val manifest = emit("/whole.bin", original)
+        val s = session(manifest, expectedWholeFileHash = "00".repeat(32))
+
+        assertNull(readInOrder(s), "the last chunk is where the whole file is known")
+        assertNull(s.readRange(0, 16), "a failed file stays failed, so a retry cannot pass it")
+    }
+
+    @Test
+    fun aReaderThatPeekedAtALaterChunkIsStillHeldToTheHash() = runTest {
+        val original = ByteArray((chunkSize * 2) + 777) { ((it * 11 + 5) and 0xFF).toByte() }
+        val manifest = emit("/peek.bin", original)
+        val s = session(manifest, expectedWholeFileHash = "00".repeat(32))
+
+        s.readRange((chunkSize * 2).toLong(), 16) // the last chunk is now cached
+
+        assertNull(readInOrder(s), "serving it from the cache must not skip the comparison")
+    }
+
+    @Test
+    fun aSeekingReaderIsNotHeldToTheWholeFileHash() = runTest {
+        val original = ByteArray((chunkSize * 2) + 777) { ((it * 11 + 5) and 0xFF).toByte() }
+        val manifest = emit("/seek.bin", original)
+        val s = session(manifest, expectedWholeFileHash = "00".repeat(32))
+
+        val tailOffset = (chunkSize * 2).toLong()
+        assertContentEquals(original.copyOfRange(chunkSize * 2, original.size), s.readRange(tailOffset, 777))
+        assertContentEquals(original.copyOfRange(0, 64), s.readRange(0, 64))
+    }
+
+    /** A reader stops at `totalSize`, so a size short of the last chunk would never reach the hash. */
+    @Test
+    fun aManifestWhoseSizeEndsBeforeItsLastChunkOpensNoStream() = runTest {
+        val original = ByteArray((chunkSize * 2) + 10) { it.toByte() }
+        val manifest = emit("/short-size.bin", original)
+        val shortened = FileContentManifestPayload.create(
+            context = testProxy.tContext,
+            fileId = manifest.fileId.get(),
+            propertyId = manifest.propertyId.get(),
+            chunkCount = manifest.chunkCount.get().toInt(),
+            totalSize = (chunkSize * 2).toLong(),
+            wholeFileHash = manifest.wholeFileHash.get(),
+            chunks = manifest.chunks.toList(),
+            wrappedCek = manifest.wrappedCek.get(),
+        )
+        val applier = FileContentManifestApplier(
+            syncManager = syncManager,
+            cryptoManager = testProxy.tContext.syncCryptoManager(),
+            fileDatabase = fileDatabase,
+            contentBlobStore = contentSink,
+        )
+
+        assertTrue(applier.openStreamingSession(manifest) != null, "control: the real manifest opens")
+        assertNull(applier.openStreamingSession(shortened))
+    }
+
+    @Test
+    fun anEmptyFileStillOpensAStream() = runTest {
+        val manifest = emit("/empty.bin", ByteArray(0))
+        val applier = FileContentManifestApplier(
+            syncManager = syncManager,
+            cryptoManager = testProxy.tContext.syncCryptoManager(),
+            fileDatabase = fileDatabase,
+            contentBlobStore = contentSink,
+        )
+
+        val session = applier.openStreamingSession(manifest)
+
+        assertTrue(session != null)
+        assertEquals(0L, session.totalSize)
+    }
+
+    @Test
+    fun aManifestWhoseChunkListDisagreesWithItsCountOpensNoStream() = runTest {
+        val original = ByteArray(chunkSize + 10) { it.toByte() }
+        val manifest = emit("/short.bin", original)
+        val malformed = FileContentManifestPayload.create(
+            context = testProxy.tContext,
+            fileId = manifest.fileId.get(),
+            propertyId = manifest.propertyId.get(),
+            chunkCount = manifest.chunkCount.get().toInt() + 1,
+            totalSize = manifest.totalSize.get(),
+            wholeFileHash = manifest.wholeFileHash.get(),
+            chunks = manifest.chunks.toList(),
+            wrappedCek = manifest.wrappedCek.get(),
+        )
+        val applier = FileContentManifestApplier(
+            syncManager = syncManager,
+            cryptoManager = testProxy.tContext.syncCryptoManager(),
+            fileDatabase = fileDatabase,
+            contentBlobStore = contentSink,
+        )
+
+        assertTrue(applier.openStreamingSession(manifest) != null, "control: the real manifest opens")
+        assertNull(applier.openStreamingSession(malformed))
+    }
 
     @Test
     fun readRange_acrossBoundaries_matchesOriginal() = runTest {

@@ -297,7 +297,6 @@
     "maps-shared-data/src/commonMain/kotlin/app/tenshu/maps/data/InProcessMapRegionProxy.kt::InProcessTimelineProxy",
     "maps-shared-logic/src/commonMain/kotlin/app/tenshu/maps/data/PlaceRepository.kt::MapsRepository",
     "maps-shared-logic/src/commonMain/kotlin/app/tenshu/maps/model/MapsModel.kt::Place_",
-    "maps-shared-ui/src/commonMain/kotlin/app/tenshu/maps/ui/components/RealmStorageBannerHost.kt::MapsRepository",
     "mia-service-common/src/commonMain/kotlin/org/tenshu/mia/common/MiaServiceCommonModule.kt::MiaFileHit",
     "mia-service-proxy/src/commonMain/kotlin/org/tenshu/mia/proxy/impl/AskMiaImplementation.kt::NO_MATCH",
     "mia-service-proxy/src/commonTest/kotlin/org/tenshu/mia/proxy/AskMiaRecallTest.kt::NO_MATCH",
@@ -449,7 +448,6 @@
     "contact-service-proxy/src/commonMain/kotlin/org/tenshu/contact/proxy/impl/PersonCrudImplementations.kt::The Ph4 contact-CRUD implementations (`docs/proposals/contac",
     "contact-service-proxy/src/commonMain/kotlin/org/tenshu/contact/proxy/impl/VerificationImplementations.kt::Ph5 re-verification (`contacts-app.md` D4/Q2a). Two ops: der",
     "contacts-shared-logic/src/commonMain/kotlin/app/tenshu/contacts/ui/screens/profile/ProfileViewModel.kt::The own profile card (`docs/proposals/contacts-app.md` D6) \u2014",
-    "contacts-shared-ui/src/commonMain/kotlin/app/tenshu/contacts/ui/components/RealmStorageBannerHost.kt::Contacts' binding of the shared realm-storage banner (`drive",
     "control-shared-logic/src/commonMain/kotlin/app/tenshu/control/data/BackgroundSyncConstraints.kt::Bridges the realm-wide background-sync preferences",
     "control-shared-logic/src/commonMain/kotlin/app/tenshu/control/data/MockAppRegistry.kt::\u26a0\u26a0 Computed from [HandlerTable] over the seeded apps, **not*",
     "control-shared-logic/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardViewModel.kt::Offerer session (`sync-pairing-inverted-direction.md` \u00a75.1):",
@@ -496,7 +494,6 @@
     "fit-shared-ui/src/commonMain/kotlin/app/tenshu/fit/ui/App.kt::Fit app root (docs/proposals/fit-app.md Ph5+6). The onboardi",
     "fit-shared-ui/src/commonMain/kotlin/app/tenshu/fit/ui/components/FitFormatting.kt::Presentational formatting for Fit (Ph4, docs/proposals/fit-a",
     "fit-shared-ui/src/commonMain/kotlin/app/tenshu/fit/ui/components/FitPrimitives.kt::Shared low-level composables (Ph4, fit-agent.md \u00a70/\u00a72). A qu",
-    "fit-shared-ui/src/commonMain/kotlin/app/tenshu/fit/ui/components/RealmStorageBannerHost.kt::Fit's binding of the shared realm-storage banner (`drive-syn",
     "fit-shared-ui/src/commonMain/kotlin/app/tenshu/fit/ui/navigation/Destination.kt::The sharing wizard (`fit-app.md` \u00a715.6) \u2014 what stands betwee",
     "fit-shared-ui/src/commonMain/kotlin/app/tenshu/fit/ui/screens/category/CategoryDetailScreen.kt::Body / Vitals: the store keeps only the latest reading per m",
     "fit-shared-ui/src/commonMain/kotlin/app/tenshu/fit/ui/screens/profile/ProfileEditDialogs.kt::The Profile row editors (`docs/proposals/fit-app.md` \u00a718.6).",
@@ -510,7 +507,6 @@
     "maps-shared-logic/src/commonMain/kotlin/app/tenshu/maps/data/RegionRepository.kt::The Maps-side seam onto offline basemap region delivery (`ma",
     "maps-shared-logic/src/commonMain/kotlin/app/tenshu/maps/model/MapsModel.kt::Maps \u2014 Places (slim) domain model \u2014 Ph1 of docs/proposals/ma",
     "maps-shared-ui/src/commonMain/kotlin/app/tenshu/maps/ui/components/MapsPrimitives.kt::Small shared primitives for the Maps screens (Ph5, docs/prop",
-    "maps-shared-ui/src/commonMain/kotlin/app/tenshu/maps/ui/components/RealmStorageBannerHost.kt::Maps' binding of the shared realm-storage banner (`drive-syn",
     "maps-shared-ui/src/commonMain/kotlin/app/tenshu/maps/ui/text/MapsText.kt::The UI half of Maps' localisation split (docs/proposals/maps",
     "mia-service-proxy/src/commonMain/kotlin/org/tenshu/mia/proxy/DispatchOperation.kt::Calls another service's operation implementation directly, w",
     "mia-service-proxy/src/commonMain/kotlin/org/tenshu/mia/proxy/QueryPlanLowering.kt::Stage one of the label join: which files a model said contai",
@@ -572,7 +568,6 @@
     "timeline-shared-data/src/commonMain/kotlin/app/tenshu/timeline/data/projection/TimelineProjection.kt::Maps a [MergedMoment] to its UI [Moment]. An un-merged one (",
     "timeline-shared-logic/src/commonMain/kotlin/app/tenshu/timeline/data/TimelineRepository.kt::A moment by id, wherever it lives (a home day, or any (neste",
     "timeline-shared-logic/src/commonMain/kotlin/app/tenshu/timeline/model/TimelineModel.kt::A trip. **Recursive**: [contents] mixes days, nested trips, ",
-    "timeline-shared-logic/src/commonMain/kotlin/app/tenshu/timeline/model/TimelineModel.kt::Timeline domain model \u2014 Ph1 of docs/proposals/timeline-app.m",
-    "timeline-shared-ui/src/commonMain/kotlin/app/tenshu/timeline/ui/components/RealmStorageBannerHost.kt::Timeline's binding of the shared realm-storage banner (`driv"
+    "timeline-shared-logic/src/commonMain/kotlin/app/tenshu/timeline/model/TimelineModel.kt::Timeline domain model \u2014 Ph1 of docs/proposals/timeline-app.m"
   ]
 }

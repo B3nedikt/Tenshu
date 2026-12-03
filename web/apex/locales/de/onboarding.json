@@ -63,7 +63,7 @@
       "title": "Diesen Browser zu deinem Realm hinzufügen",
       "body": "Um diesen Browser zu deinem Realm hinzuzufügen, kopple ihn mit einem deiner vorhandenen Geräte. So bleiben deine Daten sicher: Selbst Tenshu kann deinem Realm kein Gerät hinzufügen, ohne dass deine vorhandenen Geräte zustimmen.",
       "step1": "Öffne die Tenshu-App auf deinem vorhandenen Gerät.",
-      "step2": "Gehe zu <em>Realm-Geräte → Neues Gerät hinzufügen</em>.",
+      "step2": "Gehe zu <em>Realm-Geräte → Neues Gerät hinzufügen</em> und wähle <em>Code zeigen</em>.",
       "step3": "Scanne den QR-Code auf diesem Gerät mit der Kamera unten oder füge den Kopplungscode ein.",
       "useCamera": "Kamera verwenden",
       "stopCamera": "Kamera stoppen",
@@ -99,7 +99,9 @@
       "waiting": "Warte darauf, dass dein vorhandenes Gerät den Code scannt…",
       "validity": "Dieser Code läuft nach 5 Minuten ab. Lass diese Seite geöffnet, bis die Kopplung abgeschlossen ist.",
       "pairedSasHint": "Bestätige, dass dieser Code mit dem auf deinem vorhandenen Gerät übereinstimmt:",
-      "cancel": "Abbrechen"
+      "cancel": "Abbrechen",
+      "codeLabel": "Oder kopiere den Kopplungscode",
+      "sameComputer": "Läuft Tenshu Control auf diesem Computer? Öffne dort Realm-Geräte → Neues Gerät hinzufügen, wähle „Stattdessen Code eingeben“ und füge diesen Code ein."
     },
     "await": {
       "connecting": "Verbindung wird hergestellt…",
@@ -325,5 +327,10 @@
   "qrDisplay": {
     "alt": "Kopplungs-QR-Code",
     "renderFailed": "Der QR-Code konnte nicht angezeigt werden. Versuch es erneut."
+  },
+  "pairingCode": {
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "clearingNotice": "Kopiert. Deine Zwischenablage wird in {{seconds}} Sekunden geleert."
   }
 }

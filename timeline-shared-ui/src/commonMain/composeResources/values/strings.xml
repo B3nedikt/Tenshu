@@ -178,10 +178,6 @@
     <string name="timeline_trip_offline_kept">This trip's map areas are available offline</string>
     <!-- Realm storage. No plan is the silent state — nothing syncs from any app; full blocks new
          data only. Neither loses anything, and both say so. -->
-    <string name="timeline_storage_no_plan_text">Not syncing — this device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.</string>
-    <string name="timeline_storage_full_text">Storage full — %1$s of %2$s used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.</string>
-    <string name="timeline_storage_action">Manage storage</string>
-    <string name="timeline_storage_setup_action">Set up storage</string>
     <string name="timeline_control_unreachable_text">Can't reach Tenshu Control — your timeline can't load. Make sure Control is installed and running.</string>
     <string name="timeline_control_open_action">Open Control</string>
     <string name="timeline_control_not_installed">Tenshu Control isn't installed on this device. Your timeline lives in Control, so there's nothing to show until it's installed.</string>

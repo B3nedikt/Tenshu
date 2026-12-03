@@ -113,7 +113,7 @@ targets:
         TenshuAppStoreId: $(TENSHU_APP_STORE_ID)
         # On-device AI (PIO-7 PR-5, `ios-on-device-inference.md` §14): the build flag
         # `PhotosLocalRuntime.onDeviceAiBuildFlag` reads. Only the exact string YES binds a
-        # backend; the setting below is NO.
+        # backend; the setting below is YES (since 2026-11-27).
         TenshuPhotosOnDeviceAi: $(TENSHU_PHOTOS_ON_DEVICE_AI)
         # Faces (`ios-face-grouping.md` FD10, F5): the build flag `PhotosLocalRuntime.facesBuildFlag`
         # reads. Only the exact string YES binds the face backend, and only over an admitted
@@ -143,17 +143,18 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.tenshu.photos.ios
-        # ⚠⚠ OFF, and it stays off until PR-5's device pass: search by description on the iPhone
-        # is not finished behind it. Try it with `xcodebuild … TENSHU_PHOTOS_ON_DEVICE_AI=YES`,
-        # never by editing this line.
-        TENSHU_PHOTOS_ON_DEVICE_AI: "NO"
-        # ⚠⚠ OFF, and it stays off until the face device pass (`ios-face-grouping.md` F8), flipped
-        # after the flag above (FD10). It needs that flag too: alone it binds nothing. Try it with
-        # `xcodebuild … TENSHU_PHOTOS_ON_DEVICE_AI=YES TENSHU_PHOTOS_FACES=YES`, never by editing this line.
-        TENSHU_PHOTOS_FACES: "NO"
+        # ON since PIO-7's phone session (`docs/how-to/pio7-phone-session.md`, *Shown 2026-11-26*: items
+        # 1–11 on an iPhone 17e, iOS 26.6.1). It ships search by description, *Index now* continuing
+        # (PR-7), new arrivals in front (PR-6b) and the overnight wake (PR-6, whose three nights run on
+        # this shipping build: `photos-processing-wake.md`). Below iOS 26 or 6.5 GiB nothing is bound
+        # (`AiStaticGates`). Pets and faces ride it.
+        TENSHU_PHOTOS_ON_DEVICE_AI: "YES"
+        # ON since the face device pass (`ios-face-grouping.md` F8, §17.7, 2026-11-29), flipped after
+        # the flag above (FD10). ⚠⚠ It binds NOTHING alone: faces ride the on-device AI graph.
+        TENSHU_PHOTOS_FACES: "YES"
         # ON since Pets' iOS device pass (`photos-pets.md` §10.18, 2026-11-20: the probe passes on an
-        # iPhone 17e's Neural Engine, real cats grouped). ⚠⚠ It still binds NOTHING alone: pets ride the
-        # on-device AI graph, so they reach a user only when TENSHU_PHOTOS_ON_DEVICE_AI flips (FD10).
+        # iPhone 17e's Neural Engine, real cats grouped). ⚠⚠ It binds NOTHING alone: pets ride the
+        # on-device AI graph, so they reach iOS 26+ users since TENSHU_PHOTOS_ON_DEVICE_AI flipped (FD10).
         TENSHU_PHOTOS_PETS: "YES"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Photos.entitlements

@@ -1,6 +1,7 @@
 package app.tenshu.basemap
 
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.log2
 import kotlin.math.min
@@ -146,5 +147,34 @@ fun normalizeRoute(route: List<BasemapCoord>): List<Pair<Double, Double>> {
         val x = if (lngSpan != null) (c.longitude - minLng) / lngSpan else 0.5
         val y = if (latSpan != null) (maxLat - c.latitude) / latSpan else 0.5
         x to y
+    }
+}
+
+/**
+ * Pure: place a route inside a [width] × [height] surface **at its true shape**, centred, north-up.
+ * One uniform scale covers both axes, and longitude is narrowed by the cosine of the route's middle
+ * latitude, so a square block walked in Munich still reads as a square on a wide hero.
+ *
+ * ⚠ [normalizeRoute] alone stretches each axis to fill the surface independently. With no basemap
+ * behind it, that distortion is the only geography on screen, so anything drawing a route without
+ * tiles goes through this.
+ */
+fun fitRouteToSurface(route: List<BasemapCoord>, width: Double, height: Double): List<Pair<Double, Double>> {
+    if (route.isEmpty()) return emptyList()
+    val minLat = route.minOf { it.latitude }
+    val maxLat = route.maxOf { it.latitude }
+    val latSpan = maxLat - minLat
+    val lngSpan = route.maxOf { it.longitude } - route.minOf { it.longitude }
+    val groundWidth = lngSpan * cos((minLat + maxLat) / 2.0 * PI / 180.0)
+    val scale = when {
+        groundWidth <= 0.0 && latSpan <= 0.0 -> 0.0
+        groundWidth <= 0.0 -> height / latSpan
+        latSpan <= 0.0 -> width / groundWidth
+        else -> min(width / groundWidth, height / latSpan)
+    }
+    val boxWidth = groundWidth * scale
+    val boxHeight = latSpan * scale
+    return normalizeRoute(route).map { (x, y) ->
+        (width - boxWidth) / 2.0 + x * boxWidth to (height - boxHeight) / 2.0 + y * boxHeight
     }
 }

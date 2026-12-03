@@ -52,7 +52,7 @@ val contactsSchemaConfigs: List<ModuleConfiguration> = listOf(
     contactServiceClientModule,
     preferenceServiceCommonModule,
     preferenceServiceClientModule,
-    // Realm storage, for `RealmStorageBannerHost`. ⚠⚠ Registration is the
+    // Realm storage, for `rememberRealmStorageState`. ⚠⚠ Registration is the
     // load-bearing half: an unregistered service fails at DISPATCH on a device, not
     // at compile, and every caller catches — the banner would never appear.
     org.tenshu.storage.common.storageServiceCommonModule,

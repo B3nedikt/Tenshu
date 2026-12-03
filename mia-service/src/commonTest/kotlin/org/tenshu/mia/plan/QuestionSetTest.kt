@@ -62,6 +62,8 @@ class QuestionSetTest {
         is QueryPlan.FindPhotosOfLabel -> Expected(Src.PHOTOS, content = plan.text)
         is QueryPlan.FindPhotosLike -> Expected(Src.PHOTOS, content = plan.text, contentKind = ContentKind.LIKE)
         is QueryPlan.FindFilesNamed -> Expected(Src.FILES, name = plan.text)
+        is QueryPlan.FindFilesContaining -> Expected(Src.FILES, content = plan.text, contentKind = ContentKind.TEXT)
+        is QueryPlan.SumPaid -> Expected(Src.FILES, content = plan.text, contentKind = ContentKind.TEXT, shape = Shape.TOTAL)
         is QueryPlan.FindPlaces -> Expected(Src.PLACES, place = plan.text)
         is QueryPlan.RecallMoments -> Expected(Src.TIMELINE, time = span(plan.window))
         is QueryPlan.RecallAtPlace ->
@@ -88,6 +90,8 @@ class QuestionSetTest {
             ),
         )
         is QueryPlan.NoMatch -> Expected(null)
+        // §28: answered with "OK.", reading no source, which is what the set means by no match.
+        is QueryPlan.Dismissed -> Expected(null)
         // ⚠ The set runs OFFERED, so a withheld action means the planner misread the question.
         is QueryPlan.ActionWithheld -> Expected(null, name = "<ActionWithheld>")
     }

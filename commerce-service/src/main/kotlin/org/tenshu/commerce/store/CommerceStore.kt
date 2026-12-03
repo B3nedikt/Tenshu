@@ -1,6 +1,7 @@
 package org.tenshu.commerce.store
 
 import org.tenshu.commerce.ProductCatalog
+import org.tenshu.core.common.entitlement.RealmMasterProof
 
 /**
  * The mint-authority selection rule (see [CommerceStore.currentEntitlement]): among currently-valid
@@ -108,7 +109,11 @@ interface CommerceStore {
      * 2. replaces the email with [ErasedAccounts.tombstoneFor] and clears `email_verified_at` and
      *    `display_name`;
      * 3. deletes every session, every pending OTP for the address (sign-in **and** deletion) and the
-     *    marketing-consent row.
+     *    marketing-consent row;
+     * 4. ⚠⚠ moves each of its `realm_allowance` rows that holds a master proof to `realm_closure_due`
+     *    (realm id, proof, closure time, **no account id**), in the same transaction, and deletes the rest
+     *    (`shared-realm-lifecycle.md` §7.2). Deleting them all, as before SL-7, would lose the shared realm
+     *    before its grace ends and keep it for ever; keeping the account id would keep the A30 link.
      *
      * ⚠⚠ **The row itself stays, pseudonymous, and it has to.** Three things still hang off it:
      * the closure sweep re-mints a short-lived record from `(id, closed_at, live owner)` for as long
@@ -142,6 +147,38 @@ interface CommerceStore {
      * still holds an open account for is not reclaimable, whoever else let go of it.
      */
     fun closedAccountsWithOwners(): List<ClosedAccount>
+
+    /**
+     * Every closed account whose live owner is **also** live-bound to an open account: the closures
+     * [closedAccountsWithOwners] skips, for a **contested** record (`shared-realm-lifecycle.md` §7.4).
+     *
+     * ⚠⚠ Anyone can bind an open account to any `ownerId`, so commerce cannot tell the owner signing in again from a
+     * stranger: the relay judges it, from which credentials the realm's own devices present.
+     */
+    fun contestedClosedAccounts(): List<ClosedAccount>
+
+    /**
+     * Every shared realm whose paying account closed, with the master proof kept for it
+     * (`shared-realm-lifecycle.md` §7.2): a `realm_allowance` row held by a closed account (an operator's close), and
+     * every `realm_closure_due` row (a self-service deletion). A realm with no stored proof, or already released, is not
+     * listed: it is kept.
+     */
+    fun sharedRealmClosures(): List<SharedRealmClosure>
+
+    /**
+     * Whether [realmId] is still listed by [sharedRealmClosures]. ⚠⚠ Asked again right before each shared-realm post: the
+     * sweep mints everything first, and a reclaim that committed since must not be erased.
+     */
+    fun isSharedRealmClosureDue(realmId: String): Boolean = sharedRealmClosures().any { it.realmId == realmId }
+
+    /**
+     * Run [block] holding [realmId]'s allowance lock, the one [reserveRealmAllowance] and [completeRealmRelease] take.
+     * ⚠⚠ The sweep posts a shared realm's closure inside it, so a reclaim cannot commit between the re-check and the
+     * relay's erasure, and the hold's [RealmHold.completeRelease] runs before any waiting reservation, so that one finds
+     * the realm released. The in-memory store serialises nothing here: it runs one process's tests, not a race.
+     */
+    suspend fun <T> holdingRealmAllowance(realmId: String, block: suspend (RealmHold) -> T): T =
+        block(RealmHold { releasedAt -> completeRealmRelease(realmId, releasedAt) })
 
     /**
      * Delete accounts that are nothing but a code request: never verified, created before
@@ -180,6 +217,69 @@ interface CommerceStore {
      */
     fun closedAccountsWithBilling(closedSince: Long): List<Account>
 
+
+    // --- Shared-realm allowances (`commerce-billing-plane.md` §10) ------------------------------
+
+    /**
+     * Reserve at least [requestedBytes] of [accountId]'s hidden shared-folder total ([limitBytes]) for
+     * [realmId], atomically against its other shares. An allowance only ever grows here.
+     *
+     * ⚠⚠ A renewal is checked against the **current** limit too, so a downgrade cannot keep re-signing
+     * what the old plan allowed. A realm held by a **closed** account passes to the caller, who has
+     * already proved control of the realm's master key.
+     *
+     * SL-7 (`shared-realm-lifecycle.md` §7.2): a granted reservation stores [proof] on the row (the evidence a closure
+     * erases the realm on), and clears the realm's `realm_closure_due` row: the master key's holder is back, so the
+     * share carries on. ⚠ Only a granted one: a caller whose total cannot hold the realm leaves the erasure due.
+     */
+    fun reserveRealmAllowance(
+        accountId: String,
+        realmId: String,
+        requestedBytes: Long,
+        limitBytes: Long,
+        nowMs: Long,
+        proof: RealmMasterProof? = null,
+    ): RealmAllowanceResult
+
+    /** The bytes currently reserved for [accountId]'s shared realms. */
+    fun totalRealmAllowanceBytes(accountId: String): Long
+
+    // --- Releasing a stopped share's allowance (`shared-realm-lifecycle.md` §8.2) --------------
+
+    /** Whether [realmId]'s allowance was released for good: it may never be reserved again. */
+    fun isRealmReleased(realmId: String): Boolean
+
+    /**
+     * Whether commerce already knows [realmId] as a share: it has a `realm_allowance` row, a `realm_closure_due` row, or
+     * a `released_realm` row (`shared-realm-lifecycle.md` §10.1). ⚠⚠ Every one of them exists only because someone once
+     * proved the realm's master key here for a shared folder, so an account bound to that id since is a binding anyone
+     * can make, not evidence the realm is personal: the "realm id is an account's own" refusal applies only while this
+     * is false.
+     */
+    fun isKnownShare(realmId: String): Boolean
+
+    /**
+     * Mark [release]'s realm as releasing (insert or replace), so the sweep keeps asking the relay. ⚠ Nothing
+     * is freed here: the allowance is a high-water mark until the relay says the realm is erased.
+     */
+    fun markRealmReleasing(release: PendingRealmRelease)
+
+    /** Every realm marked releasing. */
+    fun pendingRealmReleases(): List<PendingRealmRelease>
+
+    /**
+     * Drop [realmId]'s releasing mark for the stop signed at [deletedAt] (the owner cancelled it, or the relay will
+     * never erase on it). The allowance stays. ⚠⚠ Only that stop's: the route needs no session, so anyone can post an
+     * old cancelled deletion, and it must not drop the mark of a newer stop.
+     */
+    fun clearRealmReleasing(realmId: String, deletedAt: Long)
+
+    /**
+     * The relay erased [realmId]: in one transaction, delete its allowance, its mark and its `realm_closure_due` row,
+     * and record it in `released_realm`. ⚠ `released_realm` holds no account id: the A30 link goes with the allowance
+     * row. Called for a stopped share (§8.2) and for a share erased on its owner's closure (§7.2).
+     */
+    fun completeRealmRelease(realmId: String, releasedAt: Long)
 
     // --- Owner binding (the A30 link; re-bindable, §3.4) ---------------------------------------
 
@@ -294,8 +394,17 @@ interface CommerceStore {
 
     fun getRedemptionCode(codeHash: String): RedemptionCode?
 
-    /** Atomically bump `used_count`. Caller has already checked `used_count < max_uses`. */
-    fun incrementRedemptionUse(codeHash: String)
+    /**
+     * Spend one use of the code if it has one left and has not expired at [nowMs]; false when it
+     * is unknown, exhausted or expired, and then nothing changed.
+     *
+     * ⚠⚠ The check and the count are ONE step, and this is the only way a use is ever counted
+     * (threat model T-CB-18). A caller that reads the row, checks [RedemptionCode.isRedeemable] and
+     * counts afterwards lets every parallel request pass the check on the same unused row, so a
+     * single-use code mints once per request. A read is good for an early refusal, never for the
+     * decision: mint only when this returns true.
+     */
+    fun spendRedemptionUse(codeHash: String, nowMs: Long): Boolean
 
     // --- Consent (§5.1) ------------------------------------------------------------------------
 
@@ -442,6 +551,15 @@ object ErasedAccounts {
      */
     fun tombstoneFor(accountId: String): String = "erased:$accountId"
 
+    const val DAY_MS: Long = 24L * 60 * 60 * 1000
+
+    /**
+     * The closure time a `realm_closure_due` row keeps (`shared-realm-lifecycle.md` §7.5): the account's, rounded **up**
+     * to the day (UTC). ⚠ To the millisecond it would join the due row back to the pseudonymous account row it must not
+     * name; rounding up only ever delays the erasure, by under a day.
+     */
+    fun dueClosedAt(closedAt: Long, roundingMs: Long = DAY_MS): Long = ((closedAt + roundingMs - 1) / roundingMs) * roundingMs
+
     fun isTombstone(emailNormalised: String): Boolean = emailNormalised.startsWith("erased:")
 
     /**
@@ -469,6 +587,22 @@ object ErasedAccounts {
      */
     fun otpFailuresKey(emailNormalised: String): String =
         org.tenshu.commerce.PersistedFailureLimit.OTP_FAILURES_PREFIX + org.tenshu.commerce.sha256Hex(emailNormalised)
+}
+
+/**
+ * A shared realm whose paying account closed (`shared-realm-lifecycle.md` §7.2): the input to a shared-realm closure
+ * record. ⚠ No account id: a self-service deletion keeps only this, so the A30 link does not survive the erasure.
+ */
+data class SharedRealmClosure(
+    val realmId: String,
+    val closedAt: Long,
+    val proof: RealmMasterProof,
+)
+
+/** What [CommerceStore.holdingRealmAllowance] lets its block do under the hold. */
+fun interface RealmHold {
+    /** [CommerceStore.completeRealmRelease] for the held realm, under the hold. */
+    fun completeRelease(releasedAt: Long)
 }
 
 /** A closed account that still has a live owner binding — the input to a closure-record mint. */
@@ -727,3 +861,29 @@ data class AdminAccountRow(
     val currentSource: EntitlementSource?,
     val liveOwnerId: String?,
 )
+
+/**
+ * A stopped share's signed `RealmDeletion`, kept while commerce waits for the relay to erase the realm
+ * (`realm_release`). Public material only: an opaque realm id, its master public key, a time and a signature.
+ */
+data class PendingRealmRelease(
+    val realmId: String,
+    val masterPublicKey: ByteArray,
+    val deletedAt: Long,
+    val signature: ByteArray,
+    val requestedAt: Long,
+)
+
+/** The outcome of [CommerceStore.reserveRealmAllowance]. */
+sealed interface RealmAllowanceResult {
+    /** The share was stopped and erased; its allowance was released and the realm can never reserve again. */
+    data object Released : RealmAllowanceResult
+
+    data class Granted(val bytes: Long) : RealmAllowanceResult
+
+    /** Another account already pays for this realm. */
+    data object HeldByAnotherAccount : RealmAllowanceResult
+
+    /** This allowance would take the account's shares past their hidden total. */
+    data object LimitReached : RealmAllowanceResult
+}

@@ -10,6 +10,7 @@ vi.mock('../lib/proxy', () => ({
 
 const { SettingsView } = await import('./SettingsView')
 const { APEX } = await import('../lib/proxy')
+const { default: i18n } = await import('../i18n')
 
 function renderSettings() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -36,9 +37,9 @@ describe('SettingsView', () => {
     )
   })
 
-  it('links the privacy policy in the browser language', () => {
+  it('links the privacy policy in the UI language', async () => {
     storageStatus.mockResolvedValue(null)
-    vi.spyOn(navigator, 'language', 'get').mockReturnValue('de-DE')
+    await i18n.changeLanguage('de')
     renderSettings()
 
     const link = screen.getByRole('link', { name: 'Datenschutzerklärung' })
@@ -46,9 +47,11 @@ describe('SettingsView', () => {
     expect(link).toHaveAttribute('target', '_blank')
   })
 
-  it('labels the link in English for a reader the policy is not published for', () => {
+  // The UI falls back to English for a browser language it has no catalogue for, and the link with it.
+  it('labels the link in English for a reader the policy is not published for', async () => {
     storageStatus.mockResolvedValue(null)
     vi.spyOn(navigator, 'language', 'get').mockReturnValue('es-ES')
+    await i18n.changeLanguage('es')
     renderSettings()
 
     expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(

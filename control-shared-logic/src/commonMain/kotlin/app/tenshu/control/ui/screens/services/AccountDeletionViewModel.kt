@@ -2,14 +2,17 @@ package app.tenshu.control.ui.screens.services
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tenshu.control.data.JoinedFolderLeaver
 import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.data.PublisherClient
 import app.tenshu.control.data.PublisherClient.AccountDeletionResult
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The in-app **Delete account** flow (`commerce-accounts-and-sessions.md` §9.7; Play requires one in
@@ -26,9 +29,17 @@ import kotlinx.coroutines.launch
  *
  * ⚠ The tick gates the button in the VM as well as on screen ([onConfirm] refuses without it), so a
  * screen that forgot to disable the button still cannot delete unacknowledged.
+ *
+ * ⚠⚠ Once the account is deleted, the folders it joined are left ([JoinedFolderLeaver],
+ * `shared-realm-lifecycle.md` §7.1), **after** the deletion and never before: Leave removes the folder's copy, so leaving
+ * first would cost a user who mistyped the code and gave up their shared folders. The device's relay credential (a cached
+ * token, or the synced entitlement record) stays valid for a while after the session ends, which is what lets the leave
+ * notice still reach the owner. ⚠ The leave pass is [NonCancellable]: the account is already gone, so leaving the screen
+ * while it runs must not abandon it half-way (the screen also holds Back while busy).
  */
 class AccountDeletionViewModel(
     private val publisherClient: PublisherClient,
+    private val joinedFolders: JoinedFolderLeaver,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -67,11 +78,18 @@ class AccountDeletionViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true, error = null) }
             val result = publisherClient.confirmAccountDeletion(state.code)
+            if (result != AccountDeletionResult.Deleted) {
+                _uiState.update { it.copy(busy = false, error = result.toError()) }
+                return@launch
+            }
+            val outcome = withContext(NonCancellable) { joinedFolders.leaveAll() }
+            val sharedFolders = when {
+                outcome.couldNotList -> SharedFolderExit.NotChecked
+                outcome.notLeft > 0 -> SharedFolderExit.SomeNotLeft
+                else -> SharedFolderExit.Left
+            }
             _uiState.update {
-                when (result) {
-                    AccountDeletionResult.Deleted -> it.copy(busy = false, step = AccountDeletionStep.Deleted, code = "")
-                    else -> it.copy(busy = false, error = result.toError())
-                }
+                it.copy(busy = false, step = AccountDeletionStep.Deleted, code = "", sharedFolders = sharedFolders)
             }
         }
     }
@@ -92,6 +110,18 @@ class AccountDeletionViewModel(
 }
 
 enum class AccountDeletionStep { Explain, EnterCode, Deleted }
+
+/** What became of the folders shared with this account once it was deleted (`shared-realm-lifecycle.md` §7.1). */
+enum class SharedFolderExit {
+    /** Every joined folder was left, or there were none. */
+    Left,
+
+    /** At least one joined folder could not be left; its owner may still list this account. */
+    SomeNotLeft,
+
+    /** The joined folders could not be listed, so whether any remain is unknown. */
+    NotChecked,
+}
 
 /** What went wrong, as a kind — the screen owns the (translated) copy for every kind but [Message]. */
 sealed interface AccountDeletionError {
@@ -116,6 +146,8 @@ data class AccountDeletionUiState(
     /** True after "Send a new code" succeeded, so the screen can say a new one is on its way. */
     val resent: Boolean = false,
     val error: AccountDeletionError? = null,
+    /** After the deletion: whether the folders shared with this account were left (§7.1). [SharedFolderExit.Left] until then. */
+    val sharedFolders: SharedFolderExit = SharedFolderExit.Left,
 ) {
     val canConfirm: Boolean
         get() = step == AccountDeletionStep.EnterCode && !busy && acknowledged &&

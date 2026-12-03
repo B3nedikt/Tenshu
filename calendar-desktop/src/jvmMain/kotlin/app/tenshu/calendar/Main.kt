@@ -1,5 +1,7 @@
 package app.tenshu.calendar
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.Window
@@ -38,6 +40,8 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
  * `TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().targets) }`.
  */
 fun main(args: Array<String>) {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
     startKoin {
         // ⚠ `desktopDeviceCalendarModule` binds the macOS reader only in a packaged `.app` that
         // declares the calendar usage string (CX-2c); elsewhere it binds nothing.
@@ -83,7 +87,9 @@ fun main(args: Array<String>) {
                 LocalLifecycleOwner provides savedStateRegistryOwner,
             ) {
                 TenshuTheme {
-                    App(openedIcsFiles = documentOpens.files)
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App(openedIcsFiles = documentOpens.files)
+                    }
                 }
             }
         }

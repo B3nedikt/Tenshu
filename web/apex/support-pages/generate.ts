@@ -35,6 +35,7 @@
 //     wide screens and stack on phones (support.css `.step`). No carousel, on purpose — every step
 //     stays visible to scanning, find-in-page, printing and screen readers.
 //   - `{source: docs/path.md | Label}` — a citation; REQUIRED on every privacy claim (§4.4).
+import { IOS_STORY_DEVICE, MAC_STORY_DEVICE, MAC_STORY_PLATFORM, STORIES, STORY_DEVICE, WEB_STORY_DEVICE, WEB_STORY_PLATFORM, type StoryFrame } from './stories.ts'
 import { createHash } from 'node:crypto'
 import { compile, optimize } from '@tailwindcss/node'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -44,7 +45,7 @@ import { Marked, type Tokens } from 'marked'
 // ⚠ Relative, not `@tenshu/web-tokens/theme`: plain Node will not strip types inside node_modules.
 import { THEME_BOOT_SCRIPT } from '../../shared/theme.ts'
 import { applyCsp, screenshotOrigins } from '../csp/csp.ts'
-import type { CarouselEntry, CarouselLabels, CarouselShot, CarouselVariant } from '../src/landing/carousel/carouselModel.ts'
+import type { CarouselEntry, CarouselLabels, CarouselShot, CarouselVariant, ShotPlatform } from '../src/landing/carousel/carouselModel.ts'
 import { shotSrcset } from '../src/landing/carousel/carouselModel.ts'
 import { THEME_SWITCH_SCRIPT } from './themeSwitch.ts'
 import { LICENSES, LICENSES_LANGUAGES, licensesUrl } from './licenses.ts'
@@ -90,7 +91,19 @@ import {
   windowsDownloadUrl,
   type WindowsRelease,
 } from './windowsDownload.ts'
-import { APP_PAGES, APP_PAGE_LANGUAGES, BUTTON_DETECTED, BUTTON_SECONDARY, appPageHtml, appPageNeutralUrl, appPageUrl, type AppPageSet } from './appPages.ts'
+import {
+  LINUX_APPS,
+  LINUX_DOWNLOAD,
+  LINUX_DOWNLOAD_LANGUAGES,
+  linuxAppName,
+  linuxDownloadHtml,
+  linuxDownloadNeutralUrl,
+  linuxDownloadUrl,
+  loadLinuxRelease,
+  type LinuxRelease,
+} from './linuxDownload.ts'
+import { PLATFORMS as APP_PLATFORMS, type AppPlatform } from './platforms.ts'
+import { APP_PAGES, APP_PAGE_LANGUAGES, DEFAULT_PLATFORM, appPageHtml, appPageNeutralUrl, appPageUrl, type AppPageSet } from './appPages.ts'
 import {
   GETTING_STARTED_ICON,
   GETTING_STARTED_ID,
@@ -180,8 +193,6 @@ interface Chrome {
   readonly source: string
   readonly screenshotPending: string
   readonly choose: string
-  /** The app page's detected-system button, `{platform}` filled from [platformNames]. */
-  readonly downloadFor: string
 }
 
 
@@ -203,7 +214,6 @@ const CHROME: Record<string, Chrome> = {
     source: 'Source',
     screenshotPending: 'Screenshot coming soon',
     choose: 'Choose your platform',
-    downloadFor: 'Download for {platform}',
   },
   // ⚠ Machine-translated, pending native review — like the de.md / fr.md they frame
   // (`reviewed: false` in their front matter).
@@ -224,7 +234,6 @@ const CHROME: Record<string, Chrome> = {
     source: 'Quelle',
     screenshotPending: 'Screenshot folgt',
     choose: 'Wähle deine Plattform',
-    downloadFor: 'Für {platform} herunterladen',
   },
   fr: {
     languageName: 'Français',
@@ -243,7 +252,6 @@ const CHROME: Record<string, Chrome> = {
     source: 'Source',
     screenshotPending: 'Capture d’écran à venir',
     choose: 'Choisissez votre plateforme',
-    downloadFor: 'Télécharger pour {platform}',
   },
 }
 
@@ -542,12 +550,13 @@ export type ShotManifests = (app: string) => ShotManifest | null
 export function resolveShot(
   manifests: ShotManifests,
   pageApp: string,
-  platform: Platform,
+  /** The manifest key's platform: a support page's, or `desktop` for the Mac window captures. */
+  platform: Platform | typeof MAC_STORY_PLATFORM,
   lang: string,
   slotApp: string | undefined,
   screen: string,
-  /** The capture set; default the support pages' own (SUPPORT_DEVICE). */
-  device: string | null = SUPPORT_DEVICE[platform],
+  /** The capture set; default the support pages' own (SUPPORT_DEVICE; none for `desktop`). */
+  device: string | null = platform === MAC_STORY_PLATFORM ? null : SUPPORT_DEVICE[platform],
 ): ShotSlot {
   const app = slotApp ?? pageApp
   if (!device) return { app, key: null, darkKey: null, image: null, dark: null }
@@ -839,7 +848,7 @@ function siteFooter(rendered: ReturnType<ChromeRenderer>): string {
 /** The page column: the landing header's width and gutters (max-w-5xl, px-6). */
 const MAIN_CLASSES = 'mx-auto w-full max-w-5xl px-6 pt-10 pb-16'
 /** An app page's column: wider, so its hero's text and carousel sit side by side on a laptop. */
-const APP_MAIN_CLASSES = 'mx-auto w-full max-w-[90rem] px-6 pt-8 pb-16 lg:px-8'
+const APP_MAIN_CLASSES = 'mx-auto w-full max-w-[92rem] px-6 pt-8 pb-16 lg:px-8'
 /** The landing page's section heading (Block2Problem, Block3Answer …). */
 const H1_CLASSES = 'text-3xl font-semibold tracking-tight sm:text-4xl'
 
@@ -1065,9 +1074,9 @@ export async function buildSupportSite({
   files.push(...buildPricing(renderChrome, cssHref))
   files.push(...buildAndroidDownloads(renderChrome, cssHref, storeDir))
   files.push(...buildMacosDownloads(renderChrome, cssHref, storeDir))
-  const windowsRelease = loadWindowsRelease(storeDir)
-  files.push(...buildWindowsDownloads(renderChrome, cssHref, windowsRelease))
-  for (const set of APP_PAGES) files.push(...buildAppPages(renderChrome, cssHref, withWindowsRelease(set, windowsRelease), manifests))
+  files.push(...buildWindowsDownloads(renderChrome, cssHref, loadWindowsRelease(storeDir)))
+  files.push(...buildLinuxDownloads(renderChrome, cssHref, loadLinuxRelease(storeDir)))
+  for (const set of APP_PAGES) files.push(...buildAppPages(renderChrome, cssHref, set, manifests))
 
   // The hub lists every app; its switch and the content must agree (hub.ts HubApp.support).
   for (const entry of HUB_APPS) {
@@ -1247,31 +1256,68 @@ function buildWindowsDownloads(renderChrome: ChromeRenderer, cssHref: string, re
 }
 
 /**
- * An app page's Windows button links its download page only while the committed release carries the
- * app; otherwise it is "Coming soon". ⚠ Unlike Mac, where every app is released: a Windows button that
- * opens "not available yet" would be a broken promise on the page a visitor lands on.
+ * The Linux download pages, `/apps/<app>/download/linux/<lang>` (linuxDownload.ts), one set per app,
+ * from the committed `store/linux-release.json` (or "not available yet" without it).
  */
-export function withWindowsRelease(set: AppPageSet, release: WindowsRelease | null): AppPageSet {
-  const released = (WINDOWS_APPS as readonly string[]).includes(set.app) && !!release?.apps[set.app as (typeof WINDOWS_APPS)[number]]
-  return { ...set, downloads: set.downloads.map((d) => (d.target === 'windows' && !released ? { ...d, href: null } : d)) }
+function buildLinuxDownloads(renderChrome: ChromeRenderer, cssHref: string, release: LinuxRelease | null): Output[] {
+  return LINUX_APPS.flatMap((app) => {
+    const pages: Record<string, TextPage> = Object.fromEntries(
+      LINUX_DOWNLOAD_LANGUAGES.map((lang) => {
+        const page = LINUX_DOWNLOAD[lang]!
+        const name = linuxAppName(app)
+        return [lang, { title: page.title(name), description: page.description(name), html: linuxDownloadHtml(page, app, lang, release) }]
+      }),
+    )
+    const set: TextPageSet = {
+      dir: `apps/${app}/download/linux`,
+      neutralUrl: linuxDownloadNeutralUrl(app),
+      articleClass: 'prose linux-download',
+      listClass: 'prose',
+      current: null,
+    }
+    return buildTextPages(renderChrome, cssHref, set, pages, LINUX_DOWNLOAD_LANGUAGES, (lang) => linuxDownloadUrl(app, lang))
+  })
 }
 
 /**
- * The download block's only logic, inlined into each app page: [REDIRECT_LOGIC]'s `detect`; if the
- * app is on the detected system, its button moves first and becomes the large primary one, labelled
- * "Download for <system>". If the app is not there yet, a line says it is coming. Without
- * JavaScript the row stays as built: every target, the first available one primary.
+ * The platform switch's only logic, inlined right after the hero on the language page (after the
+ * switch and the carousel, appPages.ts appPageHtml) so it runs before the first paint:
+ * [REDIRECT_LOGIC]'s `detect` selects the visitor's own system, its download panel and its
+ * screenshot set (the carousel panel's `data-hub-set`, appShotSet). A system without its own entry
+ * (Linux, anything unknown) gets the web. Without JavaScript the page stays on the default.
  */
-function appDownloadScript(): string {
+function appPlatformScript(has: ReadonlySet<ShotPlatform>): string {
+  const sets = Object.fromEntries(APP_PLATFORMS.map((p) => [p, storySet(p, has)]))
   return `(function(){` +
   REDIRECT_LOGIC +
-  `var r=document.querySelector('[data-download]');if(!r)return;` +
-  `var p=detect(navigator.userAgent,navigator.maxTouchPoints||0);var i=p&&r.querySelector('[data-os="'+p+'"]');if(!i)return;` +
-  `var n=JSON.parse(r.getAttribute('data-names'));var u=i.parentNode;` +
-  `if(i.hasAttribute('data-soon')){r.querySelector('[data-download-hint]').textContent=r.getAttribute('data-soon-text').replace('{platform}',n[p]);return;}` +
-  `Array.prototype.forEach.call(u.querySelectorAll('a'),function(a){a.className=${JSON.stringify(BUTTON_SECONDARY)}});` +
-  `var a=i.querySelector('a');a.className=${JSON.stringify(BUTTON_DETECTED)};a.textContent=r.getAttribute('data-download-for').replace('{platform}',n[p]);u.insertBefore(i,u.firstChild);` +
+  `var r=document.querySelector('[data-platform-auto]');if(!r)return;` +
+  `var p=detect(navigator.userAgent,navigator.maxTouchPoints||0);if(!p||p==='linux')p='web';` +
+  `if(p===${JSON.stringify(DEFAULT_PLATFORM)})return;` +
+  `var S=${JSON.stringify(sets)};` +
+  `Array.prototype.forEach.call(document.querySelectorAll('[data-hub-set]'),function(e){e.setAttribute('data-hub-set',S[p])});` +
+  `Array.prototype.forEach.call(r.querySelectorAll('[data-platform-panel]'),function(e){e.hidden=e.getAttribute('data-platform-panel')!==p});` +
+  `Array.prototype.forEach.call(r.querySelectorAll('[data-platform-link]'),function(a){if(a.getAttribute('data-platform-link')===p)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});` +
   `})();`
+}
+
+/**
+ * The screenshot set an app page shows for [platform] (store-screenshot-stories.md §5c, §5g): the Mac
+ * story's window captures on Mac, the iPhone story's captures on iOS, the browser captures on Web, the
+ * Android story everywhere else, since Windows story captures do not exist yet. An app without the named set shows
+ * its first one instead (carouselModel.ts shownPlatform, hub.ts `shown`); one with neither a Mac nor an
+ * iPhone set gets no `shotSet` at all (buildAppPages).
+ */
+export function appShotSet(platform: AppPlatform): ShotPlatform {
+  return platform === 'macos' ? 'mac' : platform === 'ios' ? 'ios' : platform === 'web' ? 'web' : 'android'
+}
+
+/**
+ * [appShotSet], but only a set the entry has ([has]): Android otherwise. ⚠ The no-JS CSS
+ * (appCarousel.css) hides every viewer but the named one, so naming a missing set would hide them all.
+ */
+function storySet(platform: AppPlatform, has: ReadonlySet<ShotPlatform>): ShotPlatform {
+  const set = appShotSet(platform)
+  return has.has(set) ? set : 'android'
 }
 
 /**
@@ -1282,27 +1328,58 @@ function appDownloadScript(): string {
 function buildAppPages(renderChrome: ChromeRenderer, cssHref: string, set: AppPageSet, manifests: ShotManifests): Output[] {
   const urlOf = (lang: string) => appPageUrl(set.app, lang)
   const neutralUrl = appPageNeutralUrl(set.app)
-  const pages = APP_PAGE_LANGUAGES.map((lang) => {
+  // The language page (platform null), then one page per platform: the same page with that platform
+  // selected, canonical to the language page so search engines see one page, not six.
+  const pages = APP_PAGE_LANGUAGES.flatMap((lang) => [null, ...APP_PLATFORMS].map((platform) => {
     const page = set.pages[lang]!
     const chrome = CHROME[lang]!
     const url = urlOf(lang)
-    const links = APP_PAGE_LANGUAGES.map((l) => ({ lang: l, name: CHROME[l]!.languageName, href: urlOf(l), current: l === lang }))
-    const shared = renderChrome({ lang, url, supportHref: hubUrl(lang), languages: links, current: null })
+    const links = APP_PAGE_LANGUAGES.map((l) => ({ lang: l, name: CHROME[l]!.languageName, href: appPageUrl(set.app, l, platform ?? undefined), current: l === lang }))
+    const shared = renderChrome({ lang, url: appPageUrl(set.app, lang, platform ?? undefined), supportHref: hubUrl(lang), languages: links, current: null })
     // The hero's carousel: the landing page's app carousel with this one app, run by the hub's own
-    // script. Android: the page's screens from its capture set; iPhone: the same screens where they
-    // were captured there, else the hub's iPhone screens for the app.
+    // script. Android: the app's story with its captions (stories.ts), else the page's screens; iPhone: a
+    // story's frames that have an iPhone capture, else the page's screens where they were captured
+    // there, else the hub's iPhone screens for the app. Mac: the story's frames that have a Mac window
+    // capture. Each story frame keeps its own caption; the page's platform picks the set
+    // (appShotSet), so a story app's page shows one set, never a switch.
     const copy = HUB_COPY[lang]!
-    const slot = (platform: Platform, screen: string, alt: string, device?: string): CarouselShot[] => {
+    const slot = (platform: Platform | typeof MAC_STORY_PLATFORM, screen: string, alt: string, device?: string): CarouselShot[] => {
       const s = resolveShot(manifests, set.app, platform, lang, undefined, screen, device)
       return s.image || s.dark ? [{ light: s.image, dark: s.dark, alt }] : []
     }
+    const story = STORIES[set.app]
     const ownIos = set.screens.flatMap((screen, i) => slot('ios', screen, page.shotAlts[i]!))
+    const storyShots = (platform: Platform | typeof MAC_STORY_PLATFORM, device: string): CarouselShot[] =>
+      (story ?? []).flatMap((frame) => {
+        const caption = frame.captions[lang as keyof StoryFrame['captions']]
+        return slot(platform, frame.screen, caption, device).map((shot) => ({ ...shot, caption }))
+      })
+    const macShots = storyShots(MAC_STORY_PLATFORM, MAC_STORY_DEVICE)
+    const iosStoryShots = storyShots('ios', IOS_STORY_DEVICE)
+    const webShots = storyShots(WEB_STORY_PLATFORM, WEB_STORY_DEVICE)
+    // The sets a story entry has: Android always, plus Mac, iPhone and Web where captured.
+    const storySets = new Set<ShotPlatform>([
+      'android',
+      ...(macShots.length ? ['mac' as const] : []),
+      ...(iosStoryShots.length ? ['ios' as const] : []),
+      ...(webShots.length ? ['web' as const] : []),
+    ])
     const entry: CarouselEntry = {
       id: set.app,
       name: page.eyebrow,
       href: null,
-      shots: set.screens.flatMap((screen, i) => slot('android', screen, page.shotAlts[i]!, set.device)),
-      iosShots: ownIos.length ? ownIos : (HUB_APPS.find((a: HubApp) => a.app === set.app)?.screens.ios ?? []).flatMap((screen) => slot('ios', screen, page.eyebrow)),
+      shots: story ? storyShots('android', STORY_DEVICE) : set.screens.flatMap((screen, i) => slot('android', screen, page.shotAlts[i]!, set.device)),
+      // A story is every visitor's set until the iPhone has its frames (store-screenshot-stories.md §5c):
+      // the page's platform picks it, the language page's from the default and then the visitor's system.
+      ...(story
+        ? {
+            oneSet: true as const,
+            ...(macShots.length ? { macShots } : {}),
+            ...(webShots.length ? { webShots } : {}),
+            ...(iosStoryShots.length ? { iosShots: iosStoryShots } : {}),
+            ...(storySets.size > 1 ? { shotSet: storySet(platform ?? DEFAULT_PLATFORM, storySets) } : {}),
+          }
+        : { iosShots: ownIos.length ? ownIos : (HUB_APPS.find((a: HubApp) => a.app === set.app)?.screens.ios ?? []).flatMap((screen) => slot('ios', screen, page.eyebrow)) }),
     }
     const carousel = shared.carousel([entry], page.eyebrow, {
       screenshot: copy.screenshot,
@@ -1317,17 +1394,16 @@ function buildAppPages(renderChrome: ChromeRenderer, cssHref: string, set: AppPa
       `<body class="${shared.bodyClass}">`,
       siteHeader(chrome, shared),
       `<main id="main" class="${APP_MAIN_CLASSES}">`,
-      `<article class="app-page">\n${appPageHtml(set, page, lang, { carousel, icon: appIcon(set.app), frameNote: copy.frameNote }, chrome.platformNames, chrome.downloadFor)}\n</article>`,
+      `<article class="app-page">\n${appPageHtml(set, page, lang, { carousel, icon: appIcon(set.app), frameNote: copy.frameNote }, platform, appPlatformScript(story ? storySets : new Set(['android'])))}\n</article>`,
       '</main>',
       siteFooter(shared),
-      `<script>${appDownloadScript()}</script>`,
       `<script>${carouselScript}</script>`,
       '</body>',
       '</html>',
       '',
     ].join('\n')
-    return { file: `apps/${set.app}/${lang}/index.html`, content: html }
-  })
+    return { file: platform ? `apps/${set.app}/${lang}/${platform}/index.html` : `apps/${set.app}/${lang}/index.html`, content: html }
+  }))
   const titles: Record<string, TextPage> = Object.fromEntries(
     APP_PAGE_LANGUAGES.map((lang) => [lang, { title: set.pages[lang]!.eyebrow, description: set.pages[lang]!.description, html: '' }]),
   )

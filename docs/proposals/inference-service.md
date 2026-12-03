@@ -1003,9 +1003,54 @@ by reflex — and Mia is entirely usable by typing, so there is nothing to gate.
 the emulator's/phone's actual configuration, that the language pack exists, and that recognition
 quality is usable. The gate proves the app starts; it cannot speak.
 
-⚠ **iOS and desktop are not built.** iOS is `SFSpeechRecognizer` with `requiresOnDeviceRecognition`
-plus its `supportsOnDeviceRecognition` probe — the same shape, in SwiftUI. Desktop stays out per
-IN-D11 (no OS STT worth using; Whisper on the IN-D2 runtime is the later answer).
+⚠ **Desktop is not built**: it stays out per IN-D11 (no OS STT worth using; Whisper on the IN-D2
+runtime is the later answer). iOS: §8.6.
+
+### 8.6 As built — speaking to Mia on iOS (2026-11-30)
+
+The same shape as Android, with the recogniser in Swift (`mia-ios/Sources/OnDeviceSpeechEngine.swift`)
+and a small Kotlin bridge: `SpeechEngine`/`SpeechSink` and `EngineVoiceInput` in `:mia-shared-logic`
+turn its callbacks into `VoiceInput`, so `ChatViewModel` is untouched.
+
+- ⚠⚠ **On-device or absent, twice.** `OnDeviceSpeechEngine.make()` returns nil unless the user's
+  language's `SFSpeechRecognizer` reports `supportsOnDeviceRecognition`, and every request sets
+  `requiresOnDeviceRecognition`. Nil means `MiaSurface.installSpeech(nil)`: no mic, and Settings'
+  *Speaking to Mia* line (now live on iOS) says why.
+- ⚠⚠ **Apple's permission prompt says "Speech data from this app will be sent to Apple"**, for any
+  `SFSpeechRecognizer` app, on-device or not. It is fixed system text. Our purpose string sits under
+  it, so it names the recogniser rather than flatly contradicting it: *"Mia only uses the speech
+  recognition that runs on this device, so your voice never leaves it."* ⚠ Worth re-checking whether
+  iOS 26's on-device `SpeechAnalyzer` avoids that prompt line; if so it should replace this path there.
+- Permissions on the first tap of the mic (speech, then microphone), never at launch; a refusal just
+  ends listening. `endAudio()` on the second tap, so what was said arrives as the final result.
+- ⚠ **iOS's `ChatModel` normally ignores the view model's copy of the input** (keystroke echoes erased
+  letters). Dictation is the one other writer, so it is taken only while dictating: from the mic tap
+  until the user types or sends. The field is read-only while listening.
+- Plist keys in `mia-ios/project.yml` (`Info.plist` is generated): `NSMicrophoneUsageDescription`,
+  `NSSpeechRecognitionUsageDescription`.
+- ⚠⚠ **A send, an answer or an alternative abandons the dictation.** `stop()` drops `listening` at
+  once (as Android's does), and the transcript the recogniser still delivers after `endAudio()` is
+  dropped (`ChatViewModel.abandonDictation`): it used to refill the composer with the question just
+  sent. Partials apply only while listening, for the same reason.
+- ⚠⚠ **iOS never clears this screen's view model**, so `ChatView` stops listening itself on
+  `onDisappear` and when the scene leaves `.active`. The engine also ends on an audio-session
+  interruption (a call, Siri).
+- ⚠ **`AVAudioEngine.inputNode` is read only after the session is set to `.record`.** Reading it
+  first (a `removeTap` in teardown did) binds the input to the idle session's format: the simulator
+  then reported 0 Hz and every listen refused. The tap is tracked (`tapped`) so teardown never
+  touches the node otherwise. A 0-channel/0 Hz format still ends listening rather than installing a
+  tap, which raises an Objective-C exception Swift cannot catch. Callbacks carry a session number, so
+  a late one from an earlier listen is ignored.
+
+**Verified:** `EngineVoiceInputTest` (partials fill the composer, the transcript is put there and
+never sent, the second tap ends the utterance, a refusal just stops, a transcript arriving after a
+send is dropped; the last mutation-checked). On the simulator, over a seeded realm: the mic appears
+(the simulator reports on-device recognition), the first tap raises the speech prompt then the
+microphone prompt, *Don't Allow* returns the mic to idle with nothing said, and after *Allow* the mic
+turns red with the field read-only. ⚠ **Not heard:** the simulator cannot record from this Mac
+(`inputNode` blocks 15 s in `AURemoteIO::Initialize` and CoreAudio aborts the app: a host-audio RPC
+timeout, not Mia's code), so live recognition, the tab-switch stop and recognition quality need the
+phone.
 
 ---
 

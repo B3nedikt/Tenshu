@@ -28,6 +28,13 @@ enum class MiaIntent(val id: String, val description: String) {
         "findFilesNamed",
         "files or documents whose name contains a word",
     ),
+    // ⚠ The slot is still the grammar's: [QueryPlanner.planForIntent] fills it only from a contents
+    // verb ("mentions", "says", "contains"), so a model choosing this for a sentence without one
+    // gets `null` back and the grammar's own plan stands (§16.1/§16.2).
+    FIND_FILES_CONTAINING(
+        "findFilesContaining",
+        "documents or files whose text mentions or says a word or phrase",
+    ),
     FIND_PLACES(
         "findPlaces",
         "a place, cafe, restaurant or shop the user has been to, by name",

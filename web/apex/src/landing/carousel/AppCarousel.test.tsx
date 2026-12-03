@@ -197,6 +197,68 @@ describe('AppCarousel, iPhone | Android', () => {
     expect(html.match(/<div class="hub-platform" hidden="">/g)).toHaveLength(2)
     expect(html).not.toContain('is-shown')
   })
+
+  // An app page's story (support-pages/generate.ts buildAppPages): the page's platform names the set.
+  const mac = (n: string, caption: string) => ({
+    light: { url: `https://assets.tenshu.app/sha256/${n}.png`, width: 2560, height: 1600, variants: [{ url: `https://assets.tenshu.app/sha256/${n}-960.webp`, width: 960 }] },
+    dark: null,
+    alt: caption,
+    caption,
+  })
+  const story = (shotSet: 'mac' | 'web' | 'android'): CarouselEntry[] => [
+    {
+      id: 'photos',
+      name: 'Photos',
+      href: null,
+      oneSet: true,
+      shots: [{ light: img('p1'), dark: null, alt: 'Phone one', caption: 'Phone one' }],
+      macShots: [mac('m1', 'Mac one'), mac('m2', 'Mac two')],
+      webShots: [mac('w1', 'Web one')],
+      shotSet,
+    },
+  ]
+
+  it('an entry with a shotSet shows that set whatever the stored choice: the Mac window, no device frame', () => {
+    stored.set('tenshu.shotPlatform', 'ios')
+    const { container, unmount } = render(<AppCarousel mode="live" entries={story('mac')} listLabel="Apps" labels={LABELS} />)
+    expect(shownOf(container, 'photos')).toBe('mac')
+    expect(container.querySelector('[data-hub-panel="photos"]')!.getAttribute('data-hub-set')).toBe('mac')
+    const slides = [...container.querySelectorAll('[data-hub-platform="mac"] [data-hub-slide]')]
+    expect(slides.map((s) => s.className)).toEqual(['hub-shot hub-shot--mac is-current', 'hub-shot hub-shot--mac'])
+    expect(container.querySelector('[data-hub-platform="mac"] .hub-caption.is-current')!.textContent).toBe('Mac one')
+    // Sized to the hero's right column, not the phone.
+    expect(container.querySelector('[data-hub-platform="mac"] img')!.getAttribute('sizes')).toBe('(min-width: 64rem) calc(min(100vw, 92rem) - 37rem), min(calc(100vw - 2rem), 32rem)')
+    // No "iPhone | Android" switch, and it never offers the Mac.
+    expect(container.querySelector('[data-hub-pick]')).toBeNull()
+    unmount()
+    const android = render(<AppCarousel mode="live" entries={story('android')} listLabel="Apps" labels={LABELS} />)
+    expect(shownOf(android.container, 'photos')).toBe('android')
+    expect(stored.get('tenshu.shotPlatform')).toBe('ios')
+  })
+
+  it('the Web page shows the browser captures, drawn as a window like the Mac', () => {
+    const { container, unmount } = render(<AppCarousel mode="live" entries={story('web')} listLabel="Apps" labels={LABELS} />)
+    expect(shownOf(container, 'photos')).toBe('web')
+    expect([...container.querySelectorAll('[data-hub-platform="web"] [data-hub-slide]')].map((s) => s.className)).toEqual(['hub-shot hub-shot--web is-current'])
+    expect(container.querySelector('[data-hub-platform="web"] .hub-caption.is-current')!.textContent).toBe('Web one')
+    expect(container.querySelector('[data-hub-platform="web"] img')!.getAttribute('sizes')).toBe('(min-width: 64rem) calc(min(100vw, 92rem) - 37rem), min(calc(100vw - 2rem), 32rem)')
+    expect(container.querySelector('[data-hub-pick]')).toBeNull()
+    unmount()
+  })
+
+  it('without JavaScript (static): the panel names its set, and both sets are in the markup', () => {
+    const html = renderToStaticMarkup(<AppCarousel mode="static" entries={story('mac')} listLabel="Apps" labels={LABELS} />)
+    expect(html).toContain('data-hub-panel="photos" data-hub-set="mac"')
+    expect(html).toContain('data-hub-platform="android"')
+    expect(html).toContain('data-hub-platform="mac"')
+    expect(html).not.toContain('data-hub-pick')
+  })
+
+  it('an entry without a shotSet never renders a set attribute (the landing page and the hub)', () => {
+    const html = renderToStaticMarkup(<AppCarousel mode="static" entries={both} listLabel="Apps" labels={LABELS} />)
+    expect(html).not.toContain('data-hub-set')
+    expect(html).not.toContain('hub-shot--mac')
+  })
 })
 
 describe('AppCarousel, mirrored lists', () => {

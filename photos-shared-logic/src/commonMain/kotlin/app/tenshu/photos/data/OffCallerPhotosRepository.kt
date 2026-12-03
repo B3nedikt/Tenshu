@@ -139,6 +139,10 @@ abstract class PhotosRepositoryDecorator(protected val inner: PhotosRepository) 
         call("editedContentIds") { inner.editedContentIds() }
     override suspend fun nameFaceGroup(filePaths: List<String>, name: String): NamingOutcome =
         write("nameFaceGroup") { inner.nameFaceGroup(filePaths, name) }
+    override suspend fun renamePerson(from: String, to: String): NamingOutcome =
+        write("renamePerson") { inner.renamePerson(from, to) }
+    override suspend fun contactNames(): List<String>? =
+        call("contactNames") { inner.contactNames() }
     override suspend fun petGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus>? =
         call("petGroups") { inner.petGroups(limit) }
     override suspend fun namePetGroup(filePaths: List<String>, name: String): NamingOutcome =

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import type { ShareListItem } from '@tenshu/sdk/share'
 import { listShares, revokeShare } from '../lib/proxy'
 import { formatDate } from '../lib/paths'
@@ -11,6 +12,7 @@ import { ConfirmDialog } from './Dialog'
 // URL fragment isn't stored on the synced Share, so the list can't re-show the
 // copy-able link — only mint (ShareDialog) returns it.
 export function SharesView() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data, isPending, isError, error } = useQuery({
     queryKey: queryKeys.shares(),
@@ -20,7 +22,7 @@ export function SharesView() {
 
   async function onRevoke(item: ShareListItem): Promise<string | null> {
     const ok = await revokeShare(item.shareId)
-    if (!ok) return "Couldn't revoke this link."
+    if (!ok) return t('shares.revokeFailed')
     queryClient.invalidateQueries({ queryKey: queryKeys.shares() })
     return null
   }
@@ -31,11 +33,11 @@ export function SharesView() {
     <div>
       <div className="overflow-hidden rounded-xl border border-line">
         {isPending ? (
-          <Message>Loading…</Message>
+          <Message>{t('common.loading')}</Message>
         ) : isError ? (
           <Message tone="error">{String(error)}</Message>
         ) : shares.length === 0 ? (
-          <Message>You haven&rsquo;t shared anything yet.</Message>
+          <Message>{t('shares.empty')}</Message>
         ) : (
           <ul className="divide-y divide-line">
             {shares.map((item) => (
@@ -47,14 +49,9 @@ export function SharesView() {
 
       {revoking && (
         <ConfirmDialog
-          title="Revoke link"
-          confirmLabel="Revoke"
-          message={
-            <>
-              Revoke the share link for “<strong>{revoking.fileName}</strong>”? Anyone holding
-              the link will lose access.
-            </>
-          }
+          title={t('shares.revokeTitle')}
+          confirmLabel={t('shares.revoke')}
+          message={t('shares.revokeMessage', { name: revoking.fileName })}
           onConfirm={() => onRevoke(revoking)}
           onClose={() => setRevoking(null)}
         />
@@ -64,10 +61,11 @@ export function SharesView() {
 }
 
 function ShareRow({ item, onRevoke }: { item: ShareListItem; onRevoke: () => void }) {
+  const { t } = useTranslation()
   const meta = [
     formatDate(item.createdAtMillis),
-    item.expiresAtMillis ? `expires ${formatDate(item.expiresAtMillis)}` : null,
-    item.maxOpens ? `${item.maxOpens} open${item.maxOpens === 1 ? '' : 's'} max` : null,
+    item.expiresAtMillis ? t('shares.expires', { date: formatDate(item.expiresAtMillis) }) : null,
+    item.maxOpens ? t('shares.maxOpens', { count: item.maxOpens }) : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -80,7 +78,7 @@ function ShareRow({ item, onRevoke }: { item: ShareListItem; onRevoke: () => voi
       </div>
       {item.revoked ? (
         <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-xs text-text-2">
-          Revoked
+          {t('shares.revoked')}
         </span>
       ) : (
         <button
@@ -88,7 +86,7 @@ function ShareRow({ item, onRevoke }: { item: ShareListItem; onRevoke: () => voi
           onClick={onRevoke}
           className="shrink-0 rounded-lg px-2.5 py-1 text-sm font-medium text-danger hover:bg-danger/10"
         >
-          Revoke
+          {t('shares.revoke')}
         </button>
       )}
     </li>

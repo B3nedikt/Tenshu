@@ -23,6 +23,11 @@ sealed interface RepositoryError {
      * download first, or move once online.
      */
     data object MoveNeedsLocalBytes : RepositoryError
+
+    /** The name is `.` or `..`, which are directory aliases and cannot name an item. */
+    data object InvalidName : RepositoryError
+    /** A folder upload was pointed at Tenshu Drive's own location. Nothing was uploaded. */
+    data object OwnDriveLocation : RepositoryError
     data class UnexpectedError(val message: String) : RepositoryError
     /**
      * ⚠⚠ Carries a catalogue **key**, not a sentence — `core-error-copy-catalogue.md` §5.0.
@@ -80,6 +85,9 @@ fun RepositoryError.copyKey(): ErrorCopyKey = when (this) {
     RepositoryError.AlreadyExists -> ErrorCopyKey("error_already_exists")
     RepositoryError.StillSyncing -> ErrorCopyKey("error_still_syncing")
     RepositoryError.MoveNeedsLocalBytes -> ErrorCopyKey("error_move_needs_local_bytes")
+    // Every surface that can receive this names it itself, from its own dialog copy.
+    RepositoryError.InvalidName -> ErrorCopyKey.UNEXPECTED
+    RepositoryError.OwnDriveLocation -> ErrorCopyKey.UNEXPECTED
     is RepositoryError.InsufficientStorage -> ErrorCopyKey("error_insufficient")
     is RepositoryError.UnexpectedError -> ErrorCopyKey("error_unexpected")
 }

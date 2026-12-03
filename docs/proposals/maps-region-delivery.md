@@ -1366,9 +1366,8 @@ Control's *Offline maps* surface (whole-region download/delete) shipped. Sizes b
   are UI work in two more apps, deliberately not bundled here.
 
 **Track 4 — platform parity** (own tracks)
-- **4a. Desktop live basemap** — **externally blocked** on MapLibre's desktop offline path; desktop stays
-  schematic-only (`OfflineBasemap.desktop.kt` / `RouteBasemap.desktop.kt` ignore both region params). Watch
-  upstream; nothing to build here.
+- **4a. Desktop live basemap** — built for macOS, with Windows and store validation open; see
+  [`desktop-basemap-renderer.md`](desktop-basemap-renderer.md) §7.
 - **4b. iOS `:ui-map` actual** `L`. The native renderer plus the D6 direct-fetch variant and its threat-model
   note. A track of its own.
 - **4c. iOS region *data* path** ✅ **done (2026-08-01, "C3")** — and deliberately **independent of 4b**: the

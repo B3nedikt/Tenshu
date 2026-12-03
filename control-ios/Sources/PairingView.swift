@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import TenshuSdk
 
 // Control device-pairing — the unified "Add a device" wizard (Control-on-iOS C6 / Track B,
@@ -969,7 +970,12 @@ struct PairingView: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                UIPasteboard.general.string = code
+                // Same secret as the QR (threat model T-C-06, T-P-19): kept off Universal Clipboard,
+                // and the OS drops it after 60 s.
+                UIPasteboard.general.setItems(
+                    [[UTType.utf8PlainText.identifier: code]],
+                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]
+                )
             } label: {
                 Image(systemName: "doc.on.doc")
             }
@@ -1014,102 +1020,95 @@ struct OutlinedDestructiveButtonStyle: ButtonStyle {
 
 // MARK: - Canonical strings (mirror control-shared composeResources `pairing_*` / `add_device_*`)
 
+// ⚠ Every value goes through `String(localized:)` (`NSLocalizedString` where it is a format): the
+// views show these through `Text(String)`, which is verbatim, so a bare literal stays English in
+// German. A new entry needs the same, plus its German in `Resources/Localizable.xcstrings`.
 enum PairingStrings {
-    static let close = "Cancel"
-    static let addDeviceTitle = "Add a device"
-    static let titleNameDevice = "Name This Device"
-    static let titleApproval = "Confirm on Your Other Device"
-    static let titleSuccess = "You're In Your Realm"
+    static let close = String(localized: "Cancel")
+    static let addDeviceTitle = String(localized: "Add a device")
+    static let titleNameDevice = String(localized: "Name This Device")
+    static let titleApproval = String(localized: "Confirm on Your Other Device")
+    static let titleSuccess = String(localized: "You're In Your Realm")
 
-    static let modePickerLabel = "How to add a device"
-    static let tabScan = "Scan a code"
-    static let tabShow = "Show a code"
+    static let modePickerLabel = String(localized: "How to add a device")
+    static let tabScan = String(localized: "Scan a code")
+    static let tabShow = String(localized: "Show a code")
 
-    static let scanBody = "On the new device, scan the code shown on a device that's already signed in."
-    static let scanHint = "Hold the QR code from your existing device inside the box."
-    static let scanEnterCode = "Enter code instead"
-    static let scanNoCamera = "Camera unavailable on this device.\nEnter the pairing code instead."
+    static let scanBody = String(localized: "On the new device, scan the code shown on a device that's already signed in.")
+    static let scanHint = String(localized: "Hold the QR code from your existing device inside the box.")
+    static let scanEnterCode = String(localized: "Enter code instead")
+    static let scanNoCamera = String(localized: "Camera unavailable on this device.\nEnter the pairing code instead.")
 
-    static let showHeading = "Show this on your new device"
-    static let showBody = "Scan this code with the device you want to add."
-    static let showStop = "Stop"
-    static let connectionLost = "Can't reach the relay. Retrying…"
-    static let deviceNotRecognized = "This device isn't recognised by your account any more. Its " +
-        "access was removed, or the account data was reset. Pair this device again to restore it. " +
-        "Your local data is safe."
-    static let manualCodeLabel = "Manual Code:"
+    static let showHeading = String(localized: "Show this on your new device")
+    static let showBody = String(localized: "Scan this code with the device you want to add.")
+    static let showStop = String(localized: "Stop")
+    static let connectionLost = String(localized: "Can't reach the relay. Retrying…")
+    static let deviceNotRecognized = String(localized: "This device isn't recognised by your account any more. Its access was removed, or the account data was reset. Pair this device again to restore it. Your local data is safe.")
+    static let manualCodeLabel = String(localized: "Manual Code:")
 
     // Host approval + host terminal success (mirror the control-shared composeResources
     // `sync_dashboard_dialog_*` / `sync_dashboard_join_request` / `sync_dashboard_sas_prompt` and
     // `add_device_show_success_*`).
-    static let titleHostApproval = "Authorization Request"
-    static let hostJoinRequest = "Device \"%@\" wants to join your realm."
-    static let hostSasPrompt = "Confirm this code matches on the other device:"
+    static let titleHostApproval = String(localized: "Authorization Request")
+    static let hostJoinRequest = NSLocalizedString("Device \"%@\" wants to join your realm.", comment: "Control PairingStrings.hostJoinRequest")
+    static let hostSasPrompt = String(localized: "Confirm this code matches on the other device:")
     /// Join flow, both screens. Word-for-word the Compose `pairing_sas_version_hint` and the web
     /// `versionHint` keys — SAS v2 is lockstep, so an older Tenshu on either side shows a different code.
-    static let sasVersionHint = "If the codes don't match, don't continue. Make sure both devices are on the latest version of Tenshu."
-    static let hostApprove = "Approve"
-    static let hostDeny = "Deny"
-    static let offerHeading = "Scan with your other device"
-    static let offerBody =
-        "On a device that already has Tenshu, open Control, choose Add a device, and scan this code. Then approve the request there."
-    static let offerSasLabel = "Code shown on both devices"
-    static let offerScannedHeading = "Code scanned"
-    static let offerScannedBody = "Check this code matches the one on your other device, then approve there."
-    static let offerDenied = "The other device declined the request."
-    static let offerFailed = "Couldn't create a pairing code. Check your connection and try again."
-    static let offerRetry = "Show a new code"
+    static let sasVersionHint = String(localized: "If the codes don't match, don't continue. Make sure both devices are on the latest version of Tenshu.")
+    static let hostApprove = String(localized: "Approve")
+    static let hostDeny = String(localized: "Deny")
+    static let offerHeading = String(localized: "Scan with your other device")
+    static let offerBody = String(localized: "On a device that already has Tenshu, open Control, choose Add a device, and scan this code. Then approve the request there.")
+    static let offerSasLabel = String(localized: "Code shown on both devices")
+    static let offerScannedHeading = String(localized: "Code scanned")
+    static let offerScannedBody = String(localized: "Check this code matches the one on your other device, then approve there.")
+    static let offerDenied = String(localized: "The other device declined the request.")
+    static let offerFailed = String(localized: "Couldn't create a pairing code. Check your connection and try again.")
+    static let offerRetry = String(localized: "Show a new code")
     // Track D — the realm cannot sync (mirror the composeResources `unfunded_realm_*`).
-    static let unfundedHeading = "Nothing will sync yet"
-    static let unfundedBody =
-        "This realm has no storage plan, so the relay is refusing writes. Everything stays on your devices and nothing is lost, but changes won't reach your other devices until storage is set up."
-    static let unfundedCta = "Set up storage"
-    static let unfundedHostNote = "Nothing will sync to it yet, because this realm has no storage plan."
-    static let hostSuccessHeading = "Device added"
-    static let hostSuccessBody =
-        "The new device has been paired. Your data will sync to it over the next few minutes."
-    static let copyClipboard = "Copy to clipboard"
-    static let pairingError = "Error generating pairing code"
+    static let unfundedHeading = String(localized: "Nothing will sync yet")
+    static let unfundedBody = String(localized: "This realm has no storage plan, so the relay is refusing writes. Everything stays on your devices and nothing is lost, but changes won't reach your other devices until storage is set up.")
+    static let unfundedCta = String(localized: "Set up storage")
+    static let unfundedHostNote = String(localized: "Nothing will sync to it yet, because this realm has no storage plan.")
+    static let hostSuccessHeading = String(localized: "Device added")
+    static let hostSuccessBody = String(localized: "The new device has been paired. Your data will sync to it over the next few minutes.")
+    static let copyClipboard = String(localized: "Copy to clipboard")
+    static let pairingError = String(localized: "Error generating pairing code")
 
-    static let manualHeading = "Enter the pairing code"
-    static let manualPlaceholder = "tenshu://join..."
-    static let manualContinue = "Continue"
+    static let manualHeading = String(localized: "Enter the pairing code")
+    static let manualPlaceholder = String(localized: "tenshu://join...")
+    static let manualContinue = String(localized: "Continue")
 
-    static let nameHeading = "Name this device"
-    static let nameBody =
-        "Pick a name for this device. You'll see it in your realm's device list: \"Sarah's MacBook\", \"Living Room Hub\", anything you'll recognise."
-    static let namePlaceholder = "e.g. Work Laptop"
-    static let nameRenameLater = "You can rename this later in Settings → Realm Devices."
-    static let nameContinue = "Continue"
+    static let nameHeading = String(localized: "Name this device")
+    static let nameBody = String(localized: "Pick a name for this device. You'll see it in your realm's device list: \"Sarah's MacBook\", \"Living Room Hub\", anything you'll recognise.")
+    static let namePlaceholder = String(localized: "e.g. Work Laptop")
+    static let nameRenameLater = String(localized: "You can rename this later in Settings → Realm Devices.")
+    static let nameContinue = String(localized: "Continue")
 
-    static let approvalHeading = "Confirm on your other device"
-    static let approvalBody = "Your other device received the request. Look there for the approval prompt."
-    static let approvalMatchPrompt = "Confirm this code matches on your other device:"
+    static let approvalHeading = String(localized: "Confirm on your other device")
+    static let approvalBody = String(localized: "Your other device received the request. Look there for the approval prompt.")
+    static let approvalMatchPrompt = String(localized: "Confirm this code matches on your other device:")
     static let approvalSasPlaceholder = "— — —   — — —"
-    static let approvalComputing = "Computing…"
-    static let approvalCancel = "Cancel"
+    static let approvalComputing = String(localized: "Computing…")
+    static let approvalCancel = String(localized: "Cancel")
 
-    static let successHeading = "You're in your realm"
-    static let successBody =
-        "This device is now part of your realm. Your existing data will sync over the next few minutes."
-    static let successNote = "Don't worry if sync takes a few minutes on slower connections."
-    static let successContinue = "Continue"
+    static let successHeading = String(localized: "You're in your realm")
+    static let successBody = String(localized: "This device is now part of your realm. Your existing data will sync over the next few minutes.")
+    static let successNote = String(localized: "Don't worry if sync takes a few minutes on slower connections.")
+    static let successContinue = String(localized: "Continue")
 
     // Responder (offer-flow §5.2 — this device admits a scanned new device). Mirrors the
     // control-shared composeResources `pairing_responder_*` / `pairing_title_responder_*`.
-    static let titleResponderApproval = "Add This Device"
-    static let titleResponderSuccess = "Device Added"
-    static let responderReading = "Reading pairing code…"
-    static let responderHeading = "Add \"%@\" to your realm?"
-    static let responderBody =
-        "This device showed a pairing code. Approve only if you're adding it yourself. Check that the code below matches the one it shows."
-    static let responderApprove = "Approve"
-    static let responderDeny = "Deny"
-    static let responderAdding = "Adding device…"
-    static let responderSuccessHeading = "Device added"
-    static let responderSuccessBody =
-        "The new device has been paired. Your data will sync to it over the next few minutes."
+    static let titleResponderApproval = String(localized: "Add This Device")
+    static let titleResponderSuccess = String(localized: "Device Added")
+    static let responderReading = String(localized: "Reading pairing code…")
+    static let responderHeading = NSLocalizedString("Add \"%@\" to your realm?", comment: "Control PairingStrings.responderHeading")
+    static let responderBody = String(localized: "This device showed a pairing code. Approve only if you're adding it yourself. Check that the code below matches the one it shows.")
+    static let responderApprove = String(localized: "Approve")
+    static let responderDeny = String(localized: "Deny")
+    static let responderAdding = String(localized: "Adding device…")
+    static let responderSuccessHeading = String(localized: "Device added")
+    static let responderSuccessBody = String(localized: "The new device has been paired. Your data will sync to it over the next few minutes.")
     /// Word-for-word the Compose `pairing_responder_success_match_note`.
-    static let responderSuccessMatchNote =
-        "Check this code matches the one now shown on the new device. If it doesn't, remove that device and try again."
+    static let responderSuccessMatchNote = String(localized: "Check this code matches the one now shown on the new device. If it doesn't, remove that device and try again.")
 }

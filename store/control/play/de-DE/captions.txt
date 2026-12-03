@@ -5,6 +5,6 @@
 02-protected: Geschützt durch die Displaysperre deines Handys
 # Der Control-Slogan der Website (web/apex/locales/de/landing.json tech.control.tagline), gekürzt.
 06-settings: Ende-zu-Ende-verschlüsselt synchronisiert
-# Aus dem Realm-Abschnitt der Website (landing.json block4.body3), gekürzt.
+# Aus dem Realm-Abschnitt der Website (landing.json block4.points.devices), gekürzt.
 09-add-device: Geräte jederzeit hinzufügen und entfernen
 10-services: Starte kostenlos mit 5 GB. Mehr, wenn du es brauchst.

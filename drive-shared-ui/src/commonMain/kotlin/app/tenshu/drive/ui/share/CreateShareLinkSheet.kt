@@ -1,5 +1,6 @@
 package app.tenshu.drive.ui.share
 
+import app.tenshu.ui.error.label
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -156,9 +157,10 @@ fun CreateShareLinkSheet(
             }
         }
 
-        uiState.errorMessage?.let { message ->
+        uiState.errorCopyKey?.let { key ->
             Text(
-                text = stringResource(Res.string.create_share_link_error, message),
+                // The catalogue's sentence for the key, never the error object's `toString()`.
+                text = stringResource(Res.string.create_share_link_error, key.label()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )

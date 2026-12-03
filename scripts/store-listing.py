@@ -457,22 +457,63 @@ def check_app(app, problems):
         if locale not in langs:
             problems.add(listing_path, f"ios.languages has no entry for {locale}")
     shots = ios.get("screenshots") or {}
-    screens = shots.get("screens") or []
+    if not isinstance(shots, dict):
+        problems.add(listing_path, "ios.screenshots maps each device slot (iphone69, ipad13) to its own screens")
+        shots = {}
+    if "iphone69" not in shots:
+        problems.add(listing_path, "ios.screenshots must include iphone69 — the App Store's required iPhone slot")
+    for device, slot in shots.items():
+        if device not in DEVICE_SIZES:
+            problems.add(listing_path, f"ios.screenshots: device '{device}' — known: {sorted(DEVICE_SIZES)} "
+                                       "(each device names its own screens: {\"framed\": …, \"screens\": […]})")
+            continue
+        check_device_slot(app, device, slot if isinstance(slot, dict) else {}, ios, listing_path, captured, problems)
+
+
+def slot_languages(ios, slot):
+    """Store locale → manifest language for one device slot: ios.languages, overridden by the slot's own."""
+    override = slot.get("languages")
+    return {**(ios.get("languages") or {}), **(override if isinstance(override, dict) else {})}
+
+
+def check_device_slot(app, device, slot, ios, listing_path, captured, problems):
+    """One device's App Store screens. A plain set names captured screens (screens.json); a framed set
+    names renders, which need no screens.json entry (a story's frames are not the captures' names), so
+    each must be published as ios/<device>framed/<lang>/<screen> in every listed language. `languages`, if
+    present, overrides ios.languages for this slot only (a German story beside an English-only iPad set)."""
+    where = f"ios.screenshots.{device}"
+    override = slot.get("languages", {})
+    if not isinstance(override, dict) or not all(isinstance(v, str) for v in override.values()):
+        problems.add(listing_path, f"{where}.languages maps a store locale to a manifest language")
+        override = {}
+    for locale in override:
+        if locale not in (ios.get("languages") or {}):
+            problems.add(listing_path, f"{where}.languages: '{locale}' is not in ios.languages")
+    framed = slot.get("framed", False)
+    if not isinstance(framed, bool):
+        problems.add(listing_path, f"{where}.framed is true or false")
+        framed = False
+    screens = slot.get("screens") or []
+    if not isinstance(screens, list) or not all(isinstance(s, str) for s in screens):
+        problems.add(listing_path, f"{where}.screens is a list of screen names")
+        return
     if not screens or len(screens) > MAX_SCREENSHOTS:
-        problems.add(listing_path, f"ios.screenshots.screens lists 1–{MAX_SCREENSHOTS} screens, has {len(screens)}")
+        problems.add(listing_path, f"{where}.screens lists 1–{MAX_SCREENSHOTS} screens, has {len(screens)}")
     if len(set(screens)) != len(screens):
-        problems.add(listing_path, "a screen is listed twice")
-    for s in screens:
-        if s not in captured:
-            problems.add(listing_path, f"'{s}' is not a captured screen in screens.json")
-    devices = shots.get("devices") or []
-    if "iphone69" not in devices:
-        problems.add(listing_path, "ios.screenshots.devices must include iphone69 — the App Store's required iPhone slot")
-    for d in devices:
-        if d not in DEVICE_SIZES:
-            problems.add(listing_path, f"device '{d}' — known: {sorted(DEVICE_SIZES)}")
-    if not isinstance(shots.get("framed", False), bool):
-        problems.add(listing_path, "ios.screenshots.framed is true or false")
+        problems.add(listing_path, f"{where}: a screen is listed twice")
+    if not framed:
+        for s in screens:
+            if s not in captured:
+                problems.add(listing_path, f"{where}: '{s}' is not a captured screen in screens.json")
+        return
+    manifest_path = os.path.join(STORE, app, "screenshots.manifest.json")
+    published = ((load_json(manifest_path, problems) or {}).get("screens") or {}) if os.path.exists(manifest_path) else {}
+    for lang in sorted(set(slot_languages(ios, slot).values())):
+        for s in screens:
+            key = f"ios/{device}framed/{lang}/{s}"
+            if key not in published:
+                problems.add(listing_path, f"{where}: '{key}' is not published in screenshots.manifest.json — "
+                                           "a framed set takes only published renders")
 
 
 def check_play_app(app, problems):
@@ -739,16 +780,17 @@ def cmd_screenshots(app, out):
     listing = json.loads(read(os.path.join(STORE, app, "listing.json")))
     manifest = json.loads(read(os.path.join(STORE, app, "screenshots.manifest.json")))
     shots = listing["ios"]["screenshots"]
-    suffix = "framed" if shots.get("framed") else ""
     target = os.path.join(out, "screenshots")
     shutil.rmtree(target, ignore_errors=True)
     total, missing, per_device = 0, [], {}
     for locale, lang in sorted(listing["ios"]["languages"].items()):
         folder = os.path.join(target, locale)
         os.makedirs(folder)
-        for device in shots["devices"]:
+        for device, slot in shots.items():
+            lang = slot_languages(listing["ios"], slot)[locale]
+            suffix = "framed" if slot.get("framed") else ""
             got = per_device.setdefault((locale, device), [])
-            for n, screen in enumerate(shots["screens"], 1):
+            for n, screen in enumerate(slot["screens"], 1):
                 key = f"ios/{device}{suffix}/{lang}/{screen}"
                 entry = manifest["screens"].get(key)
                 if entry is None:
@@ -765,9 +807,11 @@ def cmd_screenshots(app, out):
     for locale, device, key in missing:
         if per_device.get((locale, device)):
             print(f"store-listing: WARNING {app}: {key} is not published — the listing will have no such screenshot", file=sys.stderr)
-    listed = len(shots["screens"])
     for (locale, device), got in sorted(per_device.items()):
-        print(f"store-listing: {app} {locale} {device} → {DEVICE_DISPLAY_TYPES[device]}: {len(got)} of {listed} screen(s)")
+        slot = shots[device]
+        kind = "framed renders" if slot.get("framed") else "plain captures"
+        print(f"store-listing: {app} {locale} {device} → {DEVICE_DISPLAY_TYPES[device]}: {len(got)} of "
+              f"{len(slot['screens'])} screen(s), {kind}: {', '.join(got)}")
     for locale in sorted(listing["ios"]["languages"]):
         for device in REQUIRED_DEVICES:
             if per_device.get((locale, device)):
@@ -775,13 +819,13 @@ def cmd_screenshots(app, out):
             if device == "iphone69":
                 # Never a fallback to another set (the landing captures are not App Store screenshots): stop.
                 raise SystemExit(f"store-listing: {app} has NO {device} screenshot for {locale} — App Store Connect "
-                                 f"requires the 6.9\" iPhone slot. Capture and publish ios/{device}{suffix}/… first "
+                                 f"requires the 6.9\" iPhone slot. Capture and publish the set ios.screenshots.{device} names first "
                                  "(docs/how-to/store-screenshots.md), or push with --no-screenshots.")
             print(f"store-listing: WARNING {app}: NO {device} screenshot for {locale} — the app runs on iPad "
                   f"(TARGETED_DEVICE_FAMILY \"1,2\"), so App Store Connect will not accept a submission without "
                   f"the 13\" iPad slot, and a push (overwrite_screenshots) removes any iPad set uploaded by hand. "
                   f"Capturing it: docs/how-to/store-screenshots.md (§3a–§3c for Fit, Calendar and Contacts, whose "
-                  f"iPad walk may not run yet), then publish it; listing.json's devices must name {device}", file=sys.stderr)
+                  f"iPad walk may not run yet), then publish it; listing.json's ios.screenshots must name {device}", file=sys.stderr)
     print(f"store-listing: {app} — {total} screenshot(s) in {os.path.relpath(target, ROOT)}, each verified against its sha256")
     return 0
 

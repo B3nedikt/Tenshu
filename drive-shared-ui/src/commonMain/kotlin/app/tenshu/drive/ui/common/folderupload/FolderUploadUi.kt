@@ -55,6 +55,7 @@ import app.tenshu.drive.shared.resources.folder_upload_summary_cloud_unavailable
 import app.tenshu.drive.shared.resources.folder_upload_summary_failed
 import app.tenshu.drive.shared.resources.folder_upload_summary_failed_read
 import app.tenshu.drive.shared.resources.folder_upload_summary_insufficient_storage
+import app.tenshu.drive.shared.resources.folder_upload_summary_own_drive
 import app.tenshu.drive.shared.resources.folder_upload_summary_nothing
 import app.tenshu.drive.shared.resources.folder_upload_summary_skipped
 import app.tenshu.drive.shared.resources.folder_upload_summary_uploaded
@@ -181,6 +182,9 @@ private fun folderUploadSummaryText(outcome: FolderUploadOutcome): String = when
 
     FolderUploadOutcome.InsufficientStorage ->
         stringResource(Res.string.folder_upload_summary_insufficient_storage)
+
+    FolderUploadOutcome.RefusedOwnDrive ->
+        stringResource(Res.string.folder_upload_summary_own_drive)
 }
 
 /**

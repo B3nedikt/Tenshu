@@ -72,6 +72,9 @@ fun PagedFilesList(
     localDataLoader: (suspend (path: String) -> Boolean)? = null,
     /** Pass-through to [HorizontalFileItem]; picker surfaces hide the "…" action. */
     showMoreButton: Boolean = true,
+    /** Replaces the "No files here yet" state where the listing is filtered, so zero rows does not
+     *  mean an empty folder (the move picker lists folders only). Loading and error are unaffected. */
+    emptyContent: (@Composable (Modifier) -> Unit)? = null,
     onFileClicked: (item: FileUiModel) -> Unit,
     onItemLongClicked: (item: FileUiModel) -> Unit = {},
     onToggleSelection: (item: FileUiModel) -> Unit = {},
@@ -119,7 +122,7 @@ fun PagedFilesList(
                 onAction = { files.retry() },
             )
 
-            else -> AppEmptyState(
+            else -> if (emptyContent != null) emptyContent(modifier) else AppEmptyState(
                 modifier = modifier,
                 icon = Icons.Default.FolderOpen,
                 iconContentDescription = null,

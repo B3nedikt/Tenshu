@@ -39,6 +39,21 @@ enum class InferenceCapability(
     /** Text in images. No persons, high search value — the safest thing to offer. */
     TEXT_IN_IMAGES("textInImages"),
 
+    /**
+     * Finding a file by the text **in** it (`drive-content-search.md` CS-D7): the text of a document
+     * is extracted and folded into a full-text index on this device.
+     *
+     * ⚠⚠ **No model, no download — and still a capability.** Nothing here is inference, which is
+     * exactly why it would be easy to switch on for everyone. It is indexing of content all the
+     * same: the index is a plaintext copy of the user's documents at rest in the proxy's storage,
+     * and a search result carries a piece of one across IPC. So it takes the same two switches and
+     * the same default as everything else — absence means no.
+     *
+     * ⚠ Text *layers* only: a text file, later a PDF's text. Reading text out of pixels is OCR and
+     * stays under [TEXT_IN_IMAGES], because that one does need a model.
+     */
+    TEXT_IN_DOCUMENTS("textInDocuments"),
+
     /** "Photos of a cat" / "that receipt" — the IN-D8 embedding model's reason to exist. */
     SEMANTIC_IMAGE_SEARCH("semanticImageSearch"),
 

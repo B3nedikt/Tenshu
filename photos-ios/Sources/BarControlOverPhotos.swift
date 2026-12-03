@@ -15,13 +15,16 @@ import SwiftUI
 // and videos" — which does not adapt, over the dimming layer the same page asks for: "If the
 // underlying content is bright, consider adding a dark dimming layer of 35% opacity." A white label
 // on that holds its contrast whatever scrolls under it. At rest, over the page, it is the plain
-// system item, untouched.
+// regular glass with the system's label colour.
+//
+// ⚠⚠ The item's shared background stays hidden in BOTH states. Toggling it re-lays out the bar, by an
+// amount that changes between releases (iOS 27.2: the density button 4 pt, the gear 12 pt), so no
+// measured correction holds. With one layout for both states the control cannot move.
 
-/// A toolbar button that is the system's at rest and clear glass over a 35 % dim, with a white
-/// label, while photographs lie under the bar.
+/// A toolbar button in regular glass at rest and clear glass over a 35 % dim, with a white label,
+/// while photographs lie under the bar.
 ///
-/// ⚠ Pair it with `barItemOverPhotos(_:)` on its `ToolbarItem`, from the SAME flag: the item's shared
-/// glass background has to step aside exactly when this one draws its own.
+/// ⚠ Pair it with `barItemDrawsOwnGlass()` on its `ToolbarItem`: this view draws the glass.
 /// ⚠ One `Button` in both states, so its identity, its accessibility element and anything a caller
 /// hangs on it (a label, an identifier) do not change with the backdrop.
 struct BarButtonOverPhotos: View {
@@ -66,12 +69,21 @@ struct BarButtonOverPhotos: View {
         let inset: CGFloat
         let overhang: CGFloat
 
+        /// ⚠ iOS 27 takes 4 pt off each side of an item whose shared background is hidden, which puts
+        /// the controls nearer the edge and their glasses almost touching. Given back outside the
+        /// glass, they stand where the system's items stand (measured on 27.2).
+        private static var itemMargin: CGFloat {
+            if #available(iOS 27.0, *) { return 4 }
+            return 0
+        }
+
         func body(content: Content) -> some View {
-            if #available(iOS 26.0, *), active {
+            if #available(iOS 26.0, *) {
                 content
                     .frame(width: width)
                     .padding(.horizontal, inset)
-                    .modifier(ClearGlassOverPhotos(overhang: overhang))
+                    .modifier(BarGlass(overPhotos: active, overhang: overhang))
+                    .padding(.horizontal, Self.itemMargin)
             } else {
                 content
             }
@@ -80,12 +92,12 @@ struct BarButtonOverPhotos: View {
 }
 
 extension ToolbarContent {
-    /// Hides the item's shared glass background while `BarButtonOverPhotos` draws its own. Nothing
+    /// Hides the item's shared glass background, because `BarButtonOverPhotos` draws its own. Nothing
     /// before iOS 26, where a bar item has no glass.
     @ToolbarContentBuilder
-    func barItemOverPhotos(_ overPhotos: Bool) -> some ToolbarContent {
+    func barItemDrawsOwnGlass() -> some ToolbarContent {
         if #available(iOS 26.0, *) {
-            sharedBackgroundVisibility(overPhotos ? .hidden : .automatic)
+            sharedBackgroundVisibility(.hidden)
         } else {
             self
         }
@@ -93,7 +105,8 @@ extension ToolbarContent {
 }
 
 @available(iOS 26.0, *)
-private struct ClearGlassOverPhotos: ViewModifier {
+private struct BarGlass: ViewModifier {
+    let overPhotos: Bool
     /// How far the glass reaches past the label either side.
     let overhang: CGFloat
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -104,18 +117,20 @@ private struct ClearGlassOverPhotos: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(.white)
+            .foregroundStyle(overPhotos ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             // ⚠⚠ A BACKGROUND, and the room it needs taken back: the label is laid out exactly as the
             // system's item lays it out, so the control cannot move, or the bar grow, when the
             // backdrop changes. The glass overhangs the label as the system's shared background does.
             .padding(.horizontal, overhang)
+            // ⚠ At rest the only fill is clear, which takes no tap: the shape keeps the whole item live.
+            .contentShape(Capsule())
             .background {
                 // ⚠ The dim is the HIG's 35 %; more only where the user has asked for less glass or
                 // more contrast, and then it is what carries the label.
-                Color.black.opacity(dim)
+                Color.black.opacity(overPhotos ? dim : 0)
                     .frame(minHeight: Self.height)
                     .clipShape(Capsule())
-                    .glassEffect(.clear, in: .capsule)
+                    .glassEffect(overPhotos ? .clear : .regular.interactive(), in: .capsule)
             }
             // ⚠ The hit target: on 27.0 the whole glass; on 26.5 only the 36 pt item — the outer 4 pt
             // of glass either side takes no tap, and a `contentShape` past the item cannot widen it

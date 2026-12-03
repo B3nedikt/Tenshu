@@ -30,9 +30,11 @@ actual fun rememberOpenFileLauncher(): OpenFileLauncher {
             }
             try {
                 context.startActivity(Intent.createChooser(view, null))
+                true
             } catch (_: Throwable) {
-                // No installed app can handle the type, or the URI grant was refused —
-                // swallow so a missing handler never crashes the preview screen.
+                // No installed app can handle the type, or the URI grant was refused. A missing
+                // handler must not crash the preview screen.
+                false
             }
         }
     }

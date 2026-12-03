@@ -124,6 +124,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.tenshu.preference.BiologicalSex
 import kotlin.math.roundToInt
 import app.tenshu.ui.legal.openSourceLicencesLabel
+import app.tenshu.ui.map.MapRendererSetting
 
 /**
  * Profile (docs/proposals/fit-app.md screen 11) — goals, personal data, units, and the
@@ -328,6 +329,10 @@ fun ProfileScreen(
                     )
                 }
             }
+
+            // ⚠ No `if` and no section card: this renders NOTHING where there is no Apple map to
+            // elect, and an empty card would be a visible hole (`ios-apple-maps-option.md` §8.5).
+            MapRendererSetting()
 
             // The legal entries: the in-app privacy policy (App Store 5.1.1(i), Play User Data
             // policy), then the open-source notices. Profile is Fit's settings screen, so they live

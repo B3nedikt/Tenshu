@@ -54,6 +54,7 @@ fun SetupUnlockScreen(
     val viewModel = koinViewModel<SetupUnlockViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val promptHost = rememberBiometricPromptHost()
+    val keyStorage = rememberDeviceKeyStorage()
     val promptCopy = BiometricPromptCopy(
         title = stringResource(Res.string.biometric_prompt_setup_title),
         subtitle = stringResource(Res.string.biometric_prompt_setup_subtitle),
@@ -81,6 +82,7 @@ fun SetupUnlockScreen(
                     error = state.error?.label(),
                     onContinue = viewModel::onUseDeviceProtection,
                     onAddLock = viewModel::onShowAdvancedUnlock,
+                    keyStorage = keyStorage,
                 )
             } else {
                 // Expert opt-in — the old forced floor, now optional.

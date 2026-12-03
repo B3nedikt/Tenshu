@@ -19,6 +19,18 @@ class MembershipStore : MembershipRegistry {
     /** `realmId|base64(memberAuthorityPub) → admitted device ids`. */
     private val admissions = ConcurrentHashMap<String, MutableSet<String>>()
 
+    /** `realmId|base64(memberAuthorityPub) → newest admitted capability issuedAt`. */
+    private val capabilityIssuedAt = ConcurrentHashMap<String, Long>()
+
+    override fun recordAdmittedCapability(realmId: String, memberAuthorityPublicKey: ByteArray, issuedAt: Long) {
+        capabilityIssuedAt.merge(admissionKey(realmId, memberAuthorityPublicKey), issuedAt, ::maxOf)
+    }
+
+    override fun newestAdmittedCapability(realmId: String, unknownAt: Long): Long? {
+        admissions.keys.filter { it.startsWith("$realmId|") }.forEach { capabilityIssuedAt.putIfAbsent(it, unknownAt) }
+        return capabilityIssuedAt.filterKeys { it.startsWith("$realmId|") && admissions.containsKey(it) }.values.maxOrNull()
+    }
+
     private fun admissionKey(realmId: String, memberAuthorityPublicKey: ByteArray): String =
         realmId + "|" + Base64.getEncoder().encodeToString(memberAuthorityPublicKey)
 
@@ -36,8 +48,15 @@ class MembershipStore : MembershipRegistry {
         return admissions.any { (key, devices) -> key.startsWith(prefix) && deviceId in devices }
     }
 
+    override fun memberDevices(realmId: String): Set<String> =
+        admissions.filterKeys { it.startsWith("$realmId|") }.values.flatten().toSet()
+
+    override fun hasMemberHistory(realmId: String): Boolean =
+        revocations[realmId]?.isNotEmpty() == true || admissions.keys.any { it.startsWith("$realmId|") }
+
     override fun clearAdmissions(realmId: String, memberAuthorityPublicKey: ByteArray) {
         admissions.remove(admissionKey(realmId, memberAuthorityPublicKey))
+        capabilityIssuedAt.remove(admissionKey(realmId, memberAuthorityPublicKey))
     }
 
     override fun appendRevocation(record: MembershipRegistry.RevocationRecord) {
@@ -60,6 +79,7 @@ class MembershipStore : MembershipRegistry {
         requireErasableOwner(ownerId)
         val prefix = "$ownerId|"
         val admitted = admissions.keys.filter { it.startsWith(prefix) }.sumOf { admissions.remove(it)?.size ?: 0 }
+        capabilityIssuedAt.keys.removeIf { it.startsWith(prefix) }
         return admitted + (revocations.remove(ownerId)?.size ?: 0)
     }
 }

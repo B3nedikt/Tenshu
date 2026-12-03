@@ -55,8 +55,8 @@ androidx-test-core-ktx = "1.7.0"
 
 nav3 = "1.2.0"
 kotlinxSerialization = "1.11.0"
-# MapLibre Compose — live vector-tile basemap (Maps Ph7b). Android AND iOS here
-# (desktop target of the lib is ~15% complete → desktop keeps the schematic MapSnippet).
+# MapLibre Compose — live vector-tile basemap (Maps Ph7b). Android, iOS and macOS desktop.
+# ⚠ Desktop goes through `:ui-map-maplibre`: the JVM artifact is Java 25 bytecode, `:ui-map` targets 17.
 # ⚠ 0.15 swapped the MapLibre Android SDK for `maplibre-native-ffi`, so the render
 # runtime is no longer transitive: Android must declare one explicitly (below), and
 # the iOS apps carry its linker flags in their project.yml. 0.17+ requires Kotlin 2.4.20
@@ -116,6 +116,10 @@ aboutlibraries = "15.3.0"
 # JVM servers (`:sync-relay-server`, `:commerce-service`).
 logback = "1.6.6"
 sqlite-jdbc = "3.53.4.0"
+# D-Bus from the JVM, for the Linux desktop: the Secret Service key store today, the tray and
+# notifications later (`desktop-linux-port.md` §3.2, §3.4, §3.5). Pure Java, MIT; needs Java 17.
+# ⚠ The two artifacts move together: the transport is found by ServiceLoader and built against the core.
+dbus-java = "5.2.2"
 awssdk = "2.54.19"
 s3mock = "4.12.4"
 
@@ -175,6 +179,7 @@ maplibre-compose = { module = "org.maplibre.compose:maplibre-compose", version.r
 # available on every API level this app ships to (minSdk 24) and on the smoke gate's
 # swiftshader emulator, where Vulkan is not.
 maplibre-compose-runtime = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-android", version.ref = "maplibreCompose" }
+maplibre-compose-runtime-metal-macos = { module = "org.maplibre.compose:maplibre-compose-runtime-metal-macos-arm64", version.ref = "maplibreCompose" }
 
 paging-runtime = { module = "androidx.paging:paging-runtime", version.ref = "paging" }
 paging-common = { module = "androidx.paging:paging-common", version.ref = "paging" }
@@ -238,6 +243,7 @@ ktor-server-cors = { module = "io.ktor:ktor-server-cors-jvm", version.ref = "kto
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host-jvm", version.ref = "ktor" }
 ktor-server-rate-limit = { module = "io.ktor:ktor-server-rate-limit-jvm", version.ref = "ktor" }
 ktor-server-forwarded-header = { module = "io.ktor:ktor-server-forwarded-header-jvm", version.ref = "ktor" }
+ktor-server-body-limit = { module = "io.ktor:ktor-server-body-limit-jvm", version.ref = "ktor" }
 ktor-server-html-builder = { module = "io.ktor:ktor-server-html-builder-jvm", version.ref = "ktor" }
 ktorClientCio = { module = "io.ktor:ktor-client-cio-jvm", version.ref = "ktor" }
 
@@ -245,6 +251,10 @@ bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "boun
 
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbus-java" }
+# The JDK's own AF_UNIX channel (JEP 380): no native library, so no file-descriptor passing and no
+# abstract sockets. Neither is needed on a session bus at `unix:path=`.
+dbus-java-transport-native-unixsocket = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbus-java" }
 awssdk-s3 = { module = "software.amazon.awssdk:s3", version.ref = "awssdk" }
 awssdk-url-connection-client = { module = "software.amazon.awssdk:url-connection-client", version.ref = "awssdk" }
 s3mock = { module = "com.adobe.testing:s3mock", version.ref = "s3mock" }

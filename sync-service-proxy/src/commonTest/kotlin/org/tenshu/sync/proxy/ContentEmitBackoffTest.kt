@@ -174,6 +174,8 @@ class ContentEmitBackoffTest {
             "$CONTENT_PUT_ERROR_PREFIX 413 Payload Too Large",
             "$STORAGE_REJECTION_MARKER: content PUT rejected (507 Insufficient Storage)",
         )) {
+            // ⚠ The 402 holds this realm's uploads, and the next reason must still be sent.
+            f.observer.retryContentEntitlement()
             val sentBefore = f.store.attemptedRefs.size
             f.store.failPutsWith = reason
             repeat(ContentEmitBackoff.PLANE_TRIP + 1) { f.journal("/n${reason.length}-$it.bin") }
@@ -196,6 +198,7 @@ class ContentEmitBackoffTest {
             assertEquals(true, isContentPlaneOutage(yes), "outage: $yes")
         }
         for (no in listOf("$CONTENT_PUT_ERROR_PREFIX 400 Bad Request", "$CONTENT_PUT_ERROR_PREFIX 404 Not Found",
+            "$CONTENT_PUT_ERROR_PREFIX 409 Conflict",
             "$STORAGE_REJECTION_MARKER: content PUT rejected (507 Insufficient Storage)",
             "$ENTITLEMENT_REJECTION_MARKER: content PUT rejected (402 Payment Required)")) {
             assertEquals(false, isContentPlaneOutage(no), "not an outage: $no")

@@ -69,6 +69,7 @@ kotlin {
 
                 implementation(libs.koinMultiplatform)
                 implementation(libs.koinComposeViewmodel)
+                implementation(libs.lifecycle.runtime.compose)
                 implementation(libs.kotlinx.coroutines)
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.kotlinx.serialization.core)

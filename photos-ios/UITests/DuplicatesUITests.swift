@@ -65,7 +65,7 @@ final class DuplicatesUITests: XCTestCase {
         openDuplicates()
         attach("duplicates")
         XCTAssertTrue(summary.label.hasPrefix("3 sets of identical photos"), summary.label)
-        XCTAssertTrue(text(containing: "3 identical copies — tap the one to keep").exists, "the three-copy set")
+        XCTAssertTrue(text(containing: "3 identical copies. Choose the one to keep.").exists, "the three-copy set")
         XCTAssertTrue(tile(100).exists && tile(101).exists && tile(102).exists)
         XCTAssertTrue(tile(200).exists && tile(201).exists)
         XCTAssertTrue(text(containing: "Extra copies go to the trash, where you can still get them back.").exists,
@@ -91,7 +91,18 @@ final class DuplicatesUITests: XCTestCase {
         openDuplicates()
         tile(200).tap()
         XCTAssertTrue(app.buttons["Move to Trash"].waitForExistence(timeout: 5))
-        app.buttons["Cancel"].tap()
+        // ⚠ iOS 27 shows this dialog as a popover with no Cancel button: there, backing out is a tap
+        // outside it, on the system's dismiss region (which takes the tap, so no tile is touched).
+        let cancel = app.buttons["Cancel"]
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            let outside = app.otherElements["PopoverDismissRegion"]
+            XCTAssertTrue(outside.waitForExistence(timeout: 5), "neither a Cancel button nor a popover to tap out of")
+            outside.tap()
+        }
+        waitGone(app.buttons["Move to Trash"])
+        sleep(2)                                    // past when a trash started by mistake would land
         XCTAssertTrue(tile(200).waitForExistence(timeout: 5) && tile(201).exists, "a tap alone resolves nothing")
         XCTAssertTrue(summary.label.hasPrefix("3 sets of identical photos"), summary.label)
     }
@@ -109,7 +120,7 @@ final class DuplicatesUITests: XCTestCase {
         // ⚠⚠ A NO is not "still there" — the real `trash` can refuse having MOVED the
         // file. The refused copy is locked, so it is never offered as the one to keep; and with it
         // locked this set has nothing left to choose, which the row says instead of "tap".
-        XCTAssertTrue(text(containing: "2 identical copies — a copy here couldn't be removed cleanly").waitForExistence(timeout: 5),
+        XCTAssertTrue(text(containing: "2 identical copies. One couldn't be removed cleanly").waitForExistence(timeout: 5),
                       "the set says why it offers nothing")
         tile(303).tap()
         XCTAssertFalse(app.buttons["Move to Trash"].waitForExistence(timeout: 1), "the refused copy is not offered as the survivor")

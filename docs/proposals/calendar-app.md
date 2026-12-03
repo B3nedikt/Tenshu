@@ -2065,6 +2065,20 @@ load-bearing in a second place.
 ⚠ **Owed on hardware:** the whole notification half above; the calendars screen's sheet and
 palette on a narrow phone; and a delete actually cascading across two devices.
 
+### Today follows the clock
+
+`CalendarViewModel` still takes its date from the host (D3), but the constructor's value is only
+the first answer. The host calls `updateToday` whenever the civil date moves.
+
+- ⚠⚠ **A view follows today only if it was on today:** today selected and its month showing. A day
+  or month the user navigated to stays put, and only the marker moves.
+- **Compose** collects `todayUpdates` while STARTED. It wakes at midnight and at least once a
+  minute, because a time-zone change has no cross-platform signal.
+- ⚠⚠ **A desktop JVM caches its zone twice**, in `TimeZone.getDefault()` and in `user.timezone`.
+  `currentSystemZone` clears both; `setDefault(null)` alone re-reads the stale property.
+- **iOS** listens for the day-change, time-zone, significant-time and foreground notifications.
+  ⚠ `UICalendarView` keeps the calendar it was built with, so the grid is rebuilt when today changes.
+
 ## CA-6 — ICS import and export
 
 ### CA-6a — the format, and the sidecar's missing writer
@@ -2674,8 +2688,12 @@ overflow.
 both would leave a user who picked the wrong one with a live subscription to a calendar that no
 longer exists.
 
-⚠ A small secondary FAB rather than a speed dial: subscribing is the rarer action, and a speed dial
-would hide the common one behind a tap.
+⚠ **Adding a calendar is one `+`, and its surface follows the platform (2026-11-22).** A phone opens
+a bottom sheet naming each option, as Drive and Contacts do. From `Medium` up a toolbar `+` opens a
+labelled menu, and iOS uses a native toolbar `Menu`. This replaced a stack of small unlabelled FABs
+that nobody could read and that covered the last row's overflow. The expressive FAB menu was
+rejected because neither pinned Material (Android 1.4.0, CMP 1.9.0) ships it. The privacy policy and
+licences moved to a Settings screen behind a cogwheel on the home screen.
 
 #### ⚠ A duplicated rule, deliberately
 

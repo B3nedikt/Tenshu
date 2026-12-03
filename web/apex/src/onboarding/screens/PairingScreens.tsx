@@ -28,6 +28,7 @@ import {
   SecondaryButton,
 } from '../OnboardingShell'
 import { QrDisplay } from '../widgets/QrDisplay'
+import { PairingCodeText } from '../widgets/PairingCodeText'
 import { QrScanner } from '../widgets/QrScanner'
 import { SasDisplay } from '../widgets/SasDisplay'
 
@@ -455,7 +456,10 @@ export function PairingOfferScreen({
       </OnboardingProse>
       <div className="mt-6 flex flex-col items-center gap-4 rounded-md border border-line bg-surface-2 px-6 py-8">
         {state.kind === 'showing' ? (
-          <QrDisplay value={state.pairingUri} />
+          <>
+            <QrDisplay value={state.pairingUri} />
+            <PairingCodeText code={state.pairingUri} label={t('pairing.offer.codeLabel')} />
+          </>
         ) : (
           <div
             className="h-[220px] w-[220px] animate-pulse rounded-lg bg-surface-3"
@@ -467,6 +471,7 @@ export function PairingOfferScreen({
           {t('pairing.offer.waiting')}
         </span>
       </div>
+      <Hint>{t('pairing.offer.sameComputer')}</Hint>
       <Hint>{t('pairing.offer.validity')}</Hint>
       <OnboardingActions>
         <LinkButton onClick={onCancel}>{t('pairing.offer.cancel')}</LinkButton>

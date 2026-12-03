@@ -9,7 +9,7 @@ import XCTest
 /// route-1 runtime and the realm Control created. Mia itself has no hook at all: one launch with no
 /// arguments, the one-time intro passed by taps, and every question typed into the field and sent.
 /// The answers are the planner's and the realm's — the walk only checks they carry real rows
-/// (a citation list, never "— nothing matched.") before it captures them.
+/// (a citation list, never ". Nothing matched.") before it captures them.
 ///
 /// ⚠ One launch for everything: Mia keeps its conversation in memory (MQ-D8), so History has
 /// something to show only in the launch that asked.
@@ -120,9 +120,9 @@ final class MiaScreenshots: XCTestCase {
         field.typeText("\n")
 
         // The citation cell's caption is the explanation alone; an answer with no rows is the same
-        // sentence with " — nothing matched." after it, which this refuses to capture.
+        // sentence with ". Nothing matched." after it, which this refuses to capture.
         let caption = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH %@ AND NOT (label CONTAINS %@)",
+            NSPredicate(format: "label BEGINSWITH %@ AND NOT (label CONTAINS[c] %@)",
                         question.caption, "nothing matched")
         ).element(boundBy: before)
         XCTAssertTrue(
@@ -173,7 +173,7 @@ final class MiaScreenshots: XCTestCase {
     /// How many answers with this caption the thread already holds — the new one is the next.
     private func answersSoFar(_ caption: String) -> Int {
         app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH %@ AND NOT (label CONTAINS %@)", caption, "nothing matched")
+            NSPredicate(format: "label BEGINSWITH %@ AND NOT (label CONTAINS[c] %@)", caption, "nothing matched")
         ).count
     }
 

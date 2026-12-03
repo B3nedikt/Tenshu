@@ -14,14 +14,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -41,11 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,6 +60,8 @@ import app.tenshu.control.shared.resources.add_device_offer_sas_label
 import app.tenshu.control.shared.resources.add_device_offer_scanned_body
 import app.tenshu.control.shared.resources.add_device_offer_scanned_heading
 import app.tenshu.control.shared.resources.add_device_scan_body
+import app.tenshu.control.shared.resources.add_device_scan_same_computer_hint
+import app.tenshu.control.ui.pairingScanHintsSameComputer
 import app.tenshu.control.shared.resources.add_device_show_body
 import app.tenshu.control.shared.resources.add_device_show_heading
 import app.tenshu.control.shared.resources.add_device_show_stop
@@ -122,8 +118,6 @@ import app.tenshu.control.shared.resources.pairing_title_responder_approval
 import app.tenshu.control.shared.resources.pairing_title_responder_success
 import app.tenshu.control.shared.resources.pairing_title_success
 import app.tenshu.control.shared.resources.qr_code_content_description
-import app.tenshu.control.shared.resources.sync_dashboard_copy_clipboard
-import app.tenshu.control.shared.resources.sync_dashboard_manual_code_label
 import app.tenshu.control.shared.resources.sync_dashboard_pairing_error
 import app.tenshu.ui.components.QrCode
 import app.tenshu.ui.feedback.AppAutoContinueButton
@@ -493,35 +487,13 @@ internal fun ColumnScope.ShowCodeStep(
         }
 
         if (pairingString != null) {
-            @Suppress("DEPRECATION")
-            val clipboardManager = LocalClipboardManager.current
             QrCode(
                 data = pairingString,
                 modifier = Modifier.size(250.dp),
                 contentDescription = stringResource(Res.string.qr_code_content_description),
             )
             Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                stringResource(Res.string.sync_dashboard_manual_code_label),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            AppTextField(
-                value = pairingString,
-                onValueChange = {},
-                readOnly = true,
-                modifier = Modifier.fillMaxWidth(),
-                trailingIcon = {
-                    IconButton(
-                        onClick = { clipboardManager.setText(AnnotatedString(pairingString)) }
-                    ) {
-                        Icon(
-                            Icons.Default.ContentCopy,
-                            contentDescription = stringResource(Res.string.sync_dashboard_copy_clipboard),
-                        )
-                    }
-                },
-            )
+            PairingCodeField(code = pairingString)
         } else if (startError != null) {
             // The start produced no session, so nothing is coming: say why and offer another
             // attempt. Stop (below) still leaves for Scan.
@@ -754,35 +726,13 @@ private fun ColumnScope.OfferCodeStep(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 if (offerUri != null) {
-                    @Suppress("DEPRECATION")
-                    val clipboardManager = LocalClipboardManager.current
                     QrCode(
                         data = offerUri,
                         modifier = Modifier.size(250.dp),
                         contentDescription = stringResource(Res.string.qr_code_content_description),
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        stringResource(Res.string.sync_dashboard_manual_code_label),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AppTextField(
-                        value = offerUri,
-                        onValueChange = {},
-                        readOnly = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { clipboardManager.setText(AnnotatedString(offerUri)) }
-                            ) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = stringResource(Res.string.sync_dashboard_copy_clipboard),
-                                )
-                            }
-                        },
-                    )
+                    PairingCodeField(code = offerUri)
                 } else {
                     CircularProgressIndicator()
                 }
@@ -840,6 +790,16 @@ private fun ColumnScope.ScanQrStep(
     Spacer(modifier = Modifier.height(16.dp))
     TextButton(onClick = onUseManual) {
         Text(stringResource(Res.string.pairing_scan_enter_code))
+    }
+    if (pairingScanHintsSameComputer) {
+        // A browser beside desktop Control can neither be scanned by this camera nor scan this
+        // screen, so point at the two paste paths: Show + copy, or this tab's manual entry.
+        Text(
+            text = stringResource(Res.string.add_device_scan_same_computer_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
     error?.let {
         Spacer(modifier = Modifier.height(12.dp))

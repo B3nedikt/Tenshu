@@ -32,8 +32,8 @@ actual fun VideoPlayer(
     val report by rememberUpdatedState(onStateChanged)
 
     // For a streaming source, register the open handle with the content provider so VideoView can
-    // open it as a seekable content:// fd, and unregister on dispose. (The proxy fd's onRelease
-    // closes the proxy-side session; this only releases the lookup entry.)
+    // open it as a seekable content:// fd, and unregister on dispose. (The ViewModel closes the
+    // proxy-side session; this only releases the lookup entry.)
     val streamUri: Uri? = when (source) {
         is VideoSource.Stream -> {
             val uri = remember(source.handle.handle) {

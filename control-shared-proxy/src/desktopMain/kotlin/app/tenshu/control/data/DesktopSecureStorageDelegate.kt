@@ -25,10 +25,10 @@ import java.util.Properties
  * - **Master-key-grade secrets** (`RECOVERY_PHRASE`, `*_WRAPPER`, `OWNER_ID`,
  *   `JOINER_PAYLOAD`, volume/identity keys — everything written via
  *   [storeSecret]/[getSecret]) go to [masterKeyStore], which encrypts them at
- *   rest under an OS-credential-store-held wrapping key (macOS login Keychain;
- *   see [DesktopMasterKeyStore] / [KeychainWrappingKeyStore]). Where no such
- *   store exists (Windows/Linux today) it falls back to in-memory and the device
- *   re-pairs after a restart — see [DesktopMasterKeyStore.isPersistent].
+ *   rest under an OS-credential-store-held wrapping key (macOS login Keychain,
+ *   Windows DPAPI, the Linux login keyring; see [DesktopMasterKeyStore]). Where
+ *   that store gives no key it falls back to in-memory and the device re-pairs
+ *   after a restart — see [keyAtRest].
  *
  * `docs/proposals/desktop-masterkeystore.md` §3 (Phase 1); threat-model A21 / T-C-17.
  */
@@ -42,6 +42,12 @@ class DesktopSecureStorageDelegate(
     private val props = Properties().apply {
         if (file.exists()) file.inputStream().use { load(it) }
     }
+
+    /** Whether the secret bucket survives a restart, and if not, why. */
+    fun keyAtRest(): KeyAtRest = masterKeyStore.keyAtRest()
+
+    /** @see DesktopMasterKeyStore.startOver */
+    fun startOver(): StartOver = masterKeyStore.startOver()
 
     override fun storeSecret(key: String, value: String) = masterKeyStore.storeSecret(key, value)
 

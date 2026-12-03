@@ -634,7 +634,17 @@ private fun resolveReference(
             }
 
             is Composite -> {
-                currentData.getField(referenceId)
+                // ⚠ An OPTIONAL field read through `getField` threw "is optional, use
+                // getOptionalField", so no chain could step through one (`amount.currency`). Absent,
+                // it is an absence like an unset stored property: no match in a predicate, a skipped
+                // key in an aggregate, the same error anywhere else (`core-chain-aggregates.md` §3.2).
+                val optional = currentData.schema.values.toList()
+                    .find { it.id.get() == referenceId }?.isOptional?.get() == true
+                if (optional) {
+                    currentData.getOptionalField(referenceId) ?: throw AbsentFieldException(referenceId)
+                } else {
+                    currentData.getField(referenceId)
+                }
             }
 
             else -> {
@@ -830,7 +840,18 @@ private fun fieldSelectorIds(selectors: List<Selector<*>>): Set<String> =
  * matches such a row* — and what the evaluator did not do: it raised, and took the whole read down.
  */
 internal class AbsentPropertyException(reference: PropertyTypeReference) :
-    IllegalStateException("Could not resolve property reference $reference")
+    AbsentKeyException("Could not resolve property reference $reference")
+
+/** An optional field a composite does not carry — [AbsentPropertyException]'s twin for fields. */
+internal class AbsentFieldException(fieldId: String) :
+    AbsentKeyException("Optional field $fieldId is absent")
+
+/**
+ * A value a row does not have, found on the way through a callstack. ⚠ An [IllegalStateException],
+ * so every caller that does not ask about absence sees an error as before; a predicate reads it as
+ * no match ([evaluatePredicateOn]) and a list key as no key ([extractListKey]).
+ */
+internal sealed class AbsentKeyException(message: String) : IllegalStateException(message)
 
 private fun isStoredValueProperty(executionContext: ExecutionContext, reference: PropertyTypeReference): Boolean {
     if (reference is DynamicPropertyTypeReference) return false

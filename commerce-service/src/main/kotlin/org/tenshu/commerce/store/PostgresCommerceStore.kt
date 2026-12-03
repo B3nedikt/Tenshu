@@ -1,6 +1,7 @@
 package org.tenshu.commerce.store
 
 import org.tenshu.commerce.ProductCatalog
+import org.tenshu.core.common.entitlement.RealmMasterProof
 import java.sql.ResultSet
 import java.sql.Types
 import java.util.UUID
@@ -16,7 +17,18 @@ import java.util.UUID
  * uniqueness — run inside a [CommerceDatabase.transaction], and the schema's partial unique index
  * `idx_account_owner_live` is the backstop.
  */
-class PostgresCommerceStore(private val db: CommerceDatabase) : CommerceStore {
+class PostgresCommerceStore(
+    private val db: CommerceDatabase,
+    /**
+     * What a `realm_closure_due` row's `closed_at` is rounded up to ([ErasedAccounts.dueClosedAt]): a day, except on a dev
+     * stack that shortens the grace and must see its erasure the same day (SL-8's D14, [CommerceConfig.accountClosureDueRoundingMs]).
+     */
+    private val dueRoundingMs: Long = ErasedAccounts.DAY_MS,
+) : CommerceStore {
+
+    init {
+        require(dueRoundingMs in 1L..ErasedAccounts.DAY_MS) { "dueRoundingMs must be within 1 ms and a day" }
+    }
 
     override fun createAccount(
         emailNormalised: String,
@@ -93,6 +105,14 @@ class PostgresCommerceStore(private val db: CommerceDatabase) : CommerceStore {
     }
 
     override fun eraseAccount(accountId: String, erasedAt: Long): Boolean = db.transaction { conn ->
+        // ⚠⚠ §7.2: each of the account's realms' own lock FIRST, the order `reserveRealmAllowance` takes them in (realm,
+        // then account). Without it a reclaim of a realm could commit between the move below and the delete, leaving
+        // a due row beside the reclaimer's live allowance, and the sweep would then erase the reclaimed share.
+        val realms = conn.prepareStatement("SELECT realm_id FROM realm_allowance WHERE account_id = ? ORDER BY realm_id").use { ps ->
+            ps.setString(1, accountId)
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+        }
+        realms.forEach { lockRealmAllowance(conn, it) }
         // ⚠ FOR UPDATE: two concurrent confirmations must not both read "not erased" and both
         // proceed; the second blocks here, then sees erased_at and returns false.
         val email = conn.prepareStatement(
@@ -133,7 +153,282 @@ class PostgresCommerceStore(private val db: CommerceDatabase) : CommerceStore {
             ps.setString(1, accountId)
             ps.executeUpdate()
         }
+        // ⚠⚠ §7.2: a share with a stored master proof is erased after the grace, so it moves to `realm_closure_due`
+        // with the closure time and WITHOUT the account id. Same transaction: in between, the realm would be lost before
+        // its grace ends and kept for ever. ⚠ The closure time is read back, so an earlier close keeps its stamp, and it
+        // is rounded UP to the day ([ErasedAccounts.dueClosedAt]): to the millisecond it would join the due row back to the
+        // pseudonymous account row. Rounding up only ever delays the erasure, by under a day.
+        // A realm this account gained after the lock list above (it would have to reserve one mid-erasure) is locked now.
+        conn.prepareStatement("SELECT realm_id FROM realm_allowance WHERE account_id = ? ORDER BY realm_id").use { ps ->
+            ps.setString(1, accountId)
+            ps.executeQuery().use { rs -> while (rs.next()) lockRealmAllowance(conn, rs.getString(1)) }
+        }
+        conn.prepareStatement(
+            "INSERT INTO realm_closure_due (realm_id, master_public_key, proof_signature, proof_session_hash, " +
+                "proof_bytes, proof_issued_at, closed_at) " +
+                "SELECT r.realm_id, r.master_public_key, r.proof_signature, r.proof_session_hash, r.proof_bytes, " +
+                "r.proof_issued_at, ((a.closed_at + ${dueRoundingMs - 1}) / $dueRoundingMs) * $dueRoundingMs " +
+                "FROM realm_allowance r JOIN account a ON a.id = r.account_id " +
+                "WHERE r.account_id = ? AND r.master_public_key IS NOT NULL AND r.proof_signature IS NOT NULL " +
+                "AND r.proof_session_hash IS NOT NULL AND r.proof_bytes IS NOT NULL AND r.proof_issued_at IS NOT NULL " +
+                "ON CONFLICT (realm_id) DO NOTHING",
+        ).use { ps ->
+            ps.setString(1, accountId)
+            ps.executeUpdate()
+        }
+        // ⚠ This row is the account → shared realm link (A30); erasure must not leave it behind.
+        conn.prepareStatement("DELETE FROM realm_allowance WHERE account_id = ?").use { ps ->
+            ps.setString(1, accountId)
+            ps.executeUpdate()
+        }
         true
+    }
+
+    override fun reserveRealmAllowance(
+        accountId: String,
+        realmId: String,
+        requestedBytes: Long,
+        limitBytes: Long,
+        nowMs: Long,
+        proof: RealmMasterProof?,
+    ): RealmAllowanceResult = db.transaction { conn ->
+        // ⚠⚠ The realm's own lock, first, taken by [completeRealmRelease] too: without it a renewal could pass the check
+        // below, wait on the account row while a release commits, and then reserve a released realm again (Codex).
+        lockRealmAllowance(conn, realmId)
+        // ⚠⚠ Before anything else: one renewal from an owner device that has not heard of the stop would otherwise
+        // reserve storage for an erased realm for good (§8.2).
+        val released = conn.prepareStatement("SELECT 1 FROM released_realm WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeQuery().use { it.next() }
+        }
+        if (released) return@transaction RealmAllowanceResult.Released
+        if (requestedBytes > limitBytes) return@transaction RealmAllowanceResult.LimitReached
+        // ⚠ The account row is the lock: two realms of one account must not both read the same total
+        // and together reserve more than the limit.
+        conn.prepareStatement("SELECT id FROM account WHERE id = ? FOR UPDATE").use { ps ->
+            ps.setString(1, accountId)
+            ps.executeQuery().use { it.next() }
+        }
+        data class Held(val accountId: String, val bytes: Long, val status: String)
+        val existing = conn.prepareStatement(
+            "SELECT r.account_id, r.bytes, a.status FROM realm_allowance r " +
+                "JOIN account a ON a.id = r.account_id WHERE r.realm_id = ? FOR UPDATE OF r",
+        ).use { ps ->
+            ps.setString(1, realmId)
+            ps.executeQuery().use { rs ->
+                if (rs.next()) Held(rs.getString(1), rs.getLong(2), rs.getString(3)) else null
+            }
+        }
+        if (existing != null && existing.accountId != accountId && existing.status != AccountStatus.Closed.name) {
+            return@transaction RealmAllowanceResult.HeldByAnotherAccount
+        }
+        val current = existing?.takeIf { it.accountId == accountId }?.bytes ?: 0L
+        val others = conn.prepareStatement(
+            "SELECT COALESCE(SUM(bytes), 0) FROM realm_allowance WHERE account_id = ? AND realm_id <> ?",
+        ).use { ps ->
+            ps.setString(1, accountId)
+            ps.setString(2, realmId)
+            ps.executeQuery().use { rs ->
+                rs.next()
+                rs.getLong(1)
+            }
+        }
+        val target = maxOf(current, requestedBytes)
+        if (target > limitBytes - others) return@transaction RealmAllowanceResult.LimitReached
+        if (existing == null) {
+            val inserted = conn.prepareStatement(
+                "INSERT INTO realm_allowance (realm_id, account_id, bytes, updated_at) VALUES (?, ?, ?, ?) " +
+                    "ON CONFLICT (realm_id) DO NOTHING",
+            ).use { ps ->
+                ps.setString(1, realmId)
+                ps.setString(2, accountId)
+                ps.setLong(3, target)
+                ps.setLong(4, nowMs)
+                ps.executeUpdate()
+            }
+            // Another account's first request for this realm committed between the read and here.
+            if (inserted == 0) return@transaction RealmAllowanceResult.HeldByAnotherAccount
+            storeProof(conn, realmId, proof)
+        } else {
+            conn.prepareStatement(
+                "UPDATE realm_allowance SET account_id = ?, bytes = ?, updated_at = ? WHERE realm_id = ?",
+            ).use { ps ->
+                ps.setString(1, accountId)
+                ps.setLong(2, target)
+                ps.setLong(3, nowMs)
+                ps.setString(4, realmId)
+                ps.executeUpdate()
+            }
+            storeProof(conn, realmId, proof)
+        }
+        // §7.2: the master key's holder is back, so the share carries on. ⚠ Under the realm's lock, like a release.
+        conn.prepareStatement("DELETE FROM realm_closure_due WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeUpdate()
+        }
+        RealmAllowanceResult.Granted(target)
+    }
+
+    /** A row gains the proof it was granted on; a caller that sends none leaves the last one. */
+    private fun storeProof(conn: java.sql.Connection, realmId: String, proof: RealmMasterProof?) {
+        if (proof == null) return
+        conn.prepareStatement(
+            "UPDATE realm_allowance SET master_public_key = ?, proof_signature = ?, proof_session_hash = ?, " +
+                "proof_bytes = ?, proof_issued_at = ? WHERE realm_id = ?",
+        ).use { ps ->
+            ps.setBytes(1, proof.masterPublicKey)
+            ps.setBytes(2, proof.signature)
+            ps.setString(3, proof.sessionHash)
+            ps.setLong(4, proof.requestedBytes)
+            ps.setLong(5, proof.issuedAtMs)
+            ps.setString(6, realmId)
+            ps.executeUpdate()
+        }
+    }
+
+    /**
+     * The realm's lock as a **session** advisory lock on a connection of its own, held across [block] (a relay post): it
+     * conflicts with the transaction-level lock a reservation or a release takes on the same key. ⚠ The hold's own
+     * release runs on this same connection: an advisory lock re-enters within one session, and on another connection
+     * the release would wait for this hold for ever.
+     */
+    override suspend fun <T> holdingRealmAllowance(realmId: String, block: suspend (RealmHold) -> T): T =
+        db.openConnection().use { conn ->
+            conn.prepareStatement("SELECT pg_advisory_lock(hashtextextended(?, 7364))").use { ps ->
+                ps.setString(1, "realm_allowance:$realmId")
+                ps.executeQuery().use { it.next() }
+            }
+            val hold = RealmHold { releasedAt ->
+                val previous = conn.autoCommit
+                conn.autoCommit = false
+                try {
+                    releaseOn(conn, realmId, releasedAt)
+                    conn.commit()
+                } catch (t: Throwable) {
+                    conn.rollback()
+                    throw t
+                } finally {
+                    conn.autoCommit = previous
+                }
+            }
+            try {
+                block(hold)
+            } finally {
+                conn.prepareStatement("SELECT pg_advisory_unlock(hashtextextended(?, 7364))").use { ps ->
+                    ps.setString(1, "realm_allowance:$realmId")
+                    ps.executeQuery().use { it.next() }
+                }
+            }
+        }
+
+    override fun isRealmReleased(realmId: String): Boolean = db.withConnection { conn ->
+        conn.prepareStatement("SELECT 1 FROM released_realm WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeQuery().use { it.next() }
+        }
+    }
+
+    override fun isKnownShare(realmId: String): Boolean = db.withConnection { conn ->
+        conn.prepareStatement(
+            "SELECT 1 FROM realm_allowance WHERE realm_id = ? " +
+                "UNION ALL SELECT 1 FROM realm_closure_due WHERE realm_id = ? " +
+                "UNION ALL SELECT 1 FROM released_realm WHERE realm_id = ? LIMIT 1",
+        ).use { ps ->
+            ps.setString(1, realmId)
+            ps.setString(2, realmId)
+            ps.setString(3, realmId)
+            ps.executeQuery().use { it.next() }
+        }
+    }
+
+    override fun markRealmReleasing(release: PendingRealmRelease) = db.withConnection { conn ->
+        conn.prepareStatement(
+            "INSERT INTO realm_release (realm_id, master_public_key, deleted_at, signature, requested_at) " +
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT (realm_id) DO UPDATE SET master_public_key = EXCLUDED.master_public_key, " +
+                "deleted_at = EXCLUDED.deleted_at, signature = EXCLUDED.signature, requested_at = EXCLUDED.requested_at " +
+                // A newer stop's mark is never replaced by an older one's.
+                "WHERE realm_release.deleted_at <= EXCLUDED.deleted_at",
+        ).use { ps ->
+            ps.setString(1, release.realmId)
+            ps.setBytes(2, release.masterPublicKey)
+            ps.setLong(3, release.deletedAt)
+            ps.setBytes(4, release.signature)
+            ps.setLong(5, release.requestedAt)
+            ps.executeUpdate()
+        }
+        Unit
+    }
+
+    override fun pendingRealmReleases(): List<PendingRealmRelease> = db.withConnection { conn ->
+        conn.prepareStatement(
+            "SELECT realm_id, master_public_key, deleted_at, signature, requested_at FROM realm_release",
+        ).use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(PendingRealmRelease(rs.getString(1), rs.getBytes(2), rs.getLong(3), rs.getBytes(4), rs.getLong(5)))
+                    }
+                }
+            }
+        }
+    }
+
+    override fun clearRealmReleasing(realmId: String, deletedAt: Long) = db.withConnection { conn ->
+        conn.prepareStatement("DELETE FROM realm_release WHERE realm_id = ? AND deleted_at = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.setLong(2, deletedAt)
+            ps.executeUpdate()
+        }
+        Unit
+    }
+
+    override fun completeRealmRelease(realmId: String, releasedAt: Long) = db.transaction { conn ->
+        releaseOn(conn, realmId, releasedAt)
+    }
+
+    /** [completeRealmRelease]'s body, in the caller's transaction on [conn]. */
+    private fun releaseOn(conn: java.sql.Connection, realmId: String, releasedAt: Long) {
+        lockRealmAllowance(conn, realmId)
+        conn.prepareStatement("DELETE FROM realm_allowance WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeUpdate()
+        }
+        conn.prepareStatement("DELETE FROM realm_release WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeUpdate()
+        }
+        conn.prepareStatement("DELETE FROM realm_closure_due WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeUpdate()
+        }
+        conn.prepareStatement(
+            "INSERT INTO released_realm (realm_id, released_at) VALUES (?, ?) ON CONFLICT (realm_id) DO NOTHING",
+        ).use { ps ->
+            ps.setString(1, realmId)
+            ps.setLong(2, releasedAt)
+            ps.executeUpdate()
+        }
+    }
+
+    /**
+     * A transaction-scoped lock on one realm's allowance, released at commit or rollback. ⚠ Always taken before any row
+     * lock, by every writer of a realm's allowance, so no two of them wait on each other in opposite orders.
+     */
+    private fun lockRealmAllowance(conn: java.sql.Connection, realmId: String) {
+        conn.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 7364))").use { ps ->
+            ps.setString(1, "realm_allowance:$realmId")
+            ps.executeQuery().use { it.next() }
+        }
+    }
+
+    override fun totalRealmAllowanceBytes(accountId: String): Long = db.withConnection { conn ->
+        conn.prepareStatement("SELECT COALESCE(SUM(bytes), 0) FROM realm_allowance WHERE account_id = ?").use { ps ->
+            ps.setString(1, accountId)
+            ps.executeQuery().use { rs ->
+                rs.next()
+                rs.getLong(1)
+            }
+        }
     }
 
     override fun reopenAccount(accountId: String) {
@@ -166,6 +461,80 @@ class PostgresCommerceStore(private val db: CommerceDatabase) : CommerceStore {
                 ps.setLong(1, closedSince)
                 ps.executeQuery().use { rs ->
                     buildList { while (rs.next()) add(rs.toAccount()) }
+                }
+            }
+        }
+
+    override fun contestedClosedAccounts(): List<ClosedAccount> =
+        db.withConnection { conn ->
+            // The complement of `closedAccountsWithOwners`'s NOT EXISTS: closed accounts whose live owner an OPEN
+            // account is live-bound to as well.
+            conn.prepareStatement(
+                """
+                SELECT a.id, a.closed_at, o.owner_id
+                FROM account a
+                JOIN account_owner o ON o.account_id = a.id AND o.superseded_at IS NULL
+                WHERE a.closed_at IS NOT NULL
+                  AND EXISTS (
+                    SELECT 1 FROM account_owner o2
+                    JOIN account a2 ON a2.id = o2.account_id
+                    WHERE o2.owner_id = o.owner_id AND o2.superseded_at IS NULL AND a2.closed_at IS NULL
+                  )
+                """.trimIndent(),
+            ).use { ps ->
+                ps.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            add(ClosedAccount(rs.getString("id"), rs.getString("owner_id"), rs.getLong("closed_at")))
+                        }
+                    }
+                }
+            }
+        }
+
+    override fun sharedRealmClosures(): List<SharedRealmClosure> =
+        db.withConnection { conn ->
+            // ⚠⚠ A due row beside a live allowance row is stale: a granted reservation clears the due row, so the two
+            // coexist only after a rollback to an image that did not (or a race the erasure's lock now closes). The
+            // allowance row decides, so the due row goes: erasing on it would erase a reclaimed share.
+            conn.prepareStatement(
+                "DELETE FROM realm_closure_due d WHERE EXISTS (SELECT 1 FROM realm_allowance r WHERE r.realm_id = d.realm_id)",
+            ).use { it.executeUpdate() }
+            // An operator's close leaves the row with the closed account; a self-service deletion moved it to the due
+            // table. ⚠ A row with no proof, and a released realm, are kept: nothing is listed for them.
+            conn.prepareStatement(
+                """
+                SELECT r.realm_id, a.closed_at, r.master_public_key, r.proof_signature, r.proof_session_hash,
+                       r.proof_bytes, r.proof_issued_at
+                FROM realm_allowance r JOIN account a ON a.id = r.account_id
+                WHERE a.closed_at IS NOT NULL AND r.master_public_key IS NOT NULL AND r.proof_signature IS NOT NULL
+                  AND r.proof_session_hash IS NOT NULL AND r.proof_bytes IS NOT NULL AND r.proof_issued_at IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM released_realm x WHERE x.realm_id = r.realm_id)
+                UNION ALL
+                SELECT d.realm_id, d.closed_at, d.master_public_key, d.proof_signature, d.proof_session_hash,
+                       d.proof_bytes, d.proof_issued_at
+                FROM realm_closure_due d
+                WHERE NOT EXISTS (SELECT 1 FROM released_realm x WHERE x.realm_id = d.realm_id)
+                """.trimIndent(),
+            ).use { ps ->
+                ps.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            add(
+                                SharedRealmClosure(
+                                    realmId = rs.getString(1),
+                                    closedAt = rs.getLong(2),
+                                    proof = RealmMasterProof(
+                                        masterPublicKey = rs.getBytes(3),
+                                        signature = rs.getBytes(4),
+                                        sessionHash = rs.getString(5),
+                                        requestedBytes = rs.getLong(6),
+                                        issuedAtMs = rs.getLong(7),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -486,12 +855,17 @@ class PostgresCommerceStore(private val db: CommerceDatabase) : CommerceStore {
         }
     }
 
-    override fun incrementRedemptionUse(codeHash: String) {
-        db.withConnection { conn ->
-            conn.prepareStatement("UPDATE redemption_code SET used_count = used_count + 1 WHERE code_hash = ?").use { ps ->
-                ps.setString(1, codeHash)
-                ps.executeUpdate()
-            }
+    override fun spendRedemptionUse(codeHash: String, nowMs: Long): Boolean = db.withConnection { conn ->
+        // ⚠⚠ One conditional UPDATE: a concurrent spender blocks on the row lock and then has its
+        // WHERE re-evaluated against the committed row, so `used_count` can never pass `max_uses`.
+        // The predicate is [RedemptionCode.isRedeemable], spelled in SQL; the two must not drift.
+        conn.prepareStatement(
+            "UPDATE redemption_code SET used_count = used_count + 1 " +
+                "WHERE code_hash = ? AND used_count < max_uses AND (expires_at IS NULL OR expires_at >= ?)",
+        ).use { ps ->
+            ps.setString(1, codeHash)
+            ps.setLong(2, nowMs)
+            ps.executeUpdate() == 1
         }
     }
 

@@ -46,6 +46,11 @@ val proxyRelayUrl: String =
 // dev-seed minter.
 val proxyCommerceUrl: String =
     resolveProxyOrigin("tenshu.commerceUrl", "TENSHU_COMMERCE_URL", "https://commerce.service.tenshu.app")
+// The mail server's origin (`mail-private-email-service.md` §3.5). ⚠ The default is **empty**:
+// no mail server is deployed, and an empty origin leaves the mail service local-only (`SyncMail`
+// reports `not-configured`) instead of pointing every build at a host that does not exist.
+val proxyMailUrl: String =
+    resolveProxyOrigin("tenshu.mailUrl", "TENSHU_MAIL_URL", "")
 val proxyBillingMock: Boolean =
     resolveProxyOrigin("tenshu.billingMock", "TENSHU_BILLING_MOCK", "true").toBooleanStrictOrNull() ?: true
 
@@ -54,9 +59,11 @@ val generateProxyRelayConfig = tasks.register("generateProxyRelayConfig") {
     val outDir = relayConfigDir
     val relayUrl = proxyRelayUrl
     val commerceUrl = proxyCommerceUrl
+    val mailUrl = proxyMailUrl
     val billingMock = proxyBillingMock
     inputs.property("relayUrl", relayUrl)
     inputs.property("commerceUrl", commerceUrl)
+    inputs.property("mailUrl", mailUrl)
     inputs.property("billingMock", billingMock)
     outputs.dir(outDir)
     doLast {
@@ -81,12 +88,16 @@ val generateProxyRelayConfig = tasks.register("generateProxyRelayConfig") {
              *
              * ⚠ `RELAY_URL` is read by androidMain only — iosMain and desktopMain both bind
              * `syncRelayUrl` directly (iOS carries its own debug-only `TENSHU_DEV_RELAY`
-             * override, `DevRelayOverride`). Only `COMMERCE_URL` / `BILLING_MOCK` are shared
-             * across all three.
+             * override, `DevRelayOverride`). `COMMERCE_URL` / `BILLING_MOCK` / `MAIL_URL` are
+             * shared across all three.
+             *
+             * ⚠ `MAIL_URL` is empty unless a build sets `tenshu.mailUrl`: no mail server is
+             * deployed, and an empty origin leaves mail local-only.
              */
             internal object RelayConfig {
                 const val RELAY_URL: String = "$relayUrl"
                 const val COMMERCE_URL: String = "$commerceUrl"
+                const val MAIL_URL: String = "$mailUrl"
                 const val BILLING_MOCK: Boolean = $billingMock
             }
 
@@ -203,6 +214,9 @@ kotlin {
                 implementation(project(":contact-service"))
                 implementation(project(":contact-service-common"))
                 implementation(project(":contact-service-client"))
+                implementation(project(":mail-service"))
+                implementation(project(":mail-service-common"))
+                implementation(project(":mail-service-client"))
                 // ⚠⚠ A service missing from this graph has its ops only inside `TestProxy`
                 // fixtures, so on a device every write fails and every synced row stays
                 // invisible (`calendar-app.md` §11).
@@ -263,6 +277,8 @@ kotlin {
         }
         getByName("desktopTest") {
             dependencies {
+                // `ContentSearchSeamsTest` writes its own PDFs to put through the desktop extractor.
+                implementation(libs.pdfbox)
                 // `MediaLibrarySeamsTest` drives the PRODUCTION media seams against a real
                 // file service (`createFileTestRegistry`), not a stand-in realm.
                 implementation(project(":file-service-test-utils"))
@@ -305,6 +321,7 @@ kotlin {
                 implementation(project(":mia-service-proxy"))
                 implementation(project(":routine-service-proxy"))
                 implementation(project(":contact-service-proxy"))
+                implementation(project(":mail-service-proxy"))
                 implementation(project(":calendar-service-proxy"))
                 implementation(project(":photo-service-proxy"))
                 implementation(project(":app-notify"))
@@ -336,6 +353,10 @@ kotlin {
                 // DPAPI for the Windows master-key store (desktop-windows-port.md §3.1), and the
                 // power/idle + network-cost probes (§3.6).
                 implementation(project(":windows-helpers"))
+                // The freedesktop Secret Service over the session bus, for the Linux master-key store
+                // (desktop-linux-port.md §3.2). Pure Java: no JDK-25 module, no native library.
+                implementation(libs.dbus.java.core)
+                implementation(libs.dbus.java.transport.native.unixsocket)
                 api(project(":file-service-common"))
                 api(project(":file-service-client"))
                 api(project(":file-service-proxy"))
@@ -371,6 +392,10 @@ kotlin {
                 api(project(":contact-service-common"))
                 api(project(":contact-service-client"))
                 api(project(":contact-service-proxy"))
+                api(project(":mail-service"))
+                api(project(":mail-service-common"))
+                api(project(":mail-service-client"))
+                api(project(":mail-service-proxy"))
                 api(project(":logging-service"))
                 api(project(":logging-service-common"))
                 api(project(":logging-service-client"))
@@ -404,6 +429,7 @@ kotlin {
                 implementation(project(":mia-service-proxy"))
                 implementation(project(":routine-service-proxy"))
                 implementation(project(":contact-service-proxy"))
+                implementation(project(":mail-service-proxy"))
                 implementation(project(":logging-service-proxy"))
                 // The iosMain PlatformProxyModule calls initCalendarService + the factory, so
                 // the dependency is declared here too, or iOS does not compile at all.

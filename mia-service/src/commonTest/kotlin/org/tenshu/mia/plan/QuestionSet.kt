@@ -70,6 +70,22 @@ internal object QuestionSet {
         Case("open the lease agreement", Expected(Src.FILES, name = "lease agreement")),
         Case("search for budget", Expected(Src.FILES, name = "budget")),
         Case("which files are named invoice", Expected(Src.FILES, name = "invoice")),
+        // files by what they say (CS-D9)
+        Case(
+            "find the document that mentions the marmalade order",
+            Expected(Src.FILES, content = "marmalade order", contentKind = ContentKind.TEXT),
+        ),
+        Case("which file says invoice 2024-113", Expected(Src.FILES, content = "invoice 2024-113", contentKind = ContentKind.TEXT)),
+        Case(
+            "which document mentions the schedule",
+            Expected(Src.FILES, content = "schedule", contentKind = ContentKind.TEXT),
+            note = "a contents question, not an event called \"document mentions\"",
+        ),
+        Case(
+            "search my documents for marmalade",
+            Expected(Src.FILES, name = "marmalade"),
+            note = "no contents verb: the existing name-search convention holds",
+        ),
         // timeline
         Case("what did I do last saturday", Expected(Src.TIMELINE, time = span(2026, 11, 14, 2026, 11, 15))),
         Case("what did I do yesterday", Expected(Src.TIMELINE, time = yesterday)),
@@ -280,8 +296,11 @@ internal data class Action(
 /** What kind of answer the question asks for (the proposed `AnswerShape`). */
 internal enum class Shape { LIST, LAST, COUNT, TOTAL, DURATION, BEST }
 
-/** A tagged label ("photos of a dog") or a visual likeness ("photos that look like …"). */
-internal enum class ContentKind { LABEL, LIKE }
+/**
+ * A tagged label ("photos of a dog"), a visual likeness ("photos that look like …"), or the text a
+ * document says ("the file that mentions …").
+ */
+internal enum class ContentKind { LABEL, LIKE, TEXT }
 
 /** Whole days, half-open: `[from, until)`. */
 internal data class Span(val from: LocalDate, val until: LocalDate)

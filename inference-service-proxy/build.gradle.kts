@@ -167,9 +167,17 @@ kotlin {
         // problem. ⚠ Their *APIs* differ too: `addNnapi` exists only on the Android side, which is
         // why `src/onnxMain` — compiled into both — uses the default CPU provider (§15.12.3 says it
         // is the fastest one on the phone that has been measured, so this costs nothing today).
+        // ⚠⚠ `src/ftsMain` — the document text index over SQLite FTS5 (`drive-content-search.md`
+        // CS-1) — is compiled into the same two source sets as `src/onnxMain`, for the same reason:
+        // only these two get their SQLite from `androidx.sqlite:sqlite-bundled`, whose build has
+        // FTS5 (`BundledSqliteFts5Test` in `:core-common`). ⚠ Never add that artifact to an iOS
+        // source set: iOS links its own vendored SQLite, and a second copy is a duplicate-symbol
+        // link (`core-common/build.gradle.kts`). No new bytes: `:core-common` already ships it.
         getByName("androidMain") {
             kotlin.srcDir("src/onnxMain/kotlin")
+            kotlin.srcDir("src/ftsMain/kotlin")
             dependencies {
+                implementation(libs.androidx.sqlite.bundled)
                 implementation(libs.onnxRuntimeAndroid)
                 // IN-6 F2: `MediaPipeFaceBackend`'s detector. ⚠ ~12 MB of AAR in every Android build,
                 // bound once the phone run said the pipeline is worth shipping (§12.6–§12.8b).
@@ -178,7 +186,9 @@ kotlin {
         }
         getByName("jvmMain") {
             kotlin.srcDir("src/onnxMain/kotlin")
+            kotlin.srcDir("src/ftsMain/kotlin")
             dependencies {
+                implementation(libs.androidx.sqlite.bundled)
                 implementation(libs.onnxRuntime)
                 // `DesktopIndexingConditions`: IOKit power state and the HID idle timer over FFM, so a
                 // multi-hour index pass never starts under someone's hands (§32).

@@ -199,12 +199,11 @@ Control installiert und eingerichtet ist. Kehre dann zu Calendar zurück.
 :::
 
 ::: ios
-### Calendar zeigt „Not syncing — this device has no storage plan“
+### Calendar zeigt „Not syncing. This device has no storage plan“
 
-(„Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“.) Der Hinweis oben in Calendar
-sagt, dass deine Dateien auf diesem Gerät bleiben: Auf dem iPhone und iPad steht er in jeder
-Tenshu-App gleich da, und hier sind deine Termine gemeint. Sie sind sicher, können deine
-anderen Geräte aber noch nicht erreichen. Tippe auf **Speicher verwalten**, um Tenshu Control zu
+(„Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“.) Der Hinweis oben in Calendar
+sagt, dass deine Daten auf diesem Gerät bleiben, hier also deine Termine. Sie sind sicher, können deine
+anderen Geräte aber noch nicht erreichen. Tippe auf **Speicher einrichten**, um Tenshu Control zu
 öffnen, und wähle dort einen Speicherplan (siehe unten).
 
 ### Calendar zeigt „Storage full“
@@ -223,11 +222,10 @@ Ein Einlösecode funktioniert auch ohne.
 :::
 
 ::: android
-### Calendar zeigt „Not syncing — this device has no storage plan“
+### Calendar zeigt „Not syncing. This device has no storage plan“
 
-(„Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“.) Deine Termine sind auf diesem
-Gerät sicher, können deine anderen Geräte aber noch nicht erreichen. Tippe auf **Set up storage**
-(Speicher einrichten) oder öffne Tenshu Control und wähle unter **Dienste** einen Speicherplan.
+(„Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“.) Deine Termine sind auf diesem
+Gerät sicher, können deine anderen Geräte aber noch nicht erreichen. Tippe auf **Speicher einrichten** oder öffne Tenshu Control und wähle unter **Dienste** einen Speicherplan.
 Der kostenlose Plan braucht eine bestätigte E-Mail-Adresse. Ein Einlösecode funktioniert auch
 ohne.
 

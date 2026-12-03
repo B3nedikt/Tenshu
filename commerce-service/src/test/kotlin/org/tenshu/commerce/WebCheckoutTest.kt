@@ -389,9 +389,10 @@ class WebCheckoutTest {
         return token
     }
 
+    /** As a deployed Control build sends it: a session, and no `client` field at all. */
     private fun nativeCheckoutBody() =
         """{"ownerId":"owner-1","productId":"${ProductCatalog.BASIC}",""" +
-            """"withdrawalAcknowledged":true,"tosVersion":"2026-08-06"}"""
+            """"withdrawalAcknowledged":true,"tosVersion":"2026-08-06","sessionToken":"${signIn()}"}"""
 
     private companion object {
         const val WEB_ORIGIN = "https://tenshu.app"

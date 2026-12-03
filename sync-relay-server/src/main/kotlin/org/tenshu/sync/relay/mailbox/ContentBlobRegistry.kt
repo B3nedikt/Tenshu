@@ -22,6 +22,9 @@ interface ContentBlobRegistry : OwnerBytesStore {
 
         /** Rejected: `bytesUsed(owner) + ciphertext.size` would exceed the entitlement's quota. */
         OVER_QUOTA,
+
+        /** Refused by `mayReplace`: the stored blob is kept byte for byte and its liveness is not refreshed. */
+        REFUSED_IMMUTABLE,
     }
 
     /**
@@ -31,8 +34,19 @@ interface ContentBlobRegistry : OwnerBytesStore {
      * is idempotent anyway, since its ref is `sha256(ciphertext)`; the refs that are not a hash of
      * their body — a manifest, a relation slice re-sealed or withdrawn in place
      * (`sync-device-catch-up.md` §11.4.4) — depend on the replacement.
+     *
+     * [mayReplace], when given, is asked about the bytes currently at [ref]; `false` refuses the write
+     * with [PutResult.REFUSED_IMMUTABLE]. ⚠⚠ It runs **inside the same lock as the write**: decided
+     * outside it, a wrong body could see an empty ref, lose the race to the real chunk, and then
+     * overwrite it. It is not called when nothing is stored at [ref].
      */
-    fun put(ownerId: String, ref: String, ciphertext: ByteArray, nowMs: Long = System.currentTimeMillis())
+    fun put(
+        ownerId: String,
+        ref: String,
+        ciphertext: ByteArray,
+        nowMs: Long = System.currentTimeMillis(),
+        mayReplace: ((stored: ByteArray) -> Boolean)? = null,
+    ): PutResult
 
     /**
      * Quota-checked variant of [put] (`commerce-billing-plane.md` §8). Stores the chunk
@@ -47,6 +61,9 @@ interface ContentBlobRegistry : OwnerBytesStore {
      * in-memory backend matches the existing per-owner-cap pattern (invites/grants) and tolerates a
      * bounded overshoot under concurrent new-ref PUTs by the same owner (≤ concurrency × the
      * per-blob cap), which the next GC sweep does not need to reconcile.
+     *
+     * [mayReplace] is as in [put], and is asked before the quota: a refused write changes nothing,
+     * so whether it would have fitted does not matter.
      */
     fun putWithinQuota(
         ownerId: String,
@@ -54,6 +71,7 @@ interface ContentBlobRegistry : OwnerBytesStore {
         ciphertext: ByteArray,
         quotaBytes: Long,
         nowMs: Long = System.currentTimeMillis(),
+        mayReplace: ((stored: ByteArray) -> Boolean)? = null,
     ): PutResult
 
     /** Fetch the opaque ciphertext under [ref], or null if absent/GC'd; refreshes liveness. */

@@ -250,6 +250,11 @@ internal fun turnOffText(capability: InferenceCapability, everywhere: Boolean): 
         "${deletedData(capability).replaceFirstChar { it.uppercase() }} is deleted on every device. The names you typed are kept."
     turnOffDeletes(capability) ->
         "Its ${deletedData(capability)} is deleted. The names you typed are kept, and other devices are not changed."
+    // ⚠ Documents' index goes at the next search or scheduled pass, which the wording allows.
+    capability == InferenceCapability.TEXT_IN_DOCUMENTS && everywhere ->
+        "Every device stops indexing and deletes its index, and searching inside documents stops working."
+    capability == InferenceCapability.TEXT_IN_DOCUMENTS ->
+        "It stops indexing and deletes its index. Other devices are not changed."
     everywhere -> "Every device stops indexing, and searching by description stops working."
     else -> "It stops indexing. Other devices are not changed."
 }

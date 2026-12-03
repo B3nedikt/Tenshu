@@ -28,12 +28,12 @@ class AiStaticGatesTest {
     }
 
     @Test
-    fun aPhoneBelowIos17IsRefusedWhateverItsMemory() {
+    fun aPhoneBelowIos26IsRefusedWhateverItsMemory() {
         assertEquals(
             Decision.Refused(Reason.OS_BELOW_FLOOR),
-            AiStaticGates.decide(true) { measured.copy(osMajorVersion = 16) },
+            AiStaticGates.decide(true) { measured.copy(osMajorVersion = 25) },
         )
-        assertEquals(Decision.Admitted, AiStaticGates.decide(true) { measured.copy(osMajorVersion = 17) })
+        assertEquals(Decision.Admitted, AiStaticGates.decide(true) { measured.copy(osMajorVersion = 26) })
     }
 
     @Test

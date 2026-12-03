@@ -77,4 +77,28 @@ class PullProgressWiringTest {
         registry.clearStuck(realmId)
         assertEquals(0L, registry.stuckForMillis(realmId, nowMillis = 9_000_000L), "a cleared spell restarts")
     }
+
+    /** SL-3: a re-seal pass waits for a complete pull of the realm that started after it was found owed, per key. */
+    @Test
+    fun aReSealPass_waitsForACompletePullStartedAfterItWasOwed_perKey() = runTest {
+        val f = CatchUpFixture.create(this)
+        f.syncManager.realmRelayRegistered = true
+        f.registerSharedRealm(ArrayDeque(listOf(emptyList(), emptyList(), emptyList())))
+        val registry = f.components.realmRegistry
+        val realmId = registry.sharedRuntimesWithRelay().single().context.ownerId
+
+        assertFalse(registry.pulledSinceRewrapOwed(realmId, keyId = "k1"), "the first look only takes the mark")
+        assertFalse(registry.pulledSinceRewrapOwed(realmId, keyId = "k1"), "no pull yet")
+        f.tick(this)
+        assertTrue(registry.pulledSinceRewrapOwed(realmId, keyId = "k1"))
+
+        assertFalse(registry.pulledSinceRewrapOwed(realmId, keyId = "k2"), "a newer key needs a pull of its own")
+        f.tick(this)
+        assertTrue(registry.pulledSinceRewrapOwed(realmId, keyId = "k2"))
+
+        registry.rearmRewrapPull(realmId, keyId = "k2")
+        assertFalse(registry.pulledSinceRewrapOwed(realmId, keyId = "k2"), "each attempt waits for a pull of its own")
+        f.tick(this)
+        assertTrue(registry.pulledSinceRewrapOwed(realmId, keyId = "k2"))
+    }
 }

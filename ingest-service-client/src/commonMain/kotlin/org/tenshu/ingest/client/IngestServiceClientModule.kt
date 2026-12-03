@@ -5,12 +5,14 @@ import org.tenshu.core.common.module.operation
 import org.tenshu.core.schema.CompositeSchema
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.type
+import org.tenshu.core.ingest.CountSecurityScopedFolderMedia
 import org.tenshu.core.ingest.IngestSource
 import org.tenshu.core.ingest.IngestService
 import org.tenshu.core.ingest.PickSecurityScopedFolder
 import org.tenshu.core.ingest.RegisterSource
 import org.tenshu.core.ingest.SetSourceEnabled
 import org.tenshu.core.ingest.UpdateSourceStatus
+import org.tenshu.ingest.client.impl.CountSecurityScopedFolderMediaRo
 import org.tenshu.ingest.client.impl.IngestServiceRo
 import org.tenshu.ingest.client.impl.PickSecurityScopedFolderRo
 import org.tenshu.ingest.client.impl.RegisterSourceRo
@@ -46,6 +48,12 @@ val ingestServiceClientModule = tModule {
         interfaceClass = PickSecurityScopedFolder::class,
         protocolSchema = PickSecurityScopedFolder.Schema,
         roFactory = ::PickSecurityScopedFolderRo
+    )
+
+    operation(
+        interfaceClass = CountSecurityScopedFolderMedia::class,
+        protocolSchema = CountSecurityScopedFolderMedia.Schema,
+        roFactory = ::CountSecurityScopedFolderMediaRo
     )
 
     operation(

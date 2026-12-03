@@ -165,6 +165,15 @@ class SharedReplicaLifecycle private constructor(
      */
     fun enteredBackground() = protection.enteredBackground()
 
+    /**
+     * The implicit token, as an access refused at the gate asks for it: true when the process is
+     * protected now, by this call or already, and its gates are open or about to be. For a
+     * main-thread wait on something a thread parked at the gate holds: the foreground
+     * notification that would reopen the gate is delivered on the main thread, so a main thread
+     * that waits has to ask here itself. Refused off the main thread while latched.
+     */
+    fun protectNow(): Boolean = protection.protect()
+
     /** The worker's trigger at a foreground and at a wake: owed walks and unfinished jobs scheduled on its queue. */
     fun kick() = worker.kick()
 

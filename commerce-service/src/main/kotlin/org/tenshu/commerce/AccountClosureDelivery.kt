@@ -1,6 +1,8 @@
 package org.tenshu.commerce
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Hands freshly-minted closure records to the relay (`retention-quota-model.md` Face A / D4).
@@ -23,11 +25,32 @@ import kotlinx.coroutines.delay
 class AccountClosureDelivery(
     private val minter: AccountClosureMinter,
     /**
-     * Post one record; return the relay's HTTP status, or `null` if no response came back (network
+     * A shared realm the relay reports erased on its owner's closure (`shared-realm-lifecycle.md` §7.2, §8.1): release
+     * its allowance for good (`CommerceStore.completeRealmRelease`), so its record stops being minted.
+     */
+    private val onSharedRealmErased: (realmId: String, nowMs: Long) -> Unit = { _, _ -> },
+    /**
+     * Asked right before each post (`CommerceStore.isSharedRealmClosureDue` for a shared-realm record). ⚠⚠ The sweep
+     * mints every record first: a reclaim that committed since must not be posted, or the relay erases the share the
+     * owner just took back and [onSharedRealmErased] releases their fresh reservation.
+     */
+    private val stillDue: (AccountClosureMinter.MintedClosure) -> Boolean = { true },
+    /**
+     * Runs a shared-realm record's re-check, post and release while holding that realm's allowance lock
+     * (`CommerceStore.holdingRealmAllowance`), handing the block the release to run under it. ⚠⚠ A reservation takes the
+     * same lock, so a reclaim either lands before the re-check (and the record is not posted) or waits until the relay
+     * has answered and an erased realm is released; it can never slip between. Default: no lock, [onSharedRealmErased].
+     */
+    private val holdingRealm: suspend (realmId: String, block: suspend (release: (nowMs: Long) -> Unit) -> Reply?) -> Reply? =
+        { realmId, block -> block { nowMs -> onSharedRealmErased(realmId, nowMs) } },
+    /**
+     * Post one record; return the relay's reply, or `null` if no response came back (network
      * fault). Must not throw for a network fault — a throw is counted as `null` regardless.
      */
-    private val post: suspend (token: String) -> Int?,
+    private val post: suspend (token: String) -> Reply?,
 ) {
+    /** The relay's answer to one post. */
+    data class Reply(val status: Int, val body: String = "")
 
     /**
      * What one sweep did. **Counts only** — a record is a delete capability and is never logged, and
@@ -77,11 +100,35 @@ class AccountClosureDelivery(
     suspend fun deliverOnce(nowMs: Long): Report {
         val records = minter.mintAll(nowMs)
         val byStatus = mutableMapOf<Int?, Int>()
+        var skipped = 0
         for (record in records) {
-            val status = runCatching { post(record.token) }.getOrNull()
+            var notDue = false
+            val send: suspend (release: ((Long) -> Unit)?) -> Reply? = send@{ release ->
+                if (!runCatching { stillDue(record) }.getOrDefault(false)) {
+                    notDue = true
+                    return@send null
+                }
+                // ⚠ Bounded: a shared record's post holds the realm's lock, which a reservation waits on.
+                val reply = runCatching { withTimeoutOrNull(POST_TIMEOUT_MS) { post(record.token) } }.getOrNull()
+                // ⚠⚠ Only a 200 that says it reclaimed: anything else at that URL (a proxy, a wrong path) frees nothing.
+                if (release != null && reply?.status == 200 && reply.body.contains("\"status\":\"reclaimed\"")) {
+                    runCatching { release(nowMs) }
+                }
+                reply
+            }
+            val reply = if (record.sharedRealm) {
+                runCatching { holdingRealm(record.ownerId) { release -> send(release) } }.getOrNull()
+            } else {
+                send(null)
+            }
+            if (notDue) {
+                skipped++
+                continue
+            }
+            val status = reply?.status
             byStatus[status] = (byStatus[status] ?: 0) + 1
         }
-        return Report(attempted = records.size, byStatus = byStatus)
+        return Report(attempted = records.size - skipped, byStatus = byStatus)
     }
 
     /**
@@ -91,15 +138,53 @@ class AccountClosureDelivery(
      * ⚠ The sweep interval is unrelated to the grace window. It only bounds *how late* a due
      * reclamation starts — the relay measures grace from the recorded closure time, so a slow sweep
      * can never shorten retention, only delay the deletion.
+     *
+     * ⚠⚠ A sweep that throws (the store unreachable while minting, a malformed row) is reported through [onFailure]
+     * and the loop sleeps and sweeps again. Left to escape, one exception ends the daemon thread for good, and with it
+     * every later closure, its shared-realm erasures and their releases, while the API stays up and nothing says so.
      */
     suspend fun runForever(
         intervalMs: Long,
         now: () -> Long = System::currentTimeMillis,
         onSweep: (Report) -> Unit = {},
+        onFailure: (Exception) -> Unit = { println("Account-closure sweep failed (the next sweep retries): ${it::class.simpleName}") },
     ): Nothing {
         while (true) {
-            onSweep(deliverOnce(now()))
+            try {
+                onSweep(deliverOnce(now()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // ⚠ The class only: a message could carry a record, which is a delete capability.
+                runCatching { onFailure(e) }
+            }
             delay(intervalMs)
         }
+    }
+
+    companion object {
+        /** How long one post may hold a shared realm's lock. */
+        private const val POST_TIMEOUT_MS = 30_000L
+
+        /**
+         * The production wiring over [store] (`shared-realm-lifecycle.md` §7.5). ⚠⚠ Both defaults of the constructor are
+         * wrong for a real store: [stillDue]'s "always due" posts a share the owner took back since the mint, and
+         * [holdingRealm]'s "no lock" lets a reclaim slip between the re-check and the erasure and never releases an
+         * erased realm. `AccountClosureWiringTest` pins this function, which `main` calls.
+         */
+        fun overStore(
+            minter: AccountClosureMinter,
+            store: org.tenshu.commerce.store.CommerceStore,
+            post: suspend (token: String) -> Reply?,
+        ): AccountClosureDelivery = AccountClosureDelivery(
+            minter = minter,
+            post = post,
+            stillDue = { record -> !record.sharedRealm || store.isSharedRealmClosureDue(record.ownerId) },
+            // §7.2: a shared realm erased on its owner's closure releases its allowance under the realm's lock, and can
+            // never reserve again.
+            holdingRealm = { realmId, block ->
+                store.holdingRealmAllowance(realmId) { hold -> block { nowMs -> hold.completeRelease(nowMs) } }
+            },
+        )
     }
 }

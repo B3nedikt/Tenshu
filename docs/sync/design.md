@@ -318,6 +318,135 @@ projection a slice snapshot wrote (`SliceSnapshotProducer.applySlice`). Stamping
 writes into it would also change ingest's `isNewer`, letting a skewed local clock fence out
 peer writes permanently.
 
+#### Rows the index never held: the index backfill
+
+A tombstone names its target by wire name, and `TombstoneRegistry` resolves the name through an
+index (`ResolvedDataId`) filled from saves. A row the index does not hold is not deleted, while the
+tombstone is recorded all the same (`PersistedTombstone`). The index missed every row an app saved
+through its own client session while the registry observed only the session that built the sync
+runtime (`docs/tech-debt.md`, *"A tombstone for a row saved through an app's session deleted
+nothing"*). `registerSessionObservers` closed the cause, and that fixes rows saved from then on. It
+does nothing for a row saved before: the row is still not in the index, so a tombstone that arrives
+later resolves to nothing too.
+
+`TombstoneIndexBackfill` walks every syncable row once and gives it its entry, unless a tombstone
+is already recorded for it:
+
+```
+for each row of each Syncable type, paged by hash:
+    if the row is gone by now: continue           // read again under the lock
+    name = wireId(row)
+    if index[name] != null: continue
+    if PersistedTombstone[name] != null:          // a point read; absent for almost every row
+        unapplied += 1                            // counted for the log, and left OUT of the index
+        continue
+    if lastWrite(row) == null:                    // age unknown: ingest would read it as oldest
+        unstamped += 1                            // counted, and left OUT of the index
+        continue
+    index[name] = row.dataId                      // the next tombstone resolves
+```
+
+- ⚠⚠ **It deletes nothing and reaps nothing.** An unindexed row with a recorded tombstone is
+  counted, and the walk's one closing log line carries the count. Applying
+  the recorded tombstones was built and withdrawn: a folder's delete cascades by a looser rule
+  than the one that guards the folder, a stranded folder may hold children newer than its
+  tombstone, and a row's recorded write can be older than the row. The tech-debt entry has each.
+- ⚠⚠ **A row with no recorded write gets no entry either.** Ingest reads "no version" as older
+  than any tombstone, so an entry alone would let a delete made before the row was written remove
+  it once that delete is pulled: a path-keyed row created again after its delete, or a save that
+  was never emitted and exists nowhere else. The live path writes the entry and the stamp
+  together (`aRowWithNoRecordedWrite_isLeftOutOfTheIndex_…`).
+- ⚠ **A pass the realm locks under stores nothing.** Its rows could not be named, and a stored
+  position would walk past them, or latch a finished walk on the last page.
+- ⚠ **Finished means indexed.** The walk's completion row says every syncable row has its entry.
+  It does not say stranded rows were dealt with, and a pass that deals with them keeps its own.
+- ⚠⚠ **A row with a recorded tombstone gets no entry, whatever its recorded age.** An entry would
+  arm the old delete: the same tombstone served again (a cursor reset, a catch-up) resolves the
+  row, and ingest applies it, cascade included. `TombstoneRegistry.record` is a no-op for an HLC
+  it already holds, but `SyncProcessor.recordAndDecide` resolves and decides regardless. Left
+  out, the row is as inert as before. The age is not consulted because it cannot be trusted (the
+  tech-debt entry). A save through any session indexes the row, stamped newer than the old
+  tombstone, and from then on it is an ordinary row
+  (`theSameTombstoneServedAgainAfterTheWalk_stillDeletesNothing`).
+- **Why the walk goes row-first.** A recorded tombstone holds a wire name, an HMAC that cannot be
+  turned back into a `DataId`, and it holds the *narrowed* type (`TombstoneWireType`), so neither
+  the tombstones nor their type counts say which rows to look at. The rows can be enumerated
+  (`ObjectStore.scanRowsOfType`).
+- **Which types.** Every registered schema that has `Syncable`, its own or a parent's
+  (`hasTrait` follows parents). A row is stored under its concrete type id, so a subtype is
+  scanned by its own name: a `Folder` row is stored as `tenshu/file/folder` although its `DataId`
+  carries `tenshu/file`.
+- **Bounded, resumable, once.** A pass runs at the end of a sync cycle (`addSyncCycleHook`, so
+  only with the realm enabled): at most `PAGE` rows and `TYPES_PER_PASS` types, each row under the
+  database lock for its own few reads. The position is a reserved store row
+  (`ObjectStore.loadTombstoneIndexBackfillCursor`: a type and a hash), and `SWEEP_COMPLETE` ends
+  the walk for good.
+- **A pass that cannot name rows does not move.** No realm keys: refused. A shared realm this
+  device belongs to but has not opened yet: its rows would be named under the personal key, so the
+  walk waits `REALM_WAIT_PASSES` passes, then goes on and leaves that realm's rows unindexed
+  (counted). A store that cannot enumerate (JS): refused, nothing stored.
+
+Pinned by `TombstoneIndexBackfillTest`, over rows made the way production made them (two sessions,
+one runtime, the registry absent from the later session's observers). Every pass in it fails if a
+row leaves the store.
+
+#### Rows with a recorded delete that was never applied: `StrandApply`
+
+The index backfill leaves a row with a recorded tombstone exactly as it found it. `StrandApply` is
+the pass that decides those rows, once per store, with its own marker
+(`ObjectStore.loadStrandApplyCursor`; neither pass reads the other's, and they need no order).
+Design and reasons: [`sync-stranded-row-recovery.md`](../proposals/sync-stranded-row-recovery.md).
+⚠ It runs on **desktop and Android only**.
+
+```
+for each row of each Syncable type, paged by hash, read again under the lock:
+    skip: append-only types, a key with a realm namespace, an indexed row, a row with no tombstone T
+    stored type not on the allow-list            -> keep (neither deleted nor indexed)
+    a save of it under way, or saved unnamed     -> keep (a write exists that no stamp shows)
+    SyncMetadata exists                          -> keep (its recorded age may be an earlier life's)
+    no LocalWriteMetadata                        -> keep (unknown is never "older")
+    stamp > T                                    -> index it: the row wins, and wins again if T is re-served
+    otherwise                                    -> deleteData(row, origin = SYNC_INGEST)
+```
+
+- ⚠⚠ **Default-deny by stored type (`StrandApplyTypes.ELIGIBLE`).** A delete is not only the
+  removal of a row: observers act on it, and some act far from it. An ingested delete of a
+  shared-realm membership ends the whole realm on the device (`SharedRealmEndObserver`); a file's
+  removes its history rows, notes its path for plaintext collection and wakes `ShareReconciler`,
+  which can take the file out of a shared folder for every member; a folder's cascades over its
+  subtree. Nobody can prove a deny-list of such types complete, so a type is listed only after
+  every delete observer that reacts to it has been read and no other row type hangs off it. The
+  list today is leaf bookkeeping and leaf content: mail outbox entries, trash
+  records, photo edits, workouts, import runs and notifications. **No file and no folder.** `StrandApplyTypesTest`
+  (`:system-test-utils`) pins every `Syncable` type as listed or not.
+- ⚠⚠ **One decision function, `StrandDecision.of`, and it never calls `supersedes`.** Ingest reads
+  a missing version as older, which is right for a tombstone arriving on time and wrong for one
+  applied weeks later.
+- **The delete is ingest's own call.** No tombstone, no block, no clock tick, no local-delete
+  marker above T; the recorded tombstone stays, so the row's own older block, served again, is
+  refused by the merge-time short-circuit.
+- ⚠⚠ **The stamp must be the last write, and a save is not atomic with its record.**
+  `ExecutionContext.saveData` writes the row, releases the lock, and only then tells its
+  observers, so for a moment the row is new while its stamp and index entry are old.
+  `TombstoneRegistry` therefore marks a row in the pre-write hook of every session
+  (`prepareSave`) and clears the mark in the transaction that records the save; the pass reads
+  the mark (`saveInFlight`) in the transaction it deletes in, and keeps a marked row. A save
+  recorded with the realm locked cannot be stamped at all, and its row is remembered
+  (`savedUnnamed`) and kept for the life of the process. A page also waits for every live
+  session's emit consumer, each on its own scope and under one short timeout.
+- **A pass refuses and stores nothing** when the host switched it off, the realm has no keys
+  before the page or lost them for any row of it, the store has not pulled its history
+  (`SyncScheduler.storeHistoryPulled`), the store cannot enumerate, a session does not answer, or
+  the registry lost track of saves under way or saved unnamed.
+- ⚠ **The switch is build-time** (`SyncEngineHolder.strandApplyEnabled`, read when an engine is
+  built). It is off on iOS: the first-party apps there are sibling processes over one
+  store, and every check above sees one process.
+- ⚠ **Accepted cost.** A write made by an **earlier process** that never reached
+  `recordEmittedWrite` left the stamp at the write before it. If a tombstone lies between, a
+  listed row is deleted with that write. The proposal's §1.3 lists the ways there.
+
+Pinned by `StrandApplyTest`.
+
 #### Relay-side body GC
 
 The relay tracks per-`DeleteBlock`:
@@ -497,6 +626,81 @@ The `SyncProcessor` is the central brain for processing incoming data. It handle
 2. **Parsing**: Converts binary payloads back into Tenshu `Data` objects.
 3. **LWW Resolution**: Compares the HLC of the `SyncBlock` with local `SyncMetadata`.
 4. **Atomic Save**: Saves both the data and the updated metadata to the database.
+
+#### Merge ingest: what a block is compared against, and what happens to an older one
+
+For a type whose `Syncable` trait declares `ConflictStrategy.Merge`, `resolveConflictAndSave`
+compares the block's HLC with `SyncMetadata` alone: the newest HLC **ingested** for the row. (Every
+other strategy compares with the later of that and the last local write, §2.6.)
+
+```
+tombstone gate, container gate            -> refuse a block at or below a deletion point
+row absent, or block newer than the mark  -> save merge(existing, incoming); mark = block HLC
+block HLC == mark                         -> nothing (the block the mark came from, served again)
+block older than the mark:
+    merger.mergesOlderStates              -> merged = purgeDeadMembers(merge(existing, incoming))
+                                             save merged as SYNC_INGEST only if the save
+                                             would change the stored row
+                                             mark untouched
+    otherwise                             -> dropped whole
+```
+
+**Why an older block exists at all.** A device pulls its own pushed block back from the relay
+(the echo is unfiltered, so a wiped store can rehydrate), and that echo moves the mark. A device
+that pushes a later change before a peer pushes an earlier one therefore sees the peer's block as
+older than its mark, and so does any bystander that pulled the later block first.
+
+**Why dropping it is the default.** Most mergers read `incoming` as "the newer state" for some
+field. Handing them an older block would put an old value back.
+
+**`SemanticMerger.mergesOlderStates`** is the opt-in. It is a claim that `merge` is a join:
+commutative, associative, idempotent, and keyed like its inputs. A merger may not claim it if it
+takes any field from `incoming` because it is the incoming side, or if it unions a collection
+that can lose members without a tombstone per member. The KDoc is the contract, and
+`MergesOlderStatesContractTest` enforces it: it pins the claimants by name and runs the join
+checks over sample states each one has to supply.
+
+Three decisions, each with its reason:
+
+- **The mark is left untouched** by an older-block merge. It is the newest HLC ingested; moving it
+  back would let every block between the two read as newer again, and would un-protect the row
+  against a tombstone older than the mark.
+- **An equal HLC is skipped without calling the merger.** HLC order includes the device id, so an
+  equal HLC is the same block. It was merged when it set the mark.
+- **A merged row is not sent on.** It is saved with `SYNC_INGEST`, which the emit path never
+  broadcasts. Nothing needs it: the relay serves every block to every device, and a join gives
+  each device the same row from the same set of blocks in any order. Re-emission would also need
+  a proof that two devices cannot emit merged rows at each other without end; not emitting needs
+  none. ⚠ The limit: a device that never receives a block (the relay lost or withheld it) still
+  needs a later write of the row from a device that holds the change.
+
+Two things follow from those decisions:
+
+- **"Would change the stored row" is asked of the store** (`Database.wouldChange`), which compares
+  the entries the save would write with the ones stored. The stored row is read as a bare
+  composite and a merger may return an `Entity`; their wire encodings are never equal, so a
+  comparison by encoding would write the row for every older block. An older block that adds
+  nothing therefore costs a row read, one merge and that comparison, and no write and no observer
+  fan-out (`anOlderBlockThatAddsNothing_isNotWritten_whenTheMergerReturnsAnEntity`). A comparison
+  that fails reads as "would change": one redundant write, never a lost merge.
+- **A device on a build without this rule still drops an older block.** In a fleet of mixed
+  builds such a device can therefore still disagree with the others about a row until that row is
+  next written. No version bump comes with the rule: no stored or wire shape changed, and an old
+  build reads every block a new one writes.
+
+Who claims it today, and what each of the others would have to change first:
+
+| Merger | `mergesOlderStates` | What stands in the way |
+|--------|---------------------|------------------------|
+| `MailMessageMerger` | yes | Every register is a maximum over a total order with a value tie-break; no collection. `MailMessageMergerTest` runs each case both ways round, re-merges the result with each input, and folds three states in every order. |
+| `RealmSchemaEpochMerger` | yes | Per-entry MAX over a version vector, plus the row's key, which it carries over. `RealmSchemaEpochMergeTest` runs each case in both orders and checks idempotence. |
+| `PlaceMerger` | no | `latE7`/`lngE7` are read from `incoming`; `accuracyM` is "the incoming non-zero reading"; between two user labels, and between two non-blank geocoded ones, `incoming` wins; `city`/`countryCode` prefer `incoming`'s non-blank. Each needs an order carried in the row: a stamp per register (label, accuracy, position, locality) with a tie-break on the value. That is new fields on `Place`, so a version bump and a migration. |
+| `MomentMerger` | no | `timestamp`, `kind`, `title`, `subject`, `durationSec` and `supersededBy` are all read from `incoming`. They need a row-carried order (an edit stamp, or a deterministic rule such as "non-empty `supersededBy` wins, then the smaller id"). `sources` is a union of provenance tags: safe only while a source is never withdrawn, which has to be stated and tested. The union also keeps "existing first" order, so the list order has to be made canonical (sorted) to be commutative. |
+| `TripMerger` | no | `title`, `dateRange` and `year` are read from `incoming`; they need a row-carried edit stamp. `membership` is a union of moment ids with no per-member tombstone, so a moment taken out of a trip would come back from an older block: it needs removal markers in the row (or a tombstone per member). Its order is "existing first" too and would have to be canonical. |
+| `FolderMerger` | no | `File.Size` is read from `incoming`. Per child, the later `lastModified` wins but a tie keeps `existing`, which depends on argument order: it needs a value tie-break. The child list is a union; `purgeDeadMembers` removes a child that is tombstoned and gone, but any way a child leaves the listing without a tombstone of its own at that path (to be audited: moves and renames) would be undone by an older listing. That needs the listing to stop being merged state (membership derived from the children's own rows) or a removal record per child. |
+
+The other mergers (calendar, health, the remaining place and shared-realm ones) have not been
+assessed and do not claim it.
 
 ### 4.3 Platform Delegates (Android/Desktop)
 

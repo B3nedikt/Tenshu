@@ -116,8 +116,22 @@ fun AlbumDetailScreen(
      * nothing — every collection that is not a person, and every person with nothing to ask.
      */
     suggestion: NameSuggestionPrompt? = null,
+    /**
+     * IN-6 F6c-1: the named person's current name and the rename that replaces it on every
+     * photograph — `null` for an unnamed person, a pet and every collection that is not a person.
+     */
+    renameFrom: String? = null,
+    onRename: ((String) -> Unit)? = null,
+    /** Who [onRename] would merge this person into, for the question asked before it (F6c.4). */
+    mergeTargetFor: (String) -> app.tenshu.photos.ui.screens.collections.MergeTarget? = { null },
+    /** [nameFailure] is a rename's: the dialog says "renamed", not "named". */
+    renameFailed: Boolean = false,
+    /** F6c.10: *"Is this Anna Schmidt from your contacts?"*, or `null`. */
+    contactPrompt: NameSuggestionPrompt? = null,
 ) {
     var naming by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var merging by remember { mutableStateOf<Pair<String, app.tenshu.photos.ui.screens.collections.MergeTarget>?>(null) }
     // The second person, by id. ⚠ Keyed on the person's route so opening someone else
     // starts un-narrowed; and resolved against the CURRENT companions, so a refresh that drops or
     // re-keys them falls back to the whole grid rather than a stale intersection.
@@ -132,6 +146,8 @@ fun AlbumDetailScreen(
     // primary person — not the intersection on screen — so naming from an "Anna & Bob" grid would
     // label Anna-only photos the user cannot see. Naming belongs on the person's own page.
     val effectiveOnName: ((String) -> Unit)? = if (second != null) null else onName
+    // ⚠ Not while narrowed, for naming's reason: a rename changes EVERY photograph of this person.
+    val effectiveOnRename: ((String) -> Unit)? = if (second != null || renameFrom == null) null else onRename
 
     Scaffold(
         modifier = modifier,
@@ -160,6 +176,9 @@ fun AlbumDetailScreen(
                     // Suppression has to hide the duplicate in the second case and would strand
                     // Bob in the first; the affordance is what separates them, because only the
                     // user knows which they are looking at.
+                    if (effectiveOnRename != null) {
+                        TextButton(onClick = { renaming = true }) { Text(PersonPageCopy.RENAME) }
+                    }
                     if (effectiveOnName != null) {
                         TextButton(onClick = { naming = true }) {
                             Text(
@@ -200,18 +219,47 @@ fun AlbumDetailScreen(
             )
         }
 
+        if (renaming && effectiveOnRename != null && renameFrom != null) {
+            NameDialog(
+                initial = renameFrom,
+                title = PersonPageCopy.RENAME_TITLE,
+                explained = PersonPageCopy.RENAME_SYNCS,
+                onDismiss = { renaming = false },
+                onConfirm = { typed ->
+                    renaming = false
+                    // ⚠⚠ A merge cannot be undone by a second rename, so it is asked about first (F6c.4).
+                    val target = mergeTargetFor(typed)
+                    if (target != null) merging = typed to target else effectiveOnRename(typed)
+                },
+            )
+        }
+        merging?.let { (typed, target) ->
+            AlertDialog(
+                onDismissRequest = { merging = null },
+                title = { Text(PersonPageCopy.mergeQuestion(target)) },
+                text = { Text(PersonPageCopy.MERGE_EXPLAINED) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        merging = null
+                        effectiveOnRename?.invoke(typed)
+                    }) { Text(PersonPageCopy.MERGE) }
+                },
+                dismissButton = { TextButton(onClick = { merging = null }) { Text(PersonPageCopy.CANCEL) } },
+            )
+        }
+
         if (nameFailure != null && nameFailure != NamingOutcome.Saved) {
             AlertDialog(
                 onDismissRequest = onDismissNameRefusal,
                 title = {
-                    Text(PersonPageCopy.failureTitle(nameFailure))
+                    Text(if (renameFailed) PersonPageCopy.renameFailureTitle(nameFailure) else PersonPageCopy.failureTitle(nameFailure))
                 },
                 // ⚠⚠ TWO sentences, because there are two instructions. Naming the
                 // consent switch for a Control that is merely not running — or for an older
                 // Control that does not have this operation yet, which adding an op does not
                 // fence — sends the user to check a setting that is already correct.
                 // ⚠⚠ Says what IS true rather than what failed (`PersonPageCopy.failureText`).
-                text = { Text(PersonPageCopy.failureText(nameFailure)) },
+                text = { Text(if (renameFailed) PersonPageCopy.renameFailureText(nameFailure) else PersonPageCopy.failureText(nameFailure)) },
                 confirmButton = { TextButton(onClick = onDismissNameRefusal) { Text(PersonPageCopy.OK) } },
             )
         }
@@ -257,6 +305,11 @@ fun AlbumDetailScreen(
                     if (second == null && suggestion != null) {
                         item(key = NAME_SUGGESTION_KEY, span = { GridItemSpan(maxLineSpan) }) {
                             NameSuggestionRow(suggestion)
+                        }
+                    }
+                    if (second == null && suggestion == null && contactPrompt != null) {
+                        item(key = CONTACT_MATCH_KEY, span = { GridItemSpan(maxLineSpan) }) {
+                            NameSuggestionRow(contactPrompt)
                         }
                     }
                     if (second != null && visiblePhotos.isEmpty()) {
@@ -502,6 +555,7 @@ private const val PERSON_HEADER_KEY = "person-header"
 
 /** ⚠ A key no photo path can be: paths start with `/`. */
 private const val NAME_SUGGESTION_KEY = "name-suggestion"
+private const val CONTACT_MATCH_KEY = "contact-match"
 
 /**
  * Type a person's name.
@@ -517,12 +571,14 @@ private fun NameDialog(
     initial: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    title: String = PersonPageCopy.dialogTitle(initial),
+    explained: String = PersonPageCopy.NAME_SYNCS,
 ) {
     var text by remember { mutableStateOf(initial) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(PersonPageCopy.dialogTitle(initial)) },
+        title = { Text(title) },
         text = {
             Column {
                 OutlinedTextField(
@@ -536,7 +592,7 @@ private fun NameDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = PersonPageCopy.NAME_SYNCS,
+                    text = explained,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

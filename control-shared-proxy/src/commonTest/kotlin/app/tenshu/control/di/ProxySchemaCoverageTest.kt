@@ -1,6 +1,9 @@
 package app.tenshu.control.di
 
 import org.tenshu.core.common.createCoreTestRegistry
+import org.tenshu.inference.ContentSearchUnavailable
+import org.tenshu.inference.FileTextMatch
+import org.tenshu.inference.FilesContaining
 import org.tenshu.inference.MediaLabel
 import org.tenshu.inference.PhotosLike
 import org.tenshu.inference.SimilarPhoto
@@ -60,5 +63,19 @@ class ProxySchemaCoverageTest {
         assertNotNull(registry.getSchema(MediaLabel.ID))
         assertNotNull(registry.getSchema(SimilarPhoto.ID))
         assertNotNull(registry.getSchema(PhotosLike.ID))
+    }
+
+    /**
+     * Content search (`drive-content-search.md` CS-1): the op, its return shape and — the one that
+     * is easy to miss — its typed error. ⚠ On iOS the error is the ONLY outcome of the op (`NO_INDEX`),
+     * so an unregistered one would make the single reachable answer the one that cannot cross IPC.
+     */
+    @Test
+    fun theContentSearchTypesAreRegistered() {
+        val registry = productionRegistry()
+
+        assertNotNull(registry.getSchema(FilesContaining.ID), "filesContaining is not in coreSchemaConfigurations()")
+        assertNotNull(registry.getSchema(FileTextMatch.ID))
+        assertNotNull(registry.getSchema(ContentSearchUnavailable.ID))
     }
 }

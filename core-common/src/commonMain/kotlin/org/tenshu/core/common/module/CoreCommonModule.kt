@@ -37,8 +37,12 @@ import org.tenshu.core.WrongParameter
 import org.tenshu.core.collection.TMap
 import org.tenshu.core.collection.TPair
 import org.tenshu.core.collection.list.Count
+import org.tenshu.core.collection.list.ExtremumOf
+import org.tenshu.core.collection.list.SumOf
 import org.tenshu.core.collection.list.Drop
+import org.tenshu.core.common.impl.array.ExtremumOfRo
 import org.tenshu.core.common.impl.array.ListCountRo
+import org.tenshu.core.common.impl.array.SumOfRo
 import org.tenshu.core.collection.list.EndStream
 import org.tenshu.core.collection.list.Filter
 import org.tenshu.core.collection.list.Find
@@ -76,6 +80,12 @@ import org.tenshu.core.common.impl.HybridLogicalClockDto
 import org.tenshu.core.common.impl.InternalErrorDto
 import org.tenshu.core.common.impl.InvalidCallerErrorDto
 import org.tenshu.core.common.impl.InvalidParameterDto
+import org.tenshu.core.common.impl.money.AmountDto
+import org.tenshu.core.common.impl.money.AmountRo
+import org.tenshu.core.common.impl.money.CurrencyCodeDto
+import org.tenshu.core.common.impl.money.CurrencyCodeRo
+import org.tenshu.core.money.Amount
+import org.tenshu.core.money.CurrencyCode
 import org.tenshu.core.common.impl.LongDataIdDto
 import org.tenshu.core.common.impl.MaybeEmptyDto
 import org.tenshu.core.common.impl.MaybeSomeDto
@@ -664,6 +674,20 @@ val coreCommonModule = tModule {
         dtoFactory = ::TStringDto,
         roFactory = ::TStringRo
     )
+    // Money (`core-chain-aggregates.md` §5.2, A2). ⚠ Both need their RO: a selector that reads
+    // `amount.currency` or `amount.minor` off an element RO dies at chain-build time without one.
+    value(
+        interfaceClass = CurrencyCode::class,
+        dataSchema = CurrencyCode.Schema,
+        dtoFactory = ::CurrencyCodeDto,
+        roFactory = ::CurrencyCodeRo,
+    )
+    composite(
+        interfaceClass = Amount::class,
+        dataSchema = Amount.Schema,
+        dtoFactory = ::AmountDto,
+        roFactory = { chain, ctx -> AmountRo(chain, ctx) },
+    )
     value(
         interfaceClass = UnixInstant::class,
         dataSchema = UnixInstant.Schema,
@@ -1050,6 +1074,18 @@ val coreCommonModule = tModule {
                 context = context
             )
         }
+    )
+    // `core-chain-aggregates.md` A1: aggregates evaluated where the list lives, so one value
+    // crosses IPC instead of every row.
+    operation(
+        interfaceClass = SumOf::class,
+        protocolSchema = SumOf.Schema,
+        roFactory = { chain, context -> SumOfRo<Data>(requestChain = chain, context = context) }
+    )
+    operation(
+        interfaceClass = ExtremumOf::class,
+        protocolSchema = ExtremumOf.Schema,
+        roFactory = { chain, context -> ExtremumOfRo<Data>(requestChain = chain, context = context) }
     )
 
     operation(

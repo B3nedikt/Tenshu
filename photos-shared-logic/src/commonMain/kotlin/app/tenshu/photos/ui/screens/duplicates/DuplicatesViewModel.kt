@@ -84,8 +84,9 @@ data class DuplicatesUiState(
             error != null -> DuplicatesStatus(
                 text = if (error == FeedError.Unreachable) DuplicatesCopy.UNREACHABLE else DuplicatesCopy.COULD_NOT_LOOK,
                 canRetry = true,
+                kind = if (error == FeedError.Unreachable) DuplicatesStatusKind.UNREACHABLE else DuplicatesStatusKind.COULD_NOT_LOOK,
             )
-            isEmpty -> DuplicatesStatus(DuplicatesCopy.empty(filesScanned), canRetry = false)
+            isEmpty -> DuplicatesStatus(DuplicatesCopy.empty(filesScanned), canRetry = false, kind = DuplicatesStatusKind.EMPTY)
             else -> null
         }
 
@@ -110,13 +111,13 @@ data class DuplicatesUiState(
         !writing && error == null && keep.path !in uncertain &&
             group.photos.any { it.path == keep.path } && others(group, keep).isNotEmpty()
 
-    /** The line above a set's tiles. ⚠ It only says "tap" when a tap does something. */
+    /** The line above a set's tiles. ⚠ It only invites a choice when choosing does something. */
     fun heading(group: DuplicateGroup): String =
-        if (group.photos.any { it.path in uncertain } && group.photos.none { canKeepIgnoringWrite(group, it) }) {
-            DuplicatesCopy.lockedHeading(group.photos.size)
-        } else {
-            DuplicatesCopy.heading(group.photos.size)
-        }
+        if (isLocked(group)) DuplicatesCopy.lockedHeading(group.photos.size) else DuplicatesCopy.heading(group.photos.size)
+
+    /** No copy of [group] can be chosen, because a write on it was refused or went unanswered. */
+    fun isLocked(group: DuplicateGroup): Boolean =
+        group.photos.any { it.path in uncertain } && group.photos.none { canKeepIgnoringWrite(group, it) }
 
     private fun canKeepIgnoringWrite(group: DuplicateGroup, keep: Photo): Boolean =
         keep.path !in uncertain && others(group, keep).isNotEmpty()
@@ -133,6 +134,7 @@ data class DuplicatesUiState(
         return DuplicatesConfirmation(
             contentHash = group.contentHash,
             keepPath = keep.path,
+            keepName = keep.name,
             otherPaths = others.map { it.path },
             permanently = deletePermanently,
             title = DuplicatesCopy.confirmTitle(deletePermanently),
@@ -145,10 +147,28 @@ data class DuplicatesUiState(
 }
 
 /** The sentence shown in place of the list, and whether a retry goes with it. */
-data class DuplicatesStatus(val text: String, val canRetry: Boolean)
+data class DuplicatesStatus(val text: String, val canRetry: Boolean, val kind: DuplicatesStatusKind)
+
+/** Which sentence [DuplicatesStatus] is, so a shell with its own catalogue can word it. */
+enum class DuplicatesStatusKind { UNREACHABLE, COULD_NOT_LOOK, EMPTY }
 
 /** An alert, as both shells show it. */
-data class DuplicatesReport(val title: String, val message: String)
+data class DuplicatesReport(val title: String, val message: String, val reason: DuplicatesReportReason)
+
+/** What a [DuplicatesReport] reports, as facts, so a shell with its own catalogue can word it. */
+sealed interface DuplicatesReportReason {
+    data object StillWaiting : DuplicatesReportReason
+    data class SurvivorUnconfirmed(val name: String) : DuplicatesReportReason
+    data object Changed : DuplicatesReportReason
+    data class KeepFellShort(
+        val total: Int,
+        val refused: Int,
+        val unconfirmed: Int,
+        val notTried: Int,
+        val unfileable: Int,
+        val permanently: Boolean,
+    ) : DuplicatesReportReason
+}
 
 /**
  * A keep-only, as the user confirmed it: which copy stays, which go, and how.
@@ -158,6 +178,8 @@ data class DuplicatesReport(val title: String, val message: String)
 data class DuplicatesConfirmation(
     val contentHash: String,
     val keepPath: String,
+    /** The survivor's name as the dialog says it. */
+    val keepName: String,
     /** The copies [consequence] counted — exactly these are acted on, or nothing is. */
     val otherPaths: List<String>,
     /** Destroy rather than trash. ⚠ The shells mark the confirming button destructive only then. */
@@ -191,27 +213,27 @@ object DuplicatesCopy {
         if (permanently) "Extra copies are removed from all your devices right away."
         else "Extra copies go to the trash, where you can still get them back."
 
-    const val UNREACHABLE = "Can't reach Tenshu Control.\nYour photos are safe — Control just isn't running."
+    const val UNREACHABLE = "Can't reach Tenshu Control.\nYour photos are safe. Control just isn't running."
 
     /** ⚠⚠ "Could not look" is not "no duplicates" (`photos-app.md` §40), and it says so. */
-    const val COULD_NOT_LOOK = "Couldn't look for duplicates.\nNothing was compared — that doesn't mean there are none."
+    const val COULD_NOT_LOOK = "Couldn't look for duplicates.\nNothing was compared, so there may still be some."
 
     fun empty(filesScanned: Int): String =
         "No duplicates.\nWe compared ${files(filesScanned)}. " +
-            "Edited or re-encoded copies aren't counted — they're different files."
+            "Edited or re-encoded copies aren't counted because they're different files."
 
     fun summary(sets: Int, filesScanned: Int): String =
         "${if (sets == 1) "1 set" else "$sets sets"} of identical photos, out of ${files(filesScanned)}."
 
-    /** ⚠ A tap means *keep this one* — the destructive reading is the mistake this screen cannot afford. */
-    fun heading(copies: Int): String = "$copies identical copies — tap the one to keep"
+    /** ⚠ Choosing means *keep this one*; the destructive reading is the mistake this screen cannot afford. */
+    fun heading(copies: Int): String = "$copies identical copies. Choose the one to keep."
 
     /** The line under a set's heading: the name its copies share — the oldest one's, which leads the set. */
     fun caption(group: DuplicateGroup): String = group.photos.firstOrNull()?.name.orEmpty()
 
     /** Over a set none of whose copies can be chosen: a write on it was refused or went unanswered. */
     fun lockedHeading(copies: Int): String =
-        "$copies identical copies — a copy here couldn't be removed cleanly; open Duplicates again later"
+        "$copies identical copies. One couldn't be removed cleanly. Open Duplicates again later."
 
     /** The accessibility hint on a tile. */
     const val KEEP_HINT = "Keep this copy"
@@ -233,7 +255,8 @@ object DuplicatesCopy {
     /** Said at a write's first bound. ⚠ No promise of an update: an abandoned write is watched by nothing. */
     val STILL_WAITING = DuplicatesReport(
         "Still Waiting for Tenshu Control",
-        "Tenshu Control hasn't answered yet. The change may still be made — open Duplicates again later to check.",
+        "Tenshu Control hasn't answered yet. The change may still be made. Open Duplicates again later to check.",
+        DuplicatesReportReason.StillWaiting,
     )
 
     /**
@@ -244,12 +267,14 @@ object DuplicatesCopy {
         "Couldn't Check the Copy to Keep",
         "Tenshu couldn't confirm that $name is still in your library, so nothing was removed. " +
             "Make sure Tenshu Control is running, then look again.",
+        DuplicatesReportReason.SurvivorUnconfirmed(name),
     )
 
     /** The set was not what the confirmation described any more. Nothing was written. */
     val CHANGED = DuplicatesReport(
         "These Copies Changed",
-        "The set isn't what it was when you chose. Nothing was removed — look again, then pick the copy to keep.",
+        "The set isn't what it was when you chose. Nothing was removed. Look again, then pick the copy to keep.",
+        DuplicatesReportReason.Changed,
     )
 
     /**
@@ -271,15 +296,15 @@ object DuplicatesCopy {
             }
             if (unfileable > 0) {
                 add(
-                    "${copies(unfileable)} can't go to the trash — Tenshu has no content record for " +
+                    "${copies(unfileable)} can't go to the trash. Tenshu has no content record for " +
                         "${if (unfileable == 1) "it" else "them"}, so only \"$PERMANENT_SWITCH\" can remove " +
                         "${if (unfileable == 1) "it" else "them"}.",
                 )
             }
             if (unconfirmed > 0) {
                 add(
-                    "Tenshu Control didn't answer for ${copies(unconfirmed)} — " +
-                        "${if (unconfirmed == 1) "it" else "they"} may still go; open Duplicates again later to check.",
+                    "Tenshu Control didn't answer for ${copies(unconfirmed)}. " +
+                        "${if (unconfirmed == 1) "It" else "They"} may still go. Open Duplicates again later to check.",
                 )
             }
             if (notTried > 0) {
@@ -296,7 +321,11 @@ object DuplicatesCopy {
         }
         // ⚠ "Open Duplicates again", not "try again": these copies stay locked on this screen.
         val advice = if (refused + unconfirmed > 0) " Make sure Tenshu Control is running, then open Duplicates again." else ""
-        return DuplicatesReport(title, parts.joinToString(" ") + advice)
+        return DuplicatesReport(
+            title,
+            parts.joinToString(" ") + advice,
+            DuplicatesReportReason.KeepFellShort(total, refused, unconfirmed, notTried, unfileable, permanently),
+        )
     }
 
     private fun files(count: Int) = if (count == 1) "1 file" else "$count files"

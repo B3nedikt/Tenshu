@@ -41,7 +41,7 @@ final class SyncCapsuleProbe: ObservableObject {
 
     /// `-photosSyncCapsuleLifetime`: who is still collecting the Kotlin flows.
     ///
-    /// One live observation holds two collectors of the scripted input (line and label). The script
+    /// One live observation holds one collector of the scripted input (`observeCopy`). The script
     /// records the count with the Library's mount alone, with a second mount added and then
     /// REMOVED while the scene stays active, after twenty observations of one model each cancelled
     /// by the next, and after that last one is cancelled. Then it publishes the live count while

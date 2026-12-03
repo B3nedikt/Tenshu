@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ContactInviteItem } from '@tenshu/sdk/contact'
 import { completeHandshake } from '../lib/proxy'
 import {
@@ -24,7 +25,8 @@ export function ContactCompletionDialog({
   onClose: () => void
   onDone: () => void
 }) {
-  const [name, setName] = useState(invite.claimedName.trim() || 'New contact')
+  const { t } = useTranslation()
+  const [name, setName] = useState(invite.claimedName.trim() || t('completion.newContact'))
   const [ownName, setOwnName] = useState(readOwnDisplayName())
   // ⚠⚠ A tick is about the claim it was made against, so it is stored AS that fingerprint and the
   // flag is derived during render. A claim that moves under the open dialog (a second inviter
@@ -55,7 +57,7 @@ export function ContactCompletionDialog({
     })
     if (result.outcome === 'completed') onDone()
     else {
-      setError(completionFailureCopy(result, 'accept'))
+      setError(completionFailureCopy(t, result, 'accept'))
       setBusy(null)
     }
   }
@@ -70,18 +72,17 @@ export function ContactCompletionDialog({
     })
     if (result.outcome === 'completed') onDone()
     else {
-      setError(completionFailureCopy(result, 'decline'))
+      setError(completionFailureCopy(t, result, 'decline'))
       setBusy(null)
     }
   }
 
   return (
-    <Dialog title="Confirm connection" onClose={onClose}>
+    <Dialog title={t('completion.title')} onClose={onClose}>
       <form onSubmit={accept} className="space-y-4">
         <div className="rounded-lg bg-surface px-3 py-2 text-sm">
           <p className="text-text-2">
-            Someone responded to your invite, calling themselves{' '}
-            <strong className="text-text">“{invite.claimedName || 'unnamed'}”</strong>.
+            {t('completion.responded', { name: invite.claimedName || t('completion.unnamed') })}
           </p>
           <p className="mt-1 font-mono text-xs text-text-2">
             {displayFingerprint(invite.claimedFingerprint)}
@@ -89,7 +90,7 @@ export function ContactCompletionDialog({
         </div>
 
         <label className="block text-sm">
-          <span className="text-text-2">Save them as</span>
+          <span className="text-text-2">{t('completion.saveAs')}</span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -98,7 +99,7 @@ export function ContactCompletionDialog({
         </label>
 
         <label className="block text-sm">
-          <span className="text-text-2">Your name (they&rsquo;ll see this)</span>
+          <span className="text-text-2">{t('completion.yourName')}</span>
           <input
             autoFocus={!ownName}
             value={ownName}
@@ -110,7 +111,7 @@ export function ContactCompletionDialog({
         {invite.claimedSas && (
           <div className="rounded-lg border border-line px-3 py-2.5 text-sm">
             <p className="text-text-2">
-              If you&rsquo;re together in person, check they see the same code:
+              {t('completion.together')}
             </p>
             <p className="my-1.5 text-center font-mono text-2xl tracking-[0.3em] text-text">
               {formatSas(invite.claimedSas)}
@@ -122,7 +123,7 @@ export function ContactCompletionDialog({
                 onChange={(e) => setConfirmedFingerprint(e.target.checked ? invite.claimedFingerprint : null)}
                 className="size-4 rounded border-line"
               />
-              The codes match (adds them as verified)
+              {t('completion.codesMatch')}
             </label>
           </div>
         )}
@@ -136,7 +137,7 @@ export function ContactCompletionDialog({
             onClick={decline}
             className="rounded-lg px-3 py-1.5 text-sm font-medium text-danger hover:bg-danger/10 disabled:opacity-50"
           >
-            {busy === 'decline' ? 'Declining…' : 'Decline'}
+            {busy === 'decline' ? t('common.declining') : t('common.decline')}
           </button>
           <button
             type="submit"
@@ -144,10 +145,10 @@ export function ContactCompletionDialog({
             className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
           >
             {busy === 'accept'
-              ? 'Connecting…'
+              ? t('completion.connecting')
               : sasConfirmed
-                ? 'Add verified contact'
-                : 'Add contact'}
+                ? t('completion.addVerified')
+                : t('completion.add')}
           </button>
         </div>
       </form>

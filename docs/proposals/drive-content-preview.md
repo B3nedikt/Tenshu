@@ -2,7 +2,8 @@
 
 **Status:** Phases 1 (routing) + 2 (PDF viewer) + 2b (PDF upload thumbnail) + 3 (video
 posters) + 4 (video playback) + D3 (open externally) + D4 (desktop HEIC viewer, §3.1)
-+ D5 (HEIC thumbnail generation, §3.2) SHIPPED. Opened from a maintainer
++ D5 (HEIC thumbnail generation, §3.2) SHIPPED. **One viewer for personal and shared files (§2.1)
+built 2026-11-24.** Opened from a maintainer
 discussion (2026-06-28) on closing the gap toward Dropbox/Drive-style in-app preview. Drive
 originally rendered **images only**; everything else fell back to a category icon. This doc
 introduced the type-routing seam that was missing, a lib-light **PDF** viewer, the (larger)
@@ -53,6 +54,38 @@ A still image, **a PDF page**, and **a video poster frame** are all just bitmaps
 **Video playback** is the one thing that does *not* reduce to a bitmap — it needs a real
 player and, more importantly, a different **byte-delivery** model (§5). That's where the
 actual cost is, not in the player UI.
+
+### 2.1 One viewer over a file source (2026-11-24)
+
+Every kind (image, PDF, video, text, none) opens in **one** viewer, `FilePreviewViewModel` + `FilePreviewScreen` on
+Android and desktop and `FileViewer` in `FilePreviewView.swift` on iOS, over a `FileSource`. It replaced the four
+personal viewers and the shared-folder `SharedFileViewModel` (maintainer decision 2026-11-23), which doubled every
+viewer change.
+
+- **The source decides how bytes load.** A shared file always streams, in reads of at most 256 KiB, and Control
+  serves the stream from its verified copy when it has one (`drive-streaming-preview.md` §3.6), so a member opens a
+  file offline. ⚠⚠ A personal file reads whole through `getRemoteFile`, as before: that is the read that caches the
+  bytes in Control's store for the next offline open. Streaming a personal image would bypass that cache. Video
+  streams for both where the platform can, and text reads its beginning from the stream. ⚠⚠ A personal text file with
+  no stream (offline) has no viewer and keeps the hand-off: reading it whole to cut it could exhaust the heap.
+- **The source decides which actions show.** `FileRole.OWNER` (a personal file): the file-actions sheet, and *Open in
+  another app* for any type. `FileRole.MEMBER` (a shared file): *Save a copy*, and *Open in another app* only for
+  passive types (`isInertSharedFile`). The model refuses an action its role lacks, whatever the screen offers.
+- **What the platform can draw is asked before any byte loads** (`FilePreviewSupport`): a video with no player, or a
+  HEIC with no decoder, is a kind with no viewer, which offers the hand-off. ⚠ `playVideo` is a function, asked only
+  for a video: on desktop it loads the platform player through the foreign-function API.
+- ⚠ A shared file's viewer closes when access ends, confirmed with Control first (`shared-realm-lifecycle.md` §5.3).
+  A personal one never watches for that.
+- ⚠ Every private copy (image, PDF, non-streamed video, save, open) goes through `SharedFileStore`, filed under its
+  realm (`""` for personal), deleted when the viewer goes and swept after an hour. The name it is written under is
+  always `safeSharedFileName`, while a personal file's title shows its real name.
+- A personal text file now has a text viewer; it used to reach the open-in-another-app fallback, so its owner keeps
+  that hand-off in the top bar. ⚠ A personal video that streams offers no hand-off, as before: it would read the
+  whole file into memory.
+- ⚠ A failed action (open, save) reports in its result only. It never turns a working viewer into an error.
+
+Pinned by `FilePreviewViewModelTest` (each new guard removed in turn goes red), `FilesScreenIntegrationTest` and
+`DriveFileViewerSurfaceTest` (iOS, on the route-1 runtime).
 
 ---
 

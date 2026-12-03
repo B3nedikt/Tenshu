@@ -4,9 +4,7 @@ import kotlinx.coroutines.cancel
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
 import org.tenshu.sync.client.runtimeIdentity
-import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncService
-import org.tenshu.sync.fencedServices
 import org.tenshu.sync.isControlHosted
 
 import app.tenshu.timeline.data.FileTimelineImporter
@@ -158,7 +156,8 @@ object TimelineLocalRuntime {
             wifiScope,
         )
         schemaAlerts.bindFence(
-            client.syncService.schemaFence().map { it?.fencedServices() ?: emptyList() },
+            // ⚠⚠ This runtime's own verdict, never the shared row: see `Base.ownSchemaFence`.
+            base.ownSchemaFence(),
             wifiScope,
         )
         val repository = TimelineProjectionRepository(

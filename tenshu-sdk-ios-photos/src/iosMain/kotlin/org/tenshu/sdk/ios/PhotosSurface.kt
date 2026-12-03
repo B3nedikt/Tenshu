@@ -27,6 +27,7 @@ import app.tenshu.photos.ui.screens.collections.CollectionsViewModel
 import app.tenshu.photos.ui.screens.collections.PersonPage
 import app.tenshu.photos.ui.screens.collections.SmartPage
 import app.tenshu.photos.ui.screens.collections.personPage
+import app.tenshu.photos.ui.screens.collections.mergeTarget
 import app.tenshu.photos.ui.screens.collections.CurrentRealm
 import app.tenshu.photos.ui.screens.collections.iosCollectionsSnapshotStore
 import app.tenshu.photos.ui.screens.collections.purge
@@ -211,6 +212,10 @@ object PhotosSurface {
      */
     fun personPage(state: CollectionsUiState, smartId: String, page: SmartPage): PersonPage =
         if (groupingRunsHere()) state.personPage(smartId, page) else PersonPage(null, null, null, null)
+
+    /** Who renaming [smartId] to [typed] would merge them into (IN-6 F6c.4), for the question asked first. */
+    fun mergeTarget(state: CollectionsUiState, smartId: String, typed: String): app.tenshu.photos.ui.screens.collections.MergeTarget? =
+        state.mergeTarget(smartId, typed)
 
     /**
      * The bytes a person's face is cut from (IN-6 F6a; `ios-face-grouping.md` F7): the preview at the

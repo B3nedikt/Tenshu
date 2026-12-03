@@ -66,6 +66,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tenshu.mia.data.MiaCapabilities
 import app.tenshu.mia.model.Hit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import app.tenshu.mia.ui.screens.chat.CITATION_THUMBNAIL_PX
+import app.tenshu.ui.image.decodeToImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.Image
 import app.tenshu.mia.model.MessageBody
 import app.tenshu.mia.model.MiaMessage
 import app.tenshu.mia.shared.resources.Res
@@ -134,6 +143,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
                         message,
                         onConfirm = viewModel::confirm,
                         onOpen = viewModel::openHit,
+                        loadPreview = viewModel::preview,
                         onChoose = viewModel::answer,
                         onAlternative = viewModel::alternative,
                         // ⚠ Focus alone leaves a phone's keyboard down when the field had it already
@@ -240,6 +250,8 @@ fun MessageRow(
     message: MiaMessage,
     onConfirm: (String) -> Unit = {},
     onOpen: (Hit) -> Unit = {},
+    /** A cited photo's thumbnail bytes, or `null` for the glyph (§27). History passes none. */
+    loadPreview: suspend (Hit) -> ByteArray? = { null },
     onChoose: (MessageBody.Clarification, MessageBody.Choice) -> Unit = { _, _ -> },
     onAlternative: (MessageBody.Confirmation, MessageBody.Choice) -> Unit = { _, _ -> },
     onOther: () -> Unit = {},
@@ -256,7 +268,7 @@ fun MessageRow(
                 is MessageBody.PhotoGrid -> PhotoGridCell(body)
                 is MessageBody.PlaceCard -> PlaceCardCell(body)
                 is MessageBody.DeviceAck -> DeviceAckCell(body)
-                is MessageBody.Citations -> CitationsCell(body, onOpen)
+                is MessageBody.Citations -> CitationsCell(body, onOpen, loadPreview)
                 is MessageBody.Confirmation ->
                     ConfirmationCell(body, interactive, onConfirm, onAlternative = { onAlternative(body, it) })
                 is MessageBody.Clarification ->
@@ -469,7 +481,11 @@ private fun PlaceCardCell(body: MessageBody.PlaceCard) {
  * to tell a right result from a right-looking one.
  */
 @Composable
-private fun CitationsCell(body: MessageBody.Citations, onOpen: (Hit) -> Unit) {
+private fun CitationsCell(
+    body: MessageBody.Citations,
+    onOpen: (Hit) -> Unit,
+    loadPreview: suspend (Hit) -> ByteArray? = { null },
+) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -488,11 +504,7 @@ private fun CitationsCell(body: MessageBody.Citations, onOpen: (Hit) -> Unit) {
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        glyphFor(hit.typeId),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    CitationLeading(hit, loadPreview)
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(hit.title, style = MaterialTheme.typography.bodyLarge)
@@ -505,6 +517,37 @@ private fun CitationsCell(body: MessageBody.Citations, onOpen: (Hit) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * A cited photo's thumbnail, or the row's glyph (`mia-query-layer.md` §27).
+ *
+ * ⚠ The glyph shows until the bytes arrive and stays when none do: a refusal, a missing thumbnail
+ * and a failed decode all look like the row did before thumbnails existed. Keyed on the target,
+ * so a recycled row never shows the previous row's photo.
+ */
+@Composable
+private fun CitationLeading(hit: Hit, loadPreview: suspend (Hit) -> ByteArray?) {
+    val thumbnail by produceState<ImageBitmap?>(initialValue = null, hit.target) {
+        value = withContext(Dispatchers.Default) {
+            loadPreview(hit)?.let { decodeToImageBitmap(it, maxEdge = CITATION_THUMBNAIL_PX) }
+        }
+    }
+    val image = thumbnail
+    if (image != null) {
+        Image(
+            bitmap = image,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.small),
+        )
+    } else {
+        Icon(
+            glyphFor(hit.typeId),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 

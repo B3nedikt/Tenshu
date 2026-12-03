@@ -1,13 +1,12 @@
 {
-  "about": "What scripts/store-push.sh needs beside the copy (store-presence-and-support-pages.md §2, docs/how-to/store-listings.md). `ios.screenshots`: the screens the App Store listing shows, in order, taken from screenshots.manifest.json by sha256 — never the support pages' whole set. `languages`: store locale → the manifest's language segment. `framed`: false takes the plain captures (<device>), true the framed renders (<device>framed, scripts/store-frame).",
+  "about": "What scripts/store-push.sh needs beside the copy (store-presence-and-support-pages.md §2, docs/how-to/store-listings.md). `ios.screenshots`: one entry per App Store device slot (iphone69, ipad13), each with its own screens in order, taken from screenshots.manifest.json by sha256 — never the support pages' whole set. The slots are independent: the iPhone may show a captioned story while the iPad keeps its plain captures. `framed`: false takes that device's plain captures (ios/<device>/…), true its framed or captioned renders (ios/<device>framed/…, scripts/store-frame or the marketing renderer). `languages`: store locale → the manifest's language segment; a slot's own `languages` overrides it for that slot.",
   "version": 1,
   "ios": {
     "bundleId": "app.tenshu.calendar.ios",
     "languages": {"en-US": "en", "de-DE": "en"},
     "screenshots": {
-      "devices": ["iphone69", "ipad13"],
-      "framed": false,
-      "screens": ["01-month", "02-agenda", "03-event", "04-new-event", "05-calendars", "06-edit-calendar"]
+      "iphone69": {"framed": true, "languages": {"de-DE": "de"}, "screens": ["01-month", "02-calendars", "04-import"]},
+      "ipad13": {"framed": false, "screens": ["01-month", "02-agenda", "03-event", "04-new-event", "05-calendars", "06-edit-calendar"]}
     }
   }
 }

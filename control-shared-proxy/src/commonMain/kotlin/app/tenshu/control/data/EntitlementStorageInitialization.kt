@@ -81,6 +81,45 @@ fun ExecutionContext.initEntitlementStorage(
     // verification — the historical behaviour, and what tests/fakes get.
     verifyEd25519: ((publicKey: ByteArray, message: ByteArray, signature: ByteArray) -> Boolean)? = null,
 ) {
+    initEntitlementStorageReading(
+        provider = provider,
+        ownerId = ownerId,
+        scope = scope,
+        now = now,
+        isRelease = isRelease,
+        recordCredentialProvider = recordCredentialProvider,
+        usageReader = usageReader,
+        verifyEd25519 = verifyEd25519,
+    )
+    initEntitlementStorageWriting(
+        accountFlow = accountFlow,
+        ownerId = ownerId,
+        scope = scope,
+        now = now,
+        mintClient = mintClient,
+        redeemedFlow = redeemedFlow,
+    )
+}
+
+/**
+ * The **reader** half of [initEntitlementStorage]: the trust set, then the observer and seed that
+ * derive [provider]'s figures from the stored entitlement.
+ *
+ * ⚠⚠ Per context. The observer sees only saves made through the context it is registered on, and
+ * an entitlement that syncs in is saved through the context that ingests. A context without this
+ * half leaves the figures, and so the storage gate, where they were.
+ */
+fun ExecutionContext.initEntitlementStorageReading(
+    provider: EntitlementStorageProvider,
+    ownerId: () -> String?,
+    scope: CoroutineScope,
+    now: () -> Long,
+    // See [initEntitlementStorage]: no default on purpose.
+    isRelease: Boolean,
+    recordCredentialProvider: EntitlementRecordCredentialProvider? = null,
+    usageReader: (suspend () -> Pair<Long, Long?>?)? = null,
+    verifyEd25519: ((publicKey: ByteArray, message: ByteArray, signature: ByteArray) -> Boolean)? = null,
+) {
     // Before the reader below: its first seed verifies against whatever is in force by then.
     val extraIssuer = EntitlementSignature.trustBuildConfiguredIssuer(isRelease)
     // ⚠ The only place a build with the variable differs VISIBLY from one without: both run
@@ -121,6 +160,23 @@ fun ExecutionContext.initEntitlementStorage(
             )
         },
     )
+}
+
+/**
+ * The **writer** half of [initEntitlementStorage]: the collectors that mint and renew the owner's
+ * entitlement from [accountFlow] and persist a redeemed grant.
+ *
+ * ⚠ Per process. Each call starts its own collectors and its own renewal loop on [scope], and one
+ * set is enough for a process: the account and the redeemed grants are process singletons.
+ */
+fun ExecutionContext.initEntitlementStorageWriting(
+    accountFlow: Flow<PublisherAccount?>,
+    ownerId: () -> String?,
+    scope: CoroutineScope,
+    now: () -> Long,
+    mintClient: EntitlementMintClient,
+    redeemedFlow: Flow<EntitlementSignature.SignedEntitlement> = emptyFlow(),
+) {
     initEntitlementWriter(
         intents = accountFlow.map { account ->
             account?.let {

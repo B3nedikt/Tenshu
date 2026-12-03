@@ -1,6 +1,8 @@
 package org.tenshu.core.ingest
 
+import org.tenshu.core.InvalidParameter
 import org.tenshu.core.Operation
+import org.tenshu.core.TError
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.asTaskInteractor
@@ -38,5 +40,18 @@ interface PickSecurityScopedFolder : Operation {
             returnType = TString.Schema.toType(),
             traits = listOf(IoOperation.Schema, TerminalOperation.Schema),
         )
+    }
+
+    /**
+     * The user chose Tenshu Drive's own location, which is already in the realm. Travels as
+     * [InvalidParameter], so it adds no wire type and an older Drive reads it as a failed pick.
+     */
+    object Refusal {
+        const val FOLDER = "$ID/folder"
+        const val OWN_DRIVE_LOCATION = "own-drive-location"
+
+        fun isOwnDriveLocation(error: TError): Boolean =
+            error is InvalidParameter && error.name.get() == FOLDER &&
+                error.reason.get() == OWN_DRIVE_LOCATION
     }
 }

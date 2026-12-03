@@ -29,20 +29,25 @@ struct TimelineRouteMapCard: View {
     var height: CGFloat = 200
 
     var body: some View {
-        TenshuRouteMap(
-            route: route.map {
-                BasemapCoord(latitude: $0.latitude, longitude: $0.longitude, zoom: 14.5)
-            },
-            colorHex: accent.basemapHex,
-            regionBundlePath: regionBundlePath
-        ) {
-            // No tiles at all → the schematic sketch this screen shipped before the map landed. The
-            // shape of the walk still reads; only the geography is missing.
-            RouteSketch(route: route, color: accent).padding(20)
+        // The first-use map question (§7a), under the map it is about. Draws nothing once answered.
+        VStack(spacing: 12) {
+            TenshuRouteMap(
+                route: route.map {
+                    BasemapCoord(latitude: $0.latitude, longitude: $0.longitude, zoom: 14.5)
+                },
+                colorHex: accent.basemapHex,
+                regionBundlePath: regionBundlePath,
+                expandsWhenElected: true
+            ) {
+                // No tiles at all → the schematic sketch this screen shipped before the map landed. The
+                // shape of the walk still reads; only the geography is missing.
+                RouteSketch(route: route, color: accent).padding(20)
+            }
+            .frame(height: height)
+            .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 20))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            MapChoiceCard(appName: "Timeline")
         }
-        .frame(height: height)
-        .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 20))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -60,20 +65,24 @@ struct TimelinePlaceMapCard: View {
     var height: CGFloat = 160
 
     var body: some View {
-        TenshuPointMap(
-            center: BasemapCoord(
-                latitude: Double(latE7) / 1e7,
-                longitude: Double(lngE7) / 1e7,
-                zoom: 14.5
-            ),
-            pinTint: accent,
-            regionBundlePath: regionBundlePath
-        ) {
-            Rectangle().fill(soft)
+        // The first-use map question (§7a), under the map it is about. Draws nothing once answered.
+        VStack(spacing: 12) {
+            TenshuPointMap(
+                center: BasemapCoord(
+                    latitude: Double(latE7) / 1e7,
+                    longitude: Double(lngE7) / 1e7,
+                    zoom: 14.5
+                ),
+                pinTint: accent,
+                regionBundlePath: regionBundlePath
+            ) {
+                Rectangle().fill(soft)
+            }
+            .frame(height: height)
+            .background(soft, in: RoundedRectangle(cornerRadius: 20))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            MapChoiceCard(appName: "Timeline")
         }
-        .frame(height: height)
-        .background(soft, in: RoundedRectangle(cornerRadius: 20))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 }
 

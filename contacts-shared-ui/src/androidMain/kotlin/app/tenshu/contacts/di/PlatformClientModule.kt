@@ -32,6 +32,8 @@ import org.tenshu.files.util.SharedMemoryCache
  * without these and every routed read came back absent.
  */
 val platformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     single { ParcelFileDescriptorCache() }
     single { SharedMemoryCache() }
     single<TComponent>(named(ParcelFileDescriptorCache.ID)) { get<ParcelFileDescriptorCache>() }

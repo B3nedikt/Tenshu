@@ -1,5 +1,7 @@
+import Combine
 import SwiftUI
 import TenshuSdk
+import UIKit
 
 // The Activity tab (home-and-mia-apps.md §3): the chronological feed with a kind filter and day
 // grouping. Filtering is view-local (the same events stream the shared VM exposes); rows format
@@ -11,6 +13,7 @@ import TenshuSdk
 struct ActivityView: View {
     @StateObject private var model = ActivityModel()
     @State private var filter: ActivityKind? = nil
+    @State private var clock = ActivityClock.now
 
     var body: some View {
         Group {
@@ -25,7 +28,7 @@ struct ActivityView: View {
                         ForEach(groups, id: \.day) { group in
                             Section(group.label) {
                                 ForEach(group.events, id: \.id) { event in
-                                    EventRow(event: event)
+                                    EventRow(event: event, timeZoneId: clock.timeZoneId)
                                 }
                             }
                         }
@@ -43,7 +46,11 @@ struct ActivityView: View {
             }
             .pickerStyle(.menu)
         }
-        .task { await model.observe() }
+        .onReceive(ActivityClock.changes) { _ in clock = .now }
+        .task {
+            clock = .now
+            await model.observe()
+        }
     }
 
     /// The same three sentences the Compose screen uses.
@@ -66,13 +73,16 @@ struct ActivityView: View {
     private func groupedByDay() -> [DayGroup] {
         let events = (model.state?.events ?? []).filter { filter == nil || $0.kind == filter }
         let calendar = Calendar.current
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: clock.day)
         var groups: [DayGroup] = []
         for event in events {
             let date = event.date
             let day = calendar.startOfDay(for: date)
             let key = ISO8601DateFormatter().string(from: day)
-            let label: String = calendar.isDateInToday(date) ? "Today"
-                : calendar.isDateInYesterday(date) ? "Yesterday"
+            // ⚠ Against `clock`, not `isDateInToday`: only a stored value makes SwiftUI redraw
+            // these labels when the date changes under an open screen.
+            let label: String = calendar.isDate(date, inSameDayAs: clock.day) ? "Today"
+                : yesterday.map { calendar.isDate(date, inSameDayAs: $0) } == true ? "Yesterday"
                 : date.formatted(date: .abbreviated, time: .omitted)
             if groups.last?.day == key {
                 groups[groups.count - 1] = DayGroup(day: key, label: label, events: groups.last!.events + [event])
@@ -86,6 +96,7 @@ struct ActivityView: View {
 
 private struct EventRow: View {
     let event: ActivityEvent
+    let timeZoneId: String
 
     var body: some View {
         HStack(spacing: 12) {
@@ -95,11 +106,17 @@ private struct EventRow: View {
                 Text(event.detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Text(event.date.formatted(date: .omitted, time: .shortened))
+            Text(event.date.formatted(timeStyle))
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 2)
+    }
+
+    private var timeStyle: Date.FormatStyle {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = TimeZone(identifier: timeZoneId) ?? .current
+        return style
     }
 
     private var symbol: String {
@@ -116,6 +133,29 @@ private struct EventRow: View {
 // the epoch accessor is called on the property, so only `ActivityEvent` is spelled out.
 extension ActivityEvent {
     var date: Date { Date(timeIntervalSince1970: Double(at.toEpochMilliseconds()) / 1000) }
+}
+
+/// The day and zone the feed is labelled in, re-read whenever the system says either may have moved.
+private struct ActivityClock: Equatable {
+    let day: Date
+    let timeZoneId: String
+
+    static var now: ActivityClock {
+        NSTimeZone.resetSystemTimeZone()
+        let calendar = Calendar.current
+        return ActivityClock(day: calendar.startOfDay(for: Date()), timeZoneId: calendar.timeZone.identifier)
+    }
+
+    /// Delivered on main because `NSCalendarDayChanged` is posted on an arbitrary thread.
+    static let changes: AnyPublisher<Void, Never> = Publishers.MergeMany(
+        NotificationCenter.default.publisher(for: .NSCalendarDayChanged),
+        NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange),
+        NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification),
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+    )
+    .map { _ in () }
+    .receive(on: DispatchQueue.main)
+    .eraseToAnyPublisher()
 }
 
 @MainActor

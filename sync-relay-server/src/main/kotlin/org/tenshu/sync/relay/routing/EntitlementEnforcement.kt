@@ -4,6 +4,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
 import org.slf4j.LoggerFactory
+import org.tenshu.core.common.RelayRefusal
 import org.tenshu.core.common.security.EntitlementTokenVerifier
 import org.tenshu.sync.relay.logId
 import org.tenshu.sync.relay.auth.RelayEntitlementVerifier
@@ -106,7 +107,12 @@ internal suspend fun resolveEntitlement(
     verifier: RelayEntitlementVerifier?,
     enforce: Boolean,
 ): EntitlementOutcome {
-    if (!enforce || verifier == null) return EntitlementOutcome.Allowed(quotaBytes = null)
+    if (verifier == null) return EntitlementOutcome.Allowed(quotaBytes = null)
+    if (!enforce) {
+        // Nothing is gated, but a closure on this relay still needs to know whose account this is.
+        verifier.observeUngatedToken(call, ownerId)
+        return EntitlementOutcome.Allowed(quotaBytes = null)
+    }
 
     // 1. Bearer token (`X-Entitlement`) — the strict, single-purpose path. If present, its answer is
     //    final; we never fall through to the proof header on a bad token.
@@ -149,7 +155,7 @@ internal suspend fun resolveEntitlement(
                     )
                     call.respond(
                         HttpStatusCode.Forbidden,
-                        mapOf("error" to "entitlement_owner_mismatch"),
+                        mapOf("error" to RelayRefusal.ENTITLEMENT_OWNER_MISMATCH),
                     )
                     EntitlementOutcome.Rejected
                 } else {
@@ -166,6 +172,7 @@ internal suspend fun resolveEntitlement(
                     // Drift between the two is prevented structurally instead: commerce and the
                     // relay now read the same `StorageTiers` table, so for a catalogue tier the
                     // minted claim and a relay lookup agree by construction.
+                    verifier.observeAccountWitness(call, ownerId, result.claims)
                     EntitlementOutcome.Allowed(quotaBytes = result.claims.quotaBytes)
                 }
             }
@@ -200,6 +207,7 @@ internal suspend fun resolveEntitlement(
                     call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to "entitlement_invalid"))
                     EntitlementOutcome.Rejected
                 } else {
+                    verifier.observeProof(call, ownerId, result)
                     EntitlementOutcome.Allowed(quotaBytes = result.quotaBytes)
                 }
             }

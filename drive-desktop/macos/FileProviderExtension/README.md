@@ -82,7 +82,7 @@ What was measured on 2026-10-04, and what was not:
   General → Login Items & Extensions → File Providers; until then the mount exists and every
   listing times out. A domain registered later the same day came up enabled, so this may have
   been a consequence of the failed attempts before it rather than the default.
-  `fileproviderctl dump app.tenshu.drive.fileprovider` shows the state.
+  `fileproviderctl dump app.tenshu.drive.ios.fileprovider` shows the state.
 
 ⚠ `log` is a zsh builtin — use `/usr/bin/log show …` or the predicate is rejected with
 "too many arguments" and you read an empty log as "nothing happened".
@@ -110,7 +110,7 @@ domain registered:
 
 - **"Server unreachable" is sticky.** After the extension reports it, the system stops calling
   for minutes — so a brief failure looks like a long outage. `fileproviderctl dump
-  app.tenshu.drive.fileprovider` shows the last error and the `next:` retry time; the time the
+  app.tenshu.drive.ios.fileprovider` shows the last error and the `next:` retry time; the time the
   extension last actually *tried* is in the log (`/usr/bin/log show --predicate 'process ==
   "TenshuFileProvider"'`), not in that dump.
 - **The error names the cause.** `BridgeClient` waits ~7 s for a socket nobody is listening on

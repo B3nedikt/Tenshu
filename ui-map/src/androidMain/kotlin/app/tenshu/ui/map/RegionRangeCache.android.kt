@@ -1,7 +1,7 @@
 package app.tenshu.ui.map
 
+import app.tenshu.diagnostics.Diagnostics
 import app.tenshu.vectortile.PmtilesDirectory
-import android.util.Log
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -139,9 +139,6 @@ internal class RegionRangeCache private constructor(
         resident[start] = bytes.size.toLong()
     }
 
-    /** Bytes currently resident — what the cache saved us re-fetching, for the `MapStream` log line. */
-    fun residentBytes(): Long = resident.values.sum()
-
     /** Records this cache as used *now*, so the budget's LRU reflects reads as well as fetches. */
     private fun touch() {
         runCatching { File(dir, USED_NAME).writeText(System.currentTimeMillis().toString()) }
@@ -182,15 +179,17 @@ internal class RegionRangeCache private constructor(
             totalSize: Long,
         ): RegionRangeCache = synchronized(open) {
             val key = cacheDirFor(regionId, totalSize)
-            val cache = open.getOrPut(key) {
-                val root = File(cacheRoot, ROOT)
+            val root = File(cacheRoot, ROOT)
+            // ⚠ Keyed by full path: the same region under two roots is two caches.
+            val cache = open.getOrPut(File(root, key).absolutePath) {
                 // Evict other builds of the same region (a new bundle → a new size → a new dir).
                 val prefix = "${safe(regionId)}_"
                 root.listFiles()
                     ?.filter { it.isDirectory && it.name.startsWith(prefix) && it.name != key }
-                    ?.forEach {
-                        Log.d("MapStream", "evicting stale region cache ${it.name}")
-                        it.deleteRecursively()
+                    ?.forEach { stale ->
+                        // ⚠ No directory name here: it carries the region id, and this log can be uploaded.
+                        Diagnostics.i("mapstream", "evicted a stale region cache", code = "mapstream_stale_evicted")
+                        stale.deleteRecursively()
                     }
                 enforceCeiling(root, opening = key)
                 RegionRangeCache(File(root, key).apply { mkdirs() }, totalSize).also { it.load() }
@@ -223,20 +222,24 @@ internal class RegionRangeCache private constructor(
                         lastUsedMs = lastUsedOf(dir),
                         // Pinned: a live instance would be left claiming bytes that are gone, and the
                         // directory we are about to open is about to be written to.
-                        evictable = dir.name != opening && !open.containsKey(dir.name),
+                        evictable = dir.name != opening && !open.containsKey(dir.absolutePath),
                     )
                 },
             )
             if (evict.isEmpty()) return
             // Named, never silent: a cap that quietly deletes reads as "the cache just isn't working".
-            Log.d("MapStream", "cache over ${REGION_CACHE_CEILING_BYTES}B — evicting ${evict.joinToString()}")
+            Diagnostics.i(
+                tag = "mapstream",
+                message = "cache over ${REGION_CACHE_CEILING_BYTES}B; evicted ${evict.size} region(s)",
+                code = "mapstream_ceiling_evicted",
+            )
             evict.forEach { File(root, it).deleteRecursively() }
         }
 
         /**
          * Resident bytes for a cache directory read straight from its manifest — the same rule [load]
-         * applies, keyed by start so a re-fetched range counts once, so the budget and the `MapStream`
-         * log line can never disagree.
+         * applies, keyed by start so a re-fetched range counts once, so a restart and a live
+         * cache count the same bytes.
          *
          * ⚠ Logical bytes, slightly under true disk use (the filesystem allocates whole blocks per
          * populated range). Under-counting is the safe direction for a cache: it evicts a little later

@@ -22,19 +22,24 @@ struct WorkoutRouteMapView: View {
     var height: CGFloat = 200
 
     var body: some View {
-        TenshuRouteMap(
-            route: route.map {
-                BasemapCoord(latitude: $0.latitude, longitude: $0.longitude, zoom: 14.5)
-            },
-            colorHex: Color.accentColor.basemapHex
-        ) {
-            RoutePathView(points: sketchFallback)
+        // The first-use map question (§7a), under the map it is about. Draws nothing once answered.
+        VStack(spacing: 12) {
+            TenshuRouteMap(
+                route: route.map {
+                    BasemapCoord(latitude: $0.latitude, longitude: $0.longitude, zoom: 14.5)
+                },
+                colorHex: Color.accentColor.basemapHex,
+                expandsWhenElected: true
+            ) {
+                RoutePathView(points: sketchFallback)
+            }
+            .frame(height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
+            MapChoiceCard(appName: "Fit")
         }
-        .frame(height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .background(
-            Color(.secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 16)
-        )
     }
 }

@@ -5,6 +5,7 @@
 // The roster and its order are the support hub's (support-pages/hub.ts HUB_APPS), so the two
 // carousels list the same apps the same way. Where an app links: landingAppHref, the one place.
 import { APP_ICON_IDS, HUB_APPS, HUB_SHOT_PLATFORM, appIcon, type HubApp } from '../../../support-pages/hub.ts'
+import { STORIES, STORY_DEVICE } from '../../../support-pages/stories.ts'
 import type { CarouselIcon, CarouselImage, CarouselShot, CarouselVariant, ShotPlatform } from './carouselModel'
 
 /**
@@ -36,6 +37,8 @@ export type ScreenRef =
   | { readonly screen: string; readonly framed?: true; readonly landing?: true; readonly device?: string }
 
 const landing = (screen: string): ScreenRef => ({ screen, landing: true })
+/** An app's story frames (support-pages/stories.ts), the same ones its page shows. */
+const story = (app: string): readonly ScreenRef[] => STORIES[app]!.map(({ screen }) => ({ screen, device: STORY_DEVICE }))
 
 export interface PlatformScreens {
   readonly android: readonly ScreenRef[]
@@ -48,18 +51,18 @@ export interface PlatformScreens {
  * unpublished capture silently disables that platform's switch rather than failing the build.
  */
 export const LANDING_SCREENS: Readonly<Record<string, PlatformScreens>> = {
-  control: { android: ['01-welcome', '06-settings'], ios: ['01-welcome', '06-settings'] },
+  control: { android: story('control'), ios: ['01-welcome', '06-settings'] },
   drive: {
-    android: [landing('01-files'), landing('02-photos'), landing('03-preview')],
+    android: story('drive'),
     ios: [landing('01-files'), landing('02-photos'), landing('03-preview')],
   },
   photos: {
-    android: [landing('01-library'), landing('02-album'), landing('03-viewer')],
+    android: story('photos'),
     ios: [landing('01-library'), landing('02-album'), landing('03-viewer')],
   },
-  fit: { android: ['01-home', '03-workout', '06-sleep'], ios: ['01-home', '03-workout', '06-sleep'] },
-  calendar: { android: ['01-month', '07-week', '02-agenda'], ios: ['01-month', '02-agenda', '03-event'] },
-  contacts: { android: ['01-contacts', '02-contact', '04-duplicates'], ios: ['01-contacts', '02-contact', '04-duplicates'] },
+  fit: { android: story('fit'), ios: ['01-home', '03-workout', '06-sleep'] },
+  calendar: { android: story('calendar'), ios: ['01-month', '02-agenda', '03-event'] },
+  contacts: { android: story('contacts'), ios: ['01-contacts', '02-contact', '04-duplicates'] },
 }
 
 const NO_SCREENS: PlatformScreens = { android: [], ios: [] }
@@ -143,9 +146,11 @@ const MANIFESTS: Readonly<Record<string, ShotManifest>> = Object.fromEntries(
 )
 
 /** The device the captures come from on each platform (support-pages/generate.ts SUPPORT_DEVICE). */
-const DEVICE: Readonly<Record<ShotPlatform, string>> = { android: 'phone', ios: 'iphone69' }
+const DEVICE: Readonly<Record<PhonePlatform, string>> = { android: 'phone', ios: 'iphone69' }
 /** Whose bezel a pre-framed capture on that platform carries. */
-const VENDOR: Readonly<Record<ShotPlatform, 'apple' | 'google'>> = { android: 'google', ios: 'apple' }
+const VENDOR: Readonly<Record<PhonePlatform, 'apple' | 'google'>> = { android: 'google', ios: 'apple' }
+/** The landing page's platforms: the phones (the Mac and Web sets are an app page's alone). */
+type PhonePlatform = Exclude<ShotPlatform, 'mac' | 'web'>
 
 /** Captures in [lang], or English where that language has none of a screen (as on the support pages). */
 export function landingShots(
@@ -154,7 +159,7 @@ export function landingShots(
   lang: string,
   alt: string,
   manifests: Readonly<Record<string, ShotManifest>> = MANIFESTS,
-  platform: ShotPlatform = HUB_SHOT_PLATFORM,
+  platform: PhonePlatform = HUB_SHOT_PLATFORM,
 ): CarouselShot[] {
   const manifest = manifests[app]
   const platformDevice = DEVICE[platform]

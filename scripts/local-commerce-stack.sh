@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
-# Bring the whole Tenshu backend plane up on this machine: the sync relay + the commerce
-# issuer, wired to each other, with entitlement enforcement ON from the first second.
+# Bring the whole Tenshu backend plane up on this machine: the sync relay, the commerce
+# issuer and the mail server, wired to each other, with entitlement enforcement ON from the
+# first second. The mail server checks senders against the same issuer key the relay does.
 #
 # This is CE-1 of `docs/proposals/commerce-end-to-end-dry-run.md` — the thing that makes the
 # end-to-end flow demonstrable without a droplet. The existing
 # `docs/how-to/reset-and-commerce-test.md` runbook stays for *deployed* instances.
 #
-#   ./scripts/local-commerce-stack.sh            # up (Ctrl-C to stop both)
+#   ./scripts/local-commerce-stack.sh            # up (Ctrl-C to stop all three)
 #   ./scripts/local-commerce-stack.sh --reset    # wipe local state first (fresh realm + accounts)
 #   ./scripts/local-commerce-stack.sh --no-enforce   # relay accepts unentitled writes
 #   STRIPE_MODE=real ./scripts/local-commerce-stack.sh   # opt out of the dev payment rail
 #   WEB_APP_ORIGIN=http://localhost:4173 ./scripts/local-commerce-stack.sh  # a different apex origin
+#   TENSHU_LOCAL_SWEEP_MODE=armed TENSHU_LOCAL_CONTENT_GRACE_MS=60000 TENSHU_LOCAL_SWEEP_INTERVAL_MS=30000 \
+#     ./scripts/local-commerce-stack.sh   # the relay frees deleted content after 1 min (default: never)
+#   TENSHU_LOCAL_REALM_STOP_HOLD_MS=120000 TENSHU_LOCAL_REALM_STOP_SWEEP_INTERVAL_MS=15000 \
+#     ./scripts/local-commerce-stack.sh   # a stopped share is erased after 2 min instead of 7 days (SL-6)
+#   TENSHU_LOCAL_ACCOUNT_CLOSURE_GRACE_MS=300000 ./scripts/local-commerce-stack.sh
+#     # a closed account's realms are erased 5 min after the closure time instead of 30 days (SL-7).
+#     # ⚠ A self-service deletion's closure time is rounded up to the day, so the erasure lands after midnight,
+#     # unless TENSHU_LOCAL_ACCOUNT_CLOSURE_DUE_ROUNDING_MS (dev commerce only) rounds to less: 60000 = to the minute.
+#     # TENSHU_LOCAL_ACCOUNT_CLOSURE_RECLAIM (default true) and TENSHU_LOCAL_CONTESTED_MINT (default false) are forwarded too.
 #
 # Then, in another terminal:
 #   ./scripts/run-control-desktop-local-commerce.sh
@@ -64,11 +74,15 @@ for arg in "$@"; do
 done
 
 # Bind on all interfaces so an Android emulator (10.0.2.2) or a second device on the LAN can
-# reach both planes — the second-device leg of the dry run needs it. Override for a stricter run.
+# reach every server — the second-device leg of the dry run needs it. Override for a stricter run.
 RELAY_BIND="${TENSHU_LOCAL_BIND:-0.0.0.0}"
 COMMERCE_BIND="${TENSHU_LOCAL_BIND:-0.0.0.0}"
 RELAY_PORT="${TENSHU_LOCAL_RELAY_PORT:-8080}"
 COMMERCE_PORT="${TENSHU_LOCAL_COMMERCE_PORT:-8081}"
+# The mail server (`docs/proposals/mail-private-email-service.md` §3.5). 8083, because 8082 is
+# the commerce admin console below.
+MAIL_BIND="${TENSHU_LOCAL_BIND:-0.0.0.0}"
+MAIL_PORT="${TENSHU_LOCAL_MAIL_PORT:-8083}"
 # The admin console stays on loopback even locally — it is the one surface that shows A28 PII
 # and the A30 ownerId↔email join in the clear, and that posture is worth keeping muscle memory for.
 ADMIN_PORT="${TENSHU_LOCAL_ADMIN_PORT:-8082}"
@@ -83,24 +97,26 @@ fi
 mkdir -p "$STATE"
 RELAY_LOG="$STATE/relay.log"
 COMMERCE_LOG="$STATE/commerce.log"
+MAIL_LOG="$STATE/mail.log"
 
-# --- 1. Build both fat jars --------------------------------------------------------------
-# --configure-on-demand: only the two server modules and their deps get configured. Besides
+# --- 1. Build the fat jars ----------------------------------------------------------------
+# --configure-on-demand: only the three server modules and their deps get configured. Besides
 # being faster, it keeps this script independent of app-module toolchains — configuring the
 # whole repo drags in :control-desktop's JDK 25 requirement, which has nothing to do with
 # standing up a backend.
 echo "==> Building fat jars (incremental after the first run)"
-./gradlew --quiet --configure-on-demand :commerce-service:buildFatJar :sync-relay-server:buildFatJar
+./gradlew --quiet --configure-on-demand :commerce-service:buildFatJar :sync-relay-server:buildFatJar :mail-server:buildFatJar
 
 COMMERCE_JAR="$ROOT/commerce-service/build/libs/commerce-service-all.jar"
 RELAY_JAR="$ROOT/sync-relay-server/build/libs/sync-relay-server-all.jar"
-for jar in "$COMMERCE_JAR" "$RELAY_JAR"; do
+MAIL_JAR="$ROOT/mail-server/build/libs/mail-server-all.jar"
+for jar in "$COMMERCE_JAR" "$RELAY_JAR" "$MAIL_JAR"; do
   [ -f "$jar" ] || { echo "missing $jar — did buildFatJar succeed?" >&2; exit 1; }
 done
 
 PIDS=()
 # ⚠ This only runs on a normal exit / Ctrl-C. If you background this script and SIGKILL it, the
-# trap never fires and the two servers outlive it — kill them by pid in that case. Escalate to
+# trap never fires and the servers outlive it — kill them by pid in that case. Escalate to
 # -9 after a grace period so a wedged JVM doesn't leave the ports bound for the next run.
 cleanup() {
   echo
@@ -172,6 +188,11 @@ env -i \
   ADMIN_TOKEN="$ADMIN_TOKEN" \
   REDEMPTION_CODES="$REDEMPTION_CODES" \
   DATABASE_URL="$COMMERCE_DB" \
+  REALM_RELEASE_RELAY_URL="http://127.0.0.1:$RELAY_PORT/sync/realm/delete" \
+  ACCOUNT_CLOSURE_SWEEP_MINUTES="${TENSHU_LOCAL_RELEASE_SWEEP_MINUTES:-1}" \
+  ACCOUNT_CLOSURE_RELAY_URL="http://127.0.0.1:$RELAY_PORT/sync/account/closure" \
+  ACCOUNT_CLOSURE_CONTESTED_MINT="${TENSHU_LOCAL_CONTESTED_MINT:-false}" \
+  ACCOUNT_CLOSURE_DUE_ROUNDING_MS="${TENSHU_LOCAL_ACCOUNT_CLOSURE_DUE_ROUNDING_MS:-}" \
   java -jar "$COMMERCE_JAR" >>"$COMMERCE_LOG" 2>&1 &
 PIDS+=($!)
 
@@ -204,10 +225,34 @@ env -i \
   BLOB_DIR="$STATE/relay-blobs" \
   ENTITLEMENT_ISSUER_PUBKEY="$ISSUER_PUBKEY" \
   ENTITLEMENT_ENFORCE="$ENFORCE" \
+  CONTENT_SWEEP_MODE="${TENSHU_LOCAL_SWEEP_MODE:-off}" \
+  CONTENT_GRACE_MS="${TENSHU_LOCAL_CONTENT_GRACE_MS:-900000}" \
+  CONTENT_SWEEP_INTERVAL_MS="${TENSHU_LOCAL_SWEEP_INTERVAL_MS:-300000}" \
+  REALM_STOP_HOLD_MS="${TENSHU_LOCAL_REALM_STOP_HOLD_MS:-604800000}" \
+  REALM_STOP_SWEEP_INTERVAL_MS="${TENSHU_LOCAL_REALM_STOP_SWEEP_INTERVAL_MS:-600000}" \
+  ACCOUNT_CLOSURE_RECLAIM="${TENSHU_LOCAL_ACCOUNT_CLOSURE_RECLAIM:-true}" \
+  ACCOUNT_CLOSURE_GRACE_MS="${TENSHU_LOCAL_ACCOUNT_CLOSURE_GRACE_MS:-}" \
   java -jar "$RELAY_JAR" >>"$RELAY_LOG" 2>&1 &
 PIDS+=($!)
 
-# --- 5. Wait for both to answer ----------------------------------------------------------
+# --- 4b. Mail server, verifying senders against the same key -----------------------------
+# ⚠ No DEV_MODE here, on purpose: with the issuer key set the server takes only a real
+# entitlement token for sending, which is the path a deployed one runs. Collecting needs no
+# credential at all. sqlite, so queued mail survives a restart of the stack.
+# ⚠ Like the relay above it gets no ENTITLEMENT_ISSUER_KEY_ID, because commerce is started with
+# no SIGNING_KEY_ID. Give commerce one and both verifiers need it.
+echo "==> Starting mail server on $MAIL_BIND:$MAIL_PORT"
+: > "$MAIL_LOG"
+env -i \
+  PATH="$PATH" HOME="$HOME" \
+  BIND_HOST="$MAIL_BIND" \
+  PORT="$MAIL_PORT" \
+  DATABASE_URL="jdbc:sqlite:$STATE/mail.db" \
+  ENTITLEMENT_ISSUER_PUBKEY="$ISSUER_PUBKEY" \
+  java -jar "$MAIL_JAR" >>"$MAIL_LOG" 2>&1 &
+PIDS+=($!)
+
+# --- 5. Wait for all three to answer -----------------------------------------------------
 wait_for_http() {
   local name="$1" url="$2" pid="$3"
   for _ in $(seq 1 60); do
@@ -220,6 +265,7 @@ wait_for_http() {
 }
 wait_for_http "commerce" "http://127.0.0.1:$COMMERCE_PORT/" "${PIDS[0]}" || { tail -20 "$COMMERCE_LOG" >&2; exit 1; }
 wait_for_http "relay" "http://127.0.0.1:$RELAY_PORT/" "${PIDS[1]}" || { tail -20 "$RELAY_LOG" >&2; exit 1; }
+wait_for_http "mail" "http://127.0.0.1:$MAIL_PORT/" "${PIDS[2]}" || { tail -20 "$MAIL_LOG" >&2; exit 1; }
 
 cat <<BANNER
 
@@ -228,6 +274,7 @@ cat <<BANNER
 
   relay      http://127.0.0.1:$RELAY_PORT      (enforce=$ENFORCE, sqlite at $STATE/relay.db)
   commerce   http://127.0.0.1:$COMMERCE_PORT      (dev issuer, redemption code: ${REDEMPTION_CODES%%:*})
+  mail       http://127.0.0.1:$MAIL_PORT      (real sender check against the issuer key, sqlite at $STATE/mail.db)
   payments   ${STRIPE_MODE:-fake} rail — 'Get more storage' opens a local confirm page, no Stripe account needed
   admin      http://127.0.0.1:$ADMIN_PORT/admin/users
              curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:$ADMIN_PORT/admin/users
@@ -238,16 +285,21 @@ cat <<BANNER
   The OTP is not emailed yet (CE-2) — read it from the commerce log:
       grep -i 'OTP for' $COMMERCE_LOG
 
+  An Android emulator reaches the three at 10.0.2.2: build its apps with
+      -Ptenshu.relayUrl=http://10.0.2.2:$RELAY_PORT -Ptenshu.commerceUrl=http://10.0.2.2:$COMMERCE_PORT
+      -Ptenshu.mailUrl=http://10.0.2.2:$MAIL_PORT -Ptenshu.billingMock=false
+
   Logs: $RELAY_LOG
         $COMMERCE_LOG
+        $MAIL_LOG
 
-  Ctrl-C stops both.
+  Ctrl-C stops all three.
 ────────────────────────────────────────────────────────────────────────────
 
 BANNER
 
-# Tail both logs so the OTP and the relay's accept/refuse lines are visible in one place —
+# Tail the logs so the OTP and the relay's accept/refuse lines are visible in one place —
 # the two things the dry run is actually watching.
-tail -f "$COMMERCE_LOG" "$RELAY_LOG" &
+tail -f "$COMMERCE_LOG" "$RELAY_LOG" "$MAIL_LOG" &
 PIDS+=($!)
 wait

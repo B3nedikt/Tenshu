@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { createContactInvite } from '../lib/proxy'
 import { queryKeys } from '../lib/queryKeys'
 import { Dialog } from './Dialog'
@@ -27,6 +28,7 @@ export function InviteDialog({
   intentLabel?: string
   onClose: () => void
 }) {
+  const { t } = useTranslation()
   const { data, isPending, isError } = useQuery({
     queryKey: queryKeys.contactInviteMint(intentKind, intentLabel),
     queryFn: () => createContactInvite(intentKind, intentLabel),
@@ -58,22 +60,20 @@ export function InviteDialog({
   }
 
   return (
-    <Dialog title="Invite someone" onClose={onClose}>
+    <Dialog title={t('invite.title')} onClose={onClose}>
       {isPending ? (
-        <p className="text-sm text-text-3">Creating invite…</p>
+        <p className="text-sm text-text-3">{t('invite.creating')}</p>
       ) : isError || !link ? (
-        <p className="text-sm text-danger">Couldn&rsquo;t create an invite link.</p>
+        <p className="text-sm text-danger">{t('invite.failed')}</p>
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-text-2">
-            {intentLabel
-              ? <>Send this one-time link to the person you want to share “{intentLabel}” with. When they open it, confirm them here, then add them to the folder.</>
-              : <>Send this one-time link to the person you want to connect with. When they open it, you&rsquo;ll be asked to confirm them.</>}
+            {intentLabel ? t('invite.bodyFolder', { name: intentLabel }) : t('invite.body')}
           </p>
           <div className="flex gap-2">
             <input
               readOnly
-              aria-label="Invite link"
+              aria-label={t('invite.label')}
               value={link}
               onFocus={(e) => e.target.select()}
               className="min-w-0 flex-1 rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-text"
@@ -83,13 +83,13 @@ export function InviteDialog({
               onClick={copy}
               className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
             >
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t('common.copied') : t('common.copy')}
             </button>
           </div>
           {showQr && (
             <div className="flex flex-col items-center gap-2 pt-1">
               <QrImage value={link} />
-              <p className="text-xs text-text-3">Have them scan this to verify in person.</p>
+              <p className="text-xs text-text-3">{t('invite.scanHint')}</p>
             </div>
           )}
           <div className="flex items-center justify-between">
@@ -100,7 +100,7 @@ export function InviteDialog({
                   onClick={share}
                   className="rounded-lg px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-3"
                 >
-                  Share…
+                  {t('invite.share')}
                 </button>
               )}
               <button
@@ -108,7 +108,7 @@ export function InviteDialog({
                 onClick={() => setShowQr((v) => !v)}
                 className="rounded-lg px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-3"
               >
-                {showQr ? 'Hide QR' : 'Show QR'}
+                {showQr ? t('invite.hideQr') : t('invite.showQr')}
               </button>
             </div>
             <button
@@ -116,7 +116,7 @@ export function InviteDialog({
               onClick={onClose}
               className="rounded-lg px-3 py-1.5 text-sm font-medium text-text-2 hover:bg-surface-3"
             >
-              Done
+              {t('common.done')}
             </button>
           </div>
         </div>

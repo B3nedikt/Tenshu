@@ -295,4 +295,23 @@ class CollectionsLayoutTest {
         assertEquals("Couldn't refresh places.", rows.single { it.section == CollectionSection.PLACES }.failure)
         assertTrue(rows.none { it.section == CollectionSection.THINGS }, "an empty Things leaves the walk's failure to Years")
     }
+
+    @Test
+    fun aPreparingFaceModelHidesOnlyTheDownloadButton() {
+        // ⚠ ST-4: while the model is being prepared the line says it will be ready, so a button to
+        // download it would ask for one the phone already has. Other reasons keep their button.
+        fun setup(reason: String, pending: Boolean) = assertIs<CollectionsLayout.Content>(
+            CollectionsLayout.of(
+                CollectionsUiState(years = listOf(smart("2024")), peopleStatus = PeopleStatus.Unavailable(reason)),
+                groupingRunsHere = true,
+                modelsSwitch = app.tenshu.photos.ui.screens.search.ModelsSwitchHome.THIS_APP,
+                faceModelPending = pending,
+            ),
+        ).people?.setup
+        val reasons = org.tenshu.inference.FaceGroupsUnavailable.Reasons
+        kotlin.test.assertNull(setup(reasons.NO_BACKEND, pending = true))
+        kotlin.test.assertNotNull(setup(reasons.NO_BACKEND, pending = false))
+        kotlin.test.assertNotNull(setup(reasons.NO_CONSENT, pending = true))
+        kotlin.test.assertNotNull(setup(reasons.NOT_INDEXED, pending = true))
+    }
 }

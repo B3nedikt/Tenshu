@@ -88,7 +88,7 @@ actual fun RouteBasemap(
                 // where `OfflineBasemap` can only offer its camera point.
                 val target = boundsOf(route)
                 if (streamSource != null) {
-                    buildStreamedPartialForRoute(context, streamSource, routePoints)
+                    buildStreamedPartialForRoute(context.cacheDir, streamSource, routePoints)
                         ?: resolveTilePath(context, regionBundlePath = regionBundlePath, target = target)
                 } else {
                     resolveTilePath(context, regionBundlePath = regionBundlePath, target = target)

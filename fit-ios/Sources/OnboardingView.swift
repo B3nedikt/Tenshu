@@ -237,7 +237,8 @@ struct OnboardingView: View {
     }
     private func sourceLabel(_ s: ImportSource) -> String {
         switch s {
-        case .healthConnect: return "Health Connect"
+        // ⚠⚠ Never "Health Connect" on iOS (Guideline 2.3.10); ios-fit-timeline-maps-parity.md D13.
+        case .healthConnect: return String(localized: "Health data")
         case .appleHealth: return "Apple Health"
         case .importFile: return "Import a file"
         case .startFresh: return "Start fresh"

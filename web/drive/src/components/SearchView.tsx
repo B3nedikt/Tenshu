@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { searchFiles } from '../lib/proxy'
 import { queryKeys } from '../lib/queryKeys'
 import { basename, formatBytes, formatDate, isFolder, parentDir } from '../lib/paths'
@@ -13,6 +14,7 @@ import { FileThumbnail } from './FileThumbnail'
 const DEBOUNCE_MS = 250
 
 export function SearchView({ onOpenFolder }: { onOpenFolder: (path: string) => void }) {
+  const { t } = useTranslation()
   const [input, setInput] = useState('')
   const [needle, setNeedle] = useState('')
 
@@ -36,20 +38,20 @@ export function SearchView({ onOpenFolder }: { onOpenFolder: (path: string) => v
         type="search"
         value={input}
         onChange={(e) => setInput(e.target.value)}
-        placeholder="Search your files"
-        aria-label="Search your files"
+        placeholder={t('search.placeholder')}
+        aria-label={t('search.placeholder')}
         className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-line-strong"
       />
 
       {trimmed.length === 0 ? (
-        <p className="mt-6 text-center text-sm text-text-3">Type to search across your drive.</p>
+        <p className="mt-6 text-center text-sm text-text-3">{t('search.prompt')}</p>
       ) : isFetching && results.length === 0 ? (
-        <p className="mt-6 text-center text-sm text-text-3">Searching…</p>
+        <p className="mt-6 text-center text-sm text-text-3">{t('search.searching')}</p>
       ) : results.length === 0 ? (
         // ⚠ Names the query. "No results" alone reads as "your drive is empty" — native's
         // zero states make the same distinction.
         <p className="mt-6 text-center text-sm text-text-3">
-          Nothing matches “{trimmed}”.
+          {t('search.noMatches', { query: trimmed })}
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-line rounded-xl border border-line">

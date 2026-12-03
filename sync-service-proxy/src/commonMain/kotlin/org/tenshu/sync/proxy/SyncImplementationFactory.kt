@@ -18,6 +18,12 @@ import org.tenshu.sync.DeclinePendingGrant
 import org.tenshu.sync.GrantSharedRealmMembership
 import org.tenshu.sync.PollPendingGrants
 import org.tenshu.sync.RemoveSharedRealmMember
+import org.tenshu.sync.LeaveSharedRealm
+import org.tenshu.sync.proxy.impl.LeaveSharedRealmImplementation
+import org.tenshu.sync.StopSharingRealm
+import org.tenshu.sync.proxy.impl.StopSharingRealmImplementation
+import org.tenshu.sync.UndoStopSharingRealm
+import org.tenshu.sync.proxy.impl.UndoStopSharingRealmImplementation
 import org.tenshu.sync.ListScheduled
 import org.tenshu.sync.DrainSync
 import org.tenshu.sync.SyncNow
@@ -266,6 +272,25 @@ fun syncProxyImplementationFactory(
         } else null
         RemoveSharedRealmMember.ID -> if (realmRegistry != null && grantedRelayFactory != null) {
             RemoveSharedRealmMemberImplementation(syncManager, cryptoManager, relay, realmRegistry, grantedRelayFactory, nowMs)
+        } else null
+        LeaveSharedRealm.ID -> if (realmRegistry != null && grantedRelayFactory != null) {
+            LeaveSharedRealmImplementation(syncManager, cryptoManager, relay, realmRegistry, grantedRelayFactory, nowMs)
+        } else null
+        // SL-7 (`shared-realm-lifecycle.md` §7.2): a member folder whose owner closed their account.
+        org.tenshu.sync.GetShareAvailability.ID -> realmRegistry?.let {
+            org.tenshu.sync.proxy.impl.GetShareAvailabilityImplementation(it)
+        }
+        org.tenshu.sync.GetEndedSharedRealms.ID -> realmRegistry?.let {
+            org.tenshu.sync.proxy.impl.GetEndedSharedRealmsImplementation(it)
+        }
+        org.tenshu.sync.RemoveUnavailableShare.ID -> realmRegistry?.let {
+            org.tenshu.sync.proxy.impl.RemoveUnavailableShareImplementation(it)
+        }
+        StopSharingRealm.ID -> if (realmRegistry != null && grantedRelayFactory != null) {
+            StopSharingRealmImplementation(syncManager, cryptoManager, relay, realmRegistry, grantedRelayFactory, nowMs)
+        } else null
+        UndoStopSharingRealm.ID -> if (realmRegistry != null && grantedRelayFactory != null) {
+            UndoStopSharingRealmImplementation(syncManager, cryptoManager, relay, realmRegistry, grantedRelayFactory, nowMs)
         } else null
         PollPendingGrants.ID -> if (realmRegistry != null && grantedRelayFactory != null) {
             PollPendingGrantsImplementation(syncManager, cryptoManager, relay, realmRegistry, grantedRelayFactory, nowMs)

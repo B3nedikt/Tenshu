@@ -72,6 +72,9 @@ class DriveApplication : Application() {
         // ⚠⚠ The foreground service below carries ONLY a backup the user started
         // ("Back up now") — Play's dataSync policy rules it out for automatic backup,
         // which is WorkManager's (BackupWorkScheduler, next) and runs without one.
+        // A removed share's decrypted temp files go even if the user never opens Shared again.
+        koin.get<app.tenshu.drive.data.EndedSharesMonitor>().start()
+
         val syncedFolderController = koin.get<SyncedFolderController>()
         syncedFolderController.start()
         SyncedFolderServiceLauncher(

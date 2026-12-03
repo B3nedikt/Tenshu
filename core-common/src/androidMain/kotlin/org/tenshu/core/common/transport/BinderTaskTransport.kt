@@ -178,6 +178,17 @@ class BinderTaskTransport internal constructor(
         }
 
     /**
+     * A `bindService` that the framework accepted and that has not landed yet — see
+     * [TaskTransport.bindPending]. Set as [bind] asks; cleared when `bindService` refuses and by every
+     * callback that settles the binding one way or the other. ⚠ [unbind] mid-bind is a no-op (it
+     * returns while not connected), so the bind it leaves in place stays pending, truthfully.
+     */
+    @Volatile
+    private var bindInFlight: Boolean = false
+
+    override fun bindPending(): Boolean = bindInFlight && !isConnected
+
+    /**
      * Completed by [ServiceConnection.onServiceConnected]; awaited by
      * [awaitConnected]. Recreated on disconnect/unbind so a subsequent await
      * blocks again until the next connection. `@Volatile` because it is written
@@ -292,6 +303,7 @@ class BinderTaskTransport internal constructor(
             val proxy = IProxyInterface.Stub.asInterface(service)
             proxyService = proxy
             isConnected = true
+            bindInFlight = false
             // After a disconnect the restarted proxy's StreamRegistry is empty, so every stream this
             // client holds is subscribed to nothing (`core-client-resubscription.md`). On a first
             // connect nobody was turned away from there is nothing to replay and nobody waiting.
@@ -315,6 +327,7 @@ class BinderTaskTransport internal constructor(
             callbackGuard.forgetControl()
             proxyService = null
             isConnected = false
+            bindInFlight = false
             connectionSignal = CompletableDeferred()
             reconnectEdge.lost()
         }
@@ -330,6 +343,7 @@ class BinderTaskTransport internal constructor(
             callbackGuard.forgetControl()
             proxyService = null
             isConnected = false
+            bindInFlight = false
             connectionSignal = CompletableDeferred()
             reconnectEdge.lost()
             runCatching { context.applicationContext.unbindService(this) }
@@ -342,6 +356,7 @@ class BinderTaskTransport internal constructor(
          */
         override fun onNullBinding(name: ComponentName?) {
             isConnected = false
+            bindInFlight = false
         }
     }
 
@@ -365,9 +380,18 @@ class BinderTaskTransport internal constructor(
         }
         val intent = Intent("$CONTROL_PACKAGE.IProxyInterface")
         intent.setPackage(CONTROL_PACKAGE)
-        val bound = context.applicationContext
-            .bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        // ⚠ Set before the call: the binding can settle on the main thread before `bindService`
+        // returns here, and a write after it would overwrite that settle with `true`.
+        bindInFlight = !isConnected
+        val bound = try {
+            context.applicationContext.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        } catch (e: RuntimeException) {
+            // A throw (SecurityException) means no callback will ever settle it.
+            bindInFlight = false
+            throw e
+        }
         if (!bound) {
+            bindInFlight = false
             // ⚠⚠ **A `false` return still leaves the ServiceConnection registered**, and the
             // framework requires an `unbindService` to release it — otherwise every retry against
             // an absent Control adds a connection record, and the process eventually logs
@@ -384,7 +408,7 @@ class BinderTaskTransport internal constructor(
      * Whether Control is installed on this device, answered from the package manager.
      *
      * ⚠⚠ **Requires the caller's `<queries>` entry for [CONTROL_PACKAGE]**, exactly as
-     * `rememberControlServicesLauncher` does: under Android 11+ package visibility a missing entry
+     * `rememberControlLauncher` does: under Android 11+ package visibility a missing entry
      * makes the platform answer "not installed" for a Control that is right there. Every
      * first-party app declares one today; a new app that forgets would show an install prompt to
      * a user who has Control — so the entry belongs in the same commit as the app.
@@ -400,6 +424,23 @@ class BinderTaskTransport internal constructor(
         runCatching { context.packageManager.getPackageInfo(CONTROL_PACKAGE, 0) }.isSuccess
 
     /**
+     * `IBinder.pingBinder()` on Control's binder: a `PING_TRANSACTION` that libbinder answers on one
+     * of Control's binder threads **without running any of Control's code** — no admission, no
+     * `runBlocking`, no store lock. So a busy Control answers it at once and a frozen one never does.
+     *
+     * ⚠ It still needs a free binder thread, and every `call` holds one for its whole duration
+     * (`ProxyService`'s `runBlocking`): a Control whose pool is exhausted reads as frozen. Fair —
+     * it cannot take another call either.
+     *
+     * ⚠⚠ Blocks for as long as Control stays frozen, and no cancellation reaches it: the caller
+     * abandons the wait, never the call. No binder (unbound, or died) is `false`.
+     */
+    override suspend fun ping(): Boolean {
+        val proxy = proxyService ?: return false
+        return withContext(Dispatchers.IO) { runCatching { proxy.asBinder().pingBinder() }.getOrDefault(false) }
+    }
+
+    /**
      * ⚠⚠ **An unbind ends this client's proxy session, so the next connect owes a replay.** Control's
      * `ProxyService.onUnbind` unregisters every client it served once the last binding goes, and
      * with it each stream that client held — while the client's interactors stay open, and a new
@@ -413,6 +454,7 @@ class BinderTaskTransport internal constructor(
         if (!isConnected) return
         context.applicationContext.unbindService(serviceConnection)
         isConnected = false
+        bindInFlight = false
         proxyService = null
         connectionSignal = CompletableDeferred()
         reconnectEdge.lost()

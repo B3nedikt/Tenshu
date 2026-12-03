@@ -46,6 +46,7 @@ import org.tenshu.core.common.module.ModuleConfiguration
 import org.tenshu.core.common.proxy.CallstackMaterializer
 import org.tenshu.core.common.proxy.ClientConnection
 import org.tenshu.core.common.proxy.ClientRegistry
+import org.tenshu.core.core.TContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.Database
 import org.tenshu.core.common.proxy.ExecutionContext
@@ -73,6 +74,8 @@ import org.tenshu.calendar.common.calendarServiceCommonModule
 import org.tenshu.photo.client.photoServiceClientModule
 import org.tenshu.photo.common.photoServiceCommonModule
 import org.tenshu.contact.common.contactServiceCommonModule
+import org.tenshu.mail.client.mailServiceClientModule
+import org.tenshu.mail.common.mailServiceCommonModule
 import org.tenshu.file.common.fileServiceCommonModule
 import org.tenshu.identity.client.identityServiceClientModule
 import org.tenshu.identity.common.identityServiceCommonModule
@@ -86,7 +89,18 @@ import org.tenshu.health.client.healthServiceClientModule
 import org.tenshu.health.common.healthServiceCommonModule
 import org.tenshu.place.client.placeServiceClientModule
 import org.tenshu.inference.client.inferenceServiceClientModule
+import org.tenshu.file.proxy.TextExtractor
+import org.tenshu.file.proxy.TextExtractors
+import org.tenshu.inference.proxy.ContentSearchComponents
 import org.tenshu.inference.proxy.DefaultEmbeddingStore
+import org.tenshu.inference.proxy.AmountMentionWriter
+import org.tenshu.inference.proxy.DocumentIndexer
+import org.tenshu.inference.proxy.DocumentPassRunner
+import app.tenshu.control.inference.DocumentIndexSource
+import app.tenshu.control.inference.RunnerDocumentIndexSource
+import org.tenshu.inference.proxy.DocumentSource
+import org.tenshu.inference.proxy.LiveDocuments
+import org.tenshu.inference.proxy.TextIndex
 import org.tenshu.inference.proxy.DefaultFaceTemplateStore
 import org.tenshu.inference.proxy.EmbeddingStore
 import org.tenshu.inference.proxy.FaceClustering
@@ -194,6 +208,11 @@ fun coreSchemaConfigurations(): List<ModuleConfiguration> = listOf(
             loggingServiceClientModule,
             contactServiceCommonModule,
             contactServiceClientModule,
+            // Mail between contacts (`mail-private-email-service.md` §3.6). ⚠⚠ Each platform must
+            // also register `MailMessageMerger` and the factory, or a synced message row falls
+            // back to last-writer-wins and an archived message returns to the inbox.
+            mailServiceCommonModule,
+            mailServiceClientModule,
             // ⚠⚠ Absent until CA-5c, which is why Calendar never worked on a
             // device: without the schema here the proxy cannot materialise an
             // `Event`, and without the client module it cannot build the ops'
@@ -267,6 +286,42 @@ const val PET_GROUPING = "petGrouping"
 /** The pet ops' grouping, where [petTemplatesIfPetsRunHere] has a store; `null` elsewhere. */
 fun org.koin.core.scope.Scope.petGroupingIfPetsRunHere(): FaceGroupingComponents? =
     if (getOrNull<org.tenshu.inference.proxy.PetBackend>() != null) get(named(PET_GROUPING)) else null
+
+/**
+ * The document text index's database file name (`drive-content-search.md` CS-1) — a SQLite file of
+ * its own beside the object store's, never inside it. ⚠ Android and desktop resolve it against
+ * their own data directory; iOS has no index and no file.
+ */
+const val TEXT_INDEX_FILE_NAME = "text-index.db"
+
+/**
+ * What `filesContaining` reads, **only in a graph that binds a [TextIndex]** — Android and desktop.
+ * ⚠⚠ Elsewhere `null`, which is not an omission: it is how a platform says it has no full-text
+ * index, and the op answers `NO_INDEX` for it (`inferenceServiceProxyImplementationFactory`).
+ * ⚠ The index is the same singleton the [DocumentIndexer] writes.
+ */
+fun org.koin.core.scope.Scope.contentSearchIfIndexedHere(): ContentSearchComponents? =
+    getOrNull<TextIndex>()?.let { ContentSearchComponents(index = it, liveDocuments = get()) }
+
+/** The pass slot the image runner and the document pass share (`drive-content-search.md` §14). */
+fun org.koin.core.scope.Scope.passSlot(): PassExclusion =
+    getOrNull<PassExclusion>() ?: get(named(GRAPH_PASS_SLOT))
+
+internal const val GRAPH_PASS_SLOT = "graphPassSlot"
+
+/**
+ * The scheduled document pass's pieces, or `null` where there is no text index to fill (iOS) —
+ * [contentSearchIfIndexedHere]'s rule, so the op and the pass exist on exactly the same platforms.
+ */
+fun org.koin.core.scope.Scope.documentPassIfIndexedHere(): org.tenshu.inference.proxy.DocumentPassComponents? =
+    if (getOrNull<TextIndex>() == null) null else org.tenshu.inference.proxy.DocumentPassComponents(runner = get())
+
+/**
+ * The qualifier of the document pass's progress holder (`drive-content-search.md` §17). ⚠ Named:
+ * the unnamed [IndexProgressHolder] is the IMAGE pass's, and one holder for both would draw the
+ * photo bar moving through documents.
+ */
+const val DOCUMENT_INDEX_PROGRESS = "documentIndexProgress"
 
 /** The qualifier of the `FileDatabase` this process's inference state lives in. */
 const val INFERENCE_FILE_DATABASE = "inferenceFileDatabase"
@@ -440,6 +495,9 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
     // are looking at one holder — two would give a bar that never moves beside a pass that is
     // working perfectly.
     single { IndexProgressHolder() }
+    // Settings topics (control-settings-topics.md ST-D7): Control's own receiving half, shared by the
+    // Android launch reader, the desktop in-process delivery and Control's navigation.
+    single { app.tenshu.control.topics.ControlTopics() }
     // ⚠ The Models screen reads that same holder in-process rather than through the bounded
     // `IndexProgress` op, so a pass that starts while it is open still shows (`IndexProgressSource`).
     // The repository asks for it with `get`, not `getOrNull`: unbound fails loudly, never inert.
@@ -493,9 +551,9 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
             // ⚠ Resolved per pass, never here: where the gate is a custody, it is built over this
             // runner's own cancel.
             beforePass = { get<InferenceStoreGate>().open(fromPass = true) },
-            // ⚠ Contributed by the iOS owner alone, the PROCESS's (`PhotosOnDeviceAi`): a graph
-            // that replaces another in one process brings a runner of its own. Absent is none.
-            exclusion = getOrNull<PassExclusion>() ?: PassExclusion.None,
+            // ⚠ The iOS owner contributes the PROCESS's (`PhotosOnDeviceAi`); elsewhere this graph's
+            // own, the one the document pass shares (`drive-content-search.md` §14).
+            exclusion = passSlot(),
         )
     }
 
@@ -523,6 +581,89 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
             // ⚠ Contributed per platform; absent means "cannot tell", which allows the pull.
             metered = getOrNull<MeteredNetworkSignal>(named("indexMeteredNetwork")),
             livePaths = get(),
+        )
+    }
+
+    // Content search (`drive-content-search.md` CS-1). The realm half of its read filter and of
+    // the document reconcile's second proof, and the formats this build can read text out of.
+    single<LiveDocuments> { fileLiveDocuments }
+    // ⚠⚠ The formats every platform reads, plus the ones this platform's module adds under
+    // `platformTextExtractors` (the desktop's PDF text layer). Absent means "none on this
+    // platform", which is a real answer — and `ContentSearchWiringTest` resolves the desktop graph
+    // to prove the desktop's is not absent by accident.
+    single {
+        TextExtractors(
+            TextExtractors.Default.all +
+                (getOrNull<List<TextExtractor>>(named(PLATFORM_TEXT_EXTRACTORS)) ?: emptyList()),
+        )
+    }
+
+    // ⚠⚠ The document counterpart of the media source above, composed HERE for the same reason:
+    // the walk and the extractors are `:file-service-proxy`'s, the pass is `:inference-service-proxy`'s,
+    // and no service-proxy depends on another. `ContentSearchWiringTest` builds this one.
+    single<DocumentSource> {
+        controlDocumentSource(
+            files = get<FileDatabase>(),
+            extractors = get(),
+            liveDocuments = get(),
+        )
+    }
+
+    // The document pass, run by the scheduled `documentIndexPass` (`drive-content-search.md` §14)
+    // through `documentPassIfIndexedHere()`. ⚠ THIS singleton: the index is the one
+    // `filesContaining` reads, and the pass's own single flight is per instance.
+    // ⚠ `getOrNull<TextIndex>()`: a platform with no index gets a pass that is a counted no-op.
+    // ⚠ The pass slot of this graph, when no owner contributed one: the image runner and the
+    // document pass take it in turn. Named, so it can never be mistaken for the iOS process slot.
+    single(named(GRAPH_PASS_SLOT)) { PassExclusion.shared() }
+
+    // §17 — the document pass's OWN progress holder, ticked by the indexer and published by the
+    // runner. ⚠ Named, never the image pass's unnamed one.
+    single(named(DOCUMENT_INDEX_PROGRESS)) { IndexProgressHolder() }
+
+    single {
+        val syncManager = get<SyncManager>()
+        DocumentIndexer(
+            index = getOrNull<TextIndex>(),
+            deviceId = { syncManager.currentDeviceId },
+            storeGate = get(),
+            // Asked per document: a pass holding the shared slot stops when the device stops being idle.
+            conditions = getOrNull<IndexingConditions>(named("indexingConditions")) ?: IndexingConditions.Never,
+            progress = get(named(DOCUMENT_INDEX_PROGRESS)),
+            // `core-chain-aggregates.md` A3: the money each document mentions, as synced rows. ⚠ Deletes
+            // tombstone through the SAME holder `renamePerson` uses, read at call time — the emitter is
+            // set after this graph is built.
+            mentions = getOrNull<org.tenshu.sync.common.TombstoneEmitterHolder>().let { holder ->
+                AmountMentionWriter(tombstoneEmitter = { holder?.emitter })
+            },
+        )
+    }
+
+    // §17 — the ONE thing that runs a document pass on this device: the scheduled `documentIndexPass`
+    // and the Models screen's *Index now* (`startDocumentIndexPass`) both go through it, so a press
+    // replaces a running scheduled pass instead of walking beside it. ⚠⚠ A `single`: two runners are
+    // two single-flights, which is none. ⚠ Its scope is the graph's, never a request's: a pressed
+    // pass outlives the call that started it.
+    single {
+        DocumentPassRunner(
+            indexer = get(),
+            source = get(),
+            // ⚠ The pass slot the image runner holds too (`drive-content-search.md` §14).
+            exclusion = passSlot(),
+            conditions = getOrNull<IndexingConditions>(named("indexingConditions")) ?: IndexingConditions.Never,
+            scope = graphScope(ProxyGraphJob.Owners.DOCUMENT_INDEX_RUNNER),
+            progress = get(named(DOCUMENT_INDEX_PROGRESS)),
+        )
+    }
+    // §17 — what Control's Models screen reads of the document pass, in-process, as it reads the
+    // image pass's holder (`IndexProgressSource`). ⚠ Bound on every platform; on one with no text
+    // index the source answers `null` status and the screen draws no document row.
+    single<DocumentIndexSource> {
+        RunnerDocumentIndexSource(
+            indexer = get(),
+            runner = get(),
+            progress = get(named(DOCUMENT_INDEX_PROGRESS)),
+            indexedHere = getOrNull<TextIndex>() != null,
         )
     }
 
@@ -624,21 +765,20 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
                     println("TenshuProxy -> uncaught in proxy coroutine [$context]: $e")
                 },
             ),
-            // ⚠⚠ P7 (`drive-upload-progress.md` §9) is built but **NOT enabled**, and the reason
-            // is measured, not suspected: with `mintSystemSession = true` this module's own
-            // integration suite fails ~2 tests per run — a DIFFERENT two each run — while the same
-            // suite passes cleanly twice in a row with it off. The system session runs
-            // `initialization` like any other, so Control ends up with a second copy of every
-            // per-session subsystem (entitlement collectors, storage readers, notification
-            // publishers; the scheduler itself is deduped by `SyncRuntimeHolder`), and that is
-            // enough to tip the timing-sensitive integration tests over.
+            // The proxy's own session (`sync-runtime-process-owner.md`): a host choice, bound by
+            // name by the host. On: desktop Control, the Hub and Android Control (their platform
+            // modules) and Control on iOS (its own module, `ControlSurface`). Off, by binding
+            // nothing: the iOS route-1 apps, which assemble the same iOS platform module.
             //
-            // Turning this on needs the platform initialisation split into a data-plane half (which
-            // the system session genuinely needs — the sync runtime's ingest writes fire relation
-            // maintainers registered PER CONTEXT) and a client-facing half (which it must not run).
-            // That is a real refactor across three platform modules, and getting the split wrong
-            // fails silently, so it is deliberately not bundled here.
-            mintSystemSession = false,
+            // ⚠⚠ What the choice changes, all of it through the context each session is minted
+            // with: the per-process part of the host's initialisation (`SessionInitParts`) runs on
+            // the system session ALONE instead of on every session, and `initSyncService` builds
+            // the sync engine there and refuses to build one on an app's session. So a host
+            // that turns this on must have every process duty in `perProcess` and nothing an
+            // ingest needs in it: the runtime's ingest writes fire observers registered PER
+            // CONTEXT, and a holder bound from an app's session is bound to a context that ends.
+            mintSystemSession = getOrNull<Boolean>(named(MINT_SYSTEM_SESSION)) ?: false,
+            systemMintWait = getOrNull<() -> Unit>(named(SYSTEM_MINT_WAIT)),
             clientConnectionFactory = get<(String) -> ClientConnection>(named("platformClientConnectionFactory")),
             initialization = get<ExecutionContext.() -> Unit>(named("platformProxyInitialization")),
             // A4: the handshake-triggered RegisterApp writer (track-a-control-apps.md).
@@ -701,6 +841,8 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
         val koin = getKoin()
         SessionAwareLocalTaskExecutor(
             sessionProvider = { clientRegistry.getExecutionContext(clientId) },
+            // A session lookup the store refused for now is answered as a typed failure.
+            failureContext = get<TContext>(),
             onSessionAdopted = { executionContext ->
                 val dispatcher = koin.get<StreamElementDispatcher>()
                 val connection = executionContext.clientConnection

@@ -42,7 +42,20 @@ final class AlbumEditsUITests: XCTestCase {
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + name)
+        waitForTheAlertToClearTheKeyboard()
         app.alerts.buttons["Save"].tap()
+    }
+
+    /// ⚠ XCUITest can still report the alert where it stood before the keyboard raised it: on iOS 27.2
+    /// that put the tap 147 pt below Save, on nothing, and the alert stayed up with the new name in it.
+    private func waitForTheAlertToClearTheKeyboard() {
+        let alert = app.alerts["Rename Album"]
+        let middle = app.windows.firstMatch.frame.midY
+        let deadline = Date().addingTimeInterval(10)
+        while alert.frame.midY >= middle, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTAssertLessThan(alert.frame.midY, middle, "the keyboard raised the alert")
     }
 
     func testARenameRetitlesTheAlbum_andItsCard() {

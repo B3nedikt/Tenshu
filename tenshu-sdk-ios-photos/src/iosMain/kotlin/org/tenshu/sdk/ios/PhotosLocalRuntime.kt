@@ -97,10 +97,8 @@ object PhotosLocalRuntime {
 
     /**
      * The Info.plist key of the on-device AI build flag: `photos-ios/project.yml` writes the build
-     * setting `TENSHU_PHOTOS_ON_DEVICE_AI` into it, and that setting is `NO`.
-     *
-     * ⚠⚠ Off until the device pass of `ios-on-device-inference.md` §5: the code ships, the flag
-     * does not move. ⚠ Per app, like every other build-time value an iOS app reads (the
+     * setting `TENSHU_PHOTOS_ON_DEVICE_AI` into it, and that setting is `YES` since the device pass
+     * (`pio7-phone-session.md`, 2026-11-26/27). ⚠ Per app, like every other build-time value an iOS app reads (the
      * `TenshuControlAppStoreId` precedent): the umbrella is one binary linked into ten apps, and a
      * constant baked into it could not be Photos' alone.
      */

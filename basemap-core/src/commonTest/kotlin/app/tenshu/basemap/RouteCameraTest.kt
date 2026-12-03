@@ -273,3 +273,61 @@ class NormalizeRouteTest {
     }
 
 }
+
+class FitRouteToSurfaceTest {
+
+    private fun near(expected: Double, actual: Double) =
+        assertTrue(abs(expected - actual) < 1e-6, "expected $expected, was $actual")
+
+    @Test
+    fun aSquareOnTheGroundStaysSquareOnAWideSurface() {
+        // At 60°N one degree of longitude is half a degree of latitude on the ground.
+        val route = listOf(BasemapCoord(59.0, 10.0), BasemapCoord(61.0, 14.0))
+        val midLatScale = kotlin.math.cos(60.0 * PI / 180.0)
+        val fitted = fitRouteToSurface(route, width = 400.0, height = 100.0)
+        val drawnWidth = fitted.last().first - fitted.first().first
+        val drawnHeight = fitted.first().second - fitted.last().second
+
+        near(100.0, drawnHeight)
+        near(4.0 * midLatScale / 2.0, drawnWidth / drawnHeight)
+    }
+
+    @Test
+    fun theRouteIsCentredAndNorthUp() {
+        val fitted = fitRouteToSurface(
+            // Centred on the equator, where a degree of longitude equals a degree of latitude.
+            listOf(BasemapCoord(-0.5, 0.0), BasemapCoord(0.5, 1.0)),
+            width = 300.0,
+            height = 100.0,
+        )
+
+        near(100.0, fitted.first().first)
+        near(100.0, fitted.first().second)
+        near(200.0, fitted.last().first)
+        near(0.0, fitted.last().second)
+    }
+
+    @Test
+    fun aStraightLineAndASinglePlaceStayOnTheSurface() {
+        val eastWest = fitRouteToSurface(
+            listOf(BasemapCoord(0.0, 0.0), BasemapCoord(0.0, 2.0)),
+            width = 200.0,
+            height = 100.0,
+        )
+        near(0.0, eastWest.first().first)
+        near(200.0, eastWest.last().first)
+        near(50.0, eastWest.first().second)
+
+        val samePlace = fitRouteToSurface(
+            listOf(BasemapCoord(5.0, 5.0), BasemapCoord(5.0, 5.0)),
+            width = 200.0,
+            height = 100.0,
+        )
+        assertEquals(100.0 to 50.0, samePlace.first())
+    }
+
+    @Test
+    fun anEmptyRouteIsEmpty() {
+        assertTrue(fitRouteToSurface(emptyList(), 10.0, 10.0).isEmpty())
+    }
+}

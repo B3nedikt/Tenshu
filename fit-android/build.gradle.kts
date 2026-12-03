@@ -54,6 +54,7 @@ android {
 
 dependencies {
     implementation(project(":fit-shared-ui"))
+    implementation(project(":diagnostics"))
     // Direct dep: the Android live-import binding (HealthConnectImporter) lives in :fit-shared-data's
     // androidMain, which :fit-shared-ui only depends on with `implementation` (not transitive).
     implementation(project(":fit-shared-data"))

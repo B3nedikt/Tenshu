@@ -1,5 +1,9 @@
 package org.tenshu.file.impl
 
+import org.tenshu.core.file.TRASH_ROOT
+import org.tenshu.core.common.relation.relationReference
+import org.tenshu.core.file.placement.Placement
+
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
@@ -38,10 +42,13 @@ import org.tenshu.core.file.path
 import org.tenshu.core.file.system.AlreadyExistsError
 import org.tenshu.core.file.system.MoveFile
 import org.tenshu.core.file.system.StillSyncingError
+import org.tenshu.core.file.system.hasDotSegment
+import org.tenshu.core.file.system.isDotSegment
 import org.tenshu.core.id
 import org.tenshu.core.time.Instant
 import org.tenshu.core.time.clock
 import org.tenshu.sync.common.DataIdMigrator
+import org.tenshu.sync.common.SyncBlockEmitterHolder
 import org.tenshu.sync.common.retargetPendingContentEmits
 import org.tenshu.sync.common.TombstoneEmitter
 
@@ -62,6 +69,8 @@ internal class MoveFileImplementation(
      * more. Null (the default) never refuses — every test and unwired runtime.
      */
     private val localBytesGuard: (suspend (ExecutionContext, String) -> Unit)? = null,
+    /** Asked whether a dot-segment row still has an upload queued; see [refuseIfSubtreeIncomplete]. */
+    private val syncBlockEmitterHolder: SyncBlockEmitterHolder? = null,
 ) : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
@@ -86,12 +95,63 @@ internal class MoveFileImplementation(
         // ⚠⚠ The local-bytes refusal: before the first mutation, and once for the operation.
         localBytesGuard?.invoke(executionContext, sourcePath.get())
 
+        // ⚠ A store that cannot answer yet raises here, before the row is detached from its parent.
+        // Raised from `moveFile` below, it would leave the file in neither folder's listing.
+        // A dot-segment source owns no bytes, so its move never asks the store.
+        if (!hasDotSegment(sourcePath.get())) fileDatabase.fileSize(sourcePath.get())
+
         val result = moveFile(executionContext, sourcePath.get(), targetPath.get())
         if (result is TResult.Failure<*>) {
             throw TenshuException(result.error)
         }
+        followSharedRoots(executionContext, sourcePath.get(), targetPath.get())
         return (result as TResult.Success<*>).value as T
     }
+
+    /**
+     * ⭐ A shared folder that moves keeps its share (`shared-realm-lifecycle.md` §3.5): every [Placement] whose folder is
+     * [sourcePath] or sits under it names the new location, so the live folder's reconciler follows it rather than
+     * finding its root gone. A device that misses this finds the root gone and pauses the share, which removes nothing.
+     *
+     * ⚠ Not into Trash: a shared folder moved there is left naming its old place, so its share pauses (members keep the
+     * last state) instead of following it into a folder that is never published.
+     */
+    private fun followSharedRoots(executionContext: ExecutionContext, sourcePath: String, targetPath: String) {
+        if (targetPath == TRASH_ROOT || targetPath.startsWith("$TRASH_ROOT/")) return
+        val placements = runCatching {
+            executionContext.getArrayData(executionContext.relationReference(FileService.Relations.PLACEMENTS))?.toList()
+        }.getOrNull().orEmpty()
+        for (placement in placements) {
+            val realmId = placementText(placement, Placement.Field.SHARED_REALM_ID) ?: continue
+            val parentPath = placementText(placement, Placement.Field.PARENT_PATH) ?: continue
+            val name = placementText(placement, Placement.Field.NAME) ?: continue
+            val rootPath = if (parentPath == "/" || parentPath.isEmpty()) "/$name" else "$parentPath/$name"
+            val moved = when {
+                rootPath == sourcePath -> targetPath
+                rootPath.startsWith("$sourcePath/") -> targetPath + rootPath.removePrefix(sourcePath)
+                else -> continue
+            }
+            executionContext.saveData(
+                Entity.create<Placement>(
+                    context = executionContext.context,
+                    composite = Placement.create(
+                        context = executionContext.context,
+                        sharedRealmId = realmId,
+                        parentPath = moved.substringBeforeLast('/').ifEmpty { "/" },
+                        name = moved.substringAfterLast('/'),
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun placementText(row: Data, fieldId: String): String? = runCatching {
+        when (row) {
+            is Entity<*> -> row.getFieldValue<TString>(fieldId).get()
+            is org.tenshu.core.Composite -> row.getField<TString>(fieldId).get()
+            else -> null
+        }
+    }.getOrNull()
 
     /**
      * The three non-mutating preconditions of a move: the source exists, the target does not, and
@@ -105,6 +165,13 @@ internal class MoveFileImplementation(
         sourcePath: String,
         targetPath: String,
     ): Data {
+        // ⚠⚠ The root never moves: a move retires its source key with a tombstone, and one for the
+        // root refuses every older file block on every device.
+        executionContext.refuseStructuralFolder(MoveFile.Params.SOURCE_PATH, sourcePath)
+
+        // Only the TARGET: a row already stored under such a key can still be renamed to a real name.
+        executionContext.refuseDotSegments(MoveFile.Params.TARGET_PATH, targetPath)
+
         val sourceDataId = DataId.StringDataId.create(type = File.ID, keyValue = sourcePath)
         val sourceData = executionContext.database.getData(sourceDataId)
             ?: throw TenshuException(
@@ -123,6 +190,9 @@ internal class MoveFileImplementation(
                 )
             )
         }
+        // After the occupied-target answer, which is what a move onto `/` itself gets: this refuses
+        // the nameless keys (`""`, `//`) no row may be stored under.
+        executionContext.refuseStructuralFolder(MoveFile.Params.TARGET_PATH, targetPath)
 
         // The destination has to exist as a folder. A rename is a move, so this is also what
         // stops a typed `sub/b.txt` from relocating a file into a folder that isn't there — the
@@ -297,7 +367,10 @@ internal class MoveFileImplementation(
             // `CreatedAt` survives a move); the bytes never move, are never re-encrypted,
             // and this device need not even hold them. Any peer resolves the moved file by
             // its unchanged contentId.
-            if (sourcePath != targetPath) {
+            // ⚠⚠ Not from a dot-segment source, which owns no bytes. Its content is on the relay,
+            // since a queued upload was refused before the first mutation, so the row fetches it by
+            // contentId.
+            if (sourcePath != targetPath && !hasDotSegment(sourcePath)) {
                 // Best-effort O(1) local plaintext rename — a no-op when the bytes were
                 // never downloaded here (a later OnDemand resolve fetches them by contentId
                 // straight to the new path). Leaves NO 0-byte ghost at the source: a
@@ -444,10 +517,14 @@ internal class MoveFileImplementation(
      *   can read and then retires the folder, so the unseen child would be left naming a folder that
      *   no longer exists: a file no folder lists. Retrying once the row is here moves it along.
      *
+     * - **A dot-segment row with an upload still queued.** [moveFile] leaves its bytes behind, so the
+     *   journal entry would follow the row to a path with nothing at it, and content the relay never
+     *   received would be lost. Retrying once it has drained moves the row.
+     *
      * ⚠ The whole subtree, before the first write: [moveFile] commits as it goes, so a refusal
      * found halfway down would leave a partly moved tree. A file move walks nothing.
      */
-    private fun refuseIfSubtreeIncomplete(executionContext: ExecutionContext, sourcePath: String) {
+    private suspend fun refuseIfSubtreeIncomplete(executionContext: ExecutionContext, sourcePath: String) {
         val probe = tombstoneEmitter?.provisionalRows?.takeIf { it.mayExist() }
         val visited = mutableSetOf<String>()
         val queue = ArrayDeque(listOf(sourcePath))
@@ -458,12 +535,23 @@ internal class MoveFileImplementation(
             if (probe?.isProvisional(dataId) == true) {
                 throw stillSyncing(executionContext, "$path is still syncing to this device; it can be moved once it has caught up")
             }
+            if (hasDotSegment(path) &&
+                syncBlockEmitterHolder?.fileContentEmitter?.hasQueuedContentFor(dataId, File.Data.id) == true
+            ) {
+                throw stillSyncing(executionContext, "$path has not finished uploading; it can be moved once it has")
+            }
             val row = executionContext.database.getData(dataId) ?: continue
             if (!isFolderRow(row)) continue
-            queue += executionContext.folderChildPathsOrNull(row) ?: throw stillSyncing(
+            val children = executionContext.folderChildPathsOrNull(row) ?: throw stillSyncing(
                 executionContext,
                 "Part of $path has not reached this device yet; it can be moved once everything in it has arrived",
             )
+            // ⚠ A child keeps its name, so one named `.` or `..` would be refused by `validateMove`
+            // halfway through the cascade. Refused here instead, while nothing has moved.
+            children.firstOrNull { isDotSegment(it.substringAfterLast('/')) }?.let { child ->
+                executionContext.refuseDotSegments(MoveFile.Params.SOURCE_PATH, child)
+            }
+            queue += children
         }
     }
 

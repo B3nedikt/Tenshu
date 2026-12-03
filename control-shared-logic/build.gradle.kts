@@ -133,3 +133,11 @@ kotlin {
         }
     }
 }
+
+// `LinuxDesktopPeersTest` reads which apps are packaged for Linux from a directory outside this
+// module, which Gradle cannot know from the test classpath: without this an incremental run after
+// adding a package is UP-TO-DATE.
+tasks.named<Test>("desktopTest") {
+    inputs.files(fileTree(rootDir) { include("packaging/linux/**") })
+        .withPropertyName("linuxPackagingSources").withPathSensitivity(PathSensitivity.RELATIVE)
+}

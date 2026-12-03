@@ -66,13 +66,11 @@ class PairingOfferStore : PairingOfferRegistry {
         return PairingOfferRegistry.Fetch.Found(entry.response)
     }
 
-    override fun pendingAdmittedAt(ownerId: String, deviceId: String, nowMs: Long) =
+    override fun pendingRegistrations(ownerId: String, deviceId: String, nowMs: Long) =
         entries.values
             .filter { nowMs < it.expiresAtMs }
             .mapNotNull { it.response.registration }
             .filter { it.ownerId == ownerId && it.deviceId == deviceId }
-            .mapNotNull { it.admittedAt }
-            .maxOrNull()
 
     override fun gcSweep(nowMs: Long, retentionMs: Long): Int {
         var dropped = 0

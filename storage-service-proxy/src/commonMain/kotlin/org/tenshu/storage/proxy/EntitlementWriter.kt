@@ -99,6 +99,9 @@ suspend fun ExecutionContext.mintEntitlement(
     }
     val signed = mintClient.mint(ownerId = ownerId, email = email, productId = productId)
         ?: return false
+    // ⚠⚠ Commerce signs for the account's LIVE owner, whichever realm asked. On a device left in a
+    // superseded realm that record belongs to another realm and must not sync into this one.
+    if (signed.ownerId != ownerId) return false
     if (higher != null && !signed.keepsAtLeast(higher)) {
         return false
     }
@@ -151,10 +154,17 @@ private fun Entitlement.isPastRenewalPoint(nowMs: Long): Boolean {
 suspend fun ExecutionContext.saveSignedEntitlement(signed: EntitlementSignature.SignedEntitlement): Boolean {
     val id = DataId.StringDataId.create(context = context, type = Entitlement.ID, keyValue = signed.ownerId)
     val existing = database.getData(id) as? Entitlement
-    // Skip only when the existing record is the same product AND not older — so a renewal that extends
-    // `validUntil` still writes, but an identical / stale re-mint does not churn sync.
+    // Skip only when the existing record is the same product, from the same signer, AND not older — so a
+    // renewal that extends `validUntil` still writes, but an identical / stale re-mint does not churn sync.
+    //
+    // ⚠⚠ The signer is part of the comparison. Web genesis writes a `tenshu.dev` Free record valid for
+    // 30 days; the commerce Free record the apex saves after sign-up is valid for 7. Comparing product
+    // and window alone kept the dev record, which no deployed relay accepts (it verifies proofs against
+    // its one configured commerce key), so every push from that browser was `402 entitlement_invalid`
+    // while the UI showed a working Free plan.
     if (existing != null &&
         existing.productId.get() == signed.productId &&
+        existing.publisherId.get() == signed.publisherId &&
         existing.validUntil.get() >= signed.validUntil
     ) {
         return false

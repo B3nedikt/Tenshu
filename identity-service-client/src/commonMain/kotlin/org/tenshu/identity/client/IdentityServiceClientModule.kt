@@ -12,7 +12,13 @@ import org.tenshu.identity.DeviceLastSeen
 import org.tenshu.identity.GetDevices
 import org.tenshu.identity.GetRealmMembers
 import org.tenshu.identity.GetRealmInvitations
+import org.tenshu.identity.DismissEndedShare
+import org.tenshu.identity.GetEndedShares
+import org.tenshu.identity.GetRealmStops
 import org.tenshu.identity.GetPendingAcceptances
+import org.tenshu.identity.client.impl.DismissEndedShareRo
+import org.tenshu.identity.client.impl.GetEndedSharesRo
+import org.tenshu.identity.client.impl.GetRealmStopsRo
 import org.tenshu.identity.client.impl.GetPendingAcceptancesRo
 import org.tenshu.identity.client.impl.GetRealmInvitationsRo
 import org.tenshu.identity.GetSharedRealmMemberships
@@ -100,6 +106,24 @@ val identityServiceClientModule = tModule {
         interfaceClass = GetPendingAcceptances::class,
         protocolSchema = GetPendingAcceptances.Schema,
         roFactory = ::GetPendingAcceptancesRo
+    )
+
+    operation(
+        interfaceClass = GetEndedShares::class,
+        protocolSchema = GetEndedShares.Schema,
+        roFactory = ::GetEndedSharesRo
+    )
+
+    operation(
+        interfaceClass = GetRealmStops::class,
+        protocolSchema = GetRealmStops.Schema,
+        roFactory = ::GetRealmStopsRo
+    )
+
+    operation(
+        interfaceClass = DismissEndedShare::class,
+        protocolSchema = DismissEndedShare.Schema,
+        roFactory = ::DismissEndedShareRo
     )
 
     type(

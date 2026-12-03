@@ -1,0 +1,237 @@
+package org.tenshu.mail.test
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.tenshu.contact.TenshuIdentity
+import org.tenshu.contact.common.contactServiceCommonModule
+import org.tenshu.contact.common.identityFingerprint
+import org.tenshu.core.Data
+import org.tenshu.core.common.TenshuEnvironment
+import org.tenshu.core.common.TestProxy
+import org.tenshu.core.common.createCoreTestRegistry
+import org.tenshu.core.common.proxy.InMemoryFileDatabase
+import org.tenshu.core.common.proxy.SchemaRegistry
+import org.tenshu.core.common.relation.relationReference
+import org.tenshu.core.common.request.LocalRequestChain
+import org.tenshu.core.common.security.createDefaultSyncCryptoManager
+import org.tenshu.core.collection.list.toList
+import org.tenshu.core.entity.DataId
+import org.tenshu.core.security.SyncCryptoManager
+import org.tenshu.mail.MailAttachment
+import org.tenshu.mail.MailMessage
+import org.tenshu.mail.MailOutboxEntry
+import org.tenshu.mail.MailService
+import org.tenshu.mail.client.mailServiceClientModule
+import org.tenshu.mail.common.MailRelayClient
+import org.tenshu.mail.common.mailServiceCommonModule
+import org.tenshu.mail.proxy.MailAttachmentStore
+import org.tenshu.mail.proxy.MailAttachmentTransit
+import org.tenshu.mail.proxy.MailProxyComponents
+import org.tenshu.mail.proxy.MailSyncGate
+import org.tenshu.mail.proxy.MailTransport
+import org.tenshu.mail.proxy.initMailService
+import org.tenshu.mail.proxy.mailServiceProxyImplementationFactory
+import org.tenshu.sync.common.TombstoneEmitter
+
+fun createMailTestRegistry(): SchemaRegistry = createCoreTestRegistry().apply {
+    registerConfig(mailServiceCommonModule)
+    // The client module registers the service RO factory and every operation's `roFactory`.
+    registerConfig(mailServiceClientModule)
+    // The contact keyring rows: mail is addressed to contacts.
+    registerConfig(contactServiceCommonModule)
+}
+
+/** A settable clock, so a test decides what "later" means. */
+class TestClock(var nowEpochMs: Long = 1_000L)
+
+/** Single-proxy fixture for the mail operations. With no [transport], nothing can be exchanged. */
+fun createMailProxy(
+    coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.Default),
+    clock: TestClock = TestClock(),
+    tombstoneEmitter: TombstoneEmitter? = null,
+    transport: MailTransport? = null,
+    attachments: MailAttachmentStore? = MailAttachmentStore(fileDatabase = InMemoryFileDatabase()),
+    syncGate: MailSyncGate? = null,
+): TestProxy {
+    val components = MailProxyComponents(
+        nowEpochMs = { clock.nowEpochMs },
+        tombstoneEmitter = tombstoneEmitter,
+        transport = transport,
+        attachments = attachments,
+        syncGate = syncGate,
+    )
+    return TestProxy(
+        schemaRegistry = createMailTestRegistry(),
+        coroutineScope = coroutineScope,
+        implementationFactoryOverride = { id, _ -> mailServiceProxyImplementationFactory(id, components) },
+    ).also { it.executionContext.initMailService() }
+}
+
+/**
+ * One user in a mail test: a proxy of their own, a **real** contact keypair, and a clock.
+ * Created with [MailTestWorld.user].
+ */
+class MailTestUser(
+    val name: String,
+    val proxy: TestProxy,
+    val keyPair: SyncCryptoManager.KeyPair,
+    val clock: TestClock,
+    /** Where this device keeps attachment bytes. */
+    val files: InMemoryFileDatabase,
+) {
+    /** What other people's contact rows key this user by. */
+    val fingerprint: String = identityFingerprint(keyPair.publicKey)
+
+    /** While `true` this user's key is unavailable, as on a locked device. */
+    var locked: Boolean = false
+}
+
+/**
+ * Several users sharing one mail server, with real cryptography between them.
+ *
+ * @param relayFor the server each user talks to; by default all share one [FakeMailRelay].
+ */
+class MailTestWorld(
+    private val coroutineScope: CoroutineScope,
+    val relay: FakeMailRelay = FakeMailRelay(),
+    private val relayFor: (name: String) -> MailRelayClient = { relay },
+) {
+    val crypto: SyncCryptoManager = createDefaultSyncCryptoManager()
+
+    /** The one clock the share plane expires shares by; a test moves it to let a share lapse. */
+    var shareRelayNowEpochMs: Long = 0L
+
+    /** The share plane every user's attachments travel over. */
+    val shareRelay: FakeShareRelay = FakeShareRelay(createMailTestRegistry().let { TestProxy(schemaRegistry = it).tContext }) { shareRelayNowEpochMs }
+    private var secretCounter = 0
+
+    /**
+     * @param keyPair pass another user's to model a **second device of the same person**: its own
+     *   proxy and store, the same contact key.
+     */
+    fun user(
+        name: String,
+        tombstoneEmitter: TombstoneEmitter? = null,
+        keyPair: SyncCryptoManager.KeyPair = crypto.generateKeyPair(),
+        syncGate: MailSyncGate? = null,
+    ): MailTestUser {
+        val clock = TestClock()
+        val files = InMemoryFileDatabase()
+        lateinit var user: MailTestUser
+        val proxy = createMailProxy(
+            coroutineScope = coroutineScope,
+            clock = clock,
+            tombstoneEmitter = tombstoneEmitter,
+            transport = MailTransport(
+                relayClient = relayFor(name),
+                cryptoManager = crypto,
+                identityKeyPair = { keyPair.takeUnless { user.locked } },
+            ),
+            attachments = MailAttachmentStore(
+                fileDatabase = files,
+                transit = MailAttachmentTransit(relay = shareRelay, reader = shareRelay),
+            ),
+            syncGate = syncGate,
+        )
+        user = MailTestUser(name, proxy, keyPair, clock, files)
+        return user
+    }
+
+    /**
+     * Make [a] and [b] contacts of each other, as a completed invitation handshake leaves them:
+     * each holds the other's public key and the **same** secret.
+     */
+    fun introduce(a: MailTestUser, b: MailTestUser): ByteArray {
+        val secret = ByteArray(32) { (it + 31 * ++secretCounter).toByte() }
+        a.proxy.addContact(b.keyPair.publicKey, secret)
+        b.proxy.addContact(a.keyPair.publicKey, secret)
+        return secret
+    }
+}
+
+/** Records what was tombstoned, as `(row key, row type)`. ⚠ No realm: it names rows locally, not as the wire does. */
+class RecordingTombstoneEmitter : TombstoneEmitter {
+    val emitted = ArrayList<Pair<String, String>>()
+
+    override fun emit(targetEntityIdHash: String, targetEntityType: String, revokedDeviceId: String?): String? =
+        error("the mail service must tombstone by id, never by a hash it computed itself")
+
+    override fun emit(targetEntityId: DataId, targetEntityType: String, revokedDeviceId: String?): String? {
+        emitted += (targetEntityId as DataId.StringDataId).keyValue.get() to targetEntityType
+        return "block-${emitted.size}"
+    }
+}
+
+/** Write a contact key into this proxy's keyring. An empty [sharedSecret] makes it un-mailable. */
+fun TestProxy.addContact(publicKey: ByteArray, sharedSecret: ByteArray): String {
+    val fingerprint = identityFingerprint(publicKey)
+    executionContext.saveData(
+        TenshuIdentity.create(
+            context = executionContext.context,
+            fingerprint = fingerprint,
+            publicKey = publicKey,
+            personId = "person-$fingerprint",
+            selfAssertedName = "",
+            verification = TenshuIdentity.Verification.UNVERIFIED,
+            verifiedAt = 0L,
+            source = TenshuIdentity.Source.INVITE_LINK,
+            grantSeed = sharedSecret,
+        )
+    )
+    return fingerprint
+}
+
+/** The `TenshuEnvironment` a test drives the SDK chain through. */
+fun environmentFor(proxy: TestProxy): TenshuEnvironment {
+    val executor = proxy.localTaskExecutor
+    return TenshuEnvironment(
+        taskExecutor = executor,
+        schemaRegistry = proxy.schemaRegistry,
+        requestChainFactory = { ctx -> LocalRequestChain(executor, ctx) },
+        tContext = proxy.tContext,
+    )
+}
+
+/**
+ * Reads a row straight out of the store by key. ⚠ Deliberately bypasses the chain DSL: these
+ * assertions are about what an operation **wrote**, and a query would let a read-path bug mask a
+ * write-path one.
+ */
+fun TestProxy.mailMessage(messageId: String): MailMessage? =
+    executionContext.database.getData(
+        DataId.StringDataId.create(
+            context = executionContext.context,
+            type = MailMessage.ID,
+            keyValue = messageId,
+        )
+    ) as? MailMessage
+
+/** Every row the maintained `MailService.messages` relation currently lists. */
+fun TestProxy.mailMessagesRelation(): List<Data> =
+    executionContext.database.getArrayData(
+        executionContext.relationReference(MailService.Relations.MESSAGES)
+    )?.toList() ?: emptyList()
+
+/** Every message this proxy holds, read through the maintained relation. */
+fun TestProxy.mailMessages(): List<MailMessage> = mailMessagesRelation().filterIsInstance<MailMessage>()
+
+/** Every outbox entry this proxy holds. */
+fun TestProxy.outbox(): List<MailOutboxEntry> =
+    (executionContext.database.getArrayData(
+        executionContext.relationReference(MailService.Relations.OUTBOX)
+    )?.toList() ?: emptyList()).filterIsInstance<MailOutboxEntry>()
+
+/** Every attachment row this proxy holds, of every message and content version. */
+fun TestProxy.attachmentRows(): List<MailAttachment> =
+    (executionContext.database.getArrayData(
+        executionContext.relationReference(MailService.Relations.ATTACHMENTS)
+    )?.toList() ?: emptyList()).filterIsInstance<MailAttachment>()
+
+/** The attachments of the message [messageId] as it stands: the rows of its current content. */
+fun TestProxy.attachmentsOf(messageId: String): List<MailAttachment> {
+    val contentId = mailMessage(messageId)?.contentId?.get().orEmpty()
+    if (contentId.isEmpty()) return emptyList()
+    return attachmentRows()
+        .filter { it.messageId.get() == messageId && it.contentId.get() == contentId }
+        .sortedBy { it.position.get() }
+}

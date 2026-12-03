@@ -8,7 +8,7 @@ import org.tenshu.sync.RuntimeIdentity
 import org.tenshu.sync.SyncService
 
 /**
- * Publish this runtime's [RuntimeIdentity] row — *which binary is hosting this sync runtime*
+ * Publish this runtime's [RuntimeIdentity] row — *which binary is hosting this sync engine*
  * (`core-schema-skew-surface.md` SK-2, §8.4, §8.7).
  *
  * ⚠⚠ **This writer's row, keyed on [appId]** — never a shared key. Under iOS route 1 several

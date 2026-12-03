@@ -30,6 +30,11 @@ import app.tenshu.control.shared.resources.removed_device_days_ago
 import app.tenshu.control.shared.resources.removed_device_today
 import app.tenshu.control.shared.resources.removed_device_unnamed
 import app.tenshu.control.shared.resources.removed_device_yesterday
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -40,7 +45,12 @@ import org.jetbrains.compose.resources.stringResource
  * hardware model when that row survives, else a short id.
  */
 @Composable
-fun RemovedDeviceItem(removed: RemovedDevice, hardwareName: String?, nowMs: Long) {
+fun RemovedDeviceItem(
+    removed: RemovedDevice,
+    hardwareName: String?,
+    nowMs: Long,
+    timeZone: TimeZone = TimeZone.UTC,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -56,7 +66,7 @@ fun RemovedDeviceItem(removed: RemovedDevice, hardwareName: String?, nowMs: Long
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val days = removedAgeDays(removed.removedAtMillis, nowMs)
+                val days = removedAgeDays(removed.removedAtMillis, nowMs, timeZone)
                 Text(
                     text = when {
                         days <= 0L -> stringResource(Res.string.removed_device_today)
@@ -86,9 +96,16 @@ fun RemovedDeviceItem(removed: RemovedDevice, hardwareName: String?, nowMs: Long
     }
 }
 
-/** Whole days since [removedAtMillis]; coarse on purpose, as `formatLastSeen` is (author clock skew). */
-internal fun removedAgeDays(removedAtMillis: Long, nowMs: Long): Long =
-    ((nowMs - removedAtMillis).coerceAtLeast(0L)) / 86_400_000L
+/**
+ * Calendar days from [removedAtMillis] to [nowMs] in [timeZone], because the row says "today" and
+ * "yesterday". A removal stamped ahead of this clock (author clock skew) counts as today.
+ */
+@OptIn(ExperimentalTime::class)
+internal fun removedAgeDays(removedAtMillis: Long, nowMs: Long, timeZone: TimeZone): Long {
+    val removedOn = Instant.fromEpochMilliseconds(removedAtMillis).toLocalDateTime(timeZone).date
+    val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
+    return removedOn.daysUntil(today).coerceAtLeast(0).toLong()
+}
 
 /** The relay's side of [removed], or `null` when there is nothing to add; `true` = the access is still open. */
 @Composable

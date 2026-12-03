@@ -19,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 class FileItemGermanCopyTest {
 
     private fun folder(count: Long?) = FileUiModel(
-        path = "/Fotos", name = "Fotos", subLine = "$count files", previewIcon = FileIcon.Folder,
+        path = "/Fotos", name = "Fotos", subLine = "$count items", previewIcon = FileIcon.Folder,
         isFolder = true, childCount = count,
     )
 
@@ -48,12 +48,12 @@ class FileItemGermanCopyTest {
 
     @Test
     fun german() {
-        assertEquals(listOf("1 Datei", "3 Dateien", "Start", "Dateien", "Freigegeben"), render(Locale.GERMANY))
+        assertEquals(listOf("1 Element", "3 Elemente", "Start", "Dateien", "Freigegeben"), render(Locale.GERMANY))
     }
 
     @Test
     fun english() {
-        assertEquals(listOf("1 file", "3 files", "Home", "Files", "Shared"), render(Locale.US))
+        assertEquals(listOf("1 item", "3 items", "Home", "Files", "Shared"), render(Locale.US))
     }
 
     @Test

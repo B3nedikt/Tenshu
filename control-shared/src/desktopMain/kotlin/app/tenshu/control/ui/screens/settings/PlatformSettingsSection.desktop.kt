@@ -1,6 +1,7 @@
 package app.tenshu.control.ui.screens.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DesktopMac
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.automirrored.filled.Login
@@ -20,7 +21,17 @@ import app.tenshu.control.shared.resources.settings_explorer_status_up_to_date
 import androidx.compose.runtime.collectAsState
 import app.tenshu.control.shared.resources.settings_explorer_integration_headline
 import app.tenshu.control.shared.resources.settings_explorer_integration_support
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import app.tenshu.control.shared.resources.settings_key_not_kept_headline
+import app.tenshu.control.shared.resources.settings_key_not_kept_support
+import app.tenshu.control.shared.resources.settings_key_missing_headline
+import app.tenshu.control.shared.resources.settings_key_missing_support
+import app.tenshu.control.shared.resources.settings_keyring_locked_headline
+import app.tenshu.control.shared.resources.settings_keyring_locked_support
+import app.tenshu.control.ui.screens.unlock.DeviceKeyStorage
+import app.tenshu.control.ui.screens.unlock.rememberDeviceKeyStorage
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,32 +48,19 @@ import app.tenshu.control.lifecycle.DesktopShellSupport
 import app.tenshu.control.lifecycle.DesktopStartAtLoginManager
 import app.tenshu.control.shared.resources.Res
 import app.tenshu.control.shared.resources.settings_close_to_tray_headline
+import app.tenshu.control.shared.resources.settings_close_to_tray_headline_linux
 import app.tenshu.control.shared.resources.settings_close_to_tray_headline_windows
 import app.tenshu.control.shared.resources.settings_close_to_tray_support
+import app.tenshu.control.shared.resources.settings_close_to_tray_support_linux
 import app.tenshu.control.shared.resources.settings_close_to_tray_support_windows
 import app.tenshu.control.shared.resources.settings_start_at_login_approval_support
 import app.tenshu.control.shared.resources.settings_start_at_login_approval_support_windows
 import app.tenshu.control.shared.resources.settings_start_at_login_headline
 import app.tenshu.control.shared.resources.settings_start_at_login_support
+import app.tenshu.control.shared.resources.settings_start_at_login_support_linux
 import app.tenshu.ui.chrome.AppListItem
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * The desktop menu-bar settings (slice 1E). Both managers are cheap, stateless
- * wrapper over the same device-local settings used by `Main.kt`. The
- * start-at-login manager selects SMAppService for MAS bundles and LaunchAgent
- * for unsandboxed development/Developer ID bundles. Local `mutableStateOf`
- * mirrors that state for the switches; there's no config-change recreation on
- * desktop, and re-entering Settings re-reads it.
- *
- * ⚠ Each switch is shown only where [DesktopShellSupport] says the OS has the feature: a
- * close-to-tray switch with no tray, or a start-at-login switch with no mechanism behind it, is a
- * promise the app cannot keep (desktop-windows-port.md §3.4).
- *
- * ⚠ Start-at-login calls run on [Dispatchers.IO], never in composition or a click handler: on Windows
- * each one starts the tray agent as a process (`WindowsStartupTask`), which can take seconds. The
- * switch is disabled while one is in flight.
- */
 /**
  * The line under the Explorer switch (X4): what the folder is doing, or `null` while it is off — then the switch
  * explains itself instead. A file that cannot be uploaded outranks "syncing": it is the one thing the user must act on.
@@ -98,6 +96,23 @@ private fun explorerStatusText(status: ExplorerStatus): String? {
     }
 }
 
+/**
+ * The desktop menu-bar settings (slice 1E). Both managers are cheap, stateless
+ * wrapper over the same device-local settings used by `Main.kt`. The
+ * start-at-login manager selects SMAppService for MAS bundles and LaunchAgent
+ * for unsandboxed development/Developer ID bundles. Local `mutableStateOf`
+ * mirrors that state for the switches; there's no config-change recreation on
+ * desktop, and re-entering Settings re-reads it.
+ *
+ * ⚠ Each switch is shown only where [DesktopShellSupport] says the OS has the feature: a
+ * close-to-tray switch with no tray, or a start-at-login switch with no mechanism behind it, is a
+ * promise the app cannot keep (desktop-windows-port.md §3.4).
+ *
+ * ⚠ Start-at-login calls run on [Dispatchers.IO], never in composition or a click handler: on Windows
+ * each one starts the tray agent as a process (`WindowsStartupTask`), which can take seconds, and on
+ * Linux each one reads or writes the autostart entry (`LinuxAutostartEntry`). The switch is disabled
+ * while one is in flight.
+ */
 @Composable
 actual fun PlatformSettingsSection() {
     val settings = remember { DesktopControlSettings() }
@@ -169,21 +184,59 @@ actual fun PlatformSettingsSection() {
         }
     }
 
+    // Said first and without a switch: there is nothing to turn on here, only something to know.
+    when (rememberDeviceKeyStorage()) {
+        DeviceKeyStorage.SecureStorage -> Unit
+        DeviceKeyStorage.MemoryOnly -> AppListItem(
+            headline = stringResource(Res.string.settings_key_not_kept_headline),
+            supportingText = stringResource(Res.string.settings_key_not_kept_support),
+            leadingContent = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+        )
+        DeviceKeyStorage.KeyringLocked -> AppListItem(
+            headline = stringResource(Res.string.settings_keyring_locked_headline),
+            supportingText = stringResource(Res.string.settings_keyring_locked_support),
+            leadingContent = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+        )
+        DeviceKeyStorage.KeyMissing -> AppListItem(
+            headline = stringResource(Res.string.settings_key_missing_headline),
+            supportingText = stringResource(Res.string.settings_key_missing_support),
+            leadingContent = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+        )
+    }
+
     val shell = DesktopShellSupport.current
     // The OS decides the wording, not how the tray is drawn: a packaged Windows Control can start at login
     // even where AWT reports no system tray.
-    val windows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+    val osName = System.getProperty("os.name").orEmpty()
+    val windows = osName.startsWith("Windows", ignoreCase = true)
+    val linux = osName.startsWith("Linux", ignoreCase = true)
 
-    // The Windows tray lives in the notification area, not a menu bar; the wording follows it.
+    // The Windows tray lives in the notification area and a Linux one in the system tray; only the
+    // Mac has a menu bar. The wording and the icon follow the OS.
     if (shell.trayAvailable) AppListItem(
         headline = stringResource(
-            if (windows) Res.string.settings_close_to_tray_headline_windows else Res.string.settings_close_to_tray_headline,
+            when {
+                windows -> Res.string.settings_close_to_tray_headline_windows
+                linux -> Res.string.settings_close_to_tray_headline_linux
+                else -> Res.string.settings_close_to_tray_headline
+            },
         ),
         supportingText = stringResource(
-            if (windows) Res.string.settings_close_to_tray_support_windows else Res.string.settings_close_to_tray_support,
+            when {
+                windows -> Res.string.settings_close_to_tray_support_windows
+                linux -> Res.string.settings_close_to_tray_support_linux
+                else -> Res.string.settings_close_to_tray_support
+            },
         ),
         leadingContent = {
-            Icon(if (windows) Icons.Default.DesktopWindows else Icons.Default.DesktopMac, contentDescription = null)
+            Icon(
+                when {
+                    windows -> Icons.Default.DesktopWindows
+                    linux -> Icons.Default.Computer
+                    else -> Icons.Default.DesktopMac
+                },
+                contentDescription = null,
+            )
         },
         trailingContent = { Switch(checked = closeToTray, onCheckedChange = ::setCloseToTray) },
         onClick = { setCloseToTray(!closeToTray) },
@@ -195,6 +248,9 @@ actual fun PlatformSettingsSection() {
                 // Windows: turned off in its Settings, the one place allowed to turn it back on.
                 if (windows) Res.string.settings_start_at_login_approval_support_windows
                 else Res.string.settings_start_at_login_approval_support
+            } else if (linux) {
+                // A login start on Linux opens the window (desktop-linux-port.md §3.3), and the line says so.
+                Res.string.settings_start_at_login_support_linux
             } else {
                 Res.string.settings_start_at_login_support
             },

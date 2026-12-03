@@ -1,5 +1,7 @@
 package app.tenshu.photos
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.Window
@@ -30,6 +32,8 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
  * empty grid.
  */
 fun main() {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
     startKoin {
         modules(listOf(photosClientModule, platformClientModule) + photosModules())
     }
@@ -55,7 +59,9 @@ fun main() {
                 LocalLifecycleOwner provides savedStateRegistryOwner,
             ) {
                 TenshuTheme {
-                    App()
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App()
+                    }
                 }
             }
         }

@@ -136,7 +136,7 @@ switch args[1] {
 case "frontmost":
     // ⚠ activate() returns before the app is in front; a capture taken then has grey traffic
     // lights and a dimmed title. Wait until it really is the frontmost app.
-    let deadline = Date().addingTimeInterval(5)
+    let deadline = Date().addingTimeInterval(20)
     repeat {
         target.activate()
         AXUIElementPerformAction(mainWindow(target), kAXRaiseAction as CFString)
@@ -274,6 +274,18 @@ case "pressafter":
     guard let hit else { fail("\(args[2]): no element \(k) after \(args[3])") }
     let r = AXUIElementPerformAction(hit, kAXPressAction as CFString)
     if r != .success { fail("\(args[2]): AXPress on element \(k) after \(args[3]) failed (\(r.rawValue))") }
+case "pressrole":
+    // The nth element of a role, for rows with no label of their own (a People tile is a bare image).
+    guard args.count >= 5, let n = Int(args[4]) else { fail("pressrole <proc> <role> <nth>") }
+    var seen = 0
+    var hit: AXUIElement?
+    _ = walk(mainWindow(target)) { e, _ in
+        if text(e, kAXRoleAttribute) == args[3] { seen += 1; if seen == n { hit = e; return false } }
+        return true
+    }
+    guard let hit else { fail("\(args[2]): \(seen) \(args[3]) element(s), wanted #\(n)") }
+    let r = AXUIElementPerformAction(hit, kAXPressAction as CFString)
+    if r != .success { fail("\(args[2]): AXPress on \(args[3]) #\(n) failed (\(r.rawValue))") }
 case "dump":
     _ = walk(mainWindow(target)) { e, depth in
         let role = text(e, kAXRoleAttribute) ?? "?"

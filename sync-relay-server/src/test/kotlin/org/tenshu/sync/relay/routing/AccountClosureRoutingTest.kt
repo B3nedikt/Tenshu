@@ -47,6 +47,8 @@ class AccountClosureRoutingTest {
         entitlementIssuerKeyId = keyId,
         accountClosureReclaim = reclaim,
         accountClosureGraceMs = graceMs,
+        // These tests are about the route's other brakes; the witness has its own below.
+        accountClosureReleasedOwners = setOf("alice", "bob"),
     )
 
     /**

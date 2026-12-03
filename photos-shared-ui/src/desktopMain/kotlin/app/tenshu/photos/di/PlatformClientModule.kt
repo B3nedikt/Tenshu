@@ -26,6 +26,19 @@ import app.tenshu.ui.ipc.ControlServerCheck
  * not, the feed's `Unreachable` state is what says so — never an empty grid.
  */
 val platformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
+    // Settings topics (control-settings-topics.md ST-2). ⚠ macOS only: Control on Windows routes no
+    // topic yet, and a button that can only answer "open it yourself" is worse than none. Control
+    // launches and raises itself on desktop, so there is never a ticket to fire.
+    if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+        single<app.tenshu.photos.ui.setup.ModelSetupOpener> {
+            app.tenshu.photos.ui.setup.ModelSetupOpener.overControl(
+                client = get(),
+                performLaunch = org.tenshu.core.common.app.LaunchPerformer { false },
+            )
+        }
+    }
     single<TaskTransport> {
         ControlServerCheck.transport(get())
     }

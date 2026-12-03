@@ -55,10 +55,16 @@ class InMemoryCommerceStoreTest {
     fun redemptionCode_useCountGatesRedeemability() {
         store.putRedemptionCode(RedemptionCode("h", productId = "p", maxUses = 2, usedCount = 0))
         assertTrue(store.getRedemptionCode("h")!!.isRedeemable(0L))
-        store.incrementRedemptionUse("h")
+        assertTrue(store.spendRedemptionUse("h", nowMs = 0L))
         assertTrue(store.getRedemptionCode("h")!!.isRedeemable(0L))
-        store.incrementRedemptionUse("h")
+        assertTrue(store.spendRedemptionUse("h", nowMs = 0L))
         assertFalse(store.getRedemptionCode("h")!!.isRedeemable(0L), "maxUses reached")
+    }
+
+    /** The same contract the Postgres store is held to; see [RedemptionSpendContract]. */
+    @Test
+    fun spendingAUseIsAtomic_andAgreesWithThePostgresStore() {
+        RedemptionSpendContract.assertHolds(store) { it }
     }
 
     @Test

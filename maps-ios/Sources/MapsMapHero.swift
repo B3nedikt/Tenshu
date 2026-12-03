@@ -33,15 +33,19 @@ struct MapsPlaceMapCard: View {
     var height: CGFloat = 208
 
     var body: some View {
-        TenshuPointMap(
-            center: BasemapCoord(latitude: latitude, longitude: longitude, zoom: 14.5),
-            pinTint: .accentColor,
-            regionBundlePath: regionBundlePath
-        ) {
-            Rectangle().fill(Color.accentColor.opacity(0.12))
+        // The first-use map question (§7a), under the map it is about. Draws nothing once answered.
+        VStack(spacing: 12) {
+            TenshuPointMap(
+                center: BasemapCoord(latitude: latitude, longitude: longitude, zoom: 14.5),
+                pinTint: .accentColor,
+                regionBundlePath: regionBundlePath
+            ) {
+                Rectangle().fill(Color.accentColor.opacity(0.12))
+            }
+            .frame(height: height)
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            MapChoiceCard(appName: "Maps")
         }
-        .frame(height: height)
-        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 }

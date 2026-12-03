@@ -67,6 +67,12 @@ fun createMiaProxy(
      */
     actionOffer: org.tenshu.mia.plan.MiaActionOffer = org.tenshu.mia.plan.MiaActionOffer.OFFERED,
     photoSearch: MiaPhotoSearchHome = MiaPhotoSearchHome.THIS_DEVICE,
+    /**
+     * The document index `filesContaining` reads (CS-D9). ⚠ `null` is the iOS posture — no index
+     * on this platform — and the op then answers `noIndex`, which is what this harness serves by
+     * default.
+     */
+    contentSearch: org.tenshu.inference.proxy.ContentSearchComponents? = null,
 ): TestProxy =
     TestProxy(
         schemaRegistry = createFileTestRegistry().apply {
@@ -120,6 +126,7 @@ fun createMiaProxy(
                     registry = InferenceBackendRegistry(listOf(backend)),
                     embeddings = proxy.miaEmbeddings,
                     deviceId = MIA_TEST_DEVICE,
+                    contentSearch = contentSearch,
                 )
                 ?: fileServiceProxyImplementationFactory(
                     id = id,

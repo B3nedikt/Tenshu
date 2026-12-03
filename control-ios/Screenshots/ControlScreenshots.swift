@@ -135,10 +135,14 @@ final class ControlOnboardingScreenshots: ControlScreenshotCase {
         let otpFile = try XCTUnwrap(env["SHOTS_OTP_FILE"], "SHOTS_OTP_FILE is unset")
 
         field.tap()
-        field.typeText(email)
-        app.buttons[l: "Email me a code"].firstMatch.tap()
-
+        // Return submits through the field's own `onSubmit`. A first-match tap on the button,
+        // made while the keyboard is up, has been seen to land without firing it: no request went
+        // out and the walk waited out its minute. The tap stays as the fallback.
+        field.typeText(email + "\n")
         let codeField = app.textFields[l: "6-digit code"].firstMatch
+        if !codeField.waitForExistence(timeout: 10) {
+            app.buttons[l: "Email me a code"].firstMatch.tap()
+        }
         XCTAssertTrue(
             codeField.waitForExistence(timeout: 60),
             "commerce never asked for a code — is the dev lab up? (\(errorText()))"

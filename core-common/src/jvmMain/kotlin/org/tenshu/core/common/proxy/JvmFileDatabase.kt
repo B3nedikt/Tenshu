@@ -17,8 +17,8 @@ import org.tenshu.core.common.impl.TByteArrayDto
  * otherwise re-fetch every decrypted byte from the relay after each launch (iOS's
  * counterpart is `IosFileDatabase`).
  *
- * ⚠ Android keeps [AndroidFileDatabaseImpl]: it resolves paths against
- * `context.filesDir` and exposes `getFile` for `FileByteArrayDto`'s lazy reads, so
+ * ⚠ Android keeps [AndroidFileDatabaseImpl]: it resolves paths under
+ * `<dataDir>/content` and exposes `getFile` for `FileByteArrayDto`'s lazy reads, so
  * it is a genuinely different class rather than this one with a different root.
  *
  * Semantics match [AndroidFileDatabaseImpl] (the other real-filesystem impl), with
@@ -56,6 +56,16 @@ class JvmFileDatabase(private val root: File) : FileDatabase {
     }
 
     /**
+     * The directory every logical path resolves under.
+     *
+     * ⚠ Exposed for one purpose: a store that must sit **beside** the content root — never inside
+     * it, where a logical path could name it — and in whichever data directory this process was
+     * given. Desktop Control and the hub bind this class at different roots; a sibling placed by
+     * the bound instance follows both, where one placed by a path helper follows only the first.
+     */
+    val rootDirectory: File get() = root
+
+    /**
      * Maps a logical FileDatabase path onto a real file under [root], rejecting
      * anything that would escape it (`..` traversal). `File(root, "/x")` already
      * resolves the leading slash relative to [root]; the normalized-prefix check
@@ -64,9 +74,9 @@ class JvmFileDatabase(private val root: File) : FileDatabase {
     private fun resolve(filePath: String): File {
         require(filePath.isNotBlank()) { "File path cannot be blank." }
         val resolved = File(root, filePath).normalize()
-        require(
-            resolved.path == root.path || resolved.path.startsWith(root.path + File.separator)
-        ) { "File path escapes the content root: $filePath" }
+        if (resolved.path != root.path && !resolved.path.startsWith(root.path + File.separator)) {
+            throw RefusedFilePathException(filePath)
+        }
         return resolved
     }
 
@@ -148,6 +158,23 @@ class JvmFileDatabase(private val root: File) : FileDatabase {
     override fun deleteFile(filePath: String) {
         val file = resolve(filePath)
         if (file.exists() && file.isFile) file.delete()
+    }
+
+    override fun deleteTree(directoryPath: String): Boolean {
+        val directory = resolve(directoryPath)
+        if (directory == root.normalize()) return false
+        return !directory.exists() || deleteWithoutFollowingLinks(directory)
+    }
+
+    /**
+     * ⚠⚠ `deleteRecursively` follows a link to a directory and empties its target, which can be outside the root.
+     * A link is removed here, and what it points at is never touched.
+     */
+    private fun deleteWithoutFollowingLinks(file: File): Boolean {
+        if (!isLinkOrReparsePoint(file) && file.isDirectory) {
+            file.listFiles()?.forEach { if (!deleteWithoutFollowingLinks(it)) return false }
+        }
+        return file.delete() || !file.exists() && !isLinkOrReparsePoint(file)
     }
 
     /** ⚠ `File.lastModified()` returns `0L` for an absent file — mapped to null. */

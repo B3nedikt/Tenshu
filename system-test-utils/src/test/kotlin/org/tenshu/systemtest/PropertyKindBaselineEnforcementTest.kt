@@ -6,6 +6,8 @@ import org.tenshu.photo.client.photoServiceClientModule
 import org.tenshu.photo.common.photoServiceCommonModule
 import org.tenshu.contact.client.contactServiceClientModule
 import org.tenshu.contact.common.contactServiceCommonModule
+import org.tenshu.mail.client.mailServiceClientModule
+import org.tenshu.mail.common.mailServiceCommonModule
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.schema.migration.PropertyKindBaseline
@@ -141,6 +143,8 @@ class PropertyKindBaselineEnforcementTest {
             routineServiceClientModule,
             contactServiceCommonModule,
             contactServiceClientModule,
+            mailServiceCommonModule,
+            mailServiceClientModule,
             identityServiceCommonModule,
             identityServiceClientModule,
             syncServiceCommonModule,

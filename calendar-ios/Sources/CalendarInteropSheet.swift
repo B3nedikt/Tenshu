@@ -95,10 +95,8 @@ private struct ChoicesSection: View {
                 Label("Export to a file", systemImage: "square.and.arrow.up")
             }
         } footer: {
-            Text(
-                "Importing adds the events in an .ics file to this calendar. Exporting saves "
-                + "this calendar as an .ics file you can open anywhere."
-            )
+            // ⚠ One literal: `+` makes a `String`, and `Text(String)` is verbatim (never localised).
+            Text("Importing adds the events in an .ics file to this calendar. Exporting saves this calendar as an .ics file you can open anywhere.")
         }
     }
 }

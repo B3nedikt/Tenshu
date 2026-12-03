@@ -249,3 +249,51 @@ fun unsealKeyRequest(
             aad = requestAddress,
         ).decodeToString(),
     )
+
+/**
+ * A member's notice that it left a shared folder (`shared-realm-lifecycle.md` §6.1), sealed to the owner at the
+ * [deriveLeaveAddress][org.tenshu.core.common.util.deriveLeaveAddress] with that address as AAD. [signature] is the
+ * member authority's (A26) over `MemberLeave.message` in `:sync-service-common`; the owner checks it against the A26 it
+ * kept at grant time, so nobody but the member can make the owner remove them.
+ */
+@Serializable
+data class LeavePayload(
+    val version: Int = 1,
+    val realmId: String,
+    val memberAuthorityPublicKey: ByteArray,
+    val leftAt: Long,
+    val signature: ByteArray,
+)
+
+/** Sealed-box HKDF/AAD domain for a leave notice — distinct from every other grant-mailbox payload. */
+val LEAVE_INFO: ByteArray = "tenshu/grant/leave-payload/v1".encodeToByteArray()
+
+fun sealLeave(
+    crypto: SyncCryptoManager,
+    payload: LeavePayload,
+    ownerEncPublicKey: ByteArray,
+    leaveAddress: ByteArray,
+): ByteArray =
+    crypto.sealToIdentity(
+        plaintext = json.encodeToString(LeavePayload.serializer(), payload).encodeToByteArray(),
+        recipientEncPublicKey = ownerEncPublicKey,
+        info = LEAVE_INFO,
+        aad = leaveAddress,
+    )
+
+/** Inverse of [sealLeave]; throws when the key or address is not the one it was sealed under. */
+fun unsealLeave(
+    crypto: SyncCryptoManager,
+    sealed: ByteArray,
+    myEncPrivateKey: ByteArray,
+    leaveAddress: ByteArray,
+): LeavePayload =
+    json.decodeFromString(
+        LeavePayload.serializer(),
+        crypto.unsealFromIdentity(
+            sealed = sealed,
+            myEncPrivateKey = myEncPrivateKey,
+            info = LEAVE_INFO,
+            aad = leaveAddress,
+        ).decodeToString(),
+    )

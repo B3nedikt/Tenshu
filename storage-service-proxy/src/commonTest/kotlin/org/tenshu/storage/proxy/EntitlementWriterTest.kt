@@ -92,6 +92,39 @@ class EntitlementWriterTest {
         assertFalse(again, "an unchanged product not yet due for renewal is a no-op")
     }
 
+    /**
+     * ⚠⚠ Commerce signs for the account's **live** owner whatever realm asked. A device left in the
+     * old realm must not store that record there: it would sync another realm's entitlement to every
+     * device in this one, and it does nothing for this realm's own credential.
+     */
+    @Test
+    fun mintEntitlement_aRecordForAnotherOwner_isNotSaved() = runTest {
+        val proxy = newProxy()
+        val liveOwnerMint = object : EntitlementMintClient {
+            override suspend fun mint(ownerId: String, email: String?, productId: String) =
+                EntitlementSignature.SignedEntitlement(
+                    ownerId = "live-owner",
+                    publisherId = "tenshu.dev",
+                    productId = productId,
+                    validFrom = 0L,
+                    validUntil = 10_000L,
+                    signature = ByteArray(0),
+                )
+        }
+
+        val wrote = proxy.executionContext.mintEntitlement(
+            ownerId = "superseded-owner",
+            productId = EntitlementProducts.FREE,
+            email = null,
+            mintClient = liveOwnerMint,
+            nowMs = 0L,
+        )
+
+        assertFalse(wrote)
+        assertNull(proxy.database.getData(proxy.entitlementId("live-owner")))
+        assertNull(proxy.database.getData(proxy.entitlementId("superseded-owner")))
+    }
+
     @Test
     fun mintEntitlement_nullMint_neverWrites() = runTest {
         val proxy = newProxy()
@@ -449,5 +482,37 @@ class EntitlementWriterTest {
             assertEquals(EntitlementProducts.BASIC, row.productId.get())
             assertEquals(10_000L, row.validUntil.get())
         }
+    }
+
+    /**
+     * Web genesis writes a dev-signed Free record valid for 30 days; the commerce Free record the apex
+     * saves after sign-up (`Storage.applyEntitlement`) is valid for 7. The commerce record must win:
+     * the dev one is refused by every deployed relay, so keeping it means `402 entitlement_invalid` on
+     * every push while the UI shows a working Free plan.
+     */
+    @Test
+    fun saveSignedEntitlement_aCommerceRecordReplacesTheLongerLivedDevGenesisRecord() = runTest {
+        val proxy = newProxy()
+        val owner = "owner-web"
+        val day = 24L * 60 * 60 * 1000
+        val genesis = DevSeedEntitlementMintClient(sign = { byteArrayOf(9) }, now = { 0L })
+            .mint(owner, email = null, productId = EntitlementProducts.FREE)
+        assertTrue(proxy.executionContext.saveSignedEntitlement(genesis), "genesis record written")
+        assertEquals(30 * day, genesis.validUntil, "precondition: the dev record outlives the commerce one")
+
+        val commerce = EntitlementSignature.SignedEntitlement(
+            ownerId = owner,
+            publisherId = EntitlementSignature.COMMERCE_PUBLISHER_ID,
+            productId = EntitlementProducts.FREE,
+            validFrom = 1_000L,
+            validUntil = 7 * day,
+            signature = byteArrayOf(1),
+        )
+        assertTrue(proxy.executionContext.saveSignedEntitlement(commerce), "a different signer always writes")
+
+        val row = proxy.database.getData(proxy.entitlementId(owner)) as Entitlement
+        assertEquals(EntitlementSignature.COMMERCE_PUBLISHER_ID, row.publisherId.get())
+        assertEquals(7 * day, row.validUntil.get())
+        assertFalse(proxy.executionContext.saveSignedEntitlement(commerce), "the same signer and window stays idempotent")
     }
 }

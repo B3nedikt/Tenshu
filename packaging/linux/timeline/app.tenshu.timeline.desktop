@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Timeline
+Comment=Where you went, kept private
+Comment[de]=Wo du warst, privat gehalten
+Exec=/opt/tenshu/timeline/bin/TenshuTimeline
+TryExec=/opt/tenshu/timeline/bin/TenshuTimeline
+Icon=app.tenshu.timeline
+Terminal=false
+Categories=Utility;
+StartupWMClass=app-tenshu-timeline-MainKt

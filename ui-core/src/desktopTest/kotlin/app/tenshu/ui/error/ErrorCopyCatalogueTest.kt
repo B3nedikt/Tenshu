@@ -56,6 +56,7 @@ class ErrorCopyCatalogueTest {
         "tenshu/sync/service/error/recoveryPhraseUnreadable",
         "tenshu/sync/service/error/deviceAlreadySetUp",
         "tenshu/result/error/semanticSearchUnavailable",
+        "tenshu/result/error/contentSearchUnavailable",
         "tenshu/result/error/faceGroupsUnavailable",
         "tenshu/result/error/modelUnavailable",
         "tenshu/result/error/indexPassRefused",

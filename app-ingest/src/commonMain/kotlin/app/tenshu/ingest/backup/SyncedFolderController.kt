@@ -211,15 +211,20 @@ class SyncedFolderController(
                 triggers.trySend(Unit)
             }
         }
+        // ⚠⚠ Distinct, so only a storage figure that MOVED re-drains. `storageStatus()` is combined
+        // with sync health, so it re-emits an identical model on every push and every tick — and a
+        // drain's own preference writes are pushes. Undeduplicated, that closed a loop: drain →
+        // write → push → health → "storage" → drain, which on iOS ran for minutes
+        // (`ios-drive-parity.md` §31).
         scope.launch {
-            dataPlane.storageStatus().collect {
+            dataPlane.storageStatus().distinctUntilChanged().collect {
                 latestStorage = it
                 triggers.trySend(Unit)
             }
         }
         // Re-evaluate when the network or the charger moves. ⚠ Not for the uploads — the
         // WorkManager tier already wakes on its own constraints — but for the STATE: the gate is
-        // only read inside a drain, so without this "Paused — on mobile data" would stay on screen
+        // only read inside a drain, so without this "Paused: on mobile data" would stay on screen
         // after Wi-Fi came back, until the next photo or the periodic wake.
         scope.launch {
             environment.changes().collect { triggers.trySend(Unit) }
@@ -1264,7 +1269,18 @@ sealed interface BackupState {
          * `false`, the automatic reading, so no caller can claim a user run by omission.
          */
         val userInitiated: Boolean = false,
-    ) : BackupState
+    ) : BackupState {
+        /**
+         * Which file of the run is being sent, 1-based, for "Backing up N of M": one past the files
+         * done, never past [total].
+         *
+         * ⚠⚠ Every surface renders this, never `completed + 1`. Between files, and at the end of
+         * each drain of a run, the engine publishes a frame whose [completed] equals [total] (the
+         * last file handed off, the run not yet ended), and new files arriving mid-run start
+         * another drain from exactly that frame. Rendered raw, it read "Backing up 4 of 3".
+         */
+        val fileInHand: Int get() = (completed + 1).coerceAtMost(total).coerceAtLeast(0)
+    }
     data class Paused(
         val reason: BackupPauseReason,
         /**

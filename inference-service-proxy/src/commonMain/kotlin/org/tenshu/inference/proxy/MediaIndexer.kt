@@ -687,6 +687,23 @@ class MediaIndexer(
             faceBackend == null -> FaceHalf.NO_BACKEND
             else -> FaceHalf.ON
         }
+        // ⚠ Diagnostic: which halves this pass can run, and why not. A half with no store, no backend
+        // or no consent leaves every photograph `current` with nothing written, and the result line
+        // alone cannot say which of the three it was.
+        println(
+            "MediaIndexPass -> halves: search=" +
+                when {
+                    embeddings == null -> "off(noStore)"
+                    embedder == null -> "off(noBackend)"
+                    !executionContext.hasInferenceConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH, deviceId()) -> "off(noConsent)"
+                    // ⚠ A log line must not change a pass: a store out of step re-reads its log
+                    // in `size()` and can throw, where the pass itself would only defer.
+                    else -> runCatching { embeddings?.size() }.fold({ "on(vectors=$it)" }, { "on(size unread: $it)" })
+                } +
+                " faces=$faceHalf" +
+                " tags=${if (tagger == null) "off(noBackend)" else "on"}" +
+                " pets=${if (petFinder == null) "off" else "on"} media=${media.size}"
+        )
         if (tagger == null && embedder == null && faceBackend == null && petFinder == null) {
             return IndexPassResult(
                 skippedNoBackend = media.size,

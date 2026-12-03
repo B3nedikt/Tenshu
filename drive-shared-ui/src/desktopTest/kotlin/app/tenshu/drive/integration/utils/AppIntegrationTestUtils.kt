@@ -57,6 +57,12 @@ import org.tenshu.file.proxy.fileServiceProxyImplementationFactory
 import org.tenshu.file.proxy.jvmFileServiceProxyImplementationFactory
 import org.tenshu.notifications.proxy.notificationServiceProxyImplementationFactory
 import org.tenshu.preference.proxy.preferenceServiceProxyImplementationFactory
+import org.tenshu.inference.proxy.EmbeddingStore
+import org.tenshu.file.proxy.liveContentIdsAt
+import org.tenshu.inference.proxy.InMemoryEmbeddingStore
+import org.tenshu.inference.proxy.InferenceBackend
+import org.tenshu.inference.proxy.InferenceBackendRegistry
+import org.tenshu.inference.proxy.inferenceServiceProxyImplementationFactory
 import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.common.SyncRelay
 import org.tenshu.sync.proxy.MockSyncRelay
@@ -203,6 +209,7 @@ private fun appIntegrationModules(
     objectStore: ObjectStore,
     realPreviews: Boolean = false,
     controlHasRealm: suspend () -> Boolean? = { true },
+    inference: InferenceFixture = InferenceFixture(),
 ): List<Module> = listOf(
     platformClientModule,
     domainModule,
@@ -232,7 +239,7 @@ private fun appIntegrationModules(
         }
 
         single(named("platformPackageName")) { clientId }
-        single(named("platformDeviceId")) { "test-device-id" }
+        single(named("platformDeviceId")) { INTEGRATION_DEVICE_ID }
 
         // Override the platform durable store (isolation, see param).
         single<ObjectStore> { objectStore }
@@ -243,6 +250,12 @@ private fun appIntegrationModules(
         // run would write test content into the developer's actual app data
         // directory and leak state between runs.
         single<FileDatabase> { InMemoryFileDatabase() }
+
+        // ⚠ And for the wrapping key on Linux: the platform module would ask the session bus's
+        // Secret Service, which on a developer's desktop is their own login keyring (a test item
+        // in it, or its unlock prompt in front of the run). No service means in-memory secrets,
+        // which is what a Linux run of this suite always had.
+        single<app.tenshu.control.data.SecretServiceConnector> { app.tenshu.control.data.SecretServiceConnector { null } }
 
         single<TaskTransport> {
             InProcessTaskTransport(clientId) { get() }
@@ -292,6 +305,21 @@ private fun appIntegrationModules(
                     )
                     ?: notificationServiceProxyImplementationFactory(operationType)
                     ?: preferenceServiceProxyImplementationFactory(operationType)
+                    // File search asks `photosLike` for picture hits. ⚠ By default as on a fresh
+                    // device: no backend and an empty vector store, so the op answers with a
+                    // typed refusal. A test that wants hits supplies an [InferenceFixture].
+                    ?: inferenceServiceProxyImplementationFactory(
+                        id = operationType,
+                        registry = InferenceBackendRegistry(inference.backends),
+                        embeddings = inference.embeddings,
+                        deviceId = get(named("platformDeviceId")),
+                        contentSearch = org.tenshu.inference.proxy.ContentSearchComponents(
+                            inference.textIndex,
+                            org.tenshu.inference.proxy.LiveDocuments { context, paths ->
+                                with(context) { liveContentIdsAt(paths) }
+                            },
+                        ),
+                    )
                     // The desktop's own renderer, for the tests that look at what a thumbnail IS.
                     ?: (if (realPreviews) jvmFileServiceProxyImplementationFactory(operationType, fileDatabase) else null)
                     ?: (if (operationType == GetPreview.ID) object :
@@ -339,6 +367,21 @@ private fun appIntegrationModules(
 ) + additionalModules
 
 /**
+ * The inference service's inputs in the integration proxy: which backends exist, and the vector
+ * store `photosLike` ranks against. The device id it runs as is the harness's `platformDeviceId`
+ * ([INTEGRATION_DEVICE_ID]), which is what a test writes device consent for.
+ */
+class InferenceFixture(
+    val backends: List<InferenceBackend> = emptyList(),
+    val embeddings: EmbeddingStore = InMemoryEmbeddingStore(),
+    /** The text index `filesContaining` reads; liveness is the real file plane's, as in production. */
+    val textIndex: org.tenshu.inference.proxy.TextIndex = org.tenshu.inference.proxy.InMemoryTextIndex(),
+)
+
+/** The device the integration proxy runs as. */
+const val INTEGRATION_DEVICE_ID = "test-device-id"
+
+/**
  * Builds the app graph in a container of this test's own, and returns a handle to it.
  *
  * ⚠⚠ Deliberately **not** `startKoin`: the graph is not installed in `GlobalContext`. That
@@ -380,10 +423,12 @@ fun startAppIntegrationKoin(
      * renderer production uses instead, so an image gets real classes and a non-image none.
      */
     realPreviews: Boolean = false,
+    /** What the proxy's inference service has to work with; a fresh device's nothing by default. */
+    inference: InferenceFixture = InferenceFixture(),
 ): AppIntegrationKoin {
     val koinApp = koinApplication {
         allowOverride(true)
-        modules(appIntegrationModules(clientId, additionalModules, objectStore, realPreviews))
+        modules(appIntegrationModules(clientId, additionalModules, objectStore, realPreviews, inference = inference))
     }
     koinApp.bindClient(clientId)
     return AppIntegrationKoin(koinApp)
@@ -402,11 +447,15 @@ fun startGlobalAppIntegrationKoin(
     objectStore: ObjectStore = integrationObjectStore(),
     /** Control's answer to "does this device have a realm" — a test may hold it to see the gate. */
     controlHasRealm: suspend () -> Boolean? = { true },
+    /** What the proxy's inference service has to work with; a fresh device's nothing by default. */
+    inference: InferenceFixture = InferenceFixture(),
 ): TenshuClient {
     val koinApp = startKoin {
         allowOverride(true)
         modules(
-            appIntegrationModules(clientId, additionalModules, objectStore, controlHasRealm = controlHasRealm)
+            appIntegrationModules(
+                clientId, additionalModules, objectStore, controlHasRealm = controlHasRealm, inference = inference,
+            )
         )
     }
     koinApp.bindClient(clientId)

@@ -7,6 +7,8 @@ import org.tenshu.sync.proxy.connectivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import app.tenshu.control.di.buildPlatformProxyModule
 import app.tenshu.control.di.ProxyGraphJob
 import app.tenshu.control.di.buildProxyModule
@@ -30,7 +32,7 @@ import org.tenshu.core.common.security.cryptoBackendsModule
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.proxy.SyncManagerImpl
-import org.tenshu.sync.proxy.SyncRuntimeHolder
+import org.tenshu.sync.proxy.SyncEngineHolder
 
 /**
  * The **app-agnostic** route-1 in-process runtime substrate (`ios-first-party-route-1-migration.md`
@@ -309,6 +311,28 @@ class FirstPartyLocalRuntime(private val config: Config) {
         fun stopsWithTestGraph(vararg scopes: CoroutineScope) {
             if (overTestReplica) scopes.forEach { TestGraphs.track(it) }
         }
+
+        /**
+         * The services THIS runtime's pull is fenced on (`core-schema-skew-surface.md`), empty when
+         * none or not yet known. What every route-1 app's "update to keep syncing" banner reads.
+         *
+         * ⚠⚠ **Never `syncService.schemaFence()` on route 1.** Every app's runtime writes that one
+         * singleton `SchemaFenceStatus` row into the shared replica, judged against its OWN declared
+         * versions, so the row is whichever sibling wrote last: an updated Control clears it while
+         * this older app is still behind, and an outdated sibling raises it over a current app
+         * (`mia-query-layer.md` §26.1). This reads the verdict this process's `SchemaPullFence`
+         * handed its own `SyncHealthHolder`, the same split as the strip's health above.
+         *
+         * ⚠ `null` reads as not fenced, and it lasts as long as this process's scheduler does not
+         * reach the fence: before its first tick, and for as long as sync is disabled, paused or the
+         * realm locked (`SyncScheduler.tickOnce` returns first). The row used to survive those
+         * states, but as a verdict that was as likely a sibling's; silence is the honest unknown.
+         */
+        fun ownSchemaFence(): Flow<List<String>> =
+            koin.getOrNull<SyncHealthHolder>()?.observeSchemaFence()
+                ?.map { it ?: emptyList() }
+                ?.distinctUntilChanged()
+                ?: flowOf(emptyList())
     }
 
     /**
@@ -422,7 +446,7 @@ class FirstPartyLocalRuntime(private val config: Config) {
             adopt(koin, handedOffMaterial)
         }
         // B.13 (169): rule P's loops, the runtime's, resolved when the protection asks.
-        sqlite?.bindLoops { koin.getOrNull<SyncRuntimeHolder>()?.runtime?.components }
+        sqlite?.bindLoops { koin.getOrNull<SyncEngineHolder>()?.engine?.components }
         // ⚠⚠ B.16: the graph handed to the host of §6, which stops it at a fence (the loops
         // unbound, `SyncManager.lock()` as `deprovision` does, custody kept) and rebuilds it through
         // the app's reinstall in the foreground or at a protected entry.
@@ -477,7 +501,7 @@ class FirstPartyLocalRuntime(private val config: Config) {
         // the same reason. ⚠ The id is the one `hostAppId` above hands the scheduler: the surface
         // reads the row THIS runtime writes, and a second spelling of it would read nobody's.
         SyncActivitySurface.install(client, hostAppId = config.clientId)
-        SyncActivitySurface.debugCatchUp = { koin.getOrNull<SyncRuntimeHolder>()?.runtime?.components?.catchUp }
+        SyncActivitySurface.debugCatchUp = { koin.getOrNull<SyncEngineHolder>()?.engine?.components?.catchUp }
         // ⚠ A test's graph only (B.22: production never passes a replica directory).
         if (replicaDirectory != null) TestGraphs.track(proxyGraphJob(koin).job)
         return Base(koin = koin, tenshuClient = client, hostAppId = config.clientId, overTestReplica = replicaDirectory != null)
@@ -627,6 +651,7 @@ class FirstPartyLocalRuntime(private val config: Config) {
             SyncManagerImpl.Keys.JOINER_PAYLOAD,
             SyncManagerImpl.Keys.OWNER_ID,
             SyncManagerImpl.Keys.DEVICE_SIGNING_KEY,
+            SyncManagerImpl.Keys.REALM_DEVICE_KEYS,
             SyncManagerImpl.Keys.DEVICE_ID,
             SyncManagerImpl.Keys.LAST_SYNC_TIMESTAMP,
             SyncManagerImpl.Keys.REALM_RELAY_REGISTERED,

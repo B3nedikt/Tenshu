@@ -15,6 +15,7 @@ import java.util.Base64
 import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.auth.JwtAuthenticator
 import org.tenshu.sync.relay.auth.RelayEntitlementVerifier
+import org.tenshu.sync.relay.mailbox.MembershipRegistry
 import org.tenshu.sync.relay.mailbox.SHARE_ID_SHAPE
 import org.tenshu.sync.relay.mailbox.ShareRegistry
 import org.tenshu.sync.relay.mailbox.ShareStore
@@ -51,6 +52,10 @@ fun Route.configureShareRouting(
     config: RelayConfig,
     jwtAuthenticator: JwtAuthenticator,
     shareStore: ShareRegistry,
+    /** Which devices are **members**, whose writes are refused ([refuseMemberWrite]). No default, as an empty one is no guard. */
+    membershipStore: MembershipRegistry,
+    /** Stopped shares (§6.2), whose writes are refused ([refuseRealmWrite]). No default: an empty one is no guard. */
+    realmEnds: org.tenshu.sync.relay.RealmEnds,
     entitlementVerifier: RelayEntitlementVerifier? = null,
     /** The relay-wide cost brake ([StorageCeiling]); null = no ceiling. */
     storageCeiling: StorageCeiling? = null,
@@ -58,6 +63,7 @@ fun Route.configureShareRouting(
     route("/share") {
         post {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
             // §8 Phase 2 write-gating: a share drop (descriptor create) requires a live, owner-bound
             // entitlement when enforcement is on (opt-in; a no-op otherwise). DELETE (revoke) and the
             // anonymous recipient GETs stay ungated (§9 Q5 — revoke is cleanup, not a new write).
@@ -111,6 +117,7 @@ fun Route.configureShareRouting(
 
         delete("/{shareId}") {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@delete
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@delete
             val shareId = call.parameters["shareId"]
             if (shareId.isNullOrBlank()) {
                 call.respond(HttpStatusCode.BadRequest, "Missing shareId")
@@ -128,6 +135,7 @@ fun Route.configureShareRouting(
 
         put("/{shareId}/chunk/{chunkIndex}") {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@put
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@put
             // §8 Phase 2 write-gating: uploading a share chunk requires a live, owner-bound
             // entitlement when enforcement is on (opt-in; a no-op otherwise).
             if (!requireEntitlement(call, ownerId, entitlementVerifier, config.entitlementEnforce)) {

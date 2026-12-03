@@ -45,6 +45,13 @@ class CommercePublisherClient(
     private val storageDelegate: SecureStorageDelegate,
     private val tosVersion: String = TOS_VERSION,
     private val privacyVersion: String = PRIVACY_VERSION,
+    /**
+     * Told the session token every time it is persisted (sign-in) and `null` every time it is dropped
+     * (sign-out, account deletion, an unreadable stored session). iOS mirrors it into the shared Keychain
+     * group so a co-resident first-party app can request a shared realm's allowance
+     * (`CommerceSessionBridge`); every other platform leaves it a no-op.
+     */
+    private val onSessionChanged: (String?) -> Unit = {},
 ) : PublisherClient {
 
     private val stored: StoredSession? = loadSession()
@@ -425,7 +432,7 @@ class CommercePublisherClient(
     }.getOrDefault(false)
 
     override suspend fun disconnect() {
-        storageDelegate.remove(STORAGE_KEY)
+        dropStoredSession()
         sessionToken = null
         pendingEmail = null
         pendingDisplayName = null
@@ -441,13 +448,19 @@ class CommercePublisherClient(
 
     private fun persistSession(session: StoredSession) {
         storageDelegate.storeSecret(STORAGE_KEY, json.encodeToString(session))
+        onSessionChanged(session.sessionToken)
+    }
+
+    private fun dropStoredSession() {
+        storageDelegate.remove(STORAGE_KEY)
+        onSessionChanged(null)
     }
 
     private fun loadSession(): StoredSession? {
         val raw = storageDelegate.getSecret(STORAGE_KEY) ?: return null
         return runCatching { json.decodeFromString<StoredSession>(raw) }
             .getOrNull()
-            .also { if (it == null) storageDelegate.remove(STORAGE_KEY) }
+            .also { if (it == null) dropStoredSession() }
     }
 
     @Serializable

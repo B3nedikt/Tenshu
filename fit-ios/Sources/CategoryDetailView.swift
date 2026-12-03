@@ -40,6 +40,7 @@ struct CategoryDetailView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.observe() }
+        .followsToday { await model.followToday() }
     }
 
     @ViewBuilder private var seriesContent: some View {
@@ -183,10 +184,10 @@ struct CategoryDetailView: View {
 
     private func flowLabel(_ flow: FlowLevel) -> String {
         switch flow {
-        case .light: return "Light"
-        case .medium: return "Medium"
-        case .heavy: return "Heavy"
-        default: return "Logged"
+        case .light: return String(localized: "Light")
+        case .medium: return String(localized: "Medium")
+        case .heavy: return String(localized: "Heavy")
+        default: return String(localized: "Logged")
         }
     }
 
@@ -202,18 +203,18 @@ struct CategoryDetailView: View {
 
     private var title: String {
         switch model.state?.metric {
-        case .energy: return "Energy"
+        case .energy: return String(localized: "Energy")
         // ⚠⚠ Energy BURNED, not Nutrition's energy eaten (`.energy`) — never merge the two.
-        case .activeEnergy: return "Energy burned"
-        case .activeMinutes: return "Active minutes"
-        case .distance: return "Distance"
-        case .cycle: return "Cycle"
-        case .sleepDuration: return "Sleep"
-        case .weight: return "Weight"
-        case .restingHeartRate: return "Resting heart rate"
-        case .bloodOxygen: return "Blood oxygen"
-        case .respiratoryRate: return "Respiratory rate"
-        default: return "Steps"
+        case .activeEnergy: return String(localized: "Energy burned")
+        case .activeMinutes: return String(localized: "Active minutes")
+        case .distance: return String(localized: "Distance")
+        case .cycle: return String(localized: "Cycle")
+        case .sleepDuration: return String(localized: "Sleep")
+        case .weight: return String(localized: "Weight")
+        case .restingHeartRate: return String(localized: "Resting heart rate")
+        case .bloodOxygen: return String(localized: "Blood oxygen")
+        case .respiratoryRate: return String(localized: "Respiratory rate")
+        default: return String(localized: "Steps")
         }
     }
 
@@ -231,8 +232,8 @@ struct CategoryDetailView: View {
     // The bar callout's value, with a unit where the metric has one ("10,423 steps", "42 min").
     private func calloutValue(_ value: Int32) -> String {
         switch model.state?.metric {
-        case .steps: return "\(FitUnitFormat.number(Int(value))) steps"
-        case .activeMinutes: return "\(Int(value)) min"
+        case .steps: return String(localized: "\(FitUnitFormat.number(Int(value))) steps")
+        case .activeMinutes: return String(localized: "\(Int(value)) min")
         default: return formatValue(value)
         }
     }
@@ -249,9 +250,9 @@ struct CategoryDetailView: View {
     // Short labels: three must fit one segmented control at phone width.
     private func switcherLabel(_ metric: CategoryMetric) -> String {
         switch metric {
-        case .restingHeartRate: return "Resting HR"
-        case .bloodOxygen: return "Blood oxygen"
-        case .respiratoryRate: return "Breathing"
+        case .restingHeartRate: return String(localized: "Resting HR")
+        case .bloodOxygen: return String(localized: "Blood oxygen")
+        case .respiratoryRate: return String(localized: "Breathing")
         default: return ""
         }
     }
@@ -263,9 +264,9 @@ struct CategoryDetailView: View {
     private var updatedLabel: String {
         guard let updated = model.state?.latestUpdated else { return "" }
         switch onEnum(of: updated) {
-        case .today: return "Updated today"
-        case .daysAgo(let u): return u.days == 1 ? "Updated 1 day ago" : "Updated \(Int(u.days)) days ago"
-        case .imported: return "Imported"
+        case .today: return String(localized: "Updated today")
+        case .daysAgo(let u): return u.days == 1 ? String(localized: "Updated 1 day ago") : String(localized: "Updated \(Int(u.days)) days ago")
+        case .imported: return String(localized: "Imported")
         case .never: return ""
         @unknown default: return ""
         }
@@ -277,19 +278,19 @@ struct CategoryDetailView: View {
 
     private func label(_ r: ChartRange) -> String {
         switch r {
-        case .day: return "Day"
-        case .week: return "Week"
-        case .month: return "Month"
-        case .year: return "Year"
+        case .day: return String(localized: "Day")
+        case .week: return String(localized: "Week")
+        case .month: return String(localized: "Month")
+        case .year: return String(localized: "Year")
         @unknown default: return ""
         }
     }
 
     private func dayLabel(_ daysAgo: Int) -> String {
         switch daysAgo {
-        case 0: return "Today"
-        case 1: return "Yesterday"
-        default: return "\(daysAgo) days ago"
+        case 0: return String(localized: "Today")
+        case 1: return String(localized: "Yesterday")
+        default: return String(localized: "\(daysAgo) days ago")
         }
     }
 }
@@ -303,6 +304,7 @@ final class CategoryModel: ObservableObject {
             ?? FitSurface.shared.categoryViewModel(categoryId: categoryId)
     }
     func observe() async { for await v in vm.uiState { state = v } }
+    func followToday() async { try? await vm.followToday() }
     func selectRange(_ r: ChartRange) { vm.selectRange(newRange: r) }
     func selectMetric(_ m: CategoryMetric) { vm.selectMetric(newMetric: m) }
 }

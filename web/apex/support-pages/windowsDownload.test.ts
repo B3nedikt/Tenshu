@@ -64,7 +64,7 @@ const fileOf = (files: readonly { file: string; content: string }[], name: strin
   return f.content
 }
 const article = (html: string) => html.slice(html.indexOf('<article'), html.indexOf('</article>'))
-const windowsButton = (html: string) => /<li data-os="windows"[^>]*>(.*?)<\/li>/.exec(html)?.[0] ?? ''
+const windowsPanel = (html: string) => /<div class="[^"]*" data-platform-panel="windows"[^>]*>(.*?)<\/div>/.exec(html)?.[0] ?? ''
 
 describe('Windows download pages', () => {
   it('without a release file: every app and language is built, says "not available yet", and hands out no package, certificate or command', async () => {
@@ -84,14 +84,18 @@ describe('Windows download pages', () => {
     }
   })
 
-  it('without a release file: every app page shows Windows as coming soon, never a link', async () => {
-    const site = await withRelease(undefined, (dir) => buildSupportSite({ chrome, storeDir: dir }))
-    for (const app of ['control', 'drive', 'photos']) {
-      const button = windowsButton(fileOf(site.files, `apps/${app}/en/index.html`))
-      expect(button, app).toContain('data-soon')
-      expect(button).not.toContain('href=')
-    }
-  })
+  // The app pages follow the Microsoft Store table (platforms.ts), never this parked direct download.
+  it.each([['without a release file', undefined], ['with a release', release({ control: entry('control', 'a'), drive: entry('drive', 'b') })]])(
+    '%s: an app page whose Store listing is not published shows Windows as coming soon, never a link',
+    async (_name, file) => {
+      const site = await withRelease(file, (dir) => buildSupportSite({ chrome, storeDir: dir }))
+      for (const app of ['control', 'drive', 'photos']) {
+        const panel = windowsPanel(fileOf(site.files, `apps/${app}/en/index.html`))
+        expect(panel, app).toContain('Coming soon to the Microsoft Store')
+        expect(panel, app).not.toContain('href=')
+      }
+    },
+  )
 
   it('with a release: the published apps link their package, show size, version, checksum, the certificate and its thumbprint', async () => {
     const site = await withRelease(release({ control: entry('control', 'a'), drive: entry('drive', 'b', 121_000_000) }), (dir) =>
@@ -120,9 +124,6 @@ describe('Windows download pages', () => {
     // An app the release does not carry stays unavailable, and so does its app-page button.
     const photos = article(fileOf(site.files, 'apps/photos/download/windows/en/index.html'))
     expect(photos).toContain('data-msix-unavailable="photos"')
-    expect(windowsButton(fileOf(site.files, 'apps/photos/en/index.html'))).toContain('data-soon')
-    expect(windowsButton(fileOf(site.files, 'apps/control/en/index.html'))).toContain('href="/apps/control/download/windows"')
-    expect(windowsButton(fileOf(site.files, 'apps/drive/en/index.html'))).toContain('href="/apps/drive/download/windows"')
   })
 
   it('keeps every section and the em-dash rule in each language; the translations are unreviewed', async () => {

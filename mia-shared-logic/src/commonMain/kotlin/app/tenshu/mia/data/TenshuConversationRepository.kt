@@ -6,9 +6,15 @@ import app.tenshu.mia.model.MessageBody
 import app.tenshu.mia.model.MiaMessage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
+import org.tenshu.sync.client.schemaFence
+import org.tenshu.sync.client.syncService
 import kotlinx.datetime.TimeZone
+import org.tenshu.core.TByteArray
 import org.tenshu.core.TResult
+import org.tenshu.core.entity.DataId
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.util.runCatchingCancellable
@@ -18,6 +24,7 @@ import org.tenshu.mia.MiaHit
 import org.tenshu.mia.MiaService
 import org.tenshu.mia.askMia
 import org.tenshu.mia.confirmMiaAction
+import org.tenshu.mia.previewMiaHit
 import org.tenshu.mia.replyToMia
 import org.tenshu.mia.MiaChoice
 import kotlin.time.Clock
@@ -43,12 +50,18 @@ import kotlin.time.Clock
  *   **false where the proxy is this process** — iOS route 1 has no Control channel to lose — so
  *   that runtime passes its own sentence (`MiaLocalRuntime.COULD_NOT_LOOK`) rather than telling
  *   someone to go and open an app that is not involved.
+ * @param deviceFenced whether this device's pull is fenced (`mia-query-layer.md` §26), `false` when
+ *   unknown. The default reads the proxy's `SchemaFenceStatus` row through [client], which is right
+ *   where one proxy serves the app (Control on Android and desktop). ⚠⚠ iOS route 1 passes its own
+ *   runtime's verdict instead (`MiaLocalRuntime`): there every app writes that one row, so it is a
+ *   sibling's as often as Mia's.
  */
 class TenshuConversationRepository(
     private val client: TenshuClient,
     private val couldNotLook: String = CANNOT_REACH_CONTROL,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val timeZoneId: () -> String = { TimeZone.currentSystemDefault().id },
+    private val deviceFenced: suspend () -> Boolean = { client.readDeviceFenced() },
 ) : ConversationRepository {
 
     private val messagesFlow = MutableStateFlow<List<MiaMessage>>(emptyList())
@@ -207,7 +220,7 @@ class TenshuConversationRepository(
         }
     }
 
-    private fun bodyOf(answer: MiaAnswer): MessageBody {
+    private suspend fun bodyOf(answer: MiaAnswer): MessageBody {
         val hits = answer.hits.toList()
             .filterIsInstance<MiaHit>()
             .map {
@@ -255,15 +268,42 @@ class TenshuConversationRepository(
             // called “paris” … — nothing matched."* on a real device (§14.1). Fixed on the
             // producing side, in `AskMiaImplementation.placeJoin`; recorded here because this
             // is the line that makes the verdict load-bearing.
-            MiaAnswer.VERDICT_ANSWERED ->
-                if (hits.isEmpty()) {
-                    MessageBody.Text("${answer.explanation.get()} — nothing matched.")
-                } else {
-                    MessageBody.Citations(caption = answer.explanation.get(), hits = hits)
+            //
+            // ⚠⚠ **A fenced device answers from a store it knows has stopped filling** (§26). Its
+            // reads still run, so without this an empty one asserts an absence the device never
+            // got the chance to check: on an iPhone fenced for a week, "where was I last friday"
+            // read "nothing matched" while the moments sat in the realm unreceived. Read only for
+            // an answered verdict, the one that claims to have looked.
+            MiaAnswer.VERDICT_ANSWERED -> {
+                val behind = deviceFenced()
+                // The sentences appended below bring their own full stop; web trims the same way
+                // (`web/mia/src/components/Answer.tsx`). A bare caption keeps the planner's text.
+                val explanation = answer.explanation.get()
+                val sentence = explanation.trim().trimEnd('.')
+                when {
+                    hits.isEmpty() && behind -> MessageBody.Text("$sentence. Nothing matched here, but $FENCED_NOTE")
+                    hits.isEmpty() -> MessageBody.Text("$sentence. Nothing matched.")
+                    behind -> MessageBody.Citations(caption = "$sentence. $FENCED_NOTE_WITH_HITS", hits = hits)
+                    else -> MessageBody.Citations(caption = explanation, hits = hits)
                 }
+            }
 
             else -> MessageBody.Text(answer.explanation.get())
         }
+    }
+
+    /**
+     * §27: through `previewMiaHit`, never the file service. ⚠ Empty bytes and a failure both keep
+     * the glyph: the row is cited either way, and there is nothing for the user to act on.
+     */
+    override suspend fun preview(hit: Hit, sizePx: Int): ByteArray? {
+        val target = hit.target as? DataId.StringDataId ?: return null
+        if (hit.typeId != FILE_TYPE_ID) return null
+        val service = runCatching { client.getService<MiaService>(MiaService.ID) }.getOrNull() ?: return null
+        val result = runCatchingCancellable {
+            service.previewMiaHit(FILE_TYPE_ID, target.keyValue.get(), sizePx, sizePx)
+        }.getOrNull()
+        return ((result as? TResult.Success<*>)?.value as? TByteArray)?.get()?.takeIf { it.isNotEmpty() }
     }
 
     override suspend fun note(text: String) {
@@ -304,5 +344,37 @@ class TenshuConversationRepository(
          */
         const val CANNOT_REACH_CONTROL =
             "I can't reach Control right now, so I can't look anything up."
+
+        /**
+         * ⚠ Names no app (`core-schema-skew-surface.md` `UnreachableReason.Fenced`): which binary
+         * to update depends on who hosts the runtime (Control on Android and desktop, the apps
+         * themselves on iOS route 1), and Mia does not read that here. Saying the device is behind
+         * is true everywhere; naming the wrong app sends someone to update something current.
+         */
+        const val FENCED_NOTE =
+            "this device has stopped receiving changes until it's updated, so it may not have it yet."
+
+        const val FENCED_NOTE_WITH_HITS =
+            "This device has stopped receiving changes until it's updated, so newer items may be missing."
+
+        /** `File.ID`, spelled here as the glyph switch spells type ids: Mia's client links no file service. */
+        internal const val FILE_TYPE_ID = "tenshu/file"
+
+        /** How long a turn waits for the fence row before answering without it. */
+        internal const val FENCE_READ_TIMEOUT_MS = 2_000L
     }
 }
+
+/**
+ * Whether this device's pull is fenced, from the proxy's `SchemaFenceStatus` row.
+ *
+ * ⚠⚠ `false` for "not known" (no row yet, a failed read, a slow one), never `true`: the note claims
+ * the store is behind, and asserting that without the verdict is the same unchecked claim it exists
+ * to stop "nothing matched" from making.
+ */
+internal suspend fun TenshuClient.readDeviceFenced(): Boolean =
+    runCatchingCancellable {
+        withTimeoutOrNull(TenshuConversationRepository.FENCE_READ_TIMEOUT_MS) {
+            syncService.schemaFence().first()
+        }?.fenced?.get() == true
+    }.getOrDefault(false)

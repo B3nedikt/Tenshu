@@ -11,7 +11,7 @@ package org.tenshu.core.common.request
  * never heard of — surfaced to the user as *"Control is unreachable"*: an outage they cannot fix,
  * instead of the update they can.
  *
- * Only the executor sees all four: it owns the connection check, the round trip, the parse and the
+ * Only the executor sees all four endings: it owns the connection check, the round trip, the parse and the
  * result. By the time a `TResult` reaches a repository the distinction is already gone.
  */
 enum class CallOutcome {
@@ -59,4 +59,19 @@ enum class CallOutcome {
      * the time.
      */
     Unintelligible,
+
+    /**
+     * ⚠⚠ **Not an ending: the round trip is still outstanding**, past
+     * `RemoteBinaryTaskExecutor.CALL_OVERDUE_MS`. Reported once per call, and the call goes on —
+     * it may still end in any of the four above.
+     *
+     * The one report a Control that is **alive and bound but not answering** can produce (a frozen
+     * or wedged process): its channel stays up, so [NotConnected] never comes, and its calls never
+     * end, so nothing else is ever classified (`core-client-resubscription.md` §4.10).
+     *
+     * ⚠ **Evidence, never a verdict** — the mirror of [Answered]. A long upload is overdue too, and
+     * a healthy Control answers the re-check it triggers. `ControlReachability` takes it as a reason
+     * to run its deadline-bounded probe, and the probe decides.
+     */
+    Overdue,
 }

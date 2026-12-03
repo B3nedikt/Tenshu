@@ -51,6 +51,7 @@ final class IndexNowContinuation: NSObject, IndexNowContinuationBridge {
             }
             // ⚠ Before Kotlin is told: an expiry from here on reaches it.
             continued.expirationHandler = {
+                print("IndexNowContinuation -> expired by the system: \(identifier)")
                 PhotosLocalRuntime.shared.onIndexNowTaskExpired(identifier: identifier)
             }
             PhotosLocalRuntime.shared.onIndexNowTaskLaunched(identifier: identifier, task: ContinuedTaskHandle(continued))
@@ -60,7 +61,9 @@ final class IndexNowContinuation: NSObject, IndexNowContinuationBridge {
             PhotosLocalRuntime.shared.onIndexNowTaskAnswered(identifier: identifier, accepted: false)
             return
         }
-        let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: title, subtitle: subtitle)
+        let request = BGContinuedProcessingTaskRequest(
+            identifier: identifier, title: PhotosWords.say(title), subtitle: PhotosWords.say(subtitle)
+        )
         // ⚠⚠ `.fail`, never the default `.queue`: a queued request may not launch while the user is
         // still in front, and the pass it was for would then be cancelled by the leave.
         request.strategy = .fail
@@ -100,6 +103,8 @@ private final class ContinuedTaskHandle: NSObject, IndexNowContinuedTask {
     }
 
     func complete(success: Bool) {
+        // ⚠ Diagnostic: what the system's own line ("Tasks failed") is decided from.
+        print("IndexNowContinuation -> setTaskCompleted(success: \(success)) at \(task.progress.completedUnitCount) of \(task.progress.totalUnitCount)")
         task.setTaskCompleted(success: success)
     }
 }

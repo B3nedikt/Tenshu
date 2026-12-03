@@ -1,10 +1,12 @@
 package org.tenshu.sdk.ios
 
 import app.tenshu.mia.data.NotConnectedConversationRepository
+import app.tenshu.mia.data.TenshuConversationRepository
 import app.tenshu.mia.model.MessageBody
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
+import org.tenshu.sync.proxy.SyncHealthHolder
 import platform.Foundation.NSTemporaryDirectory
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -53,8 +55,23 @@ class MiaLocalRuntimeTest {
     fun aReadIsAnsweredByTheInProcessProxy() = runBlocking {
         val said = assertIs<MessageBody.Text>(assemble().reply("find the invoice")).text
 
-        assertTrue(said.endsWith("nothing matched."), said)
+        assertTrue(said.endsWith(". Nothing matched."), said)
         assertFalse(said == MiaLocalRuntime.COULD_NOT_LOOK, said)
+    }
+
+    /**
+     * ⚠⚠ `mia-query-layer.md` §26.1: on route 1 the `SchemaFenceStatus` row is one row every app's
+     * runtime writes, so Mia must read **its own** verdict. Here the holder says fenced and no row
+     * exists at all: only a read of this runtime's holder can produce the note.
+     */
+    @Test
+    fun aFencedRuntimeSaysSoFromItsOwnVerdict_notTheSharedRow() = runBlocking {
+        val assembly = assemble()
+        assembly.koin.get<SyncHealthHolder>().onSchemaFence(listOf("tenshu/inference/service"))
+
+        val said = assertIs<MessageBody.Text>(assembly.reply("find the invoice")).text
+
+        assertTrue(said.endsWith(". Nothing matched here, but " + TenshuConversationRepository.FENCED_NOTE), said)
     }
 
     /**

@@ -90,11 +90,31 @@ object SyncActivitySurface {
         observeActivity().map(::accessibilityLabel).distinctUntilChanged()
 
     /**
+     * The capsule as data, for Swift to word in the app's own language: [line] and
+     * [accessibilityLabel] are English, and Kotlin/Native cannot read the app's string catalog.
+     * The *decision* stays here; Swift only translates [SyncActivityCopy.key] and falls back to the
+     * English for a key it does not know (the pattern of [RealmStorageSurface.observeStrip]).
+     */
+    fun observeCopy(): Flow<SyncActivityCopy?> = observeActivity().map(::copy).distinctUntilChanged()
+
+    internal fun copy(activity: SyncActivity): SyncActivityCopy? {
+        val text = line(activity) ?: return null
+        val label = accessibilityLabel(activity) ?: return null
+        val count = (activity as? SyncActivity.Uploading)?.count
+        val key = when (activity) {
+            SyncActivity.Idle -> return null
+            SyncActivity.CatchingUp -> "syncing"
+            is SyncActivity.Uploading -> if (count != null) "uploading_count" else "uploading"
+        }
+        return SyncActivityCopy(key, count?.completed, count?.total, text, label)
+    }
+
+    /**
      * The copy, in one table, as [ErrorCopySurface] keeps its own. No Swift literal anywhere.
      *
      * ⚠ "Syncing…", never "Syncing photos…": the pull is realm-wide — each app pulls the whole
      * realm — so naming one kind of data would be a guess.
-     * ⚠ Not localised, as everything on this bridge is not; the table is the seam.
+     * ⚠ English: Swift translates it by [SyncActivityCopy.key] ([observeCopy]).
      */
     internal fun line(activity: SyncActivity): String? = when (activity) {
         SyncActivity.Idle -> null
@@ -166,14 +186,14 @@ object SyncActivitySurface {
     }
 
     /**
-     * How many collectors the scripted input has right now. One mounted capsule holds two (its
-     * line and its label), so this is how a harness sees a collector that outlived its view.
+     * How many collectors the scripted input has right now. One mounted capsule holds one (its
+     * [observeCopy]), so this is how a harness sees a collector that outlived its view.
      */
     fun harnessCollectors(): Int = harness?.subscriptionCount?.value ?: 0
 
     /**
      * This runtime's real catch-up signal, for [debugPulseRow]. Set by `assembleBase`; resolved
-     * lazily because the sync runtime is elected by the first session, after assembly.
+     * lazily because the sync engine is elected by the first session, after assembly.
      */
     internal var debugCatchUp: (() -> SyncCatchUp?)? = null
 
@@ -194,3 +214,18 @@ object SyncActivitySurface {
         return times
     }
 }
+
+/**
+ * One capsule line as data (see [SyncActivitySurface.observeCopy]).
+ *
+ * [key] names the sentence: `syncing`, `uploading_count` or `uploading`. [completed] and [total]
+ * are set for `uploading_count` only. [line] and [accessibilityLabel] are the English copy, for a
+ * key the renderer does not know. Equality is by value, so the flow drops repeats.
+ */
+data class SyncActivityCopy(
+    val key: String,
+    val completed: Int?,
+    val total: Int?,
+    val line: String,
+    val accessibilityLabel: String,
+)

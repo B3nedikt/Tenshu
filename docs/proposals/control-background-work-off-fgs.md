@@ -639,6 +639,17 @@ then uploads for minutes.
      *"Uploading 0 of 12 · server errors, retrying"* instead of an unexplained *"0 of 12"*.
 6. **Fit's import is marked** `userInitiatedWork { }`: a manual import (`startImport(automatic =
    false)`) and every file import. The automatic pass is not marked.
+7. **An entitlement refusal holds that realm's content** (`ContentEntitlementHold`, added
+   2026-11-22). A content `PUT` answered `402` or `403 entitlement_owner_mismatch` stops that realm's
+   uploads, drained and inline, for a window of 2 s doubling to 2 min.
+   - ⚠⚠ **Keyed by realm owner**, because each realm presents its own credential: a lapsed shared
+     realm must not hold the personal realm, so this cannot live on the plane breaker.
+   - ⚠⚠ **Not the scheduler's `entitlementBackoff`.** The block drain clears that on any pass that
+     refused nothing, so an empty block queue would re-open the hold on every tick.
+   - It ends on a landed upload that began after the last refusal, a credential change, or a
+     reconnect. Each elapsed personal window also fetches a missing `Entitlement` row once.
+   - ⚠ One refused request per window for a single-chunk entry. A multi-chunk entry can have up to
+     `chunkTransferConcurrency` `PUT`s in flight when the first refusal arrives.
 
 ⚠ **Not changed:** an automatic request still runs in its caller's IPC call (§4.3). A push over
 `EXPEDITE_MAX_BYTES` is still a regular job, which may wait for the bucket and JobScheduler's

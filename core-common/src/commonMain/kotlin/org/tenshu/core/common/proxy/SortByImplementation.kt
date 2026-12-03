@@ -51,7 +51,7 @@ internal class SortByImplementation : SyncOperationImplementation {
 
         // Per element, extract its key value for every sort key (in order).
         val keyed: List<Pair<Data, List<Data?>>> = array.toList().map { element ->
-            element to keys.map { (selector, _) -> extractKey(executionContext, element, selector) }
+            element to keys.map { (selector, _) -> extractListKey(executionContext, element, selector) }
         }
 
         // Lexicographic comparator: first key whose comparison is non-zero decides,
@@ -70,70 +70,78 @@ internal class SortByImplementation : SyncOperationImplementation {
         return sorted.toTList(executionContext.context) as T
     }
 
-    /**
-     * Extract one sort key value off [element] for [selector]. A value-property
-     * sort (`sortBy(File.LastModifiedAt)`) records a single [StaticPropertyRelation]
-     * step; a lambda selector (`sortBy { name }`) records a callstack, walked per
-     * element (mirroring [FilterImplementation]).
-     *
-     * ⚠⚠ The property arm reads the loaded row's own `properties` map **only when
-     * there is one**, and otherwise re-reads the row as an entity — the same
-     * `getData(dataId, asEntity = true)` re-load `ReferenceResolver`'s static
-     * property resolution does, minus its throw on a row that isn't there.
-     * Reading `getProperty` alone was silently wrong for the most ordinary case in
-     * the codebase: an array whose element schema is not itself an `Entity` subtype
-     * (`File : Composite`, so `defaultFileSystem.root.files` resolves with
-     * `isEntity = false`) deserialises its rows as plain [Composite]s, so
-     * `element as? Entity<*>` is null and EVERY row's key came back null. Every
-     * comparison then ties and the order is decided by whatever breaks ties — a
-     * `thenBy`, else encounter order — *identically in both directions*. That is
-     * what made Drive's "Date modified" / "Date created" direction toggle a no-op
-     * (it reordered nothing) while "Name" worked: `File.Name` derives from the
-     * stored `path` FIELD through the callstack arm below, and needs no entity.
-     * The same reason `File.Size` sorting and Home's "Recent files" were wrong.
-     *
-     * A projected read is the second way to arrive here with no properties on the
-     * row: [Projection] licenses dropping every relation precisely because engine
-     * relation reads go through `resolveProperty` — which this arm now does.
-     */
-    private fun extractKey(
-        executionContext: ExecutionContext,
-        element: Data,
-        selector: List<Data>,
-    ): Data? {
-        val propertyKey = selector.singleOrNull() as? StaticPropertyRelation
-        if (propertyKey != null) {
-            val propertyId = propertyKey.reference.get()
-            (element as? Entity<*>)?.getProperty<Data>(propertyId)?.let { return it }
-            // Re-read the row as an entity to reach its stored properties. Tolerant by
-            // design: a row with no [DataId], or one that never reached the store (an
-            // in-memory fixture), simply has no key — `null` sorts per
-            // [compareSortKeys]'s missing-key rule rather than throwing mid-listing.
-            val dataId = executionContext.getDataId(element) ?: return null
-            val stored = executionContext.database.getData(dataId, asEntity = true) as? Entity<*>
-            return stored?.getProperty(propertyId)
-        }
+}
 
-        val elementWithContext = if (element is Entity<*>) {
-            val dataId = executionContext.getDataId(element)
-            if (dataId != null) EntityDatabaseReference(element, dataId) else element
-        } else element
+/**
+ * Extract one key value off [element] for [selector] — the sort key, and the aggregates' key
+ * (`SumOfImplementation`, `ExtremumOfImplementation`), which read it the same way so a key that
+ * sorts is a key that sums. A value-property
+ * sort (`sortBy(File.LastModifiedAt)`) records a single [StaticPropertyRelation]
+ * step; a lambda selector (`sortBy { name }`) records a callstack, walked per
+ * element (mirroring [FilterImplementation]).
+ *
+ * ⚠⚠ The property arm reads the loaded row's own `properties` map **only when
+ * there is one**, and otherwise re-reads the row as an entity — the same
+ * `getData(dataId, asEntity = true)` re-load `ReferenceResolver`'s static
+ * property resolution does, minus its throw on a row that isn't there.
+ * Reading `getProperty` alone was silently wrong for the most ordinary case in
+ * the codebase: an array whose element schema is not itself an `Entity` subtype
+ * (`File : Composite`, so `defaultFileSystem.root.files` resolves with
+ * `isEntity = false`) deserialises its rows as plain [Composite]s, so
+ * `element as? Entity<*>` is null and EVERY row's key came back null. Every
+ * comparison then ties and the order is decided by whatever breaks ties — a
+ * `thenBy`, else encounter order — *identically in both directions*. That is
+ * what made Drive's "Date modified" / "Date created" direction toggle a no-op
+ * (it reordered nothing) while "Name" worked: `File.Name` derives from the
+ * stored `path` FIELD through the callstack arm below, and needs no entity.
+ * The same reason `File.Size` sorting and Home's "Recent files" were wrong.
+ *
+ * A projected read is the second way to arrive here with no properties on the
+ * row: [Projection] licenses dropping every relation precisely because engine
+ * relation reads go through `resolveProperty` — which this arm now does.
+ */
+internal fun extractListKey(
+    executionContext: ExecutionContext,
+    element: Data,
+    selector: List<Data>,
+): Data? {
+    val propertyKey = selector.singleOrNull() as? StaticPropertyRelation
+    if (propertyKey != null) {
+        val propertyId = propertyKey.reference.get()
+        (element as? Entity<*>)?.getProperty<Data>(propertyId)?.let { return it }
+        // Re-read the row as an entity to reach its stored properties. Tolerant by
+        // design: a row with no [DataId], or one that never reached the store (an
+        // in-memory fixture), simply has no key — `null` sorts per
+        // [compareSortKeys]'s missing-key rule rather than throwing mid-listing.
+        val dataId = executionContext.getDataId(element) ?: return null
+        val stored = executionContext.database.getData(dataId, asEntity = true) as? Entity<*>
+        return stored?.getProperty(propertyId)
+    }
 
-        // Phase 4 of `docs/proposals/core-error-channel.md`: evaluateCallstack returns
-        // Data? and throws TenshuException on typed failure; the wire catch at
-        // `LocalTaskExecutor` wraps to `TResult.Failure`.
-        val result = evaluateCallstack(
+    val elementWithContext = if (element is Entity<*>) {
+        val dataId = executionContext.getDataId(element)
+        if (dataId != null) EntityDatabaseReference(element, dataId) else element
+    } else element
+
+    // Phase 4 of `docs/proposals/core-error-channel.md`: evaluateCallstack returns
+    // Data? and throws TenshuException on typed failure; the wire catch at
+    // `LocalTaskExecutor` wraps to `TResult.Failure`.
+    // ⚠ An absent value on the way to the key — an unset optional field (`amount.currency`), an
+    // unset stored property — is no key: it sorts last and is skipped by an aggregate (§3.2).
+    val result = try {
+        evaluateCallstack(
             executionContext = executionContext,
             contextData = elementWithContext as Composite,
             callstack = selector,
             allowDeferring = false
         )
-        if (result is AsyncReference) {
-            error("sortBy does not yet support asynchronous selectors")
-        }
-        return result
+    } catch (_: AbsentKeyException) {
+        return null
     }
-
+    if (result is AsyncReference) {
+        error("a list key (sortBy, sumOf, minOf, maxOf) does not yet support asynchronous selectors")
+    }
+    return result
 }
 
 /**

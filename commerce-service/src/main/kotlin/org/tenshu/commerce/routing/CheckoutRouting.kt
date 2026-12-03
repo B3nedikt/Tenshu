@@ -102,21 +102,20 @@ fun Route.configureCheckoutRouting(
             call.respond(HttpStatusCode.BadRequest, mapOf("error" to "unknown_product"))
             return@post
         }
-        // ⚠⚠ A browser buys signed in (§9.4f). The webhook creates-or-finds the account from the
-        // email on the Stripe event, and nothing pushes a plan to a browser: it is fetched with a
-        // session. Letting Stripe collect a free-typed email therefore left a paid plan on an
-        // account the buyer's session did not belong to — observed on the first live pass, three
-        // addresses across two purchases and a sign-in. A session here pins the email instead.
+        // ⚠⚠ Every checkout is bought signed in, native and web alike (threat model T-CB-16). The
+        // session's account id rides to Stripe as metadata and is what the webhook grants by. With
+        // no session there is no account to name, Stripe collects whatever address is typed, and an
+        // address says who is paying, never whose account this is.
         val buyer = request.sessionToken.takeIf { it.isNotBlank() }
             ?.let { store.getSession(SessionTokens.hash(it)) }
             ?.takeIf { it.isValid(now()) }
             ?.let { store.findAccountById(it.accountId) }
-        if (buyer == null && (request.client == CheckoutClient.Web || request.sessionToken.isNotBlank())) {
+        if (buyer == null) {
             call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized"))
             return@post
         }
         // The webhook would refuse the grant (CE-5); refuse before taking the money.
-        if (buyer?.status == AccountStatus.Closed) {
+        if (buyer.status == AccountStatus.Closed) {
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "account_closed"))
             return@post
         }
@@ -126,9 +125,9 @@ fun Route.configureCheckoutRouting(
         // A Google plan may be bought over (the webhook stops it), but only on the buyer's own
         // account: the webhook stops the subscription of the account it grants to.
         // The same rule `/billing` offers by (BillingRules.realmRefusal), so the two cannot disagree.
-        val realmAccounts = (listOfNotNull(buyer?.id) + store.accountIdsForOwner(request.ownerId)).distinct()
+        val realmAccounts = (listOf(buyer.id) + store.accountIdsForOwner(request.ownerId)).distinct()
         val reason = BillingRules.realmRefusal(
-            store.realmPlans(realmAccounts, now()), buyer?.id, request.productId, PurchaseRail.Stripe,
+            store.realmPlans(realmAccounts, now()), buyer.id, request.productId, PurchaseRail.Stripe,
         )
         if (reason != null) {
             call.respond(HttpStatusCode.Conflict, mapOf("error" to reason))
@@ -139,7 +138,7 @@ fun Route.configureCheckoutRouting(
         // already has one bills them twice. Asked of Stripe, not of our ledger: a subscription
         // cancelled at period end still shows a live entitlement here, and only Stripe knows what
         // is actually billing. A failed lookup refuses — the wrong guess costs the customer money.
-        buyer?.stripeCustomerId?.let { customerId ->
+        buyer.stripeCustomerId?.let { customerId ->
             val billing = stripe.client.billingSubscriptions(customerId)
             val refusal = when {
                 billing == null -> HttpStatusCode.BadGateway to "stripe_error"
@@ -160,7 +159,7 @@ fun Route.configureCheckoutRouting(
         // bought Basic three times under three emails. The buyer cannot manage that subscription
         // from this session (the portal is per account), so it is its own answer, not a plan change.
         val otherCustomers = store.accountIdsForOwner(request.ownerId)
-            .filter { it != buyer?.id }
+            .filter { it != buyer.id }
             .mapNotNull { store.findAccountById(it)?.stripeCustomerId?.takeIf(String::isNotBlank) }
         for (customerId in otherCustomers) {
             val billing = stripe.client.billingSubscriptions(customerId)
@@ -180,13 +179,12 @@ fun Route.configureCheckoutRouting(
                 productId = request.productId,
                 successUrl = returns.success,
                 cancelUrl = returns.cancel,
-                // Rides to Stripe and back on the event. There is no account to attach the
-                // acknowledgement to yet — checkout is owner-gated and the account is created from
-                // the collected email in the webhook — so the metadata IS the carrier, and the
-                // webhook writes the durable acceptance row once the account exists.
+                accountId = buyer.id,
+                // Rides to Stripe and back on the event, so the durable acceptance row is written
+                // by the webhook, for a purchase that actually completed.
                 withdrawalAckTosVersion = request.tosVersion,
-                customerId = buyer?.stripeCustomerId,
-                customerEmail = buyer?.emailNormalised.takeIf { buyer?.stripeCustomerId == null },
+                customerId = buyer.stripeCustomerId,
+                customerEmail = buyer.emailNormalised.takeIf { buyer.stripeCustomerId == null },
             ),
         )
         if (url == null) {
@@ -265,10 +263,7 @@ data class CheckoutRequest(
     val tosVersion: String = "",
     /** Where to send the customer back to. Absent ⇒ [CheckoutClient.Native], as before. */
     val client: CheckoutClient = CheckoutClient.Native,
-    /**
-     * The buyer's commerce session. **Required for [CheckoutClient.Web]**; a native client may
-     * still omit it and let Stripe collect the email, as before.
-     */
+    /** The buyer's commerce session. **Required**: absent or invalid answers `401`. */
     val sessionToken: String = "",
 )
 

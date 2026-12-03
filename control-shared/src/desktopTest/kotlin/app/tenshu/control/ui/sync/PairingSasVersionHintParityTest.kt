@@ -29,7 +29,7 @@ class PairingSasVersionHintParityTest {
         val compose = Regex("""<string name="pairing_sas_version_hint">([^<]+)</string>""")
             .find(read("control-shared/src/commonMain/composeResources/values/strings.xml"))
             ?.groupValues?.get(1)
-        val ios = Regex("""static let sasVersionHint = "([^"]+)"""")
+        val ios = Regex("""static let sasVersionHint = String\(localized: "([^"]+)"\)""")
             .find(read("control-ios/Sources/PairingView.swift"))
             ?.groupValues?.get(1)
         val webJoiner = Regex(""""versionHint": "([^"]+)"""")

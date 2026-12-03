@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Control
+Comment=Sync for your Tenshu apps
+Comment[de]=Sync für deine Tenshu-Apps
+Exec=/opt/tenshu/control/bin/TenshuControl
+TryExec=/opt/tenshu/control/bin/TenshuControl
+Icon=app.tenshu.control
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=app-tenshu-control-MainKt

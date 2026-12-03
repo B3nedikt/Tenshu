@@ -44,22 +44,29 @@ internal class FakeFilesRepository(
     private val fileActivityResult: List<FileActivity> = emptyList(),
     private val sharedFoldersResult: List<SharedFolderModel> = emptyList(),
     // Backs [browseSharedFolder]: maps parentFileId → its children (single-realm
-    // tests). [readSharedFileBytes] backs [readSharedFile].
-    private val browseResults: Map<String, List<SharedFolderEntry>> = emptyMap(),
-    private val readSharedFileBytes: ByteArray? = null,
-    private val sharedWithMeResult: List<InboundSharedRealm> = emptyList(),
+    // tests). [sharedFileStream] backs [openSharedFileStream]; `null` → no stream opens.
+    var browseResults: Map<String, List<SharedFolderEntry>> = emptyMap(),
+    private val sharedFileStream: (() -> StreamingContentHandle)? = null,
+    var sharedWithMeResult: List<InboundSharedRealm> = emptyList(),
     // Backs [getPreview]: `null` (default) means "no preview" (icon fallback);
     // non-null bytes drive the icon→image swap. [onPreviewRequested] lets a
     // test assert which size the caller asked for.
     private val previewBytes: ByteArray? = null,
     private val onPreviewRequested: (path: String, width: Int, height: Int) -> Unit = { _, _, _ -> },
     private val storageStatusResult: StorageStatusModel? = null,
+    // When set, [storageStatus] is this flow instead of the single [storageStatusResult] — a test
+    // that needs the figures to re-emit, as the real repository's sync-health join does.
+    private val storageStatusFlow: Flow<StorageStatusModel?>? = null,
     // Backs [getRemoteFile]: bytes for the whole-file (D2a) path, or `null` → not stubbed.
     private val remoteFileBytes: ByteArray? = null,
+    // Backs [getRemoteFile] when set: the error every call returns (wins over [remoteFileBytes]).
+    private val remoteFileError: RepositoryError? = null,
     // Backs [openStreamingContent] (D2b): the result every call returns, or `null` → not stubbed.
     private val streamingResult: RepositoryResult<StreamingContentHandle>? = null,
     // Backs [moveFile]: the result every call returns (default success).
     private val moveResult: RepositoryResult<Unit> = RepositoryResult.Success(Unit),
+    // Backs [moveFile] when set: the outcome per (sourcePath, destinationFolderPath); wins over [moveResult].
+    private val moveResultFor: ((String, String) -> RepositoryResult<Unit>)? = null,
     // Backs [uploadFile]: the result every single-file upload returns (default success).
     private val uploadResult: RepositoryResult<Unit> = RepositoryResult.Success(Unit),
     // Per-candidate-name outcome, for the *Keep both* loop (which re-uploads under "name (1)",
@@ -207,7 +214,7 @@ internal class FakeFilesRepository(
         destinationFolderPath: String,
     ): RepositoryResult<Unit> {
         moveCalls += sourcePath to destinationFolderPath
-        return moveResult
+        return moveResultFor?.invoke(sourcePath, destinationFolderPath) ?: moveResult
     }
     /** Records each [getRemoteFile] / [openStreamingContent] call path. */
     val getRemoteFileCalls = mutableListOf<String>()
@@ -215,6 +222,7 @@ internal class FakeFilesRepository(
 
     override suspend fun getRemoteFile(path: String): RepositoryResult<ByteArray> {
         getRemoteFileCalls += path
+        remoteFileError?.let { return RepositoryResult.Error(it) }
         return remoteFileBytes?.let { RepositoryResult.Success(it) } ?: error("getRemoteFile not stubbed")
     }
 
@@ -245,7 +253,7 @@ internal class FakeFilesRepository(
 
     override fun shares(): Flow<ListLoadState<ShareModel>> = emptyFlow()
 
-    override fun storageStatus(): Flow<StorageStatusModel?> = flowOf(storageStatusResult)
+    override fun storageStatus(): Flow<StorageStatusModel?> = storageStatusFlow ?: flowOf(storageStatusResult)
 
     /** When set, every [shareFolder] call returns this instead of a fresh realm. */
     var shareFolderResult: RepositoryResult<SharedFolderModel>? = null
@@ -273,8 +281,11 @@ internal class FakeFilesRepository(
     /** Records each [browseSharedFolder] call as (realmId, parentFileId). */
     val browseCalls = mutableListOf<Pair<String, String>>()
 
-    /** Records each [readSharedFile] call as (realmId, fileId). */
-    val readSharedFileCalls = mutableListOf<Pair<String, String>>()
+    /** When set, a [sharedWithMe] read takes its answer and then waits here, as a slow reply does. */
+    var holdSharedWithMeRead: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** Counts [sharedWithMe] reads, so a test can see a re-read stop. */
+    var sharedWithMeReads = 0
 
     override suspend fun browseSharedFolder(
         realmId: String,
@@ -284,13 +295,18 @@ internal class FakeFilesRepository(
         return RepositoryResult.Success(browseResults[parentFileId] ?: emptyList())
     }
 
-    override suspend fun readSharedFile(realmId: String, fileId: String): RepositoryResult<ByteArray> {
-        readSharedFileCalls += realmId to fileId
-        return readSharedFileBytes
-            ?.let { RepositoryResult.Success(it) }
-            ?: RepositoryResult.Error(app.tenshu.drive.data.RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED))
-    }
+    override suspend fun openSharedFileStream(
+        realmId: String,
+        fileId: String,
+    ): RepositoryResult<StreamingContentHandle> =
+        sharedFileStream
+            ?.let { RepositoryResult.Success(it()) }
+            ?: RepositoryResult.Error(RepositoryError.Unknown(ErrorCopyKey.CONTENT_UNAVAILABLE))
 
-    override suspend fun sharedWithMe(): RepositoryResult<List<InboundSharedRealm>> =
-        RepositoryResult.Success(sharedWithMeResult)
+    override suspend fun sharedWithMe(): RepositoryResult<List<InboundSharedRealm>> {
+        sharedWithMeReads++
+        val snapshot = sharedWithMeResult
+        holdSharedWithMeRead?.await()
+        return RepositoryResult.Success(snapshot)
+    }
 }

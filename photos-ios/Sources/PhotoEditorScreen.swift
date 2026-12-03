@@ -133,7 +133,7 @@ struct PhotoEditorScreen: View {
             Text("Your changes to this photo haven’t been saved.")
         }
         .alert(
-            state.labelDraft?.id == nil ? "Add Text" : "Edit Text",
+            state.labelDraft?.id == nil ? EditorStrings.addText : EditorStrings.editText,
             isPresented: Binding(get: { state.labelDraft != nil }, set: { if !$0 && state.labelDraft != nil { vm.cancelLabel() } })
         ) {
             TextField("Text", text: $labelText)
@@ -179,7 +179,7 @@ struct PhotoEditorScreen: View {
             } else {
                 // ⚠⚠ *Save* is the non-destructive edit (ED-3, ED-D11) — the original's bytes and id
                 // never move — offered once something changed. *Save as Copy* (a new file) is in ⋯.
-                Button("Save") { vm.save() }
+                Button(EditorStrings.save) { vm.save() }
                     .accessibilityIdentifier("editorSave")
                     .buttonStyle(.borderedProminent)
                     .disabled(!state.canSave)
@@ -191,7 +191,7 @@ struct PhotoEditorScreen: View {
                     Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(.white).padding(12)
                 }
                 .accessibilityIdentifier("editorMore")
-                .accessibilityLabel("More")
+                .accessibilityLabel(EditorStrings.more)
             }
         }
         .overlay(alignment: .bottom) {
@@ -264,7 +264,7 @@ struct PhotoEditorScreen: View {
                 HStack(spacing: 8) {
                     ForEach(AspectPreset.allCases, id: \.self) { preset in
                         let selected = state.edit.aspect == preset
-                        Button(preset.label) { vm.setAspect(preset: preset) }
+                        Button(preset.localizedTitle) { vm.setAspect(preset: preset) }
                             .font(.subheadline)
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.12)))
@@ -276,7 +276,7 @@ struct PhotoEditorScreen: View {
             }
         case .straighten:
             AngleDialView(
-                label: "Straighten",
+                label: EditorStrings.straighten,
                 value: state.edit.viewStraightenDegrees,
                 range: TransformEdit.companion.MAX_STRAIGHTEN_DEGREES,
                 format: { "\(editorFigure(abs($0) < 0.05 ? 0 : $0, fractionDigits: 1))°" },
@@ -288,10 +288,10 @@ struct PhotoEditorScreen: View {
             let x = (pair.first as? KotlinFloat)?.floatValue ?? 0
             let y = (pair.second as? KotlinFloat)?.floatValue ?? 0
             VStack(spacing: 4) {
-                AngleDialView(label: "Vertical", value: y * 100, range: 100, format: { editorFigure(abs($0) < 0.5 ? 0 : $0, fractionDigits: 0) }, compact: true) {
+                AngleDialView(label: EditorStrings.vertical, value: y * 100, range: 100, format: { editorFigure(abs($0) < 0.5 ? 0 : $0, fractionDigits: 0) }, compact: true) {
                     vm.setPerspective(x: x, y: $0 / 100)
                 }
-                AngleDialView(label: "Horizontal", value: x * 100, range: 100, format: { editorFigure(abs($0) < 0.5 ? 0 : $0, fractionDigits: 0) }, compact: true) {
+                AngleDialView(label: EditorStrings.horizontal, value: x * 100, range: 100, format: { editorFigure(abs($0) < 0.5 ? 0 : $0, fractionDigits: 0) }, compact: true) {
                     vm.setPerspective(x: $0 / 100, y: y)
                 }
             }
@@ -303,9 +303,9 @@ struct PhotoEditorScreen: View {
 
     private var toolRow: some View {
         HStack {
-            tool("Crop", "crop", .crop)
-            tool("Straighten", "level", .straighten)
-            tool("Perspective", "perspective", .perspective)
+            tool(EditorStrings.crop, "crop", .crop)
+            tool(EditorStrings.straighten, "level", .straighten)
+            tool(EditorStrings.perspective, "perspective", .perspective)
         }
         .padding(.vertical, 8)
         .disabled(!ready)
@@ -316,7 +316,7 @@ struct PhotoEditorScreen: View {
         HStack {
             ForEach(state.tabs, id: \.self) { tab in
                 let selected = state.tab == tab
-                Button(tab.label) { vm.selectTab(tab: tab) }
+                Button(tab.localizedTitle) { vm.selectTab(tab: tab) }
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.accentColor : Color.white)
                     .frame(maxWidth: .infinity)
@@ -335,7 +335,7 @@ struct PhotoEditorScreen: View {
             let value = Float(state.recipe.adjust.get(tool: open))
             VStack(spacing: 4) {
                 AngleDialView(
-                    label: open.label,
+                    label: open.localizedTitle,
                     value: value,
                     range: Float(AdjustEdit.companion.MAX),
                     format: { signed(Int(($0).rounded())) },
@@ -357,7 +357,7 @@ struct PhotoEditorScreen: View {
                 HStack(spacing: 8) {
                     ForEach(AdjustTool.allCases, id: \.self) { tool in
                         let value = Int(state.recipe.adjust.get(tool: tool))
-                        chip(value == 0 ? tool.label : "\(tool.label)  \(signed(value))", selected: value != 0) {
+                        chip(value == 0 ? tool.localizedTitle : "\(tool.localizedTitle)  \(signed(value))", selected: value != 0) {
                             vm.selectAdjustTool(tool: tool)
                         }
                         .accessibilityIdentifier("editorAdjust-\(String(describing: tool))")
@@ -374,7 +374,7 @@ struct PhotoEditorScreen: View {
         VStack(spacing: 6) {
             if let filter = state.recipe.filter {
                 AngleDialView(
-                    label: "Intensity",
+                    label: EditorStrings.intensity,
                     value: Float(filter.intensity),
                     range: Float(FilterEdit.companion.FULL),
                     format: { String(Int(($0).rounded())) },
@@ -384,7 +384,7 @@ struct PhotoEditorScreen: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    chip("Original", selected: state.recipe.filter == nil) { vm.selectLook(look: nil) }
+                    chip(EditorStrings.original, selected: state.recipe.filter == nil) { vm.selectLook(look: nil) }
                         .accessibilityIdentifier("editorLook-original")
                     ForEach(FilterLook.allCases, id: \.self) { look in
                         chip(look.label, selected: state.recipe.filter?.look == look) { vm.selectLook(look: look) }
@@ -412,7 +412,7 @@ struct PhotoEditorScreen: View {
                                 .padding(3)
                                 .overlay(Circle().stroke(on ? Color.white : Color.clear, lineWidth: 2))
                         }
-                        .accessibilityLabel(color.label)
+                        .accessibilityLabel(color.localizedTitle)
                         .accessibilityIdentifier("editorInk-\(color.id)")
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
@@ -423,7 +423,7 @@ struct PhotoEditorScreen: View {
                         Button { vm.setInkWidth(width: width) } label: {
                             Circle().fill(Color.white.opacity(on ? 1 : 0.4)).frame(width: dot, height: dot).frame(width: 28, height: 28)
                         }
-                        .accessibilityLabel(width.label)
+                        .accessibilityLabel(width.localizedTitle)
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -446,9 +446,9 @@ struct PhotoEditorScreen: View {
 
     private var markupHint: String {
         switch state.markupTool {
-        case .redact: return "Drag a box over what to hide. It’s blacked out in the saved copy."
-        case .text: return "Tap to add text. Tap a label to edit it, drag to move it."
-        default: return "Draw on the photo."
+        case .redact: return EditorStrings.hintRedact
+        case .text: return EditorStrings.hintText
+        default: return EditorStrings.hintDraw
         }
     }
 
@@ -473,12 +473,12 @@ struct PhotoEditorScreen: View {
                 Button { vm.selectMarkupTool(tool: tool) } label: {
                     VStack(spacing: 2) {
                         Image(systemName: symbol)
-                        Text(tool.label).font(.caption)
+                        Text(tool.localizedTitle).font(.caption)
                     }
                     .frame(maxWidth: .infinity)
                     .foregroundStyle(selected ? Color.accentColor : Color.white)
                 }
-                .accessibilityLabel(tool.label)
+                .accessibilityLabel(tool.localizedTitle)
                 .accessibilityIdentifier("editorMarkup-\(String(describing: tool))")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }

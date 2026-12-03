@@ -45,7 +45,6 @@ import app.tenshu.maps.shared.resources.maps_fenced_update_this_app
 import app.tenshu.maps.shared.resources.maps_fenced_update_control
 import app.tenshu.maps.shared.resources.maps_skew_update_control
 import app.tenshu.maps.shared.resources.maps_skew_update_this_app
-import app.tenshu.maps.ui.components.RealmStorageBannerHost
 import app.tenshu.maps.ui.components.rememberRealmStorageState
 import org.tenshu.storage.common.RealmStorageState
 import app.tenshu.reachability.UnreachableReason
@@ -253,7 +252,6 @@ fun App(
         SuiteSyncBanner(
             problem = syncProblem,
             controlBanner = {},
-            storageBanner = { RealmStorageBannerHost(it) },
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             NavContent(backStack, today, ::pop, ::push)

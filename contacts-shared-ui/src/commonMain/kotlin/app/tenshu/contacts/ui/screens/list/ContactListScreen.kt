@@ -34,6 +34,8 @@ import app.tenshu.contacts.shared.resources.contacts_confirm_banner_action
 import app.tenshu.contacts.shared.resources.contacts_confirm_unnamed
 import app.tenshu.contacts.shared.resources.contacts_list_empty_body
 import app.tenshu.contacts.shared.resources.contacts_list_empty_title
+import app.tenshu.contacts.shared.resources.contacts_list_load_failed_body
+import app.tenshu.contacts.shared.resources.contacts_list_load_failed_title
 import app.tenshu.contacts.shared.resources.contacts_merge_banner
 import app.tenshu.contacts.shared.resources.contacts_merge_banner_action
 import app.tenshu.contacts.ui.components.AddContactFab
@@ -239,6 +241,11 @@ private fun BoxScope.ContactListPane(
         }
 
         when {
+            !state.loaded && state.loadFailed -> AppEmptyState(
+                title = stringResource(Res.string.contacts_list_load_failed_title),
+                body = stringResource(Res.string.contacts_list_load_failed_body),
+            )
+
             !state.loaded -> AppLoadingIndicator(Modifier.padding(MaterialTheme.spacing.xxl))
 
             state.isEmpty -> AppEmptyState(

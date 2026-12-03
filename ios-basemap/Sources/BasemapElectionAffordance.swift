@@ -26,6 +26,11 @@ struct BasemapElectionAffordance: View {
     @ObservedObject private var election = MapRendererControl.shared
 
     var body: some View {
+        // ⚠ Not while the first-use question is open: `MapChoiceCard` asks the same thing in full.
+        if election.choiceAsked { offer }
+    }
+
+    private var offer: some View {
         VStack(spacing: 6) {
             Text("No offline map for this area.")
                 .font(.caption)

@@ -397,6 +397,21 @@ describe('FileBrowser', () => {
     await waitFor(() => expect(rename).toHaveBeenCalledWith('/a.txt', 'b.txt'))
   })
 
+  it.each(['.', '..', 'x\\..\\y'])('refuses to rename an entry to %s and says why', async (name) => {
+    listFiles.mockResolvedValue([file('/a.txt')])
+    renderBrowser()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for a.txt' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = screen.getByLabelText('New name')
+    await userEvent.clear(input)
+    await userEvent.type(input, name)
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    expect(await screen.findByText('“.” and “..” can’t be used as names.')).toBeInTheDocument()
+    expect(rename).not.toHaveBeenCalled()
+  })
+
   it('deletes an entry after confirmation', async () => {
     listFiles.mockResolvedValue([file('/a.txt')])
     deleteEntry.mockResolvedValueOnce(true)
@@ -422,6 +437,39 @@ describe('FileBrowser', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move here' }))
 
     await waitFor(() => expect(move).toHaveBeenCalledWith('/a.txt', '/Docs'))
+  })
+
+  it('says where a move went, and Undo puts the item back where it came from', async () => {
+    listFiles.mockResolvedValue([folder('/Docs'), file('/a.txt')])
+    move.mockResolvedValue(true)
+    renderBrowser()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for a.txt' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move' }))
+    const dialog = screen.getByRole('dialog', { name: /Move/ })
+    await userEvent.click(within(dialog).getByText('Docs'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Move here' }))
+
+    expect(await screen.findByText('Moved to Docs')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(move).toHaveBeenLastCalledWith('/Docs/a.txt', '/'))
+    expect(screen.queryByText('Moved to Docs')).toBeNull()
+  })
+
+  it('an undo that cannot put everything back says so', async () => {
+    listFiles.mockResolvedValue([folder('/Docs'), file('/a.txt')])
+    move.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    renderBrowser()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for a.txt' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move' }))
+    const dialog = screen.getByRole('dialog', { name: /Move/ })
+    await userEvent.click(within(dialog).getByText('Docs'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Move here' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByText("Couldn't move everything back.")).toBeTruthy()
   })
 
   it('shares a file via its row menu and shows the link', async () => {

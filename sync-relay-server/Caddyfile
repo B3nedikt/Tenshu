@@ -136,16 +136,15 @@
 	respond /ops/* 404
 	reverse_proxy relay:8080
 
-	# A coarse first line of L7 defence: cap concurrent in-flight requests per
-	# client IP so a single source can't monopolise the relay. This is NOT a
-	# substitute for real rate limiting / upstream scrubbing (see the how-to),
-	# but it's free and on by default.
-	# (Caddy's built-in rate_limit is in a plugin; this request_body block is the
-	# no-plugin baseline.) max_size must comfortably exceed the largest content
-	# chunk the relay accepts (content-plane blobs are multi-MB ciphertext, e.g.
-	# the ~12MB JPEG case) - 256MB leaves headroom. Lower it if you cap uploads.
+	# The edge's copy of the relay's largest body limit. The relay bounds every route itself
+	# (RequestBodyLimits: 256 KiB by default, 64 MiB for a pushed block, the largest), so this is
+	# defence in depth and must never be SMALLER than that largest limit, or it refuses real traffic.
+	# ⚠ `MiB`, not `MB`: Caddy reads `MB` as decimal, and 64MB is 3 MiB short of the relay's limit.
+	# RequestBodyLimitsTest parses this line in every relay Caddyfile and fails if it is smaller.
+	# ⚠ It is one number for every route: it does not replace the per-route limits, and it limits
+	# neither request rate nor concurrency (Caddy's rate_limit is a plugin this image does not carry).
 	request_body {
-		max_size 256MB
+		max_size 64MiB
 	}
 
 	import access_log relay

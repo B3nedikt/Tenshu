@@ -1,6 +1,7 @@
 package org.tenshu.sync.relay.routing
 
 import io.ktor.server.application.ApplicationCall
+import io.ktor.util.AttributeKey
 import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.auth.JwtAuthenticator
 
@@ -23,13 +24,23 @@ internal suspend fun requireOwnerId(
 ): String? {
     if (config.devMode) {
         val devOwner = call.request.headers["X-Dev-Owner"]
-        if (devOwner != null) return devOwner
+        if (devOwner != null) {
+            call.request.headers["X-Dev-Device"]?.let { call.attributes.put(AuthenticatedDeviceId, it) }
+            return devOwner
+        }
         // Fall through to JWT verification — dev mode allows JWT too, just makes the
         // dev header an additional accepted shape.
     }
     val claims = jwtAuthenticator.require(call) ?: return null
+    call.attributes.put(AuthenticatedDeviceId, claims.deviceId)
     return claims.ownerId
 }
+
+/** The device [requireOwnerId] or [requireOwnerAndDevice] authenticated on this call, if any. */
+private val AuthenticatedDeviceId = AttributeKey<String>("tenshu.authenticatedDeviceId")
+
+internal val ApplicationCall.authenticatedDeviceId: String?
+    get() = attributes.getOrNull(AuthenticatedDeviceId)
 
 /** The authenticated caller of a device-JWT route: its realm, and the device that signed the JWT. */
 internal class AuthenticatedDevice(val ownerId: String, val deviceId: String?)
@@ -49,8 +60,13 @@ internal suspend fun requireOwnerAndDevice(
 ): AuthenticatedDevice? {
     if (config.devMode) {
         val devOwner = call.request.headers["X-Dev-Owner"]
-        if (devOwner != null) return AuthenticatedDevice(devOwner, call.request.headers["X-Dev-Device"])
+        if (devOwner != null) {
+            val devDevice = call.request.headers["X-Dev-Device"]
+            devDevice?.let { call.attributes.put(AuthenticatedDeviceId, it) }
+            return AuthenticatedDevice(devOwner, devDevice)
+        }
     }
     val claims = jwtAuthenticator.require(call) ?: return null
+    call.attributes.put(AuthenticatedDeviceId, claims.deviceId)
     return AuthenticatedDevice(claims.ownerId, claims.deviceId)
 }

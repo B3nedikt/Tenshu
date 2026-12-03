@@ -117,10 +117,10 @@ class FolderUploadController(
                 val outcome = when (result) {
                     is RepositoryResult.Success -> FolderUploadOutcome.Completed(result.value)
                     is RepositoryResult.Error ->
-                        if (result.error is RepositoryError.InsufficientStorage) {
-                            FolderUploadOutcome.InsufficientStorage
-                        } else {
-                            FolderUploadOutcome.Failed
+                        when (result.error) {
+                            is RepositoryError.InsufficientStorage -> FolderUploadOutcome.InsufficientStorage
+                            RepositoryError.OwnDriveLocation -> FolderUploadOutcome.RefusedOwnDrive
+                            else -> FolderUploadOutcome.Failed
                         }
                 }
                 _state.update {

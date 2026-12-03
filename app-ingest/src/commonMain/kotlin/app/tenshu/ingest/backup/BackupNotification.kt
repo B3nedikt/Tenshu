@@ -29,7 +29,7 @@ fun backupNotificationContent(
 ): LivenessNotificationContent? = when (state) {
     is BackupState.BackingUp -> LivenessNotificationContent(
         title = if (state.total > 0) {
-            "Backing up ${state.completed + 1} of ${state.total}"
+            "Backing up ${state.fileInHand} of ${state.total}"
         } else {
             "Backing up…"
         },

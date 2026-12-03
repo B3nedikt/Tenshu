@@ -72,6 +72,12 @@ fun startAppIntegrationKoin(
                 // directory and leak state between runs.
                 single<FileDatabase> { InMemoryFileDatabase() }
 
+                // ⚠ And for the wrapping key on Linux: the platform module would ask the session
+                // bus's Secret Service, which on a developer's desktop is their own login keyring
+                // (a test item in it, or its unlock prompt in front of the run). No service means
+                // in-memory secrets, which is what a Linux run of this suite always had.
+                single<app.tenshu.control.data.SecretServiceConnector> { app.tenshu.control.data.SecretServiceConnector { null } }
+
                 // --- Mock network components for integration tests ---
                 single<SyncRelay> { org.tenshu.sync.proxy.MockSyncRelay(get()) }
 

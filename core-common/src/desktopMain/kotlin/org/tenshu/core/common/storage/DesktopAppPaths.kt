@@ -101,6 +101,13 @@ object DesktopAppPaths {
     /** `~/.tenshu` — arm 3: the unsigned dev root, and the only root on Linux. */
     private fun legacyRoot(): File = File(System.getProperty("user.home") ?: ".", ".tenshu")
 
+    /**
+     * The data root this process was **told** to use (`tenshu.data.dir` / `TENSHU_DATA_DIR`), or
+     * `null` when [root] resolved one itself. A set one means a second, separate installation on
+     * this machine: a dev run or a test, beside whatever the user really runs.
+     */
+    fun explicitRootOrNull(): File? = explicitDir()?.let(::File)
+
     private fun explicitDir(): String? =
         System.getProperty(DIR_PROPERTY)?.takeIf { it.isNotBlank() }
             ?: System.getenv(DIR_ENV)?.takeIf { it.isNotBlank() }

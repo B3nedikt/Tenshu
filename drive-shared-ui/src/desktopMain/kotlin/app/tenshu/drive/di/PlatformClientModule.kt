@@ -23,13 +23,20 @@ import org.tenshu.core.common.transport.TransportFileUploader
 import app.tenshu.ui.ipc.ControlServerCheck
 
 val platformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     single<FilesRepositoryPlatformDelegate> { DesktopFilesRepositoryPlatformDelegate() }
-    single<app.tenshu.drive.data.StorageSetupLauncher> {
-        app.tenshu.drive.data.DesktopStorageSetupLauncher()
-    }
     // Synced Folders auto-backup source + environment (desktop actuals).
     single<app.tenshu.ingest.backup.MediaSourceProvider> {
-        app.tenshu.drive.data.DesktopMediaSourceProvider(preferences = get<BackupPreferences>())
+        val koin = getKoin()
+        app.tenshu.drive.data.DesktopMediaSourceProvider(
+            preferences = get<BackupPreferences>(),
+            countGrantedMedia = { koin.get<app.tenshu.drive.data.BackupFolderGrants>().mediaCount(it) },
+        )
+    }
+    // The footer's backup state comes from Control's ingest row: Control runs the drain here.
+    single<app.tenshu.ingest.backup.HostedBackupStatus> {
+        app.tenshu.ingest.backup.IngestRecordBackupStatus(get())
     }
     single<app.tenshu.ingest.backup.BackupEnvironment> {
         app.tenshu.drive.data.DesktopBackupEnvironment()

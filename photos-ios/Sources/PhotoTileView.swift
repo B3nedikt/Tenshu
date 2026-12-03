@@ -70,7 +70,7 @@ struct PhotoTileView: View {
         .animation(.easeOut(duration: 0.12), value: selected)
         .contentShape(Rectangle())
         // ⚠ Whether it is selected is the one thing about a tile a screen reader must be able to say.
-        .accessibilityLabel((photo.isVideo ? "Video" : "Photo") + (selected ? ", selected" : ""))
+        .accessibilityLabel(PhotosWords.say(photo.isVideo ? "Video" : "Photo") + (selected ? PhotosWords.say(", selected") : ""))
         // ⚠ Keyed by the photograph AND the size it is drawn at: a regrouping resizes
         // a tile in place, and Year → Day would otherwise keep the much smaller Year thumbnail.
         // ⚠ ED-3: keyed on `previewPath` — an edited photo's tile is its rendition, and a save or a

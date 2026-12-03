@@ -48,7 +48,11 @@ sealed interface Destination {
     @Serializable
     data object Calendars : Destination
 
-    /** Calendars → Open-source licences (`docs/oss-licences.md`). */
+    /** The cogwheel on the home screen: the privacy policy and the open-source notices. */
+    @Serializable
+    data object Settings : Destination
+
+    /** Settings → Open-source licences (`docs/oss-licences.md`). */
     @Serializable
     data object Licences : Destination
 

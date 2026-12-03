@@ -29,6 +29,7 @@ struct HistoryView: View {
         }
         .navigationTitle("History")
         .task { await model.observe() }
+        .followsToday { await model.followToday() }
     }
 
     private var weekCard: some View {
@@ -45,9 +46,9 @@ struct HistoryView: View {
 
     private func dayLabel(_ group: HistoryDayGroup) -> String {
         switch Int(group.daysAgo) {
-        case 0: return "Today"
-        case 1: return "Yesterday"
-        default: return "\(Int(group.daysAgo)) days ago"
+        case 0: return String(localized: "Today")
+        case 1: return String(localized: "Yesterday")
+        default: return String(localized: "\(Int(group.daysAgo)) days ago")
         }
     }
 }
@@ -63,7 +64,7 @@ struct WorkoutRow: View {
                 Image(systemName: workout.activityType.sfSymbol).foregroundStyle(workout.activityType.tint)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(workout.title).font(.body.weight(.medium))
+                Text(workout.displayTitle).font(.body.weight(.medium))
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -85,4 +86,5 @@ final class HistoryModel: ObservableObject {
     @Published var state: HistoryUiState?
     private let vm = FitSurface.shared.historyViewModel()
     func observe() async { for await v in vm.uiState { state = v } }
+    func followToday() async { try? await vm.followToday() }
 }

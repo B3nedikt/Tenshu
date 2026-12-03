@@ -151,7 +151,7 @@ funktioniert auch ohne.
 :::
 
 ::: android
-### Fit zeigt „Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“
+### Fit zeigt „Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“
 
 Deine Daten sind auf diesem Gerät sicher, können deine anderen Geräte aber noch nicht erreichen.
 Tippe auf **Speicher einrichten** oder öffne Tenshu Control und wähle unter **Dienste** einen

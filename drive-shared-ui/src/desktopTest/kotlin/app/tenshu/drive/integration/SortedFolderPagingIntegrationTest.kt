@@ -251,12 +251,12 @@ class SortedFolderPagingIntegrationTest {
                 )
             }
         }
-        awaitCount("1 files", "before the upload")
+        awaitCount("1 item", "before the upload")
         assertEquals(listOf("sub", "a.txt"), presenter.snapshot.value.map { it.name }, "folder first, then the file")
 
         uploadSpaced(listOf("two.txt"), parent = "/sub")
 
-        awaitCount("2 files", "after an upload into the subfolder")
+        awaitCount("2 items", "after an upload into the subfolder")
         assertEquals(listOf("sub", "a.txt"), presenter.snapshot.value.map { it.name }, "a Name sort keeps its order")
     }
 

@@ -87,7 +87,7 @@ class FolderUploadNotificationTest {
                 outcome = FolderUploadOutcome.Cancelled(UploadProgress("big.bin", 7, 20)),
             ),
         )!!
-        assertEquals("Upload cancelled — 7 of 20 uploaded", content.title)
+        assertEquals("Upload cancelled: 7 of 20 uploaded", content.title)
         assertEquals(FolderUploadNotificationPhase.TERMINAL, content.phase)
     }
 
@@ -100,7 +100,7 @@ class FolderUploadNotificationTest {
             ),
         )!!
         // Failed carries no summary; failed = total - completed (clamped ≥0).
-        assertEquals("Upload finished — 5 of 12 uploaded, 7 failed", content.title)
+        assertEquals("Upload finished: 5 of 12 uploaded, 7 failed", content.title)
         assertEquals(FolderUploadNotificationPhase.TERMINAL, content.phase)
     }
 
@@ -112,6 +112,6 @@ class FolderUploadNotificationTest {
                 outcome = FolderUploadOutcome.Failed,
             ),
         )!!
-        assertEquals("Upload finished — 0 of 0 uploaded, 0 failed", content.title)
+        assertEquals("Upload finished: 0 of 0 uploaded, 0 failed", content.title)
     }
 }
