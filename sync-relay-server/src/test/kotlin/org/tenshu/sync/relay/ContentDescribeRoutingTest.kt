@@ -22,6 +22,7 @@ import org.tenshu.sync.relay.auth.StubEd25519Backend
 import org.tenshu.sync.relay.mailbox.ContentBlobStore
 import org.tenshu.sync.relay.mailbox.ContentEdgeStore
 import org.tenshu.sync.relay.mailbox.ContentRefStore
+import org.tenshu.sync.relay.mailbox.MembershipStore
 import org.tenshu.sync.relay.routing.configureContentRouting
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -279,6 +280,8 @@ class ContentDescribeRoutingTest {
                     config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
                     jwtAuthenticator = JwtAuthenticator(known, StubEd25519Backend()),
                     contentBlobStore = ContentBlobStore(),
+                    membershipStore = MembershipStore(),
+                    realmEnds = org.tenshu.sync.relay.inertRealmEnds(),
                     contentEdges = null,
                     contentRefs = refs,
                 )
@@ -313,6 +316,8 @@ class ContentDescribeRoutingTest {
                     config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
                     jwtAuthenticator = JwtAuthenticator(known, StubEd25519Backend()),
                     contentBlobStore = ContentBlobStore(),
+                    membershipStore = MembershipStore(),
+                    realmEnds = org.tenshu.sync.relay.inertRealmEnds(),
                     contentEdges = ContentEdgeStore(),
                     contentRefs = null,
                 )

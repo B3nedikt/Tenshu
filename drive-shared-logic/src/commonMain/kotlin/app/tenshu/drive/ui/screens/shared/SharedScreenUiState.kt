@@ -1,9 +1,11 @@
 package app.tenshu.drive.ui.screens.shared
 
+import app.tenshu.drive.data.EndedShareModel
 import app.tenshu.liststate.ListLoadPhase
 import app.tenshu.drive.data.ContactModel
 import app.tenshu.drive.data.InboundSharedRealm
 import app.tenshu.drive.data.SharedFolderModel
+import app.tenshu.drive.data.ShareAvailabilityModel
 
 /**
  * Two-tab layout for the Shared destination
@@ -27,6 +29,8 @@ data class SharedScreenUiState(
     val mySharesLoad: ListLoadPhase = ListLoadPhase.LOADING,
     val sharedFolders: List<SharedFolderModel> = emptyList(),
     val sharedWithMe: List<InboundSharedRealm> = emptyList(),
+    /** Folders this device lost access to, each with a notice until it is dismissed. */
+    val endedShares: List<EndedShareModel> = emptyList(),
     /** Any `ContactInvite` at `REDEEMED` → banner + nav badge (ux doc §2.3). */
     val hasRedeemedInvites: Boolean = false,
     /** Set when the banner was tapped — host renders the completion prompt. */
@@ -61,6 +65,23 @@ data class SharedScreenUiState(
      * completion prompt go back to being pure UI over synced rows + one op.
      */
     val grantOffers: List<GrantOfferCard> = emptyList(),
+    /** *Leave* was tapped on this folder: host renders the confirmation (`shared-realm-lifecycle.md` §6.1). */
+    val pendingLeave: InboundSharedRealm? = null,
+    /** The folder being left, while the leave runs. */
+    val leavingRealmId: String? = null,
+    /** Why the last leave failed, when it did. */
+    val leaveError: String? = null,
+    /**
+     * SL-7 (`shared-realm-lifecycle.md` §7.2): folders shared with me whose owner closed their account, by realm id.
+     * Ending ([ShareAvailabilityModel.erasesAt]) or gone ([ShareAvailabilityModel.unavailable]).
+     */
+    val shareAvailability: Map<String, ShareAvailabilityModel> = emptyMap(),
+    /** *Remove from this device* was tapped on this unavailable folder: host renders the confirmation. */
+    val pendingRemoval: InboundSharedRealm? = null,
+    /** The folder whose copy is being removed, while it runs. */
+    val removingRealmId: String? = null,
+    /** Why the last removal failed, when it did. */
+    val removeError: String? = null,
 )
 
 /**

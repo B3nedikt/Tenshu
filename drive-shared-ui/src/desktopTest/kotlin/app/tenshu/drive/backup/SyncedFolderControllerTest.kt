@@ -16,6 +16,7 @@ import app.tenshu.ingest.backup.BackupEnvironment
 import app.tenshu.ingest.backup.BackupNetworkStatus
 import app.tenshu.ingest.backup.BackupPreferences
 import app.tenshu.ingest.backup.BackupUploadOutcome
+import app.tenshu.ingest.backup.backupNotificationContent
 import app.tenshu.ingest.backup.IngestRegistry
 import app.tenshu.ingest.backup.MediaAccess
 import app.tenshu.ingest.backup.MediaBucket
@@ -131,7 +132,10 @@ class SyncedFolderControllerTest {
         var bucketsOverride: List<MediaBucket>? = null
         override suspend fun listBuckets(includeVideo: Boolean) = bucketsOverride ?: buckets
         override fun observeChanges(watched: Set<String>): Flow<Unit> = changes
+        /** How many times a drain enumerated a bucket — one per bucket per drain. */
+        var listNewItemsCalls = 0
         override suspend fun listNewItems(bucketId: String, sinceCursor: String?, includeVideo: Boolean): List<MediaItem> {
+            listNewItemsCalls++
             val cur = sinceCursor?.toLongOrNull() ?: Long.MIN_VALUE
             return (itemsByBucket[bucketId] ?: emptyList())
                 .filter { (it.cursor.toLongOrNull() ?: 0L) > cur }
@@ -292,6 +296,33 @@ class SyncedFolderControllerTest {
             opened++
             return DuplicateContentView { hashes -> hashes.filterTo(mutableSetOf()) { it in held } }
         }
+    }
+
+    @Test
+    fun anUnchangedStorageFigure_doesNotStartAnotherDrain() = vmTest { vms ->
+        // ⚠⚠ ios-drive-parity.md §31: the real `storageStatus()` is joined with sync health, so it
+        // re-emits an identical model on every push — and a drain's cursor writes are pushes. Each
+        // re-emission used to trigger a drain, closing a loop that ran for minutes on iOS.
+        val prefs = FakePrefs(enabled = true, buckets = listOf("cam"))
+        val media = FakeMediaSource(listOf(camBucket), mapOf("cam" to listOf(item("a.jpg", 1))))
+        val storage = MutableSharedFlow<StorageStatusModel?>(replay = 1)
+        val figures = StorageStatusModel(true, 0, 100)
+        storage.emit(figures)
+        val files = FakeFilesRepository(storageStatusFlow = storage)
+
+        controller(unconfinedScope(vms), prefs, media, files).start()
+        advanceUntilIdle()
+        val drainsAfterStart = media.listNewItemsCalls
+
+        repeat(5) { storage.emit(figures.copy()) }
+        advanceUntilIdle()
+        assertEquals(drainsAfterStart, media.listNewItemsCalls, "an identical storage figure re-drained")
+
+        // A figure that did move still re-evaluates — that is what the trigger is for.
+        storage.emit(figures.copy(usedBytes = 50))
+        advanceUntilIdle()
+        assertEquals(drainsAfterStart + 1, media.listNewItemsCalls)
+        assertEquals(listOf("a.jpg"), files.backupUploadCalls.map { it.second })
     }
 
     @Test
@@ -773,6 +804,55 @@ class SyncedFolderControllerTest {
     }
 
     @Test
+    fun filesArrivingMidRun_neverPutTheFileInHandPastTheTotal() = vmTest { vms ->
+        // The store-screenshot sequence: one photo, then two more a second later, read
+        // "1 of 1", "2 of 3", "3 of 3", "4 of 3". Every drain ends on a frame whose `completed`
+        // equals the run's total, and a new arrival starts the next drain from it.
+        val prefs = FakePrefs(enabled = true, buckets = listOf("cam"))
+        val media = FakeMediaSource(
+            buckets = listOf(camBucket),
+            itemsByBucket = mapOf("cam" to listOf(item("a.jpg", 1))),
+        )
+        lateinit var ctrl: SyncedFolderController
+        val frames = mutableListOf<BackupState.BackingUp>()
+        var injected = false
+        val files = FakeFilesRepository(
+            storageStatusResult = StorageStatusModel(true, 0, 100),
+            backupOutcome = { name ->
+                (ctrl.state.value as? BackupState.BackingUp)?.let { frames += it }
+                if (name == "a.jpg" && !injected) {
+                    injected = true
+                    media.itemsByBucket["cam"] = media.itemsByBucket.getValue("cam") +
+                        listOf(item("b.jpg", 2), item("c.jpg", 3))
+                    ctrl.ingestNow()
+                }
+                BackupUploadOutcome.Uploaded
+            },
+        )
+        val scope = unconfinedScope(vms)
+        ctrl = controller(scope, prefs, media, files)
+        scope.launch {
+            ctrl.state.collect { state -> (state as? BackupState.BackingUp)?.let { frames += it } }
+        }
+        ctrl.start()
+        advanceUntilIdle()
+
+        val render = frames.map { "${it.fileInHand} of ${it.total}" }
+        assertTrue(
+            frames.any { it.completed == it.total && it.total > 0 },
+            "the run must reach a frame with every file handed off, or this test proves nothing: $render",
+        )
+        // Through a real renderer, not the property's own clamp: the notification's title is what
+        // the user reads, and it read "Backing up 4 of 3" when it computed `completed + 1` itself.
+        val titles = frames.mapNotNull { backupNotificationContent(it) { kind -> "$kind" }?.title }
+        val overshoot = titles.filter { title ->
+            Regex("Backing up (\\d+) of (\\d+)").find(title)
+                ?.destructured?.let { (n, m) -> n.toInt() > m.toInt() } ?: false
+        }
+        assertEquals(emptyList(), overshoot, "the file in hand must never pass the total: $titles")
+    }
+
+    @Test
     fun aRunEndsWhenTheEngineGoesIdle_soAnIsolatedDrainStillSummarisesImmediately() = vmTest { vms ->
         // The other half of the contract: with nothing pending, a single drain must still reach
         // its terminal state right away — coalescing must not make a lone backup hang on
@@ -1089,7 +1169,7 @@ class SyncedFolderControllerTest {
 
     /**
      * A network change re-evaluates the gate with no media event — otherwise the last verdict
-     * stays on screen ("Paused — on mobile data" on Wi-Fi) until the next photo.
+     * stays on screen ("Paused: on mobile data" on Wi-Fi) until the next photo.
      */
     @Test
     fun joiningWifi_reevaluatesWithoutAMediaEvent() = vmTest { vms ->
@@ -2535,7 +2615,7 @@ class SyncedFolderControllerTest {
     @Test
     fun backUpNowWithNoConnection_offersNoOverride() = vmTest { vms ->
         // "Use mobile data this once?" on a phone with no connection offers a choice that changes
-        // nothing; the footer's "Paused — no connection" is the answer.
+        // nothing; the footer's "Paused: no connection" is the answer.
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val prefs = FakePrefs(enabled = true, buckets = listOf("cam"), wifiOnly = true)

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import app.tenshu.contacts.composeVmTest
 import app.tenshu.contacts.data.MockContactsRepository
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.ContactDetails
@@ -19,6 +20,8 @@ import app.tenshu.contacts.ui.screens.detail.ContactDetailScreen
 import app.tenshu.contacts.ui.screens.detail.ContactDetailViewModel
 import app.tenshu.contacts.ui.screens.invite.ConfirmContactDialog
 import app.tenshu.contacts.ui.screens.invite.ConfirmContactViewModel
+import app.tenshu.contacts.ui.screens.invite.InviteSheetContent
+import app.tenshu.contacts.ui.screens.invite.InviteViewModel
 import app.tenshu.contacts.ui.screens.list.ContactListScreen
 import app.tenshu.contacts.ui.screens.list.ContactListViewModel
 import app.tenshu.contacts.ui.screens.merge.MergeScreen
@@ -29,7 +32,7 @@ import app.tenshu.ui.theme.TenshuTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import app.tenshu.contacts.composeVmTest
+import kotlinx.coroutines.runBlocking
 
 /**
  * Compose-render coverage for the Ph1 screens. The interesting assertion is the Q2b one:
@@ -242,6 +245,23 @@ class ContactsScreensTest {
     }
 
     @Test
+    fun anOutstandingInvitationIsNumberedAndNeverShowsItsId() = composeVmTest { vms ->
+        val repository = MockContactsRepository()
+        runBlocking {
+            repository.createBareInvite()
+            repository.createBareInvite()
+        }
+        setContent { TenshuTheme { InviteSheetContent(viewModel = vms.own(InviteViewModel(repository))) } }
+
+        waitUntil {
+            onAllNodesWithText("Invitation 2", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        onNodeWithText("Invitation 1", useUnmergedTree = true).assertExists()
+        onNodeWithText("invite-0", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithText("invite-1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun theProfileCardEditsTheOwnName() = composeVmTest { vms ->
         val vm = vms.own(ProfileViewModel(MockContactsRepository()))
         setContent { TenshuTheme { ProfileScreen(viewModel = vm) } }
@@ -335,6 +355,8 @@ class ContactsScreensTest {
             onAllNodesWithText("Same name", substring = true, useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        // A name-only pair reads as one whole sentence, word for word what iOS shows.
+        onNodeWithText("Same name, which two people can share.", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithText("Same name", substring = true, useUnmergedTree = true).performClick()
 
         waitUntil {

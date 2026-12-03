@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { recentFiles } from '../lib/proxy'
 import { basename, formatBytes, formatDate, isFolder } from '../lib/paths'
 import { queryKeys } from '../lib/queryKeys'
@@ -10,6 +11,7 @@ import { useFileOpener } from '../lib/useFileOpener'
 // same primary action as the Files view. Folders are filtered out: "recent
 // files" is the documents-you-touched surface.
 export function HomeView() {
+  const { t } = useTranslation()
   const opener = useFileOpener()
   const { data, isPending, isError, error } = useQuery({
     queryKey: queryKeys.recent(),
@@ -21,15 +23,15 @@ export function HomeView() {
   return (
     <div>
       <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-3">
-        Recent files
+        {t('home.recent')}
       </h2>
       <div className="overflow-hidden rounded-xl border border-line">
         {isPending ? (
-          <Message>Loading…</Message>
+          <Message>{t('common.loading')}</Message>
         ) : isError ? (
           <Message tone="error">{String(error)}</Message>
         ) : files.length === 0 ? (
-          <Message>Nothing here yet — upload a file to get started.</Message>
+          <Message>{t('home.empty')}</Message>
         ) : (
           <ul className="divide-y divide-line">
             {files.map((file) => (
@@ -46,7 +48,7 @@ export function HomeView() {
                   </div>
                   <span className="shrink-0 text-xs text-text-3">
                     {opener.opening === file.path
-                      ? 'Opening…'
+                      ? t('common.opening')
                       : [formatBytes(file.size), formatDate(file.lastModified)]
                           .filter(Boolean)
                           .join(' · ')}

@@ -6,6 +6,7 @@ package app.tenshu.control.lifecycle
  * MAS builds use the embedded SMAppService login item. Unsandboxed development
  * and Developer ID builds retain the existing LaunchAgent implementation.
  * The Windows MSIX uses its startup task, through the tray agent ([WindowsStartupTask]).
+ * A packaged Linux build writes and removes an XDG autostart entry ([LinuxAutostartEntry]).
  *
  * ⚠ Where there is no mechanism ([DesktopShellSupport.startAtLoginAvailable]) every call is inert
  * and [isAutostartEnabled] answers `false`, rather than writing a LaunchAgent plist into
@@ -19,6 +20,7 @@ class DesktopStartAtLoginManager(
         MacLoginItemManager(daemonExecutablePath.orEmpty()),
     private val supported: Boolean = DesktopShellSupport.current.startAtLoginAvailable,
     private val windowsTask: WindowsStartupTask? = WindowsStartupTask.forThisProcess(),
+    private val linuxAutostart: LinuxAutostartEntry? = LinuxAutostartEntry.forThisProcess(),
 ) {
     /**
      * The Windows task's last known state. ⚠ Each fresh read starts the agent as a process, so only
@@ -35,6 +37,8 @@ class DesktopStartAtLoginManager(
     fun isAutostartEnabled(): Boolean = when {
         !supported -> false
         windowsTask != null -> windowsState(refresh = true).isOn()
+        // ⚠ Read from disk on every call: the desktop's own settings can switch the entry off.
+        linuxAutostart != null -> linuxAutostart.state() == LinuxAutostartEntry.State.ENABLED
         macLoginItem.isAvailable() -> macLoginItem.isAutostartEnabled()
         else -> daemonAgent.isAutostartEnabled()
     }
@@ -46,6 +50,8 @@ class DesktopStartAtLoginManager(
     fun isApprovalRequired(): Boolean = when {
         !supported -> false
         windowsTask != null -> windowsState(refresh = false) == WindowsStartupTask.State.DISABLED_BY_USER
+        // An entry switched off in the desktop's settings is ours to rewrite: nothing to approve.
+        linuxAutostart != null -> false
         else -> macLoginItem.isAvailable() && macLoginItem.isApprovalRequired()
     }
 
@@ -55,12 +61,14 @@ class DesktopStartAtLoginManager(
             ProcessBuilder("explorer.exe", "ms-settings:startupapps").start()
             true
         }.getOrDefault(false)
+        linuxAutostart != null -> false
         else -> macLoginItem.isAvailable() && macLoginItem.openSystemSettingsLoginItems()
     }
 
     fun enable(): Boolean = when {
         !supported -> false
         windowsTask != null -> windowsTask.enable().also { windowsState = it }.isOn()
+        linuxAutostart != null -> linuxAutostart.enable() == LinuxAutostartEntry.State.ENABLED
         macLoginItem.isAvailable() -> macLoginItem.enable()
         else -> daemonExecutablePath?.let {
             daemonAgent.writePlist(it)
@@ -76,6 +84,8 @@ class DesktopStartAtLoginManager(
         windowsTask != null -> windowsTask.disable().also { windowsState = it }.let {
             it == WindowsStartupTask.State.DISABLED || it == WindowsStartupTask.State.DISABLED_BY_USER
         }
+        // ⚠ Success means no entry starts this launcher any more. One that names another launcher is left alone.
+        linuxAutostart != null -> linuxAutostart.disable() != LinuxAutostartEntry.State.ENABLED
         macLoginItem.isAvailable() -> macLoginItem.disable()
         else -> {
             daemonAgent.uninstall()

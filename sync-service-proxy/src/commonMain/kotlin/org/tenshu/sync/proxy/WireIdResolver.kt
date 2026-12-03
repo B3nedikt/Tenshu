@@ -88,6 +88,9 @@ class WireIdResolver(
      * the realm it was addressed to while the local row is already gone.
      */
     fun resolve(dataId: DataId): Resolved? {
+        // ⚠⚠ Never the personal key for a key naming a shared realm with no runtime here (share lifecycle's final
+        // review, finding 8): a tombstone named so would be queued into the personal stream.
+        if (realmRegistry()?.isUnroutable(dataId) == true) return null
         val realm = realmRegistry()?.realmForDataId(dataId) ?: syncManager.currentRealmContext()
         if (realm == null) return null
         val volumeKey = realm.derivedKeys.sharedVolumeKey

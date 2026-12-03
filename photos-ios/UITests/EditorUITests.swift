@@ -67,9 +67,19 @@ final class EditorUITests: XCTestCase {
         app.buttons["Keep Editing"].tap()
         XCTAssertTrue(save.isEnabled, "still edited")
 
+        // ⚠ On iOS 26.5 the alert can stay in the window for up to ~1.4 s after its button is tapped,
+        // and a touch landing on the editor until it leaves is lost: wait for what blocks the touch.
+        let more = app.buttons["editorMore"]
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.alerts.firstMatch)
+        expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: more)
+        waitForExpectations(timeout: 10)
+
         // ED-D11: *Save as Copy* is in ⋯ now.
-        app.buttons["editorMore"].tap()
-        app.buttons["editorSaveCopy"].tap()
+        more.tap()
+        let saveCopy = app.buttons["editorSaveCopy"]
+        expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: saveCopy)
+        waitForExpectations(timeout: 5)
+        saveCopy.tap()
         // The copy opens in a viewer; the editor is gone.
         XCTAssertTrue(app.descendants(matching: .any)["viewerPhoto"].waitForExistence(timeout: 20), "the copy is shown")
         XCTAssertFalse(app.descendants(matching: .any)["editorCanvas"].exists)

@@ -15,8 +15,17 @@ runbook is the one place the rollout is written down — steps 1–4 and 8–9, 
 
 ## What it does
 
-`deploy/scaleway-commerce/backup-commerce-db.sh`, run by a systemd timer at **03:42 UTC** (offset from
+`deploy/commerce-backup/backup-commerce-db.sh`, run by a systemd timer at **03:42 UTC** (offset from
 the relay's 03:17 so the two do not contend for upload bandwidth).
+
+The folder is provider-neutral on purpose: the script names no cloud, and the bucket and endpoint come
+from `/opt/tenshu/deploy.env` (OVH `s3.gra.io.cloud.ovh.net` since the 2026-11-12 move). It lived in
+`deploy/scaleway-commerce/` until 2026-11-24, which is the path a pinned-SHA `git show` still needs.
+
+⚠⚠ **Never `pg_restore --list … | grep -q` under `pipefail`.** `grep -q` exits on its first match,
+`pg_restore` dies of SIGPIPE (141), and the pipeline reports a table that is present as missing. That
+race failed a good dump on 2026-11-24 (*"no TABLE DATA for schema_version"*, live database fine); the
+script now reads the listing once into a variable.
 
 ⚠ `pg_dump` runs **inside** the database container. Postgres is an internal-only Compose service and
 the host has no postgres client packages, so a bare `pg_dump` on the host has neither a reachable
@@ -173,8 +182,8 @@ exits at its required-variable checks having dumped nothing.
 ```bash
 # ⚠ ON THE BOX: cloud-init installs no boto3, and without it the uploader dies at `import boto3`
 ssh root@<box> 'apt-get install -y python3-boto3'
-scp deploy/scaleway-commerce/backup-commerce-db.sh root@<box>:/opt/tenshu/
-scp deploy/scaleway-commerce/tenshu-commerce-backup.{service,timer} root@<box>:/etc/systemd/system/
+scp deploy/commerce-backup/backup-commerce-db.sh root@<box>:/opt/tenshu/
+scp deploy/commerce-backup/tenshu-commerce-backup.{service,timer} root@<box>:/etc/systemd/system/
 # ⚠ gated: five BACKUP_S3_* lines with real values (a `<placeholder>` does not count), or nothing is enabled.
 #   (BACKUP_DR_S3_* is optional to the gate: without it the run warns "DR: … unset" and exits 0.)
 #   The log is shown either way (the script writes failures there, not to the terminal), and the ssh exits

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.core.Data
@@ -22,6 +23,7 @@ import org.tenshu.core.common.proxy.externalPropertyWriter
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.DefaultChunkTransferConcurrency
+import org.tenshu.core.common.util.compare
 import org.tenshu.core.common.util.generateId
 import org.tenshu.core.common.util.mapChunksBounded
 import org.tenshu.core.common.util.runCatchingCancellable
@@ -54,6 +56,7 @@ import org.tenshu.sync.common.ContentDescription
 import org.tenshu.sync.common.DescribeOutcome
 import org.tenshu.sync.common.EnvelopeAuth
 import org.tenshu.sync.common.ContentResolvability
+import org.tenshu.sync.common.EmitWaitResult
 import org.tenshu.sync.common.FileContentSyncEmitter
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -65,6 +68,11 @@ import kotlinx.coroutines.sync.withLock
 import org.tenshu.sync.common.PendingContentEmit
 import org.tenshu.core.common.util.HLCManager
 import org.tenshu.sync.common.RealmContext
+import org.tenshu.sync.common.RealmContentCopy
+import org.tenshu.sync.common.keyScopedManifestRefOf
+import org.tenshu.sync.common.manifestKeyTag
+import org.tenshu.core.file.shared.SharedFile
+import org.tenshu.identity.RealmReclaim
 import org.tenshu.sync.common.SyncBlockEmitter
 import org.tenshu.sync.common.SyncGate
 import org.tenshu.sync.common.SyncManager
@@ -165,6 +173,8 @@ class SyncObserver(
      * 3,000-`PUT`s-a-minute retry storm against a failing content plane.
      */
     private val contentEmitBackoff: ContentEmitBackoff = ContentEmitBackoff(nowMs = monotonicMs()),
+    /** Per-realm hold after an entitlement refusal of a content `PUT`. On by default, as above. */
+    private val contentEntitlementHold: ContentEntitlementHold = ContentEntitlementHold(nowMs = monotonicMs()),
 
 ) : LaneAwareDataObserver, TombstoneEmitter, SyncBlockEmitter, FileContentSyncEmitter {
 
@@ -200,7 +210,33 @@ class SyncObserver(
     // UNLIMITED (§A.2): the producer (onDataSaved) is non-suspend so it can't
     // apply backpressure; saves are bounded per operation. Revisit with a depth
     // gauge if a bulk-import path materialises.
-    private val emitChannel = Channel<EmitEvent>(Channel.UNLIMITED)
+    private val emitChannel = Channel<EmitEvent>(Channel.UNLIMITED, onUndeliveredElement = ::undelivered)
+
+    /**
+     * Saves the emit channel dropped undelivered: handed to a consumer that was cancelled before it
+     * ran. They are this observer's leftovers ([handOverSavesTo]). Filled from whichever thread
+     * the drop happens on, so a channel of its own.
+     */
+    private val undeliveredSaves = Channel<EmitEvent.Saved>(Channel.UNLIMITED)
+
+    private fun undelivered(event: EmitEvent) {
+        when (event) {
+            is EmitEvent.Saved -> undeliveredSaves.trySend(event)
+            else -> event.completeAck()
+        }
+    }
+
+    /** Completes whatever a waiter on [this] waits for. A no-op for [EmitEvent.Saved]. */
+    private fun EmitEvent.completeAck() {
+        when (this) {
+            is EmitEvent.Saved -> Unit
+            is EmitEvent.Barrier -> signal.complete(Unit)
+            is EmitEvent.OpenLane -> ack.complete(Unit)
+            is EmitEvent.CheckpointLane -> ack.complete(Unit)
+            is EmitEvent.CloseLane -> ack.complete(Unit)
+            is EmitEvent.ReplayLaneJournal -> ack.complete(Unit)
+        }
+    }
 
     /**
      * This runtime's serialized frozen `VersionVector` — the full block stamp
@@ -389,6 +425,15 @@ class SyncObserver(
 
     private val lanes = mutableMapOf<String, Lane>()
 
+    /** The emit consumer; set once, in `init`. */
+    private lateinit var consumer: kotlinx.coroutines.Job
+
+    /**
+     * Whether the emit consumer has stopped for good: nothing it was handed will be sealed by it
+     * any more, and its lanes are no longer being written.
+     */
+    internal val consumerFinished: Boolean get() = consumer.isCompleted
+
     private val laneJournalRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
             context = executionContext.context,
@@ -406,7 +451,7 @@ class SyncObserver(
         // the §A.6 service-tier/headless case SyncObserver would be one-per-proxy
         // and the headless drain would call awaitEmitIdle to drain-and-join
         // before releasing its wakelock.
-        coroutineScope.launch {
+        consumer = coroutineScope.launch {
             for (event in emitChannel) {
                 when (event) {
                     is EmitEvent.Saved ->
@@ -515,6 +560,8 @@ class SyncObserver(
      */
     override fun admitsToLane(data: Data, origin: WriteOrigin, syncLaneId: String): Boolean {
         if (origin == WriteOrigin.SYNC_INGEST || origin == WriteOrigin.DERIVED) return true
+        // ⚠ A shared file that pushes an edge needs a holder, which only a standalone block has (§4.2).
+        SharedFileContentEdges.of(executionContext, data)?.let { return it.isEmpty() }
         val declarations = contentDeclarations?.get() ?: return true
         val edges = declarations.edgesOf(data) ?: return false
         // The type and every ancestor reference no content: nothing a batch could hide.
@@ -537,6 +584,8 @@ class SyncObserver(
      * `ContentDerivation`, which `ContentEdgesEquivalenceTest` exists to catch.
      */
     private fun edgesOfRow(data: Data): List<ContentEdge> {
+        // ⭐ `shared-realm-lifecycle.md` §4.2: a shared file's edge is gated by its realm's reclaim marker.
+        SharedFileContentEdges.of(executionContext, data)?.let { return it }
         val declarations = contentDeclarations?.get() ?: return emptyList()
         return declarations.edgesOf(data) ?: run {
             println(
@@ -619,25 +668,189 @@ class SyncObserver(
      * the seam.
      */
     override suspend fun awaitEmitIdle() {
+        awaitEmitIdleResult()
+    }
+
+    /** [awaitEmitIdle], saying whether the consumer reached the barrier or was gone. */
+    override suspend fun awaitEmitIdleResult(): EmitWaitResult {
         val signal = CompletableDeferred<Unit>()
         emitChannel.send(EmitEvent.Barrier(signal))
-        signal.await()
+        return awaitConsumer(signal)
+    }
+
+    /**
+     * A barrier already in the emit queue, to be waited for with [awaitEmitBarrier], any number of
+     * times. Everything handed to the consumer before it was placed is sealed once it is [reached].
+     */
+    internal class EmitBarrier(internal val signal: CompletableDeferred<Unit>) {
+        /** The consumer got to it, or ended. Never goes back to `false`. */
+        val reached: Boolean get() = signal.isCompleted
+    }
+
+    /**
+     * Puts a barrier at the back of the emit queue and returns without waiting for it.
+     *
+     * ⚠ [awaitEmitIdleResult] is this plus one wait, and a caller that gives up on that wait and asks
+     * again queues a NEW barrier behind whatever was saved meanwhile. A caller that must make
+     * progress across bounded waits keeps the handle and waits on it again.
+     */
+    internal fun placeEmitBarrier(): EmitBarrier {
+        val signal = CompletableDeferred<Unit>()
+        emitChannel.trySend(EmitEvent.Barrier(signal))
+        return EmitBarrier(signal)
+    }
+
+    /** Waits for [barrier], saying whether the consumer reached it or was gone. Cancelling the wait leaves the barrier queued. */
+    internal suspend fun awaitEmitBarrier(barrier: EmitBarrier): EmitWaitResult = awaitConsumer(barrier.signal)
+
+    /**
+     * Waits for the emit consumer to reach [ack], or for the consumer's scope to end, and says which.
+     *
+     * ⚠⚠ The consumer dies with its session and the channel outlives it, so an event sent after
+     * that is never reached. A session that has ended emits nothing more: there is nothing left to
+     * wait for, and the caller returns at once rather than never.
+     *
+     * ⚠⚠ Returning is not "sealed". [EmitWaitResult.Sealed] only while the consumer's scope is still
+     * active once the ack is in: a consumer cancelled inside an event acks it on its way out, and
+     * that must not read as sealed. A scope that ended just after an honest ack reads as gone too,
+     * which costs the caller a retry and nothing else.
+     */
+    private suspend fun awaitConsumer(ack: CompletableDeferred<Unit>): EmitWaitResult {
+        val consumer = coroutineScope.coroutineContext[kotlinx.coroutines.Job]
+        val ended = consumer?.invokeOnCompletion { ack.complete(Unit) }
+        try {
+            ack.await()
+        } finally {
+            ended?.dispose()
+        }
+        return if (consumer == null || consumer.isActive) EmitWaitResult.Sealed else EmitWaitResult.ConsumerGone
     }
 
     /**
      * Replay every Syncable save / file-content emit that was held because it landed while the
-     * realm was locked (`!syncManager.isEnabled()`). Driven by [SyncScheduler] on the
-     * locked→enabled edge (the realm just unlocked / finished autoloading its keys), so the work
-     * flows through the normal emit path with keys available. Idempotent and cheap when the
-     * hold queues are empty (the common case). Suspends because the content replay
-     * ([emitFileContent]) is suspend.
+     * realm was locked (`!syncManager.isEnabled()`), through the normal emit path with keys
+     * available. Idempotent and cheap when the hold queues are empty (the common case).
+     *
+     * The order is the producer's own, entity before bytes: the held saves are handed to the emit
+     * consumer and sealed before any held content goes to the content plane.
+     *
+     * ⚠⚠ This is the replay of ONE observer. A process with a session per app holds an app's row on
+     * that app's observer and its content on the runtime's, so the scheduler's enable edge runs the
+     * phases itself, across sessions ([SessionSyncObservers.sealHeldSaves]).
      */
     suspend fun reemitPendingLockedWork() {
+        replayHeldSaves()
+        awaitEmitIdle()
+        replayHeldContent()
+    }
+
+    /**
+     * Takes over what [ended], a client session's observer, left unsealed when its session ended,
+     * so that this observer (the runtime's) seals it. Returns at once; the seal is this observer's
+     * consumer's, in its own time. Returns `null`, taking nothing, when this observer's own consumer
+     * is gone: what it was handed would be sealed by nobody.
+     *
+     * - **Its lanes.** Deltas staged since their lane's last checkpoint are in the lane journal, which
+     *   is one array in the store and records no session or lane, so they are sealed by a replay of
+     *   the whole journal on this observer. Only when [ended] left some: the replay also seals what
+     *   other sessions' open lanes staged, which their own checkpoint seals again (a receiver skips
+     *   the equal-HLC copy). While the realm is locked the replay is a no-op and the unlock edge's
+     *   own replay seals them.
+     * - **Its saves** ([handOverSavesTo]).
+     *
+     * ⚠⚠ Only once [ended]'s emit consumer has finished: its lanes are that coroutine's state.
+     * ⚠ Not adopted: content it held. Content is held on the runtime's observer, the one every
+     * content producer emits through (`SyncProxyComponents.fileContentEmitter`).
+     */
+    internal fun adoptLeftoversOf(ended: SyncObserver): EndedSessionLeftovers? {
+        if (!coroutineScope.isActive) return null
+        val lanes = ended.lanes.values.any { it.spilled || it.journaled.isNotEmpty() }
+        if (lanes) emitChannel.trySend(EmitEvent.ReplayLaneJournal(CompletableDeferred()))
+        return EndedSessionLeftovers(lanes, ended.handOverSavesTo(this))
+    }
+
+    /**
+     * Hands every save this observer was given and will not seal to [target], in the order this
+     * observer would have sealed them, and returns how many: the ones its channel dropped
+     * undelivered, the ones still queued on it, then the ones it held during a lock. Each goes to
+     * [target] as [target]'s own save ([adoptSave]); a lane tag is dropped, so it is sealed alone.
+     *
+     * ⚠⚠ Only once [consumerFinished]. Before that the consumer may still be sealing what is
+     * queued, and a queued save taken from under it would be sealed out of order.
+     */
+    internal fun handOverSavesTo(target: SyncObserver): Int {
+        check(consumerFinished) { "handOverSavesTo: this observer's emit consumer is still running" }
+        var handed = 0
         while (true) {
-            val held = pendingSaves.tryReceive().getOrNull() ?: break
-            emitChannel.trySend(EmitEvent.Saved(held.data, cleared = held.cleared))
+            val save = undeliveredSaves.tryReceive().getOrNull() ?: break
+            target.adoptSave(save.data, save.cleared)
+            handed++
         }
         while (true) {
+            when (val event = emitChannel.tryReceive().getOrNull() ?: break) {
+                is EmitEvent.Saved -> {
+                    target.adoptSave(event.data, event.cleared)
+                    handed++
+                }
+                else -> event.completeAck()
+            }
+        }
+        while (true) {
+            val held = pendingSaves.tryReceive().getOrNull() ?: break
+            target.adoptSave(held.data, held.cleared)
+            handed++
+        }
+        return handed
+    }
+
+    /**
+     * Another observer's save, taken as this one's: sealed now while the realm is enabled, held for
+     * the unlock edge while it is not.
+     *
+     * ⚠ The realm can come back between the check and the hold, after the edge has taken this
+     * observer's held saves; the save would then wait for the next lock and unlock. So the hold is
+     * followed by a second look, which hands it on if the realm is enabled by then.
+     */
+    private fun adoptSave(data: Data, cleared: Set<String>) {
+        if (syncManager.isEnabled()) {
+            emitChannel.trySend(EmitEvent.Saved(data, cleared = cleared))
+            return
+        }
+        pendingSaves.trySend(HeldSave(data, cleared))
+        if (syncManager.isEnabled()) replayHeldSaves()
+    }
+
+    /** What [adoptLeftoversOf] took over. */
+    internal data class EndedSessionLeftovers(val lanes: Boolean, val saves: Int)
+
+    /**
+     * Hands every save held while locked to the emit consumer, and returns how many. Returns at
+     * once: the consumer seals them in its own time, and [awaitEmitIdle] is the wait for that.
+     *
+     * ⚠ Only while enabled. A save handed over under a locked realm finds no realm to seal in and is
+     * dropped as not queued, where one left here is replayed on the next enable edge. A lock landing
+     * after the handoff still costs the save its block; the row reaches peers at its next save.
+     */
+    fun replayHeldSaves(): Int {
+        var handed = 0
+        while (syncManager.isEnabled()) {
+            val held = pendingSaves.tryReceive().getOrNull() ?: break
+            emitChannel.trySend(EmitEvent.Saved(held.data, cleared = held.cleared))
+            handed++
+        }
+        return handed
+    }
+
+    /**
+     * Emits every content held while locked, then seals the lane journal held over from a locked
+     * window. Suspends for the uploads. ⚠ The caller has sealed the held saves first: a row is in
+     * the outbound queue before its bytes go.
+     *
+     * ⚠⚠ Only while enabled, checked before each item. An emit under a locked realm parks itself
+     * again at the back of this very queue, so a drain that kept taking would never end.
+     */
+    suspend fun replayHeldContent() {
+        while (syncManager.isEnabled()) {
             val c = pendingContent.tryReceive().getOrNull() ?: break
             // A replay failure (transient store error) is no worse than the original emit failing;
             // don't let one held item's failure abort the rest of the drain.
@@ -793,6 +1006,26 @@ class SyncObserver(
     /** Let the next content write through a waiting plane — [ContentEmitBackoff.halfOpen]. */
     fun retryContentPlane() = contentEmitBackoff.halfOpen()
 
+    /** A credential may have appeared: end every realm's entitlement hold. */
+    fun retryContentEntitlement() = contentEntitlementHold.releaseAll()
+
+    /**
+     * True once per window of the **personal** realm's hold, when it has elapsed. The scheduler then
+     * fetches a missing `Entitlement` row before the probe. Personal only: that is the row the fetch
+     * can recover.
+     */
+    fun takeContentEntitlementRecovery(): Boolean =
+        syncManager.currentOwnerId?.let(contentEntitlementHold::takeRecovery) ?: false
+
+    /**
+     * The realm whose store and credential an upload for [holder] uses, as the emit routes it.
+     * ⚠ Reads the id alone: this runs per journal entry, on a locked realm too, and assembling a
+     * [RealmContext] would reach for the device's signing identity.
+     */
+    private fun contentRealmOwner(holder: DataId): String? =
+        if (realmRegistry?.isUnroutable(holder) == true) null
+        else realmRegistry?.ownerIdForDataId(holder) ?: syncManager.currentOwnerId
+
     /** Whether the last pass reported entries waiting; the log line says only its changes. */
     private var waitingReported = false
 
@@ -852,6 +1085,8 @@ class SyncObserver(
         // one before the probe has even run. This one is about "the relay just said no, now, so the
         // rest of this queue is pointless".
         var rejectedThisPass = false
+        // Realms refused for entitlement this pass. ⚠ What stops a `force` pass, which skips the holds.
+        val entitlementRefused = mutableSetOf<String>()
         pending.forEach { entry ->
             // Reset per entry: the flag below answers "did THIS emit meet a 507", which is the only
             // thing that should stop the rest of the queue.
@@ -865,6 +1100,16 @@ class SyncObserver(
                 remaining++
                 return@forEach
             }
+            // ⚠⚠ Per realm, unlike the `507` stop above: a shared realm's lapsed credential must not
+            // hold the personal realm's entries, which go on in this same pass.
+            val contentOwner = contentRealmOwner(entry.targetEntityId)
+            if (contentOwner != null &&
+                (contentOwner in entitlementRefused || (!force && contentEntitlementHold.isHolding(contentOwner)))
+            ) {
+                remaining++
+                return@forEach
+            }
+            val refusalsBefore = contentOwner?.let(contentEntitlementHold::refusals)
             // ⚠⚠ Still waiting out its last failed upload (§5.7): not tried, counted as waiting. A
             // `force` is the user's own "upload over cellular now", which a wait must not override.
             // A landing earlier in this pass already cleared every wait ([ContentEmitBackoff.landed]).
@@ -886,6 +1131,9 @@ class SyncObserver(
             // clears the entry itself on success, and if it fails the entry is still here for the
             // next pass. ⚠ The entry's OWN key, which is the content's, not the row's.
             val outcome = tryWithEmitKey(entry.emitKey.get()) { drainOne(entry) }
+            if (contentOwner != null && contentEntitlementHold.refusals(contentOwner) != refusalsBefore) {
+                entitlementRefused += contentOwner
+            }
             // ⚠ Nobody owns an entry another path is already emitting: it clears the entry itself
             // on success, and if it fails the entry is still here for the next pass.
             if (outcome == null) {
@@ -1413,13 +1661,22 @@ class SyncObserver(
     }
 
     /** Opens (or re-opens, no-op) a sync lane — the gate: staging requires an opened lane. */
-    override suspend fun openSyncLane(laneId: String) = laneEvent { EmitEvent.OpenLane(laneId, it) }
+    override suspend fun openSyncLane(laneId: String) {
+        laneEvent { EmitEvent.OpenLane(laneId, it) }
+    }
 
     /** Seals the lane's staged deltas into one `DeltaBatchPayload` block now (no-op when empty). */
-    override suspend fun checkpointSyncLane(laneId: String) = laneEvent { EmitEvent.CheckpointLane(laneId, it) }
+    override suspend fun checkpointSyncLane(laneId: String) {
+        laneEvent { EmitEvent.CheckpointLane(laneId, it) }
+    }
 
     /** Final checkpoint + lane teardown. */
-    override suspend fun closeSyncLane(laneId: String) = laneEvent { EmitEvent.CloseLane(laneId, it) }
+    override suspend fun closeSyncLane(laneId: String) {
+        closeSyncLaneResult(laneId)
+    }
+
+    /** [closeSyncLane], saying whether the consumer was there to seal the lane. Gone: its deltas stay in the journal. */
+    override suspend fun closeSyncLaneResult(laneId: String): EmitWaitResult = laneEvent { EmitEvent.CloseLane(laneId, it) }
 
     /**
      * Seals every delta lingering in the durable lane journal (§10.3 D6) — a
@@ -1429,12 +1686,14 @@ class SyncObserver(
      * empty. Cross-lane: all lingering deltas seal together (batch composition
      * is policy, not correctness — receivers merge per delta).
      */
-    suspend fun replaySyncLaneJournal() = laneEvent { EmitEvent.ReplayLaneJournal(it) }
+    suspend fun replaySyncLaneJournal() {
+        laneEvent { EmitEvent.ReplayLaneJournal(it) }
+    }
 
-    private suspend fun laneEvent(event: (CompletableDeferred<Unit>) -> EmitEvent) {
+    private suspend fun laneEvent(event: (CompletableDeferred<Unit>) -> EmitEvent): EmitWaitResult {
         val ack = CompletableDeferred<Unit>()
         emitChannel.send(event(ack))
-        ack.await()
+        return awaitConsumer(ack)
     }
 
     /** Consumer-thread only. Mirrors [processSavedData]'s fan-out, staging instead of emitting. */
@@ -1475,8 +1734,11 @@ class SyncObserver(
         val targetHash = targetEntityId?.let { wireIds.of(it) }
         // Fallbacks (see section comment): shared-realm entities and
         // DataId-less values keep the ordinary per-save path.
-        val isPersonal = realmRegistry == null ||
-            realmRegistry.realmForDataId(targetEntityId)?.let { realmRegistry.isPersonal(it) } != false
+        // ⚠⚠ A key naming an unregistered shared realm is never a personal delta (finding 8): the block path refuses it.
+        val isPersonal = realmRegistry == null || (
+            !realmRegistry.isUnroutable(targetEntityId) &&
+                realmRegistry.realmForDataId(targetEntityId)?.let { realmRegistry.isPersonal(it) } != false
+            )
         if (!isPersonal || targetHash == null) {
             return generateSyncBlock(value, targetEntityId, propertyId)
         }
@@ -1886,6 +2148,8 @@ class SyncObserver(
         cascadedEntityIds: List<DataId>,
     ): String? {
         val resolved = wireIds.resolve(targetEntityId)
+        // A key naming a shared realm with no runtime here (finding 8) owes no personal tombstone: nothing to name it in.
+        if (resolved == null && realmRegistry?.isUnroutable(targetEntityId) == true) return null
         if (resolved == null) {
             // ⚠⚠ "No realm" is two states, told apart by `residentOwnerId` exactly as [emitAll]
             // does. A device in **no realm at all** owes nobody a tombstone, and `DeleteFile` calls
@@ -1989,6 +2253,14 @@ class SyncObserver(
         realmRegistry?.clockFor(realm, executionContext.context) ?: syncManager.hlcManager
 
     /** [EmitHandoff.Queued] once the block is queued; ⚠ not when there was no realm to make it in (nothing queued). */
+    /**
+     * The realm a save to [id] is emitted into: its registered shared realm, else the personal realm. ⚠⚠ `null` for a key
+     * naming a shared realm with no runtime here ([RealmRegistry.isUnroutable], finding 8): never the personal realm.
+     */
+    private fun routedRealm(id: DataId?): RealmContext? =
+        if (realmRegistry?.isUnroutable(id) == true) null
+        else realmRegistry?.realmForDataId(id) ?: syncManager.currentRealmContext()
+
     private fun generateSyncBlock(
         data: Data,
         targetEntityId: DataId?,
@@ -2000,8 +2272,7 @@ class SyncObserver(
         // personal realm). With no registry / no shared realms this is exactly
         // the personal `currentRealmContext()`, so the single-realm path is
         // byte-identical (same keys, same queue).
-        val realm = (realmRegistry?.realmForDataId(targetEntityId)
-            ?: syncManager.currentRealmContext()) ?: return EmitHandoff.NotQueued("no realm to make the block in")
+        val realm = routedRealm(targetEntityId) ?: return EmitHandoff.NotQueued("no realm to make the block in")
         val ownerId = realm.ownerId
         val keys = realm.derivedKeys
 
@@ -2360,6 +2631,10 @@ class SyncObserver(
         // one per photo of a running backup. A repair ([force]) still goes: it was asked for.
         if (!force && contentEmitBackoff.planeWaiting()) return false
 
+        // ⚠ Likewise while this realm's credential is being refused: the intent stays journalled, and
+        // the drain probes when the window ends.
+        if (!force && contentRealmOwner(target.holder)?.let(contentEntitlementHold::isHolding) == true) return false
+
         // Gate open ⇒ upload inline. ⚠ Latency and ordering are deliberate: `UploadFile` returns with the bytes already on the content plane, so
         // the entity-before-bytes invariant and every caller that reads content straight after an
         // upload behave identically. The journal is a safety net under the existing path, not a
@@ -2446,6 +2721,7 @@ class SyncObserver(
         val settled = resolveAndDeclareSettled(targetEntityId, propertyId, contentId)
         // ⚠ Another emit of this content kept running: it is publishing it, so neither declare from a
         // manifest it may be replacing nor force a duplicate. Not ensured; the caller asks again.
+        // ⚠⚠ Or the relay served a manifest naming other content, which must not drive an upload.
         if (settled.resolvability == null) return false
         return if (settled.resolvability == ContentResolvability.RESOLVABLE) {
             // ⚠⚠ Published already — but maybe by ANOTHER holder of the same content (a copy, a
@@ -2477,8 +2753,8 @@ class SyncObserver(
      * emit through another property can publish refs B between this resolve (refs A) and this declare, and
      * the declare then writes A over B — content live on the relay but undescribed. So the per-content stamp
      * (`EmitKeyLocks`) is read before and after, not counting the caller's own hold, and the pair is re-done
-     * until it holds still. `resolvability == null` means another emit kept running throughout: nothing was
-     * declared, and nothing was learned.
+     * until it holds still. `resolvability == null` means another emit kept running throughout, or the relay
+     * served a manifest naming other content: nothing was declared, and nothing was learned.
      */
     private suspend fun resolveAndDeclareSettled(holder: DataId, propertyId: String, contentId: String): Settled {
         val ownHolds = if (
@@ -2520,7 +2796,7 @@ class SyncObserver(
         val port = executionContext.context.externalPropertyWriter() ?: return false
         val named = runCatching { port.resolveContentId(executionContext, holder, propertyId) }.getOrNull()
         if (named != contentId) return false
-        val realm = (realmRegistry?.realmForDataId(holder) ?: syncManager.currentRealmContext()) ?: return false
+        val realm = routedRealm(holder) ?: return false
         val store = if (realmRegistry == null || realmRegistry.isPersonal(realm)) {
             contentBlobStore
         } else {
@@ -2557,24 +2833,29 @@ class SyncObserver(
      * locked realm, no store, an unreachable relay, an undecryptable manifest. Only the relay
      * answering "not here" is [ContentResolvability.ABSENT]. `ensureContentOnRelay` treats both the
      * same (anything but RESOLVABLE hands the bytes off, which is always safe), but a caller that
-     * *deletes* on absence must not act on a network blip.
+     * *deletes* on absence must not act on a network blip. A manifest naming other content also reads
+     * as UNKNOWN here; only `ensureContentOnRelay` needs to tell it apart, to withhold the upload.
      */
     override suspend fun contentResolvability(targetEntityId: DataId, contentId: String): ContentResolvability =
-        resolveContent(targetEntityId, contentId).first
+        resolveContent(targetEntityId, contentId).first ?: ContentResolvability.UNKNOWN
 
     /**
      * [contentResolvability], also returning the chunk refs the relay's manifest names when the content
      * is RESOLVABLE (empty otherwise) — so a caller that finds it already published can declare its own
      * holder against the set the manifest really names.
+     *
+     * ⚠⚠ A `null` resolvability is a manifest that decrypts but names other content
+     * ([ifManifestOf]). It is kept apart from UNKNOWN because [ensureTargetHeld] uploads on UNKNOWN,
+     * and a relay must not be able to choose when a device re-uploads.
      */
     private suspend fun resolveContent(
         targetEntityId: DataId,
         contentId: String,
-    ): Pair<ContentResolvability, List<String>> {
+    ): Pair<ContentResolvability?, List<String>> {
         if (!syncManager.isEnabled()) return ContentResolvability.UNKNOWN to emptyList()
         // ⚠ The same routing as [emitFileContentNow]'s (a shared realm's own store, else the personal
         // one); a check against a different store than the upload used answers about the wrong realm.
-        val realm = (realmRegistry?.realmForDataId(targetEntityId) ?: syncManager.currentRealmContext())
+        val realm = routedRealm(targetEntityId)
             ?: return ContentResolvability.UNKNOWN to emptyList()
         val store = if (realmRegistry == null || realmRegistry.isPersonal(realm)) {
             contentBlobStore
@@ -2594,7 +2875,7 @@ class SyncObserver(
         val parser = BinaryParser(executionContext.context.schemaProvider(), executionContext.context.dataFactory())
         val identityKeys = listOf(realm.derivedKeys.sharedIdentityKey) +
             realm.historicalDerivedKeys.map { it.sharedIdentityKey }
-        val manifest = identityKeys.firstNotNullOfOrNull { key ->
+        val opened = identityKeys.firstNotNullOfOrNull { key ->
             runCatching {
                 val opened = BlockPayloadEnvelope.open(cryptoManager.decrypt(cipher, key)) ?: return@runCatching null
                 parser.parse<Data>(opened.payloadBytes) as? FileContentManifestPayload
@@ -2602,7 +2883,7 @@ class SyncObserver(
         } ?: return ContentResolvability.UNKNOWN to emptyList()
         // A manifest that decrypts but names other content is not this content's: nothing here can
         // serve it, and nothing was learned about whether the relay holds it.
-        if (manifest.fileId.get() != contentId) return ContentResolvability.UNKNOWN to emptyList()
+        val manifest = opened.ifManifestOf(contentId) ?: return null to emptyList()
 
         val chunks = manifest.chunks.toList()
         if (chunks.isEmpty()) return ContentResolvability.UNKNOWN to emptyList()
@@ -2703,8 +2984,17 @@ class SyncObserver(
         onRefs: (List<String>) -> Unit = {},
         /** Told whether the describe landed (only a DESCRIBED publish may be marked published). */
         onDeclared: (Boolean) -> Unit = {},
-    ): Boolean = emitFileContentNowUncounted(target, describe, freshKey, onRefs, onDeclared).also { landed ->
-        if (landed) countEmitLanded()
+    ): Boolean {
+        val contentOwner = contentRealmOwner(target.holder)
+        val refusalsAtStart = contentOwner?.let(contentEntitlementHold::refusals)
+        val landed = emitFileContentNowUncounted(target, describe, freshKey, onRefs, onDeclared)
+        if (landed) {
+            countEmitLanded()
+            if (contentOwner != null && refusalsAtStart != null) {
+                contentEntitlementHold.accepted(contentOwner, refusalsAtStart)
+            }
+        }
+        return landed
     }
 
     private suspend fun emitFileContentNowUncounted(
@@ -2732,8 +3022,7 @@ class SyncObserver(
         // Route to *this entity's* realm — a namespaced `"$realmId::"` target goes to
         // the shared realm's keys + content store + queue, else the personal realm.
         // Mirrors `generateSyncBlock`.
-        val realm = (realmRegistry?.realmForDataId(targetEntityId)
-            ?: syncManager.currentRealmContext()) ?: return false
+        val realm = routedRealm(targetEntityId) ?: return false
         val ownerId = realm.ownerId
         val keys = realm.derivedKeys
         // Per-realm content plane: the personal store for the personal realm, else the
@@ -2926,6 +3215,7 @@ class SyncObserver(
             // stop and scheduler backoff.
             // ⚠ Classified by reason: a 507, a 402, a 4xx are not the plane.
             contentEmitBackoff.failed(target.emitKey, e.reason)
+            if (e.isEntitlementRejection()) contentEntitlementHold.refused(ownerId)
             // ⚠⚠ Latch a `507` before collapsing to `false`. The Boolean this function returns
             // cannot say *why* an emit failed, and "the realm is full" is the one reason where
             // retrying the rest of the queue is guaranteed waste — every sibling entry meets the
@@ -3041,6 +3331,10 @@ class SyncObserver(
             val put = store.putChunk(manifestContentRef(contentId), encrypted)
             if (put is org.tenshu.core.TResult.Failure) {
                 contentEmitBackoff.failed(target.emitKey, put.error.messageOrNull())
+                // ⚠ An entry whose chunks all landed retries with this one `PUT` alone.
+                if (put.error.messageOrNull()?.contains(ENTITLEMENT_REJECTION_MARKER) == true) {
+                    contentEntitlementHold.refused(ownerId)
+                }
                 // ⭐ Park the chunks here too, and this is the case where it is worth the most:
                 // EVERY chunk landed and only the manifest did not, so without this the retry
                 // re-encrypts and re-sends the entire file to redo one small `PUT`.
@@ -3169,38 +3463,361 @@ class SyncObserver(
         contentId: String,
         targetRealmOwnerId: String,
         targetPropertyId: String,
-    ): Boolean {
-        if (!syncManager.isEnabled()) return false
+    ): Boolean = copyContentToRealm(contentId, targetRealmOwnerId, targetPropertyId) != null
+
+    /**
+     * ⭐ Copies [contentId] from the personal store into the shared realm [targetRealmOwnerId], then describes the copy
+     * to that realm's relay (`shared-realm-lifecycle.md` §4.2, R3: content, then its description, then the row).
+     *
+     * ⚠⚠ The description is the set this call **wrote**, read from the personal manifest it copied: never from the
+     * realm's own manifest, which a member and the relay could have forged (MA §4).
+     */
+    override suspend fun copyContentToRealm(
+        contentId: String,
+        targetRealmOwnerId: String,
+        targetPropertyId: String,
+    ): RealmContentCopy? {
+        if (!syncManager.isEnabled()) return null
+        val targetRuntime = realmRegistry?.runtimeFor(targetRealmOwnerId) ?: return null
+        val targetStore = targetRuntime.contentBlobStore ?: return null
+        val refs = (placeInRealm(contentId, targetRuntime, targetStore, targetPropertyId, rewriteChunks = false)
+            as? Placed.Refs)?.refs ?: return null
+        // ⚠⚠ Never described here. A share's copies are described together in [admitRealmRows] once every one of them
+        // landed, right before their rows push edges: a share that aborts on a later copy then leaves no description
+        // with no edge, which nothing would ever sweep, and an `OFF` realm holds none for a relay's first armed sweep to
+        // seed onto the clock (`ContentFreeing.seedClockOnce`).
+        return RealmContentCopy(refs = refs, described = false, freed = false, contentId = contentId)
+    }
+
+    /**
+     * ⚠⚠ A realm this device owns that holds no row **after a complete pull of it**: a device still catching up on
+     * an existing realm also holds no row, and turning reclamation on there would skip the backfill's check of
+     * rows it has not seen yet.
+     */
+    private fun isFresh(realmId: String, runtime: RealmRuntime): Boolean =
+        isOwnedRealm(realmId) && runtime.pulls.completeSince(0L) && realmHasNoRows(realmId)
+
+    override suspend fun admitRealmRows(realmId: String, copies: List<RealmContentCopy>): Boolean {
+        val reclaims = RealmReclaims(executionContext)
+        val runtime = realmRegistry?.runtimeFor(realmId) ?: return true
+        val store = runtime.contentBlobStore
+        val contents = copies.filter { it.contentId.isNotEmpty() }.associate { it.contentId to it.refs }
+        // ⚠⚠ A realm whose rows push edges needs every copy described before a row names it (R3). All in one request,
+        // which the relay writes in one transaction, so a failure leaves no description and fails the share.
+        if (RealmReclaim.State.emitsEdges(reclaims.stateOf(realmId))) {
+            return store != null && describeAllInRealm(store, contents)
+        }
+        // ⚠⚠ Only a fresh realm ([isFresh]) turns reclamation on here: a realm holding rows from before may hold one
+        // whose content has no personal source, and those are the backfill's to check (§4.3).
+        if (store == null || !isFresh(realmId, runtime) || copies.any { it.contentId.isEmpty() }) return true
+        if (describeAllInRealm(store, contents)) reclaims.advance(realmId, RealmReclaim.State.COMPLETE)
+        return true
+    }
+
+    /**
+     * Describes every content of [contents] (`contentId → refs`) to the realm in one request. ⚠ The relay writes a
+     * request in one transaction, and `RestContentBlobStore` splits past [ContentBlobStore.MAX_DESCRIBE_BATCH], so a
+     * failure can leave earlier batches written. True only when every one landed.
+     */
+    private suspend fun describeAllInRealm(store: ContentBlobStore, contents: Map<String, List<String>>): Boolean {
+        if (contents.isEmpty()) return true
+        // ⚠ A refusal names content the relay had freed: every other description still landed, and each freed one is
+        // revived by its row's push (§4.6).
+        return when (store.describe(contents.map { (contentId, refs) -> ContentDescription(contentId, refs) })) {
+            DescribeOutcome.Described, is DescribeOutcome.Refused -> true
+            DescribeOutcome.Failed -> false
+        }
+    }
+
+    /** [describeAllInRealm] for the backfill, by realm. */
+    internal suspend fun describeAllInRealm(realmId: String, contents: Map<String, List<String>>): Boolean {
+        val store = realmRegistry?.runtimeFor(realmId)?.contentBlobStore ?: return false
+        return describeAllInRealm(store, contents)
+    }
+
+    /**
+     * The backfill's place step for one content (§4.3 step 2): it is in the realm, with every blob of it named, and
+     * nothing is described yet. [RealmContentDescribe.Described] carries the refs.
+     */
+    internal suspend fun placeRealmContent(contentId: String, realmId: String): RealmContentDescribe {
+        if (!syncManager.isEnabled()) return RealmContentDescribe.Failed
+        val runtime = realmRegistry?.runtimeFor(realmId) ?: return RealmContentDescribe.Failed
+        val targetStore = runtime.contentBlobStore ?: return RealmContentDescribe.Failed
+        return when (val placed = placeInRealm(contentId, runtime, targetStore, SharedFile.DATA_PROPERTY_ID, rewriteChunks = false)) {
+            is Placed.Refs -> RealmContentDescribe.Described(placed.refs)
+            Placed.Unsourced -> RealmContentDescribe.Unsourced
+            Placed.Failed -> RealmContentDescribe.Failed
+        }
+    }
+
+    /** The version of a shared row this device holds: its latest write's HLC, the same on every device that has it. */
+    internal fun rowVersion(dataId: DataId): HybridLogicalClock? = tombstoneRegistry?.versionOf(dataId)
+
+    /**
+     * [rowVersion], and whether this device made the write it names (its own last write is not older than the last
+     * ingest): what `SharePublications.explains` reads (`shared-realm-lifecycle.md` §3.3).
+     */
+    internal fun sharedRowVersion(dataId: DataId): SharedRowVersion? {
+        val registry = tombstoneRegistry ?: return null
+        val version = registry.versionOf(dataId) ?: return null
+        val local = wireIds.ofOrNull(dataId)?.let(registry::localWriteHlc)
+        return SharedRowVersion(version, writtenHere = local != null && local.compare(version) >= 0)
+    }
+
+    /**
+     * ⚠⚠ The gate SL-3's re-seal pass uses (`SharedRealmGrantManager.finishRewraps`), for the live folder too: this
+     * device's runtime for [realmId] seals under the realm's **current** key (the one its membership wraps) and opens every
+     * retired key this device holds. A row written otherwise goes out under a key peers refuse after its cutoff.
+     */
+    internal fun sealsUnderCurrentKey(realmId: String): Boolean = runCatching {
+        val runtime = realmRegistry?.runtimeFor(realmId) ?: return false
+        val membership = executionContext.database.getData(
+            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId),
+        ) as? org.tenshu.identity.SharedRealmMembership ?: return false
+        val myEnc = syncManager.getRealmEncryptionKeyPair() ?: return false
+        val current = cryptoManager.deriveSharedRealmKeys(
+            cryptoManager.unwrapKeyForIdentity(membership.wrappedMasterKey.get(), myEnc.privateKey),
+        )
+        if (runtime.context.derivedKeys != current) return false
+        val retired = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey)
+        runtime.context.retiredKeys.map { it.keys }.containsAll(retired.map { it.keys })
+    }.getOrDefault(false)
+
+    /** The personal row's version and deletion point (`TombstoneRegistry`), for the reconciler's delete rule (§3.3). */
+    internal fun personalVersionOf(dataId: DataId): HybridLogicalClock? = tombstoneRegistry?.versionOf(dataId)
+
+    internal fun personalDeletionPointOf(dataId: DataId): HybridLogicalClock? = tombstoneRegistry?.deletionPointOf(dataId)
+
+    private fun isOwnedRealm(realmId: String): Boolean = runCatching {
+        executionContext.database.getData(
+            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
+        ) != null
+    }.getOrDefault(false)
+
+    private fun realmHasNoRows(realmId: String): Boolean {
+        val root = ArrayDatabaseReference(
+            arrayId = DataId.EntityPropertyDataId.create(
+                context = executionContext.context,
+                type = org.tenshu.core.collection.list.TList.ID,
+                parentEntity = DataId.StringDataId.create(
+                    executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, SharedFile.ROOT_PARENT),
+                ),
+                propertyId = SharedFile.CHILDREN_RELATION_ID,
+            ),
+            isEntity = false,
+            elementSchemaId = SharedFile.ID,
+        )
+        return executionContext.getArrayData(root)?.toList().isNullOrEmpty()
+    }
+
+    /**
+     * ⭐ The revive of one freed content of the shared realm [realmId] (`shared-realm-lifecycle.md` §4.6): re-copy it
+     * from the personal manifest, which `PUT`s every ref back. [RealmContentDescribe.Unsourced] only when the personal
+     * relay **answered** that the manifest or a chunk is gone; any failure to ask is [RealmContentDescribe.Failed], and
+     * the block waits for a later tick rather than being dropped.
+     */
+    internal suspend fun reviveRealmContent(contentId: String, realmId: String): RealmContentDescribe {
+        if (!syncManager.isEnabled()) return RealmContentDescribe.Failed
+        val runtime = realmRegistry?.runtimeFor(realmId) ?: return RealmContentDescribe.Failed
+        val targetStore = runtime.contentBlobStore ?: return RealmContentDescribe.Failed
+        // ⚠ The sweep deleted the chunks, so they are put back even where a manifest survived and names them.
+        val refs = when (val placed = placeInRealm(contentId, runtime, targetStore, SharedFile.DATA_PROPERTY_ID, rewriteChunks = true)) {
+            is Placed.Refs -> placed.refs
+            Placed.Unsourced -> return RealmContentDescribe.Unsourced
+            Placed.Failed -> return RealmContentDescribe.Failed
+        }
+        // The push's revive is itself a describe, so a failed or refused describe here changes nothing.
+        describeInRealm(targetStore, contentId, refs)
+        return RealmContentDescribe.Freed(refs)
+    }
+
+    /** What [placeInRealm] came to. */
+    private sealed interface Placed {
+        /** The content is in the realm as [refs]: every chunk and every manifest blob of it there. */
+        data class Refs(val refs: List<String>) : Placed
+
+        /** The personal relay answered that the manifest or a chunk is gone. */
+        data object Unsourced : Placed
+
+        /** Could not be done now, or the realm's manifest opens under no key this device holds. */
+        data object Failed : Placed
+    }
+
+    /**
+     * ⭐ Puts [contentId] into the shared realm and names every blob of it there (`shared-realm-lifecycle.md` §4.2, §4.3
+     * step 2, §5.6). The one path for a share, the backfill's describe and a revive.
+     *
+     * ⚠⚠ **The realm's original manifest is written once** (SL-3, §5.6). Re-sealing it under the current key would take
+     * the file from every member still on an older key, so:
+     * - no original yet: copy the personal chunks and write it;
+     * - an original under the **current** key: nothing to write when it names the personal chunks; else rewriting it
+     *   takes the file from nobody, so the personal chunks are copied and it is rewritten;
+     * - an original under a **retired** key only: it stays. With the personal chunks it gets SL-3's key-scoped copy;
+     *   with other chunks (a later personal re-emit), those go under the current key's key-scoped ref;
+     * - an original under **no** key this device holds (a device behind a rotation): nothing is written.
+     *
+     * ⚠⚠ The chunk list comes from the **personal** manifest, never the realm's own, which a key holder and the relay
+     * could forge (MA §4). The refs also name every key-scoped copy present (one per realm key), so they are freed with
+     * the content rather than left behind.
+     *
+     * [rewriteChunks] puts the chunks back even when a manifest already names them: a revive, after the sweep deleted them.
+     */
+    private suspend fun placeInRealm(
+        contentId: String,
+        runtime: RealmRuntime,
+        targetStore: ContentBlobStore,
+        targetPropertyId: String,
+        rewriteChunks: Boolean,
+    ): Placed {
+        val personal = when (val opened = openPersonalContentOutcome(contentId)) {
+            is PersonalContent -> opened
+            PersonalContentMissing -> return Placed.Unsourced
+            null -> return Placed.Failed
+        }
+        val personalChunks = personal.manifest.chunks.toList().map { it.ref.get() }
+        val current = runtime.context.derivedKeys
+        val retired = runtime.context.historicalDerivedKeys
+        val manifests = KeyScopedManifests(executionContext, cryptoManager)
+        val original = manifestContentRef(contentId)
+        val currentScoped = keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey))
+        var missing = false
+        suspend fun copyTo(manifestRef: String): List<String>? =
+            copyIntoRealm(personal, runtime.context, targetStore, targetPropertyId, manifestRef) { missing = true }
+        fun chunksOf(manifest: FileContentManifestPayload) = manifest.chunks.toList().map { it.ref.get() }
+
+        // ⚠⚠ A failed read is not an absent original: writing one then would re-seal it under the current key and take
+        // the file from every member still on an older key. Only an answered "not there" is absent (§5.6).
+        val existing = manifests.fetch(targetStore, original)
+        if (existing == null && targetStore.hasChunk(original) != false) return Placed.Failed
+        val written: List<String>? = when {
+            existing == null -> copyTo(original)
+            else -> {
+                val underCurrent = manifests.open(existing, contentId, current)
+                if (underCurrent != null) {
+                    if (!rewriteChunks && chunksOf(underCurrent) == personalChunks) personalChunks + original
+                    else copyTo(original)
+                } else {
+                    val underRetired = retired.firstNotNullOfOrNull { manifests.open(existing, contentId, it) }
+                        ?: run {
+                            println("WARN SyncObserver -> $contentId is in the realm under a key this device does not hold; not overwriting it")
+                            return Placed.Failed
+                        }
+                    if (!rewriteChunks && chunksOf(underRetired) == personalChunks) {
+                        if (manifests.ensureCopy(contentId, current, retired, targetStore) == KeyScopedManifests.Result.FAILED) {
+                            return Placed.Failed
+                        }
+                        personalChunks + original
+                    } else {
+                        copyTo(currentScoped)?.plus(original)
+                    }
+                }
+            }
+        }
+        if (written == null) return if (missing) Placed.Unsourced else Placed.Failed
+        // ⚠ A copy whose read failed is unknown, not absent: the describe would replace the set without it.
+        val scoped = mutableListOf<String>()
+        for (ref in (listOf(current) + retired).map { keyScopedManifestRefOf(contentId, manifestKeyTag(it.sharedIdentityKey)) }) {
+            if (ref in written) continue
+            when {
+                manifests.fetch(targetStore, ref) != null -> scoped += ref
+                targetStore.hasChunk(ref) == false -> Unit
+                else -> return Placed.Failed
+            }
+        }
+        return Placed.Refs((written + scoped).distinct())
+    }
+
+    /**
+     * Whether a member holding only the realm's current key can open [contentId]'s manifest: the original under that
+     * key, or SL-3's key-scoped copy for it (`shared-realm-lifecycle.md` §5.6). False on anything else, a failed read
+     * included, so the caller holds the row back and asks again later.
+     */
+    internal suspend fun readableUnderCurrentKey(contentId: String, realmId: String): Boolean {
+        val runtime = realmRegistry?.runtimeFor(realmId) ?: return false
+        val store = runtime.contentBlobStore ?: return false
+        val current = runtime.context.derivedKeys
+        val manifests = KeyScopedManifests(executionContext, cryptoManager)
+        for (ref in listOf(manifestContentRef(contentId), keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey)))) {
+            val cipher = manifests.fetch(store, ref) ?: continue
+            if (manifests.open(cipher, contentId, current) != null) return true
+        }
+        return false
+    }
+
+    /**
+     * The backfill's scan (§4.3 step 1): whether [contentId] has a personal source. Null when this could not be asked;
+     * false only when the personal relay answered that it is gone. Writes nothing.
+     */
+    internal suspend fun hasPersonalSource(contentId: String): Boolean? = when (openPersonalContentOutcome(contentId)) {
+        is PersonalContent -> true
+        PersonalContentMissing -> false
+        null -> null
+    }
+
+    private suspend fun describeInRealm(store: ContentBlobStore, contentId: String, refs: List<String>): RealmContentCopy? {
+        val outcome = store.describe(listOf(ContentDescription(contentId = contentId, refs = refs)))
+        return RealmContentCopy(
+            refs = refs,
+            described = outcome == DescribeOutcome.Described,
+            freed = outcome is DescribeOutcome.Refused,
+        )
+    }
+
+    /** The personal manifest of one content, decrypted, with its unwrapped key. */
+    private class PersonalContent(val contentId: String, val manifest: FileContentManifestPayload, val cek: ByteArray) :
+        PersonalContentOutcome
+
+    private sealed interface PersonalContentOutcome
+    private data object PersonalContentMissing : PersonalContentOutcome
+
+    /**
+     * The personal manifest of [contentId]: [PersonalContentMissing] when the personal relay answered that it is not
+     * there or it cannot be opened, null when this could not be asked (no personal realm, no store, a failed read).
+     */
+    private suspend fun openPersonalContentOutcome(contentId: String): PersonalContentOutcome? {
         // Source = the personal realm (only YOUR file is shared): its content lives in the
         // personal store, its manifest is wrapped under the personal identity key + CEK
         // under the personal volume key(s).
-        val personalRealm = syncManager.currentRealmContext() ?: return false
-        val personalStore = contentBlobStore ?: return false
-        // Target = the shared realm's runtime (its own store + keys, ownerId-scoped).
-        val targetRuntime = realmRegistry?.runtimeFor(targetRealmOwnerId) ?: return false
-        val targetKeys = targetRuntime.context.derivedKeys
-        val targetStore = targetRuntime.contentBlobStore ?: return false
-
-        // 1. Fetch + decrypt the personal manifest (content plane, personal identity key).
+        val personalRealm = syncManager.currentRealmContext() ?: return null
+        val personalStore = contentBlobStore ?: return null
         val manifestRef = manifestContentRef(contentId)
-        val manifestCipher: ByteArray =
-            (personalStore.getChunk(manifestRef) as? TResult.Success)?.value?.get() ?: return false
+        val manifestCipher: ByteArray = (personalStore.getChunk(manifestRef) as? TResult.Success)?.value?.get()
+            ?: return if (personalStore.hasChunk(manifestRef) == false) PersonalContentMissing else null
         val parser = BinaryParser(
             executionContext.context.schemaProvider(),
             executionContext.context.dataFactory(),
         )
-        val manifest = runCatching {
+        val manifest = (runCatching {
             val plain = cryptoManager.decrypt(manifestCipher, personalRealm.derivedKeys.sharedIdentityKey)
-            val opened = BlockPayloadEnvelope.open(plain) ?: return false
+            val opened = BlockPayloadEnvelope.open(plain) ?: return PersonalContentMissing
             parser.parse<Data>(opened.payloadBytes)
-        }.getOrNull() as? FileContentManifestPayload ?: return false
+        }.getOrNull() as? FileContentManifestPayload)?.ifManifestOf(contentId) ?: return PersonalContentMissing
 
-        // 2. Unwrap the CEK under the personal volume key(s) (current + retired, GR-7).
+        // Unwrap the CEK under the personal volume key(s) (current + retired, GR-7).
         val personalVolumeKeys = buildList {
             add(personalRealm.derivedKeys.sharedVolumeKey)
             personalRealm.historicalDerivedKeys.forEach { add(it.sharedVolumeKey) }
         }
-        val cek = unwrapCek(manifest.wrappedCek.get(), contentId, personalVolumeKeys) ?: return false
+        val cek = unwrapCek(manifest.wrappedCek.get(), contentId, personalVolumeKeys) ?: return PersonalContentMissing
+        return PersonalContent(contentId, manifest, cek)
+    }
+
+    /**
+     * Copies [personal]'s chunks into [targetStore] and writes the realm's manifest. Returns every ref written (the
+     * chunks and the manifest), or null when any `PUT` failed.
+     */
+    private suspend fun copyIntoRealm(
+        personal: PersonalContent,
+        target: RealmContext,
+        targetStore: ContentBlobStore,
+        targetPropertyId: String,
+        manifestRef: String,
+        onSourceMissing: () -> Unit = {},
+    ): List<String>? {
+        val contentId = personal.contentId
+        val manifest = personal.manifest
+        val personalStore = contentBlobStore ?: return null
+        val targetKeys = target.derivedKeys
 
         // 3. Copy the CEK-encrypted chunk blobs personal → target store, by ref. The
         //    ciphertext is realm-independent, so the same `blob-<sha256(ciphertext)>` ref
@@ -3219,14 +3836,18 @@ class SyncObserver(
                 val ref = chunkRef.ref.get()
                 val cipher: ByteArray =
                     (personalStore.getChunk(ref) as? TResult.Success)?.value?.get()
-                        ?: throw ChunkPutFailed("shareContentToRealm -> source chunk GET failed ($ref)")
+                        ?: run {
+                            // ⚠ Only an answered "not there" is a missing source: a failed read is not (§4.6).
+                            if (personalStore.hasChunk(ref) == false) onSourceMissing()
+                            throw ChunkPutFailed("shareContentToRealm -> source chunk GET failed ($ref)")
+                        }
                 if (targetStore.putChunk(ref, cipher) is TResult.Failure) {
                     throw ChunkPutFailed("shareContentToRealm -> target chunk PUT failed ($ref)")
                 }
             }
         } catch (e: ChunkPutFailed) {
             println(e.message)
-            return false
+            return null
         }
 
         // 4. Re-wrap the CEK under the TARGET volume key + rewrite the manifest's
@@ -3234,7 +3855,7 @@ class SyncObserver(
         //    realm byte-path), then re-encrypt the tiny manifest under the target
         //    identity key and PUT it at the same content-addressed ref in the target store.
         val reWrappedCek =
-            cryptoManager.encryptWithAad(cek, targetKeys.sharedVolumeKey, cekWrapAad(contentId))
+            cryptoManager.encryptWithAad(personal.cek, targetKeys.sharedVolumeKey, cekWrapAad(contentId))
         val reKeyed = FileContentManifestPayload.create(
             context = executionContext.context,
             fileId = contentId,
@@ -3249,12 +3870,9 @@ class SyncObserver(
             BlockPayloadEnvelope.seal(BinarySerializer().serialize(reKeyed), blockStamp),
             targetKeys.sharedIdentityKey
         )
-        val put = targetStore.putChunk(manifestRef, reEncrypted)
-        if (put is TResult.Success) {
-            wakeSignal?.wake()
-            return true
-        }
-        return false
+        if (targetStore.putChunk(manifestRef, reEncrypted) !is TResult.Success) return null
+        wakeSignal?.wake()
+        return chunks.map { it.ref.get() } + manifestRef
     }
 
     /** Unwrap the CEK from [wrappedCek], trying each candidate volume key (GR-7 retained keyring). */

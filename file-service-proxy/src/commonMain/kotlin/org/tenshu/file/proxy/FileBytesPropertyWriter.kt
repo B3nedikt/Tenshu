@@ -17,6 +17,7 @@ import org.tenshu.core.file.File
 import org.tenshu.core.file.THUMBNAIL_CONTENT_NAMESPACE
 import org.tenshu.core.file.Thumbnail
 import org.tenshu.core.file.shared.SharedFile
+import org.tenshu.core.file.system.hasDotSegment
 import org.tenshu.core.schema.propertyRef
 
 /**
@@ -69,6 +70,11 @@ class FileBytesPropertyWriter(
         val bytes = value as? TByteArray ?: return
         val path = resolveExternalPath(executionContext, targetEntityId, propertyId)
             ?: return
+        // ⚠⚠ A dot-segment key holds no bytes of its own. Refused here and in the manifest applier, not
+        // by a null path: a null reads as "no local bytes" to the revive path, which then retires the row.
+        if (hasDotSegment(path)) return
+        // ⚠⚠ Before the bytes change: a record left standing would vouch for content that is no longer there.
+        verifiedCopyRecordPath(executionContext, targetEntityId, propertyId)?.let(fileDatabase::deleteFile)
         fileDatabase.writeByteArray(filePath = path, bytes = bytes)
         // A class written here is present again, so the keeper's "deliberately gone" sentinel is stale
         // (`drive-xxlarge-thumbnail-rung.md` §4.7). ⚠ Belt-and-braces only: a thumbnail
@@ -121,6 +127,28 @@ class FileBytesPropertyWriter(
             }.getOrNull()
             else -> null
         }
+    }
+
+    /**
+     * A shared file's content keeps a verified-copy record, so a member can open it with no relay
+     * (`drive-streaming-preview.md` §3.6). ⚠ Its byte path is keyed by `fileId`, not by content, so an
+     * owner's edit leaves the old bytes in place: only the record says which content they are.
+     *
+     * ⚠ A personal `File` has none. Its bytes are read through `File.Data`, which trusts the bytes at the
+     * row's path, and a record beside a personal path would be stranded by a move or a received delete,
+     * which [OrphanedBytesSweep] does not know about. Everything under `/.shared/<realmId>` goes with the
+     * realm (`SharedRealmEnder`).
+     */
+    override fun verifiedCopyRecordPath(
+        executionContext: ExecutionContext,
+        targetEntityId: DataId,
+        propertyId: String
+    ): String? {
+        if (propertyId != SharedFile.DATA_PROPERTY_ID) return null
+        if (executionContext.database.getData(targetEntityId) !is SharedFile) return null
+        val path = resolveExternalPath(executionContext, targetEntityId, propertyId) ?: return null
+        if (hasDotSegment(path)) return null
+        return path + ExternalPropertyWriter.VERIFIED_COPY_RECORD_SUFFIX
     }
 
     /**

@@ -46,6 +46,7 @@ android {
 
 dependencies {
     implementation(project(":maps-shared-ui"))
+    implementation(project(":diagnostics"))
     implementation(project(":ui-core"))
     // The manifest declares org.tenshu.core.common.ClientCallbackService (the reverse Binder
     // channel). :maps-shared-ui only pulls core-common transitively as `implementation`, so lint's

@@ -195,7 +195,7 @@ funktioniert auch ohne.
 :::
 
 ::: android macos windows
-### Drive zeigt „Keine Synchronisierung – dieses Gerät hat keinen Speicherplan“
+### Drive zeigt „Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan“
 
 Deine Dateien sind auf diesem Gerät sicher, können deine anderen Geräte aber noch nicht erreichen.
 Öffne Tenshu Control und wähle unter **Dienste** einen Speicherplan. Der kostenlose Plan braucht

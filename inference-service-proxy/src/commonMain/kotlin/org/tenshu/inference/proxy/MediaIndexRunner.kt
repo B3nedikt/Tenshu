@@ -82,9 +82,10 @@ class MediaIndexRunner(
     private val beforePass: suspend () -> Boolean = { true },
     /**
      * What a pass holds for its whole length, around everything it does (`ios-on-device-inference.md`
-     * §14.19). [PassExclusion.None] everywhere but iOS, where Photos' graph binds the process's:
-     * a graph that replaces another in one process has a runner of its own, and two runners are
-     * two single-flights, which is none, while the old pass unwinds.
+     * §14.19). On iOS, Photos' graph binds the process's: a graph that replaces another in one
+     * process has a runner of its own, and two runners are two single-flights, which is none, while
+     * the old pass unwinds. On Android and desktop, the graph's own slot, shared with the document
+     * pass (`drive-content-search.md` §14).
      */
     private val exclusion: PassExclusion = PassExclusion.None,
 ) {
@@ -645,14 +646,16 @@ sealed interface PassEnding {
  * What a pass holds around everything it does ([MediaIndexRunner]'s `exclusion`).
  *
  * ⚠⚠ A wait for the slot is the pass's own, after `start` has returned: no caller waits on it, and
- * it is never bounded, because the holder is a pass already being stopped (a graph's teardown
- * cancels its pass) and ends at its next photo.
+ * it is never bounded. Its holder is either a pass already being stopped (a graph's teardown
+ * cancels its pass), which ends at its next photo, or a document pass, which asks the device's
+ * state per document and stops when the device is no longer idle — so a user's *Index now* waits
+ * for one document, not for a library.
  */
 interface PassExclusion {
     suspend fun <T> around(pass: suspend () -> T): T
 
     companion object {
-        /** No exclusion beyond the runner's own single flight: Android and desktop. */
+        /** No exclusion beyond the runner's own single flight: a runner with nothing to share a slot with. */
         val None: PassExclusion = object : PassExclusion {
             override suspend fun <T> around(pass: suspend () -> T): T = pass()
         }

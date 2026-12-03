@@ -44,7 +44,7 @@ LINK = re.compile(r"\((docs/[\w./-]+\.md)\)")
 
 TOKEN_PATTERNS = [
     re.compile(r"`([^`]{2,60})`"),                            # backticked symbols
-    re.compile(r"\b([A-Z][a-z]+(?:[A-Z][A-Za-z0-9]+)+)\b"),   # CamelCase
+    re.compile(r"\b([A-Z][a-z]+[A-Z][A-Za-z0-9]+)\b"),         # CamelCase
     re.compile(r"\b([A-Z]{2,}(?:_[A-Z0-9]+)+)\b"),            # SCREAMING_SNAKE
     re.compile(r"(§[\d.]+[a-z]?)"),                           # section refs
     re.compile(r"#(\d{3,5})\b"),                              # PR numbers

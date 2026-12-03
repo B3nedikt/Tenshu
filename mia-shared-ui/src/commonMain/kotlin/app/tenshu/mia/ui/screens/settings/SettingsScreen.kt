@@ -49,6 +49,7 @@ import app.tenshu.mia.shared.resources.mia_settings_grants_places
 import app.tenshu.mia.shared.resources.mia_settings_grants_timeline
 import app.tenshu.mia.shared.resources.mia_settings_grants_title
 import app.tenshu.mia.shared.resources.mia_settings_grants_visual_search
+import app.tenshu.mia.shared.resources.mia_settings_grants_document_text
 import app.tenshu.mia.shared.resources.mia_settings_model_body
 import app.tenshu.mia.shared.resources.mia_settings_model_title
 import app.tenshu.mia.shared.resources.mia_settings_skills_body
@@ -190,6 +191,9 @@ private fun grantLabel(source: MiaSource): StringResource = when (source) {
     // ⚠ Distinct from LABELS in the list, because they are distinct permissions: one reads tags a
     // model already wrote, the other runs a model against your question over the whole library.
     MiaSource.VISUAL_SEARCH -> Res.string.mia_settings_grants_visual_search
+    // ⚠ Distinct from FILES (CS-D9): reading a file's name and quoting a passage of it are different
+    // permissions.
+    MiaSource.DOCUMENT_TEXT -> Res.string.mia_settings_grants_document_text
 }
 
 @Composable

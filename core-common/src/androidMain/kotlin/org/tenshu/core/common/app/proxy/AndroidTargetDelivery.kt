@@ -30,6 +30,8 @@ internal class AndroidTargetDelivery(
     private val context: Context,
     private val serializer: BinarySerializer,
     private val connectionFor: (clientId: String) -> ClientConnection?,
+    private val hostAppId: String? = null,
+    private val deliverHere: ((OpenTargetRequest) -> Boolean)? = null,
 ) : TargetDelivery {
 
     override suspend fun deliver(
@@ -38,6 +40,14 @@ internal class AndroidTargetDelivery(
         caller: ClientConnection,
     ): TargetDelivery.Delivered? {
         val packageName = androidPackageFor(appId)
+
+        // 0. The host itself (Control), `control-settings-topics.md` ST-D7. ⚠⚠ Handed over IN-PROCESS
+        //    at the very end, once the ticket has reached the caller, and the ticket carries no
+        //    payload: it only raises Control. Measured 2026-11-24: a launch whose intent matches the
+        //    task's root intent just brings the task forward and delivers no intent at all, so an
+        //    extra on it never reaches Control's activity. ⚠ Last, so every failure before it is an
+        //    honest `LAUNCH_FAILED` and leaves nothing pending in Control.
+        val isHost = hostAppId != null && appId == hostAppId
 
         // 1. Already running and connected? Push the request straight in, so the handler has
         //    navigated before it is ever shown and the payload never depends on the OS.
@@ -48,7 +58,7 @@ internal class AndroidTargetDelivery(
         // bytes and changing which app is in FRONT are different powers, and a background proxy
         // has neither. So the ticket below is minted either way; what the warm path saves is the
         // cold start, not the launch.
-        val handler = connectionFor(packageName)
+        val handler = if (isHost) null else connectionFor(packageName)
         val pushed = if (handler is AndroidClientConnection && handler.isConnected) {
             handler.send(request)
             true
@@ -69,8 +79,8 @@ internal class AndroidTargetDelivery(
         val launch = Intent(Intent.ACTION_MAIN)
             .setPackage(packageName)
             .addCategory(Intent.CATEGORY_LAUNCHER)
-            .putExtra(OpenTargetIntents.EXTRA, serializer.serialize(request))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!isHost) launch.putExtra(OpenTargetIntents.EXTRA, serializer.serialize(request))
 
         val activity = context.packageManager
             .resolveActivity(launch, 0)
@@ -97,6 +107,7 @@ internal class AndroidTargetDelivery(
             Log.w(TAG, "Could not hand the launch ticket to the caller")
             return if (pushed) TargetDelivery.Delivered(launchTicketId = null) else null
         }
+        if (isHost && deliverHere?.invoke(request) != true) return null
         return TargetDelivery.Delivered(launchTicketId = ticketId)
     }
 
@@ -132,8 +143,12 @@ fun androidTargetDelivery(
     context: Context,
     serializer: BinarySerializer,
     connectionFor: (clientId: String) -> ClientConnection?,
+    hostAppId: String? = null,
+    deliverHere: ((OpenTargetRequest) -> Boolean)? = null,
 ): TargetDelivery = AndroidTargetDelivery(
     context = context,
     serializer = serializer,
     connectionFor = connectionFor,
+    hostAppId = hostAppId,
+    deliverHere = deliverHere,
 )

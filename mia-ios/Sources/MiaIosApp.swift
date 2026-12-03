@@ -58,6 +58,8 @@ struct MiaShippingRoot: View {
         if MiaLocalRuntime.shared.isProvisioned() {
             // ⚠ Before `provisioning` flips: the gate builds the shell on that flip, and each
             // screen's view model binds whatever repository is installed at that moment.
+            // AV-1: the recogniser too, for the same reason; nil where it cannot stay on the device.
+            MiaSurface.shared.installSpeech(engine: OnDeviceSpeechEngine.make())
             MiaLocalRuntime.shared.install()
             provisioning = .provisioned
             return

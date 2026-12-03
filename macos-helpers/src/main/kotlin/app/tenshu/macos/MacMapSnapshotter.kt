@@ -6,11 +6,10 @@ import java.util.concurrent.TimeUnit
  * A **map hero as an image**, drawn by macOS itself — AM-5 of
  * `docs/proposals/ios-apple-maps-option.md`.
  *
- * Compose Desktop renders through Skia and cannot host an `MKMapView`, and §6.5's design does not
- * need it to: our heroes are **static frames** (gestures are disabled by design), and a static
- * frame is an image. `MKMapSnapshotter` returns exactly that, so the JVM asks for pixels and draws
- * them itself — the `MacCameraSession` pattern, one plane over, and the reason desktop needs no
- * window-embedding bridge, no JAWT and no `CALayer` attach.
+ * Inline heroes are **static frames** (gestures are disabled by design), and a static frame is an
+ * image. `MKMapSnapshotter` returns exactly that, so the JVM asks for pixels and draws them itself,
+ * the `MacCameraSession` pattern one plane over. Only a full-screen route needs a live view
+ * ([MacLiveMapView]).
  *
  * ⚠⚠ **Availability is not permission.** [isAvailable] answers "this machine can draw an Apple
  * map"; it says nothing about whether the user asked for one. Every caller must gate on the
@@ -20,7 +19,7 @@ import java.util.concurrent.TimeUnit
  *
  * ⚠ Like [MacImageDecoder], availability is a *runtime* property: the helper is swiftc-built on a
  * Mac build host and simply absent on Windows and Linux, where [isAvailable] is false and the
- * caller keeps the schematic basemap it draws today.
+ * caller keeps its no-map surface.
  *
  * ⚠ No entitlement is involved, and that is a finding rather than an omission (§8.1): a snapshot
  * renders from a bundle carrying none, while *claiming* `com.apple.developer.maps` without a
@@ -51,10 +50,12 @@ object MacMapSnapshotter {
      * [colorHex] is `#RRGGBB` (D8). [dark] picks Apple's dark basemap rather than dropping a light
      * map into a dark page.
      *
-     * Every failure is a null, never a throw: a hero that cannot be drawn must fall back to the
-     * schematic, not take the screen down with it.
+     * Every failure is a null, never a throw: a hero that cannot be drawn must fall back to its
+     * no-map surface, not take the screen down with it.
      *
-     * Blocking (spawns a process, fetches tiles); call it off the UI thread.
+     * Blocking (spawns a process, fetches tiles); call it off the UI thread. [onProcessStarted] hands
+     * the caller the process, because a blocked read cannot be cancelled: revoking the election must
+     * destroy it, or the helper keeps talking to Apple until its timeout.
      */
     fun snapshot(
         centerLatitude: Double,
@@ -65,6 +66,7 @@ object MacMapSnapshotter {
         dark: Boolean,
         route: List<Pair<Double, Double>>,
         colorHex: String,
+        onProcessStarted: (Process) -> Unit = {},
     ): ByteArray? {
         val bin = helper ?: return null
         if (width <= 0 || height <= 0) return null
@@ -83,6 +85,7 @@ object MacMapSnapshotter {
         }
         return runCatching {
             val process = ProcessBuilder(bin.absolutePath).redirectErrorStream(false).start()
+            onProcessStarted(process)
             try {
                 // Same contract as the image decoder: the helper reads stdin to EOF before writing
                 // anything, so write-then-read cannot deadlock on a full pipe buffer.

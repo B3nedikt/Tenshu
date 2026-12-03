@@ -10,6 +10,8 @@ import app.tenshu.contacts.model.ContactIdentity
 import app.tenshu.contacts.model.InviteConfirmation
 import app.tenshu.contacts.model.OutstandingInvite
 import app.tenshu.contacts.model.OwnProfile
+import app.tenshu.contacts.model.OwnProfileRead
+import app.tenshu.liststate.ListLoadState
 import app.tenshu.reachability.ControlReachability
 import app.tenshu.reachability.UnreachableReason
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,8 @@ import org.tenshu.contact.unlinkTenshuIdentity
 import org.tenshu.contact.verifyTenshuIdentity
 import org.tenshu.contact.verification
 import org.tenshu.core.GenericError
+import org.tenshu.core.TResult
+import org.tenshu.core.collection.list.TList
 import org.tenshu.core.TError
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.fields
@@ -77,7 +81,8 @@ import org.tenshu.contact.common.splitVCards
 import org.tenshu.core.time.Instant
 import org.tenshu.preference.OwnerPreferences
 import org.tenshu.preference.client.preferenceService
-import org.tenshu.preference.client.read
+import org.tenshu.preference.RealmSetting
+import org.tenshu.preference.client.valueOf
 import org.tenshu.preference.client.set
 
 /**
@@ -100,21 +105,21 @@ class TenshuContactsRepository(
      * schema refusal or a read error rather than an outage — and reporting one parks the "Can't
      * reach Control" banner on something reconnecting cannot fix. A dead channel reaches the
      * engine through `transportConnected`, instantly and authoritatively; the probe owns the
-     * live-but-refusing case. The reads degrade to empty, which is what keeps the list
-     * rendering.
+     * live-but-refusing case. The address book and the profile report a failed read as failed;
+     * the invitation reads still degrade to empty.
      */
     // ⚠ Required, never defaulted (ADR 0025 §8.6): `null` only where no engine exists (tests), stated there.
     private val reachability: ControlReachability?,
 ) : ContactsRepository {
 
-    override fun contacts(): Flow<List<Contact>> = resubscribing {
+    override fun contacts(): Flow<ListLoadState<Contact>> = resubscribing {
         combine(
             personRows(),
             identityRows(),
             sourceRows(),
             avatarRows(),
         ) { persons, identities, sources, avatars ->
-            joinContacts(persons, identities, sources, avatars)
+            joinedContacts(persons, identities, sources, avatars)
         }
     }.flowOn(Dispatchers.Default)
 
@@ -124,15 +129,14 @@ class TenshuContactsRepository(
      * second read path would be a second place for the `personId == ""` rule to be missed.
      */
     override fun contact(personId: String): Flow<Contact?> =
-        contacts().map { list -> list.firstOrNull { it.personId == personId } }
+        // Only answered reads: a failed one says nothing about whether this contact exists.
+        loadedContacts().map { list -> list.firstOrNull { it.personId == personId } }
 
-    override fun ownProfile(): Flow<OwnProfile> = resubscribing {
-        client.preferenceService.read(OwnerPreferences.Name)
-    }.map { name ->
-        // `fingerprint` stays empty: there is no client-readable own-identity op. The card
-        // renders the absence rather than a value.
-        OwnProfile(displayName = name)
-    }.flowOn(Dispatchers.Default)
+    // ⚠ Not `preferenceService.read`: it turns a failed read into the default, which this card
+    // would render as "No name set" for someone whose name is saved.
+    override fun ownProfile(): Flow<OwnProfileRead> = resubscribing {
+        client.preferenceService.realmSettings.flow()
+    }.map { it.toOwnProfileRead() }.flowOn(Dispatchers.Default)
 
     override suspend fun setOwnDisplayName(name: String) {
         client.preferenceService.set(OwnerPreferences.Name, name)
@@ -418,7 +422,7 @@ class TenshuContactsRepository(
     // ── reads ────────────────────────────────────────────────────────────────
 
     /** `Person` rows as keyring-less contacts; [joinContacts] attaches the keys. */
-    private fun personRows(): Flow<List<Contact>> =
+    private fun personRows(): Flow<ListLoadState<Contact>> =
         client.contactService.persons
             .select {
                 fields(
@@ -430,21 +434,21 @@ class TenshuContactsRepository(
             .map { result ->
                 result.fold(
                     onSuccess = { rows ->
-                        rows.toList().map { row ->
-                            Contact(
-                                personId = row.personId.get(),
-                                displayName = row.displayName.get(),
-                            )
-                        }
+                        ListLoadState.Loaded(
+                            rows.toList().map { row ->
+                                Contact(
+                                    personId = row.personId.get(),
+                                    displayName = row.displayName.get(),
+                                )
+                            },
+                        )
                     },
-                    onFailure = {
-                        emptyList()
-                    },
+                    onFailure = { ListLoadState.Failed },
                 )
             }
 
     /** Each keyring entry with the `personId` it back-links to (`""` = unlinked). */
-    private fun identityRows(): Flow<List<Pair<String, ContactIdentity>>> =
+    private fun identityRows(): Flow<ListLoadState<Pair<String, ContactIdentity>>> =
         client.contactService.tenshuIdentities
             .select {
                 fields(
@@ -460,11 +464,9 @@ class TenshuContactsRepository(
             .map { result ->
                 result.fold(
                     onSuccess = { rows ->
-                        rows.toList().map { row -> row.personId.get() to row.toIdentity() }
+                        ListLoadState.Loaded(rows.toList().map { row -> row.personId.get() to row.toIdentity() })
                     },
-                    onFailure = {
-                        emptyList()
-                    },
+                    onFailure = { ListLoadState.Failed },
                 )
             }
 
@@ -480,7 +482,7 @@ class TenshuContactsRepository(
      * Each source record's editable projection, paired with the `personId` it belongs to.
      * [joinContacts] unions them per person for the detail screen's read-through view.
      */
-    private fun sourceRows(): Flow<List<Pair<String, ContactDetails>>> =
+    private fun sourceRows(): Flow<ListLoadState<Pair<String, ContactDetails>>> =
         client.contactService.sources
             .select {
                 fields(
@@ -493,13 +495,13 @@ class TenshuContactsRepository(
             .map { result ->
                 result.fold(
                     onSuccess = { rows ->
-                        rows.toList().map { row ->
-                            row.personId.get() to readContactCard(row.rawVcard.get()).toDetails()
-                        }
+                        ListLoadState.Loaded(
+                            rows.toList().map { row ->
+                                row.personId.get() to readContactCard(row.rawVcard.get()).toDetails()
+                            },
+                        )
                     },
-                    onFailure = {
-                        emptyList()
-                    },
+                    onFailure = { ListLoadState.Failed },
                 )
             }
 
@@ -512,7 +514,7 @@ class TenshuContactsRepository(
      * more `combine` argument rather than a second read mechanism to keep honest. It also
      * sidesteps the deferred-property rule that a one-shot read resolves to `null`.
      */
-    private fun avatarRows(): Flow<Map<String, ByteArray>> =
+    private fun avatarRows(): Flow<ListLoadState<Pair<String, ByteArray>>> =
         client.contactService.avatars
             .select {
                 fields(
@@ -524,13 +526,13 @@ class TenshuContactsRepository(
             .map { result ->
                 result.fold(
                     onSuccess = { rows ->
-                        rows.toList()
-                            .filter { it.personId.get().isNotEmpty() }
-                            .associate { it.personId.get() to it.imageData.get() }
+                        ListLoadState.Loaded(
+                            rows.toList()
+                                .filter { it.personId.get().isNotEmpty() }
+                                .map { it.personId.get() to it.imageData.get() },
+                        )
                     },
-                    onFailure = {
-                        emptyMap()
-                    },
+                    onFailure = { ListLoadState.Failed },
                 )
             }
 
@@ -550,4 +552,40 @@ internal fun TError.completeHandshakeCopyKey(): ErrorCopyKey = when {
     CompleteContactHandshake.Refusal.isResponseChanged(this) -> ErrorCopyKey.INVITE_RESPONSE_CHANGED
     CompleteContactHandshake.Refusal.isCodeNotShown(this) -> ErrorCopyKey.INVITE_CODE_NOT_SHOWN
     else -> errorCopyKey()
+}
+
+/**
+ * The address book from its four reads: [ListLoadState.Failed] if a person, key or record read
+ * failed, because a join over a missing relation is not a smaller address book (a contact with its
+ * keys missing reads as unverified). A failed **photo** read only leaves the photos out: a contact
+ * without one already renders its monogram.
+ */
+internal fun joinedContacts(
+    persons: ListLoadState<Contact>,
+    identities: ListLoadState<Pair<String, ContactIdentity>>,
+    sources: ListLoadState<Pair<String, ContactDetails>>,
+    avatars: ListLoadState<Pair<String, ByteArray>>,
+): ListLoadState<Contact> {
+    val required = listOf(persons, identities, sources)
+    val photos = when (avatars) {
+        is ListLoadState.Loaded -> avatars.items.toMap()
+        ListLoadState.Failed -> emptyMap()
+        ListLoadState.Loading -> return if (required.any { it is ListLoadState.Failed }) ListLoadState.Failed else ListLoadState.Loading
+    }
+    return when {
+        required.any { it is ListLoadState.Failed } -> ListLoadState.Failed
+        persons is ListLoadState.Loaded && identities is ListLoadState.Loaded && sources is ListLoadState.Loaded ->
+            ListLoadState.Loaded(joinContacts(persons.items, identities.items, sources.items, photos))
+        else -> ListLoadState.Loading
+    }
+}
+
+/** The own profile from a read of the realm-settings relation. */
+internal fun TResult<TList<RealmSetting>>.toOwnProfileRead(): OwnProfileRead = when (this) {
+    // `fingerprint` stays empty: there is no client-readable own-identity op. The card renders the
+    // absence rather than a value.
+    is TResult.Success -> OwnProfileRead.Loaded(
+        OwnProfile(displayName = value?.valueOf(OwnerPreferences.Name) ?: OwnerPreferences.Name.default),
+    )
+    else -> OwnProfileRead.Failed
 }

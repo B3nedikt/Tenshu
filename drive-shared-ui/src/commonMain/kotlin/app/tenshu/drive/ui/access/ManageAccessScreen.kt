@@ -27,7 +27,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.tenshu.ui.components.PersonAvatar
+import app.tenshu.ui.error.label
+import org.tenshu.contact.common.personInitials
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +44,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import app.tenshu.drive.data.ContactInviteModel
 import app.tenshu.drive.data.MemberModel
+import app.tenshu.drive.shared.resources.manage_access_stop_sharing
+import app.tenshu.drive.shared.resources.manage_access_stop_title
+import app.tenshu.drive.shared.resources.manage_access_stop_body_people
+import app.tenshu.drive.shared.resources.manage_access_stop_body_nobody
+import app.tenshu.drive.shared.resources.manage_access_stop_body_one
+import app.tenshu.drive.shared.resources.manage_access_stop_confirm
+import app.tenshu.drive.shared.resources.manage_access_stop_cancel
+import app.tenshu.drive.shared.resources.manage_access_stopped
+import app.tenshu.drive.shared.resources.manage_access_stopped_no_date
+import app.tenshu.drive.shared.resources.manage_access_stopped_undo
+import app.tenshu.drive.shared.resources.manage_access_stopped_undo_pending
+import app.tenshu.drive.shared.resources.manage_access_stopped_undo_note
+import app.tenshu.drive.shared.resources.manage_access_stop_error
+import org.tenshu.core.common.util.TimestampUtil
+import org.tenshu.core.common.util.formatTimestamp
 import app.tenshu.drive.shared.resources.Res
 import app.tenshu.drive.shared.resources.contact_prompt_unnamed
 import app.tenshu.drive.shared.resources.manage_access_empty_body
@@ -52,7 +71,12 @@ import app.tenshu.drive.shared.resources.manage_access_invite_link_row
 import app.tenshu.drive.shared.resources.manage_access_invite_someone
 import app.tenshu.drive.shared.resources.manage_access_member_you
 import app.tenshu.drive.shared.resources.manage_access_remove
+import app.tenshu.drive.shared.resources.manage_access_remove_body_invited
+import app.tenshu.drive.shared.resources.manage_access_remove_body_member
+import app.tenshu.drive.shared.resources.manage_access_remove_cancel
 import app.tenshu.drive.shared.resources.manage_access_remove_error
+import app.tenshu.drive.shared.resources.manage_access_remove_title
+import app.tenshu.drive.shared.resources.manage_access_remove_title_unnamed
 import app.tenshu.drive.shared.resources.manage_access_removing
 import app.tenshu.drive.shared.resources.manage_access_role_member
 import app.tenshu.drive.shared.resources.manage_access_role_invited
@@ -62,12 +86,15 @@ import app.tenshu.drive.shared.resources.manage_access_status_compromised
 import app.tenshu.drive.shared.resources.manage_access_status_invited
 import app.tenshu.drive.shared.resources.manage_access_revoke
 import app.tenshu.drive.shared.resources.manage_access_share_error
+import app.tenshu.drive.shared.resources.manage_access_live_notice
+import app.tenshu.drive.shared.resources.manage_access_live_notice_backup
 import app.tenshu.drive.shared.resources.manage_access_sharing
 import app.tenshu.drive.shared.resources.manage_access_title
 import app.tenshu.drive.ui.contacts.ContactPromptDialog
 import app.tenshu.drive.ui.contacts.ContactPromptViewModel
 import app.tenshu.drive.ui.share.StorageGateDialog
 import app.tenshu.ui.chrome.AppBottomSheet
+import app.tenshu.ui.chrome.AppDialog
 import app.tenshu.ui.chrome.AppFab
 import app.tenshu.ui.chrome.AppTopAppBar
 import org.jetbrains.compose.resources.stringResource
@@ -91,6 +118,12 @@ fun ManageAccessScreen(
     onBack: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    // SL-8's D5: nothing pushes a leave, an erasure or a new contact to an open screen; re-read while it is shown.
+    LaunchedEffect(viewModel) { viewModel.watchWhileShown() }
+    // SL-8's D1: why a share failed, in the catalogue's words (an upload still running says so).
+    val shareErrorMessage = uiState.shareError?.label()
+    val stopErrorMessage = uiState.stopError?.label()
+    val removeErrorMessage = uiState.removeError?.label()
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -101,11 +134,14 @@ fun ManageAccessScreen(
             )
         },
         floatingActionButton = {
-            AppFab(
-                onClick = viewModel::onInviteSomeoneClicked,
-                icon = Icons.Default.PersonAdd,
-                contentDescription = stringResource(Res.string.manage_access_invite_someone),
-            )
+            // ⚠ A stopped folder takes nobody new: an undo comes first (§6.2).
+            if (uiState.stopped == null) {
+                AppFab(
+                    onClick = viewModel::onInviteSomeoneClicked,
+                    icon = Icons.Default.PersonAdd,
+                    contentDescription = stringResource(Res.string.manage_access_invite_someone),
+                )
+            }
         },
     ) { innerPadding ->
         LazyColumn(
@@ -131,7 +167,7 @@ fun ManageAccessScreen(
                     }
                 }
             }
-            uiState.shareError?.let { message ->
+            shareErrorMessage?.let { message ->
                 item(key = "share-error") {
                     Text(
                         text = stringResource(Res.string.manage_access_share_error, message),
@@ -139,6 +175,49 @@ fun ManageAccessScreen(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(vertical = 4.dp),
                     )
+                }
+            }
+
+            uiState.stopped?.let { stop ->
+                item(key = "stopped") {
+                    StoppedBanner(
+                        erasesAt = stop.erasesAt,
+                        canUndo = stop.canUndo && !uiState.stopInProgress,
+                        undoPending = stop.undoPending,
+                        onUndo = viewModel::onUndoStopSharingClicked,
+                    )
+                }
+            }
+            stopErrorMessage?.let { message ->
+                item(key = "stop-error") {
+                    Text(
+                        text = stringResource(Res.string.manage_access_stop_error, message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+            }
+
+            // ⚠ T-SR-05 (`shared-realm-lifecycle.md` §3.5, SL-5): the folder stays live, so consent is asked for what it
+            // will share later as well as what it holds now. Shown before the first share and while it is shared.
+            item(key = "live-notice") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.manage_access_live_notice),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (uiState.holdsBackups) {
+                        Text(
+                            text = stringResource(Res.string.manage_access_live_notice_backup),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
 
@@ -150,8 +229,10 @@ fun ManageAccessScreen(
                 MemberRow(
                     member = member,
                     contactName = uiState.contactNames[member.contactFingerprint],
+                    photo = uiState.photoForKey(member.contactFingerprint),
+                    colorKey = uiState.colorKeyForKey(member.contactFingerprint.ifEmpty { member.memberId }),
                     removing = uiState.removingMemberId == member.memberId,
-                    onRemove = { viewModel.onRemoveMember(member.memberId) },
+                    onRemove = { viewModel.onRemoveMemberRequested(member.memberId) },
                 )
             }
 
@@ -160,12 +241,14 @@ fun ManageAccessScreen(
             items(uiState.invited, key = { "invited:${it.memberId}" }) { invitation ->
                 InvitedRow(
                     name = uiState.contactNames[invitation.granteeFingerprint],
+                    photo = uiState.photoForKey(invitation.granteeFingerprint),
+                    colorKey = uiState.colorKeyForKey(invitation.granteeFingerprint.ifEmpty { invitation.memberId }),
                     removing = uiState.removingMemberId == invitation.memberId,
-                    onRemove = { viewModel.onRemoveMember(invitation.memberId) },
+                    onRemove = { viewModel.onRemoveMemberRequested(invitation.memberId) },
                 )
             }
 
-            uiState.removeError?.let { message ->
+            removeErrorMessage?.let { message ->
                 item(key = "remove-error") {
                     Text(
                         text = stringResource(Res.string.manage_access_remove_error, message),
@@ -186,12 +269,30 @@ fun ManageAccessScreen(
 
             // GR-4: grant an existing contact access. Offered on an unshared folder
             // too — granting is what shares it (§11).
-            item(key = "grant-action") {
-                GrantAccessRow(onClick = viewModel::onGrantAccessClicked)
+            if (uiState.stopped == null) {
+                item(key = "grant-action") {
+                    GrantAccessRow(onClick = viewModel::onGrantAccessClicked)
+                }
             }
 
-            if (uiState.invites.isEmpty() && uiState.members.isEmpty() && uiState.invited.isEmpty()) {
+            if (uiState.invites.isEmpty() && uiState.members.isEmpty() && uiState.invited.isEmpty() && uiState.stopped == null) {
                 item(key = "empty") { EmptyState() }
+            }
+
+            // §6.2: one action ends the share for everyone. Only on a folder that backs a realm, and not twice.
+            if (uiState.backsSharedRealm && uiState.stopped == null) {
+                item(key = "stop-sharing") {
+                    TextButton(
+                        onClick = viewModel::onStopSharingRequested,
+                        enabled = !uiState.stopInProgress,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.manage_access_stop_sharing),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
         }
     }
@@ -203,8 +304,9 @@ fun ManageAccessScreen(
         ) {
             GrantPickerSheet(
                 contacts = uiState.grantableContacts,
+                photoOf = uiState::photoForPerson,
                 inProgress = uiState.grantInProgress,
-                errorMessage = uiState.grantError,
+                errorMessage = uiState.grantError?.label(),
                 onGrant = viewModel::onGrantToContact,
             )
         }
@@ -226,6 +328,34 @@ fun ManageAccessScreen(
         }
     }
 
+    if (uiState.confirmStopSharing) {
+        AppDialog(
+            title = stringResource(Res.string.manage_access_stop_title, uiState.folderName),
+            onDismissRequest = viewModel::onStopSharingDismissed,
+            confirmLabel = stringResource(Res.string.manage_access_stop_confirm),
+            onConfirm = viewModel::onStopSharingConfirmed,
+            dismissLabel = stringResource(Res.string.manage_access_stop_cancel),
+        ) {
+            Text(
+                if (uiState.peopleWithAccess == 1) {
+                    stringResource(Res.string.manage_access_stop_body_one)
+                } else if (uiState.peopleWithAccess > 1) {
+                    stringResource(Res.string.manage_access_stop_body_people, uiState.peopleWithAccess)
+                } else {
+                    stringResource(Res.string.manage_access_stop_body_nobody)
+                },
+            )
+        }
+    }
+
+    uiState.pendingRemoval?.let { pending ->
+        RemoveMemberDialog(
+            pending = pending,
+            onConfirm = viewModel::onRemoveMemberConfirmed,
+            onDismiss = viewModel::onRemoveMemberDismissed,
+        )
+    }
+
     // Tier-1 storage gate (storage-capacity-gating.md §2) on the first add.
     uiState.storageGateBlock?.let { decision ->
         StorageGateDialog(
@@ -243,6 +373,81 @@ fun ManageAccessScreen(
             viewModel = promptViewModel,
             onDismiss = viewModel::onPromptDismissed,
         )
+    }
+}
+
+/**
+ * Asks before removing someone.
+ *
+ * ⚠ The body must never suggest their files disappear: removal ends access, and whatever already
+ * reached their devices stays there. An "invited" row can also be someone who accepted a moment ago,
+ * before this device picked it up, so even that wording cannot promise they received nothing.
+ */
+@Composable
+private fun RemoveMemberDialog(
+    pending: PendingMemberRemoval,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppDialog(
+        title = if (pending.name.isEmpty()) {
+            stringResource(Res.string.manage_access_remove_title_unnamed)
+        } else {
+            stringResource(Res.string.manage_access_remove_title, pending.name)
+        },
+        onDismissRequest = onDismiss,
+        confirmLabel = stringResource(Res.string.manage_access_remove),
+        onConfirm = onConfirm,
+        dismissLabel = stringResource(Res.string.manage_access_remove_cancel),
+    ) {
+        Text(
+            stringResource(
+                if (pending.hasAccepted) {
+                    Res.string.manage_access_remove_body_member
+                } else {
+                    Res.string.manage_access_remove_body_invited
+                }
+            )
+        )
+    }
+}
+
+/**
+ * *Sharing stopped, undo until …* (`shared-realm-lifecycle.md` §6.2). ⚠ It must say an undo gives nobody their access
+ * back: everyone is revoked and the key rotated before the folder takes a write.
+ */
+@Composable
+private fun StoppedBanner(
+    erasesAt: Long,
+    canUndo: Boolean,
+    undoPending: Boolean,
+    onUndo: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // ⚠ `erasesAt` is the relay's unsigned word, and may be missing: then no date rather than a wrong one.
+        Text(
+            text = if (erasesAt > 0L) {
+                stringResource(Res.string.manage_access_stopped, TimestampUtil.formatTimestamp(erasesAt))
+            } else {
+                stringResource(Res.string.manage_access_stopped_no_date)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            text = stringResource(
+                if (undoPending) Res.string.manage_access_stopped_undo_pending else Res.string.manage_access_stopped_undo_note,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!undoPending) {
+            TextButton(onClick = onUndo, enabled = canUndo) {
+                Text(stringResource(Res.string.manage_access_stopped_undo))
+            }
+        }
     }
 }
 
@@ -287,6 +492,9 @@ private fun MemberRow(
     member: MemberModel,
     /** The contact's name for this member, when they are one of mine — a member's own name is usually empty. */
     contactName: String?,
+    /** The photo on my own Contacts card for them, when it has one (§10.4). */
+    photo: ByteArray?,
+    colorKey: String,
     removing: Boolean,
     onRemove: () -> Unit,
 ) {
@@ -298,13 +506,7 @@ private fun MemberRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Avatar(background = MaterialTheme.colorScheme.secondaryContainer) {
-            Text(
-                text = name.firstOrNull()?.uppercase() ?: "?",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        }
+        PersonAvatar(initials = personInitials(name), colorKey = colorKey, photo = photo)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name.ifEmpty { stringResource(Res.string.contact_prompt_unnamed) },
@@ -340,6 +542,8 @@ private fun MemberRow(
 @Composable
 private fun InvitedRow(
     name: String?,
+    photo: ByteArray?,
+    colorKey: String,
     removing: Boolean,
     onRemove: () -> Unit,
 ) {
@@ -350,13 +554,7 @@ private fun InvitedRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Avatar(background = MaterialTheme.colorScheme.surfaceVariant) {
-            Text(
-                text = name?.firstOrNull()?.uppercase() ?: "?",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        PersonAvatar(initials = personInitials(name.orEmpty()), colorKey = colorKey, photo = photo)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name?.ifEmpty { null } ?: stringResource(Res.string.contact_prompt_unnamed),
@@ -417,6 +615,8 @@ private fun GrantAccessRow(onClick: () -> Unit) {
 @Composable
 private fun GrantPickerSheet(
     contacts: List<app.tenshu.drive.data.ContactModel>,
+    /** The photo on my own card for a `personId`, when it has one (§10.4). */
+    photoOf: (personId: String) -> ByteArray?,
     inProgress: Boolean,
     errorMessage: String?,
     onGrant: (personId: String) -> Unit,
@@ -448,13 +648,11 @@ private fun GrantPickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Avatar(background = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(
-                        text = contact.displayName.firstOrNull()?.uppercase() ?: "?",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
+                PersonAvatar(
+                    initials = personInitials(contact.displayName),
+                    colorKey = contact.personId,
+                    photo = photoOf(contact.personId),
+                )
                 Text(
                     text = contact.displayName.ifEmpty {
                         stringResource(Res.string.contact_prompt_unnamed)

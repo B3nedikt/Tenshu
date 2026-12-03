@@ -1,6 +1,7 @@
 // Block 1 — Hero. Full-viewport centered opener: headline + subhead, then the five apps as a row of
 // icons over a laptop and a phone that switch apps together (HeroShowcase,
-// docs/proposals/store-screenshot-stories.md §5), then the large smart CTA. The "Learn more" +
+// docs/proposals/store-screenshot-stories.md §5), then the large smart CTA. On a laptop-sized
+// screen (hero.css "mid-size") the copy and icons stand on the left with the devices beside them. The "Learn more" +
 // chevron is pinned to the bottom of the screen as the dominant invitation to keep scrolling —
 // anchors to the next section (#problem).
 //
@@ -15,17 +16,30 @@ import { NextSectionLink, Section } from './Section'
 export function Block1Hero() {
   const { t } = useTranslation('landing')
   return (
-    <Section id="hero" screen>
-      <div className="flex flex-1 flex-col items-center justify-center text-center">
-        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">{t('block1.heading')}</h1>
-        <p className="mx-auto mt-5 max-w-2xl text-lg text-text-2">
-          {t('block1.lede')} <br />
-          {t('block1.ledeLine2')}
-        </p>
-        <div className="mt-6 w-full">
+    <Section id="hero" screen wide>
+      <div className="hero-layout flex flex-1 flex-col items-center justify-center text-center">
+        <div className="hero-copy">
+          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+            {/* One span per sentence: hero.css puts each on its own line in the side-by-side layout. */}
+            {t('block1.heading')
+              .split(/(?<=\.)\s+/)
+              .map((sentence, i) => (
+                <span key={i} className="hero-heading-line">
+                  {i > 0 ? ' ' : ''}
+                  {sentence}
+                </span>
+              ))}
+          </h1>
+          <p className="mx-auto mt-5 max-w-2xl text-lg text-text-2">
+            {t('block1.lede')} <br />
+            {t('block1.ledeTags')} <br />
+            {t('block1.ledeLine2')}
+          </p>
+        </div>
+        <div className="hero-show-slot mt-6 w-full">
           <HeroShowcase />
         </div>
-        <div className="mt-7">
+        <div className="hero-cta mt-7">
           <LandingCta slot="hero" />
         </div>
       </div>

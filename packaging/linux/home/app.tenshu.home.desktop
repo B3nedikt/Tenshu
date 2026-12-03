@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Home
+Comment=Your Tenshu Hub's devices
+Comment[de]=Die Geräte deines Tenshu Hub
+Exec=/opt/tenshu/home/bin/TenshuHome
+TryExec=/opt/tenshu/home/bin/TenshuHome
+Icon=app.tenshu.home
+Terminal=false
+Categories=Utility;
+StartupWMClass=app-tenshu-home-MainKt

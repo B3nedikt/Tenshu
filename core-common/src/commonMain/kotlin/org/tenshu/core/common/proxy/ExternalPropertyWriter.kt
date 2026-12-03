@@ -115,8 +115,28 @@ interface ExternalPropertyWriter : TComponent {
         propertyId: String
     ): String? = null
 
+    /**
+     * Where this device records that the bytes at [resolveExternalPath] are a **complete, verified**
+     * copy of one content id, or `null` when [propertyId] keeps no such record. Only a property with a
+     * record is served from local bytes by a range stream (`drive-streaming-preview.md` §3.6); every
+     * other one streams from the relay as before.
+     *
+     * ⚠⚠ The record is what makes a local copy trustworthy. A copy is written only after its whole-file
+     * hash matched the manifest, the record names the content id it matched, and a stream serves the copy
+     * only while that id is still the row's. A path whose bytes can change without the record being
+     * dropped (a writer that skips [write]'s invalidation) must answer `null` here.
+     */
+    fun verifiedCopyRecordPath(
+        executionContext: ExecutionContext,
+        targetEntityId: DataId,
+        propertyId: String
+    ): String? = null
+
     companion object {
         const val ID = "tenshu/core/externalPropertyWriter"
+
+        /** Appended to a byte path to name its [verifiedCopyRecordPath], beside the applier's `.tenshu-partial`. */
+        const val VERIFIED_COPY_RECORD_SUFFIX = ".tenshu-verified"
     }
 }
 

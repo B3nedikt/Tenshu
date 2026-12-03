@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import { useTranslation } from 'react-i18next'
 
 // Renders [value] as a QR image (drive-web-mode-b-sharing.md §3, the QR-display
 // surface — MB-5). Pure display; no camera. The inviter shows this for an
@@ -14,6 +15,7 @@ export function QrImage({ value, size = 200 }: { value: string; size?: number })
   // callbacks; resetting on a `value`/`size` change is a render-time comparison
   // rather than a synchronous setState in the effect (which would cascade an
   // extra render on every input change).
+  const { t } = useTranslation()
   const [render, setRender] = useState<QrRender | null>(null)
   const current = render?.value === value && render.size === size ? render : null
 
@@ -32,7 +34,7 @@ export function QrImage({ value, size = 200 }: { value: string; size?: number })
   }, [value, size])
 
   if (current?.dataUrl === null) {
-    return <p className="text-sm text-danger">Couldn&rsquo;t render the QR code.</p>
+    return <p className="text-sm text-danger">{t('invite.qrFailed')}</p>
   }
   const dataUrl = current?.dataUrl
   if (!dataUrl) {
@@ -47,7 +49,7 @@ export function QrImage({ value, size = 200 }: { value: string; size?: number })
   return (
     <img
       src={dataUrl}
-      alt="Invite QR code"
+      alt={t('invite.qrAlt')}
       width={size}
       height={size}
       className="rounded-lg border border-line"

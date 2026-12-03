@@ -70,9 +70,9 @@ struct OnboardingView: View {
     private var body_: String {
         switch step {
         // ⚠ Reads only: "…and control your home" stood here, and Mia on iPhone offers no action.
-        case 0: return "Your assistant for everything in your realm — find photos from your Drive, places from your Timeline, and what's on your calendar. Private by design."
-        case 1: return "Siri can't be replaced on iOS — but you can bind the Action Button to Mia, add the widget, and say \u{201C}Hey Siri, ask Mia\u{201D} once App Intents land."
-        default: return "Ask Mia anything — and find voice identification, model settings and more in Settings."
+        case 0: return "Your assistant for everything in your realm. Find photos from your Drive, places from your Timeline, and what's on your calendar. Private by design."
+        case 1: return "Siri can't be replaced on iOS, but you can bind the Action Button to Mia, add the widget, and say \u{201C}Hey Siri, ask Mia\u{201D} once App Intents land."
+        default: return "Ask Mia anything, and find voice identification, model settings and more in Settings."
         }
     }
 }

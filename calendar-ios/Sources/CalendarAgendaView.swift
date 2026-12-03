@@ -32,7 +32,7 @@ struct CalendarAgendaView: View {
                 CalendarEmptyState()
             } else {
                 ForEach(model.sections, id: \.epochDay) { section in
-                    Section(section.heading) {
+                    Section(agendaText(section.heading)) {
                         ForEach(section.occurrences, id: \.recurrenceId) { occurrence in
                             NavigationLink {
                                 EventDetailView(occurrence: occurrence)
@@ -64,7 +64,11 @@ struct CalendarAgendaView: View {
                 ) { creating = false }
             }
         }
-        .task { await model.observe() }
+        .onReceive(CalendarScreenModel.clockChanges) { _ in model.syncToday() }
+        .task {
+            model.syncToday()
+            await model.observe()
+        }
     }
 }
 
@@ -76,13 +80,13 @@ struct AgendaRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             // ⚠ Fixed-width so the titles line up down the list — the column is what makes an
             // agenda scannable, and a ragged left edge undoes most of that.
-            Text(CalendarAgenda.shared.timeLabel(occurrence: occurrence))
+            Text(agendaText(CalendarAgenda.shared.timeLabel(occurrence: occurrence)))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 78, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(CalendarAgenda.shared.titleOf(occurrence: occurrence))
+                Text(agendaTitle(occurrence))
                 if !occurrence.location.isEmpty {
                     Text(occurrence.location)
                         .font(.caption)
@@ -123,4 +127,30 @@ struct CalendarEmptyState: View {
         .padding(.vertical, 32)
         .listRowSeparator(.hidden)
     }
+}
+
+/// `CalendarAgenda`'s fixed words in the app's language.
+///
+/// ⚠ Its `TODAY`, `TOMORROW`, `ALL_DAY`, `ALL_DAY_TITLE` and `UNTITLED` are English constants, and
+/// `Text(String)` is verbatim, so the month view's "Today" heading stayed English in German. Each
+/// is matched whole; anything else (a medium date, a time, a user's title) is already final.
+func agendaText(_ text: String) -> String {
+    let agenda = CalendarAgenda.shared
+    switch text {
+    case agenda.TODAY: return String(localized: "Today")
+    case agenda.TOMORROW: return String(localized: "Tomorrow")
+    case agenda.ALL_DAY: return String(localized: "all day")
+    case agenda.ALL_DAY_TITLE: return String(localized: "All day")
+    case agenda.UNTITLED: return String(localized: "(No title)")
+    default: return text
+    }
+}
+
+/// An event's title, with only the blank-title placeholder translated.
+///
+/// ⚠ Never `agendaText` over a title: a user's event named "Today" is their word, not ours.
+func agendaTitle(_ occurrence: ResolvedOccurrence) -> String {
+    occurrence.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? String(localized: "(No title)")
+        : CalendarAgenda.shared.titleOf(occurrence: occurrence)
 }

@@ -64,6 +64,17 @@ interface SyncBlockEmitter {
      */
     suspend fun awaitEmitIdle() {}
 
+    /**
+     * [awaitEmitIdle], saying how the wait ended. ⚠⚠ A wait also returns when the consumer's scope
+     * has ended, with nothing sealed: a caller that acts on "sealed" reads the result.
+     *
+     * Default: an emitter without an async consumer has nothing that can go away.
+     */
+    suspend fun awaitEmitIdleResult(): EmitWaitResult {
+        awaitEmitIdle()
+        return EmitWaitResult.Sealed
+    }
+
     // ---- Task-scoped sync lane (core-background-processing.md §10.3) ----
     // The lane API rides this existing bridge so op implementations (e.g.
     // TaskService's RegisterTask/TransitionTask in :sync-service-proxy, and
@@ -79,4 +90,10 @@ interface SyncBlockEmitter {
 
     /** Final checkpoint + lane teardown. */
     suspend fun closeSyncLane(laneId: String) {}
+
+    /** [closeSyncLane], saying whether the consumer holding the lane was there to seal it. */
+    suspend fun closeSyncLaneResult(laneId: String): EmitWaitResult {
+        closeSyncLane(laneId)
+        return EmitWaitResult.Sealed
+    }
 }

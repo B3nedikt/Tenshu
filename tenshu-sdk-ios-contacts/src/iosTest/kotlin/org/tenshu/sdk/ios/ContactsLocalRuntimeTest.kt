@@ -1,5 +1,8 @@
 package org.tenshu.sdk.ios
 
+import app.tenshu.contacts.data.loadedContacts
+import app.tenshu.contacts.model.OwnProfile
+import app.tenshu.contacts.model.OwnProfileRead
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -77,7 +80,7 @@ class ContactsLocalRuntimeTest {
     fun assemblesTheFullRuntimeAndReadsAnEmptyContactGraph() = runBlocking {
         val assembly = assemble()
         assertTrue(
-            assembly.contactsRepository.contacts().firstBounded().isEmpty(),
+            assembly.contactsRepository.loadedContacts().firstBounded().isEmpty(),
             "a fresh replica lists no contacts",
         )
     }
@@ -88,7 +91,7 @@ class ContactsLocalRuntimeTest {
         // repository's catch and return the same empty list. The reachability verdict is what
         // separates "reached a real service, it has nothing" from "never reached one".
         val assembly = assemble()
-        assembly.contactsRepository.contacts().firstBounded()
+        assembly.contactsRepository.loadedContacts().firstBounded()
         // ⚠⚠ WAIT for the verdict, do not assert on `first()`. `controlReachable()` is
         // `Flow<Boolean?>` and that **null is the "not yet known" state** — a fresh
         // `ControlReachability` reports it until a read folds or the 5 s probe ticks, so the first
@@ -107,7 +110,10 @@ class ContactsLocalRuntimeTest {
         // profiles share), not an app-private copy. That read has to work on route 1 too, and it
         // is the second of the two services this phase claims are already wired.
         val assembly = assemble()
-        assertEquals("", assembly.contactsRepository.ownProfile().firstBounded().displayName)
+        assertEquals(
+            OwnProfileRead.Loaded(OwnProfile()),
+            assembly.contactsRepository.ownProfile().firstBounded(),
+        )
     }
 
     @Test
@@ -139,11 +145,11 @@ class ContactsLocalRuntimeTest {
         // never became observable despite its op returning Success. Opposite fixes.
         val contacts = try {
             withTimeout(30_000) {
-                assembly.contactsRepository.contacts().first { it.isNotEmpty() }
+                assembly.contactsRepository.loadedContacts().first { it.isNotEmpty() }
             }
         } catch (e: TimeoutCancellationException) {
             val fresh = withTimeoutOrNull(10_000) {
-                assembly.contactsRepository.contacts().first { it.isNotEmpty() }
+                assembly.contactsRepository.loadedContacts().first { it.isNotEmpty() }
             }
             fail(
                 if (fresh != null) {
@@ -164,7 +170,7 @@ class ContactsLocalRuntimeTest {
         // gate would put invented people in front of a user who has connected nothing, with
         // trust badges implying key material that does not exist.
         ContactsSurface.installNotConnected()
-        assertTrue(ContactsSurface.repository().contacts().firstBounded().isEmpty())
+        assertTrue(ContactsSurface.repository().loadedContacts().firstBounded().isEmpty())
         assertEquals(
             false,
             ContactsSurface.controlReachable().firstBounded(),
@@ -194,7 +200,7 @@ class ContactsLocalRuntimeTest {
         // shell deliberately shows no banner in that window. So the read has to come first: what
         // this test is entitled to assert is that a read through the surface now reaches the
         // installed runtime, not that installing alone produces a verdict.
-        ContactsSurface.repository().contacts().firstBounded()
+        ContactsSurface.repository().loadedContacts().firstBounded()
         // ⚠ Wait for the verdict rather than sampling the first frame — see the sibling case; the
         // "not yet known" opening state is exactly what this used to read on a fast run.
         assertEquals(
@@ -252,7 +258,7 @@ class ContactsLocalRuntimeTest {
                 // clears the store and the read path and leaves the view model's collection; one
                 // that does not leaves the repository. Opposite fixes.
                 val fresh = withTimeoutOrNull(10_000) {
-                    assembly.contactsRepository.contacts().first { it.isNotEmpty() }
+                    assembly.contactsRepository.loadedContacts().first { it.isNotEmpty() }
                 }
                 val seen = listViewModel.uiState.value
                 fail(

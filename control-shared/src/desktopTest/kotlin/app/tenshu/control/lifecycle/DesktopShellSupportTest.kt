@@ -64,6 +64,65 @@ class DesktopShellSupportTest {
         assertEquals(DesktopShellSupport(false, false, false), DesktopShellSupport.forOs(""))
     }
 
+    /**
+     * Linux has a tray only where a StatusNotifierItem host is on the session bus, and it is this
+     * process's own item, not the Compose `Tray`. ⚠⚠ AWT's answer must not switch it on: on Ubuntu
+     * AWT reports a system tray that draws a clipped icon (`desktop-linux-port.md` §8.1).
+     */
+    @Test
+    fun linuxHasATrayOnlyWhereAStatusNotifierHostIsOnTheBus() {
+        assertEquals(
+            DesktopShellSupport(trayAvailable = true, startAtLoginAvailable = false, inProcessTray = false, statusNotifierTray = true),
+            DesktopShellSupport.forOs("Linux", statusNotifierHost = true),
+        )
+        // AWT says yes, the bus says no: still no tray, so close quits.
+        assertEquals(
+            DesktopShellSupport(false, false, false),
+            DesktopShellSupport.forOs("Linux", systemTraySupported = true, statusNotifierHost = false),
+        )
+    }
+
+    /**
+     * Linux starts at login through an autostart entry that names the packaged launcher, so only a
+     * packaged build offers it (`desktop-linux-port.md` §3.3). ⚠ It does not depend on the tray: a
+     * login start opens the window, so it is offered on a desktop without a tray host too.
+     */
+    @Test
+    fun linuxStartsAtLoginOnlyInAPackagedBuild() {
+        // A developer run: no launcher an entry could name.
+        assertFalse(DesktopShellSupport.forOs("Linux", statusNotifierHost = true).startAtLoginAvailable)
+        assertEquals(
+            DesktopShellSupport(trayAvailable = false, startAtLoginAvailable = true),
+            DesktopShellSupport.forOs("Linux", linuxAutostart = true),
+        )
+        assertEquals(
+            DesktopShellSupport(trayAvailable = true, startAtLoginAvailable = true, statusNotifierTray = true),
+            DesktopShellSupport.forOs("Linux", statusNotifierHost = true, linuxAutostart = true),
+        )
+    }
+
+    /** The autostart entry is a Linux mechanism; claiming it elsewhere must change nothing. */
+    @Test
+    fun theAutostartEntryIsIgnoredOffLinux() {
+        assertEquals(DesktopShellSupport.forOs("Mac OS X"), DesktopShellSupport.forOs("Mac OS X", linuxAutostart = true))
+        assertEquals(
+            DesktopShellSupport.forOs("Windows 11", systemTraySupported = true),
+            DesktopShellSupport.forOs("Windows 11", systemTraySupported = true, linuxAutostart = true),
+        )
+        assertEquals(DesktopShellSupport(false, false, false), DesktopShellSupport.forOs("", linuxAutostart = true))
+    }
+
+    /** A host on the bus is a Linux fact; claiming one elsewhere must not add a second tray. */
+    @Test
+    fun theStatusNotifierHostIsIgnoredOffLinux() {
+        assertEquals(DesktopShellSupport.forOs("Mac OS X"), DesktopShellSupport.forOs("Mac OS X", statusNotifierHost = true))
+        assertEquals(
+            DesktopShellSupport.forOs("Windows 11", systemTraySupported = true),
+            DesktopShellSupport.forOs("Windows 11", systemTraySupported = true, statusNotifierHost = true),
+        )
+        assertFalse(DesktopShellSupport.forOs("Windows 11", systemTraySupported = false, statusNotifierHost = true).trayAvailable)
+    }
+
     /** ⚠⚠ The lie to rule out: `enable()` writing a plist nobody reads and `isAutostartEnabled()` then saying yes. */
     @Test
     fun anUnsupportedOsNeitherWritesALaunchAgentNorReportsOne() {

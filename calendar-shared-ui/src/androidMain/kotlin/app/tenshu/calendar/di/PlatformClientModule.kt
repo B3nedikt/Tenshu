@@ -35,6 +35,8 @@ import org.tenshu.files.util.SharedMemoryCache
  * absent — a silent failure, not an error.
  */
 val platformClientModule: Module = module {
+    // Settings topics (control-settings-topics.md): where this platform routes them.
+    includes(org.tenshu.core.common.app.settingsTopicOpenerModule)
     single { ParcelFileDescriptorCache() }
     single { SharedMemoryCache() }
     single<TComponent>(named(ParcelFileDescriptorCache.ID)) { get<ParcelFileDescriptorCache>() }

@@ -88,6 +88,7 @@ class SharedRealmBootstrapper(
         // `peerTips`, JWT and block HLC of the share and link it to this user's personal realm.
         val deviceKeyPair = cryptoManager.generateDeviceSigningKeyPair()
         val deviceId = org.tenshu.sync.common.deviceIdForPublicKey(deviceKeyPair.publicKey)
+        syncManager.keepRealmDeviceKey(sharedOwnerId, deviceKeyPair, admitted = false)
 
         // Canonical bootstrap message — the shared builder the relay verifies.
         val message = org.tenshu.sync.common.realmBootstrapMessage(
@@ -169,6 +170,13 @@ class SharedRealmBootstrapper(
         // registering their personal A4 keys under the share. Each mints its own per-realm key when the
         // membership and `OwnedRealmMaster` reach it, and admits itself with that master
         // (`SharedRealmJoinObserver`).
+
+        // 5. ⚠⚠ Reserve the share's allowance now, before the realm id can reach anyone (the share lifecycle's final
+        // review, §13.1's residual): until commerce holds a row for the realm, its "a realm id that is an account's own"
+        // refusal applies, so a stranger who learnt the id first and signed up naming it would block the share's first
+        // record for good. Best effort: with no commerce session, or commerce unreachable, the first write reserves it
+        // as before.
+        realmRegistry.sharedRealmEntitlements?.reserveAtCreation(sharedOwnerId)
 
         return realmContext
     }

@@ -126,9 +126,9 @@
 	respond /ops/* 404
 	reverse_proxy relay:8080
 
-	# Matches the production Caddyfile: content-plane chunks are multi-MB ciphertext.
+	# Matches the production Caddyfile: the relay's largest per-route body limit (a pushed block).
 	request_body {
-		max_size 256MB
+		max_size 64MiB
 	}
 
 	import access_log relay
@@ -138,6 +138,11 @@
 {$COMMERCE_DOMAIN} {
 	encode zstd gzip
 	reverse_proxy commerce:8081
+
+	# Matches the production Caddyfile: commerce bodies are tiny JSON.
+	request_body {
+		max_size 64KB
+	}
 
 	import access_log commerce
 }

@@ -6,9 +6,11 @@ import org.tenshu.core.common.SyntheticParent
 import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
+import org.tenshu.core.entity.Entity
 import org.tenshu.core.number.toTInteger
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -36,6 +38,26 @@ class SaveDataReportingChangeTest {
             db.saveDataReportingChange(SyntheticTestData.Factory.create(proxy.tContext, "row", 2L)),
             "a changed value is news — the peer-write case",
         )
+    }
+
+    /** The same comparison without the write, and through either representation of a row. */
+    @Test
+    fun wouldChange_answersWithoutWriting_andSeesAnEntityAndABareCompositeAsOneRow() {
+        val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry())
+        val db = proxy.database
+        fun row(value: Long) = SyntheticTestData.Factory.create(proxy.tContext, "row", value)
+
+        assertTrue(db.wouldChange(row(1L)), "an absent row would be news")
+        assertNull(db.getData(proxy.executionContext.getDataId(row(1L))!!), "asking wrote the row")
+
+        db.saveData(row(1L))
+        assertFalse(db.wouldChange(row(1L)), "identical content would change nothing")
+        assertFalse(
+            db.wouldChange(Entity.create<SyntheticTestData>(proxy.tContext, row(1L))),
+            "the same row as an entity would change nothing",
+        )
+        assertTrue(db.wouldChange(Entity.create<SyntheticTestData>(proxy.tContext, row(2L))), "a changed value would")
+        assertFalse(db.wouldChange(row(1L)), "asking about another value wrote it")
     }
 
     /**

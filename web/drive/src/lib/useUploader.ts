@@ -3,6 +3,7 @@
 // browser's old Upload button unchanged, so the folder-pick rules (W7) stay in one place.
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import i18n from '../i18n'
 import { createFolder, uploadFile } from './proxy'
 import { joinPath } from './paths'
 
@@ -54,7 +55,7 @@ export function useUploader(onUploaded: (parentPath: string) => void) {
         // there is no chunked upload op to bridge. W7 fixed the download side only.
         const data = new Int8Array(await file.arrayBuffer())
         const ok = await uploadFile(target, file.name, data)
-        if (!ok) throw new Error(`Couldn't upload “${file.name}”`)
+        if (!ok) throw new Error(i18n.t('upload.failed', { name: file.name }))
         setProgress({ done: index + 1, total: files.length })
       }
       return parentPath

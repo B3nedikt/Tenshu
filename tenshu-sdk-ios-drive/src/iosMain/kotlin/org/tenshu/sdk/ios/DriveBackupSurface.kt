@@ -75,6 +75,21 @@ object DriveBackupSurface {
      */
     private val controllerFlow = MutableStateFlow<SyncedFolderController?>(null)
     private var preferences: BackupPreferences? = null
+        set(value) {
+            field = value
+            preferencesFlow.value = value
+        }
+
+    /**
+     * [preferences] as a flow, for the observers below. ⚠ `preferences?.observeX() ?: flowOf(…)`
+     * binds to whichever graph served when the observer subscribed — none, or one a rebuild has
+     * since stopped — so a Settings screen that outlived [detachIfOver] showed stale values for
+     * good. Same reasoning as [controllerFlow].
+     */
+    private val preferencesFlow = MutableStateFlow<BackupPreferences?>(null)
+
+    private fun <T> fromPreferences(fallback: T, read: (BackupPreferences) -> Flow<T>): Flow<T> =
+        preferencesFlow.flatMapLatest { it?.let(read) ?: flowOf(fallback) }
     private var provider: IosMediaSourceProvider? = null
     /** ⚠ B.17 (282): read by an answer's entry off the thread that set it. */
     @kotlin.concurrent.Volatile
@@ -386,18 +401,64 @@ object DriveBackupSurface {
      * notification.
      */
     fun observeAskAboutNewAlbums(): Flow<Boolean> =
-        preferences?.observeBackupNewFolders() ?: flowOf(true)
+        fromPreferences(true) { it.observeBackupNewFolders() }
 
     suspend fun setAskAboutNewAlbums(enabled: Boolean) {
         preferences?.setBackupNewFolders(enabled)
     }
 
     /** Whether photo auto-backup is on (durable device preference). */
-    fun observeEnabled(): Flow<Boolean> = preferences?.observeEnabled() ?: flowOf(false)
+    fun observeEnabled(): Flow<Boolean> = fromPreferences(false) { it.observeEnabled() }
 
     /** Live backup status as a ready-to-show string (mapping stays Kotlin-side — the Swift footer
      *  just displays it, no sealed-class bridging). */
     fun observeStatusText(): Flow<String> = observeBackupState().map { statusText(it) }
+
+    /**
+     * The status as data, for the Swift footer to word in the app's language: [statusText] is
+     * English, and Kotlin/Native has no access to the app's string catalog. Same split as
+     * `RealmStorageSurface.observeStrip`: the state is decided here; Swift translates the
+     * [BackupStatusCopy.key] and falls back to [BackupStatusCopy.text] for a key it does not know.
+     */
+    fun observeStatus(): Flow<BackupStatusCopy> = observeBackupState().map { statusCopy(it) }
+
+    internal fun statusCopy(state: BackupState): BackupStatusCopy {
+        val text = statusText(state)
+        return when (state) {
+            BackupState.Disabled -> BackupStatusCopy("off", text = text)
+            BackupState.UpToDate -> BackupStatusCopy("up_to_date", text = text)
+            is BackupState.BackingUp ->
+                BackupStatusCopy("backing_up", current = fileInHand(state), total = state.total, text = text)
+            BackupState.PausedByUser -> BackupStatusCopy("paused_by_user", text = text)
+            is BackupState.Paused -> BackupStatusCopy(
+                key = when (state.reason) {
+                    BackupPauseReason.NO_STORAGE, BackupPauseReason.OUT_OF_SPACE -> "paused_storage"
+                    BackupPauseReason.NO_NETWORK -> "paused_no_connection"
+                    BackupPauseReason.METERED_NETWORK -> "waiting_wifi"
+                    BackupPauseReason.NOT_CHARGING -> "waiting_charging"
+                },
+                waiting = state.waiting,
+                text = text,
+            )
+            is BackupState.JustFinished -> BackupStatusCopy(
+                key = when {
+                    state.failed > 0 -> "finished_with_failures"
+                    state.alreadyInRealm > 0 && state.uploaded == 0 -> "nothing_new"
+                    else -> "finished"
+                },
+                uploaded = state.uploaded,
+                failed = state.failed,
+                alreadyInRealm = state.alreadyInRealm,
+                failureKind = when (state.failureKind) {
+                    BackupFailureKind.COULD_NOT_CHECK_REALM -> "could_not_check"
+                    null -> null
+                },
+                // ⚠ The engine's free-text reason is English and stays so; only a typed cause is worded.
+                failureReason = state.failureReason.takeIf { state.failureKind == null },
+                text = text,
+            )
+        }
+    }
 
     /**
      * The drain's live state, resolved through [controllerFlow] so subscription order is irrelevant.
@@ -429,12 +490,12 @@ object DriveBackupSurface {
      * device, and two spellings of the number is how "Backing up 21 of 400" comes to sit beside
      * "Uploading 20 of 400".
      */
-    internal fun fileInHand(state: BackupState.BackingUp): Int = (state.completed + 1).coerceAtMost(state.total)
+    internal fun fileInHand(state: BackupState.BackingUp): Int = state.fileInHand
 
     /**
-     * The copy for a typed failure cause (`photos-app.md` §40). Drive iOS has no string table, and
-     * every other line of [statusText] is written here too, so this is its catalogue; the wording
-     * follows Drive's `synced_folders_status_finished_could_not_check`.
+     * The English for a typed failure cause (`photos-app.md` §40), part of [statusText]'s fallback.
+     * ⚠ What the user reads is worded in Swift from [BackupStatusCopy.failureKind] through Drive's
+     * catalog (`BackupStatusWords`); change the sentence there too.
      */
     private fun failureText(kind: BackupFailureKind): String = when (kind) {
         BackupFailureKind.COULD_NOT_CHECK_REALM ->
@@ -445,13 +506,13 @@ object DriveBackupSurface {
         BackupState.Disabled -> "Off"
         BackupState.UpToDate -> "Your photos are backed up"
         is BackupState.BackingUp -> "Backing up ${fileInHand(state)} of ${state.total}…"
-        // ⚠ Copy matches Drive's own `synced_folders_status_paused_by_user` ("Paused — you stopped
+        // ⚠ Copy matches Drive's own `synced_folders_status_paused_by_user` ("Paused: you stopped
         // backup") rather than inventing an iOS-only wording: this surface renders the same states
         // the settings screen does, and the two disagreeing is how a string drifts.
-        BackupState.PausedByUser -> "Paused — you stopped backup"
+        BackupState.PausedByUser -> "Paused: you stopped backup"
         is BackupState.Paused -> when (state.reason) {
-            BackupPauseReason.NO_STORAGE, BackupPauseReason.OUT_OF_SPACE -> "Paused — storage full"
-            BackupPauseReason.NO_NETWORK -> "Paused — no connection"
+            BackupPauseReason.NO_STORAGE, BackupPauseReason.OUT_OF_SPACE -> "Paused: storage full"
+            BackupPauseReason.NO_NETWORK -> "Paused: no connection"
             BackupPauseReason.METERED_NETWORK -> "Waiting for Wi-Fi"
             BackupPauseReason.NOT_CHARGING -> "Waiting to charge"
         } + when (state.waiting) {
@@ -463,7 +524,7 @@ object DriveBackupSurface {
         is BackupState.JustFinished ->
             if (state.failed > 0) {
                 "Backed up ${state.uploaded}, ${state.failed} failed" +
-                    (state.failureKind?.let { " — ${failureText(it)}" } ?: state.failureReason?.let { " — $it" }.orEmpty())
+                    (state.failureKind?.let { ": ${failureText(it)}" } ?: state.failureReason?.let { ": $it" }.orEmpty())
             } else if (state.alreadyInRealm > 0 && state.uploaded == 0) {
                 "Nothing new to back up · ${state.alreadyInRealm} already in your Drive"
             } else {
@@ -522,12 +583,12 @@ object DriveBackupSurface {
      * mirrors `SyncedFoldersViewModel`, which has always collected the flow.
      */
     fun observeIsAllPhotosScope(): Flow<Boolean> =
-        (preferences?.observeSelectedBuckets() ?: flowOf(BackupScopeSelection.allPhotos()))
+        fromPreferences(BackupScopeSelection.allPhotos()) { it.observeSelectedBuckets() }
             .map { BackupScopeSelection.isAllPhotos(it) }
 
     /** The selected album ids (the selection minus the user-library sentinel). */
     fun observeSelectedAlbumIds(): Flow<List<String>> =
-        (preferences?.observeSelectedBuckets() ?: flowOf(emptyList()))
+        fromPreferences(emptyList<String>()) { it.observeSelectedBuckets() }
             .map { BackupScopeSelection.albumIds(it) }
 
     /** Switch to "All Photos": one bucket, everything, including future photos. */
@@ -596,6 +657,28 @@ object DriveBackupSurface {
     /** The user-library bucket id, shared with [IosMediaSourceProvider]. */
     internal const val USER_LIBRARY_BUCKET_ID = "phasset.userLibrary"
 }
+
+/**
+ * The photo-backup status as data (see [DriveBackupSurface.observeStatus]).
+ *
+ * [key] is stable and names the sentence: `off`, `up_to_date`, `backing_up` ([current] of
+ * [total]), `paused_by_user`, `paused_storage`, `paused_no_connection`, `waiting_wifi`,
+ * `waiting_charging` (each pause with [waiting] files), `finished` ([uploaded], [alreadyInRealm]),
+ * `nothing_new` ([alreadyInRealm]) or `finished_with_failures` ([uploaded], [failed], and
+ * [failureKind] `could_not_check` or an English [failureReason]). [text] is the English copy.
+ */
+class BackupStatusCopy(
+    val key: String,
+    val current: Int = 0,
+    val total: Int = 0,
+    val uploaded: Int = 0,
+    val failed: Int = 0,
+    val alreadyInRealm: Int = 0,
+    val waiting: Int = 0,
+    val failureKind: String? = null,
+    val failureReason: String? = null,
+    val text: String,
+)
 
 /** One row in the album picker. */
 data class BackupAlbumOption(

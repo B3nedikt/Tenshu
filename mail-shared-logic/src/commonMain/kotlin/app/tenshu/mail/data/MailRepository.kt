@@ -1,0 +1,93 @@
+package app.tenshu.mail.data
+
+import app.tenshu.mail.model.MailContactOption
+import app.tenshu.mail.model.MailMessageDetail
+import app.tenshu.mail.model.MailMessageSummary
+import app.tenshu.mail.model.MailResult
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * What the Mail screens read and write (`docs/proposals/mail-private-email-service.md` §3.9).
+ *
+ * ⚠ Reads are flows that re-emit when a row changes, wherever the change came from: this device,
+ * another of the user's devices, or a message that just arrived. A screen never re-queries.
+ * ⚠ A write returns a [MailResult]; it never throws for a refused or failed operation.
+ */
+interface MailRepository {
+
+    /**
+     * Every message, without bodies. Folder rows and unread counts are derived from this.
+     * ⚠ Emits nothing until the mailbox has been read: the first emission is an answer.
+     */
+    fun messages(): Flow<List<MailMessageSummary>>
+
+    /**
+     * The messages of one thread, oldest first, with bodies, attachments and delivery state.
+     * ⚠ As [messages]: the first emission is an answer, so an empty one means the thread is gone.
+     */
+    fun thread(threadId: String): Flow<List<MailMessageDetail>>
+
+    /** The contacts mail can be addressed to, by name. */
+    fun contacts(): Flow<List<MailContactOption>>
+
+    /**
+     * One message with its body, read once. `null` if it does not exist **or could not be read**:
+     * a caller must never take `null` for "empty" and write over it.
+     */
+    suspend fun message(messageId: String): MailMessageDetail?
+
+    /**
+     * The id for a draft that does not exist yet. ⚠ Minted once by whoever writes the draft and
+     * used for every save of it: an id minted per save would turn a save that was written but
+     * not acknowledged into a second draft on retry.
+     */
+    fun newDraftId(): String
+
+    /**
+     * Write a draft under [messageId], creating it if it does not exist.
+     * @param recipientFingerprints contacts, as `TO` recipients.
+     * @param threadId the conversation a new draft answers; ignored for an existing draft.
+     */
+    suspend fun saveDraft(
+        messageId: String,
+        recipientFingerprints: List<String>,
+        subject: String,
+        body: String,
+        threadId: String? = null,
+    ): MailResult<Unit>
+
+    /**
+     * Queue a draft for delivery. ⚠ A local write: delivery is [sync]'s, which the caller starts
+     * and need not wait for.
+     */
+    suspend fun send(messageId: String): MailResult<Unit>
+
+    suspend fun move(messageIds: List<String>, folder: String): MailResult<Unit>
+
+    suspend fun setRead(messageIds: List<String>, read: Boolean): MailResult<Unit>
+
+    /** Delete for good, on every device. ⚠ Not "move to Trash". */
+    suspend fun delete(messageIds: List<String>): MailResult<Unit>
+
+    suspend fun addAttachment(messageId: String, fileName: String, mimeType: String, bytes: ByteArray): MailResult<Unit>
+
+    suspend fun removeAttachment(messageId: String, attachmentId: String): MailResult<Unit>
+
+    /** The bytes, or a `null` success when this device does not have them (yet, or ever). */
+    suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?>
+
+    /** Deliver what is owed and collect what arrived. */
+    suspend fun sync(): MailResult<MailSyncSummary>
+}
+
+/** What one exchange did, for the one line a screen shows about it. */
+data class MailSyncSummary(
+    val received: Int,
+    val delivered: Int,
+    val failed: Int,
+    /** Copies still owed after the run: this device could not send them yet, or another device has to. */
+    val pending: Int,
+    /** `MailSyncResult.Outcome` values. */
+    val sendOutcome: String,
+    val collectOutcome: String,
+)

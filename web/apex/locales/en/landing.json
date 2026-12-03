@@ -50,7 +50,8 @@
   },
   "block1": {
     "heading": "Your apps. Your data. Your control.",
-    "lede": "Tenshu is an open-source app ecosystem where you are in control.",
+    "lede": "Tenshu is an app ecosystem where you are in control.",
+    "ledeTags": "End-to-end encrypted · Open source",
     "ledeLine2": "Privacy as the default.",
     "learnMore": "Learn more",
     "appsLabel": "Tenshu apps",
@@ -63,29 +64,65 @@
     "heading": "How big tech works today.",
     "body1": "Every app on your phone talks to a server. The server keeps a copy of everything. Your photos, your messages, your location. They might sell it, train their AI on your data, or use it in other ways you might not want and you may never even find out about it.",
     "body2": "Big tech designed apps and services to be invasive on your privacy by default.",
-    "bridge": "How it should be"
+    "bridge": "How it should be",
+    "labels": {
+      "phone": "Your phone",
+      "cloud": "Your cloud provider",
+      "computer": "Your computer"
+    }
   },
   "block3": {
     "heading": "How it should be.",
-    "body": "With Tenshu, your apps talk to you, not to a server. A proxy app on your device sets the rules for every app. Your data stays encrypted across your devices, and the relay server in between only ever sees encrypted data.",
+    "body1": "With Tenshu, your apps talk to the Tenshu Control app on your device, not to a server. Control keeps all your data in sync between your devices and gives only you control over it.",
+    "body2": "All sync is end-to-end encrypted, so the relay server in between only ever sees encrypted data.",
+    "labels": {
+      "phone": "Your phone",
+      "relay": "Tenshu Relay Server",
+      "computer": "Your computer"
+    },
+    "legend": {
+      "control": {
+        "name": "Tenshu Control",
+        "body": "Keeps all your data in sync between your devices. Your other Tenshu apps talk only to Control."
+      },
+      "drive": {
+        "name": "Tenshu Drive",
+        "body": "Your files on every device, synced through Tenshu Control."
+      }
+    },
     "bridgeAriaLabel": "Continue to your realm"
   },
   "block4": {
     "heading": "Your realm.",
     "subhead": "Everything you own, encrypted across every device.",
     "body1": "Your files, your photos, your devices, even what you own, like your storage, all of it lives in one private space Tenshu calls your <em>realm</em>. It's the whole picture of your digital life, and it belongs only to you.",
-    "body2": "Your realm syncs across your devices through Tenshu's relay, but only your devices hold the keys. The relay only ever moves encrypted data. If Tenshu's servers were breached, there'd be nothing on them to read.",
-    "body3": "Devices can be added and removed from your realm anytime."
-  },
-  "block5": {
-    "heading": "Honest about the limits.",
-    "body1": "No system is perfectly private, and we won't pretend otherwise. Tenshu's relay never sees your data, however it does see <em>metadata</em>: how often your devices sync, roughly how big each encrypted block is, and which of your devices are talking to each other.",
-    "body2": "Tenshu is built so that this is all it ever could see. Anywhere Tenshu has to run a server, it's designed under one assumption: breaking it changes nothing. A compromised Tenshu service gives up only encrypted data and timing. Never your content, never your keys. It's a convenience layer, not something you have to trust.",
-    "body3": "We tell you exactly what leaks, and design every part of Tenshu to leak as little as possible. <threatModel>Read our threat model.</threatModel>"
+    "points": {
+      "e2ee": {
+        "title": "End-to-end encrypted",
+        "summary": "Only your devices hold the keys to your data.",
+        "body": "Your realm syncs across your devices through Tenshu's relay, but only your devices hold the keys. The relay only ever moves encrypted data."
+      },
+      "servers": {
+        "title": "Zero-knowledge servers",
+        "summary": "If Tenshu's servers were breached, there'd be nothing on them to read.",
+        "body": "Anywhere Tenshu has to run a server, it's designed under one assumption: breaking it changes nothing. A compromised Tenshu service gives up only encrypted data and timing. Never your content, never your keys. It's a convenience layer, not something you have to trust."
+      },
+      "devices": {
+        "title": "Your devices, your realm",
+        "summary": "Add or remove devices anytime.",
+        "body": "Devices can be added and removed from your realm anytime. A new device joins only when one of your existing devices approves it, so not even Tenshu can add one without you."
+      },
+      "limits": {
+        "title": "Clear limits",
+        "summary": "The relay sees metadata like when your devices sync, never your content.",
+        "body1": "No system is perfectly private, and we won't pretend otherwise. Tenshu's relay never sees your data, however it does see <em>metadata</em>: how often your devices sync, roughly how big each encrypted block is, and which of your devices are talking to each other.",
+        "body2": "Tenshu is built so that this is all it ever could see. We tell you exactly what leaks, and design every part of Tenshu to leak as little as possible. <threatModel>Read our threat model.</threatModel>"
+      }
+    }
   },
   "block6": {
     "heading": "Runs everywhere.",
-    "lede": "One end-to-end-encrypted core, built once and shipped to every device you own. Your realm looks and works the same whether you're on your phone, your laptop, or the web.",
+    "lede": "The same apps and the same data on your phone, your computer and the web.",
     "platforms": {
       "android": {
         "name": "Android",
@@ -169,15 +206,24 @@
       }
     }
   },
-  "developers": {
-    "heading": "Build private apps in months, not years.",
-    "body1": "End-to-end encryption, multi-device sync, sharing and recovery are years of work to get right, which is why so few apps have them. Tenshu's SDKs will give you all of it out of the box, for Android, iOS, desktop and the web, simple enough that an AI coding agent can use them as easily as you can.",
-    "body2": "It rests on one idea: describe everything once. Your data, your services, the permissions your app asks for and the wire format all come from one language, the Tenshu IDL, instead of protobuf here, REST there and a permission manifest that only loosely matches the code. So what a user grants is exactly what your app can do, and Control can enforce it."
-  },
-  "publishing": {
-    "heading": "Publish anywhere, trusted everywhere.",
-    "body1": "Today an app reaches people through one of two stores, on their terms and after their review. Tenshu will give you more than one way out. From the Tenshu App Console you'll publish once and reach many channels, from the Tenshu Store to the app stores you already use.",
-    "body2": "Trust travels with your app. Tenshu Rei records who signed it and what independent reviewers confirmed about it, in open records no one controls alone. So users can trust your app wherever they find it, and what they buy in one store can work in another."
+  "open": {
+    "heading": "Open and extendable.",
+    "lede": "Tenshu is being built so any developer can make private apps and get them to people without a single gatekeeper.",
+    "visionLink": "Read more in our vision",
+    "points": {
+      "build": {
+        "title": "Build private apps in months, not years.",
+        "summary": "Encryption, sync, sharing and recovery out of the box.",
+        "body1": "End-to-end encryption, multi-device sync, sharing and recovery are years of work to get right, which is why so few apps have them. Tenshu's SDKs will give you all of it out of the box, for Android, iOS, desktop and the web, simple enough that an AI coding agent can use them as easily as you can.",
+        "body2": "It rests on one idea: describe everything once. Your data, your services, the permissions your app asks for and the wire format all come from one language, the Tenshu IDL, instead of protobuf here, REST there and a permission manifest that only loosely matches the code. So what a user grants is exactly what your app can do, and Control can enforce it."
+      },
+      "publish": {
+        "title": "Publish anywhere, trusted everywhere.",
+        "summary": "Publish once to many stores, with trust that travels with your app.",
+        "body1": "Today an app reaches people through one of two stores, on their terms and after their review. Tenshu will give you more than one way out. From the Tenshu App Console you'll publish once and reach many channels, from the Tenshu Store to the app stores you already use.",
+        "body2": "Trust travels with your app. Tenshu Rei records who signed it and what independent reviewers confirmed about it, in open records no one controls alone. So users can trust your app wherever they find it, and what they buy in one store can work in another."
+      }
+    }
   },
   "block8": {
     "heading": "Dedicated Hardware.",

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.tenshu.mia</id>
+  <name>Tenshu Mia</name>
+  <summary>Ask about your Tenshu data</summary>
+  <summary xml:lang="de">Fragen zu deinen Tenshu-Daten</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="app.tenshu">
+    <name>Tenshu</name>
+  </developer>
+  <description>
+    <p>Tenshu Mia answers questions about your own Tenshu data on this device. It is an early preview.</p>
+    <p>Tenshu Mia needs Tenshu Control, which holds your keys and connects your devices. It is installed with Mia.</p>
+  </description>
+  <launchable type="desktop-id">app.tenshu.mia.desktop</launchable>
+  <url type="homepage">https://tenshu.app</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

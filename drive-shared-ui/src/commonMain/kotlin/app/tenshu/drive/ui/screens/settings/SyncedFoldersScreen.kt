@@ -52,10 +52,16 @@ import app.tenshu.drive.shared.resources.synced_folders_resume
 import app.tenshu.drive.shared.resources.synced_folders_stop
 import app.tenshu.drive.shared.resources.synced_folders_charging_body
 import app.tenshu.drive.shared.resources.synced_folders_charging_title
+import app.tenshu.drive.shared.resources.synced_folders_choose_folder_body
+import app.tenshu.drive.shared.resources.synced_folders_choose_folder_title
+import app.tenshu.drive.shared.resources.synced_folders_status_no_folder
 import app.tenshu.drive.shared.resources.synced_folders_document_folders_header
 import app.tenshu.drive.shared.resources.synced_folders_folders_header
 import app.tenshu.drive.shared.resources.synced_folders_remove_folder
 import app.tenshu.drive.shared.resources.synced_folders_item_count
+import app.tenshu.drive.shared.resources.synced_folders_item_count_unknown
+import app.tenshu.drive.shared.resources.synced_folders_own_drive_body
+import app.tenshu.drive.shared.resources.synced_folders_own_drive_title
 import app.tenshu.drive.shared.resources.synced_folders_master_body
 import app.tenshu.drive.shared.resources.synced_folders_master_title
 import app.tenshu.drive.shared.resources.synced_folders_media_cta
@@ -70,7 +76,9 @@ import app.tenshu.drive.shared.resources.synced_folders_new_folders_body
 import app.tenshu.drive.shared.resources.synced_folders_new_folders_title
 import app.tenshu.drive.shared.resources.synced_folders_no_folders
 import app.tenshu.drive.shared.resources.synced_folders_status_backing_up
+import app.tenshu.drive.shared.resources.synced_folders_status_files_failed
 import app.tenshu.drive.shared.resources.synced_folders_status_finished
+import app.tenshu.drive.shared.resources.synced_folders_status_folder_unreadable
 import app.tenshu.drive.shared.resources.synced_folders_status_finished_all_held
 import app.tenshu.drive.shared.resources.synced_folders_status_finished_some_held
 import app.tenshu.drive.shared.resources.synced_folders_status_finished_with_failures
@@ -96,15 +104,15 @@ import app.tenshu.drive.shared.resources.synced_folders_wifi_title
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.tenshu.drive.data.BackupFolderPickResult
 import app.tenshu.ingest.backup.MediaAccess
-import app.tenshu.drive.data.StorageSetupLauncher
+import app.tenshu.ui.topics.rememberStorageSetupAction
 import app.tenshu.ingest.backup.BackupConstraint
 import app.tenshu.ingest.backup.BackupFailureKind
 import app.tenshu.ingest.backup.BackupPauseReason
 import app.tenshu.ingest.backup.BackupState
+import app.tenshu.ingest.backup.HostedBackupProblem
 import app.tenshu.ui.chrome.AppListItem
 import app.tenshu.ui.chrome.AppTopAppBar
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -118,7 +126,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun SyncedFoldersScreen(
     onBack: () -> Unit,
     viewModel: SyncedFoldersViewModel = koinViewModel(),
-    storageSetupLauncher: StorageSetupLauncher = koinInject(),
+    openStorage: (() -> Unit)? = rememberStorageSetupAction(),
     // Launches the platform folder picker: Android uses SAF; desktop asks Control for a
     // security-scoped grant. `null` in previews/tests.
     onAddBackupFolder: (((BackupFolderPickResult) -> Unit) -> Unit)? = null,
@@ -132,21 +140,28 @@ fun SyncedFoldersScreen(
 
     pickProblem?.let { problem ->
         val updateRequired = problem is BackupFolderPickResult.Unavailable
+        val ownDrive = problem is BackupFolderPickResult.RefusedOwnDrive
         AlertDialog(
             onDismissRequest = { pickProblem = null },
             title = {
                 Text(
                     stringResource(
-                        if (updateRequired) Res.string.synced_folders_control_update_title
-                        else Res.string.synced_folders_add_failed_title,
+                        when {
+                            updateRequired -> Res.string.synced_folders_control_update_title
+                            ownDrive -> Res.string.synced_folders_own_drive_title
+                            else -> Res.string.synced_folders_add_failed_title
+                        },
                     ),
                 )
             },
             text = {
                 Text(
                     stringResource(
-                        if (updateRequired) Res.string.synced_folders_control_update_body
-                        else Res.string.synced_folders_add_failed_body,
+                        when {
+                            updateRequired -> Res.string.synced_folders_control_update_body
+                            ownDrive -> Res.string.synced_folders_own_drive_body
+                            else -> Res.string.synced_folders_add_failed_body
+                        },
                     ),
                 )
             },
@@ -209,7 +224,7 @@ fun SyncedFoldersScreen(
             if (!uiState.hasStorage) {
                 // Inert storage-gate card + CTA (§3.6) — never a live toggle that
                 // silently does nothing.
-                StorageGateBanner(onGetStorage = storageSetupLauncher::openStorageSetup)
+                StorageGateBanner(onGetStorage = openStorage)
                 return@Column
             }
 
@@ -240,6 +255,20 @@ fun SyncedFoldersScreen(
                 !uiState.photoLocationGranted && onRequestMediaAccess != null
             ) {
                 PhotoLocationNotice(onFix = onRequestMediaAccess)
+            }
+
+            if (uiState.needsFolderChoice) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(Res.string.synced_folders_choose_folder_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(Res.string.synced_folders_choose_folder_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
 
             if (uiState.enabled) {
@@ -293,9 +322,11 @@ fun SyncedFoldersScreen(
                     uiState.buckets.forEach { bucket ->
                         AppListItem(
                             headline = bucket.name,
-                            supportingText = stringResource(
-                                Res.string.synced_folders_item_count, bucket.itemCount,
-                            ),
+                            supportingText = if (bucket.itemCountKnown) {
+                                stringResource(Res.string.synced_folders_item_count, bucket.itemCount)
+                            } else {
+                                stringResource(Res.string.synced_folders_item_count_unknown)
+                            },
                             leadingContent = {
                                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                             },
@@ -349,7 +380,8 @@ fun SyncedFoldersScreen(
                         onClick = {
                             onAddBackupFolder {
                                 if (it is BackupFolderPickResult.Unavailable ||
-                                    it is BackupFolderPickResult.Failed
+                                    it is BackupFolderPickResult.Failed ||
+                                    it is BackupFolderPickResult.RefusedOwnDrive
                                 ) {
                                     pickProblem = it
                                 }
@@ -363,7 +395,7 @@ fun SyncedFoldersScreen(
 
                 HorizontalDivider()
                 // Status + the manual nudge, on one row: the button starts a pass and
-                // the line beside it is the answer, including "Paused — on mobile data"
+                // the line beside it is the answer, including "Paused: on mobile data"
                 // when the user's own constraints say not now. Offered only where this
                 // process owns the drain (desktop's runs inside Control).
                 Row(
@@ -374,7 +406,13 @@ fun SyncedFoldersScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = backupStatusText(uiState.backupState),
+                        // "Up to date" would claim a backup that has no folder to cover.
+                        text = if (uiState.needsFolderChoice) {
+                            stringResource(Res.string.synced_folders_status_no_folder)
+                        } else {
+                            uiState.hostedProblem?.let { hostedProblemText(it) }
+                                ?: backupStatusText(uiState.backupState)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
@@ -393,7 +431,7 @@ fun SyncedFoldersScreen(
                             else -> TextButton(
                                 onClick = viewModel::backUpNow,
                                 // Backup being off is a switch away, not a state to nudge.
-                                enabled = uiState.enabled,
+                                enabled = uiState.enabled && !uiState.needsFolderChoice,
                             ) {
                                 Text(stringResource(Res.string.synced_folders_back_up_now))
                             }
@@ -467,7 +505,7 @@ private fun MediaAccessNotice(access: MediaAccess, onFix: () -> Unit) {
 }
 
 @Composable
-private fun StorageGateBanner(onGetStorage: () -> Unit) {
+private fun StorageGateBanner(onGetStorage: (() -> Unit)?) {
     Column(modifier = Modifier.padding(16.dp)) {
         Text(
             text = stringResource(Res.string.synced_folders_storage_title),
@@ -478,10 +516,19 @@ private fun StorageGateBanner(onGetStorage: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
-        FilledTonalButton(onClick = onGetStorage) {
+        if (onGetStorage != null) FilledTonalButton(onClick = onGetStorage) {
             Text(stringResource(Res.string.synced_folders_storage_cta))
         }
     }
+}
+
+/** A desktop drain's problem that no [BackupState] can say (`HostedBackupStatus`). */
+@Composable
+private fun hostedProblemText(problem: HostedBackupProblem): String = when (problem) {
+    is HostedBackupProblem.FilesFailed ->
+        stringResource(Res.string.synced_folders_status_files_failed, problem.failed)
+    HostedBackupProblem.FolderUnreadable ->
+        stringResource(Res.string.synced_folders_status_folder_unreadable)
 }
 
 @Composable
@@ -492,7 +539,7 @@ private fun backupStatusText(state: BackupState): String = when (state) {
     BackupState.PausedByUser -> stringResource(Res.string.synced_folders_status_paused_by_user)
 
     is BackupState.BackingUp -> stringResource(
-        Res.string.synced_folders_status_backing_up, state.completed + 1, state.total,
+        Res.string.synced_folders_status_backing_up, state.fileInHand, state.total,
     )
 
     // ⚠⚠ This rendered `state.uploaded` alone, so a drain in which every upload was rejected read

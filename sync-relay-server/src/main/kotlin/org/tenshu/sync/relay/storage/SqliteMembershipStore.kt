@@ -56,6 +56,44 @@ class SqliteMembershipStore(private val db: RelayDatabase) : MembershipRegistry 
             }
         }
 
+    override fun memberDevices(realmId: String): Set<String> = db.withConnection { conn ->
+        conn.prepareStatement("SELECT DISTINCT device_id FROM member_admission WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getString(1)) } }
+        }
+    }
+
+    override fun recordAdmittedCapability(realmId: String, memberAuthorityPublicKey: ByteArray, issuedAt: Long) =
+        db.withConnection { conn ->
+            conn.prepareStatement(
+                """
+                UPDATE member_admission SET capability_issued_at = MAX(COALESCE(capability_issued_at, ?), ?)
+                WHERE realm_id = ? AND member_authority_pub = ?
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setLong(1, issuedAt)
+                ps.setLong(2, issuedAt)
+                ps.setString(3, realmId)
+                ps.setBytes(4, memberAuthorityPublicKey)
+                ps.executeUpdate()
+            }
+            Unit
+        }
+
+    override fun newestAdmittedCapability(realmId: String, unknownAt: Long): Long? = db.withConnection { conn ->
+        conn.prepareStatement(
+            "UPDATE member_admission SET capability_issued_at = ? WHERE realm_id = ? AND capability_issued_at IS NULL",
+        ).use { ps ->
+            ps.setLong(1, unknownAt)
+            ps.setString(2, realmId)
+            ps.executeUpdate()
+        }
+        conn.prepareStatement("SELECT MAX(capability_issued_at) FROM member_admission WHERE realm_id = ?").use { ps ->
+            ps.setString(1, realmId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1).takeUnless { rs.wasNull() } else null }
+        }
+    }
+
     override fun clearAdmissions(realmId: String, memberAuthorityPublicKey: ByteArray) =
         db.withConnection { conn ->
             conn.prepareStatement(
@@ -111,6 +149,20 @@ class SqliteMembershipStore(private val db: RelayDatabase) : MembershipRegistry 
                 }
             }
         }
+
+    override fun hasMemberHistory(realmId: String): Boolean = db.withConnection { conn ->
+        conn.prepareStatement(
+            """
+            SELECT 1 FROM member_admission WHERE realm_id = ?
+            UNION ALL SELECT 1 FROM member_revocation WHERE realm_id = ?
+            LIMIT 1
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, realmId)
+            ps.setString(2, realmId)
+            ps.executeQuery().use { it.next() }
+        }
+    }
 
     override fun recordCount(): Int = db.withConnection { conn ->
         conn.prepareStatement("SELECT COUNT(*) FROM member_revocation").use { ps ->

@@ -43,3 +43,11 @@ expect val billingRail: BillingRail
  *    `ios-face-grouping.md` §10.8); Windows and Linux have no Vision, and stay false until F2d.
  */
 expect val faceClusteringRunsHere: Boolean
+
+/**
+ * Whether the pairing wizard's Scan tab tells the user how to pair a browser **on this same
+ * computer**, which can neither be scanned by this device's camera nor scan its screen: Show and
+ * copy the code, or paste the browser's code via "Enter code instead". Desktop only; on a phone the
+ * browser is on another screen and the camera works.
+ */
+expect val pairingScanHintsSameComputer: Boolean

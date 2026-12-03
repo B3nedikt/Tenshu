@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import i18n from './i18n'
 
 // Each tab view reads the bridge on mount; stub the list calls + the APEX
 // constant the Settings view reads.
@@ -97,5 +98,21 @@ describe('App', () => {
     renderApp()
     expect(await screen.findByText(/Nothing here yet/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+describe('App in German', () => {
+  it('shows the shell, the sections and a view in German', async () => {
+    await i18n.changeLanguage('de')
+    renderApp()
+    expect(await screen.findByText('Hier ist noch nichts. Lade eine Datei hoch, um loszulegen.')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Drive-Bereiche' })).toBeInTheDocument()
+    for (const label of ['Start', 'Suche', 'Freigegebene Links', 'Für mich freigegeben', 'Einstellungen']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Meine Dateien' }))
+    expect(await screen.findByText('Dieser Ordner ist leer.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Sortieren nach')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Änderungsdatum' })).toBeInTheDocument()
   })
 })

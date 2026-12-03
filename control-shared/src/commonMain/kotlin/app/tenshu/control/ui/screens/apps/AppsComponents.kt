@@ -10,13 +10,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.tenshu.control.data.InstalledApp
 import app.tenshu.control.data.GrantState
 import app.tenshu.control.shared.resources.Res
 import app.tenshu.control.shared.resources.app_grant_ask_each_time
 import app.tenshu.control.shared.resources.app_grant_denied
 import app.tenshu.control.shared.resources.app_grant_granted
+import app.tenshu.control.shared.resources.apps_description_drive
+import app.tenshu.control.shared.resources.apps_description_fit
+import app.tenshu.control.shared.resources.apps_description_maps
+import app.tenshu.control.shared.resources.apps_description_timeline
+import app.tenshu.control.shared.resources.apps_description_home
+import app.tenshu.control.shared.resources.apps_description_mia
+import app.tenshu.control.shared.resources.apps_description_calendar
+import app.tenshu.control.shared.resources.apps_description_contacts
+import app.tenshu.control.shared.resources.apps_description_photos
+import app.tenshu.control.shared.resources.apps_description_mail
 import app.tenshu.control.shared.resources.apps_unrecognised_badge
 import app.tenshu.control.shared.resources.apps_unverified_badge
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -73,4 +85,26 @@ fun GrantState.displayLabel(): String = stringResource(
         GrantState.Denied -> Res.string.app_grant_denied
         GrantState.AskEachTime -> Res.string.app_grant_ask_each_time
     }
+)
+
+/**
+ * A first-party app's one-line description in the user's language. The bundled manifests carry it
+ * in English only (`BundledAppManifestSource`), so a German Apps screen listed every app in English;
+ * any other app keeps the description its manifest gives.
+ */
+@Composable
+fun appShortDescription(app: InstalledApp): String =
+    FIRST_PARTY_DESCRIPTIONS[app.appId]?.let { stringResource(it) } ?: app.shortDescription
+
+internal val FIRST_PARTY_DESCRIPTIONS: Map<String, StringResource> = mapOf(
+    "app.tenshu.drive" to Res.string.apps_description_drive,
+    "app.tenshu.fit" to Res.string.apps_description_fit,
+    "app.tenshu.maps" to Res.string.apps_description_maps,
+    "app.tenshu.timeline" to Res.string.apps_description_timeline,
+    "app.tenshu.home" to Res.string.apps_description_home,
+    "app.tenshu.mia" to Res.string.apps_description_mia,
+    "app.tenshu.calendar" to Res.string.apps_description_calendar,
+    "app.tenshu.contacts" to Res.string.apps_description_contacts,
+    "app.tenshu.photos" to Res.string.apps_description_photos,
+    "app.tenshu.mail" to Res.string.apps_description_mail,
 )

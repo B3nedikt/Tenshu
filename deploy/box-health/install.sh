@@ -41,7 +41,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DEPLOY=$(dirname "$HERE")
 
 case "$BOX" in
-  commerce) BACKUP_SRC="$DEPLOY/scaleway-commerce/backup-commerce-db.sh"; MOUNTS="/ /mnt/commerce_data" ;;
+  commerce) BACKUP_SRC="$DEPLOY/commerce-backup/backup-commerce-db.sh";   MOUNTS="/ /mnt/commerce_data" ;;
   relay)    BACKUP_SRC="$DEPLOY/scaleway-relay/backup-relay-db.sh";       MOUNTS="/ /mnt/relay_data" ;;
   apex)     BACKUP_SRC="";                                                MOUNTS="/" ;;
   *) echo "install.sh: unknown box '$BOX' (commerce | apex | relay)" >&2; exit 2 ;;

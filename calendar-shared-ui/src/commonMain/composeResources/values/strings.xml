@@ -48,14 +48,14 @@
     <string name="calendar_all_day">All day</string>
     <string name="calendar_pick_a_day">Pick a day</string>
     <string name="calendar_no_events">No events</string>
-    <!-- The storage banner (components/RealmStorageBannerHost.kt) — Contacts' words. -->
-    <string name="calendar_storage_full_text">Storage full — %1$s of %2$s used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.</string>
-    <string name="calendar_storage_no_plan_text">Not syncing — this device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.</string>
-    <string name="calendar_storage_action">Manage storage</string>
-    <string name="calendar_storage_setup_action">Set up storage</string>
     <!-- The Calendars screen (screens/CalendarsScreen.kt). -->
     <string name="calendar_subscribe_title">Subscribe to a calendar</string>
     <string name="calendar_new_calendar">New calendar</string>
+    <string name="calendar_settings">Settings</string>
+    <string name="calendar_add_calendar">Add calendar</string>
+    <string name="calendar_add_new_supporting">An empty calendar on all your devices</string>
+    <string name="calendar_add_subscribe_supporting">Follow a published calendar from its web address</string>
+    <string name="calendar_add_copy_supporting">Asks for calendar access, then you choose what to copy</string>
     <string name="calendar_edit_calendar">Edit calendar</string>
     <string name="calendar_no_calendars">No calendars yet.</string>
     <string name="calendar_subscribe_address">Calendar address</string>

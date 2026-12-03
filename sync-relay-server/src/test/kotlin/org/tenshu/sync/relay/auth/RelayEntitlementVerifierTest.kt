@@ -237,4 +237,31 @@ class RelayEntitlementVerifierTest {
             verifier.verifyProof("signed-record.v1:@@not-base64@@"),
         )
     }
+
+    /**
+     * The proof exactly as a browser builds it ([org.tenshu.identity.EntitlementRecordCredential.encode],
+     * the encoder `EntitlementRecordCredentialProvider.proofHeader` calls). The encoding round-trips:
+     * a commerce-signed record verifies. What a web-genesis realm holds instead is a `tenshu.dev`
+     * record signed with [EntitlementSignature.DEV_SEED], and that is refused against the commerce
+     * key whatever its `publisherId` says, which is the `402 entitlement_invalid` a fresh web
+     * sign-up saw on every push.
+     */
+    @Test
+    fun clientEncodedRecordProof_verifiesOnlyWhenTheCommerceKeySignedIt() {
+        val verifier = RelayEntitlementVerifier.fromConfig(configWithIssuer(), ed, nowMs = { 5_000L })!!
+        fun record(publisherId: String, seed: ByteArray): EntitlementSignature.SignedEntitlement {
+            val msg = EntitlementSignature.message("owner-w", publisherId, "tenshu.drive.free", 1_000L, 9_000L)
+            return EntitlementSignature.SignedEntitlement(
+                "owner-w", publisherId, "tenshu.drive.free", 1_000L, 9_000L, ed.sign(seed, msg),
+            )
+        }
+        val encode = org.tenshu.identity.EntitlementRecordCredential::encode
+
+        val commerce = verifier.verifyProof(encode(record(EntitlementSignature.COMMERCE_PUBLISHER_ID, issuerSeed)))
+        assertEquals("owner-w", assertIs<RelayEntitlementVerifier.ProofResult.Valid>(commerce).ownerId)
+
+        assertIs<RelayEntitlementVerifier.ProofResult.Invalid>(
+            verifier.verifyProof(encode(record(EntitlementSignature.DEV_PUBLISHER_ID, EntitlementSignature.DEV_SEED))),
+        )
+    }
 }

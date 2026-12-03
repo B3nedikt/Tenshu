@@ -10,7 +10,7 @@ package app.tenshu.drive.ui.common
  * Desktop decodes through Skia, whose JetBrains build carries no HEIF/HEVC
  * codec, so every iPhone photo dead-ends in "Could not decode image" on a Mac
  * unless the ImageIO helper is there to bridge it. Where the answer is `false`
- * the router sends the file to `UnsupportedPreviewScreen` instead, which offers
+ * the viewer treats it as a file with no viewer (`FilePreviewSupport.drawImage`), which offers
  * **Open in another app** — an honest hand-off beats a viewer that fails.
  *
  * Extension-based on purpose: routing happens on the file *name*, long before

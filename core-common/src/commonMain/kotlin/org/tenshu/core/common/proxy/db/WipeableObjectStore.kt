@@ -57,3 +57,15 @@ open class StoreWipeNotFinished(message: String, cause: Throwable? = null) : Run
  * throws it, so a caller that catches it changes nothing off iOS.
  */
 open class StoreHandleFenced(message: String) : RuntimeException(message)
+
+/**
+ * Marks a throw of the store that means "not now": this access was refused or failed, nothing was
+ * left half-written, and a later access may be served. Borne only by the iOS shared store's
+ * refusals (`StoreUnavailable` and `ReplicaAccessFailed` there: an admission deferred for want of
+ * time, an unverified `-wal` reset, a closed gate, protected data, a statement that failed).
+ *
+ * ⚠ Not a [StoreHandleFenced], which is for good: a caller that set something up over the store
+ * and met this may try again, and one that met a fence may not. An access that failed has also
+ * fenced its handle, so the next attempt over it meets the fence.
+ */
+interface RetryableStoreRefusal

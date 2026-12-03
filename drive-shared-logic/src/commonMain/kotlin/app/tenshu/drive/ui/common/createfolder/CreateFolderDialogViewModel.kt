@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.tenshu.core.file.system.hasDotSegment
 
 /**
  * Backs the new-folder dialog for a folder created inside [folderPath].
@@ -51,7 +52,8 @@ class CreateFolderDialogViewModel(
 
         _uiState.update { it.copy(isCreating = true, errorMessage = null) }
         viewModelScope.launch {
-            finish(filesRepository.createFolder(pathFor(state.folderName)))
+            val path = pathFor(state.folderName)
+            finish(filesRepository.createFolder(path), path)
         }
     }
 
@@ -68,7 +70,8 @@ class CreateFolderDialogViewModel(
         viewModelScope.launch {
             var counter = 1
             while (counter < KEEP_BOTH_LIMIT) {
-                val result = filesRepository.createFolder(pathFor("${state.folderName} ($counter)"))
+                val path = pathFor("${state.folderName} ($counter)")
+                val result = filesRepository.createFolder(path)
                 // Only a collision justifies another attempt; anything else is reported as it is,
                 // rather than burned through 98 more times.
                 if (result is RepositoryResult.Error &&
@@ -77,17 +80,22 @@ class CreateFolderDialogViewModel(
                     counter++
                     continue
                 }
-                finish(result)
+                finish(result, path)
                 return@launch
             }
             _uiState.update { it.copy(isCreating = false, errorMessage = ERROR_FAILED) }
         }
     }
 
-    private fun finish(result: RepositoryResult<*>) {
+    /** The host has acted on [CreateFolderDialogUiState.created]: start the next opening empty. */
+    fun consumeCreated() {
+        _uiState.value = CreateFolderDialogUiState()
+    }
+
+    private fun finish(result: RepositoryResult<*>, path: String) {
         _uiState.update {
             when (result) {
-                is RepositoryResult.Success -> it.copy(isCreating = false, created = true)
+                is RepositoryResult.Success -> it.copy(isCreating = false, created = true, createdPath = path)
                 is RepositoryResult.Error ->
                     it.copy(isCreating = false, errorMessage = result.error.toMessageKey())
             }
@@ -105,10 +113,13 @@ class CreateFolderDialogViewModel(
      * [folderPath], so `a/b` creates a row at a nested path whose *parent* need not exist —
      * `CreateFolderImplementation` checks only that the path itself is free, never that its parent
      * has a row. The folder would be reachable by path and listed in nothing. Same rule, and the
-     * same reason, as the rename dialog's.
+     * same reason, as the rename dialog's. So is the refusal of `.` and `..`.
      */
-    private fun validate(name: String): String? =
-        if (name.contains('/')) ERROR_NAME_HAS_SEPARATOR else null
+    private fun validate(name: String): String? = when {
+        name.contains('/') -> ERROR_NAME_HAS_SEPARATOR
+        hasDotSegment(name) -> ERROR_NAME_IS_RESERVED
+        else -> null
+    }
 
     /**
      * Map the repository error to a stable message token the screen resolves to a localised
@@ -118,10 +129,12 @@ class CreateFolderDialogViewModel(
     private fun RepositoryError.toMessageKey(): String = when (this) {
         RepositoryError.AlreadyExists -> ERROR_ALREADY_EXISTS
         is RepositoryError.InsufficientStorage -> ERROR_INSUFFICIENT_STORAGE
+        RepositoryError.InvalidName -> ERROR_NAME_IS_RESERVED
         // ⚠ Never produced by a create today — only moves refuse provisional rows (CR-2 B5 §4) or
         // offline moves of undownloaded content (B6 D3).
         RepositoryError.StillSyncing,
         RepositoryError.MoveNeedsLocalBytes,
+        RepositoryError.OwnDriveLocation,
         is RepositoryError.UnexpectedError -> ERROR_FAILED
         is RepositoryError.Unknown -> ERROR_FAILED
     }
@@ -134,6 +147,9 @@ class CreateFolderDialogViewModel(
         /** Client-side validation, not a repository outcome — see [validate]. */
         const val ERROR_NAME_HAS_SEPARATOR = "name_has_separator"
 
+        /** The name, or the folder the item is in, is `.` or `..`. */
+        const val ERROR_NAME_IS_RESERVED = "name_is_reserved"
+
         /** Safety stop for [keepBoth]'s counter. */
         private const val KEEP_BOTH_LIMIT = 100
     }
@@ -144,6 +160,8 @@ class CreateFolderDialogViewModel(
  * @property canCreate whether it is submittable — non-blank and free of path structure.
  * @property isCreating a write is in flight.
  * @property created terminal success; the host closes the dialog on it.
+ * @property createdPath the folder that was made, set with [created] — under *Keep both* that is
+ *   `name (n)`, not the name typed. The move picker opens it.
  * @property errorMessage a stable token (see the view model's companion), resolved to localised
  *   copy by the screen; null when there is nothing to report.
  */
@@ -152,6 +170,7 @@ data class CreateFolderDialogUiState(
     val canCreate: Boolean = false,
     val isCreating: Boolean = false,
     val created: Boolean = false,
+    val createdPath: String? = null,
     val errorMessage: String? = null,
 ) {
     /** *Keep both* answers a name collision and nothing else. */

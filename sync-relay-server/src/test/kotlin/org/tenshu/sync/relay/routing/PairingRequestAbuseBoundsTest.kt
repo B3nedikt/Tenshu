@@ -117,6 +117,31 @@ class PairingRequestAbuseBoundsTest {
         assertEquals(HttpStatusCode.TooManyRequests, client.postRequest(secret = "s-over"))
     }
 
+    /**
+     * The hub offer is the other credential-less pairing write and draws on the same per-IP budget
+     * (T-P-18): its store's cap is only as strong as the number of posts one address can make.
+     */
+    @Test
+    fun theHubOffer_sharesThePerIpBudget() = testApplication {
+        application { testModule(config = config(pairingLimit = 2), knownDevices = devicesWith(KNOWN_OWNER)) }
+        val b64 = Base64.getEncoder()
+        suspend fun postHubOffer(label: String): HttpStatusCode = client.post("/sync/pairing/hub-offer") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                """
+                {"pairingSecretHash": "${hashOf(label)}", "deviceId": "hub-device",
+                 "ephemeralPublicKey": "$key", "sealedDeviceName": "${b64.encodeToString(ByteArray(66) { 7 })}",
+                 "signature": "${b64.encodeToString(ByteArray(64) { 9 })}"}
+                """.trimIndent(),
+            )
+        }.status
+
+        assertEquals(HttpStatusCode.OK, postHubOffer("hub-1"))
+        // One budget for both routes: a join request spends from it too.
+        assertNotEquals(HttpStatusCode.TooManyRequests, client.postRequest(secret = "s-1"))
+        assertEquals(HttpStatusCode.TooManyRequests, postHubOffer("hub-2"))
+    }
+
     @Test
     fun withTheBudgetDisabled_nothingIsThrottled() = testApplication {
         application { testModule(config = config(pairingLimit = 0), knownDevices = devicesWith(KNOWN_OWNER)) }

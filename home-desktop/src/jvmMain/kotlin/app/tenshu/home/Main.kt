@@ -1,5 +1,7 @@
 package app.tenshu.home
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.DpSize
@@ -32,6 +34,8 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
 // Without a running Control-desktop (or without a paired hub) every read comes back
 // empty and the tile keeps the mock figures — Home still launches standalone.
 fun main() {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
     startKoin { modules(homeModules() + listOf(homeClientModule, homePlatformClientModule)) }
 
     application {
@@ -51,7 +55,9 @@ fun main() {
                 LocalLifecycleOwner provides savedStateRegistryOwner,
             ) {
                 TenshuTheme {
-                    App()
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App()
+                    }
                 }
             }
         }

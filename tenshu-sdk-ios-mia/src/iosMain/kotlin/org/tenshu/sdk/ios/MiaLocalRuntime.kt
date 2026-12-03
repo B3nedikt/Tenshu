@@ -3,6 +3,7 @@ package org.tenshu.sdk.ios
 import app.tenshu.mia.data.ConversationRepository
 import app.tenshu.mia.data.TenshuConversationRepository
 import org.koin.core.Koin
+import kotlinx.coroutines.flow.first
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.common.epc.RealmKeyMaterial
@@ -116,6 +117,13 @@ object MiaLocalRuntime {
             conversationRepository = TenshuConversationRepository(
                 client = client,
                 couldNotLook = COULD_NOT_LOOK,
+                // ⚠⚠ This runtime's OWN fence verdict, not the `SchemaFenceStatus` row
+                // (`mia-query-layer.md` §26.1). On route 1 every app's runtime writes that one
+                // singleton row into the shared replica, judged against its own versions, so the
+                // row is whichever sibling wrote last: an updated Control clears it while this
+                // older Mia is still behind. The holder is fed by this process's `SchemaPullFence`;
+                // `null` (no tick yet, a locked realm) is unknown, read as not fenced.
+                deviceFenced = { base.ownSchemaFence().first().isNotEmpty() },
             ),
         )
     }

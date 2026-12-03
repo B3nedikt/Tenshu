@@ -1,0 +1,709 @@
+package app.tenshu.drive.ui.preview
+
+import androidx.lifecycle.ViewModelStore
+import app.tenshu.drive.data.MAX_SHARED_IMAGE_PREVIEW_BYTES
+import app.tenshu.drive.data.MAX_SHARED_TEXT_PREVIEW_BYTES
+import app.tenshu.drive.data.RepositoryError
+import app.tenshu.drive.data.RepositoryResult
+import app.tenshu.error.ErrorCopyKey
+import app.tenshu.drive.data.SHARED_FILE_READ_BYTES
+import app.tenshu.drive.data.SharedFileKind
+import app.tenshu.drive.data.SharedFileStore
+import app.tenshu.drive.data.SharedFileWriter
+import app.tenshu.drive.data.StreamingContentHandle
+import app.tenshu.drive.data.isInertSharedFile
+import app.tenshu.drive.data.safeSharedFileName
+import app.tenshu.drive.data.sharedFileKindFor
+import app.tenshu.drive.ui.FakeFilesRepository
+import app.tenshu.drive.ui.screens.preview.FilePreviewPhase
+import app.tenshu.drive.ui.screens.preview.FilePreviewResult
+import app.tenshu.drive.ui.screens.preview.FilePreviewSupport
+import app.tenshu.drive.ui.screens.preview.FilePreviewViewModel
+import app.tenshu.drive.ui.screens.preview.FileRole
+import app.tenshu.drive.ui.screens.preview.FileSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.tenshu.viewmodel.test.OwnedViewModels
+import org.tenshu.viewmodel.test.vmTest
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * A member opens and saves a shared file through bounded range reads into a private temp file:
+ * no whole-file read, no partial file presented as complete, and an untrusted name never chooses
+ * where anything is written.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class FilePreviewViewModelTest {
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    private class MemoryStore(private val failWrites: Boolean = false) : SharedFileStore {
+        val files = linkedMapOf<String, ByteArray>()
+        val requestedNames = mutableListOf<String>()
+        val deleted = mutableListOf<String>()
+        val deletedRealms = mutableListOf<String>()
+        val realmsCreatedFor = mutableListOf<String>()
+
+        override fun deleteRealm(realmId: String, createdBefore: Long) {
+            deletedRealms += realmId
+        }
+
+        override fun create(fileName: String, realmId: String): SharedFileWriter {
+            realmsCreatedFor += realmId
+            requestedNames += fileName
+            val path = "/private/${files.size}/$fileName"
+            files[path] = ByteArray(0)
+            return object : SharedFileWriter {
+                override val path = path
+                override fun write(bytes: ByteArray): Boolean {
+                    if (failWrites) return false
+                    files[path] = files.getValue(path) + bytes
+                    return true
+                }
+                override fun close() = true
+            }
+        }
+
+        override fun delete(path: String) {
+            deleted += path
+            files.remove(path)
+        }
+    }
+
+    private class Streams(
+        val content: ByteArray,
+        private val declaredSize: Long = content.size.toLong(),
+        private val failAtOffset: Long? = null,
+    ) {
+        val reads = mutableListOf<Pair<Long, Int>>()
+        var opened = 0
+        var closed = 0
+
+        fun open() = StreamingContentHandle(
+            handle = "stream-${opened++}",
+            totalSize = declaredSize,
+            readRangeFn = { _, offset, length ->
+                reads += offset to length
+                if (failAtOffset != null && offset >= failAtOffset) {
+                    null
+                } else if (offset >= content.size) {
+                    ByteArray(0)
+                } else {
+                    content.copyOfRange(offset.toInt(), minOf(content.size.toLong(), offset + length).toInt())
+                }
+            },
+            closeFn = { closed++ },
+        )
+    }
+
+    private fun TestScope.viewModel(
+        vms: OwnedViewModels,
+        name: String,
+        streams: Streams?,
+        store: MemoryStore = MemoryStore(),
+        support: FilePreviewSupport = FilePreviewSupport(),
+        endedShares: kotlinx.coroutines.flow.Flow<List<app.tenshu.drive.data.EndedShareModel>> =
+            kotlinx.coroutines.flow.emptyFlow(),
+        isEndedNow: suspend (String) -> Boolean? = { true },
+    ): FilePreviewViewModel {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val repository = FakeFilesRepository(sharedFileStream = streams?.let { it::open })
+        return vms.own(
+            FilePreviewViewModel(FileSource.Shared("realm", "file", name), repository, store, support, dispatcher, endedShares, isEndedNow)
+        )
+    }
+
+    private fun bytes(size: Int) = ByteArray(size) { (it * 31 + 7).toByte() }
+
+    @Test
+    fun whenAccessEnds_theViewerClosesAndItsPrivateFileGoes() = vmTest { vms ->
+        val store = MemoryStore()
+        val ended = kotlinx.coroutines.flow.MutableStateFlow(emptyList<app.tenshu.drive.data.EndedShareModel>())
+        val vm = viewModel(vms, "beach.jpg", Streams(bytes(100)), store, endedShares = ended)
+        advanceUntilIdle()
+        val path = assertNotNull(vm.uiState.value.localPath)
+
+        ended.value = listOf(app.tenshu.drive.data.EndedShareModel("another-realm", "Other", cleanedUp = true))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.accessEnded, "another folder ending changes nothing here")
+        assertEquals(path, vm.uiState.value.localPath)
+
+        ended.value = listOf(app.tenshu.drive.data.EndedShareModel("realm", "Trip", cleanedUp = false))
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.accessEnded)
+        assertNull(vm.uiState.value.localPath)
+        assertEquals(listOf(path), store.deleted)
+    }
+
+    /** A re-invited member opens the folder before the monitor's next poll, which still lists the old end. */
+    @Test
+    fun aStaleEndAtOpen_doesNotCloseTheViewer_butALaterEndDoes() = vmTest { vms ->
+        val store = MemoryStore()
+        val stale = app.tenshu.drive.data.EndedShareModel("realm", "Trip", cleanedUp = true)
+        val ended = kotlinx.coroutines.flow.MutableStateFlow(listOf(stale))
+        val vm = viewModel(vms, "beach.jpg", Streams(bytes(100)), store, endedShares = ended)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.accessEnded, "an end listed before this screen opened is not this session's")
+        assertNotNull(vm.uiState.value.localPath)
+
+        ended.value = emptyList()
+        advanceUntilIdle()
+        ended.value = listOf(stale)
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.accessEnded, "an end after the folder was seen open closes it")
+    }
+
+    /** ⚠⚠ A poll from before a re-invitation lands after it: Control, asked now, says access is back. */
+    @Test
+    fun aLateAnswerFromBeforeARejoin_doesNotCloseTheViewer() = vmTest { vms ->
+        val store = MemoryStore()
+        val ended = kotlinx.coroutines.flow.MutableStateFlow(emptyList<app.tenshu.drive.data.EndedShareModel>())
+        var endedNow = false
+        val vm = viewModel(vms, "beach.jpg", Streams(bytes(100)), store, endedShares = ended, isEndedNow = { endedNow })
+        advanceUntilIdle()
+
+        ended.value = listOf(app.tenshu.drive.data.EndedShareModel("realm", "Trip", cleanedUp = true))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.accessEnded, "a stale answer does not close the rejoined session")
+        assertNotNull(vm.uiState.value.localPath)
+
+        endedNow = true
+        ended.value = emptyList()
+        advanceUntilIdle()
+        ended.value = listOf(app.tenshu.drive.data.EndedShareModel("realm", "Trip", cleanedUp = true))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.accessEnded, "a confirmed end does")
+    }
+
+    /** ⚠⚠ Control unreadable once: the list does not change again, so the viewer must ask again by itself. */
+    @Test
+    fun anUnreadableConfirmation_isAskedAgain() = vmTest { vms ->
+        val store = MemoryStore()
+        val ended = kotlinx.coroutines.flow.MutableStateFlow(emptyList<app.tenshu.drive.data.EndedShareModel>())
+        var answers = 0
+        val vm = viewModel(
+            vms, "beach.jpg", Streams(bytes(100)), store, endedShares = ended,
+            isEndedNow = { if (answers++ == 0) null else true },
+        )
+        advanceUntilIdle()
+
+        ended.value = listOf(app.tenshu.drive.data.EndedShareModel("realm", "Trip", cleanedUp = true))
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.accessEnded, "the end was confirmed on the second ask")
+        assertNull(vm.uiState.value.localPath)
+        assertEquals(2, answers)
+    }
+
+    @Test
+    fun aFileIsWrittenUnderItsRealm_soTheRealmCanBeCleared() = vmTest { vms ->
+        val store = MemoryStore()
+        viewModel(vms, "beach.jpg", Streams(bytes(100)), store)
+        advanceUntilIdle()
+
+        assertEquals(listOf("realm"), store.realmsCreatedFor)
+    }
+
+    @Test
+    fun anImageReachesAPrivateFileInBoundedReads() = vmTest { vms ->
+        val content = bytes(SHARED_FILE_READ_BYTES * 3 + 17)
+        val streams = Streams(content)
+        val store = MemoryStore()
+        val vm = viewModel(vms, "beach.jpg", streams, store)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(FilePreviewPhase.READY, state.phase)
+        assertEquals(SharedFileKind.IMAGE, state.kind)
+        assertContentEquals(content, store.files[assertNotNull(state.localPath)])
+        assertEquals(content.size.toLong(), state.bytesRead)
+        assertTrue(streams.reads.all { it.second <= SHARED_FILE_READ_BYTES }, "every read stays Binder-sized")
+        assertEquals(streams.opened, streams.closed, "the stream is released")
+    }
+
+    @Test
+    fun aFailedReadPresentsNoFileAndLeavesNoPlaintext() = vmTest { vms ->
+        val content = bytes(SHARED_FILE_READ_BYTES * 2)
+        val store = MemoryStore()
+        val streams = Streams(content, failAtOffset = SHARED_FILE_READ_BYTES.toLong())
+        val vm = viewModel(vms, "beach.jpg", streams, store)
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertNull(vm.uiState.value.localPath)
+        assertTrue(store.files.isEmpty(), "the partial plaintext is deleted")
+        assertEquals(streams.opened, streams.closed)
+    }
+
+    @Test
+    fun aStreamEndingBeforeItsDeclaredSizeIsNotAFile() = vmTest { vms ->
+        val store = MemoryStore()
+        val streams = Streams(bytes(1000), declaredSize = 2000)
+        val vm = viewModel(vms, "report.pdf", streams, store)
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertTrue(store.files.isEmpty())
+    }
+
+    @Test
+    fun anImageOverTheDecodeCapIsNotPulledButCanStillBeSaved() = vmTest { vms ->
+        val streams = Streams(bytes(1024), declaredSize = MAX_SHARED_IMAGE_PREVIEW_BYTES + 1)
+        val vm = viewModel(vms, "huge.png", streams)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(FilePreviewPhase.READY, state.phase)
+        assertTrue(state.tooLargeToPreview)
+        assertNull(state.localPath)
+        assertTrue(streams.reads.isEmpty(), "nothing is downloaded until the member asks")
+    }
+
+    @Test
+    fun textReadsOnlyItsBeginningAndSaysWhenItIsCut() = vmTest { vms ->
+        val line = "héllo wörld\n"
+        val content = line.repeat(MAX_SHARED_TEXT_PREVIEW_BYTES / line.encodeToByteArray().size + 10)
+            .encodeToByteArray()
+        val streams = Streams(content)
+        val store = MemoryStore()
+        val vm = viewModel(vms, "notes.txt", streams, store)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(SharedFileKind.TEXT, state.kind)
+        assertTrue(state.textTruncated)
+        val text = assertNotNull(state.text)
+        assertTrue(text.startsWith("héllo wörld"))
+        assertFalse(text.contains('�'), "a cut never lands inside a character")
+        assertTrue(store.files.isEmpty(), "a text preview writes nothing to disk")
+        assertTrue(streams.reads.sumOf { it.second } <= MAX_SHARED_TEXT_PREVIEW_BYTES)
+    }
+
+    @Test
+    fun aTextNamedFileHoldingBinaryIsNotRenderedAsText() = vmTest { vms ->
+        val vm = viewModel(vms, "notes.txt", Streams(byteArrayOf(65, 0, 66, 0)))
+        advanceUntilIdle()
+
+        assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind)
+        assertNull(vm.uiState.value.text)
+    }
+
+    @Test
+    fun saveMaterialisesTheWholeFileAndHandsItToThePlatformOnce() = vmTest { vms ->
+        val content = bytes(SHARED_FILE_READ_BYTES + 5)
+        val store = MemoryStore()
+        val vm = viewModel(vms, "archive.zip", Streams(content), store)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.localPath, "an unpreviewable file downloads only when asked")
+
+        vm.onSaveClicked()
+        advanceUntilIdle()
+
+        val path = assertNotNull(vm.uiState.value.saveRequestPath)
+        assertContentEquals(content, store.files[path])
+        vm.onSaveLaunched()
+        assertNull(vm.uiState.value.saveRequestPath, "the request is one-shot")
+
+        vm.onSaveFinished(true)
+        assertEquals(FilePreviewResult.SAVED, vm.uiState.value.result)
+    }
+
+    @Test
+    fun cancellingTheSystemSaveDialogReportsNothing() = vmTest { vms ->
+        val vm = viewModel(vms, "archive.zip", Streams(bytes(10)))
+        advanceUntilIdle()
+        vm.onSaveClicked()
+        advanceUntilIdle()
+        vm.onSaveLaunched()
+
+        vm.onSaveFinished(null)
+
+        assertNull(vm.uiState.value.result)
+        assertNull(vm.uiState.value.action)
+    }
+
+    @Test
+    fun aSaveThatCannotReadTheFileFailsVisibly() = vmTest { vms ->
+        val vm = viewModel(vms, "archive.zip", Streams(bytes(10), failAtOffset = 0))
+        advanceUntilIdle()
+
+        vm.onSaveClicked()
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.saveRequestPath)
+        assertEquals(FilePreviewResult.SAVE_FAILED, vm.uiState.value.result)
+    }
+
+    @Test
+    fun aSecondActionReusesTheFileAlreadyMaterialised() = vmTest { vms ->
+        val streams = Streams(bytes(100))
+        val vm = viewModel(vms, "beach.jpg", streams)
+        advanceUntilIdle()
+        val opensAfterLoad = streams.opened
+
+        vm.onSaveClicked()
+        advanceUntilIdle()
+
+        assertEquals(opensAfterLoad, streams.opened, "no second download")
+        assertEquals(assertNotNull(vm.uiState.value.localPath), vm.uiState.value.saveRequestPath)
+    }
+
+    @Test
+    fun videoStreamsWithoutATempFileWhereThePlatformCan() = vmTest { vms ->
+        val streams = Streams(bytes(SHARED_FILE_READ_BYTES * 2))
+        val store = MemoryStore()
+        val vm = viewModel(vms, "clip.mp4", streams, store, FilePreviewSupport(streamVideo = true))
+        advanceUntilIdle()
+
+        assertNotNull(vm.uiState.value.videoStream)
+        assertNull(vm.uiState.value.localPath)
+        assertTrue(store.files.isEmpty())
+        assertEquals(0, streams.closed, "the player owns the open stream")
+    }
+
+    @Test
+    fun aKindThePlatformCannotDrawFallsBackToSaveAndOpen() = vmTest { vms ->
+        val streams = Streams(bytes(10))
+        val vm = viewModel(
+            vms,
+            "photo.heic",
+            streams,
+            support = FilePreviewSupport(drawImage = { false }),
+        )
+        advanceUntilIdle()
+
+        assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind)
+        assertTrue(streams.reads.isEmpty())
+    }
+
+    @Test
+    fun noStreamMeansUnavailableNeverAnEmptyFile() = vmTest { vms ->
+        val vm = viewModel(vms, "beach.jpg", streams = null)
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertNull(vm.uiState.value.localPath)
+    }
+
+    @Test
+    fun theTempFileIsDeletedWhenTheScreenGoesAway() = vmTest { vms ->
+        val store = MemoryStore()
+        val vm = viewModel(vms, "beach.jpg", Streams(bytes(10)), store)
+        advanceUntilIdle()
+        val path = assertNotNull(vm.uiState.value.localPath)
+
+        ViewModelStore().apply { put("vm", vm) }.clear()
+
+        assertEquals(listOf(path), store.deleted)
+    }
+
+    @Test
+    fun releaseIsWhatASwiftUIHostCallsAndItOnlyDeletesOnce() = vmTest { vms ->
+        val store = MemoryStore()
+        val vm = viewModel(vms, "beach.jpg", Streams(bytes(10)), store)
+        advanceUntilIdle()
+        val path = assertNotNull(vm.uiState.value.localPath)
+
+        vm.release()
+        ViewModelStore().apply { put("vm", vm) }.clear()
+
+        assertEquals(listOf(path), store.deleted)
+    }
+
+    @Test
+    fun anExecutableFromAnotherAccountCanBeSavedButNotHandedToAnotherApp() = vmTest { vms ->
+        val streams = Streams(bytes(10))
+        val vm = viewModel(vms, "invoice.bat", streams)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.canOpenExternally)
+
+        vm.onOpenExternallyClicked()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.openRequestPath)
+        assertNull(vm.uiState.value.action)
+
+        vm.onSaveClicked()
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.saveRequestPath)
+    }
+
+    @Test
+    fun aDocumentCanBeHandedToAnotherApp() = vmTest { vms ->
+        val vm = viewModel(vms, "report.docx", Streams(bytes(10)))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canOpenExternally)
+
+        vm.onOpenExternallyClicked()
+        advanceUntilIdle()
+
+        assertNotNull(vm.uiState.value.openRequestPath)
+    }
+
+    @Test
+    fun onlyInertTypesAreHandedToAnotherApp() {
+        listOf("a.jpg", "a.PDF", "a.mp4", "a.mp3", "a.txt", "a.docx", "a.xlsx").forEach {
+            assertTrue(isInertSharedFile(it), it)
+        }
+        listOf(
+            "a.exe", "a.bat", "a.cmd", "a.lnk", "a.hta", "a.msi", "a.ps1", "a.scr", "a.js", "a.vbs",
+            "a.apk", "a.command", "a.app", "a.html", "a.svg", "a.docm", "a.xlsm", "a.jpg.exe", "noextension",
+        ).forEach { assertFalse(isInertSharedFile(it), it) }
+    }
+
+    @Test
+    fun anUntrustedNameNeverChoosesTheLocation() = vmTest { vms ->
+        val store = MemoryStore()
+        viewModel(vms, "../../shared_prefs/evil.jpg", Streams(bytes(10)), store)
+        advanceUntilIdle()
+
+        assertEquals(listOf("evil.jpg"), store.requestedNames)
+    }
+
+    @Test
+    fun fileNamesAreReducedToOneSafeSegment() {
+        assertEquals("evil.jpg", safeSharedFileName("../../evil.jpg"))
+        assertEquals("evil.jpg", safeSharedFileName("..\\..\\evil.jpg"))
+        assertEquals("ab.txt", safeSharedFileName("a\u0000b‮.txt"))
+        assertEquals("shared-file", safeSharedFileName(".."))
+        assertEquals("shared-file", safeSharedFileName("   "))
+        assertEquals("notes.txt", safeSharedFileName("notes.txt"))
+        assertEquals("_CON.txt", safeSharedFileName("CON.txt"))
+        assertEquals("_nul", safeSharedFileName("nul"))
+        assertEquals("_com1.tar.gz", safeSharedFileName("com1.tar.gz"))
+        assertEquals("console.txt", safeSharedFileName("console.txt"))
+        assertEquals("report.txt", safeSharedFileName("report.txt. . "))
+        val long = safeSharedFileName("x".repeat(400) + ".jpeg")
+        assertTrue(long.length <= 120 && long.endsWith(".jpeg"), "a long name keeps its extension")
+    }
+
+    @Test
+    fun kindsFollowTheFileName() {
+        assertEquals(SharedFileKind.IMAGE, sharedFileKindFor("a.JPG"))
+        assertEquals(SharedFileKind.PDF, sharedFileKindFor("a.pdf"))
+        assertEquals(SharedFileKind.VIDEO, sharedFileKindFor("a.mp4"))
+        assertEquals(SharedFileKind.TEXT, sharedFileKindFor("a.md"))
+        assertEquals(SharedFileKind.OTHER, sharedFileKindFor("a.zip"))
+    }
+
+    // --- a personal file: the owner's viewer -------------------------------------------------------------------
+
+    private fun TestScope.personal(
+        vms: OwnedViewModels,
+        path: String,
+        repository: FakeFilesRepository,
+        store: MemoryStore = MemoryStore(),
+        support: FilePreviewSupport = FilePreviewSupport(),
+        endedShares: kotlinx.coroutines.flow.Flow<List<app.tenshu.drive.data.EndedShareModel>> =
+            kotlinx.coroutines.flow.emptyFlow(),
+    ): FilePreviewViewModel {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        return vms.own(FilePreviewViewModel(FileSource.Personal(path), repository, store, support, dispatcher, endedShares))
+    }
+
+    private fun stream(content: ByteArray) = RepositoryResult.Success(Streams(content).open())
+
+    private val noStream = RepositoryResult.Error(RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED))
+
+    /** ⚠⚠ The read that keeps a personal file's bytes in Control's store, so it opens again offline. */
+    @Test
+    fun aPersonalImage_readsWholeAsTheOwnersViewerAlwaysDid() = vmTest { vms ->
+        val store = MemoryStore()
+        val repo = FakeFilesRepository(remoteFileBytes = bytes(10))
+        val vm = personal(vms, "/photos/beach.jpg", repo, store)
+        advanceUntilIdle()
+
+        val path = assertNotNull(vm.uiState.value.localPath)
+        assertContentEquals(bytes(10), store.files[path])
+        assertEquals(listOf("/photos/beach.jpg"), repo.getRemoteFileCalls)
+        assertTrue(repo.openStreamingCalls.isEmpty(), "no stream for a kind that renders from a file")
+        assertEquals(FileRole.OWNER, vm.uiState.value.role)
+        assertEquals("beach.jpg", vm.uiState.value.name)
+        assertEquals(listOf(""), store.realmsCreatedFor, "filed under no shared folder")
+    }
+
+    @Test
+    fun aPersonalFile_neverWatchesForAnEndedShare() = vmTest { vms ->
+        var collected = false
+        val ended = kotlinx.coroutines.flow.flow {
+            collected = true
+            emit(listOf(app.tenshu.drive.data.EndedShareModel("", null, cleanedUp = true)))
+        }
+        val vm = personal(vms, "/photos/beach.jpg", FakeFilesRepository(remoteFileBytes = bytes(10)), endedShares = ended)
+        advanceUntilIdle()
+
+        assertFalse(collected)
+        assertFalse(vm.uiState.value.accessEnded)
+        assertNotNull(vm.uiState.value.localPath)
+    }
+
+    @Test
+    fun aPersonalFileThatCannotLoad_saysWhy() = vmTest { vms ->
+        val repo = FakeFilesRepository(remoteFileError = RepositoryError.Unknown(ErrorCopyKey.CONTENT_UNAVAILABLE))
+        val vm = personal(vms, "/doc.pdf", repo)
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertEquals(ErrorCopyKey.CONTENT_UNAVAILABLE, vm.uiState.value.error)
+        assertNull(vm.uiState.value.localPath)
+    }
+
+    @Test
+    fun aPersonalVideo_streamsWhereThePlatformCan() = vmTest { vms ->
+        val repo = FakeFilesRepository(streamingResult = stream(bytes(100)))
+        val vm = personal(vms, "/movies/clip.mp4", repo, support = FilePreviewSupport(streamVideo = true))
+        advanceUntilIdle()
+
+        assertNotNull(vm.uiState.value.videoStream)
+        assertEquals(listOf("/movies/clip.mp4"), repo.openStreamingCalls)
+        assertTrue(repo.getRemoteFileCalls.isEmpty(), "the whole-file path is never touched")
+    }
+
+    @Test
+    fun aPersonalVideoWithNoStream_fallsBackToAWholeFile() = vmTest { vms ->
+        val repo = FakeFilesRepository(streamingResult = noStream, remoteFileBytes = bytes(10))
+        val vm = personal(vms, "/movies/clip.mp4", repo, support = FilePreviewSupport(streamVideo = true))
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.videoStream)
+        assertNotNull(vm.uiState.value.localPath)
+        assertEquals(listOf("/movies/clip.mp4"), repo.getRemoteFileCalls)
+    }
+
+    @Test
+    fun aPersonalVideoWhereNothingStreams_readsWholeDirectly() = vmTest { vms ->
+        val repo = FakeFilesRepository(remoteFileBytes = bytes(10))
+        val vm = personal(vms, "/movies/clip.mp4", repo, support = FilePreviewSupport(streamVideo = false))
+        advanceUntilIdle()
+
+        assertTrue(repo.openStreamingCalls.isEmpty())
+        assertNotNull(vm.uiState.value.localPath)
+    }
+
+    @Test
+    fun beforeAnythingArrives_aPersonalViewerIsLoading() = vmTest { vms ->
+        val vm = personal(vms, "/movies/clip.mp4", FakeFilesRepository(remoteFileBytes = bytes(3)))
+
+        assertEquals(FilePreviewPhase.LOADING, vm.uiState.value.phase)
+        assertNull(vm.uiState.value.videoStream)
+        assertNull(vm.uiState.value.error)
+    }
+
+    /** ⚠ A text file can be any size, so its beginning comes from the stream when one opens. */
+    @Test
+    fun personalTextReadsItsBeginningFromTheStream() = vmTest { vms ->
+        val content = "line\n".repeat(MAX_SHARED_TEXT_PREVIEW_BYTES).encodeToByteArray()
+        val repo = FakeFilesRepository(streamingResult = stream(content))
+        val vm = personal(vms, "/notes/log.txt", repo)
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.textTruncated)
+        assertTrue(vm.uiState.value.text!!.startsWith("line\nline"))
+        assertTrue(repo.getRemoteFileCalls.isEmpty())
+    }
+
+    /** ⚠⚠ With no stream a text file is not read whole and cut: it can be larger than the heap. */
+    @Test
+    fun personalTextWithNoStream_readsNothing_andKeepsTheHandOff() = vmTest { vms ->
+        val repo = FakeFilesRepository(streamingResult = noStream, remoteFileBytes = "hello".encodeToByteArray())
+        val vm = personal(vms, "/notes/a.md", repo)
+        advanceUntilIdle()
+
+        assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind)
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+        assertTrue(repo.getRemoteFileCalls.isEmpty(), "nothing read whole")
+        assertTrue(vm.uiState.value.canOpenExternally)
+    }
+
+    @Test
+    fun aPersonalFileWithNoViewer_fetchesNothingUntilOpened_andAnyTypeCanBeOpened() = vmTest { vms ->
+        val repo = FakeFilesRepository(remoteFileBytes = bytes(10))
+        val vm = personal(vms, "/tools/setup.bat", repo)
+        advanceUntilIdle()
+        assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind)
+        assertTrue(repo.getRemoteFileCalls.isEmpty(), "nothing is read for a kind with no viewer")
+        assertTrue(vm.uiState.value.canOpenExternally, "the owner's own file, whatever its type")
+
+        vm.onOpenExternallyClicked()
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.openRequestPath)
+        assertEquals(listOf("/tools/setup.bat"), repo.getRemoteFileCalls)
+    }
+
+    @Test
+    fun anOwnerHasNoSaveACopy() = vmTest { vms ->
+        val vm = personal(vms, "/photos/beach.jpg", FakeFilesRepository(remoteFileBytes = bytes(10)))
+        advanceUntilIdle()
+
+        vm.onSaveClicked()
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.action)
+        assertNull(vm.uiState.value.saveRequestPath)
+    }
+
+    @Test
+    fun aPersonalNameIsShownAsItIs_butNeverNamesAPrivateFileUnsafely() = vmTest { vms ->
+        val store = MemoryStore()
+        val vm = personal(vms, "/a/what?.jpg", FakeFilesRepository(remoteFileBytes = bytes(10)), store)
+        advanceUntilIdle()
+
+        assertEquals("what?.jpg", vm.uiState.value.name)
+        assertEquals(listOf("what.jpg"), store.requestedNames)
+    }
+
+    @Test
+    fun aMemberIsReadOnly() = vmTest { vms ->
+        val vm = viewModel(vms, "beach.jpg", Streams(bytes(10)))
+        assertEquals(FileRole.MEMBER, vm.uiState.value.role)
+    }
+
+    /** ⚠ A failed action says so in its result; the viewer that is working stays. */
+    @Test
+    fun aFailedOwnerAction_keepsTheViewer() = vmTest { vms ->
+        val repo = FakeFilesRepository(
+            streamingResult = stream("hello".encodeToByteArray()),
+            remoteFileError = RepositoryError.Unknown(ErrorCopyKey.CONTENT_UNAVAILABLE),
+        )
+        val vm = personal(vms, "/notes/a.txt", repo)
+        advanceUntilIdle()
+        assertEquals("hello", vm.uiState.value.text)
+
+        vm.onOpenExternallyClicked()
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+        assertEquals("hello", vm.uiState.value.text)
+        assertNull(vm.uiState.value.error)
+        assertEquals(FilePreviewResult.OPEN_FAILED, vm.uiState.value.result)
+    }
+
+    /** As before: handing a streamed video over would read all of it into memory. */
+    @Test
+    fun aStreamedPersonalVideo_offersNoHandOff() = vmTest { vms ->
+        val repo = FakeFilesRepository(streamingResult = stream(bytes(100)))
+        val vm = personal(vms, "/movies/clip.mp4", repo, support = FilePreviewSupport(streamVideo = true))
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.canOpenExternally)
+        vm.onOpenExternallyClicked()
+        advanceUntilIdle()
+        assertTrue(repo.getRemoteFileCalls.isEmpty())
+    }
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.tenshu.control</id>
+  <name>Tenshu Control</name>
+  <summary>Sync for your Tenshu apps</summary>
+  <summary xml:lang="de">Sync für deine Tenshu-Apps</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="app.tenshu">
+    <name>Tenshu</name>
+  </developer>
+  <description>
+    <p>Tenshu Control is the companion app the other Tenshu apps need. Install it first. It creates your realm, the private space your Tenshu apps share. It holds your keys and connects your devices.</p>
+    <p>Tenshu Drive and the other Tenshu apps work only when Control is set up on the same device.</p>
+  </description>
+  <launchable type="desktop-id">app.tenshu.control.desktop</launchable>
+  <url type="homepage">https://tenshu.app</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

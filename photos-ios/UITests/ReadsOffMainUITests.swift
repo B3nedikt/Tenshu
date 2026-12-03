@@ -118,6 +118,9 @@ final class ReadsOffMainUITests: XCTestCase {
         tile(2).press(forDuration: 1.0)
         let add = app.buttons["Add to Album"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), "the selection's bar")
+        // Existing is not enough: on iOS 26.5 the tab bar lay over this button.
+        expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: add)
+        waitForExpectations(timeout: 10)
         add.tap()
         XCTAssertTrue(app.staticTexts["Family"].waitForExistence(timeout: 15), "the albums, once read")
         app.staticTexts["Family"].tap()

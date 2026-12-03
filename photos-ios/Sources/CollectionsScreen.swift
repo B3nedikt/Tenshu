@@ -122,7 +122,7 @@ struct CollectionsScreen: View {
             PhotosEmptyState(
                 title: "Collections",
                 systemImage: "exclamationmark.icloud",
-                description: failed.message,
+                description: PhotosWords.say(failed.message),
                 actionTitle: "Try Again",
                 action: { model.viewModel.retry() }
             )
@@ -131,7 +131,7 @@ struct CollectionsScreen: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if let failure = layout.refreshFailure {
                         HStack {
-                            Text(failure).font(.footnote).foregroundStyle(.red)
+                            Text(PhotosWords.say(failure)).font(.footnote).foregroundStyle(.red)
                             Spacer()
                             Button("Try Again") { model.viewModel.retry() }.font(.footnote)
                         }
@@ -144,13 +144,13 @@ struct CollectionsScreen: View {
                     // §36: the library walk is what Years waits for — a placeholder row while it runs.
                     if layout.libraryPending {
                         VStack(alignment: .leading, spacing: 8) {
-                            header(CollectionSection.years.title, viewAll: nil)
+                            header(PhotosWords.say(CollectionSection.years.title), viewAll: nil)
                             placeholderRow(circles: false)
                         }
                     }
                     if !layout.utilities.isEmpty { utilities(layout.utilities) }
                     if let empty = layout.emptyText {
-                        Text(empty)
+                        Text(PhotosWords.say(empty))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -188,8 +188,8 @@ struct CollectionsScreen: View {
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 2) {
-                Text(tile.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                Text(tile.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(tileTitle(tile)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text(PhotosWords.say(tile.subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -202,7 +202,7 @@ struct CollectionsScreen: View {
     /// Apple's *Utilities* (PIO-D3) — the shared layout's list; the Trash today.
     private func utilities(_ items: [CollectionsUtility]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(CollectionsUtility.companion.SECTION_TITLE)
+            Text(PhotosWords.say(CollectionsUtility.companion.SECTION_TITLE))
                 .font(.title3.weight(.semibold))
                 .padding(.horizontal, 16)
             VStack(spacing: 0) {
@@ -211,8 +211,8 @@ struct CollectionsScreen: View {
                         HStack(spacing: 12) {
                             Image(systemName: "trash").foregroundStyle(Color.accentColor).frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(utility.title).foregroundStyle(.primary)
-                                Text(utility.subtitle).font(.caption).foregroundStyle(.secondary)
+                                Text(PhotosWords.say(utility.title)).foregroundStyle(.primary)
+                                Text(PhotosWords.say(utility.subtitle)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
@@ -242,6 +242,9 @@ struct CollectionsScreen: View {
         }
     }
 
+    /// ⚠ A tile's title is the app's word on all three kinds, Videos included.
+    private func tileTitle(_ tile: CollectionsTile) -> String { PhotosWords.say(tile.title) }
+
     private func symbol(for tile: CollectionsTile) -> String {
         switch tile.kind {
         case .videos: return "play.circle.fill"
@@ -268,11 +271,14 @@ struct CollectionsScreen: View {
     private func peopleRow(_ people: CollectionsPeopleRow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             // PT-D3: the row's own title — *People & pets* while pet recognition is on here.
-            header(people.title, viewAll: people.viewAll ? .people : nil)
+            header(PhotosWords.say(people.title), viewAll: people.viewAll ? .people : nil)
             if people.pending { placeholderRow(circles: true) }
             if let failure = people.failure { failureLine(failure) }
             if let line = people.statusLine {
-                Text(line).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
+                Text(PhotosWords.say(line)).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
+                // ST-4: the screen that fixes it, Photos' own Settings → Models.
+                ModelsSetupButton(visible: people.hasSetup, capability: people.setupCapability)
+                    .padding(.horizontal, 16)
             }
             if !people.people.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -293,20 +299,20 @@ struct CollectionsScreen: View {
 
     private func albumsRow(_ layout: CollectionsLayoutContent) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            header(CollectionSection.albums.title, viewAll: layout.albumsViewAll ? .albums : nil)
+            header(PhotosWords.say(CollectionSection.albums.title), viewAll: layout.albumsViewAll ? .albums : nil)
             if let failure = layout.albumsFailure { failureLine(failure) }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
                     // ⚠ Always first, even with no albums: it is the one way to make one.
                     Button { naming = true } label: {
-                        CollectionCardView(title: "New album", subtitle: nil, cover: nil, placeholderSymbol: "plus")
+                        CollectionCardView(title: PhotosWords.say("New album"), subtitle: nil, cover: nil, placeholderSymbol: "plus")
                     }
                     .buttonStyle(.plain)
                     ForEach(layout.albums, id: \.albumId) { album in
                         NavigationLink(value: CollectionsRoute.album(id: album.albumId, title: album.name)) {
                             CollectionCardView(
                                 title: album.name,
-                                subtitle: PhotoCountKt.photoCount(count: album.photoCount),
+                                subtitle: PhotosWords.say(PhotoCountKt.photoCount(count: album.photoCount)),
                                 cover: album.coverPath.map { CoverRef(path: $0, width: album.coverPixelWidth?.int32Value ?? 0,
                                                                        height: album.coverPixelHeight?.int32Value ?? 0) },
                                 placeholderSymbol: "rectangle.stack"
@@ -323,13 +329,13 @@ struct CollectionsScreen: View {
     private func smartRow(_ row: CollectionsSmartRow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             // ⚠ *View all* only with something to show: a failed, empty section is a header and its line.
-            header(row.section.title, viewAll: row.albums.isEmpty ? nil : row.section)
+            header(PhotosWords.say(row.section.title), viewAll: row.albums.isEmpty ? nil : row.section)
             if !row.albums.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(row.albums, id: \.id) { smart in
                             NavigationLink(value: CollectionsRoute.smart(id: smart.id)) {
-                                CollectionCardView(title: smart.title, subtitle: smart.subtitle,
+                                CollectionCardView(title: smart.title, subtitle: PhotosWords.collectionCount(smart.subtitle),
                                                    cover: CoverRef(smart: smart), placeholderSymbol: "photo")
                             }
                             .buttonStyle(.plain)
@@ -346,7 +352,7 @@ struct CollectionsScreen: View {
     /// abandons a refresh still in flight rather than being dropped behind it.
     private func failureLine(_ text: String) -> some View {
         HStack {
-            Text(text).font(.footnote).foregroundStyle(.red)
+            Text(PhotosWords.say(text)).font(.footnote).foregroundStyle(.red)
             Spacer()
             Button("Try Again") { model.viewModel.retry() }.font(.footnote)
         }
@@ -376,7 +382,7 @@ struct CollectionsScreen: View {
         case .album(let id, let title):
             AlbumGridScreen(albumId: id, title: title) { model.viewModel.changed() }
         case .favourites:
-            AlbumGridScreen(albumId: AlbumDetailViewModel.companion.FAVOURITES, title: "Favourites") {}
+            AlbumGridScreen(albumId: AlbumDetailViewModel.companion.FAVOURITES, title: PhotosWords.say("Favourites")) {}
         case .smart(let id):
             SmartGridScreen(id: id, collections: model)
         case .section(let section):
@@ -495,7 +501,7 @@ struct PersonCardView: View {
         VStack(spacing: 4) {
             CoverImageView(cover: CoverRef(smart: person), edge: edge, placeholderSymbol: "person")
                 .clipShape(Circle())
-            Text(person.title.isEmpty ? "Add a name" : person.title)
+            Text(person.title.isEmpty ? PhotosWords.say("Add a name") : person.title)
                 .font(.caption)
                 .foregroundStyle(person.title.isEmpty ? .secondary : .primary)
                 .lineLimit(1)
@@ -526,7 +532,7 @@ extension View {
     /// whole photograph, where this phone groups faces but has none of this person to cut.
     func personCardAccessibility(_ person: SmartAlbum, groupingRunsHere: Bool) -> some View {
         accessibilityIdentifier("personCard")
-            .accessibilityLabel(person.title.isEmpty ? "Unnamed person" : person.title)
+            .accessibilityLabel(person.title.isEmpty ? PhotosWords.say("Unnamed person") : person.title)
             .accessibilityValue(!groupingRunsHere ? "circle" : (person.coverFace == nil ? "photo" : "face"))
     }
 }

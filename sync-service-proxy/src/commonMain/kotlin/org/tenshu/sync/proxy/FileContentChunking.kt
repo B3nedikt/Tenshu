@@ -8,6 +8,7 @@ package org.tenshu.sync.proxy
 // FileChunkDecryptor, StreamingContentSession) keep compiling unchanged.
 import org.tenshu.core.common.util.FileContentChunkSizeBytes as SharedFileContentChunkSizeBytes
 import org.tenshu.core.common.util.sha256
+import org.tenshu.sync.FileContentManifestPayload
 import org.tenshu.sync.common.manifestRefOf
 import org.tenshu.core.common.util.toHexLower as sharedToHexLower
 
@@ -69,6 +70,26 @@ internal fun cekWrapAad(fileId: String): ByteArray =
  * manifests to migrate.
  */
 internal fun manifestContentRef(contentId: String): String = manifestRefOf(contentId)
+
+/**
+ * This manifest if it describes [contentId], else `null`. Every read that fetches a manifest by
+ * content id goes through this before using it.
+ *
+ * ⚠⚠ A manifest blob is a plain AEAD under the realm identity key with no associated data, so a
+ * relay can serve one content's manifest at another's ref and it still decrypts. The chunk AAD and
+ * the whole-file hash bind the bytes to the manifest's **own** `fileId`, so they all verify for the
+ * substituted file: this comparison is the only thing tying the answer to the question.
+ *
+ * ⚠ A refusal is an unavailable file. It must not be read as a missing manifest, which is what
+ * starts [ContentRepair]: the relay chose this answer, and nothing may be re-uploaded or deleted
+ * because of it. Threat model T-R-09 records what this does not stop (a realm-key holder can forge
+ * a manifest naming the right id).
+ */
+internal fun FileContentManifestPayload.ifManifestOf(contentId: String): FileContentManifestPayload? {
+    if (fileId.get() == contentId) return this
+    println("WARN file-content: refused a manifest served for content $contentId that names other content")
+    return null
+}
 
 /**
  * Raised by a chunk transfer that failed, to abort the whole batch.

@@ -48,6 +48,7 @@ import org.tenshu.sync.RelayRouteUnsupportedError
 import org.tenshu.sync.SyncLogResponse
 import org.tenshu.sync.TombstonesResponse
 import org.tenshu.sync.common.ContentBlobStore
+import org.tenshu.sync.common.ContentRefusal
 import org.tenshu.sync.common.ContentRefusedException
 import org.tenshu.sync.common.SyncGate
 import org.tenshu.sync.common.SyncManager
@@ -261,13 +262,19 @@ class SyncScheduler(
     private val backgroundLiveness: BackgroundLiveness? = null,
     /**
      * Run once on each locked→enabled edge (the realm just unlocked / finished autoloading its
-     * keys), before the tick's drain/pull. Production wiring points this at
-     * [SyncObserver.reemitPendingLockedWork] so Syncable saves / file-content emits that were held
-     * while the realm was locked (`!isEnabled()`) are replayed the moment keys become available —
-     * otherwise a file saved during the startup/lock window is stranded local forever. Serialised
-     * under [tickMutex] (it runs inside [tickOnce]). Default no-op for test/legacy wirings.
+     * keys), before the tick's drain/pull. Production wiring (`initSyncService`) replays what was
+     * held while the realm was locked (`!isEnabled()`), across every client session: the held
+     * Syncable saves are sealed first ([SessionSyncObservers.sealHeldSaves]), then the held
+     * file-content emits go ([SyncObserver.replayHeldContent]). Without it a file saved during the
+     * startup/lock window is stranded local forever. Serialised under [tickMutex] (it runs inside
+     * [tickOnce]). Default no-op for test/legacy wirings.
+     *
+     * Returns whether the edge was consumed. ⚠ `false` leaves the latch armed: the hook runs again
+     * on the next enabled tick, and this tick carries on without it and without its content drain
+     * (step 1c). The production hook answers `false` when a session's emit consumer did not seal
+     * its held saves within the bound.
      */
-    private val onEnabled: suspend () -> Unit = {},
+    private val onEnabled: suspend () -> Boolean = { true },
     /**
      * Push file content the metered **content** gate deferred, returning how many emits are still
      * waiting (`sync-metered-plane-split.md` §4). Production wiring points this at
@@ -307,6 +314,10 @@ class SyncScheduler(
     private val contentPlaneWaitRemaining: () -> Long = { 0L },
     /** Half-open that wait (`SyncObserver.retryContentPlane`) — see [retryContentPlaneNow]. */
     private val retryContentPlane: () -> Unit = {},
+    /** End every realm's content entitlement hold (`SyncObserver.retryContentEntitlement`). */
+    private val retryContentEntitlement: () -> Unit = {},
+    /** Once per elapsed personal hold (`SyncObserver.takeContentEntitlementRecovery`). */
+    private val takeContentEntitlementRecovery: () -> Boolean = { false },
     /**
      * How many file-content emits the metered gate is currently holding — the figure the
      * *"Waiting for Wi-Fi. N files"* banner reports, and the one that keeps the drain-liveness
@@ -349,8 +360,9 @@ class SyncScheduler(
 
     private var syncJob: Job? = null
 
-    // Tracks the realm's enabled state across ticks so [onEnabled] fires exactly once per
-    // locked→enabled transition (and re-arms on a re-lock). See [tickOnce].
+    // Tracks the realm's enabled state across ticks so [onEnabled] fires on each locked→enabled
+    // transition, and again on every following tick until it reports the edge consumed (and
+    // re-arms on a re-lock). `false` while the edge is unconsumed. See [tickOnce].
     private var enabledLatch: Boolean = false
 
     // Reconnect detection for the eager re-drive of stranded writes (proposal §6a): the relay
@@ -858,6 +870,7 @@ class SyncScheduler(
      */
     fun notifyEntitlementCredentialChanged() {
         entitlementBackoff.reset()
+        retryContentEntitlement()
         wakeSignal.wake()
     }
 
@@ -1038,10 +1051,11 @@ class SyncScheduler(
         }
         // Locked→enabled edge: replay any work held while the realm was locked (saves/content
         // emits the `!isEnabled()` guards deferred) before this tick drains, so a file saved
-        // during the startup/lock window syncs instead of being stranded local. Once per edge.
+        // during the startup/lock window syncs instead of being stranded local. Until it reports
+        // the edge consumed, the hook runs again on the next tick.
         if (!enabledLatch) {
             enabledLatch = true
-            onEnabled()
+            if (!onEnabled()) enabledLatch = false
         }
 
         // Drop references to blocks whose rows are gone, BEFORE anything reads the queues.
@@ -1223,7 +1237,10 @@ class SyncScheduler(
         // A pending "Sync now over cellular" override: one content drain past the closed
         // metered gate. It does not unblock the tick — the tick is never metered-gated — only
         // the deferred *content* the gate is actually holding (§4).
-        val forced = forceDrainRequested.compareAndSet(expect = true, update = false)
+        // ⚠⚠ Consumed only by a tick that runs the content drain. While the unlock edge is not
+        // consumed step 1c is skipped, and taking the override here would log it as used with
+        // nothing uploaded: it stays set for the tick that drains.
+        val forced = enabledLatch && forceDrainRequested.compareAndSet(expect = true, update = false)
         if (forced) {
             println("SyncScheduler: consuming the forceDrainOnce override — uploading deferred content over the metered network")
         }
@@ -1356,7 +1373,10 @@ class SyncScheduler(
         // spent immediately rather than a window later; and at the *probing boundary*
         // (`isBlocked && !isBackingOff`), so the existing geometric window rate-limits it — an
         // unentitled device costs one extra request per 2 min, not one per tick.
-        if (entitlementBackoff.isBlocked && !entitlementBackoff.isBackingOff()) {
+        // ⚠ The content hold's probe counts too: a content-only backlog never blocks the block drain's
+        // backoff, so without it the row that would end the refusal is left to the bulk replay.
+        val contentProbeDue = takeContentEntitlementRecovery()
+        if (contentProbeDue || (entitlementBackoff.isBlocked && !entitlementBackoff.isBackingOff())) {
             recoverEntitlementBeforeProbing()
         }
 
@@ -1423,7 +1443,11 @@ class SyncScheduler(
             // it after the *first* rejection, but only this keeps the next tick from re-attempting
             // the whole journal a second later. Both halves are needed — the latch bounds one pass,
             // the backoff bounds the sequence of passes.
-            if (!storageBackoff.isBackingOff()) {
+            // ⚠⚠ And skipped while the unlock edge is not consumed ([onEnabled] answered `false`): a
+            // content held under the lock is also in this journal, and its row may be among the
+            // saves a session has not sealed yet. Draining it here would send bytes ahead of their
+            // row, which is the one thing the unconsumed edge is holding back.
+            if (!storageBackoff.isBackingOff() && enabledLatch) {
                 val emittedBefore = contentEmittedTotal()
                 drainDeferredContent(forceContent, ::publishUploadProgress)
                 // ⚠ Uploaded, not resolved: a pass whose every PUT failed resolves every entry too.
@@ -1732,6 +1756,7 @@ class SyncScheduler(
         // tick) leaves `previousOnline` untouched.
         if (previousOnline == false && tickOnline == true) {
             entitlementBackoff.reset()
+            retryContentEntitlement()
             // The network came back: a content plane waiting out the outage tries again (§5.7).
             retryContentPlane()
             wakeSignal.wake()
@@ -2057,9 +2082,20 @@ class SyncScheduler(
      * its own ownerId stream, isolated from the personal one. Failed pushes stay
      * queued for the next tick.
      */
+    /** Test seam: end [realmId]'s refusal window. */
+    internal fun resetSharedRealmBackoffForTest(realmId: String) {
+        realmRegistry?.runtimeFor(realmId)?.let { sharedRealmBackoff[it.context.deviceId]?.onCleared() }
+    }
+
     internal suspend fun drainSharedRealms() {
         val registry = realmRegistry ?: return
+        // A device that started locked could not open its realms until now.
+        registry.restoreMissingRealms()
+        registry.resumeEndedRealms()
         registry.sharedRuntimesWithRelay().forEach { runtime ->
+            // A realm that refused this device's token refuses its pushes too. Restore brings such a
+            // realm back on every start, so without this each queued block is a doomed request per tick.
+            if (sharedRealmBackoff[runtime.context.deviceId]?.isBackingOff() == true) return@forEach
             val relay = runtime.relay ?: return@forEach
             val ref = sharedPendingBlocksRef(runtime.context.ownerId)
             val pending = executionContext.database.getArrayData(ref) ?: return@forEach
@@ -2074,22 +2110,73 @@ class SyncScheduler(
                 // more under the identity it was registered with.
                 if (registry.runtimeFor(runtime.context.ownerId) !== runtime) break
                 val block = data as SyncBlock
-                // The edges the emit fixed from this block's payload. ⚠ None yet: a shared realm's
-                // `SharedFile` declares no content edges until it has a tombstone path (§10.12 Q6).
-                // Read anyway, so the day one does, this path is not the one that forgets.
+                // The edges the emit fixed from this block's payload: a shared file's, once its realm reclaims
+                // (`shared-realm-lifecycle.md` §4.2), and none before.
                 // ⭐ Under this realm's keyed property tags (B3 wire spec §11). No key ⇒ stays queued.
                 val edges = sharedPropertyTags
                     .wireEdges(block, PendingBlockEdgeStore(executionContext).edgesOf(block.blockId.get()))
                     ?: continue
-                val result = relay.pushBlock(block, edges)
-                if (result is org.tenshu.core.TResult.Success) {
-                    retireBlock(ref, block)
-                } else if (result is org.tenshu.core.TResult.Failure<*>) {
-                    val doomed = TenshuException(result.error)
-                    if (doomed.isEntitlementRejection() || doomed.isRelayUnauthorized()) break
+                when (val outcome = pushSharedResolving(registry, runtime.context.ownerId, relay, block, edges)) {
+                    SharedPush.Accepted, SharedPush.Dropped -> retireBlock(ref, block)
+                    SharedPush.Held -> Unit
+                    is SharedPush.Failed -> {
+                        val doomed = TenshuException(outcome.error)
+                        // §6.2: an owner device that has not heard of a stop learns it from the refusal.
+                        if (doomed.isRealmStoppedRejection()) registry.onRealmStopped(runtime.context.ownerId)
+                        if (doomed.isEntitlementRejection() || doomed.isRelayUnauthorized()) break
+                    }
                 }
             }
         }
+    }
+
+    /** What one push of a shared realm's queued block came to. */
+    private sealed interface SharedPush {
+        data object Accepted : SharedPush
+
+        /** Its content is freed and has no personal source: the block goes, and the row stays as it was (§4.6). */
+        data object Dropped : SharedPush
+
+        /** Refused for now (a revive that did not verify, or a copy that could not be made): stays queued. */
+        data object Held : SharedPush
+
+        data class Failed(val error: org.tenshu.core.TError) : SharedPush
+    }
+
+    /**
+     * Pushes a shared realm's block and, on `409 content_freed`, revives the freed content from the personal manifest
+     * and pushes once more (`shared-realm-lifecycle.md` §4.6). ⚠⚠ Never through [freedContentResolver], which deletes a
+     * row it holds no bytes for: an owner holds none at a shared path.
+     */
+    private suspend fun pushSharedResolving(
+        registry: RealmRegistry,
+        realmId: String,
+        relay: org.tenshu.sync.common.SyncRelay,
+        block: SyncBlock,
+        edges: List<org.tenshu.core.common.content.ContentEdge>,
+    ): SharedPush {
+        var revive = emptyList<org.tenshu.sync.common.RevivedContent>()
+        repeat(2) {
+            when (val outcome = relay.pushEdged(block, edges, revive)) {
+                org.tenshu.sync.common.PushOutcome.Accepted -> return SharedPush.Accepted
+                is org.tenshu.sync.common.PushOutcome.Failed -> return SharedPush.Failed(outcome.error)
+                is org.tenshu.sync.common.PushOutcome.Refused -> when (val refusal = outcome.refusal) {
+                    is ContentRefusal.ReviveIncomplete -> return SharedPush.Held
+                    is ContentRefusal.ContentFreed -> {
+                        val files = registry.sharedRealmFiles ?: return SharedPush.Held
+                        revive = when (val revived = files.reviveFor(realmId, refusal.contentIds)) {
+                            is SharedRealmFiles.Revive.Revived -> revived.contents
+                            SharedRealmFiles.Revive.NotNow -> return SharedPush.Held
+                            SharedRealmFiles.Revive.Unsourced -> {
+                                println("SyncScheduler: freed shared content has no personal source; its block is dropped")
+                                return SharedPush.Dropped
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return SharedPush.Held
     }
 
     /**
@@ -2107,7 +2194,14 @@ class SyncScheduler(
         relay: SyncRelay,
         registry: RealmRegistry,
     ) {
-        if (realm.masterKeyPair == null) return
+        if (realm.masterKeyPair == null) {
+            // A member's kept key no longer means the relay knows it (a wiped relay, say). A revoked
+            // member is refused here too, and the backoff that called this bounds the asking.
+            registry.readmitMember(realm.ownerId)
+            // ⚠⚠ Only asks. Beside the tick, because ending the share takes the grant lock.
+            registry.onMemberRefused(realm.ownerId)
+            return
+        }
         runCatchingCancellable {
             OwnerRealmDevice.admitSelf(
                 cryptoManager, realm, relay,
@@ -2136,7 +2230,8 @@ class SyncScheduler(
             // backoff, no health signal and no log — retries at full tick cadence forever: the
             // same shape as the measured personal storm (41 req/min for 31 h), on a path nothing
             // watches.
-            val backoff = sharedRealmBackoff.getOrPut(runtime.context.ownerId) {
+            // ⚠ By the realm-local device id, so a new invitation (a new device key) starts with no window.
+            val backoff = sharedRealmBackoff.getOrPut(runtime.context.deviceId) {
                 RejectionBackoff(nowMs)
             }
             if (backoff.isBackingOff()) return@forEach

@@ -1,6 +1,6 @@
 # Drive Upload Progress — "Uploading 3 of 12" instead of a permanent "Syncing…"
 
-**Status:** Draft v0.8 (2026-09-05). **P1** (§6) · **P3 partial** (§7) · **P2** (§8) · **P4a** (§10) · **P6** (§11) · **P5** (§12) · **P7 mechanism built + OFF** (§13) · **P8** (§14 banner + §14.1 Control's notification + §14.2 iOS, which never had the defect + §14.3 run-level figures, device-verified) · **P9** (§14.4 — the byte figure, gallery source only; §14.3's first open finding). Remaining: enabling P7 (needs the platform-init split, §13); P4b — which §11 substantially devalued; the other three media providers' sizes (§14.4 *Not covered*).
+**Status:** Draft v0.8 (2026-09-05). **P1** (§6) · **P3 partial** (§7) · **P2** (§8) · **P4a** (§10) · **P6** (§11) · **P5** (§12) · **P7 built and on for Control on every host** (§13; [`sync-runtime-process-owner.md`](sync-runtime-process-owner.md)) · **P8** (§14 banner + §14.1 Control's notification + §14.2 iOS, which never had the defect + §14.3 run-level figures, device-verified) · **P9** (§14.4 — the byte figure, gallery source only; §14.3's first open finding). Remaining: P4b — which §11 substantially devalued; the other three media providers' sizes (§14.4 *Not covered*).
 
 Follow-on to [`sync-metered-plane-split.md`](sync-metered-plane-split.md), which made the metered
 gate hold *file content* rather than the metadata plane and, in doing so, created the durable
@@ -183,6 +183,11 @@ still gets its **own** observer, and that omitting the holder preserves the prev
 exactly — so the ~15 existing test call sites and the JS runtime are unaffected.
 
 ### ⚠ Not finished: the runtime still dies with the session that elected it
+
+⚠ **Resolved since, by P7** (§13): Control builds the engine on its system session on every host,
+and re-election by an app session was deleted ([`sync-runtime-process-owner.md`](sync-runtime-process-owner.md)
+§16). The engine is `SyncEngine` and its holder `SyncEngineHolder` since then. What follows is the
+state of 2026-08-02.
 
 The runtime runs on its electing session's scope. When that client disconnects, the scheduler stops
 process-wide — strictly worse than the N-schedulers behaviour it replaces — so `SyncRuntime.isAlive()`
@@ -418,6 +423,13 @@ Android-only, and no wire, schema or storage-format change.
 upload pass at the same time, which the emulator will not produce naturally; the decision function
 is unit-covered and the rendering is a `getString`. Worth a look during the next real-device pass.
 ## 13. P7 — the mechanism, and a measured blocker (2026-08-03)
+
+⚠ **Now on.** The split this section asks for was built, and the system session is on for Control
+on desktop, the Hub, Android and iOS; the iOS route-1 apps keep it off, by design. The engine is
+built on it, and re-election by an app session was deleted. All of it is in
+[`sync-runtime-process-owner.md`](sync-runtime-process-owner.md) (§10 the split, §11 desktop and
+the Hub, §13 Android, §14 iOS, §16 the deletions). The rest of this section is the state of
+2026-08-03.
 
 The client-independent `ExecutionContext` is **built, tested and off**. Landing it dormant rather
 than red, because the interesting output of this attempt is the measurement.

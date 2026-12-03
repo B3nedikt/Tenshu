@@ -63,3 +63,14 @@ class RetiredRealmKeys(
     val keys: SyncCryptoManager.DerivedKeys,
     val retiredAtMs: Long,
 )
+
+/**
+ * This device's own key inside one shared realm, as kept at rest.
+ *
+ * @property admitted whether the relay has accepted this key for the realm. A key is stored before
+ *   its first admission, so a failed one can be retried after a restart.
+ */
+class RealmDeviceKey(
+    val keyPair: SyncCryptoManager.KeyPair,
+    val admitted: Boolean,
+)

@@ -68,6 +68,8 @@ struct RenameSheet: View {
             return "An item with this name already exists here."
         case RenameFileDialogViewModel.companion.ERROR_NAME_HAS_SEPARATOR:
             return "A name cannot contain a slash (/). Use Move to put the item in another folder."
+        case RenameFileDialogViewModel.companion.ERROR_NAME_IS_RESERVED:
+            return "An item or the folder it's in can't be named “.” or “..”."
         case RenameFileDialogViewModel.companion.ERROR_STILL_SYNCING:
             return "This item is still syncing to this device. Try again shortly."
         case RenameFileDialogViewModel.companion.ERROR_MOVE_NEEDS_LOCAL_BYTES:

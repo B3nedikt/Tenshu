@@ -26,7 +26,7 @@ import kotlin.test.assertNull
 class EntitlementTokenClientTest {
 
     // The provider only peeks `exp` (unverified) for cache TTL, so any signer works for test tokens.
-    private fun tokenWithExp(expSec: Long, ownerId: String = "owner-1"): String =
+    private fun tokenWithExp(expSec: Long, ownerId: String? = "owner-1"): String =
         encodeEntitlementToken(
             EntitlementTokenClaims(
                 ownerId = ownerId,
@@ -278,6 +278,113 @@ class EntitlementTokenClientTest {
         repeat(3) { provider.token() }
 
         assertEquals(1, fake.calls)
+    }
+
+    /**
+     * ⚠⚠ Commerce mints for the account's **live** owner, and a sign-in from a new realm moves that
+     * owner while the account's other devices stay in the old realm, session intact. Such a device
+     * is handed a token for a realm it is not in. The relay refuses every write carrying it and never
+     * consults the proof header, so presenting it locks out a device whose record would be accepted.
+     */
+    @Test
+    fun aTokenForAnotherOwner_isNotPresented_andCostsOneFetch() = runTest {
+        val fake = CountingTokenClient { tokenWithExp(expSec = 100_000L, ownerId = "live-owner") }
+        val provider = CachingEntitlementTokenProvider(
+            client = fake,
+            ownerIdProvider = { "superseded-owner" },
+            emailProvider = { null },
+            nowEpochSec = { 1_000L },
+        )
+
+        repeat(5) { assertNull(provider.token(), "a token bound to another owner must not be sent") }
+
+        assertEquals(1, fake.calls, "every write must not re-ask commerce for the same answer")
+    }
+
+    /** The refusal to present is not a verdict for the token's 72 hours: a re-bind must recover. */
+    @Test
+    fun aTokenForAnotherOwner_isAskedForAgain_soARebindRecovers() = runTest {
+        var now = 1_000L
+        var liveOwner = "live-owner"
+        val fake = CountingTokenClient { tokenWithExp(expSec = 100_000L, ownerId = liveOwner) }
+        val provider = CachingEntitlementTokenProvider(
+            client = fake,
+            ownerIdProvider = { "this-owner" },
+            emailProvider = { null },
+            nowEpochSec = { now },
+        )
+        assertNull(provider.token())
+
+        liveOwner = "this-owner"
+        now += 3_600L
+
+        assertEquals(
+            tokenWithExp(expSec = 100_000L, ownerId = "this-owner"),
+            provider.token(),
+            "within the hour the device must pick up a token that is now its own",
+        )
+    }
+
+    /**
+     * ⚠ An about-to-expire token is a risk here: a relay whose clock runs ahead answers it with a final
+     * `402` and never reads the proof. Once the account has moved, the signed record is the credential.
+     */
+    @Test
+    fun anOwnTokenInItsRefreshWindow_givesWayToTheRecord_onceCommerceMintsForAnotherOwner() = runTest {
+        var now = 0L
+        var liveOwner = "owner-1"
+        val fake = CountingTokenClient { tokenWithExp(expSec = 10_000L, ownerId = liveOwner) }
+        val provider = CachingEntitlementTokenProvider(
+            client = fake,
+            ownerIdProvider = { "owner-1" },
+            emailProvider = { null },
+            nowEpochSec = { now },
+            refreshSkewSec = 100L,
+        )
+        provider.token()
+
+        liveOwner = "new-owner"
+        now = 9_950L
+
+        repeat(3) { assertNull(provider.token()) }
+        assertEquals(2, fake.calls, "the refresh window must not turn into one fetch per write")
+    }
+
+    /** A queue draining through the record would otherwise POST `/token` once per block. */
+    @Test
+    fun aFailedRecheck_keepsHolding_ratherThanAskingOnEveryWrite() = runTest {
+        var now = 1_000L
+        var reachable = true
+        val fake = CountingTokenClient {
+            if (reachable) tokenWithExp(expSec = 100_000L, ownerId = "live-owner") else null
+        }
+        val provider = CachingEntitlementTokenProvider(
+            client = fake,
+            ownerIdProvider = { "this-owner" },
+            emailProvider = { null },
+            nowEpochSec = { now },
+        )
+        assertNull(provider.token())
+
+        reachable = false
+        now += 3_600L
+
+        repeat(5) { assertNull(provider.token()) }
+        assertEquals(2, fake.calls, "one failed recheck, then the hold again")
+    }
+
+    /** ⚠ A blinded token carries no `sub`; the relay accepts it, so the client must keep sending it. */
+    @Test
+    fun aTokenWithNoOwnerClaim_isStillPresented() = runTest {
+        val blinded = tokenWithExp(expSec = 100_000L, ownerId = null)
+        val provider = CachingEntitlementTokenProvider(
+            client = CountingTokenClient { blinded },
+            ownerIdProvider = { "owner-1" },
+            emailProvider = { null },
+            nowEpochSec = { 1_000L },
+        )
+
+        assertEquals(blinded, provider.token())
     }
 
     private class CountingTokenClient(private val supply: () -> String?) : EntitlementTokenClient {

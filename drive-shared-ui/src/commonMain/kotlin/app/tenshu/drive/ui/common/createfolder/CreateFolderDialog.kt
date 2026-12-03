@@ -23,6 +23,7 @@ import app.tenshu.drive.shared.resources.Res
 import app.tenshu.drive.shared.resources.create_folder_dialog_confirm
 import app.tenshu.drive.shared.resources.create_folder_dialog_dismiss
 import app.tenshu.drive.shared.resources.create_folder_dialog_error_failed
+import app.tenshu.drive.shared.resources.create_folder_dialog_error_name_reserved
 import app.tenshu.drive.shared.resources.create_folder_dialog_error_name_separator
 import app.tenshu.drive.shared.resources.create_folder_dialog_error_name_taken
 import app.tenshu.drive.shared.resources.create_folder_dialog_error_storage
@@ -44,7 +45,9 @@ import org.koin.core.parameter.parametersOf
 @Composable
 fun CreateFolderDialog(
     onDismissRequest: () -> Unit,
-    folderPath: String = FileModel.Root.path
+    folderPath: String = FileModel.Root.path,
+    /** Called with the new folder's path once it exists, before the dialog closes. */
+    onCreated: (path: String) -> Unit = {},
 ) {
     val viewModel: CreateFolderDialogViewModel =
         koinViewModel(key = folderPath, parameters = { parametersOf(folderPath) })
@@ -56,6 +59,10 @@ fun CreateFolderDialog(
     LaunchedEffect(uiState.created) {
         if (uiState.created) {
             focusManager.clearFocus()
+            uiState.createdPath?.let(onCreated)
+            // The view model outlives this dialog (it is keyed by folder), so a reopened dialog
+            // would otherwise find `created` still set and close — or reopen the old folder — at once.
+            viewModel.consumeCreated()
             onDismissRequest()
         }
     }
@@ -139,6 +146,9 @@ fun CreateFolderDialogContent(
 
                         CreateFolderDialogViewModel.ERROR_NAME_HAS_SEPARATOR ->
                             stringResource(Res.string.create_folder_dialog_error_name_separator)
+
+                        CreateFolderDialogViewModel.ERROR_NAME_IS_RESERVED ->
+                            stringResource(Res.string.create_folder_dialog_error_name_reserved)
 
                         CreateFolderDialogViewModel.ERROR_INSUFFICIENT_STORAGE ->
                             stringResource(Res.string.create_folder_dialog_error_storage)

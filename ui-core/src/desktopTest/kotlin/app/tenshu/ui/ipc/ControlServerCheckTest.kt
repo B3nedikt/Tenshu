@@ -1,8 +1,11 @@
 package app.tenshu.ui.ipc
 
 import java.io.File
+import java.net.StandardProtocolFamily
+import java.nio.channels.SocketChannel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -82,6 +85,56 @@ class ControlServerCheckTest {
             val jdk = Regex("""val FFM_JDK = (\d+)""").find(gradle)?.groupValues?.get(1)?.toInt()
             assertTrue(jdk != null && jdk >= 22, "${app.name}: FFM_JDK >= 22, got $jdk")
             assertTrue("javaHome = it" in gradle, "${app.name}: jpackage must bundle the FFM_JDK runtime (javaHome)")
+        }
+    }
+
+    /**
+     * ⚠⚠ Each OS has its own check. A two-way branch on "is this Windows" used to send Linux to the
+     * macOS one, which attests nothing there, so every packaged Linux app would refuse the genuine Control.
+     */
+    @Test
+    fun eachOsGetsItsOwnServerCheck_andAnUnknownOsGetsNone() {
+        val teams = setOf("752LWAZMKZ")
+        assertIs<ControlServerCheck.LinuxServerVerifier>(ControlServerCheck.verifierFor("Linux", teams))
+        assertIs<ControlServerCheck.MacServerVerifier>(ControlServerCheck.verifierFor("Mac OS X", teams))
+        assertIs<ControlServerCheck.WindowsServerVerifier>(ControlServerCheck.verifierFor("Windows 11", teams))
+        val none = assertIs<ControlServerCheck.UncheckableServer>(ControlServerCheck.verifierFor("FreeBSD", teams))
+        SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
+            val credential = none.verify(channel)
+            assertEquals(false, credential.verified)
+            assertTrue("FreeBSD" in credential.reason)
+        }
+    }
+
+    @Test
+    fun onLinuxOnlyControlsInstallDirectoryMayServeTheSocket() {
+        assertTrue(ControlServerCheck.linuxPolicy.admits(ControlServerCheck.LINUX_CONTROL_DIRECTORY))
+        // Any other installed app of ours, Drive included, must not serve ipc.sock.
+        for (other in listOf("drive", "Control", "control2", "")) {
+            assertEquals(false, ControlServerCheck.linuxPolicy.admits(other), other)
+        }
+    }
+
+    /** ⚠ A different name on Control's side refuses every genuine Control. Read from its own file, not copied. */
+    @Test
+    fun theLinuxDirectoryIsTheOneControlAdmitsItselfUnder() {
+        val peers = File("../control-shared-logic/src/desktopMain/kotlin/app/tenshu/control/data/FirstPartyDesktopPeers.kt").readText()
+        val directory = Regex("""LINUX_CONTROL_DIRS: Set<String> = setOf\("([^"]+)"\)""").find(peers)?.groupValues?.get(1)
+        assertEquals(directory, ControlServerCheck.LINUX_CONTROL_DIRECTORY)
+    }
+
+    /**
+     * ⚠⚠ This module's tests run on a JDK without `java.lang.foreign`. The Linux check must load and
+     * answer "not verified" there, not fail class initialisation: a NoClassDefFoundError here would
+     * surface in whatever test first touched the transport, far from its cause.
+     */
+    @Test
+    fun theLinuxCheckLoadsAndRefusesWithoutThrowing_whateverThisJvmCanDo() {
+        SocketChannel.open(StandardProtocolFamily.UNIX).use { unconnected ->
+            val credential = ControlServerCheck.linuxVerifier().verify(unconnected)
+            assertEquals(false, credential.verified)
+            assertEquals(null, credential.appId)
+            assertTrue("the server is not Tenshu Control" in credential.reason, credential.reason)
         }
     }
 }

@@ -1,5 +1,7 @@
 package app.tenshu.mia
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.Window
@@ -30,6 +32,8 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
 // desktop module (listed after the client modules → wins) makes the M5 onboarding gate
 // durable.
 fun main() {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
     startKoin {
         modules(miaModules() + listOf(miaClientModule, miaPlatformClientModule) + miaDesktopModule())
     }
@@ -53,7 +57,9 @@ fun main() {
                 LocalLifecycleOwner provides savedStateRegistryOwner,
             ) {
                 TenshuTheme {
-                    App()
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App()
+                    }
                 }
             }
         }

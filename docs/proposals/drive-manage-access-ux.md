@@ -1,6 +1,6 @@
 # Drive Manage access — CI-4 UX + implementation handoff
 
-**Status:** Handoff v0.4 (2026-06-12). **§11 (2026-11-17): one *Share* entry — the
+**Status:** Handoff v0.4 (2026-06-12). **§10.4 (2026-11-27): people are drawn with the photo on your own Contacts card, else initials.** **§11 (2026-11-17): one *Share* entry — the
 folder is shared on the first add; the separate *Manage access* row is gone.** **CI-4a (§§2–4) and CI-4b (§5) both shipped
 2026-06-12 — CI-4 complete** (Android manual pass pending). **§10 (Manage access
 screen restructure) supersedes the §2.1 sheet** — pinned same day, shipped as its own
@@ -390,6 +390,56 @@ methods), `HomeScreen`/`FilesScreen`/`FolderScreen`/`App.kt` FilePreview entry
 `manage_access_status_accepted_confirm`; drop the now-dead section-header keys).
 `ManageAccessViewModelTest` unchanged; `FileActionsBottomSheetTest` gains a
 manage-access navigation case.
+
+### 10.4 How a person is drawn — your own card's photo, else initials (2026-11-27)
+
+**Decision:** a member, an invitee and a grant-picker row are drawn the way the platforms'
+own share sheets draw people: the **photo on the user's own Contacts card** for that person
+when it has one, otherwise a **monogram** of up to two initials. iOS used to draw the
+`person.crop.circle` symbol for everyone and Android a one-letter circle. *You* keeps its
+symbol: you have no card of your own to take a photo from.
+
+**⚠⚠ The photo is local, and it is never the person's own.** It is the `PersonAvatar` row
+the user's Contacts app already holds (an imported card's `PHOTO`, or one they set), read
+from this device's replica. Nothing is sent or fetched: the invitation handshake still
+carries only a claimed name and keys (threat model A24/A25), and this adds **no wire field,
+no schema change, no relay data**. So a contact made only by a handshake shows initials
+until the user gives their card a photo. Sending a profile photo in the handshake was the
+alternative and is rejected here: it is a reshape (House Rule 9), a new A24 surface (a
+peer-chosen image rendered on the owner's screen), and it would show a picture the user
+never chose for that person.
+
+**How it resolves.** `ContactsRepository.contactPhotos(personIds)` reads only the asked-for
+rows (`personId oneOf …`) of `ContactService.avatars`, never the whole address book's
+photos, and leaves out an empty or over-`MAX_IMAGE_BYTES` image. The view model maps a
+member's or invitee's key to a `personId` from the same `connectedContacts()` read that
+names them (`ManageAccessUiState.contactPersonIds`, over **every** key of each contact, so a
+merged contact's second key resolves too) — so **the photo follows the name**: a row that
+shows your name for someone shows your photo of them, and one that does not, does not. The
+monogram tint is keyed on the `personId` when there is one, so a person keeps the colour
+Contacts gives them on Compose (iOS draws every monogram in one tint, as Contacts' iOS
+shell does).
+
+**Whose photos, and when.** Only the people the screen draws: members and invitees always,
+the grant picker's contacts only once it is opened — a photo is up to 256 KiB, so the
+whole connected-contacts list is never held for a picker nobody opened. They are read when
+that set of people changes and again on every `SCREEN_RECHECK_MS` pass, so a photo set,
+replaced or cleared while the screen is open (by the user, or arriving by sync) shows
+within a recheck. A re-read that returns the same bytes keeps the old array, so it changes
+no state: nothing recomposes and nothing re-decodes. `contactPhotosVersion` moves only on a
+real change. ⚠ A failed read is not remembered as "no photos"; the next one tries again.
+
+**One drawing, one rule.** Compose draws with `:ui-core`'s `PersonAvatar`, which Contacts'
+`ContactAvatar` now delegates to (Contacts' own decoder fork is gone; the decode is
+`:ui-core`'s `decodeToImageBitmap`, off the UI thread). A small main-thread LRU of decoded
+bitmaps keyed by content (`AvatarBitmaps`) makes a photo decoded before draw in the first
+frame, and remembers bytes that do not decode, so desktop's ImageIO helper is spawned once
+for them, not per recomposition. The initials rule is `personInitials` in
+`:contact-service-common`, which Drive's iOS shell reaches through
+`DriveShareSurface.initials`. ⚠ iOS never decodes in a `body`: `ManageAccessModel` takes the
+photos (`DriveShareSurface.photoData`, `NSData`) only when `contactPhotosVersion` moves, and
+builds downsampled `UIImage`s off the main thread with `CGImageSourceCreateThumbnailAtIndex`.
+⚠ Contacts' iOS shell still has its own Swift copy of the initials rule.
 
 ## 11. One Share entry — the folder is shared on the first add (2026-11-17)
 

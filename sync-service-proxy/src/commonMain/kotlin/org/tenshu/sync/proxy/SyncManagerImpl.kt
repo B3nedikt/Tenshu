@@ -31,6 +31,7 @@ import org.tenshu.core.common.util.nextSecureRandomBytes
 import org.tenshu.core.common.util.pbkdf2Sha512
 import org.tenshu.core.core.TContext
 import org.tenshu.core.security.SyncCryptoManager
+import org.tenshu.sync.common.RealmDeviceKey
 import org.tenshu.sync.common.AdmissionCapabilityCert
 import org.tenshu.sync.common.FirstPullMarker
 import org.tenshu.sync.common.SyncManager
@@ -689,6 +690,77 @@ class SyncManagerImpl(
         return derived
     }
 
+    override fun realmDeviceKey(realmId: String): RealmDeviceKey? =
+        identityLock.withLock { readRealmDeviceKeys()[realmId] }
+
+    override fun storeRealmDeviceKey(realmId: String, keyPair: SyncCryptoManager.KeyPair, admitted: Boolean) {
+        identityLock.withLock {
+            val keys = readRealmDeviceKeys()
+            keys[realmId] = RealmDeviceKey(keyPair, admitted)
+            writeRealmDeviceKeys(keys)
+        }
+    }
+
+    override fun removeRealmDeviceKey(realmId: String) {
+        identityLock.withLock {
+            val keys = readRealmDeviceKeys()
+            if (keys.remove(realmId) != null) writeRealmDeviceKeys(keys)
+        }
+    }
+
+    override fun getOrStoreRealmDeviceKey(
+        realmId: String,
+        mint: () -> SyncCryptoManager.KeyPair,
+    ): RealmDeviceKey = identityLock.withLock {
+        val keys = readRealmDeviceKeys()
+        keys[realmId] ?: RealmDeviceKey(mint(), admitted = false).also {
+            keys[realmId] = it
+            writeRealmDeviceKeys(keys)
+        }
+    }
+
+    override fun markRealmDeviceKeyAdmitted(realmId: String, publicKey: ByteArray) {
+        identityLock.withLock {
+            val keys = readRealmDeviceKeys()
+            val current = keys[realmId] ?: return
+            if (current.admitted || !current.keyPair.publicKey.contentEquals(publicKey)) return
+            keys[realmId] = RealmDeviceKey(current.keyPair, admitted = true)
+            writeRealmDeviceKeys(keys)
+        }
+    }
+
+    /**
+     * ⚠⚠ Each entry names the identity it belongs to. A writer that read this slot just before
+     * "Forget this device" can put it back afterwards, and those keys must then mean nothing: a new
+     * identity reusing one would inherit a device id the relay already admitted (T-GR-05).
+     */
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun realmKeyIdentityTag(): String =
+        "${residentOwnerId.orEmpty()}|${Base64.encode(currentDeviceIdentity().signingKeyPair.publicKey)}"
+
+    private fun writeRealmDeviceKeys(keys: Map<String, RealmDeviceKey>) {
+        val tag = realmKeyIdentityTag()
+        storageDelegate.storeSecret(
+            Keys.REALM_DEVICE_KEYS,
+            keys.entries.joinToString("\n") { (id, key) ->
+                "$id\t$tag\t${encodeDeviceSigningKeyPair(key.keyPair)}\t${if (key.admitted) 1 else 0}"
+            },
+        )
+    }
+
+    /** One slot for all realms, so [Keys.CUSTODY_SLOTS] can clear them without listing them. */
+    private fun readRealmDeviceKeys(): MutableMap<String, RealmDeviceKey> {
+        val tag = realmKeyIdentityTag()
+        val keys = linkedMapOf<String, RealmDeviceKey>()
+        storageDelegate.getSecret(Keys.REALM_DEVICE_KEYS)?.lineSequence()?.forEach { line ->
+            val parts = line.split('\t')
+            if (parts.size != 4 || parts[1] != tag) return@forEach
+            val pair = decodeDeviceSigningKeyPair(parts[2]) ?: return@forEach
+            keys[parts[0]] = RealmDeviceKey(pair, admitted = parts[3] == "1")
+        }
+        return keys
+    }
+
     /** A4 keypair → `Base64(pub)|Base64(priv)`, for the SecureStorageDelegate secret bucket. */
     @OptIn(ExperimentalEncodingApi::class)
     private fun encodeDeviceSigningKeyPair(pair: SyncCryptoManager.KeyPair): String =
@@ -964,7 +1036,10 @@ class SyncManagerImpl(
         // The full custody bucket. ⚠⚠ Shared with iOS `wipeDeviceState` by *construction*, not by
         // comment: two hand-maintained lists drift. One definition, both callers — see
         // [Keys.CUSTODY_SLOTS].
-        Keys.CUSTODY_SLOTS.forEach { key -> runCatching { storageDelegate.remove(key) } }
+        // Under the lock, so a realm-key write cannot read the slot before this and rewrite it after.
+        identityLock.withLock {
+            Keys.CUSTODY_SLOTS.forEach { key -> runCatching { storageDelegate.remove(key) } }
+        }
         // ⚠⚠ The reset runs on every platform, a store wiped a moment ago included: between the
         // wipe and here a pull tick can write a non-zero cursor into the fresh store, and this is
         // what closes that window. Only a handle that no longer serves (the iOS shared store after
@@ -1037,6 +1112,8 @@ class SyncManagerImpl(
         storageDelegate.remove(Keys.RECOVERY_PHRASE)
         storageDelegate.remove(Keys.UNLOCK_WRAPPER)
         storageDelegate.remove(Keys.BIOMETRIC_WRAPPER)
+        // This device's keys inside shared realms belonged to the identity being replaced.
+        storageDelegate.remove(Keys.REALM_DEVICE_KEYS)
         // Own-realm relay latches. The joined realm starts its own pull cursor (else a
         // stale cursor skips the host's backlog) and re-flips `realmRelayRegistered` on
         // its first successful pull (a joiner never ran genesis for this realm). The cursor
@@ -1377,6 +1454,9 @@ class SyncManagerImpl(
         const val OWNER_ID = "sync_owner_id"
         const val LAST_SYNC_TIMESTAMP = "sync_last_timestamp"
 
+        /** This device's per-realm keys for its shared realms (A12 amendment, T-GR-05). */
+        const val REALM_DEVICE_KEYS = "sync_realm_device_keys"
+
         /**
          * Every slot a device discard must clear — the single definition both platforms purge from.
          *
@@ -1389,6 +1469,7 @@ class SyncManagerImpl(
         val CUSTODY_SLOTS: List<String> = listOf(
             DEVICE_ID,
             DEVICE_SIGNING_KEY,
+            REALM_DEVICE_KEYS,
             RECOVERY_PHRASE,
             UNLOCK_WRAPPER,
             BIOMETRIC_WRAPPER,

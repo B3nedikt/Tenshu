@@ -47,6 +47,8 @@ import org.tenshu.commerce.routing.configureCheckoutRouting
 import org.tenshu.commerce.routing.configureFakeStripeRouting
 import org.tenshu.commerce.routing.configureHealthRouting
 import org.tenshu.commerce.routing.configureMintRouting
+import org.tenshu.commerce.routing.configureRealmEntitlementRouting
+import org.tenshu.commerce.routing.configureRealmReleaseRouting
 import org.tenshu.commerce.routing.configureRedeemRouting
 import org.tenshu.commerce.routing.configureStripeWebhookRouting
 import org.tenshu.commerce.routing.configureTokenRouting
@@ -71,9 +73,10 @@ private const val MS_PER_HOUR = 60L * MS_PER_MINUTE
  * unreachable relay heals itself, while a `401` (signature, key id or clock) repeats on every sweep
  * until an operator acts, and the sweep log is the only place that would ever show it.
  */
-private suspend fun postClosureRecord(client: HttpClient, url: String, token: String): Int? =
+private suspend fun postClosureRecord(client: HttpClient, url: String, token: String): AccountClosureDelivery.Reply? =
     runCatching {
-        client.post(url) { setBody(token) }.status.value
+        val response = client.post(url) { setBody(token) }
+        AccountClosureDelivery.Reply(response.status.value, runCatching { response.bodyAsText() }.getOrDefault(""))
     }.getOrNull()
 
 fun main() {
@@ -92,8 +95,8 @@ fun main() {
     // Durable Postgres store when DATABASE_URL is set; in-memory otherwise (the default —
     // commerce-accounts-and-sessions.md §9.2). The store is the A28 PII boundary (House Rule #1).
     val store: CommerceStore = config.databaseUrl
-        ?.let { PostgresCommerceStore(CommerceDatabase(it)) }
-        ?: InMemoryCommerceStore()
+        ?.let { PostgresCommerceStore(CommerceDatabase(it), dueRoundingMs = config.accountClosureDueRoundingMs) }
+        ?: InMemoryCommerceStore(dueRoundingMs = config.accountClosureDueRoundingMs)
     // Seed founder/privacy redemption codes (§4.3 — the whitelist's successor). Hashed before storage.
     config.redemptionSeeds.forEach { seed ->
         store.putRedemptionCode(
@@ -244,8 +247,9 @@ fun main() {
     val closureRelayUrl = config.accountClosureRelayUrl
     if (closureRelayUrl != null) {
         val closureClient = HttpClient(CIO)
-        val delivery = AccountClosureDelivery(
+        val delivery = AccountClosureDelivery.overStore(
             minter = AccountClosureMinter(config, issuerKeypair, store),
+            store = store,
             post = { token -> postClosureRecord(closureClient, closureRelayUrl, token) },
         )
         // Daemon thread: delivery must never hold the process open, and a sweep that dies must not
@@ -266,6 +270,40 @@ fun main() {
         println("Account-closure delivery enabled → $closureRelayUrl (every ${config.accountClosureSweepMinutes} min)")
     } else {
         println("Account-closure delivery disabled (set ACCOUNT_CLOSURE_RELAY_URL to enable)")
+    }
+
+    // Releasing stopped shares' allowances (`shared-realm-lifecycle.md` §8.2): re-post each pending deletion until
+    // the relay says the realm is erased (200) or the owner cancelled (409). ⚠ It frees nothing on any other answer.
+    val realmReleaseUrl = config.realmReleaseRelayUrl
+    val realmReleaseClient = realmReleaseUrl?.let { HttpClient(CIO) }
+    val realmReleasePost: (suspend (String) -> RealmRelease.RelayReply?)? = realmReleaseUrl?.let { url ->
+        { body: String ->
+            try {
+                val response = realmReleaseClient!!.post(url) {
+                    header(HttpHeaders.ContentType, "application/json")
+                    setBody(body)
+                }
+                RealmRelease.RelayReply(response.status.value, response.bodyAsText())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+    if (realmReleasePost != null) {
+        val release = RealmRelease(store, realmReleasePost)
+        Thread {
+            runBlocking {
+                release.runForever(
+                    intervalMs = config.accountClosureSweepMinutes * MS_PER_MINUTE,
+                    onSweep = { counts -> if (counts.isNotEmpty()) println("Realm-release sweep: $counts") },
+                )
+            }
+        }.apply { isDaemon = true; name = "realm-release-sweep" }.start()
+        println("Realm-allowance release enabled → $realmReleaseUrl (every ${config.accountClosureSweepMinutes} min)")
+    } else {
+        println("Realm-allowance release disabled (set REALM_RELEASE_RELAY_URL or ACCOUNT_CLOSURE_RELAY_URL to enable)")
     }
 
     // Retry tail for subscription cancellation. Closing already cancels inline; this catches the
@@ -357,6 +395,7 @@ fun main() {
                     }
                 },
                 reviewSignIn = reviewSignIn,
+                realmReleasePost = realmReleasePost,
                 turnstile = turnstile,
                 otpFailedPerEmailPerDay = config.otpFailedPerEmailPerDay,
                 signupCap = SignupCap(perDay = config.signupLimitPerDay, total = config.signupLimitTotal).also {
@@ -436,6 +475,11 @@ fun Application.module(
     otpFailedPerEmailPerDay: Int = CommerceConfig.DEFAULT_OTP_FAILED_PER_EMAIL_PER_DAY,
     /** The operator's cap on new accounts; off by default so the test host is unchanged. */
     signupCap: SignupCap = SignupCap.off(),
+    /**
+     * Posts a stopped share's deletion to the relay (`shared-realm-lifecycle.md` §8.2). Null — the test host's
+     * default — answers nothing, so a release stays marked and frees nothing.
+     */
+    realmReleasePost: (suspend (body: String) -> RealmRelease.RelayReply?)? = null,
     /** See [configureAccountDeletionRouting]; instant by default, main() passes [jitteredSendPad]. */
     noAccountPad: suspend () -> Unit = {},
     /** Cloudflare Turnstile on the mail-sending routes (D16); null = off, the default without `TURNSTILE_SECRET_KEY`. */
@@ -498,6 +542,8 @@ fun Application.module(
         configureHealthRouting(store)
         configureMintRouting(minter, store, now)
         configureTokenRouting(tokenMinter, store, now)
+        configureRealmEntitlementRouting(minter, store, tokenMinter.topTierQuotaBytes, now)
+        configureRealmReleaseRouting(store, RealmRelease(store, realmReleasePost ?: { null }, now), now)
         configureAccountRouting(store, emailSender, otpTtlMs, otpMaxAttempts, sessionTtlMs, now, limits, reviewSignIn, otpFailures, signupCap, turnstile = turnstile)
         configureAccountDeletionRouting(store, emailSender, otpTtlMs, otpMaxAttempts, subscriptionCanceller, now, limits, reviewSignIn, otpFailures, noAccountPad, turnstile = turnstile)
         configureRedeemRouting(store, minter, now)

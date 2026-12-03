@@ -201,8 +201,9 @@ object TimeGrammar {
         word.length == 4 && word.all { it.isDigit() } && word.toInt() in 1900..2999
 
     /**
-     * A named weekday means **the most recent one that has passed**, and "last Saturday"
-     * means the one before that.
+     * A named weekday means **the most recent one that has passed**, with or without "last":
+     * asked on a Wednesday, "Friday" and "last Friday" are both the Friday five days ago, as
+     * `AgendaTimeGrammar` reads them too. The weekday arm never looks at the word before it.
      *
      * ⚠ Today deliberately does not count as "Saturday" when it *is* Saturday: someone
      * asking on a Saturday evening about "Saturday" almost always means the day that is

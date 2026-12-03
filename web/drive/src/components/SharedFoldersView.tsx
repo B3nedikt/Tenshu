@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import type { SharedFolderItem } from '@tenshu/sdk/sharedFiles'
 import { sharedFolders } from '../lib/proxy'
 import { queryKeys } from '../lib/queryKeys'
@@ -11,6 +12,7 @@ import { SharesView } from './SharesView'
 // the Mode-A link shares (`SharesView`). Selecting a folder's Manage takes over
 // the tab with `ManageAccessView`.
 export function SharedFoldersView() {
+  const { t } = useTranslation()
   const [managing, setManaging] = useState<SharedFolderItem | null>(null)
 
   const { data, isPending, isError, error } = useQuery({
@@ -25,7 +27,7 @@ export function SharedFoldersView() {
         folderPath={managing.parentPath === '/' ? `/${managing.name}` : `${managing.parentPath}/${managing.name}`}
         realmId={managing.sharedRealmId}
         folderName={managing.name}
-        backLabel="Shared"
+        backLabel={t('sharedFolders.back')}
         onBack={() => setManaging(null)}
       />
     )
@@ -35,17 +37,15 @@ export function SharedFoldersView() {
     <div className="space-y-6">
       <section>
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-3">
-          Shared folders
+          {t('sharedFolders.heading')}
         </h2>
         <div className="overflow-hidden rounded-xl border border-line">
           {isPending ? (
-            <Message>Loading…</Message>
+            <Message>{t('common.loading')}</Message>
           ) : isError ? (
             <Message tone="error">{String(error)}</Message>
           ) : folders.length === 0 ? (
-            <Message>
-              You haven&rsquo;t shared any folders. Use a folder&rsquo;s Share action in Files.
-            </Message>
+            <Message>{t('sharedFolders.empty')}</Message>
           ) : (
             <ul className="divide-y divide-line">
               {folders.map((folder) => (
@@ -65,7 +65,7 @@ export function SharedFoldersView() {
                     onClick={() => setManaging(folder)}
                     className="shrink-0 rounded-lg px-2.5 py-1 text-sm font-medium text-text hover:bg-surface-3"
                   >
-                    Manage access
+                    {t('sharedFolders.manage')}
                   </button>
                 </li>
               ))}
@@ -76,7 +76,7 @@ export function SharedFoldersView() {
 
       <section>
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-3">
-          Shared links
+          {t('sharedFolders.links')}
         </h2>
         <SharesView />
       </section>

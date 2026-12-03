@@ -10,6 +10,8 @@ import kotlin.test.assertNotNull
 import kotlinx.coroutines.runBlocking
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import org.tenshu.core.common.proxy.ClientRegistry
+import org.tenshu.sync.proxy.SyncEngineHolder
 
 /**
  * H1 deliverable (a): the hub's **production DI assembly** constructs, starts headless,
@@ -50,6 +52,24 @@ class HubRuntimeAssemblyTest {
             "device identity must be durable across a hub restart",
         )
         second.shutdown()
+    }
+
+    /**
+     * The Hub assembles desktop Control's platform module and with it the choice to mint a system
+     * session (`sync-runtime-process-owner.md`): the sync engine is built on the proxy's own
+     * context, not on the session `start()` mints for the Hub's in-process client. The Hub's exit
+     * path is `shutdownAndJoin`, which has to stop that runtime too.
+     */
+    @Test
+    fun theSyncEngine_isBuiltOnTheProxysOwnSession_andStopsWithTheHub() = runBlocking {
+        val runtime = HubRuntime.assemble(dataRoot = dataRoot, overrides = listOf(deadRelay))
+        runtime.start()
+        val built = assertNotNull(runtime.koin.get<SyncEngineHolder>().engine, "start() built no sync engine")
+        assertEquals(ClientRegistry.SYSTEM_CLIENT_ID, built.builderClientId)
+
+        runtime.shutdown()
+
+        assertFalse(built.isAlive(), "the Hub shut down and its sync engine was still running")
     }
 
     /**

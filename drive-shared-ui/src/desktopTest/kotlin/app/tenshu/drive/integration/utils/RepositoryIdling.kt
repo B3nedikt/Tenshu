@@ -46,7 +46,7 @@ import java.awt.Toolkit
  *   polls this resource; the extra round lets it see what the barrier just let land.
  *
  * ⚠ **Not covered: work on `Dispatchers.Default` that is not a repository call.** The detail
- * screen decodes its bitmap there (`ImagePreviewViewModel`), so the preview tag is still a
+ * screen decodes its bitmap there (`FilePreviewScreen`'s `LocalImage`), so the preview tag is still a
  * condition wait. A new real-threaded hop between a repository call and the screen needs either
  * a hook here or a condition wait. Without one the assertion races, and the test does not say so.
  *

@@ -10,6 +10,8 @@ import org.tenshu.core.InternalError
 import org.tenshu.core.TByteArray
 import org.tenshu.core.id
 import org.tenshu.core.common.client.FileByteArrayDto
+import org.tenshu.files.util.ParcelFileDescriptorCache
+import org.tenshu.core.common.client.ParcelFileDescriptorFileByteArrayDto
 import org.tenshu.core.common.impl.InternalErrorDto
 import org.tenshu.core.common.impl.StreamElementEndDto
 import org.tenshu.core.common.impl.StreamElementValueDto
@@ -48,10 +50,13 @@ class AndroidClientConnectionTest {
 
     private fun runTimer() = timer.removeAt(0).second()
 
-    private fun connection(client: FakeClient? = null) = AndroidClientConnection(
+    private fun connection(
+        client: FakeClient? = null,
+        fileDatabase: AndroidFileDatabase = NoopFileDatabase(),
+    ) = AndroidClientConnection(
         context = StubContext(),
         serializer = serializer,
-        fileDatabase = NoopFileDatabase(),
+        fileDatabase = fileDatabase,
         clientPackageName = "test.package",
         inlineLimitBytes = LIMIT,
         oversizeCarrier = carrier,
@@ -225,6 +230,50 @@ class AndroidClientConnectionTest {
         val thrown = runCatching { connection.tokenize(FileByteArrayDto(file)) }.exceptionOrNull()
 
         val error = assertNotNull(thrown as? org.tenshu.core.TenshuException).error
+        assertEquals(InternalError.ID, error.id)
+    }
+
+    /**
+     * The reproduced IPC route: a client names a host path in a `FileByteArray` of its own, the
+     * call returns that literal, and the reply used to open the path and hand back a descriptor.
+     */
+    @Test
+    fun aFileIdWrittenByTheClientIsNeverOpened() {
+        val secret = java.io.File.createTempFile("objects", ".db").apply { deleteOnExit() }
+        val opened = mutableListOf<String>()
+        val recording = object : AndroidFileDatabase by NoopFileDatabase() {
+            override fun getFile(androidInternalFilePath: String): java.io.File {
+                opened += androidInternalFilePath
+                return secret
+            }
+        }
+        val client = FakeClient()
+        val connection = connection(client = client, fileDatabase = recording)
+        val fromClient = ParcelFileDescriptorFileByteArrayDto(
+            rawValue = secret.absolutePath.toByteArray(),
+            cache = ParcelFileDescriptorCache(),
+        )
+
+        val thrown = runCatching { connection.tokenize(fromClient) }.exceptionOrNull()
+
+        val error = assertNotNull(thrown as? org.tenshu.core.TenshuException, "got $thrown").error
+        assertEquals(InternalError.ID, error.id)
+        assertTrue(opened.isEmpty(), "the store was asked to open $opened")
+        assertTrue(client.receivedFiles.isEmpty(), "a descriptor went out")
+    }
+
+    /** A file the store will not open fails its message as typed, like any undeliverable file. */
+    @Test
+    fun aFileTheStoreRefusesIsATypedFailureNotANullPointer() {
+        val refusing = object : AndroidFileDatabase by NoopFileDatabase() {
+            override fun getFile(androidInternalFilePath: String): java.io.File? = null
+        }
+        val connection = connection(client = FakeClient(), fileDatabase = refusing)
+        val file = java.io.File.createTempFile("refused", ".bin").apply { deleteOnExit() }
+
+        val thrown = runCatching { connection.tokenize(FileByteArrayDto(file)) }.exceptionOrNull()
+
+        val error = assertNotNull(thrown as? org.tenshu.core.TenshuException, "got $thrown").error
         assertEquals(InternalError.ID, error.id)
     }
 
@@ -609,4 +658,5 @@ private class NoopFileDatabase : AndroidFileDatabase {
     override fun writeRawByteArray(filePath: String, bytes: ByteArray) {}
     override fun writeByteArray(filePath: String, bytes: TByteArray) {}
     override fun readBytes(filePath: String): TByteArray? = null
+    override fun contentRootLocation(): java.io.File = error("not used by these tests")
 }

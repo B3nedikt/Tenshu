@@ -17,6 +17,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.ratelimit.RateLimit
@@ -35,7 +36,11 @@ import org.tenshu.sync.relay.auth.ClientRateLimiter
 import org.tenshu.sync.relay.auth.JwtAuthenticator
 import org.tenshu.sync.relay.auth.RelayAccountClosureVerifier
 import org.tenshu.sync.relay.auth.KnownDevicesStore
+import org.tenshu.sync.relay.auth.AccountWitnessRecorder
 import org.tenshu.sync.relay.auth.RelayEntitlementVerifier
+import org.tenshu.sync.relay.mailbox.AccountWitnessRegistry
+import org.tenshu.sync.relay.mailbox.AccountWitnessStore
+import org.tenshu.sync.relay.storage.SqliteAccountWitnessStore
 import org.tenshu.sync.relay.mailbox.ContentBlobRegistry
 import org.tenshu.sync.relay.mailbox.ContentBlobStore
 import org.tenshu.sync.relay.mailbox.ContentFreedStore
@@ -98,6 +103,7 @@ import org.tenshu.sync.relay.routing.configureAdmissionRouting
 import org.tenshu.sync.relay.routing.configureDeviceAccessRouting
 import org.tenshu.sync.relay.routing.configureInviteRouting
 import org.tenshu.sync.relay.routing.configureMembershipGrantRouting
+import org.tenshu.sync.relay.routing.configureRealmEndRouting
 import org.tenshu.sync.relay.routing.GenesisRateLimitName
 import org.tenshu.sync.relay.routing.PairingRequestRateLimitName
 import org.tenshu.sync.relay.routing.configureRealmRouting
@@ -194,6 +200,14 @@ fun main() {
     // GR-2: ephemeral grant mailbox + durable revocation/admission state.
     val grantStore: GrantRegistry = database?.let { SqliteGrantStore(it) } ?: GrantStore()
     val membershipStore: MembershipRegistry = database?.let { SqliteMembershipStore(it) } ?: MembershipStore()
+    // SL-6: *Stop sharing* records. ⚠ Kept when a realm is erased (`AccountErasure.KEPT_TABLES`).
+    val realmEndStore: org.tenshu.sync.relay.mailbox.RealmEndRegistry =
+        database?.let { org.tenshu.sync.relay.storage.SqliteRealmEndStore(it) } ?: org.tenshu.sync.relay.mailbox.RealmEndStore()
+    val accountWitnessStore: AccountWitnessRegistry = database?.let { SqliteAccountWitnessStore(it) } ?: AccountWitnessStore()
+    // SL-7 (`shared-realm-lifecycle.md` §7.4): what holds a contested closure. ⚠ Durable, like the witnesses.
+    val credentialIssuanceStore: org.tenshu.sync.relay.mailbox.CredentialIssuanceRegistry =
+        database?.let { org.tenshu.sync.relay.storage.SqliteCredentialIssuanceStore(it) }
+            ?: org.tenshu.sync.relay.mailbox.CredentialIssuanceStore()
     // App↔proxy EPC rendezvous mailbox (short-lived, owner-bound sessions).
     val rendezvousStore: RendezvousRegistry = database?.let { SqliteRendezvousStore(it) } ?: RendezvousStore()
     // Delegated admission (P2): durable per-owner admission revocation list.
@@ -244,6 +258,9 @@ fun main() {
                 inviteStore = inviteStore,
                 grantStore = grantStore,
                 membershipStore = membershipStore,
+                realmEndStore = realmEndStore,
+                accountWitnessStore = accountWitnessStore,
+                credentialIssuanceStore = credentialIssuanceStore,
                 rendezvousStore = rendezvousStore,
                 admissionRevocationStore = admissionRevocationStore,
                 pairingOfferStore = pairingOfferStore,
@@ -286,6 +303,16 @@ fun Application.module(
     inviteStore: InviteRegistry = InviteStore(),
     grantStore: GrantRegistry = GrantStore(),
     membershipStore: MembershipRegistry = MembershipStore(),
+    // SL-6 *Stop sharing* records, and the clock their hold runs on (a test moves it).
+    realmEndStore: org.tenshu.sync.relay.mailbox.RealmEndRegistry = org.tenshu.sync.relay.mailbox.RealmEndStore(),
+    realmEndClock: () -> Long = System::currentTimeMillis,
+    // Hands a test the [RealmEnds] the routes use, so it can run the hold sweep itself.
+    realmEndsReady: (RealmEnds) -> Unit = {},
+    accountWitnessStore: AccountWitnessRegistry = AccountWitnessStore(),
+    credentialIssuanceStore: org.tenshu.sync.relay.mailbox.CredentialIssuanceRegistry =
+        org.tenshu.sync.relay.mailbox.CredentialIssuanceStore(),
+    // SL-7 (§7.2): shared-realm closure records, for `standing`. A test passes one to read what was kept.
+    sharedRealmClosureNotices: SharedRealmClosureNotices = SharedRealmClosureNotices(),
     rendezvousStore: RendezvousRegistry = RendezvousStore(),
     admissionRevocationStore: AdmissionRevocationRegistry = AdmissionRevocationStore(),
     pairingOfferStore: PairingOfferRegistry = PairingOfferStore(),
@@ -335,12 +362,19 @@ fun Application.module(
         knownDevices = knownDevices,
         hlcTipStore = hlcTipStore,
         transaction = relayDatabase?.let { db -> { block -> db.inTransaction { block() } } } ?: { block -> block() },
-        // Both pairing flows register on delivery, so a queued admission orders tombstones too.
+        // Both pairing flows register on delivery, so a queued admission orders removals too —
+        // ⚠⚠ but never a delegated one for a device already registered (`queuedAdmissionStamp`).
         pendingAdmittedAt = { owner, device ->
-            listOfNotNull(
-                syncMailbox.pendingPairingAdmittedAt(owner, device),
-                pairingOfferStore.pendingAdmittedAt(owner, device),
-            ).maxOrNull()
+            org.tenshu.sync.relay.routing.queuedAdmissionStamp(
+                queued = syncMailbox.pendingPairingRegistrations(owner, device) +
+                    pairingOfferStore.pendingRegistrations(owner, device),
+                isRegistered = knownDevices.getPublicKey(owner, device) != null,
+                stillDeliverable = { registration ->
+                    org.tenshu.sync.relay.routing.queuedRegistrationIsDeliverable(
+                        registration, realmStore, admissionRevocationStore, ed25519, knownDevices,
+                    )
+                },
+            )
         },
     )
     val freeing: ContentFreeing = contentFreeing
@@ -349,6 +383,11 @@ fun Application.module(
     require(config.databaseUrl == null || freeing is SqliteContentFreedStore) {
         "A database is configured but contentFreeing is ${freeing::class.simpleName} — " +
             "the FREED set would be lost on every restart. Pass the SQLite store from main()."
+    }
+    // ⚠ And for SL-6's stop records: forgetting one on restart would lift a stopped share's write refusal and its hold.
+    require(config.databaseUrl == null || realmEndStore is org.tenshu.sync.relay.storage.SqliteRealmEndStore) {
+        "A database is configured but realmEndStore is ${realmEndStore::class.simpleName} — " +
+            "stopped shares would be forgotten on every restart. Pass the SQLite store from main()."
     }
     // ⚠ F12, same posture: a durable relay that can erase accounts must do it as ONE transaction, or a
     // failure halfway leaves a half-erased owner (correct on the next run, but not atomic meanwhile).
@@ -372,7 +411,15 @@ fun Application.module(
     // verified token *gates* anything is the separate ENTITLEMENT_ENFORCE flag (§8): off →
     // verify-only (gates nothing); on → write endpoints reject a write lacking a live,
     // owner-bound token. The flag is meaningless without a configured key (no verifier → no gate).
-    val entitlementVerifier = RelayEntitlementVerifier.fromConfig(config, ed25519)
+    val entitlementVerifier = RelayEntitlementVerifier.fromConfig(
+        config,
+        ed25519,
+        accountWitnesses = AccountWitnessRecorder(accountWitnessStore),
+        credentialIssuance = org.tenshu.sync.relay.auth.CredentialIssuanceRecorder(
+            credentialIssuanceStore,
+            isMemberDevice = membershipStore::isMemberDevice,
+        ),
+    )
     log.info(
         when {
             entitlementVerifier == null ->
@@ -389,6 +436,49 @@ fun Application.module(
                 "(no issuer key to verify against). Set the pubkey to actually gate writes."
         )
     }
+
+    // F12: everything the relay holds for one owner, erased as one transaction. Account closure and SL-6's
+    // stop hold both go through it.
+    val erasure: AccountErasure = accountErasure ?: AccountErasure(
+        // ⚠⚠ Every owner-scoped store, so closure leaves nothing but the `erased_realm` tombstone
+        // behind (AccountErasure's table).
+        stores = ownerScopedStoresOf(
+            knownDevices = knownDevices,
+            realmStore = realmStore,
+            hlcTipStore = hlcTipStore,
+            syncMailbox = syncMailbox,
+            contentEdgeStore = contentEdgeStore,
+            contentRefStore = contentRefStore,
+            contentFreeing = freeing,
+            contentBlobStore = contentBlobStore,
+            shareStore = shareStore,
+            inviteStore = inviteStore,
+            grantStore = grantStore,
+            membershipStore = membershipStore,
+            rendezvousStore = rendezvousStore,
+            pairingOfferStore = pairingOfferStore,
+            admissionRevocationStore = admissionRevocationStore,
+            accountWitnessStore = accountWitnessStore,
+            credentialIssuanceStore = credentialIssuanceStore,
+        ),
+        transaction = relayDatabase?.erasureTransaction() ?: { block -> block() },
+    )
+    // SL-6 *Stop sharing* (`shared-realm-lifecycle.md` §6.2). With the A29 issuer key this relay already trusts, only a
+    // commerce share record is evidence; with none (a dev relay), member history is. A realm any account's token was
+    // presented for is personal and never stoppable.
+    val realmEnds = RealmEnds(
+        records = realmEndStore,
+        realms = realmStore,
+        membership = membershipStore,
+        deviceRevocation = deviceRevocation,
+        erasure = erasure,
+        ed25519 = ed25519,
+        shareRecordIssuerKey = config.entitlementIssuerPublicKeyB64?.let { java.util.Base64.getDecoder().decode(it.trim()) },
+        holdMs = config.realmStopHoldMs,
+        nowMs = realmEndClock,
+        isPersonalRealm = accountWitnessStore::hasAnyWitness,
+    )
+    realmEndsReady(realmEnds)
 
     install(ContentNegotiation) {
         json()
@@ -538,6 +628,14 @@ fun Application.module(
     install(StatusPages) {
         exception<Throwable> { call, cause ->
             if (cause is CancellationException) throw cause
+            // A body over its route's limit (RequestBodyLimits). Looked for down the cause chain: a
+            // body with no declared length is cut off mid-read, and the refusal then arrives
+            // wrapped in whatever was reading it. ⚠ Not an ERROR and no stack trace: this is a
+            // caller's doing, repeatable at will, and would otherwise bury the log.
+            if (generateSequence(cause) { it.cause }.take(8).any { it is PayloadTooLargeException }) {
+                call.respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "payload_too_large"))
+                return@exception
+            }
             appLogger.error("Unhandled exception serving ${call.routeTemplate()}", cause)
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -547,6 +645,8 @@ fun Application.module(
     }
 
     routing {
+        // ⚠⚠ First, and on the root: it bounds every route registered below (T-R-15).
+        limitRequestBodies()
         get("/") {
             // ⚠ Liveness of the PROCESS only — a static string that cannot fail. "Can this relay
             // accept a write?" is /health, which probes the blob volume. Do not add a check here.
@@ -601,6 +701,7 @@ fun Application.module(
             pairingRequestRateLimit = if (pairingRequestRateLimited) PairingRequestRateLimitName else null,
             // The member-device guard on `Device` tombstones: the store `/sync/realm-member/admit` records into.
             membershipStore = membershipStore,
+            realmEnds = realmEnds,
         )
         // Delegated device-admission authority (delegated-device-admission-authority.md
         // §5, P2): master-signed revocation of a device's admission capability (A33).
@@ -629,6 +730,8 @@ fun Application.module(
             config = config,
             jwtAuthenticator = jwtAuthenticator,
             contentBlobStore = contentBlobStore,
+            membershipStore = membershipStore,
+            realmEnds = realmEnds,
             entitlementVerifier = entitlementVerifier,
             contentEdges = contentEdgeStore,
             contentRefs = contentRefStore,
@@ -646,29 +749,15 @@ fun Application.module(
             config = config,
             verifier = RelayAccountClosureVerifier.fromConfig(config, ed25519),
             reclaimer = AccountClosureReclaimer(
-                erasure = accountErasure ?: AccountErasure(
-                    // ⚠⚠ Every owner-scoped store, so closure leaves nothing but the `erased_realm` tombstone
-                    // behind (AccountErasure's table).
-                    stores = ownerScopedStoresOf(
-                        knownDevices = knownDevices,
-                        realmStore = realmStore,
-                        hlcTipStore = hlcTipStore,
-                        syncMailbox = syncMailbox,
-                        contentEdgeStore = contentEdgeStore,
-                        contentRefStore = contentRefStore,
-                        contentFreeing = freeing,
-                        contentBlobStore = contentBlobStore,
-                        shareStore = shareStore,
-                        inviteStore = inviteStore,
-                        grantStore = grantStore,
-                        membershipStore = membershipStore,
-                        rendezvousStore = rendezvousStore,
-                        pairingOfferStore = pairingOfferStore,
-                        admissionRevocationStore = admissionRevocationStore,
-                    ),
-                    transaction = relayDatabase?.erasureTransaction() ?: { block -> block() },
-                ),
+                erasure = erasure,
                 config = config,
+                witnesses = accountWitnessStore,
+                devices = knownDevices,
+                realms = realmStore,
+                membership = membershipStore,
+                ed25519 = ed25519,
+                credentialIssuance = credentialIssuanceStore,
+                notices = sharedRealmClosureNotices,
             ),
         )
         // ⚠⚠ Operator routes: reclamation of undescribed ciphertext (also needs a durable
@@ -690,6 +779,8 @@ fun Application.module(
             config = config,
             jwtAuthenticator = jwtAuthenticator,
             shareStore = shareStore,
+            membershipStore = membershipStore,
+            realmEnds = realmEnds,
             entitlementVerifier = entitlementVerifier,
             storageCeiling = storageCeiling,
         )
@@ -713,12 +804,18 @@ fun Application.module(
             jwtAuthenticator = jwtAuthenticator,
             grantStore = grantStore,
             membershipStore = membershipStore,
+            realmEnds = realmEnds,
             realmStore = realmStore,
             knownDevices = knownDevices,
             deviceRevocation = deviceRevocation,
             ed25519 = ed25519,
-            entitlementVerifier = entitlementVerifier
+            entitlementVerifier = entitlementVerifier,
+            closureNotices = sharedRealmClosureNotices,
         )
+        // *Stop sharing* (SL-6, `shared-realm-lifecycle.md` §6.2): a master-signed deletion with a hold, and its cancel.
+        // No JWT and no entitlement: the realm master's signature is the authority, so a lapsed owner can always end
+        // exposure. Zero-trust: signatures, public keys and opaque ids only (House Rule #1).
+        configureRealmEndRouting(realmEnds)
         // App↔proxy EPC rendezvous mailbox (ios-proxy-architecture.md §5).
         // Session provisioning is JWT-gated to a realm device (the admission gate);
         // frame post/poll are anonymous by the high-entropy session id. Zero-trust:
@@ -749,6 +846,22 @@ fun Application.module(
         }
     }
     monitor.subscribe(ApplicationStopped) { gcJob.cancel() }
+
+    // SL-6: erase each stopped share whose hold ran out. The record stays, marked erased.
+    val realmStopJob = launch {
+        while (isActive) {
+            delay(config.realmStopSweepIntervalMs)
+            try {
+                val erased = realmEnds.sweep()
+                if (erased > 0) appLogger.info("Stopped-share sweep erased $erased realm(s) past their hold")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                appLogger.error("Stopped-share sweep failed; continuing", t)
+            }
+        }
+    }
+    monitor.subscribe(ApplicationStopped) { realmStopJob.cancel() }
 
     // G2's sweep (`content-plane-cr2-b5-spec.md` §1.2). Not launched in `off`: the clock is kept
     // by the edge stores in every mode, and there is nothing else to do. Same lifecycle as `gcJob`.

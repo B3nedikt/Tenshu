@@ -20,22 +20,43 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tenshu.control.shared.resources.Res
+import app.tenshu.control.shared.resources.device_protection_keyring_locked_title
 import app.tenshu.control.shared.resources.welcome_body
 import app.tenshu.control.shared.resources.welcome_existing_device
 import app.tenshu.control.shared.resources.welcome_forget_data_not_cleared
 import app.tenshu.control.shared.resources.welcome_forget_key_not_saved
 import app.tenshu.control.shared.resources.welcome_forget_not_finished
 import app.tenshu.control.shared.resources.welcome_forget_still_listed
+import app.tenshu.control.shared.resources.welcome_key_missing_body
+import app.tenshu.control.shared.resources.welcome_key_missing_found
+import app.tenshu.control.shared.resources.welcome_key_missing_not_saved
+import app.tenshu.control.shared.resources.welcome_key_missing_set_up_again
+import app.tenshu.control.shared.resources.welcome_key_missing_title
+import app.tenshu.control.shared.resources.welcome_keyring_locked_body
+import app.tenshu.control.shared.resources.welcome_keyring_locked_set_up_anyway
 import app.tenshu.control.shared.resources.welcome_recover_phrase
 import app.tenshu.control.shared.resources.welcome_start_fresh
 import app.tenshu.control.shared.resources.welcome_title
+import app.tenshu.control.ui.screens.unlock.DeviceKeyStartOverOutcome
+import app.tenshu.control.ui.screens.unlock.DeviceKeyStorage
+import app.tenshu.control.ui.screens.unlock.rememberDeviceKeyStartOver
+import app.tenshu.control.ui.screens.unlock.rememberDeviceKeyStorage
 import app.tenshu.ui.components.marks.MarkOutline
 import app.tenshu.ui.feedback.ErrorBanner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -69,6 +90,22 @@ import org.jetbrains.compose.resources.stringResource
  * ⚠⚠ It is **transient** — in-memory, gone on the next launch or as soon as the user leaves this
  * screen. Nothing durably records that a realm has an orphaned row, which is a real gap rather
  * than a shortcut.
+ *
+ * ## [keyStorage] — a locked keyring is not a first run
+ *
+ * ⚠⚠ This screen is where a device with no owner lands, and a device whose keys sit in a keyring
+ * that stayed locked has no owner *for this launch* (`docs/proposals/desktop-linux-port.md` §9.4):
+ * an unlock prompt left unanswered is enough. Offering *Start fresh* there invites the user to set
+ * up a second identity over a device that is already set up. So with
+ * [DeviceKeyStorage.KeyringLocked] the three choices are held back behind a notice that says how to
+ * get the setup back, and one deliberate step for a device that really is new.
+ *
+ * ⚠⚠ [DeviceKeyStorage.KeyMissing] is held back the same way, with its own words: the keyring is open
+ * and no key in it opens this device's saved setup. The key may be in another desktop's keyring, so
+ * nothing was changed. The deliberate step there is [startOver], which gives the old keys up for
+ * good. It runs off the UI thread, and the choices appear only once it has
+ * [started over][DeviceKeyStartOverOutcome.StartedOver]: any other answer stays on the notice and
+ * says why, because nothing would be saved.
  */
 @Composable
 fun WelcomeScreen(
@@ -76,7 +113,36 @@ fun WelcomeScreen(
     onNewUser: () -> Unit,
     onRecover: () -> Unit,
     notices: List<ForgetNotice> = emptyList(),
+    keyStorage: DeviceKeyStorage = rememberDeviceKeyStorage(),
+    startOver: () -> DeviceKeyStartOverOutcome = rememberDeviceKeyStartOver(),
 ) {
+    var setUpAnyway by rememberSaveable { mutableStateOf(false) }
+    if (welcomeHoldsBackSetup(keyStorage, setUpAnyway)) {
+        val scope = rememberCoroutineScope()
+        var startingOver by remember { mutableStateOf(false) }
+        var notStartedOver by remember { mutableStateOf<DeviceKeyStartOverOutcome?>(null) }
+        KeyNotice(
+            keyMissing = keyStorage == DeviceKeyStorage.KeyMissing,
+            enabled = !startingOver,
+            notStartedOver = notStartedOver,
+            onSetUpAnyway = click@{
+                if (keyStorage != DeviceKeyStorage.KeyMissing) {
+                    setUpAnyway = true
+                    return@click
+                }
+                if (startingOver) return@click
+                startingOver = true
+                scope.launch {
+                    val outcome = withContext(Dispatchers.IO) {
+                        runCatching { startOver() }.getOrDefault(DeviceKeyStartOverOutcome.Failed)
+                    }
+                    startingOver = false
+                    if (outcome == DeviceKeyStartOverOutcome.StartedOver) setUpAnyway = true else notStartedOver = outcome
+                }
+            },
+        )
+        return
+    }
     Box(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -122,6 +188,79 @@ fun WelcomeScreen(
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(onClick = onRecover) {
                 Text(stringResource(Res.string.welcome_recover_phrase))
+            }
+        }
+    }
+}
+
+/**
+ * Whether [WelcomeScreen] shows a notice instead of its setup choices: a keyring that could not be
+ * opened, or one that holds no key for this device's saved setup, and only until the user has taken
+ * the deliberate step. Pure, so the rule is testable without Compose.
+ */
+internal fun welcomeHoldsBackSetup(keyStorage: DeviceKeyStorage, setUpAnyway: Boolean): Boolean =
+    (keyStorage == DeviceKeyStorage.KeyringLocked || keyStorage == DeviceKeyStorage.KeyMissing) && !setUpAnyway
+
+/**
+ * The held-back notice: the locked-keyring words, or the missing-key ones when [keyMissing].
+ * [notStartedOver] is why the deliberate step did not start over, once it has been tried.
+ */
+@Composable
+private fun KeyNotice(
+    keyMissing: Boolean,
+    enabled: Boolean,
+    notStartedOver: DeviceKeyStartOverOutcome?,
+    onSetUpAnyway: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            MarkOutline(size = 96.dp)
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = stringResource(
+                    if (keyMissing) Res.string.welcome_key_missing_title else Res.string.device_protection_keyring_locked_title,
+                ),
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(
+                    if (keyMissing) Res.string.welcome_key_missing_body else Res.string.welcome_keyring_locked_body,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (notStartedOver != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = stringResource(
+                        if (notStartedOver == DeviceKeyStartOverOutcome.KeyFound) {
+                            Res.string.welcome_key_missing_found
+                        } else {
+                            Res.string.welcome_key_missing_not_saved
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(modifier = Modifier.height(32.dp))
+            TextButton(onClick = onSetUpAnyway, enabled = enabled) {
+                Text(
+                    stringResource(
+                        if (keyMissing) Res.string.welcome_key_missing_set_up_again else Res.string.welcome_keyring_locked_set_up_anyway,
+                    ),
+                )
             }
         }
     }

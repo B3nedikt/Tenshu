@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.tenshu.core.file.system.hasDotSegment
 
 /**
  * Backs the rename dialog for the file or folder at [filePath].
@@ -93,9 +94,15 @@ class RenameFileDialogViewModel(
      * label on an ID, while here the path *is* the identity (`file-content-addressing.md`
      * §3.3.1). Moving by typing a path would be a deliberate feature — a destination field, not a
      * side effect of string concatenation — and the move picker is what we have instead.
+     *
+     * `.` and `..` are directory aliases, so joined to the parent they name a different location
+     * from the one the row would claim. `MoveFile` refuses them too; this reports it as typed.
      */
-    private fun validate(name: String): String? =
-        if (name.contains('/')) ERROR_NAME_HAS_SEPARATOR else null
+    private fun validate(name: String): String? = when {
+        name.contains('/') -> ERROR_NAME_HAS_SEPARATOR
+        hasDotSegment(name) -> ERROR_NAME_IS_RESERVED
+        else -> null
+    }
 
     /**
      * Map the repository error to a stable message token the screen resolves to a localised
@@ -106,6 +113,8 @@ class RenameFileDialogViewModel(
         RepositoryError.AlreadyExists -> ERROR_ALREADY_EXISTS
         RepositoryError.StillSyncing -> ERROR_STILL_SYNCING
         RepositoryError.MoveNeedsLocalBytes -> ERROR_MOVE_NEEDS_LOCAL_BYTES
+        RepositoryError.InvalidName -> ERROR_NAME_IS_RESERVED
+        RepositoryError.OwnDriveLocation,
         is RepositoryError.UnexpectedError -> ERROR_FAILED
         is RepositoryError.Unknown -> ERROR_FAILED
         is RepositoryError.InsufficientStorage -> ERROR_FAILED
@@ -123,6 +132,9 @@ class RenameFileDialogViewModel(
 
         /** Client-side validation, not a repository outcome — see [validate]. */
         const val ERROR_NAME_HAS_SEPARATOR = "name_has_separator"
+
+        /** The name, or the folder the item is in, is `.` or `..`. */
+        const val ERROR_NAME_IS_RESERVED = "name_is_reserved"
     }
 }
 

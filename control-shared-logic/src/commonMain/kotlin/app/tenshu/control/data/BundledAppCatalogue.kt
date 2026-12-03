@@ -51,6 +51,24 @@ sealed interface ClientBinding {
         override val clientId: String get() = packageName
     }
 
+    /**
+     * A Linux app's **install directory**: the `<app>` in `/opt/tenshu/<app>/bin/<launcher>`. Resolved
+     * by Control's Linux peer gate from where the connecting process's binary lives, and admitted only
+     * when every directory on that path is root-owned and not writable by anyone else
+     * (`docs/proposals/desktop-linux-port.md` §3.1, D4).
+     *
+     * Linux has no code signature and no package identity to read from a process, so the name of a
+     * directory only root can create is the identity. There is no publisher half to pin.
+     *
+     * ⚠⚠ The name is the app id without its `app.tenshu.` prefix, and the directory the package of
+     * that app installs into (`scripts/linux-package.sh`); `LinuxDesktopPeersTest` holds the three
+     * together. A mismatch admits nothing, it does not widen anything. Once a package is published
+     * the name is permanent, like a bundle id.
+     */
+    data class LinuxInstallDir(val directory: String) : ClientBinding {
+        override val clientId: String get() = directory
+    }
+
     // iOS route-1 contributes no binding on purpose: a first-party app there hosts its own
     // in-process proxy, so there is no IPC peer to identify. Third-party iOS rides EPC and will
     // bring its own binding kind when that lands.
@@ -99,6 +117,8 @@ object BundledAppCatalogue {
                 ClientBinding.MacCodeSignature("app.tenshu.drive.ios"),
                 // Partner Center's reserved Package/Identity/Name; must equal drive-desktop's tenshu.msix.identityName.
                 ClientBinding.WindowsPackage("62647B3nedikt.TenshuDrive"),
+                // /opt/tenshu/drive: Control and Drive are the first Linux apps (desktop-linux-port.md D1).
+                ClientBinding.LinuxInstallDir("drive"),
             ),
         ),
         FirstPartyApp(
@@ -106,6 +126,7 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.fit.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.fit.ios"),
+                ClientBinding.LinuxInstallDir("fit"),
             ),
         ),
         FirstPartyApp(
@@ -113,6 +134,7 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.maps.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.maps.ios"),
+                ClientBinding.LinuxInstallDir("maps"),
             ),
         ),
         FirstPartyApp(
@@ -120,6 +142,7 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.timeline.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.timeline.ios"),
+                ClientBinding.LinuxInstallDir("timeline"),
             ),
         ),
         FirstPartyApp(
@@ -127,6 +150,7 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.home.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.home.ios"),
+                ClientBinding.LinuxInstallDir("home"),
             ),
         ),
         // Mia joined on 2026-08-11 with MQ-1, which gave it the client module the note
@@ -137,6 +161,7 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.mia.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.mia.ios"),
+                ClientBinding.LinuxInstallDir("mia"),
             ),
         ),
         // Calendar and Contacts joined on 2026-08-11, when they finally got the manifests this
@@ -152,6 +177,7 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.calendar.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.calendar.ios"),
+                ClientBinding.LinuxInstallDir("calendar"),
             ),
         ),
         FirstPartyApp(
@@ -159,6 +185,15 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.contacts.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.contacts.ios"),
+                ClientBinding.LinuxInstallDir("contacts"),
+            ),
+        ),
+        // Mail: desktop only for now, so a Mac binding and nothing else. ⚠⚠ Add its Android
+        // package here only together with its pinned signing key (`FirstPartyCallerCoverageTest`).
+        FirstPartyApp(
+            manifest = BundledAppManifestSource.MAIL_MANIFEST,
+            clients = listOf(
+                ClientBinding.MacCodeSignature("app.tenshu.mail.ios"),
             ),
         ),
         // Photos joined the day its modules landed (`photos-app.md` PH-1) — deliberately in the
@@ -170,6 +205,7 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.photos.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.photos.ios"),
+                ClientBinding.LinuxInstallDir("photos"),
             ),
         ),
         //

@@ -5,6 +5,7 @@ import app.tenshu.error.ErrorCopyKey
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.contacts.data.ContactsRepository
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.RepositoryResult
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.MergeCandidate
@@ -63,7 +64,7 @@ class MergeViewModel(
 
     init {
         viewModelScope.launch {
-            repository.contacts().collect { contacts ->
+            repository.loadedContacts().collect { contacts ->
                 val candidates = findMergeCandidates(contacts)
                 _uiState.update { state ->
                     state.copy(

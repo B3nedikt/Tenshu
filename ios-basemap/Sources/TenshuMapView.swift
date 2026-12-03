@@ -84,15 +84,15 @@ struct TenshuMapView: UIViewRepresentable {
 /// The attribution chip — the SwiftUI twin of `:ui-map`'s `BasemapChrome` over live tiles.
 ///
 /// The engine's own logo and attribution button are hidden (matching `OrnamentOptions.AllDisabled`
-/// on the Compose side, which is the established shape here), so this carries the attribution — and
-/// says the thing a privacy-flagship app most wants said about its map: the tiles are local.
+/// on the Compose side, which is the established shape here), so this carries the attribution. It
+/// must not say "Offline": it cannot tell streamed tiles from downloaded ones.
 ///
-/// ⚠⚠ "© OpenStreetMap contributors" is the ODbL credit for the tiles (`docs/oss-licences.md` §3); it
-/// replaced "Offline · MapLibre" and must not be shortened away. It only ever overlays MapLibre — the
+/// ⚠⚠ "© OpenStreetMap contributors" is the ODbL credit for the tiles (`docs/oss-licences.md` §3) and
+/// must not be shortened away. It only ever overlays MapLibre — the
 /// MapKit heroes carry Apple's own attribution instead.
 struct BasemapAttributionChip: View {
     var body: some View {
-        Text("Offline · © OpenStreetMap contributors")
+        Text("© OpenStreetMap contributors")
             .font(.caption2)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)

@@ -78,6 +78,12 @@ kotlin {
                 api(project(":identity-service"))
                 api(project(":identity-service-common"))
                 api(project(":identity-service-client"))
+                // `photosLike`, for picture hits in file search (`drive-content-search.md` CS-0).
+                // ⚠ Reached only where a shell installs `TenshuPictureSearch`; the client graph
+                // must then register both modules (`driveSchemaConfigs`, `DriveClientGraphTest`).
+                api(project(":inference-service"))
+                api(project(":inference-service-common"))
+                api(project(":inference-service-client"))
 
                 // Compose-free base ViewModel + viewModelScope (the ~21 VMs extend it).
                 api(libs.lifecycle.viewmodel)
@@ -100,6 +106,15 @@ kotlin {
             dependencies {
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
+            }
+        }
+        getByName("desktopTest") {
+            dependencies {
+                // `ContactPhotosTest` drives the real `TenshuContactsRepository.contactPhotos` through an
+                // in-process `:contact-service` proxy, the only way to prove its filtered read round-trips.
+                implementation(project(":contact-service-proxy"))
+                implementation(project(":contact-service-test-utils"))
+                implementation(project(":core-test-utils"))
             }
         }
     }

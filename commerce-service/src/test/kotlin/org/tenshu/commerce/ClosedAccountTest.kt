@@ -140,7 +140,9 @@ class ClosedAccountTest {
         val account = assertNotNull(store.findAccountByEmail("stripe@example.com"))
         store.closeAccount(account.id, clock.get())
 
-        val payload = """{"id":"evt_closed","type":"checkout.session.completed","data":{"object":{"id":"cs_closed","customer_email":"stripe@example.com","amount_total":999,"currency":"eur","metadata":{"product_id":"tenshu.drive.premium"}}}}"""
+        // Bound to the account as a real checkout is, by the id in its metadata: an event that only
+        // carried the address would be refused before the closed-account rule was ever asked.
+        val payload = """{"id":"evt_closed","type":"checkout.session.completed","data":{"object":{"id":"cs_closed","customer_email":"stripe@example.com","payment_status":"paid","amount_total":999,"currency":"eur","metadata":{"product_id":"tenshu.drive.premium","account_id":"${account.id}"}}}}"""
         val ts = clock.get() / 1000
         val signature = "t=$ts,v1=${hmacSha256Hex(webhookSecret, "$ts.$payload")}"
         val response = client.post("/commerce/webhook/stripe") {
@@ -156,6 +158,10 @@ class ClosedAccountTest {
             "paying must not silently resurrect a closed account",
         )
         assertEquals(0, store.allInvoices().size, "no grant, so no invoice")
+        assertTrue(
+            store.listEntitlementHistory(account.id).none { it.source == org.tenshu.commerce.store.EntitlementSource.Stripe },
+            "a closed account must not be granted the plan the event paid for",
+        )
         assertEquals(HttpStatusCode.Forbidden, client.mint(session).status)
     }
 

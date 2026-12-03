@@ -1,5 +1,7 @@
 package app.tenshu.photos.ui.screens.viewer
 
+import app.tenshu.photos.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -434,7 +436,7 @@ private fun ViewerTopBar(
         IconButton(onClick = onBack) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
+                contentDescription = stringResource(Res.string.photos_back),
                 tint = Color.White,
             )
         }
@@ -475,7 +477,7 @@ private fun ViewerTopBar(
             val on = state.favourite == true
             Icon(
                 imageVector = if (on) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                contentDescription = if (on) "Remove from favourites" else "Add to favourites",
+                contentDescription = if (on) stringResource(Res.string.photos_viewer_favourite_remove) else stringResource(Res.string.photos_viewer_favourite_add),
                 tint = if (state.canFavourite) Color.White else Color.White.copy(alpha = 0.38f),
             )
         }
@@ -484,7 +486,7 @@ private fun ViewerTopBar(
             IconButton(onClick = { menuOpen = true }) {
                 Icon(
                     imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "More",
+                    contentDescription = stringResource(Res.string.photos_viewer_more),
                     tint = Color.White,
                 )
             }
@@ -494,7 +496,7 @@ private fun ViewerTopBar(
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 onToggleInfo?.let { toggle ->
                     DropdownMenuItem(
-                        text = { Text(if (state.infoOpen) "Hide about" else "About") },
+                        text = { Text(if (state.infoOpen) stringResource(Res.string.photos_viewer_about_hide) else stringResource(Res.string.photos_viewer_about)) },
                         onClick = { menuOpen = false; toggle() },
                         leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
                     )
@@ -506,7 +508,7 @@ private fun ViewerTopBar(
                     ?.takeIf { it.isEdited }
                 if (onRevertEdit != null && edited != null) {
                     DropdownMenuItem(
-                        text = { Text("Revert to original") },
+                        text = { Text(stringResource(Res.string.photos_viewer_revert)) },
                         enabled = !state.writing,
                         onClick = { menuOpen = false; onRevertEdit(edited) },
                         modifier = Modifier.testTag(VIEWER_REVERT_TAG),
@@ -543,7 +545,7 @@ private fun ViewerBottomBar(
     ) {
         onEdit?.let { edit ->
             BarAction(
-                label = "Edit",
+                label = stringResource(Res.string.photos_viewer_edit),
                 icon = Icons.Outlined.Tune,
                 enabled = current != null && !current.isVideo && !state.writing,
                 testTag = VIEWER_EDIT_TAG,
@@ -551,14 +553,14 @@ private fun ViewerBottomBar(
         }
         onAddToAlbum?.let { add ->
             BarAction(
-                label = "Add to",
+                label = stringResource(Res.string.photos_viewer_add_to),
                 icon = Icons.Outlined.LibraryAdd,
                 enabled = state.canFavourite && !state.writing,
             ) { current?.let(add) }
         }
         onTrash?.let { trash ->
             BarAction(
-                label = "Bin",
+                label = stringResource(Res.string.photos_viewer_bin),
                 icon = Icons.Outlined.Delete,
                 enabled = state.canFavourite && !state.writing,
             ) { current?.let(trash) }
@@ -941,7 +943,7 @@ private fun PhotoPage(
                 // ⚠ Not an error: a device that holds neither the bytes nor a thumbnail for this
                 // file has nothing to show *yet*, and saying so beats an empty black rectangle.
                 HeroState.Absent -> Text(
-                    text = "This photo hasn't been downloaded to this device yet.",
+                    text = stringResource(Res.string.photos_viewer_not_downloaded),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                 )
@@ -1090,7 +1092,7 @@ private fun AboutSheet(
         // ⚠ Omitted entirely when it is in none — an empty "Albums" heading is a section that
         // exists to say nothing.
         if (content.albums.isNotEmpty()) {
-            SheetHeading("Albums")
+            SheetHeading(stringResource(Res.string.photos_viewer_albums))
             content.albums.forEach { album ->
                 Text(
                     text = album.line,
@@ -1103,11 +1105,11 @@ private fun AboutSheet(
 
         // ⚠⚠ Shown only where a **named** `Place` claims the coordinate (D2) — see `AboutSheetContent`.
         content.place?.let {
-            SheetHeading("Place")
+            SheetHeading(stringResource(Res.string.photos_viewer_place))
             Text(text = it, style = MaterialTheme.typography.bodyMedium, color = Color.White)
         }
 
-        SheetHeading("Details")
+        SheetHeading(stringResource(Res.string.photos_viewer_details))
         content.details.forEach { InfoRow(it.label, it.value, it.suffix) }
 
         PhotographicRows(content.settings)

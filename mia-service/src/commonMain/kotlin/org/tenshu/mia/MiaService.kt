@@ -24,7 +24,8 @@ import org.tenshu.core.schema.service
  * [AskMia] is a **read**: MQ-D10's validator enforces that
  * (the same callstack shape carries every write in the platform, so read-only is
  * something we check, never something the DSL grants). A mutating plan needs MQ-D7's
- * confirmation cell, run by [ConfirmMiaAction]; [ReplyToMia] answers a clarification (§25).
+ * confirmation cell, run by [ConfirmMiaAction]; [ReplyToMia] answers a clarification (§25);
+ * [PreviewMiaHit] returns the thumbnail of a photo an answer cited (§27).
  */
 interface MiaService : Service {
 
@@ -43,6 +44,8 @@ interface MiaService : Service {
         // `MiaAction.alternatives`, the `MiaClarification`/`MiaChoice` composites and the
         // `replyToMia` op. Its migration is empty because Mia stores no rows (see the KDoc above);
         // the bump is for the wire, which every client crosses in lockstep.
-        val Schema: ServiceSchema = service(id = ID, version = 2)
+        // v3 — the `previewMiaHit` op (`mia-query-layer.md` §27): the thumbnail of a photo Mia
+        // cited. Empty migration again: still no rows, only the wire moves.
+        val Schema: ServiceSchema = service(id = ID, version = 3)
     }
 }

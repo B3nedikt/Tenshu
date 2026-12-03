@@ -1,4 +1,5 @@
 import { useState, type DragEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import type { File as FsEntry } from '@tenshu/sdk/files'
 import { AppLayout, type AppNavItem } from '@tenshu/app-kit/ui'
@@ -7,7 +8,7 @@ import { PromptDialog } from './components/Dialog'
 import { FileDetails } from './components/FileDetails'
 import { NewMenu } from './components/NewMenu'
 import { createFolder } from './lib/proxy'
-import { basename, isFolder, joinPath, parentDir } from './lib/paths'
+import { basename, dotSegmentMessage, hasDotSegment, isFolder, joinPath, parentDir } from './lib/paths'
 import { useDetailsPane } from './lib/deviceSettings'
 import { queryKeys } from './lib/queryKeys'
 import { useUploader } from './lib/useUploader'
@@ -23,17 +24,11 @@ import { SettingsView } from './components/SettingsView'
 
 type Tab = 'home' | 'files' | 'search' | 'shared' | 'incoming' | 'settings'
 
-const SECTIONS: ReadonlyArray<AppNavItem<Tab>> = [
-  { id: 'home', label: 'Home' },
-  { id: 'files', label: 'My files' },
-  { id: 'search', label: 'Search' },
-  { id: 'shared', label: 'Shared links' },
-  { id: 'incoming', label: 'Shared with me' },
-]
-const FOOTER: ReadonlyArray<AppNavItem<Tab>> = [{ id: 'settings', label: 'Settings' }]
+const SECTION_IDS: readonly Tab[] = ['home', 'files', 'search', 'shared', 'incoming']
+const FOOTER_IDS: readonly Tab[] = ['settings']
 // The section ids — the apex registry's `sections` for Drive, with 'home' as `/`. ⚠ Module-level:
 // its identity is an effect dependency of useAppRoute.
-const TAB_IDS: readonly Tab[] = [...SECTIONS, ...FOOTER].map((s) => s.id)
+const TAB_IDS: readonly Tab[] = [...SECTION_IDS, ...FOOTER_IDS]
 
 // The files section's fragment: the open folder (`/Documents`), or a file open in the viewer
 // (`view:/Documents/a.jpg` — a path always starts with `/`, so the prefix cannot be a folder).
@@ -44,6 +39,8 @@ const VIEW = 'view:'
 // (docs/proposals/drive-web-app.md §6, Phase C). Files are empty until the apex
 // tab is signed in; the UI works over the bridge regardless.
 export default function App() {
+  const { t } = useTranslation()
+  const item = (id: Tab): AppNavItem<Tab> => ({ id, label: t(`nav.${id}`) })
   // The section is the URL path, the open folder its fragment (`/files#/Documents/Taxes`) — so a
   // reload, Back and a shared link keep the place (web-apps-layout.md §3.4). ⚠⚠ A folder name goes
   // in the fragment only: the path reaches the app and apex hosts' logs, the fragment never does.
@@ -82,8 +79,9 @@ export default function App() {
   }
   const [naming, setNaming] = useState(false)
   async function onCreateFolder(name: string): Promise<string | null> {
+    if (hasDotSegment(name)) return dotSegmentMessage()
     const ok = await createFolder(joinPath(target, name))
-    if (!ok) return `Couldn't create “${name}” — it may already exist.`
+    if (!ok) return t('app.createFolderFailed', { name })
     queryClient.invalidateQueries({ queryKey: queryKeys.files(target) })
     if (!inFiles) route.navigate('files')
     return null
@@ -116,15 +114,15 @@ export default function App() {
         const all = Array.from(event.dataTransfer.files)
         const files = all.filter((_, index) => !isDirectory(index))
         setDropNotice(
-          files.length < all.length ? 'Folders can’t be dropped here — use + New → Upload folder.' : null,
+          files.length < all.length ? t('app.foldersNotDropped') : null,
         )
         upload(files)
       }}
     >
       <AppLayout
-        navLabel="Drive sections"
-        nav={SECTIONS}
-        navFooter={FOOTER}
+        navLabel={t('app.sections')}
+        nav={SECTION_IDS.map(item)}
+        navFooter={FOOTER_IDS.map(item)}
         active={tab}
         onNavigate={(next) => route.navigate(next)}
         primaryAction={
@@ -140,11 +138,11 @@ export default function App() {
             focused ? (
               details(focused)
             ) : (
-              <p className="text-sm text-text-3">Select a file to see its details.</p>
+              <p className="text-sm text-text-3">{t('app.selectFile')}</p>
             )
           ) : null
         }
-        paneLabel="Details"
+        paneLabel={t('app.details')}
         onPaneClose={togglePane}
         // Above the boundary and outside the tab key: a device that cannot sync is a property of
         // the app, not of whichever section you happen to be on. RuntimeBanner first — in a tab
@@ -165,7 +163,7 @@ export default function App() {
           )}
           {dropping && (
               <p className="mb-3 rounded-lg border-2 border-dashed border-primary px-4 py-3 text-center text-sm text-text">
-                Drop to upload to {target === '/' ? 'My files' : basename(target)}
+                {t('app.dropTo', { folder: target === '/' ? t('nav.files') : basename(target) })}
               </p>
             )}
           </>
@@ -195,9 +193,9 @@ export default function App() {
       </AppLayout>
       {naming && (
         <PromptDialog
-          title="New folder"
-          label="Folder name"
-          submitLabel="Create"
+          title={t('newFolder.title')}
+          label={t('newFolder.label')}
+          submitLabel={t('newFolder.submit')}
           onSubmit={onCreateFolder}
           onClose={() => setNaming(false)}
         />
@@ -207,11 +205,12 @@ export default function App() {
 }
 
 function FolderSummary({ entry }: { entry: FsEntry }) {
+  const { t } = useTranslation()
   return (
-    <section aria-label="Folder details" className="space-y-2 text-sm">
+    <section aria-label={t('app.folderDetails')} className="space-y-2 text-sm">
       <h2 className="text-base font-semibold text-text">{basename(entry.path)}</h2>
       <p className="text-text-2">
-        Folder · {entry.itemCount} item{entry.itemCount === 1 ? '' : 's'}
+        {t('app.folderSummary', { count: entry.itemCount })}
       </p>
     </section>
   )

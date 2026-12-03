@@ -74,7 +74,7 @@ internal class EvictFileBytesImplementation(
             )
         }
 
-        fileDatabase.deleteFile(path.get())
+        fileDatabase.deleteBytesOfRow(path.get())
         return null as T
     }
 }

@@ -163,16 +163,19 @@ struct RecoveryPhraseScreen: View {
     }
 }
 
+// ⚠ Every value goes through `String(localized:)` (`NSLocalizedString` where it is a format): the
+// views show these through `Text(String)`, which is verbatim, so a bare literal stays English in
+// German. A new entry needs the same, plus its German in `Resources/Localizable.xcstrings`.
 enum RecoveryPhraseStrings {
-    static let title = "Recovery phrase"
-    static let reveal = "Show my recovery phrase"
-    static let copy = "Copy"
-    static let copied = "Copied"
+    static let title = String(localized: "Recovery phrase")
+    static let reveal = String(localized: "Show my recovery phrase")
+    static let copy = String(localized: "Copy")
+    static let copied = String(localized: "Copied")
     // ⚠ Bare apostrophes, matching the project's i18n convention.
-    static let onboardingCaption = "Write these words down and keep them somewhere safe. They are the only way back into your account if you lose every device."
-    static let settingsCaption = "These words are the only way back into your account if you lose every device."
-    static let settingsFooter = "Anyone with these words has full access to your account. Keep them offline: a password manager or paper, not a note or a message."
-    static let noPhrase = "This device joined your account from another device, so it doesn't hold the recovery phrase. Open Recovery phrase on the device you first set up."
-    static let onboardingSkip = "I'll do this later"
-    static let onboardingDone = "I've saved it"
+    static let onboardingCaption = String(localized: "Write these words down and keep them somewhere safe. They are the only way back into your account if you lose every device.")
+    static let settingsCaption = String(localized: "These words are the only way back into your account if you lose every device.")
+    static let settingsFooter = String(localized: "Anyone with these words has full access to your account. Keep them offline: a password manager or paper, not a note or a message.")
+    static let noPhrase = String(localized: "This device joined your account from another device, so it doesn't hold the recovery phrase. Open Recovery phrase on the device you first set up.")
+    static let onboardingSkip = String(localized: "I'll do this later")
+    static let onboardingDone = String(localized: "I've saved it")
 }

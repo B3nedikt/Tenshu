@@ -224,15 +224,12 @@ private struct RecommendedCard: View {
                     Text(place.name).font(.headline)
                     Text("\(MapsGlyph.categoryName(place.category)) · \(place.address)")
                         .font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        Button(action: onSave) {
-                            Label(place.saved ? "Saved" : "Save", systemImage: place.saved ? "bookmark.fill" : "bookmark")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button("Dismiss") {}
-                            .buttonStyle(.bordered)
+                    // No Dismiss: nothing stores a dismissal (CO-D7; `maps-app.md` §4.4).
+                    Button(action: onSave) {
+                        Label(place.saved ? "Saved" : "Save", systemImage: place.saved ? "bookmark.fill" : "bookmark")
+                            .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
                     .padding(.top, 4)
                 }
                 .padding(12)
@@ -324,8 +321,8 @@ private struct ContributeAction: View {
                     Text(title).font(.headline)
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
+                // ⚠ No chevron: the flow behind it is not built (D3), so it must not look tappable.
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
             }
             .padding(12)
         }

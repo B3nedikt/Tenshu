@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui.screens
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.MockContactsRepository
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.ContactDetails
@@ -53,7 +54,7 @@ class MergeViewModelTest {
         val vm = vms.own(MergeViewModel(repository))
 
         assertEquals(1, vm.uiState.value.candidates.size)
-        assertEquals(2, repository.contacts().first().size, "nothing merged on its own")
+        assertEquals(2, repository.loadedContacts().first().size, "nothing merged on its own")
     }
 
     @Test
@@ -64,7 +65,7 @@ class MergeViewModelTest {
         vm.onCandidateClicked(vm.uiState.value.candidates.single())
         vm.onMergeConfirmed()
 
-        assertEquals(1, repository.contacts().first().size)
+        assertEquals(1, repository.loadedContacts().first().size)
         assertNull(vm.uiState.value.reviewing, "the dialog closes on success")
         assertTrue(vm.uiState.value.candidates.isEmpty(), "and the pair stops being suggested")
     }
@@ -99,7 +100,7 @@ class MergeViewModelTest {
         vm.onMergeConfirmed()
 
         // The survivor's petname is what remains — which is exactly why the choice is asked.
-        assertEquals("Mira", repository.contacts().first().single().displayName)
+        assertEquals("Mira", repository.loadedContacts().first().single().displayName)
     }
 
     @Test
@@ -116,7 +117,7 @@ class MergeViewModelTest {
 
         vm.onMergeConfirmed()
 
-        assertEquals(2, repository.contacts().first().single().identities.size)
+        assertEquals(2, repository.loadedContacts().first().single().identities.size)
     }
 
     @Test
@@ -128,7 +129,7 @@ class MergeViewModelTest {
         vm.onReviewDismissed()
 
         assertNull(vm.uiState.value.reviewing)
-        assertEquals(2, repository.contacts().first().size)
+        assertEquals(2, repository.loadedContacts().first().size)
         // Not dismissed *away*: the pair is still a pair, so it is still suggested. There is
         // no per-pair dismissal state, which is also why nothing has to sync one.
         assertEquals(1, vm.uiState.value.candidates.size)

@@ -105,7 +105,7 @@ Under the additive model the new surface is contained to:
 **D1 — Stable `fileId` is the *cross-realm* identity, introduced additively; the personal `File` is
 untouched** (revised 2026-06-01; see the decision banner above). The personal realm keeps
 `FileDataIdProvider` on `path` — same wire shape, no migration. A stable, location-independent `fileId`
-(a random id, allocated once) is the identity used **across** realms: it is the key of a file's record
+(allocated once; ⚠ derived rather than random since 2026-11-30, §6 item 3 *As built*) is the identity used **across** realms: it is the key of a file's record
 in a shared realm and the `fileId` carried by every `Placement`. A personal-origin file acquires a
 `fileId` *only when it is shared* (minted into a `Placement` at share time); a file born in a shared
 realm gets one at create. There is no re-key and no `hash(path)` seed — the personal `File`'s
@@ -210,12 +210,13 @@ No production data exists, so this is a pure code/doc rename.
    (Phase 4). **Routing key resolved:** `realmId` **is** the `::` namespace prefix of the key
    (`RealmRegistry.realmForDataId` routes on `key.substringBefore("::")`).
 3. **Share op — `ShareFolderIntoRealm` — LANDED (wrapper root added in 3d.2b-i):**
-   `FileSystem.shareFolderIntoRealm(folderPath, realmId)` enumerates the personal folder subtree, mints a
-   fresh `fileId` per descendant, and saves a `SharedFile` for each. The
+   `FileSystem.shareFolderIntoRealm(folderPath, realmId)` enumerates the personal folder subtree, settles a
+   `fileId` per descendant (derived, see *As built* below), and saves a `SharedFile` for each. The
    personal path-keyed `File` is untouched (D5); the maintainer builds the realm's tree. **Bootstrap is
    *not* folded in** — realm creation is `SyncService.createSharedRealm()`; the caller passes the
-   `ownerId` as `realmId`, keeping the op pure `:file-service`. **fileIds minted fresh per call**;
-   idempotent re-share via a path→fileId sidecar is Phase 4.
+   `ownerId` as `realmId`, keeping the op pure `:file-service`. ⚠ Superseded 2026-11-30: fileIds were
+   minted fresh per call, with an idempotent re-share deferred to a path→fileId sidecar in Phase 4. No
+   sidecar was built; see *As built* at the end of this item.
    **3d.2b-i — wrapper root:** the shared folder is now represented in the realm by a single **wrapper**
    `SharedFile` at `ROOT_PARENT` (its `name` = the folder name, `isFolder = true`), and the folder's contents
    nest under the wrapper's `fileId` (direct children under the wrapper; deeper under their parent's `fileId`).
@@ -224,6 +225,53 @@ No production data exists, so this is a pure code/doc rename.
    ROOT_PARENT)`. Closes the joiner-naming gap without a name field on the generic `SharedRealmMembership`
    (name belongs in the file domain). The sharer accepts the minor duplication (folder name on the personal
    `File` *and* the wrapper `SharedFile`); the joiner has the one source.
+   **As built (2026-11-30): the op is safe to run again.** What a second run did before, by test: it
+   succeeded, and wrote a second wrapper at the realm root with a full second tree under it (eight rows where
+   four were), so a member saw the folder twice. A run that stopped after N rows and was run again left the N
+   rows and a whole new tree beside them. It wrote no `Placement` and no membership row either time: the op
+   writes `SharedFile` rows only, `mountSharedRealm` is keyed by the realm and overwrites, and the content
+   copy is content-addressed. Two owner devices sharing one folder wrote two disjoint trees.
+   - **A row's id is addressed, not minted** (`ShareFolderIntoRealmImplementation.fileIdFor`). In order:
+     the live row already in that folder with that name and kind, whatever its id; else the id derived from
+     the place, `derivedSharedFileId(realmId, parentFileId, name, contentId or folder)`, which is
+     [`shared-realm-lifecycle.md`](shared-realm-lifecycle.md) §3.4's rule and now lives in
+     `:sync-service-common` so the op and `ShareReconciler` share one function and one domain tag. The
+     wrapper is derived the same way, under `ROOT_PARENT`.
+   - **Why derive, and not record that the share ran.** A marker has to be written at some point in the
+     run, and a run that stops on the other side of that point either repeats everything or skips what is
+     missing. A derived id needs no memory: a run that stopped after N rows addresses the same N rows
+     again and the rest for the first time. It is also the only form that makes two devices agree before
+     either has seen the other's rows.
+   - **Why the live row comes first.** A file replaced between two runs has a new `contentId`, so its
+     derived id changes; without the lookup the second run would add a row beside the first. The same
+     lookup keeps the rows of a share whose ids are random (every share made before this change).
+   - ⚠ **A derived id held by a row that now sits elsewhere is not written over** (the reconciler moved or
+     renamed it, and an identical file was added at the old place): the next id in the derived sequence is
+     taken, as the reconciler does. A **deleted** row (`REMOVED_PARENT`) at the derived id, of the same
+     name and kind, is written again in place, so the reconciler keeps one row to manage instead of a
+     restored row and a new one side by side.
+   - ⚠ **Every run saves every row**, one that already reads the same included. A run whose rows were
+     never sealed (`EmitWaitResult.ConsumerGone`) is sent by the next run, and only a save sends a row.
+     The op still answers success on `ConsumerGone`; nothing re-dispatches it by itself yet.
+   - **No schema change, so House Rule 9 does not apply.** `SharedFile`'s fields, its key
+     (`"$realmId::$fileId"`) and the op's parameters are as they were; only the value written into
+     `fileId` changed, from a UUID to 64 hex characters, which the reconciler already writes. No version
+     bump, no `SchemaMigration`, no baseline change. No threat-model change for the same reason: the
+     reconciler already puts name-derived ids in the same field of the same encrypted row.
+   - ⚠ **What a run does not do:** remove a row whose file is gone (the reconciler's, behind its
+     guards), clean up a second tree written before this change (it writes the lowest id among
+     same-named rows and leaves the other), or find a deleted row under an id that is not derived.
+   - Tests: `ShareFolderIntoRealmRerunTest` (`:file-service-proxy`): a second run leaves the first run's
+     rows; a run stopped after 1, 2 or 3 of 4 rows is finished by the next and ends as one clean run; two
+     devices write equal rows that merge into one tree; rows at other ids are written where they are; a
+     replaced file keeps its row; a moved row is not written over; a deleted row is written again; an
+     unsealed share is saved again in full. Under real sync with the reconciler running,
+     `SharedRealmLiveFolderSystemTest.theShareRunAgainRightAway…` and `…OnceItIsLive…`: the member sees one
+     folder, and a later rename, edit and add still reach them. Each of the four rules above was removed
+     in turn and turned the tests named for it red.
+   - ⚠ Four tests in `SharedRealmDeleteSystemTest` shared one folder twice to get two rows naming one
+     content. That fixture is what this change removes, so they now save the second row directly
+     (`plantTwin`), and the rotation test asserts that sharing again added no row.
 3b. **Shared-realm content — IN PROGRESS.** Sub-sliced:
    - **3b.1 — model re-home — LANDED:** renamed the merged `Placement`→`SharedFile` (it was
      the realm-internal record, D2) + `PlacementRelationMaintainer`→`SharedFileRelationMaintainer`; freed
@@ -418,8 +466,40 @@ No production data exists, so this is a pure code/doc rename.
        slice with its own design call; **3d.2b's UI is otherwise complete.**
      - **On-device round-trip — manual, open:** verify the full outbound→inbound flow on paired devices (now
        that 3d.2a wires the runtime); can't run in a CI/worktree harness.
-6. **Resume / GC — Phase 4:** resumable share op; tombstones that drop a `SharedFile`/unmount a
-   `Placement` (also gives the maintainer its `onDataDeleted`); idempotent re-share sidecar.
+     - **3d.2c — a member opens and saves a file (2026-11-23).** Supersedes the name-and-size readout above.
+       `SharedFileViewModel` is the one read path on Android, desktop and iOS (iOS also gained the browse screen
+       it never had).
+       - ⚠⚠ **Drive no longer calls `readSharedFile`.** It answers with the whole file in one reply, so a large
+         file crossed Binder and sat in both heaps. Bytes now come through `openContentStream` /
+         `readContentRange` in reads of at most 256 KiB, into a private temp file.
+       - **By kind:** image (decoded up to 32 MiB; a larger one offers save and open only), PDF (rendered from
+         the file), video (streamed where the platform can), text (the first 128 KiB, marked when cut), anything
+         else (save and open only).
+       - ⚠ **A copy that leaves the screen is verified.** `drive-streaming-preview.md` §4 keeps the whole-file
+         hash for durable artifacts, so the stream now checks it for a reader that takes the chunks in order, and
+         a short or failed read yields no file. The stream also answers to `RealmWriteBoundary` (T-GR-09).
+       - ⚠ **A shared file's name is another account's input.** The ingest rule constrains `fileId`, not `name`,
+         so `safeSharedFileName` reduces it to one segment before it names a temp file or a save suggestion.
+       - ⚠⚠ **"Open in another app" is an allowlist of passive types** (`isInertSharedFile`). On Windows the
+         shell *runs* a `.bat` or `.lnk`, and a file Drive wrote has no Mark-of-the-Web. Other types can be saved.
+       - ⚠ **Decrypted temp files are swept.** A killed process cannot clean up, so the store deletes
+         `shared-open-*` directories older than an hour on its first use in each process.
+       - ⚠⚠ **A shared realm now survives a restart** (`SharedRealmRestorer`). The registry is in memory and was
+         filled only by a create, an accept or a membership save, so after a Control restart, or when the client
+         session that elected the runtime went away, a member's reads fell through to their personal relay and
+         answered 404. Realms now return from their stored memberships, under a per-realm device key kept at rest
+         (threat model T-GR-05), so a launch adds no device at the relay. A device that starts locked restores on
+         the first tick after it unlocks.
+       - ⚠ **Known gaps after a restart.** A realm's clock restarts at zero until its first pull, so an owner's
+         edit in that window can lose last-writer-wins to a stamp from a faster clock, as it could before. A removed
+         member who is invited again stays refused (T-GR-05 *Open*), which belongs to the lifecycle work.
+       - ⚠ **Superseded 2026-11-24: a member opens a file offline** once a stream has read it whole: Control keeps a
+         verified copy and serves the next open from it (`drive-streaming-preview.md` §3.6). The relay is the
+         fallback. The viewer is now the personal one over a shared source (`drive-content-preview.md` §2.1), so
+         `SharedFileViewModel` above reads as `FilePreviewViewModel`.
+6. **Resume / GC — Phase 4:** designed in [`shared-realm-lifecycle.md`](shared-realm-lifecycle.md), which
+   supersedes this item's sketch: a share follows its folder through a state-comparing reconciler, and a
+   shared-realm delete is an ordinary row write rather than a tombstone.
 
 ## 7. Threat model
 

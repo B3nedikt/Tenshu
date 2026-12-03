@@ -49,7 +49,7 @@ struct PhotosSettingsScreen: View {
             // The open-source notices (docs/oss-licences.md). Photos shows no third-party data.
             OpenSourceLicencesLink()
         }
-        .navigationTitle(PhotosModelsCopy.shared.SETTINGS)
+        .navigationTitle(PhotosWords.say(PhotosModelsCopy.shared.SETTINGS))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showModels) { ModelsScreen() }
     }
@@ -66,9 +66,9 @@ struct PushRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.body).foregroundStyle(.primary)
-                if let status { Text(status).font(.subheadline).foregroundStyle(.secondary) }
-                if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                Text(PhotosWords.say(title)).font(.body).foregroundStyle(.primary)
+                if let status { Text(PhotosWords.say(status)).font(.subheadline).foregroundStyle(.secondary) }
+                if let detail { Text(PhotosWords.say(detail)).font(.footnote).foregroundStyle(.secondary) }
             }
             // ⚠ The sentences wrap, at every text size: nothing here is one line.
             .frame(maxWidth: .infinity, alignment: .leading)

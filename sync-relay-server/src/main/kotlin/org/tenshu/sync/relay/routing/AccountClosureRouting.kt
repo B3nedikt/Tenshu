@@ -6,9 +6,14 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
+import org.slf4j.LoggerFactory
 import org.tenshu.sync.relay.AccountClosureReclaimer
 import org.tenshu.sync.relay.RelayConfig
+import org.tenshu.sync.relay.SharedRealmClosureNotices
 import org.tenshu.sync.relay.auth.RelayAccountClosureVerifier
+import org.tenshu.sync.relay.logId
+
+private val closureLog = LoggerFactory.getLogger("org.tenshu.sync.relay.AccountClosure")
 
 /**
  * `POST /sync/account/closure` — the commerce plane hands the relay a signed
@@ -53,7 +58,9 @@ fun Route.configureAccountClosureRouting(
             return@post
         }
 
-        when (val outcome = reclaimer.reclaimIfDue(claims, System.currentTimeMillis())) {
+        // SL-7 (§7.2): the members' notice a shared-realm record carries, verified like the record itself.
+        val notice = claims.notice?.let { inner -> verifier.verify(inner)?.let { SharedRealmClosureNotices.Notice(inner, it) } }
+        when (val outcome = reclaimer.reclaimIfDue(claims, System.currentTimeMillis(), notice)) {
             // Unreachable while registration is gated on the flag, but answered rather than
             // crashed: the reclaimer owns the decision, and this route must not assume its verdicts.
             AccountClosureReclaimer.Outcome.Disabled ->
@@ -63,6 +70,22 @@ fun Route.configureAccountClosureRouting(
                 // 202: accepted and understood, deliberately not acted on yet. Commerce re-posts,
                 // so there is nothing for it to retry differently.
                 call.respond(HttpStatusCode.Accepted, WithinGraceResponse(remainingMs = outcome.remainingMs))
+
+            // 202, not an error: commerce keeps re-posting, so the erasure happens if a witness appears.
+            AccountClosureReclaimer.Outcome.NotWitnessed -> {
+                closureLog.warn("Closure for owner {} not acted on: nothing ties that account to it", logId(claims.ownerId))
+                call.respond(HttpStatusCode.Accepted, NotWitnessedResponse())
+            }
+
+            // SL-7 (`shared-realm-lifecycle.md` §7.2): a shared-realm record the relay cannot act on keeps the realm.
+            AccountClosureReclaimer.Outcome.NoMasterProof -> {
+                closureLog.warn("Shared-realm closure for {} not acted on: no master proof this relay accepts", logId(claims.ownerId))
+                call.respond(HttpStatusCode.Accepted, NoMasterProofResponse())
+            }
+
+            // §7.4: an open account shares the owner, and the realm's own devices use it, or the cap is not reached.
+            is AccountClosureReclaimer.Outcome.ContestedHold ->
+                call.respond(HttpStatusCode.Accepted, ContestedHoldResponse(heldUntil = outcome.untilMs))
 
             is AccountClosureReclaimer.Outcome.Reclaimed ->
                 call.respond(
@@ -81,6 +104,16 @@ fun Route.configureAccountClosureRouting(
 // runtime as a 500 — which on this route would read as "the relay is broken", not "not yet due".
 @Serializable
 private data class WithinGraceResponse(val remainingMs: Long, val status: String = "within_grace")
+
+@Serializable
+private data class NotWitnessedResponse(val status: String = "not_witnessed")
+
+@Serializable
+private data class NoMasterProofResponse(val status: String = "no_master_proof")
+
+/** [heldUntil] is null while a credential issued after the closure holds it, with no end. */
+@Serializable
+private data class ContestedHoldResponse(val heldUntil: Long?, val status: String = "contested_held")
 
 @Serializable
 private data class ReclaimedResponse(

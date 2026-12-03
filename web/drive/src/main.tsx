@@ -1,5 +1,6 @@
 import { mountApp } from '@tenshu/app-kit/root'
 import './index.css'
+import './i18n'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'
 

@@ -143,7 +143,7 @@ class PhotosModelDownloadTest {
     )
 
     private val eightGigabytes = 8L * 1024 * 1024 * 1024
-    private val admittedPhone = PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = true, osMajorVersion = 17, physicalMemoryBytes = eightGigabytes)
+    private val admittedPhone = PhotosLocalRuntime.OnDeviceAiInputs(buildFlag = true, osMajorVersion = 26, physicalMemoryBytes = eightGigabytes)
 
     /**
      * This test's phone's shared replica, one per test: a relaunch is on the same store. ⚠ Its
@@ -631,18 +631,18 @@ class PhotosModelDownloadTest {
         val flagOff: Koin = photos(temp("photos-dl"), onDeviceAi = PhotosLocalRuntime.OnDeviceAiInputs(false, 26, eightGigabytes)).koin
         assertNull(PhotosOnDeviceAi.modelSource(flagOff))
         // ⚠ And WHY a phone is not offered a model is kept, not printed and dropped.
-        assertEquals(AiStaticGates.Decision.Admitted, PhotosOnDeviceAi.decision(true, 17, eightGigabytes))
+        assertEquals(AiStaticGates.Decision.Admitted, PhotosOnDeviceAi.decision(true, 26, eightGigabytes))
         assertEquals(
             AiStaticGates.Decision.Refused(AiStaticGates.Reason.OS_BELOW_FLOOR),
-            PhotosOnDeviceAi.decision(true, 16, eightGigabytes),
+            PhotosOnDeviceAi.decision(true, 25, eightGigabytes),
         )
         assertEquals(
             AiStaticGates.Decision.Refused(AiStaticGates.Reason.MEMORY_BELOW_THRESHOLD),
-            PhotosOnDeviceAi.decision(true, 17, 4L shl 30),
+            PhotosOnDeviceAi.decision(true, 26, 4L shl 30),
         )
         assertEquals(
             AiStaticGates.Decision.Refused(AiStaticGates.Reason.BUILD_FLAG_OFF),
-            PhotosOnDeviceAi.decision(false, 17, eightGigabytes),
+            PhotosOnDeviceAi.decision(false, 26, eightGigabytes),
         )
     }
 
@@ -723,8 +723,8 @@ class PhotosModelDownloadTest {
             photos(temp("photos-dl"), onDeviceAi = PhotosLocalRuntime.OnDeviceAiInputs(flag, os, memory)).modelsRepository()
         val whys = mapOf(
             refused(26, eightGigabytes, flag = false) to ModelsAvailability.NotOffered.Why.NOT_IN_THIS_BUILD,
-            refused(16, eightGigabytes) to ModelsAvailability.NotOffered.Why.OS_TOO_OLD,
-            refused(17, 4L shl 30) to ModelsAvailability.NotOffered.Why.NOT_ENOUGH_MEMORY,
+            refused(25, eightGigabytes) to ModelsAvailability.NotOffered.Why.OS_TOO_OLD,
+            refused(26, 4L shl 30) to ModelsAvailability.NotOffered.Why.NOT_ENOUGH_MEMORY,
         )
         for ((repository, why) in whys) {
             assertEquals(ModelsAvailability.NotOffered(why), repository.models().first().availability)
@@ -732,7 +732,7 @@ class PhotosModelDownloadTest {
             assertEquals(emptyList(), repository.capabilities.features)
         }
         // With no runtime: a failure, never an empty list.
-        val none = PhotosOnDeviceAi.modelsRepository(koin = null, buildFlag = true, osMajorVersion = 17, physicalMemoryBytes = eightGigabytes)
+        val none = PhotosOnDeviceAi.modelsRepository(koin = null, buildFlag = true, osMajorVersion = 26, physicalMemoryBytes = eightGigabytes)
         assertEquals(listOf(ModelsAvailability.NotConnected), none.models().toList().map { it.availability })
     }
 

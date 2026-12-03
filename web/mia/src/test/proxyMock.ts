@@ -79,7 +79,7 @@ export function failure(kind: string): MiaFailure {
 
 // ── fixtures ─────────────────────────────────────────────────────────────────
 
-export const SOURCES: MiaSource[] = ['FILES', 'TIMELINE', 'FITNESS', 'PLACES', 'DEVICES', 'ROUTINES', 'LABELS', 'VISUAL_SEARCH', 'CALENDAR']
+export const SOURCES: MiaSource[] = ['FILES', 'TIMELINE', 'FITNESS', 'PLACES', 'DEVICES', 'ROUTINES', 'LABELS', 'VISUAL_SEARCH', 'DOCUMENT_TEXT', 'CALENDAR']
 
 // The proxy's defaults: every source on.
 export function defaultGrants(overrides: Partial<Record<MiaSource, Partial<MiaGrant>>> = {}): MiaGrant[] {

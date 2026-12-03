@@ -23,6 +23,9 @@ import org.tenshu.identity.EntitlementUnverifiedError
 import org.tenshu.identity.GetDevices
 import org.tenshu.identity.GetRealmMembers
 import org.tenshu.identity.GetRealmInvitations
+import org.tenshu.identity.DismissEndedShare
+import org.tenshu.identity.EndedShare
+import org.tenshu.identity.GetEndedShares
 import org.tenshu.identity.GetPendingAcceptances
 import org.tenshu.identity.GetSharedRealmMemberships
 import org.tenshu.identity.GrantedMembership
@@ -32,12 +35,19 @@ import org.tenshu.identity.MembershipRecord
 import org.tenshu.identity.AwaitedAcceptance
 import org.tenshu.identity.RealmKeyDelivery
 import org.tenshu.identity.RealmGrantor
+import org.tenshu.identity.RealmRewrap
 import org.tenshu.identity.RealmKeyGeneration
 import org.tenshu.identity.OutboundAcceptance
 import org.tenshu.identity.DeviceLastSeen
 import org.tenshu.identity.Member
 import org.tenshu.identity.MemberAuthorityKey
 import org.tenshu.identity.OwnedRealmMaster
+import org.tenshu.identity.RealmReclaim
+import org.tenshu.identity.SharePublication
+import org.tenshu.identity.RealmStop
+import org.tenshu.identity.OutboundLeave
+import org.tenshu.identity.ReceivedLeave
+import org.tenshu.identity.GetRealmStops
 import org.tenshu.identity.PendingGrant
 import org.tenshu.identity.RetainedRealmKey
 import org.tenshu.identity.IdentityService
@@ -287,6 +297,32 @@ val identityServiceCommonModule = tModule {
         },
     )
 
+    // Realm re-seal passes (`shared-realm-lifecycle.md` §5.6, SL-3): which key each owned realm was last re-sealed under.
+    // A new type, nothing reshaped: no version bump (§9.1).
+    composite(
+        interfaceClass = RealmRewrap::class,
+        dataSchema = RealmRewrap.Schema,
+        dtoFactory = ::RealmRewrapDto,
+    )
+    trait(
+        dataSchema = RealmRewrap.Schema,
+        traitSchema = Syncable.Schema,
+        traitFactory = { _, schema ->
+            val composite = schema as Composite
+            object : Syncable, Composite by composite {
+                override val schema get() = Syncable.Schema
+                override val traitRequirements: TList<TraitRequirement> = SimpleTList(emptyList())
+            }
+        },
+    )
+    trait(
+        dataSchema = RealmRewrap.Schema,
+        traitSchema = RealmRewrap.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+
     // Realm key deliveries (GR-7 catch-up): which key each member was last sent.
     composite(
         interfaceClass = RealmKeyDelivery::class,
@@ -337,6 +373,72 @@ val identityServiceCommonModule = tModule {
         },
     )
 
+    // Whether a realm this account owns reclaims deleted files' bytes (`shared-realm-lifecycle.md` §4.3). Synced
+    // between owner devices, merged by maximum.
+    composite(
+        interfaceClass = RealmReclaim::class,
+        dataSchema = RealmReclaim.Schema,
+        dtoFactory = ::RealmReclaimDto,
+    )
+    trait(
+        dataSchema = RealmReclaim.Schema,
+        traitSchema = RealmReclaim.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+    trait(
+        dataSchema = RealmReclaim.Schema,
+        traitSchema = Syncable.Schema,
+        traitFactory = { _, schema ->
+            val composite = schema as Composite
+            object : Syncable, Composite by composite {
+                override val schema get() = Syncable.Schema
+                override val traitRequirements: TList<TraitRequirement> = SimpleTList(emptyList())
+            }
+        }
+    )
+
+    // What a live shared folder last published for each shared file (`shared-realm-lifecycle.md` §3.3, SL-5). Synced
+    // between owner devices, merged by the highest realm-row version.
+    composite(
+        interfaceClass = SharePublication::class,
+        dataSchema = SharePublication.Schema,
+        dtoFactory = ::SharePublicationDto,
+    )
+    trait(
+        dataSchema = SharePublication.Schema,
+        traitSchema = SharePublication.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+    trait(
+        dataSchema = SharePublication.Schema,
+        traitSchema = Syncable.Schema,
+        traitFactory = { _, schema ->
+            val composite = schema as Composite
+            object : Syncable, Composite by composite {
+                override val schema get() = Syncable.Schema
+                override val traitRequirements: TList<TraitRequirement> = SimpleTList(emptyList())
+            }
+        }
+    )
+
+    // A shared folder this device lost access to (`shared-realm-lifecycle.md` §5.3). Device-local.
+    composite(
+        interfaceClass = EndedShare::class,
+        dataSchema = EndedShare.Schema,
+        dtoFactory = ::EndedShareDto,
+    )
+    trait(
+        dataSchema = EndedShare.Schema,
+        traitSchema = EndedShare.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+
     // Signed membership records (`shared-realm-membership-records.md` MR-1): who is in a shared realm.
     composite(
         interfaceClass = MembershipRecord::class,
@@ -362,11 +464,89 @@ val identityServiceCommonModule = tModule {
         },
     )
 
+    // An owner's *Stop sharing* and its hold (`shared-realm-lifecycle.md` §6.2). Synced between owner devices.
+    composite(
+        interfaceClass = RealmStop::class,
+        dataSchema = RealmStop.Schema,
+        dtoFactory = ::RealmStopDto,
+    )
+    trait(
+        dataSchema = RealmStop.Schema,
+        traitSchema = RealmStop.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+    trait(
+        dataSchema = RealmStop.Schema,
+        traitSchema = Syncable.Schema,
+        traitFactory = { _, schema ->
+            val composite = schema as Composite
+            object : Syncable, Composite by composite {
+                override val schema get() = Syncable.Schema
+                override val traitRequirements: TList<TraitRequirement> = SimpleTList(emptyList())
+            }
+        },
+    )
+
+    // A member's leave notice for the owner (§6.1). Synced between the member's devices.
+    composite(
+        interfaceClass = OutboundLeave::class,
+        dataSchema = OutboundLeave.Schema,
+        dtoFactory = ::OutboundLeaveDto,
+    )
+    trait(
+        dataSchema = OutboundLeave.Schema,
+        traitSchema = OutboundLeave.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+    trait(
+        dataSchema = OutboundLeave.Schema,
+        traitSchema = Syncable.Schema,
+        traitFactory = { _, schema ->
+            val composite = schema as Composite
+            object : Syncable, Composite by composite {
+                override val schema get() = Syncable.Schema
+                override val traitRequirements: TList<TraitRequirement> = SimpleTList(emptyList())
+            }
+        },
+    )
+
+    // A verified leave notice an owner has yet to act on (§6.1). Synced between owner devices.
+    composite(
+        interfaceClass = ReceivedLeave::class,
+        dataSchema = ReceivedLeave.Schema,
+        dtoFactory = ::ReceivedLeaveDto,
+    )
+    trait(
+        dataSchema = ReceivedLeave.Schema,
+        traitSchema = ReceivedLeave.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+    trait(
+        dataSchema = ReceivedLeave.Schema,
+        traitSchema = Syncable.Schema,
+        traitFactory = { _, schema ->
+            val composite = schema as Composite
+            object : Syncable, Composite by composite {
+                override val schema get() = Syncable.Schema
+                override val traitRequirements: TList<TraitRequirement> = SimpleTList(emptyList())
+            }
+        },
+    )
+
     operation(GetDevices.Schema)
     operation(GetSharedRealmMemberships.Schema)
     operation(GetRealmMembers.Schema)
     operation(GetRealmInvitations.Schema)
     operation(GetPendingAcceptances.Schema)
+    operation(GetEndedShares.Schema)
+    operation(DismissEndedShare.Schema)
+    operation(GetRealmStops.Schema)
 
     trait(
         dataSchema = Device.Schema,

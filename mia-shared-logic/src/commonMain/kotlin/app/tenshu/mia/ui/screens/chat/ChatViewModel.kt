@@ -62,16 +62,38 @@ class ChatViewModel(
             }
             // ⚠ Partials land in the composer as they arrive: a recogniser that appears to do
             // nothing for four seconds reads as broken.
+            // ⚠ Only while listening: a partial that lands after a send must not refill the composer.
             viewModelScope.launch {
-                input.partial.collect { v -> if (v.isNotEmpty()) _uiState.update { it.copy(input = v) } }
+                input.partial.collect { v ->
+                    if (v.isNotEmpty() && input.listening.value) _uiState.update { it.copy(input = v) }
+                }
             }
             // ⚠⚠ The final transcript is PUT IN THE COMPOSER, never sent. A misheard word is the
             // failure voice actually has, and MQ-D7's confirmation only covers the write intents —
             // a misheard search would answer the wrong question with nothing to notice.
+            // ⚠⚠ Unless the dictation was ended by sending (or a chip): a recogniser delivers what
+            // it heard after it stops, and that transcript then refilled the composer with the
+            // question just sent (review of the iOS slice, §8.6).
             viewModelScope.launch {
-                input.transcripts.collect { text -> _uiState.update { it.copy(input = text) } }
+                input.transcripts.collect { text ->
+                    if (dropLateTranscript) {
+                        dropLateTranscript = false
+                        return@collect
+                    }
+                    _uiState.update { it.copy(input = text) }
+                }
             }
         }
+    }
+
+    /** Set when a send or chip ended a dictation: the transcript still on its way is not wanted. */
+    private var dropLateTranscript = false
+
+    /** Ends a dictation because the user moved on (sent, picked a chip), dropping what is in flight. */
+    private fun abandonDictation() {
+        if (!_uiState.value.listening) return
+        dropLateTranscript = true
+        voice?.stop()
     }
 
     /** Whether this build can listen at all — the mic's whole gate. */
@@ -86,7 +108,12 @@ class ChatViewModel(
     fun toggleListening() {
         val input = voice ?: return
         if (_uiState.value.replying) return
-        if (_uiState.value.listening) input.stop() else input.start()
+        if (_uiState.value.listening) {
+            input.stop()
+        } else {
+            dropLateTranscript = false
+            input.start()
+        }
     }
 
     override fun onCleared() {
@@ -102,7 +129,7 @@ class ChatViewModel(
         val text = _uiState.value.input.trim()
         if (text.isEmpty() || _uiState.value.replying) return
         // ⚠ Sending ends a dictation: the mic must not stay open behind an answer.
-        if (_uiState.value.listening) voice?.stop()
+        abandonDictation()
         _uiState.update { it.copy(input = "") }
         viewModelScope.launch { repository.send(text) }
     }
@@ -125,7 +152,7 @@ class ChatViewModel(
         // ⚠ A chip ends a dictation, as [send] does (Codex review): left open, the recogniser keeps
         // filling the composer behind the answer, and [toggleListening] ignores the Stop button
         // while Mia replies. The half-dictated answer the chip replaced goes with it.
-        if (_uiState.value.listening) voice?.stop()
+        abandonDictation()
         _uiState.update { it.copy(input = "") }
         viewModelScope.launch { repository.answer(question.token, choice.label, choice.reply) }
     }
@@ -133,9 +160,15 @@ class ChatViewModel(
     /** "20:00 instead?" on a card (§25, CL-D6). ⚠ Never writes: the card is replaced by a new one. */
     fun alternative(card: MessageBody.Confirmation, choice: MessageBody.Choice) {
         if (_uiState.value.replying || card.spent) return
-        if (_uiState.value.listening) voice?.stop()
+        abandonDictation()
         viewModelScope.launch { repository.alternative(card.token, choice.label, choice.reply) }
     }
+
+    /**
+     * A cited photo's thumbnail bytes, or `null` for the glyph (`mia-query-layer.md` §27). ⚠ Asked
+     * per row as it composes, so a long answer costs the rows on screen, not the whole list.
+     */
+    suspend fun preview(hit: Hit): ByteArray? = repository.preview(hit, CITATION_THUMBNAIL_PX)
 
     /**
      * A citation was tapped — ask Control to show the row in whichever app owns it
@@ -188,3 +221,6 @@ class ChatViewModel(
         const val CANNOT_REACH_CONTROL = "I can't reach Control right now."
     }
 }
+
+/** A citation row's thumbnail edge in pixels: a 40 dp tile at up to 2.5x. */
+const val CITATION_THUMBNAIL_PX = 100

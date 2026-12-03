@@ -2,8 +2,12 @@ package app.tenshu.control.ui.screens.offlinemaps
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
+import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.getOrNull
 import org.tenshu.core.fold
 import org.tenshu.core.mapregion.InstalledRegion
@@ -60,6 +64,13 @@ data class OfflineMapsSnapshot(
      * listed and no update check has run.
      */
     val catalogUnavailable: Boolean = false,
+    /**
+     * With [catalogUnavailable]: [regions] is the **last catalog this device read** joined with the
+     * install index, not the index alone, so a region the user never downloaded is still listed (and
+     * can be pinned by `maps.offline/<regionId>`, `control-settings-topics.md` §15) while the device is
+     * offline. ⚠ Nothing is claimed about updates: that list is old, so no row offers one.
+     */
+    val listFromLastCheck: Boolean = false,
 )
 
 /**
@@ -111,18 +122,29 @@ interface OfflineMapsRepository {
  * screens read (`ViewModelsModule.storageStatusModelFlow`). `MapRegionService` is already registered
  * on it (Control hosts the proxy), so this is a plain in-process call, no IPC.
  */
-class ClientOfflineMapsRepository(
+class ClientOfflineMapsRepository internal constructor(
     private val client: TenshuClient,
+    private val lastCatalog: LastRegionCatalogStore? = null,
 ) : OfflineMapsRepository {
 
-    override suspend fun regions(): OfflineMapsSnapshot = offlineMapsSnapshot(
-        // A local index read (the store's own JSON), so a failure here is not the offline case the
-        // catalog fallback handles — it degrades to "nothing is installed", as it always has.
-        installed = client.mapRegionService.installed().getOrNull()?.toList().orEmpty().map { it.facts() },
+    constructor(client: TenshuClient, storage: SecureStorageDelegate?) :
+        this(client, storage?.let(::SecureStorageLastRegionCatalogStore))
+
+    override suspend fun regions(): OfflineMapsSnapshot {
         // null, deliberately not emptyList(): the whole point is that "no catalog" and "an empty
         // catalog" are different answers.
-        catalog = client.mapRegionService.catalog().getOrNull()?.regions?.toList()?.map { it.facts() },
-    )
+        val catalog = client.mapRegionService.catalog().getOrNull()?.regions?.toList()?.map { it.facts() }
+        // The proxy only returns a catalog that passed its Ed25519 check, so what is kept here was
+        // signed; it is only ever *old*, never unverified.
+        if (catalog != null) lastCatalog?.write(catalog)
+        return offlineMapsSnapshot(
+            // A local index read (the store's own JSON), so a failure here is not the offline case the
+            // catalog fallback handles — it degrades to "nothing is installed", as it always has.
+            installed = client.mapRegionService.installed().getOrNull()?.toList().orEmpty().map { it.facts() },
+            catalog = catalog,
+            lastKnownCatalog = if (catalog == null) lastCatalog?.read() else null,
+        )
+    }
 
     override suspend fun download(regionId: String, allowMetered: Boolean): RegionDownloadOutcome =
         client.mapRegionService.downloadRegion(regionId, allowMetered).fold(
@@ -178,7 +200,34 @@ private fun RegionEntry.facts() =
 internal fun offlineMapsSnapshot(
     installed: List<RegionFacts>,
     catalog: List<RegionFacts>?,
+    /**
+     * The last catalog this device read, used only when [catalog] is null. ⚠ Every row from it has
+     * `updateAvailable = false`: an old list can disagree with a newer resident copy, and offering a
+     * re-download on that would be inventing evidence.
+     */
+    lastKnownCatalog: List<RegionFacts>? = null,
 ): OfflineMapsSnapshot {
+    if (catalog == null && lastKnownCatalog != null) {
+        val residentIds = installed.mapTo(HashSet()) { it.regionId }
+        val listed = lastKnownCatalog.mapTo(HashSet()) { it.regionId }
+        return OfflineMapsSnapshot(
+            regions = lastKnownCatalog.map {
+                OfflineMapRegion(
+                    regionId = it.regionId,
+                    name = it.name,
+                    byteSize = it.byteSize,
+                    installed = it.regionId in residentIds,
+                    coverage = it.coverage,
+                )
+            } + installed.filter { it.regionId !in listed }.map {
+                // Resident but missing from the old list (it was withdrawn, or the list predates it):
+                // still on the device and still working, so still shown.
+                OfflineMapRegion(regionId = it.regionId, name = it.name, byteSize = it.byteSize, installed = true)
+            },
+            catalogUnavailable = true,
+            listFromLastCheck = true,
+        )
+    }
     if (catalog == null) {
         return OfflineMapsSnapshot(
             regions = installed.map {
@@ -237,3 +286,54 @@ internal fun offlineMapRegion(
     updateAvailable = residentSha256 != null && residentSha256 != catalogSha256,
     coverage = coverage,
 )
+
+/**
+ * The last signed catalog Control read, kept **on this device** so Offline maps can still list what can
+ * be downloaded when the catalog cannot be read (`control-settings-topics.md` §15's device run: fully
+ * offline, the page had no rows to pin).
+ */
+internal interface LastRegionCatalogStore {
+    fun read(): List<RegionFacts>?
+    fun write(catalog: List<RegionFacts>)
+}
+
+/**
+ * [LastRegionCatalogStore] over the non-secret, never-synced [SecureStorageDelegate] string bucket, the
+ * one the proxy's install index uses. ⚠ Not the preference service: that persists to the synced realm,
+ * and the catalog is public data with no business in it.
+ */
+internal class SecureStorageLastRegionCatalogStore(
+    private val storage: SecureStorageDelegate,
+) : LastRegionCatalogStore {
+
+    override fun read(): List<RegionFacts>? {
+        val raw = runCatching { storage.getString(KEY) }.getOrNull() ?: return null
+        // An unreadable copy is no copy: the screen falls back to the install index, as before.
+        return runCatching { json.decodeFromString(serializer, raw) }.getOrNull()?.map { it.facts() }
+    }
+
+    override fun write(catalog: List<RegionFacts>) {
+        val raw = json.encodeToString(serializer, catalog.map { StoredRegion(it) })
+        // Skipped when unchanged, which is almost always: the list moves only with a tiles build.
+        runCatching { if (storage.getString(KEY) != raw) storage.storeString(KEY, raw) }
+    }
+
+    @Serializable
+    private data class StoredRegion(
+        val regionId: String,
+        val name: String,
+        val byteSize: Long,
+        val sha256: String,
+        val coverage: String? = null,
+    ) {
+        constructor(facts: RegionFacts) : this(facts.regionId, facts.name, facts.byteSize, facts.sha256, facts.coverage)
+
+        fun facts() = RegionFacts(regionId, name, byteSize, sha256, coverage)
+    }
+
+    private companion object {
+        const val KEY = "control_offline_maps_last_catalog"
+        val json = Json { ignoreUnknownKeys = true }
+        val serializer = ListSerializer(StoredRegion.serializer())
+    }
+}

@@ -57,7 +57,7 @@ internal class ReplyToMiaImplementation(
             ?: return MiaAnswer.create(
                 context = executionContext.context,
                 verdict = MiaAnswer.VERDICT_NO_MATCH,
-                explanation = "That question is no longer open — ask me again.",
+                explanation = "That question is no longer open. Ask me again.",
             ) as T
 
         // ⚠⚠ A card's alternative (CL-D6) is a reply against the CARD's token: the card it came from

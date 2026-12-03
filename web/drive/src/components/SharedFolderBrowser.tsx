@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import type { SharedEntryItem } from '@tenshu/sdk/sharedFiles'
 import { browseSharedFolder, readSharedFile } from '../lib/proxy'
 import { queryKeys } from '../lib/queryKeys'
@@ -23,6 +24,7 @@ export function SharedFolderBrowser({
   realmName: string
   onBack: () => void
 }) {
+  const { t } = useTranslation()
   // The path from the realm root to the current folder. Empty = root
   // (SharedFile.ROOT_PARENT === '').
   const [stack, setStack] = useState<Crumb[]>([])
@@ -53,12 +55,12 @@ export function SharedFolderBrowser({
       // ⚠ On a shared realm these are genuinely different: a failed read is usually the OTHER
       // side's permissions, which "it may not have synced yet" actively misdirects away from.
       if (!read.ok) {
-        setError(`Couldn't open "${entry.name}" (${read.error.kind}).`)
+        setError(t('sharedBrowser.openFailed', { name: entry.name, kind: read.error.kind }))
         return
       }
       const bytes = read.bytes
       if (!bytes) {
-        setError(`"${entry.name}" hasn't synced to this device yet.`)
+        setError(t('sharedBrowser.notSynced', { name: entry.name }))
         return
       }
       // Previewable kinds open in the lightbox; binaries download (→ null).
@@ -73,7 +75,7 @@ export function SharedFolderBrowser({
     <div className="space-y-4">
       <nav className="flex flex-wrap items-center gap-1 text-sm">
         <button type="button" onClick={onBack} className="text-text-2 hover:text-text">
-          Shared with me
+          {t('sharedBrowser.back')}
         </button>
         <span className="text-text-3">/</span>
         <button
@@ -105,11 +107,11 @@ export function SharedFolderBrowser({
 
       <div className="overflow-hidden rounded-xl border border-line">
         {isPending ? (
-          <Message>Loading…</Message>
+          <Message>{t('common.loading')}</Message>
         ) : isError ? (
-          <Message tone="error">Couldn&rsquo;t load this folder.</Message>
+          <Message tone="error">{t('sharedBrowser.loadFailed')}</Message>
         ) : entries.length === 0 ? (
-          <Message>This folder is empty.</Message>
+          <Message>{t('browser.empty')}</Message>
         ) : (
           <ul className="divide-y divide-line">
             {entries.map((entry) => (
@@ -131,10 +133,10 @@ export function SharedFolderBrowser({
                     {entry.name}
                   </span>
                   {opening === entry.fileId ? (
-                    <span className="shrink-0 text-xs text-text-3">Opening…</span>
+                    <span className="shrink-0 text-xs text-text-3">{t('common.opening')}</span>
                   ) : !entry.isFolder ? (
                     <span className="shrink-0 text-xs text-text-3">
-                      {previewKind(entry.name).kind === 'none' ? 'Download' : 'Open'}
+                      {previewKind(entry.name).kind === 'none' ? t('common.download') : t('common.open')}
                     </span>
                   ) : null}
                 </button>

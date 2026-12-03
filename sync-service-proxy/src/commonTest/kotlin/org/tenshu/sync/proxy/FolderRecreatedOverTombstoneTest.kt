@@ -127,7 +127,11 @@ class FolderRecreatedOverTombstoneTest {
         ),
     )
 
-    private fun ingestTombstone(path: String, atMillis: Long) = processor.processDeleteBlock(
+    private fun ingestTombstone(
+        path: String,
+        atMillis: Long,
+        type: String = TombstoneWireType.NON_DEVICE,
+    ) = processor.processDeleteBlock(
         EnvelopeAuth.tagTombstone(
             tContext,
             DeleteBlock.create(
@@ -136,7 +140,11 @@ class FolderRecreatedOverTombstoneTest {
                 ownerId = "user-1",
                 hlc = hlc(atMillis),
                 targetEntityIdHash = id(path).wireIdIn(syncManager),
-                targetEntityType = File.ID,
+                // ⚠⚠ What a peer's tombstone carries on the wire: the narrowed discriminator, never
+                // the row's own type (`TombstoneWireType`). A concrete type here is what only the
+                // deleting device records for itself, and a test written with it cannot see a gate
+                // that reads the tombstone's type.
+                targetEntityType = type,
             ),
             keys.sharedIdentityKey,
         ),
@@ -242,6 +250,21 @@ class FolderRecreatedOverTombstoneTest {
         ingestFile(NEW, atMillis = 910L)
         assertNotNull(row(NEW))
         assertEquals(listOf(NEW), childPaths(FOLDER))
+    }
+
+    /**
+     * The device that deleted the folder holds the tombstone under the row's own type and never
+     * under the wire value (`TombstoneRegistry.record` keeps what the emitter gave it). The gate has
+     * to count that one too, or it works on every device but this.
+     */
+    @Test
+    fun anOldChildBlock_isRefusedOnTheDeviceThatDeletedTheFolder() {
+        newTree()
+        ingestFolder(FOLDER, listOf(OLD), atMillis = 150L)
+        ingestTombstone(FOLDER, atMillis = T, type = File.ID)
+        ingestFile(OLD, atMillis = 100L)
+
+        assertNull(row(OLD), "the gate does not count a tombstone recorded under the row's own type")
     }
 
     @Test

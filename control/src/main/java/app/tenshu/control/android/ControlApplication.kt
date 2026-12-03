@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
+import org.tenshu.core.common.proxy.prepareAndroidContentRoot
 import org.tenshu.core.common.SCHEMA_LOCKSTEP_LOG_TAG
 import org.tenshu.core.common.schemaLockstepLine
 import org.tenshu.sync.proxy.SyncHealthHolder
@@ -35,6 +36,8 @@ class ControlApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First: nothing may create new state in `filesDir` before content has moved out of it.
+        prepareAndroidContentRoot(this)
         // Schema-lockstep beacon (smoke gate asserts Control + clients share this).
         android.util.Log.i(SCHEMA_LOCKSTEP_LOG_TAG, schemaLockstepLine(packageName))
 

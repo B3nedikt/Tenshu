@@ -275,7 +275,7 @@ class FilesScreenViewModel(
         // No local-vs-remote branch here — the listing chain no longer eagerly
         // materialises file bytes (that cured the Binder-watchdog kill on
         // folders of multi-MB photos). The byte fetch moved into
-        // [ImagePreviewViewModel] / [FilesRepository.getRemoteFile].
+        // `FilePreviewViewModel` / [FilesRepository.getRemoteFile].
         _uiState.update {
             if (file.isFolder) it.copy(showFolderWithPath = file.path)
             else it.copy(showFileWithPath = file.path)

@@ -336,7 +336,7 @@ class SharedReplicaEntriesTest {
                 joined.value = 1
             },
         )
-        val loops = SyncRuntimeLoops(joinScope = scope) { listOf(loop) }
+        val loops = SyncEngineLoops(joinScope = scope) { listOf(loop) }
         loops.stop()
         assertEquals(1, cancelled.value, "the cancel ran before stop() returned")
         assertEquals(0, joined.value)
@@ -354,7 +354,7 @@ class SharedReplicaEntriesTest {
     fun awaitStoppedGivesUpAtItsTimeout() {
         val scope = CoroutineScope(Dispatchers.Default)
         val loop = RuntimeLoop("scheduler", start = {}, stop = {}, stopAndAwait = { delay(60_000) })
-        val loops = SyncRuntimeLoops(joinScope = scope) { listOf(loop) }
+        val loops = SyncEngineLoops(joinScope = scope) { listOf(loop) }
         loops.stop()
         val started = TimeSource.Monotonic.markNow()
         loops.awaitStopped(300)

@@ -39,7 +39,7 @@ class AccountClosureDeliveryTest {
         store.closedAccount("b@example.com", "owner-b")
         val posted = mutableListOf<String>()
 
-        val report = AccountClosureDelivery(minter) { posted += it; 202 }.deliverOnce(nowMs = day)
+        val report = AccountClosureDelivery(minter) { posted += it; AccountClosureDelivery.Reply(202) }.deliverOnce(nowMs = day)
 
         assertEquals(2, report.attempted)
         assertEquals(2, report.delivered)
@@ -64,7 +64,7 @@ class AccountClosureDeliveryTest {
         // ⚠ The accounts are independent; an unreachable relay must not starve whichever owner
         // happens to sort first, and a thrown transport error must not escape the sweep.
         val report = AccountClosureDelivery(minter) {
-            if (first) { first = false; error("connection refused") } else 202
+            if (first) { first = false; error("connection refused") } else AccountClosureDelivery.Reply(202)
         }.deliverOnce(nowMs = day)
 
         assertEquals(2, report.attempted)
@@ -77,7 +77,7 @@ class AccountClosureDeliveryTest {
         val (store, minter) = fixture()
         store.closedAccount("a@example.com", "owner-a")
         var accept = false
-        val delivery = AccountClosureDelivery(minter) { if (accept) 202 else 401 }
+        val delivery = AccountClosureDelivery(minter) { AccountClosureDelivery.Reply(if (accept) 202 else 401) }
 
         assertEquals(0, delivery.deliverOnce(nowMs = day).delivered)
         accept = true
@@ -92,7 +92,7 @@ class AccountClosureDeliveryTest {
         val account = store.createAccount("a@example.com", Rail.Free, createdAt = 0)
         store.bindOwner(account.id, "owner-a", boundAt = 0)
         store.closeAccount(account.id, closedAt = 1_000)
-        val delivery = AccountClosureDelivery(minter) { 202 }
+        val delivery = AccountClosureDelivery(minter) { AccountClosureDelivery.Reply(202) }
         assertTrue(delivery.deliverOnce(nowMs = day).delivered == 1)
 
         store.reopenAccount(account.id)
@@ -108,7 +108,7 @@ class AccountClosureDeliveryTest {
         listOf("a", "b", "c", "d").forEach { store.closedAccount("$it@example.com", "owner-$it") }
         val statuses = ArrayDeque(listOf(202, 200, 401, 401))
 
-        val report = AccountClosureDelivery(minter) { statuses.removeFirst() }.deliverOnce(nowMs = day)
+        val report = AccountClosureDelivery(minter) { AccountClosureDelivery.Reply(statuses.removeFirst()) }.deliverOnce(nowMs = day)
 
         // ⚠ A 401 repeats every sweep until an operator acts (signature, key id, clock) — it must not
         // read like an outage that heals itself. And the line carries counts only: no owner, no record.
@@ -127,6 +127,6 @@ class AccountClosureDeliveryTest {
 
     private fun testSweep(body: suspend (InMemoryCommerceStore, AccountClosureDelivery) -> Unit) = runTest {
         val (store, minter) = fixture()
-        body(store, AccountClosureDelivery(minter) { 202 })
+        body(store, AccountClosureDelivery(minter) { AccountClosureDelivery.Reply(202) })
     }
 }

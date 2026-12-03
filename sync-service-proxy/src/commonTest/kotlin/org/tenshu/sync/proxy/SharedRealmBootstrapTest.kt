@@ -174,4 +174,85 @@ class SharedRealmBootstrapTest {
             ) as T
         }
     }
+
+    /**
+     * ⚠⚠ §13.1's residual: the share's allowance is reserved as the realm is created, before its id can reach anyone, so
+     * a stranger who learnt the id and signed up naming it can no longer block the share's first record.
+     */
+    @Test
+    fun createSharedRealm_reservesItsAllowance_beforeTheIdLeavesTheDevice() = runTest {
+        val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = this)
+        proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
+        proxy.schemaRegistry.registerConfig(identityServiceCommonModule)
+        proxy.additionalImplementations[GetChanges.ID] = emptyChanges()
+        proxy.additionalImplementations[GetTombstones.ID] = emptyTombstones()
+        val crypto = proxy.tContext.syncCryptoManager()
+        val syncManager = SyncManagerImpl(cryptoManager = crypto, storageDelegate = InMemorySecureStorageDelegate(), context = proxy.tContext)
+        syncManager.initialize(phrase)
+        val components = proxy.executionContext.initSyncService(
+            syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler,
+        )
+        val asked = mutableListOf<String>()
+        val issuer = RealmEntitlementIssuer { realmId, _, bytes ->
+            asked += realmId
+            org.tenshu.identity.EntitlementSignature.SignedEntitlement(
+                realmId, "p", org.tenshu.core.common.entitlement.StorageTiers.sharedRealmAllowance(bytes), 0L, Long.MAX_VALUE, ByteArray(64),
+            )
+        }
+        val entitlements = SharedRealmEntitlements(issuer, nowMs = { 1_000L }).also { it.bind(proxy.executionContext) }
+        components.realmRegistry.sharedRealmEntitlements = entitlements
+
+        val realm = SharedRealmBootstrapper(
+            executionContext = proxy.executionContext,
+            syncManager = syncManager,
+            cryptoManager = crypto,
+            relay = MockSyncRelay(proxy.tContext),
+            realmRegistry = components.realmRegistry,
+        ).createSharedRealm()
+
+        assertEquals(listOf(realm.ownerId), asked, "reserved at creation")
+        assertEquals(SharedRealmEntitlements.INITIAL_ALLOWANCE_BYTES, entitlements.allowanceBytes(realm.ownerId), "and kept")
+        entitlements.proofHeader(realm)
+        assertEquals(1, asked.size, "the first write uses it, rather than asking again")
+    }
+
+    /** ⚠ Commerce down at creation: nothing is reserved, and the first write still asks at once (no retry delay set). */
+    @Test
+    fun aReservationThatFailsAtCreation_setsNoRetryDelay() = runTest {
+        val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = this)
+        proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
+        proxy.schemaRegistry.registerConfig(identityServiceCommonModule)
+        proxy.additionalImplementations[GetChanges.ID] = emptyChanges()
+        proxy.additionalImplementations[GetTombstones.ID] = emptyTombstones()
+        val crypto = proxy.tContext.syncCryptoManager()
+        val syncManager = SyncManagerImpl(cryptoManager = crypto, storageDelegate = InMemorySecureStorageDelegate(), context = proxy.tContext)
+        syncManager.initialize(phrase)
+        val components = proxy.executionContext.initSyncService(
+            syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler,
+        )
+        var down = true
+        var asked = 0
+        val issuer = RealmEntitlementIssuer { realmId, _, bytes ->
+            asked++
+            if (down) null else org.tenshu.identity.EntitlementSignature.SignedEntitlement(
+                realmId, "p", org.tenshu.core.common.entitlement.StorageTiers.sharedRealmAllowance(bytes), 0L, Long.MAX_VALUE, ByteArray(64),
+            )
+        }
+        val entitlements = SharedRealmEntitlements(issuer, nowMs = { 1_000L }).also { it.bind(proxy.executionContext) }
+        components.realmRegistry.sharedRealmEntitlements = entitlements
+
+        val realm = SharedRealmBootstrapper(
+            executionContext = proxy.executionContext,
+            syncManager = syncManager,
+            cryptoManager = crypto,
+            relay = MockSyncRelay(proxy.tContext),
+            realmRegistry = components.realmRegistry,
+        ).createSharedRealm()
+        assertEquals(1, asked)
+        assertEquals(0L, entitlements.allowanceBytes(realm.ownerId), "nothing reserved")
+
+        down = false
+        assertNotNull(entitlements.proofHeader(realm), "⚠ the first write asks again at once")
+        assertEquals(2, asked)
+    }
 }

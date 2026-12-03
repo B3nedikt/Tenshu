@@ -165,7 +165,7 @@ struct ModelsScreen: View {
                 Section {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text(checking)
+                        Text(PhotosWords.say(checking))
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("models-checking")
@@ -198,7 +198,7 @@ struct ModelsScreen: View {
             // ⚠ Under the switch it depends on: its "turn on … above" names that row.
             if let indexing = screen.indexing { IndexingSection(indexing: indexing, model: model) }
         }
-        .navigationTitle(PhotosModelsCopy.shared.MODELS)
+        .navigationTitle(PhotosWords.say(PhotosModelsCopy.shared.MODELS))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showFeature) {
             if let capability = pressedFeature ?? screen.feature?.capability {
@@ -214,19 +214,26 @@ struct ModelsScreen: View {
         // before an offer. The setter is empty on purpose: each button says what it means to the
         // view model, and a dismissal written here as well would withdraw the question before
         // *Remove* read it.
-        .alert(
-            asked?.question.title ?? "",
-            isPresented: Binding(get: { asked != nil }, set: { _ in }),
-            presenting: asked
-        ) { asked in
-            Button(asked.question.yes, role: role(asked.kind)) {
-                model.send { PhotosModelsCopyKt.photosModelsAnswer(viewModel: $0, kind: asked.kind, yes: true) }
-            }
-            Button(asked.question.no, role: .cancel) {
-                model.send { PhotosModelsCopyKt.photosModelsAnswer(viewModel: $0, kind: asked.kind, yes: false) }
-            }
-        } message: { asked in
-            Text(asked.question.text)
+        //
+        // ⚠⚠ Hosted on a view identified by the QUESTION: when one question follows another,
+        // `isPresented` never goes false, and SwiftUI does not present the second alert by itself.
+        .background {
+            Color.clear
+                .alert(
+                    asked.map { PhotosWords.say($0.question.title) } ?? "",
+                    isPresented: Binding(get: { asked != nil }, set: { _ in }),
+                    presenting: asked
+                ) { asked in
+                    Button(PhotosWords.say(asked.question.yes), role: role(asked.kind)) {
+                        model.send { PhotosModelsCopyKt.photosModelsAnswer(viewModel: $0, kind: asked.kind, yes: true) }
+                    }
+                    Button(PhotosWords.say(asked.question.no), role: .cancel) {
+                        model.send { PhotosModelsCopyKt.photosModelsAnswer(viewModel: $0, kind: asked.kind, yes: false) }
+                    }
+                } message: { asked in
+                    Text(PhotosWords.say(asked.question.text))
+                }
+                .id(asked.map { "\($0.kind)|\($0.question.title)|\($0.question.text)" })
         }
     }
 
@@ -235,13 +242,13 @@ struct ModelsScreen: View {
     private func notices(text: String, detail: String?, tryAgain: String?) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(text)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                Text(PhotosWords.say(text))
+                if let detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(.secondary) }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("models-notice")
             if let tryAgain {
-                Button(tryAgain) { model.send { $0.retry() } }
+                Button(PhotosWords.say(tryAgain)) { model.send { $0.retry() } }
                     .accessibilityIdentifier("models-try-again")
             }
         }
@@ -258,15 +265,15 @@ private struct ModelsMessageSection: View {
     var body: some View {
         if let message {
             Section {
-                Text(message)
+                Text(PhotosWords.say(message))
                     .accessibilityIdentifier("models-message")
-                Button(PhotosModelsCopy.shared.OK, action: consume)
+                Button(PhotosWords.say(PhotosModelsCopy.shared.OK), action: consume)
                     .accessibilityIdentifier("models-message-dismiss")
             }
             // VoiceOver hears it when it arrives, wherever its cursor is, and hears the one that
             // replaces it too (the section stays, so `onAppear` alone said only the first).
-            .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
-            .onChange(of: message) { replaced in UIAccessibility.post(notification: .announcement, argument: replaced) }
+            .onAppear { UIAccessibility.post(notification: .announcement, argument: PhotosWords.say(message)) }
+            .onChange(of: message) { replaced in UIAccessibility.post(notification: .announcement, argument: PhotosWords.say(replaced)) }
         }
     }
 }
@@ -280,9 +287,9 @@ private struct ModelRowSection: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.title).font(.headline)
-                Text(row.facts).font(.footnote).foregroundStyle(.secondary)
-                if let status = row.status { Text(status).padding(.top, 2) }
-                if let detail = row.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                Text(PhotosWords.say(row.facts)).font(.footnote).foregroundStyle(.secondary)
+                if let status = row.status { Text(PhotosWords.say(status)).padding(.top, 2) }
+                if let detail = row.detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(.secondary) }
                 if let progress = row.progress {
                     switch onEnum(of: progress) {
                     case .bar(let bar): ProgressView(value: bar.fraction).padding(.top, 4)
@@ -293,7 +300,7 @@ private struct ModelRowSection: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("models-row-\(row.modelId)")
             ForEach(row.actions, id: \.kind) { action in
-                Button(action.label, role: role(action.kind)) {
+                Button(PhotosWords.say(action.label), role: role(action.kind)) {
                     model.send { PhotosModelsCopyKt.photosModelsPress(viewModel: $0, modelId: row.modelId, action: action) }
                 }
                 .accessibilityIdentifier("models-action-\(action.kind.name)-\(row.modelId)")
@@ -317,10 +324,10 @@ private struct IndexingSection: View {
     @ObservedObject var model: ModelsModel
 
     var body: some View {
-        Section(indexing.title) {
+        Section(PhotosWords.say(indexing.title)) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(indexing.status)
-                if let detail = indexing.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                Text(PhotosWords.say(indexing.status))
+                if let detail = indexing.detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(.secondary) }
                 if let progress = indexing.progress {
                     switch onEnum(of: progress) {
                     case .bar(let bar): ProgressView(value: bar.fraction).padding(.top, 4)
@@ -328,13 +335,13 @@ private struct IndexingSection: View {
                     }
                 }
                 if let coverage = indexing.coverage {
-                    Text(coverage).font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
+                    Text(PhotosWords.say(coverage)).font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("models-indexing")
             ForEach(indexing.actions, id: \.kind) { action in
-                Button(action.label) {
+                Button(PhotosWords.say(action.label)) {
                     model.send { PhotosModelsCopyKt.photosIndexingPress(viewModel: $0, action: action) }
                 }
                 .accessibilityIdentifier("models-index-\(action.kind.name)")
@@ -375,34 +382,34 @@ struct ModelFeatureScreen: View {
             devices(screen)
             everywhere(screen)
         }
-        .navigationTitle(screen.title)
+        .navigationTitle(PhotosWords.say(screen.title))
         .navigationBarTitleDisplayMode(.inline)
         // ⚠ A question whose button has gone is withdrawn with it, and does not come back by itself.
         .onChange(of: screen.everywhere == nil) { gone in if gone { asking = false } }
         .alert(
-            screen.everywhere?.question.title ?? "",
+            screen.everywhere.map { PhotosWords.say($0.question.title) } ?? "",
             isPresented: Binding(get: { asking && screen.everywhere != nil }, set: { if !$0 { asking = false } }),
             presenting: screen.everywhere
         ) { everywhere in
-            Button(everywhere.question.yes, role: .destructive) { press(everywhere.press) }
-            Button(everywhere.question.no, role: .cancel) {}
+            Button(PhotosWords.say(everywhere.question.yes), role: .destructive) { press(everywhere.press) }
+            Button(PhotosWords.say(everywhere.question.no), role: .cancel) {}
         } message: { everywhere in
-            Text(everywhere.question.text)
+            Text(PhotosWords.say(everywhere.question.text))
         }
         // ⚠⚠ A device's question, while the state still asks it: a switch that has since moved
         // (another device switched it off) withdraws its question.
         .alert(
-            asked(screen)?.question?.title ?? "",
+            PhotosWords.say(asked(screen)?.question?.title ?? ""),
             isPresented: Binding(get: { asked(screen) != nil }, set: { if !$0 { askingFor = nil } }),
             presenting: asked(screen)
         ) { device in
-            Button(device.question?.yes ?? "", role: .destructive) {
+            Button(PhotosWords.say(device.question?.yes ?? ""), role: .destructive) {
                 askingFor = nil
                 if let press = device.press { self.press(press) }
             }
-            Button(device.question?.no ?? "", role: .cancel) { askingFor = nil }
+            Button(PhotosWords.say(device.question?.no ?? ""), role: .cancel) { askingFor = nil }
         } message: { device in
-            Text(device.question?.text ?? "")
+            Text(PhotosWords.say(device.question?.text ?? ""))
         }
     }
 
@@ -415,7 +422,7 @@ struct ModelFeatureScreen: View {
 
     private func about(_ screen: PhotosFeatureScreen) -> some View {
         Section {
-            Text(screen.about)
+            Text(PhotosWords.say(screen.about))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("feature-description")
@@ -423,11 +430,11 @@ struct ModelFeatureScreen: View {
     }
 
     private func devices(_ screen: PhotosFeatureScreen) -> some View {
-        Section(screen.devicesHeader) {
+        Section(PhotosWords.say(screen.devicesHeader)) {
             device(screen.thisDevice)
             ForEach(screen.others, id: \.key) { other in device(other) }
             if let notice = screen.othersNotice {
-                Text(notice)
+                Text(PhotosWords.say(notice))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("feature-others-notice")
@@ -439,7 +446,7 @@ struct ModelFeatureScreen: View {
     private func everywhere(_ screen: PhotosFeatureScreen) -> some View {
         if let everywhere = screen.everywhere {
             Section {
-                Button(everywhere.label, role: .destructive) { asking = true }
+                Button(PhotosWords.say(everywhere.label), role: .destructive) { asking = true }
                     .accessibilityIdentifier("feature-everywhere")
             }
         }
@@ -454,12 +461,17 @@ struct ModelFeatureScreen: View {
             if device.question != nil { askingFor = device.key } else { self.press(press) }
         })) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(device.name)
-                Text(device.status).font(.subheadline).foregroundStyle(.secondary)
+                Text(deviceName(device))
+                Text(PhotosWords.say(device.status)).font(.subheadline).foregroundStyle(.secondary)
             }
         }
         .disabled(device.press == nil)
         .accessibilityIdentifier("feature-device-\(device.key)")
+    }
+
+    /// ⚠ Another device's name is the user's and stays; only this device's row is the app's words.
+    private func deviceName(_ device: PhotosFeatureScreen.Device) -> String {
+        device.key == "this" || device.name == PhotosModelsCopy.shared.UNNAMED_DEVICE ? PhotosWords.say(device.name) : device.name
     }
 
     private func press(_ press: PhotosFeatureScreenPress) {

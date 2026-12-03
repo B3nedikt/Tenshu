@@ -168,4 +168,30 @@ class MovePickerViewModelTest {
         ))
         assertFalse(vm.uiState.value.canMoveHere, "can't move a selection into one of its own members")
     }
+
+    @Test
+    fun trail_listsEveryAncestorRootFirst_soEachIsALevelTheUserCanClimbTo() {
+        assertEquals(
+            listOf(
+                MovePickerCrumb("/", ""),
+                MovePickerCrumb("/photos", "photos"),
+                MovePickerCrumb("/photos/2024", "2024"),
+            ),
+            movePickerTrail("/photos/2024"),
+        )
+    }
+
+    @Test
+    fun trail_ofTheRoot_isTheRootAlone() {
+        assertEquals(listOf(MovePickerCrumb("/", "")), movePickerTrail("/"))
+    }
+
+    @Test
+    fun initialState_carriesTheBrowsedFoldersTrail() = vmTest { vms ->
+        val vm = vms.own(
+            MovePickerViewModel(FakeFilesRepository(), sourcePath = "/a/b/cat.jpg", folderPath = "/a/b")
+        )
+
+        assertEquals(listOf("/", "/a", "/a/b"), vm.uiState.value.trail.map { it.path })
+    }
 }

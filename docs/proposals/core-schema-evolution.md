@@ -896,11 +896,10 @@ Lands §7.1 + §7.2 + Q3; the **pull fence itself (§7.3)** followed in E2d-2 �
   join-semilattice, so racing uncoordinated bumps converge regardless of arrival order and a device
   that never ran Fit cannot erase the realm's Fit entry (which plain LWW would). ⚠ **Registered in
   the production merger wiring** (`initSyncService`), not only in tests — the repo's standing gotcha
-  (Timeline's mergers are test-only) would silently degrade this row to LWW. ⚠ Known bound, honestly
-  recorded in its KDoc: `SyncProcessor` only consults a merger when the incoming block is
-  HLC-*newer*, so a bump that loses the HLC race can be missed — it can only *delay* fencing, and it
-  self-heals because the trigger is a **write** (the device re-bumps next time it writes that
-  service's data).
+  (Timeline's mergers are test-only) would silently degrade this row to LWW. The merger declares
+  `mergesOlderStates`, so a bump that loses the HLC race is merged in as well
+  (`docs/sync/design.md` §4.2): an entry is not missed because of the order two bumps reached the
+  relay.
 - **Write-triggered bump** (`RealmSchemaEpochWriter`, §7.2 + §4.1.3): runs on `SyncObserver`'s emit
   consumer — locally-originated only (ingest early-returns on `SYNC_INGEST` before the channel, so a
   peer's bump can never ping-pong), keys available (locked-window saves are held and replayed),

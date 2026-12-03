@@ -62,7 +62,7 @@ enum SyncActivityCapsuleProbe {
 }
 #endif
 
-/// Mirrors the two Kotlin flows, plus the storage bar's text for the precedence rule.
+/// Mirrors the Kotlin capsule flow, plus the storage bar's text for the precedence rule.
 ///
 /// ⚠⚠ It never holds a last value. `line` is `nil` when the Kotlin loop ends and when [observe]
 /// returns; coming back re-reads from the flow.
@@ -106,24 +106,12 @@ final class SyncActivityModel: ObservableObject {
     }
 
     private func followActivity(_ mine: Int) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { @MainActor in
-                for await line in SyncActivitySurface.shared.observeLine() {
-                    guard self.run == mine else { return }
-                    self.line = line
-                }
-            }
-            group.addTask { @MainActor in
-                for await label in SyncActivitySurface.shared.observeAccessibilityLabel() {
-                    guard self.run == mine else { return }
-                    self.accessibilityLabel = label
-                }
-            }
-            // ⚠ The FIRST loop to end ends both: a flow that finished can report nothing more,
-            // and the other half must not keep a line on screen.
-            await group.next()
-            group.cancelAll()
+        for await copy in SyncActivitySurface.shared.observeCopy() {
+            guard run == mine else { return }
+            line = copy.map(SyncActivityWords.line)
+            accessibilityLabel = copy.map(SyncActivityWords.accessibilityLabel)
         }
+        // A flow that finished can report nothing more, so no line stays on screen.
         if run == mine {
             line = nil
             accessibilityLabel = nil
@@ -245,5 +233,41 @@ extension View {
     /// hands slots built over the same model to its shell.
     func syncActivityObservation(_ model: SyncActivityModel) -> some View {
         modifier(SyncActivityObservation(model: model))
+    }
+}
+
+/// The capsule's words in the app's language, keyed by `SyncActivityCopy.key`.
+///
+/// ⚠⚠ Translation only: Kotlin decided what shows (`SyncActivitySurface.observeCopy`), and its
+/// English is the fallback for a key this table does not know. The German follows `:ui-core`'s
+/// `sync_activity_*`, the Compose apps' copy of the same capsule.
+/// ⚠ This file compiles into every app, so each of the ten apps' `Localizable.xcstrings` carries
+/// these keys.
+enum SyncActivityWords {
+    static func line(_ copy: SyncActivityCopy) -> String {
+        switch copy.key {
+        case "syncing":
+            return String(localized: "Syncing…")
+        case "uploading_count":
+            if let completed = copy.completed?.intValue, let total = copy.total?.intValue {
+                return String(localized: "Uploading \(completed) of \(total)")
+            }
+            return copy.line
+        case "uploading":
+            return String(localized: "Uploading…")
+        default:
+            return copy.line
+        }
+    }
+
+    static func accessibilityLabel(_ copy: SyncActivityCopy) -> String {
+        switch copy.key {
+        case "syncing":
+            return String(localized: "Syncing with your other devices")
+        case "uploading_count", "uploading":
+            return String(localized: "Uploading to your other devices")
+        default:
+            return copy.accessibilityLabel
+        }
     }
 }

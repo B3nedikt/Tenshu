@@ -10,12 +10,15 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
+import org.tenshu.core.common.proxy.db.RetryableStoreRefusal
+import org.tenshu.core.common.proxy.db.StoreHandleFenced
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.schema.operation
 import org.tenshu.core.trait.TerminalOperation
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
@@ -140,5 +143,66 @@ class SessionAwareLocalTaskExecutorTest {
             proxy.clientRegistry.getExecutionContext("local-client"),
             "the adopted session is the registry's session"
         )
+    }
+
+    /** A refusal of the store that may lift, as the iOS shared store's `StoreUnavailable` is. */
+    private class NotNow : RuntimeException("the access was deferred"), RetryableStoreRefusal
+
+    /**
+     * `sync-runtime-process-owner.md`, "As built (P2c)": while the store refuses the system
+     * session's initialisation for now, every session lookup throws. The executor answers that
+     * as a failure, and serves the next call once the lookup succeeds.
+     */
+    @Test
+    fun aSessionLookupTheStoreRefusedForNow_isAnsweredAsAFailure_andTheNextCallAsksAgain() = runTest {
+        val proxy = testProxy()
+        var refuse = true
+        var lookups = 0
+        val executor = SessionAwareLocalTaskExecutor(
+            sessionProvider = {
+                lookups++
+                if (refuse) throw IllegalStateException("wrapped", NotNow())
+                proxy.clientRegistry.getExecutionContext("local-client")
+            },
+            failureContext = proxy.tContext,
+        )
+
+        val refused = executor.executeAsync(proxy.task())
+        assertIs<TResult.Failure<*>>(refused)
+        assertIs<InternalError>(refused.error)
+        assertIs<TResult.Failure<*>>(executor.execute(proxy.task()))
+        assertIs<TResult.Failure<*>>(executor.executeAsyncCancellable(proxy.task()))
+        assertIs<TResult.Failure<*>>(executor.executeAsyncCancellableRead(proxy.task()))
+        assertEquals(4, lookups, "each call asks for the session again")
+
+        refuse = false
+        assertIs<TResult.Success<*>>(executor.executeAsync(proxy.task()))
+    }
+
+    /** Only that refusal: a fence, and any other throw of the lookup, escape as they always did. */
+    @Test
+    fun aFenceOrAnyOtherThrowOfTheSessionLookup_stillEscapes() = runTest {
+        val proxy = testProxy()
+        fun executorThrowing(thrown: () -> Throwable) = SessionAwareLocalTaskExecutor(
+            sessionProvider = { throw thrown() },
+            failureContext = proxy.tContext,
+        )
+
+        assertFailsWith<StoreHandleFenced> { executorThrowing { StoreHandleFenced("fenced") }.executeAsync(proxy.task()) }
+        assertFailsWith<IllegalStateException> { executorThrowing { IllegalStateException("not the store") }.executeAsync(proxy.task()) }
+        // A fence wins over a refusal for now in the same chain: it is the one that is for good.
+        assertFailsWith<IllegalStateException> {
+            executorThrowing { IllegalStateException("both", object : StoreHandleFenced("fenced"), RetryableStoreRefusal {}) }
+                .executeAsync(proxy.task())
+        }
+    }
+
+    /** A wiring that passes no context for failures keeps the throw: nothing changes for it. */
+    @Test
+    fun withNoFailureContext_theRefusalEscapes() = runTest {
+        val proxy = testProxy()
+        val executor = SessionAwareLocalTaskExecutor(sessionProvider = { throw NotNow() })
+
+        assertFailsWith<NotNow> { executor.executeAsync(proxy.task()) }
     }
 }

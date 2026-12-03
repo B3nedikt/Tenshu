@@ -34,6 +34,7 @@ struct FilesView: View {
     // Per-row action surfaces, driven from the row context menu (see `rowMenu`). A single
     // `item`-bound sheet carries the target file's path/name; `deleteTarget` drives a confirm alert.
     @State private var rowSheet: RowSheet?
+    @StateObject private var moveUndo = MoveUndoModel()
     @State private var deleteTarget: FileUiModel?
 
     init(folderPath: String, title: String, isRoot: Bool) {
@@ -47,7 +48,7 @@ struct FilesView: View {
     // checker solves "in reasonable time", and the app does not compile there. The parts apply the
     // modifiers in their original order.
     var body: some View {
-        withAlerts(withPickersAndSheets(withNavigation(listing)))
+        withMoveFeedback(withAlerts(withPickersAndSheets(withNavigation(listing))))
     }
 
     private var listing: some View {
@@ -150,9 +151,41 @@ struct FilesView: View {
             case let .rename(path, _):
                 RenameSheet(filePath: path)
             case let .move(path, _):
-                MovePickerView(sourcePath: path, onMoved: { Task { await model.refresh() } })
+                MovePickerView(sourcePath: path, onMoved: { batch in
+                    moveUndo.moved(batch)
+                    Task { await model.refresh() }
+                })
             }
         }
+    }
+
+    /// "Moved to Photos" with *Undo* after a move from this screen — the Compose snackbar's twin.
+    private func withMoveFeedback(_ content: some View) -> some View {
+        content
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let notice = moveUndo.notice {
+                HStack(spacing: 12) {
+                    Text(notice.text).font(.callout)
+                    if let batch = notice.undoable {
+                        Button("Undo") {
+                            moveUndo.undo(batch)
+                            Task { await model.refresh() }
+                        }
+                        .font(.callout.weight(.semibold))
+                        .accessibilityIdentifier("move-undo")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 12)
+                .task(id: notice.id) {
+                    try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    moveUndo.dismiss(notice.id)
+                }
+            }
+        }
+        .task { await moveUndo.observe() }
     }
 
     private func withAlerts(_ content: some View) -> some View {
@@ -555,10 +588,19 @@ private struct FileRow: View {
             leadingIcon
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).font(.body)
-                Text(file.subLine).font(.caption).foregroundStyle(.secondary)
+                Text(subLine).font(.caption).foregroundStyle(.secondary)
             }
         }
         .task(id: file.path) { thumbnail = await loadFileThumbnail(file, maxPx: 100) }
+    }
+
+    /// A folder's count is worded here, in the app's language: `FileUiModel.subLine` carries it in
+    /// English only (`FileMapper`), the twin of Compose's `FileUiModel.supportingText`.
+    /// ⚠ "items", never "files": the count includes subfolders, so "Backup" holding one device
+    /// folder read "1 files" (`ios-drive-parity.md` §31).
+    private var subLine: String {
+        guard file.isFolder, let count = file.childCount?.int64Value else { return file.subLine }
+        return count == 1 ? String(localized: "1 item") : String(localized: "\(Int(count)) items")
     }
 
     @ViewBuilder private var leadingIcon: some View {
@@ -859,6 +901,51 @@ private struct PickedPhoto: Transferable {
             SentTransferredFile(photo.url)
         } importing: { received in
             PickedPhoto(url: try stageForUpload(received.file))
+        }
+    }
+}
+
+/// Holds *Undo* for the last move made from a Files screen. Lives with the screen, not the picker
+/// sheet: the sheet is gone by the time the user taps *Undo*.
+@MainActor
+final class MoveUndoModel: ObservableObject {
+    struct Notice: Identifiable {
+        let id = UUID()
+        let text: LocalizedStringKey
+        /// The move to put back; nil for a notice that only reports.
+        let undoable: MovedBatch?
+    }
+
+    @Published private(set) var notice: Notice?
+    private let vm = DriveMutationSurface.shared.moveUndo()
+
+    func moved(_ batch: MovedBatch?) {
+        guard let batch else { return }
+        let rawName = batch.destinationName
+        let place: String = rawName.isEmpty ? String(localized: "My files") : rawName
+        let text: LocalizedStringKey = batch.count == 1
+            ? "Moved to \(place)"
+            : "Moved \(Int(batch.count)) items to \(place)"
+        notice = Notice(text: text, undoable: batch)
+    }
+
+    func undo(_ batch: MovedBatch) {
+        // Once per move: a second tap would try to move back items that are already back, fail
+        // every one, and report a failure that did not happen.
+        guard let current = notice?.undoable, current === batch else { return }
+        notice = nil
+        vm.undo(batch: batch)
+    }
+
+    func dismiss(_ id: UUID) {
+        if notice?.id == id { notice = nil }
+    }
+
+    func observe() async {
+        for await failures in vm.undoFailures {
+            guard failures != nil else { continue }
+            vm.undoFailureShown()
+            notice = Notice(text: "Couldn't move everything back.", undoable: nil)
         }
     }
 }

@@ -155,6 +155,40 @@ class SyncDashboardScreenTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun lastSeenAges_whileTheRosterStaysUnchanged() = runComposeUiTest(effectContext = NoMotion) {
+        val viewModelStoreOwner = object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = this@SyncDashboardScreenTest.viewModelStore
+        }
+        val context = createTestContext()
+        (context.schemaProvider() as SchemaRegistry).registerConfig(identityServiceCommonModule)
+        val peer = Device.create(context = context, deviceId = "peer-id", name = "Peer Phone", publicKey = byteArrayOf(2))
+        mockSyncRepository.devicesFlow.value = listOf(peer)
+        mockSyncRepository.deviceIdOverride = "current-id"
+        val seenAt = 1_800_000_000_000L
+        mockSyncRepository.lastSeen = mapOf("peer-id" to seenAt)
+        val wallClock = androidx.compose.runtime.mutableStateOf(
+            app.tenshu.ui.format.WallClock(seenAt + 5 * 60_000L, kotlinx.datetime.TimeZone.UTC),
+        )
+
+        setContent {
+            TenshuTheme {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides viewModelStoreOwner) {
+                    SyncDashboardScreen(onAddDevice = {}, onShowRecoveryPhrase = {}, wallClock = wallClock)
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("Last seen 5 minutes ago").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        wallClock.value = wallClock.value.copy(nowMs = seenAt + 2 * 3_600_000L)
+        waitForIdle()
+
+        onNodeWithText("Last seen 2 hours ago").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun dashboardDisplaysDeviceSyncPolicy() = runComposeUiTest(effectContext = NoMotion) {
         // §4.6: the device list surfaces each device's read-only offline-sync
         // policy, read through the typed FileSynchronisationSettings facade.

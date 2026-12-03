@@ -55,4 +55,10 @@ class DelegatingExternalPropertyWriter(
         targetEntityId: DataId,
         propertyId: String,
     ): String? = writerFor(propertyId)?.resolveContentHash(executionContext, targetEntityId, propertyId)
+
+    override fun verifiedCopyRecordPath(
+        executionContext: ExecutionContext,
+        targetEntityId: DataId,
+        propertyId: String,
+    ): String? = writerFor(propertyId)?.verifiedCopyRecordPath(executionContext, targetEntityId, propertyId)
 }

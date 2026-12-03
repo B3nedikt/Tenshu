@@ -336,6 +336,152 @@ Tests: `python3 scripts/test_direct_release.py` (the checks, and the script's re
 builds). **Dry run, 2026-10-31:** all ten apps built and passed every check with `--allow-unpinned`
 and a throwaway key (the key was discarded; nothing was published).
 
+### Reproducible builds
+
+Only an F-Droid channel needs them (`android-direct-apk-distribution.md` Phase 3). F-Droid's main
+repository builds every release from source itself. Without a reproducible-build setup it signs the
+result with its own key, which `FirstPartySigning` does not admit. With one, it publishes the APK we
+signed, when its own build is the same file.
+⚠⚠ A release that does not reproduce is then **not published there at all**: F-Droid users stay on the
+old version and, under House Rule 9, meet the skew fence.
+⚠ The side-channel key never leaves the maintainer's machine for this. F-Droid needs the signed APK
+at a public URL and the certificate digest; it copies the signature, it does not sign.
+
+Two settings in the root `build.gradle.kts` exist for this, on every release build:
+
+- `dependenciesInfo { includeInApk = false }`. AGP's dependency-metadata block sits in the APK signing
+  block, encrypted for Google, and differs on every build. A Play bundle keeps its copy.
+- `vcsInfo.include = false`. `META-INF/version-control-info.textproto` carries the git commit hash, or
+  `NO_VALID_GIT_FOUND` when AGP cannot read the checkout, which is every git worktree. Two clones of
+  one commit agree on it; a worktree does not, and neither does a build from this repository against
+  one from the public repository, whose commit hashes are its own. Off for bundles as well.
+
+**Measured, 2026-11-30, build cache off, Home:** with both settings off, two clean builds of
+`:home-android` in the `--direct` configuration, from clones at different paths on one Mac, were the
+same file. Before, a build in a git worktree and one in a clone differed in exactly those two places
+(the worktree wrote `NO_VALID_GIT_FOUND`); the other 114 of 115 zip entries were already identical.
+All ten apps build in that configuration with neither in the APK.
+⚠ Compare with `--no-build-cache`: with the local build cache on, the second build restores the first
+one's task outputs, so the two agreeing proves little.
+
+⚠⚠ **Control and Photos do not reproduce, and the cause is R8 9.5.** Two clean builds of `:control`
+at one commit, in checkouts at different paths, differed in 3 of 450 zip entries (`classes.dex`,
+`classes2.dex`, `assets/dexopt/baseline.prof`). Every native library, resource and other asset was
+identical, so ONNX Runtime and MediaPipe are not the problem. The checkout is not the cause either:
+the R8 step alone, repeated in **one** checkout on the same inputs, gives one of two outputs.
+
+| App, R8 9.5.28 (bundled with AGP 9.5.0) | R8 runs | Outputs |
+|---|---|---|
+| Control | 6 | two, 3 and 3 |
+| Photos | 20 | two, 17 and 3 |
+| the other eight | 6 each | one |
+
+- **Control:** one method differs, `ExecutionContext.invalid` (`MailRows.kt`, `:mail-service-proxy`).
+  R8 keeps Kotlin's null check on the receiver in one output and removes it in the other.
+- **Photos:** one method differs, an internal `emitAbort` of kotlinx.coroutines. R8 narrows its last
+  parameter to `ContinuationImpl` in one output and leaves it `Continuation` in the other.
+- Both are what R8 concludes about a method parameter, and that conclusion is not stable. The rest of
+  the difference follows: R8 writes a hash of its mapping into every class (`r8-map-id-…`), so a dex
+  with no code change differs too, and the baseline profile is derived from the dex.
+- ⚠ Neither method is special to its app, so assume any app can meet this at another commit
+  (measured at one commit only). Two builds agreeing proves little: Photos agreed 17 times in 20.
+
+What was tried, on Control's R8 inputs unless it says otherwise:
+
+| Tried | Result |
+|---|---|
+| R8 9.5.34 (`android.r8.versionOverride`) | two outputs, 9 and 7 of 16 |
+| One R8 thread (`android.r8.threadPoolSize=1`; `--thread-count 1` on R8's command line) | two outputs, so it is not a race between threads |
+| `-processkotlinnullchecks keep` | two outputs, 10 and 6 of 16 |
+| `-assumenosideeffects` on `Intrinsics.checkNotNullParameter` | one output in 16, but it only removes the check Control flips on. Photos' case has no null check in it |
+| **R8 9.6.0-alpha16** | **one output:** Control 16 of 16, Photos 24 of 24, then all ten apps 6 of 6 |
+
+R8's own history explains the last row. Its 9.6 branch carries four fixes dated 2026-10-25 to
+2026-10-29 ("Fix nondeterminism when compiling YouTube", "… AGSA", "… in TuskyApp", "… in Signal
+app") that its 9.5 branch does not have, checked up to 9.5.35. Which of them fixes ours was not
+established.
+
+⚠⚠ **So nothing in this build was changed: every release built from this tree uses the plugin's own
+R8.** The one rule that quietened Control would have hidden a symptom and changed what all ten apps
+do on a null argument. **F-Droid alone gets the pre-release R8, on its own branch** (maintainer's
+decision, 2026-12-03; see *The F-Droid branch and the Linux check* below), until the Android Gradle
+plugin ships R8 9.6 as stable. ⚠ R8 9.6 is necessary, not shown to be enough: eight apps had six runs
+on it, and the list under *Not measured* still stands. At that plugin bump, run
+`scripts/android-r8-repeat.sh`: it repeats only the R8 step for every app, 20 times, and exits 1 when
+any app gives two outputs (`--r8 <version>` measures another R8 without changing the build).
+⚠ To take one case apart, `-Dcom.android.tools.r8.dumpinputtodirectory=<dir>` on a `--no-daemon`
+Gradle run writes R8's exact inputs as a zip, which `java -cp r8.jar com.android.tools.r8.R8` replays
+in about a minute, with `--android-resources` or most of the code is shrunk away.
+
+**Mac against Linux, Home (2026-12-02): the same file, once the Linux side had the NDK.** The Linux
+side was an x86-64 `debian:trixie` container with Debian's OpenJDK 21.0.13, run under Rosetta in a
+Colima VM on the same Mac, building a fresh clone at another path. The Mac side was Temurin 21.0.7 on
+arm64. Both built the same commit in the `--direct` configuration with `--no-build-cache` and the
+same throwaway key.
+
+1. The first Linux build differed from the Mac's in one of the APK's 114 entries,
+   `lib/arm64-v8a/libsqliteJni.so`, which it had packaged unstripped.
+2. With the NDK installed, a second Linux build from a new clone had the Mac build's SHA-256,
+   signature included.
+
+So in this one comparison the operating system, the emulated x86-64 host and the other JDK build did
+not reach Home's APK. ⚠ One build per side: the section above shows how little one agreement proves.
+⚠⚠ **A build machine without the pinned NDK (`ndkVersion` in the root `build.gradle.kts`, r28c
+today) still builds, and its APK differs.** The container had the SDK licences and the plugin fetched
+the platform and build-tools by itself, but not the NDK. The only sign is one log line, "Unable to
+strip the following libraries". An F-Droid recipe will need to name that NDK, unless its build
+server turns out to supply it. On Linux the archive is `android-ndk-r28c-linux.zip`, installed as
+under *Native debug symbols* above.
+⚠ This was a container on the maintainer's Mac, not real x86-64 hardware and not F-Droid's build
+server, and Home only.
+
+#### The F-Droid branch and the Linux check
+
+`fdroid-release` is a branch of the **public** repository: one release commit plus one commit that
+sets `android.r8.versionOverride` in `gradle.properties`. An F-Droid recipe builds from it.
+
+```bash
+# inside a clone of the public repository, on its current master (older tags lack the script)
+scripts/fdroid-release-branch.sh v1.0.2     # base: the released tag. Replaces the local branch; never pushes
+```
+
+⚠⚠ **The APK F-Droid is to equal must be built from that branch's commit as well.** Another R8
+writes another dex, so the `--direct` APK on tenshu.app is not that file. An F-Droid release is a
+second binary, signed with the same side-channel key.
+⚠ `android-release.sh --direct` has not been run in a public clone or on that branch.
+⚠ The override in `gradle.properties` was checked on Home only: its dex then carries R8's own
+marker for 9.6.0-alpha16. The script refuses the private repository, because a branch pushed from
+there publishes its history.
+
+The workflow **Android reproducible build** (`.github/workflows/android-reproducible.yml`) builds
+one app in a `debian:trixie` container on an x86-64 runner, with the pinned NDK and a signing key it
+makes and discards. Start it by hand and choose the commit under "Use workflow from"
+(`fdroid-release`, or a tag): it builds the ref it is started from, so that ref must contain the
+workflow file, which a tag cut before 2026-12-03 does not. ⚠⚠ It takes no input naming another ref
+on purpose: a run started from the default branch shares that branch's Actions cache, which a build
+of other code could then write into. Compare its artifact with the
+APK built here:
+
+```bash
+scripts/android-apk-compare.py build/direct/home-9.apk ~/Downloads/home-9-linux-NOT-A-RELEASE.apk
+```
+
+Exit 0 means the two files have one SHA-256 once the APK signing block is cut out of each: every
+entry, header and padding byte. (Checked with two Home builds signed by different keys.) ⚠ That is
+what F-Droid needs to publish our signature, not proof that it will: F-Droid copies the signature
+onto its own build and verifies the result on its own server.
+⚠ When they differ, look first at what the local build compiled in: `local.properties` and the
+environment feed origins and ids into `:identity-service` and `:ui-core`, and the runner has
+neither. A checkout of the public repository has no `local.properties`.
+⚠⚠ The workflow has never run. It reaches the public repository with the next sync, and nothing in
+this repository runs it.
+
+⚠⚠ **Not measured:** whole APKs of the eight apps other than Home and Control, Linux builds of any
+app but Home (`aapt2` and the NDK's strip tool are host binaries; Control and Photos also need
+R8 9.6, above), F-Droid's own build server, and a build from the public export. ⚠ A reproducible
+release is cut from a checkout of the **public** repository at the
+released tag: the export rewrites strings, and one that reaches the binary would differ.
+
 ### Publishing a direct release
 
 `build/direct/` goes to the release bucket (`releases.tenshu.app`, its own R2 bucket and key:

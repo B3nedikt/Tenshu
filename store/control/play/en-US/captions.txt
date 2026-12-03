@@ -6,6 +6,6 @@
 02-protected: Protected by your phone's screen lock
 # The website's Control tagline (web/apex/locales/en/landing.json tech.control.tagline).
 06-settings: Your data, synced end-to-end encrypted
-# The website's realm section (landing.json block4.body3).
+# The website's realm section (landing.json block4.points.devices).
 09-add-device: Add and remove devices anytime
 10-services: Start free with 5 GB. Upgrade when you need more.

@@ -39,7 +39,7 @@ SWEPT = [
     'control-shared', 'control-shared-logic', 'fit-shared-ui', 'contacts-shared-logic',
     'timeline-shared-logic', 'mia-shared-logic', 'home-shared-logic', 'fit-shared-logic',
     'calendar-shared-logic', 'timeline-shared-ui', 'mia-shared-ui', 'home-shared-ui',
-    'contacts-shared-ui', 'calendar-shared-ui',
+    'contacts-shared-ui', 'calendar-shared-ui', 'mail-shared-logic', 'mail-shared-ui',
 ]
 # The iOS SDK modules, swept 2026-11-11 after an unowned model kept a Contacts test binary from
 # exiting (`docs/tech-debt.md`, "Contacts iOS test binary never exits").

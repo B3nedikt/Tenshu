@@ -139,6 +139,8 @@ class AddFileActionsViewModel(
                 // trace at all — the user picked a file and it silently never appeared.
                 RepositoryError.StillSyncing,
                 RepositoryError.MoveNeedsLocalBytes,
+                RepositoryError.InvalidName,
+                RepositoryError.OwnDriveLocation,
                 is RepositoryError.UnexpectedError,
                 is RepositoryError.Unknown -> _uiState.update {
                     it.copy(uploadError = ERROR_UPLOAD_FAILED)

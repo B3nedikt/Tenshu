@@ -9,28 +9,22 @@
 //     today", never a brand. Naming an export format we cannot import yet (Google Takeout) is a
 //     fact about Tenshu, not a comparison, and the maintainer asked for it.
 //   - No price: the pricing page is the one place that names one, so these link it.
-//   - A store button only where the app can be installed from there. Everything else reads "Coming
-//     soon" and links nowhere.
+//   - Where an app can be had comes from platforms.ts, the one table: a store button only where the
+//     app is there. Everything else reads "Coming soon" and links nowhere.
 //   - No "open source" claim while the repository is private (generate.test.ts checks it).
 //   - No em dash in the copy (the maintainer's rule for public text).
 //
 // English is the source; German and French are translations nobody has read yet (`reviewed: false`).
-import { macosDownloadNeutralUrl } from './macosDownload.ts'
-import { windowsDownloadNeutralUrl } from './windowsDownload.ts'
+import { NEEDS_CONTROL, PLATFORMS, PLATFORM_COPY, everyDeviceLine, platformOffer, type AppPlatform, type PlatformApp } from './platforms.ts'
 import { PRICING_NEUTRAL_URL } from './pricing.ts'
-
-/**
- * Where an app can be installed from, in the order a page lists them. ⚠ `windows` is filtered at build time:
- * its button links only while store/windows-release.json carries the app (generate.ts withWindowsRelease).
- */
-export const DOWNLOAD_TARGETS = ['android', 'ios', 'macos', 'windows', 'web'] as const
-export type DownloadTarget = (typeof DOWNLOAD_TARGETS)[number]
 
 export interface ParityRow {
   readonly title: string
   readonly detail: string
   /** yes = there today; soon = not (fully) there yet, the row says what is missing; no = not part of the app. */
   readonly status: 'yes' | 'soon' | 'no'
+  /** The detail is the platform table's sentence (platforms.ts everyDeviceLine), not this row's text. */
+  readonly availability?: true
 }
 
 /** The picture beside a "what we do differently" block. */
@@ -72,12 +66,6 @@ export interface AppPage {
   /** The <h1>, in two lines. */
   readonly heading: readonly [string, string]
   readonly lede: string
-  /** Each target's button label. */
-  readonly targets: Record<DownloadTarget, string>
-  /** Under a button whose target is not available yet. */
-  readonly comingSoon: string
-  /** Shown once the browser says which system it runs; `{platform}` is filled in. */
-  readonly detectedSoon: string
   /** The screenshots' alt texts, in screen order. */
   readonly shotAlts: readonly [string, string, string]
   readonly parityHeading: string
@@ -96,22 +84,17 @@ export interface AppPage {
   readonly faq: readonly { readonly question: string; readonly answer: string; readonly pricing?: true }[]
   readonly pricingLink: string
   readonly helpLink: string
-  readonly downloadHeading: string
 }
 
 export interface AppPageSet {
   /** The app id: `/apps/<app>/<lang>`. */
-  readonly app: string
-  /** The targets the page lists, in order, each with its store link or null (not available yet). */
-  readonly downloads: readonly { readonly target: DownloadTarget; readonly href: string | null }[]
+  readonly app: PlatformApp
   /** The three screens the hero shows (manifest screen ids, `NN-name`). */
   readonly screens: readonly [string, string, string]
   /** The capture device: `phonelanding` is the set with the landing page's photos. */
   readonly device: string
   readonly pages: Record<string, AppPage>
 }
-
-const playUrl = (pkg: string) => `https://play.google.com/store/apps/details?id=${pkg}`
 
 const driveEn: AppPage = {
   metaTitle: 'Tenshu Drive: your files on every device, end-to-end encrypted',
@@ -121,9 +104,6 @@ const driveEn: AppPage = {
   eyebrow: 'Tenshu Drive',
   heading: ['Your files, on every device.', 'Readable only by you.'],
   lede: 'Folders, automatic backup, search and share links, just like the cloud drive you use today. The difference: everything is end-to-end encrypted.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Coming soon',
-  detectedSoon: 'We think you’re on {platform}. Tenshu Drive for it is coming soon.',
   shotAlts: ['The Files screen with folders and documents', 'A folder of photos in the grid view', 'A photo opened in the viewer'],
   parityHeading: 'Everything you expect from a cloud drive.',
   parity: [
@@ -131,7 +111,7 @@ const driveEn: AppPage = {
     { title: 'Automatic backup', detail: 'Your phone’s photos back up on their own: the whole library, or only what you choose.', status: 'yes' },
     { title: 'Search', detail: 'Find any file by its name.', status: 'yes' },
     { title: 'Share links', detail: 'Anyone with the link can view; revoke it any time.', status: 'yes' },
-    { title: 'Every device', detail: 'Android today. iPhone, iPad, Mac and the web are coming soon.', status: 'soon' },
+    { title: 'Every device', detail: '', status: 'soon', availability: true },
     { title: '5 GB free sync', detail: 'Sync between your devices for free up to 5 GB. More storage when you need it.', status: 'yes' },
     {
       title: 'Shared folders',
@@ -184,7 +164,6 @@ const driveEn: AppPage = {
   ],
   pricingLink: 'See plans and prices',
   helpLink: 'Drive help and common problems',
-  downloadHeading: 'Download from:',
 }
 
 const driveDe: AppPage = {
@@ -195,9 +174,6 @@ const driveDe: AppPage = {
   eyebrow: 'Tenshu Drive',
   heading: ['Deine Dateien, auf jedem Gerät.', 'Lesbar nur für dich.'],
   lede: 'Ordner, automatische Sicherung, Suche und Freigabe-Links, genau wie bei dem Cloud-Speicher, den du heute nutzt. Der Unterschied: Alles ist Ende-zu-Ende-verschlüsselt.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Demnächst',
-  detectedSoon: 'Du nutzt wohl {platform}. Tenshu Drive dafür kommt bald.',
   shotAlts: ['Der Bildschirm „Dateien“ mit Ordnern und Dokumenten', 'Ein Fotoordner in der Rasteransicht', 'Ein Foto in der Vollansicht'],
   parityHeading: 'Alles, was du von einem Cloud-Speicher erwartest.',
   parity: [
@@ -205,7 +181,7 @@ const driveDe: AppPage = {
     { title: 'Automatische Sicherung', detail: 'Die Fotos deines Handys sichern sich von selbst: die ganze Mediathek oder nur, was du auswählst.', status: 'yes' },
     { title: 'Suche', detail: 'Finde jede Datei über ihren Namen.', status: 'yes' },
     { title: 'Freigabe-Links', detail: 'Alle, die den Link haben, können die Datei ansehen; du kannst ihn jederzeit widerrufen.', status: 'yes' },
-    { title: 'Jedes Gerät', detail: 'Heute Android. iPhone, iPad, Mac und das Web folgen bald.', status: 'soon' },
+    { title: 'Jedes Gerät', detail: '', status: 'soon', availability: true },
     { title: '5 GB kostenlose Synchronisation', detail: 'Synchronisiere bis 5 GB kostenlos zwischen deinen Geräten. Mehr Speicher, wenn du ihn brauchst.', status: 'yes' },
     {
       title: 'Geteilte Ordner',
@@ -258,7 +234,6 @@ const driveDe: AppPage = {
   ],
   pricingLink: 'Pläne und Preise ansehen',
   helpLink: 'Hilfe zu Drive und häufige Probleme',
-  downloadHeading: 'Herunterladen bei:',
 }
 
 const driveFr: AppPage = {
@@ -269,9 +244,6 @@ const driveFr: AppPage = {
   eyebrow: 'Tenshu Drive',
   heading: ['Vos fichiers, sur tous vos appareils.', 'Lisibles par vous seul.'],
   lede: 'Dossiers, sauvegarde automatique, recherche et liens de partage, comme le stockage en ligne que vous utilisez aujourd’hui. La différence : tout est chiffré de bout en bout.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Bientôt',
-  detectedSoon: 'Vous semblez utiliser {platform}. Tenshu Drive y arrive bientôt.',
   shotAlts: ['L’écran Fichiers avec des dossiers et des documents', 'Un dossier de photos en grille', 'Une photo ouverte dans la visionneuse'],
   parityHeading: 'Tout ce que vous attendez d’un stockage en ligne.',
   parity: [
@@ -279,7 +251,7 @@ const driveFr: AppPage = {
     { title: 'Sauvegarde automatique', detail: 'Les photos de votre téléphone se sauvegardent toutes seules : toute la photothèque, ou seulement ce que vous choisissez.', status: 'yes' },
     { title: 'Recherche', detail: 'Retrouvez n’importe quel fichier par son nom.', status: 'yes' },
     { title: 'Liens de partage', detail: 'Toute personne disposant du lien peut voir le fichier ; révoquez-le quand vous voulez.', status: 'yes' },
-    { title: 'Tous vos appareils', detail: 'Android aujourd’hui. iPhone, iPad, Mac et le web arrivent bientôt.', status: 'soon' },
+    { title: 'Tous vos appareils', detail: '', status: 'soon', availability: true },
     { title: '5 Go de synchronisation gratuite', detail: 'Synchronisez gratuitement jusqu’à 5 Go entre vos appareils. Plus d’espace quand il vous en faut.', status: 'yes' },
     {
       title: 'Dossiers partagés',
@@ -332,7 +304,6 @@ const driveFr: AppPage = {
   ],
   pricingLink: 'Voir les offres et les prix',
   helpLink: 'Aide sur Drive et problèmes fréquents',
-  downloadHeading: 'Télécharger sur :',
 }
 
 const photosEn: AppPage = {
@@ -343,9 +314,6 @@ const photosEn: AppPage = {
   eyebrow: 'Tenshu Photos',
   heading: ['Every photo you’ve taken.', 'Seen only by you.'],
   lede: 'Your photos and videos in one library, on every device: by day, in albums, with a scrubber through the years. The difference: it’s all end-to-end encrypted, so no cloud can look through it.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Coming soon',
-  detectedSoon: 'We think you’re on {platform}. Tenshu Photos for it is coming soon.',
   shotAlts: ['The photo library, grouped by day', 'An album of photos', 'A photo opened in the viewer'],
   parityHeading: 'Everything you expect from a photo app.',
   parity: [
@@ -355,7 +323,7 @@ const photosEn: AppPage = {
     { title: 'Videos', detail: 'In the same library, playing silently in the grid.', status: 'yes' },
     { title: 'Duplicates', detail: 'Find exact copies, keep one, and trash the rest.', status: 'yes' },
     { title: 'Trash', detail: 'Restore what you deleted, or delete it for good.', status: 'yes' },
-    { title: 'Every device', detail: 'Android today. iPhone, iPad and the web are coming soon.', status: 'soon' },
+    { title: 'Every device', detail: '', status: 'soon', availability: true },
     { title: 'People', detail: 'Faces grouped on your Android phone, once you turn it on. Not yet on iPhone.', status: 'soon' },
     { title: 'Search', detail: 'By file name. On Android also by what is in a photo, on your phone, once you turn it on. Not yet on iPhone.', status: 'soon' },
     { title: 'Sharing and editing', detail: 'Not yet. For now, share a photo by link from Tenshu Drive.', status: 'soon' },
@@ -429,7 +397,6 @@ const photosEn: AppPage = {
   ],
   pricingLink: 'See plans and prices',
   helpLink: 'Photos help and common problems',
-  downloadHeading: 'Download from:',
 }
 
 const photosDe: AppPage = {
@@ -440,9 +407,6 @@ const photosDe: AppPage = {
   eyebrow: 'Tenshu Photos',
   heading: ['Jedes Foto, das du gemacht hast.', 'Nur für dich sichtbar.'],
   lede: 'Deine Fotos und Videos in einer Mediathek, auf jedem Gerät: nach Tagen, in Alben, mit einem Schieberegler durch die Jahre. Der Unterschied: Alles ist Ende-zu-Ende-verschlüsselt, keine Cloud kann es durchsehen.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Demnächst',
-  detectedSoon: 'Du nutzt wohl {platform}. Tenshu Photos dafür kommt bald.',
   shotAlts: ['Die Fotomediathek, nach Tagen gruppiert', 'Ein Fotoalbum', 'Ein Foto in der Vollansicht'],
   parityHeading: 'Alles, was du von einer Foto-App erwartest.',
   parity: [
@@ -452,7 +416,7 @@ const photosDe: AppPage = {
     { title: 'Videos', detail: 'In derselben Mediathek, stumm abgespielt im Raster.', status: 'yes' },
     { title: 'Duplikate', detail: 'Finde exakte Kopien, behalte eine und lege den Rest in den Papierkorb.', status: 'yes' },
     { title: 'Papierkorb', detail: 'Stelle Gelöschtes wieder her oder lösche es endgültig.', status: 'yes' },
-    { title: 'Jedes Gerät', detail: 'Heute Android. iPhone, iPad und das Web folgen bald.', status: 'soon' },
+    { title: 'Jedes Gerät', detail: '', status: 'soon', availability: true },
     { title: 'Personen', detail: 'Gesichter, gruppiert auf deinem Android-Handy, sobald du die Funktion einschaltest. Auf dem iPhone noch nicht.', status: 'soon' },
     { title: 'Suche', detail: 'Nach Dateinamen. Auf Android auch nach dem, was auf einem Foto ist, direkt auf deinem Handy, sobald du die Funktion einschaltest. Auf dem iPhone noch nicht.', status: 'soon' },
     { title: 'Teilen und Bearbeiten', detail: 'Noch nicht. Teile ein Foto vorerst per Link aus Tenshu Drive.', status: 'soon' },
@@ -526,7 +490,6 @@ const photosDe: AppPage = {
   ],
   pricingLink: 'Pläne und Preise ansehen',
   helpLink: 'Hilfe zu Photos und häufige Probleme',
-  downloadHeading: 'Herunterladen bei:',
 }
 
 const photosFr: AppPage = {
@@ -537,9 +500,6 @@ const photosFr: AppPage = {
   eyebrow: 'Tenshu Photos',
   heading: ['Chaque photo que vous avez prise.', 'Visible par vous seul.'],
   lede: 'Vos photos et vidéos dans une seule photothèque, sur tous vos appareils : par jour, en albums, avec un curseur pour parcourir les années. La différence : tout est chiffré de bout en bout, aucun cloud ne peut la parcourir.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Bientôt',
-  detectedSoon: 'Vous semblez utiliser {platform}. Tenshu Photos y arrive bientôt.',
   shotAlts: ['La photothèque, groupée par jour', 'Un album de photos', 'Une photo ouverte dans la visionneuse'],
   parityHeading: 'Tout ce que vous attendez d’une app photo.',
   parity: [
@@ -549,7 +509,7 @@ const photosFr: AppPage = {
     { title: 'Vidéos', detail: 'Dans la même photothèque, lues sans le son dans la grille.', status: 'yes' },
     { title: 'Doublons', detail: 'Trouvez les copies exactes, gardez-en une et mettez le reste à la corbeille.', status: 'yes' },
     { title: 'Corbeille', detail: 'Restaurez ce que vous avez supprimé, ou supprimez-le définitivement.', status: 'yes' },
-    { title: 'Tous vos appareils', detail: 'Android aujourd’hui. iPhone, iPad et le web arrivent bientôt.', status: 'soon' },
+    { title: 'Tous vos appareils', detail: '', status: 'soon', availability: true },
     { title: 'Personnes', detail: 'Visages regroupés sur votre téléphone Android, une fois l’option activée. Pas encore sur iPhone.', status: 'soon' },
     { title: 'Recherche', detail: 'Par nom de fichier. Sur Android, aussi selon le contenu d’une photo, sur votre téléphone, une fois l’option activée. Pas encore sur iPhone.', status: 'soon' },
     { title: 'Partage et retouche', detail: 'Pas encore. En attendant, partagez une photo par lien depuis Tenshu Drive.', status: 'soon' },
@@ -623,7 +583,6 @@ const photosFr: AppPage = {
   ],
   pricingLink: 'Voir les offres et les prix',
   helpLink: 'Aide sur Photos et problèmes fréquents',
-  downloadHeading: 'Télécharger sur :',
 }
 
 // Control's copy has no canvas design of its own: it follows Drive's and Photos' pages, and every
@@ -637,9 +596,6 @@ const controlEn: AppPage = {
   eyebrow: 'Tenshu Control',
   heading: ['You control your data.', 'Your apps stay in sync.'],
   lede: 'Control is the app the other Tenshu apps need. It connects your devices and keeps your apps in sync. The difference: only your devices can open your data, never our servers.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Coming soon',
-  detectedSoon: 'We think you’re on {platform}. Tenshu Control for it is coming soon.',
   shotAlts: ['Setup: protected by your device, with no password to remember', 'Adding a device with a QR code', 'Your recovery phrase, 24 words'],
   parityHeading: 'Your devices and your sync in one place.',
   parity: [
@@ -651,7 +607,7 @@ const controlEn: AppPage = {
     { title: 'Storage and plans', detail: 'See how much you use, and change your plan, under Services.', status: 'yes' },
     { title: 'Your share links', detail: 'See and revoke the links you shared from Tenshu Drive.', status: 'yes' },
     { title: 'Wi-Fi only', detail: 'Choose whether background sync and photo backups wait for Wi-Fi.', status: 'yes' },
-    { title: 'Every device', detail: 'Android today. iPhone, iPad, Mac and the web are coming soon.', status: 'soon' },
+    { title: 'Every device', detail: '', status: 'soon', availability: true },
   ],
   availableLabel: 'Available',
   notYetLabel: 'Not yet',
@@ -718,7 +674,6 @@ const controlEn: AppPage = {
   ],
   pricingLink: 'See plans and prices',
   helpLink: 'Control help and common problems',
-  downloadHeading: 'Download from:',
 }
 
 const controlDe: AppPage = {
@@ -729,9 +684,6 @@ const controlDe: AppPage = {
   eyebrow: 'Tenshu Control',
   heading: ['Du kontrollierst deine Daten.', 'Deine Apps bleiben synchron.'],
   lede: 'Control ist die App, die die anderen Tenshu-Apps brauchen. Sie verbindet deine Geräte und hält deine Apps synchron. Der Unterschied: Nur deine Geräte können deine Daten öffnen, nie unsere Server.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Demnächst',
-  detectedSoon: 'Du nutzt wohl {platform}. Tenshu Control dafür kommt bald.',
   shotAlts: ['Einrichtung: geschützt durch dein Gerät, ohne Passwort', 'Ein Gerät per QR-Code hinzufügen', 'Deine Wiederherstellungsphrase, 24 Wörter'],
   parityHeading: 'Deine Geräte und deine Synchronisation an einem Ort.',
   parity: [
@@ -743,7 +695,7 @@ const controlDe: AppPage = {
     { title: 'Speicher und Pläne', detail: 'Sieh unter „Dienste“, wie viel du nutzt, und wechsle deinen Plan.', status: 'yes' },
     { title: 'Deine Freigabe-Links', detail: 'Sieh und widerrufe die Links, die du aus Tenshu Drive geteilt hast.', status: 'yes' },
     { title: 'Nur im WLAN', detail: 'Lege fest, ob Synchronisation im Hintergrund und Fotosicherung auf WLAN warten.', status: 'yes' },
-    { title: 'Jedes Gerät', detail: 'Heute Android. iPhone, iPad, Mac und das Web folgen bald.', status: 'soon' },
+    { title: 'Jedes Gerät', detail: '', status: 'soon', availability: true },
   ],
   availableLabel: 'Verfügbar',
   notYetLabel: 'Noch nicht',
@@ -810,7 +762,6 @@ const controlDe: AppPage = {
   ],
   pricingLink: 'Pläne und Preise ansehen',
   helpLink: 'Hilfe zu Control und häufige Probleme',
-  downloadHeading: 'Herunterladen bei:',
 }
 
 const controlFr: AppPage = {
@@ -821,9 +772,6 @@ const controlFr: AppPage = {
   eyebrow: 'Tenshu Control',
   heading: ['Vous contrôlez vos données.', 'Vos apps restent synchronisées.'],
   lede: 'Control est l’app dont les autres apps Tenshu ont besoin. Elle relie vos appareils et garde vos apps synchronisées. La différence : seuls vos appareils peuvent ouvrir vos données, jamais nos serveurs.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Bientôt',
-  detectedSoon: 'Vous semblez utiliser {platform}. Tenshu Control y arrive bientôt.',
   shotAlts: ['Configuration : protégé par votre appareil, sans mot de passe à retenir', 'Ajouter un appareil avec un code QR', 'Votre phrase de récupération, 24 mots'],
   parityHeading: 'Vos appareils et votre synchronisation au même endroit.',
   parity: [
@@ -835,7 +783,7 @@ const controlFr: AppPage = {
     { title: 'Espace et offres', detail: 'Voyez votre utilisation et changez d’offre sous « Services ».', status: 'yes' },
     { title: 'Vos liens de partage', detail: 'Voyez et révoquez les liens partagés depuis Tenshu Drive.', status: 'yes' },
     { title: 'Wi-Fi uniquement', detail: 'Choisissez si la synchronisation en arrière-plan et la sauvegarde des photos attendent le Wi-Fi.', status: 'yes' },
-    { title: 'Tous vos appareils', detail: 'Android aujourd’hui. iPhone, iPad, Mac et le web arrivent bientôt.', status: 'soon' },
+    { title: 'Tous vos appareils', detail: '', status: 'soon', availability: true },
   ],
   availableLabel: 'Disponible',
   notYetLabel: 'Pas encore',
@@ -902,7 +850,6 @@ const controlFr: AppPage = {
   ],
   pricingLink: 'Voir les offres et les prix',
   helpLink: 'Aide sur Control et problèmes fréquents',
-  downloadHeading: 'Télécharger sur :',
 }
 
 // Calendar's copy has no canvas board either: its privacy sentences are store/calendar/claims.md's,
@@ -915,9 +862,6 @@ const calendarEn: AppPage = {
   eyebrow: 'Tenshu Calendar',
   heading: ['Your days, in sync.', 'Readable only by you.'],
   lede: 'Month, week, day and agenda, reminders, repeating events and subscriptions, just like the calendar you use today. The difference: your events are end-to-end encrypted.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Coming soon',
-  detectedSoon: 'We think you’re on {platform}. Tenshu Calendar for it is coming soon.',
   shotAlts: ['The month view with the day’s events below', 'The agenda: what is coming up', 'The week view'],
   parityHeading: 'Everything you expect from a calendar.',
   parity: [
@@ -928,7 +872,7 @@ const calendarEn: AppPage = {
     { title: 'Subscriptions', detail: 'Public holidays or a team schedule, by web address. They update on their own, and you can pause them.', status: 'yes' },
     { title: 'Import and export', detail: 'Import an .ics file, export a calendar as one, and open .ics files from other apps.', status: 'yes' },
     { title: 'Home screen widget', detail: 'See what is next without opening the app.', status: 'yes' },
-    { title: 'Every device', detail: 'Android today. iPhone, iPad, Mac and the web are coming soon.', status: 'soon' },
+    { title: 'Every device', detail: '', status: 'soon', availability: true },
   ],
   availableLabel: 'Available',
   notYetLabel: 'Not yet',
@@ -1000,7 +944,6 @@ const calendarEn: AppPage = {
   ],
   pricingLink: 'See plans and prices',
   helpLink: 'Calendar help and common problems',
-  downloadHeading: 'Download from:',
 }
 
 const calendarDe: AppPage = {
@@ -1011,9 +954,6 @@ const calendarDe: AppPage = {
   eyebrow: 'Tenshu Calendar',
   heading: ['Deine Tage, synchron.', 'Lesbar nur für dich.'],
   lede: 'Monat, Woche, Tag und Agenda, Erinnerungen, wiederkehrende Termine und Abos, genau wie bei dem Kalender, den du heute nutzt. Der Unterschied: Deine Termine sind Ende-zu-Ende-verschlüsselt.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Demnächst',
-  detectedSoon: 'Du nutzt wohl {platform}. Tenshu Calendar dafür kommt bald.',
   shotAlts: ['Die Monatsansicht mit den Terminen des Tages', 'Die Agenda: was als Nächstes kommt', 'Die Wochenansicht'],
   parityHeading: 'Alles, was du von einem Kalender erwartest.',
   parity: [
@@ -1024,7 +964,7 @@ const calendarDe: AppPage = {
     { title: 'Abos', detail: 'Feiertage oder ein Teamplan, per Webadresse. Sie aktualisieren sich von selbst, und du kannst sie pausieren.', status: 'yes' },
     { title: 'Import und Export', detail: 'Importiere eine .ics-Datei, exportiere einen Kalender als solche und öffne .ics-Dateien aus anderen Apps.', status: 'yes' },
     { title: 'Widget', detail: 'Sieh auf dem Startbildschirm, was als Nächstes kommt.', status: 'yes' },
-    { title: 'Jedes Gerät', detail: 'Heute Android. iPhone, iPad, Mac und das Web folgen bald.', status: 'soon' },
+    { title: 'Jedes Gerät', detail: '', status: 'soon', availability: true },
   ],
   availableLabel: 'Verfügbar',
   notYetLabel: 'Noch nicht',
@@ -1096,7 +1036,6 @@ const calendarDe: AppPage = {
   ],
   pricingLink: 'Pläne und Preise ansehen',
   helpLink: 'Hilfe zu Calendar und häufige Probleme',
-  downloadHeading: 'Herunterladen bei:',
 }
 
 const calendarFr: AppPage = {
@@ -1107,9 +1046,6 @@ const calendarFr: AppPage = {
   eyebrow: 'Tenshu Calendar',
   heading: ['Vos journées, synchronisées.', 'Lisibles par vous seul.'],
   lede: 'Mois, semaine, jour et agenda, rappels, événements récurrents et abonnements, comme l’agenda que vous utilisez aujourd’hui. La différence : vos événements sont chiffrés de bout en bout.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Bientôt',
-  detectedSoon: 'Vous semblez utiliser {platform}. Tenshu Calendar y arrive bientôt.',
   shotAlts: ['La vue mois avec les événements du jour', 'L’agenda : ce qui arrive', 'La vue semaine'],
   parityHeading: 'Tout ce que vous attendez d’un agenda.',
   parity: [
@@ -1120,7 +1056,7 @@ const calendarFr: AppPage = {
     { title: 'Abonnements', detail: 'Jours fériés ou planning d’équipe, par adresse web. Ils se mettent à jour tout seuls, et vous pouvez les suspendre.', status: 'yes' },
     { title: 'Import et export', detail: 'Importez un fichier .ics, exportez un agenda dans ce format, et ouvrez les fichiers .ics d’autres apps.', status: 'yes' },
     { title: 'Widget', detail: 'Voyez ce qui arrive sur l’écran d’accueil, sans ouvrir l’app.', status: 'yes' },
-    { title: 'Tous vos appareils', detail: 'Android aujourd’hui. iPhone, iPad, Mac et le web arrivent bientôt.', status: 'soon' },
+    { title: 'Tous vos appareils', detail: '', status: 'soon', availability: true },
   ],
   availableLabel: 'Disponible',
   notYetLabel: 'Pas encore',
@@ -1192,7 +1128,6 @@ const calendarFr: AppPage = {
   ],
   pricingLink: 'Voir les offres et les prix',
   helpLink: 'Aide sur Calendar et problèmes fréquents',
-  downloadHeading: 'Télécharger sur :',
 }
 
 // Contacts' copy, like Calendar's: privacy sentences from store/contacts/claims.md (the Android
@@ -1205,9 +1140,6 @@ const contactsEn: AppPage = {
   eyebrow: 'Tenshu Contacts',
   heading: ['Everyone you know, on every device.', 'Readable only by you.'],
   lede: 'Numbers, email addresses, search, duplicates and import from your phone, just like the address book you use today. The difference: your contacts are end-to-end encrypted, and nobody can look you up.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Coming soon',
-  detectedSoon: 'We think you’re on {platform}. Tenshu Contacts for it is coming soon.',
   shotAlts: ['Your contacts, with possible duplicates at the top', 'A contact’s numbers, email addresses and notes', 'Inviting someone with a QR code or a link'],
   parityHeading: 'Everything you expect from an address book.',
   parity: [
@@ -1216,7 +1148,7 @@ const contactsEn: AppPage = {
     { title: 'Import from your phone', detail: 'Pick one contact, import a .vcf file, or import your whole address book.', status: 'yes' },
     { title: 'Duplicates', detail: 'Find possible duplicates, choose the one to keep, and merge them.', status: 'yes' },
     { title: 'Your own name', detail: 'Set the name the other Tenshu apps show for you.', status: 'yes' },
-    { title: 'Every device', detail: 'Android today. iPhone, iPad, Mac and the web are coming soon.', status: 'soon' },
+    { title: 'Every device', detail: '', status: 'soon', availability: true },
     { title: 'Writing to your phone’s address book', detail: 'Not part of Contacts: it can import from it, and never writes back.', status: 'no' },
   ],
   availableLabel: 'Available',
@@ -1288,7 +1220,6 @@ const contactsEn: AppPage = {
   ],
   pricingLink: 'See plans and prices',
   helpLink: 'Contacts help and common problems',
-  downloadHeading: 'Download from:',
 }
 
 const contactsDe: AppPage = {
@@ -1299,9 +1230,6 @@ const contactsDe: AppPage = {
   eyebrow: 'Tenshu Contacts',
   heading: ['Alle, die du kennst, auf jedem Gerät.', 'Lesbar nur für dich.'],
   lede: 'Nummern, E-Mail-Adressen, Suche, Duplikate und Import von deinem Handy, genau wie beim Adressbuch, das du heute nutzt. Der Unterschied: Deine Kontakte sind Ende-zu-Ende-verschlüsselt, und niemand kann dich nachschlagen.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Demnächst',
-  detectedSoon: 'Du nutzt wohl {platform}. Tenshu Contacts dafür kommt bald.',
   shotAlts: ['Deine Kontakte, mit möglichen Duplikaten oben', 'Nummern, E-Mail-Adressen und Notizen eines Kontakts', 'Jemanden per QR-Code oder Link einladen'],
   parityHeading: 'Alles, was du von einem Adressbuch erwartest.',
   parity: [
@@ -1310,7 +1238,7 @@ const contactsDe: AppPage = {
     { title: 'Import von deinem Handy', detail: 'Wähle einen Kontakt, importiere eine .vcf-Datei oder dein ganzes Adressbuch.', status: 'yes' },
     { title: 'Duplikate', detail: 'Finde mögliche Duplikate, wähle, welches bleibt, und führe sie zusammen.', status: 'yes' },
     { title: 'Dein eigener Name', detail: 'Lege fest, welchen Namen die anderen Tenshu-Apps für dich zeigen.', status: 'yes' },
-    { title: 'Jedes Gerät', detail: 'Heute Android. iPhone, iPad, Mac und das Web folgen bald.', status: 'soon' },
+    { title: 'Jedes Gerät', detail: '', status: 'soon', availability: true },
     { title: 'In das Adressbuch deines Handys schreiben', detail: 'Nicht Teil von Contacts: Es kann daraus importieren und schreibt nie zurück.', status: 'no' },
   ],
   availableLabel: 'Verfügbar',
@@ -1382,7 +1310,6 @@ const contactsDe: AppPage = {
   ],
   pricingLink: 'Pläne und Preise ansehen',
   helpLink: 'Hilfe zu Contacts und häufige Probleme',
-  downloadHeading: 'Herunterladen bei:',
 }
 
 const contactsFr: AppPage = {
@@ -1393,9 +1320,6 @@ const contactsFr: AppPage = {
   eyebrow: 'Tenshu Contacts',
   heading: ['Tous ceux que vous connaissez, sur tous vos appareils.', 'Lisibles par vous seul.'],
   lede: 'Numéros, adresses e-mail, recherche, doublons et import depuis votre téléphone, comme le carnet d’adresses que vous utilisez aujourd’hui. La différence : vos contacts sont chiffrés de bout en bout, et personne ne peut vous rechercher.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Bientôt',
-  detectedSoon: 'Vous semblez utiliser {platform}. Tenshu Contacts y arrive bientôt.',
   shotAlts: ['Vos contacts, avec les doublons possibles en haut', 'Les numéros, adresses e-mail et notes d’un contact', 'Inviter quelqu’un avec un code QR ou un lien'],
   parityHeading: 'Tout ce que vous attendez d’un carnet d’adresses.',
   parity: [
@@ -1404,7 +1328,7 @@ const contactsFr: AppPage = {
     { title: 'Import depuis votre téléphone', detail: 'Choisissez un contact, importez un fichier .vcf, ou tout votre carnet d’adresses.', status: 'yes' },
     { title: 'Doublons', detail: 'Trouvez les doublons possibles, choisissez celui à garder et fusionnez-les.', status: 'yes' },
     { title: 'Votre propre nom', detail: 'Choisissez le nom que les autres apps Tenshu affichent pour vous.', status: 'yes' },
-    { title: 'Tous vos appareils', detail: 'Android aujourd’hui. iPhone, iPad, Mac et le web arrivent bientôt.', status: 'soon' },
+    { title: 'Tous vos appareils', detail: '', status: 'soon', availability: true },
     { title: 'Écrire dans le carnet d’adresses du téléphone', detail: 'Hors de Contacts : l’app peut l’importer, et n’y écrit jamais.', status: 'no' },
   ],
   availableLabel: 'Disponible',
@@ -1476,7 +1400,6 @@ const contactsFr: AppPage = {
   ],
   pricingLink: 'Voir les offres et les prix',
   helpLink: 'Aide sur Contacts et problèmes fréquents',
-  downloadHeading: 'Télécharger sur :',
 }
 
 // Fit's copy, like Calendar's: privacy sentences from store/fit/claims.md (the Android ones),
@@ -1489,9 +1412,6 @@ const fitEn: AppPage = {
   eyebrow: 'Tenshu Fit',
   heading: ['Your workouts and health data.', 'Readable only by you.'],
   lede: 'Record runs, rides and walks, bring in your activity from Health Connect, and see your trends, just like the fitness app you use today. The difference: your health data is end-to-end encrypted.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Coming soon',
-  detectedSoon: 'We think you’re on {platform}. Tenshu Fit for it is coming soon.',
   shotAlts: ['Today: active minutes, steps, distance and energy', 'A run with its route and heart rate', 'Sleep over the week'],
   parityHeading: 'Everything you expect from a fitness app.',
   parity: [
@@ -1502,7 +1422,7 @@ const fitEn: AppPage = {
     { title: 'Import your history', detail: 'From a Google Takeout .zip, or from .gpx and .tcx files.', status: 'yes' },
     { title: 'Look back', detail: 'Each workout with its route, laps and heart rate, and simple trends over time.', status: 'yes' },
     { title: 'Daily goals', detail: 'For active minutes and steps.', status: 'yes' },
-    { title: 'Every device', detail: 'Android today. iPhone, iPad, Mac and the web are coming soon.', status: 'soon' },
+    { title: 'Every device', detail: '', status: 'soon', availability: true },
     { title: 'Medical advice', detail: 'Not part of Fit: it keeps track of your activity, is not a medical device and gives no medical advice.', status: 'no' },
   ],
   availableLabel: 'Available',
@@ -1575,7 +1495,6 @@ const fitEn: AppPage = {
   ],
   pricingLink: 'See plans and prices',
   helpLink: 'Fit help and common problems',
-  downloadHeading: 'Download from:',
 }
 
 const fitDe: AppPage = {
@@ -1586,9 +1505,6 @@ const fitDe: AppPage = {
   eyebrow: 'Tenshu Fit',
   heading: ['Deine Trainings und Gesundheitsdaten.', 'Lesbar nur für dich.'],
   lede: 'Läufe, Radtouren und Spaziergänge aufzeichnen, deine Aktivität aus Health Connect übernehmen und Trends sehen, genau wie bei der Fitness-App, die du heute nutzt. Der Unterschied: Deine Gesundheitsdaten sind Ende-zu-Ende-verschlüsselt.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Demnächst',
-  detectedSoon: 'Du nutzt wohl {platform}. Tenshu Fit dafür kommt bald.',
   shotAlts: ['Heute: aktive Minuten, Schritte, Strecke und Energie', 'Ein Lauf mit Route und Herzfrequenz', 'Schlaf über die Woche'],
   parityHeading: 'Alles, was du von einer Fitness-App erwartest.',
   parity: [
@@ -1599,7 +1515,7 @@ const fitDe: AppPage = {
     { title: 'Deinen Verlauf importieren', detail: 'Aus einer Google-Takeout-ZIP-Datei oder aus .gpx- und .tcx-Dateien.', status: 'yes' },
     { title: 'Zurückblicken', detail: 'Jedes Training mit Route, Runden und Herzfrequenz und einfache Trends über die Zeit.', status: 'yes' },
     { title: 'Tagesziele', detail: 'Für aktive Minuten und Schritte.', status: 'yes' },
-    { title: 'Jedes Gerät', detail: 'Heute Android. iPhone, iPad, Mac und das Web folgen bald.', status: 'soon' },
+    { title: 'Jedes Gerät', detail: '', status: 'soon', availability: true },
     { title: 'Medizinischer Rat', detail: 'Nicht Teil von Fit: Es hält deine Aktivität fest, ist kein Medizinprodukt und gibt keinen medizinischen Rat.', status: 'no' },
   ],
   availableLabel: 'Verfügbar',
@@ -1672,7 +1588,6 @@ const fitDe: AppPage = {
   ],
   pricingLink: 'Pläne und Preise ansehen',
   helpLink: 'Hilfe zu Fit und häufige Probleme',
-  downloadHeading: 'Herunterladen bei:',
 }
 
 const fitFr: AppPage = {
@@ -1683,9 +1598,6 @@ const fitFr: AppPage = {
   eyebrow: 'Tenshu Fit',
   heading: ['Vos entraînements et données de santé.', 'Lisibles par vous seul.'],
   lede: 'Enregistrez courses, sorties à vélo et marches, reprenez votre activité depuis Health Connect et suivez vos tendances, comme l’app de fitness que vous utilisez aujourd’hui. La différence : vos données de santé sont chiffrées de bout en bout.',
-  targets: { android: 'Google Play', ios: 'App Store', macos: 'Mac', windows: 'Windows', web: 'Web' },
-  comingSoon: 'Bientôt',
-  detectedSoon: 'Vous semblez utiliser {platform}. Tenshu Fit y arrive bientôt.',
   shotAlts: ['Aujourd’hui : minutes actives, pas, distance et énergie', 'Une course avec son parcours et sa fréquence cardiaque', 'Le sommeil sur la semaine'],
   parityHeading: 'Tout ce que vous attendez d’une app de fitness.',
   parity: [
@@ -1696,7 +1608,7 @@ const fitFr: AppPage = {
     { title: 'Importer votre historique', detail: 'Depuis un .zip Google Takeout, ou depuis des fichiers .gpx et .tcx.', status: 'yes' },
     { title: 'Revoir', detail: 'Chaque entraînement avec son parcours, ses tours et sa fréquence cardiaque, et des tendances simples dans le temps.', status: 'yes' },
     { title: 'Objectifs quotidiens', detail: 'Pour les minutes actives et les pas.', status: 'yes' },
-    { title: 'Tous vos appareils', detail: 'Android aujourd’hui. iPhone, iPad, Mac et le web arrivent bientôt.', status: 'soon' },
+    { title: 'Tous vos appareils', detail: '', status: 'soon', availability: true },
     { title: 'Conseil médical', detail: 'Hors de Fit : l’app suit votre activité, n’est pas un dispositif médical et ne donne aucun conseil médical.', status: 'no' },
   ],
   availableLabel: 'Disponible',
@@ -1769,18 +1681,10 @@ const fitFr: AppPage = {
   ],
   pricingLink: 'Voir les offres et les prix',
   helpLink: 'Aide sur Fit et problèmes fréquents',
-  downloadHeading: 'Télécharger sur :',
 }
 
 export const DRIVE_PAGES: AppPageSet = {
   app: 'drive',
-  downloads: [
-    { target: 'android', href: playUrl('app.tenshu.drive.android') },
-    { target: 'ios', href: null },
-    { target: 'macos', href: macosDownloadNeutralUrl('drive') },
-    { target: 'windows', href: windowsDownloadNeutralUrl('drive') },
-    { target: 'web', href: null },
-  ],
   screens: ['01-files', '02-photos', '03-preview'],
   device: 'phonelanding',
   pages: { en: driveEn, de: driveDe, fr: driveFr },
@@ -1788,13 +1692,6 @@ export const DRIVE_PAGES: AppPageSet = {
 
 export const PHOTOS_PAGES: AppPageSet = {
   app: 'photos',
-  downloads: [
-    { target: 'android', href: playUrl('app.tenshu.photos.android') },
-    { target: 'ios', href: null },
-    { target: 'macos', href: macosDownloadNeutralUrl('photos') },
-    { target: 'windows', href: windowsDownloadNeutralUrl('photos') },
-    { target: 'web', href: null },
-  ],
   screens: ['01-library', '02-album', '03-viewer'],
   device: 'phonelanding',
   pages: { en: photosEn, de: photosDe, fr: photosFr },
@@ -1802,13 +1699,6 @@ export const PHOTOS_PAGES: AppPageSet = {
 
 export const CONTROL_PAGES: AppPageSet = {
   app: 'control',
-  downloads: [
-    { target: 'android', href: playUrl('app.tenshu.control.android') },
-    { target: 'ios', href: null },
-    { target: 'macos', href: macosDownloadNeutralUrl('control') },
-    { target: 'windows', href: windowsDownloadNeutralUrl('control') },
-    { target: 'web', href: null },
-  ],
   // Not 10-services: it shows prices, and only the pricing page names one.
   screens: ['02-protected', '09-add-device', '03-recovery-phrase'],
   device: 'phone',
@@ -1817,13 +1707,6 @@ export const CONTROL_PAGES: AppPageSet = {
 
 export const CALENDAR_PAGES: AppPageSet = {
   app: 'calendar',
-  downloads: [
-    { target: 'android', href: playUrl('app.tenshu.calendar.android') },
-    { target: 'ios', href: null },
-    { target: 'macos', href: macosDownloadNeutralUrl('calendar') },
-    { target: 'windows', href: windowsDownloadNeutralUrl('calendar') },
-    { target: 'web', href: null },
-  ],
   screens: ['01-month', '02-agenda', '07-week'],
   device: 'phone',
   pages: { en: calendarEn, de: calendarDe, fr: calendarFr },
@@ -1831,13 +1714,6 @@ export const CALENDAR_PAGES: AppPageSet = {
 
 export const CONTACTS_PAGES: AppPageSet = {
   app: 'contacts',
-  downloads: [
-    { target: 'android', href: playUrl('app.tenshu.contacts.android') },
-    { target: 'ios', href: null },
-    { target: 'macos', href: macosDownloadNeutralUrl('contacts') },
-    { target: 'windows', href: windowsDownloadNeutralUrl('contacts') },
-    { target: 'web', href: null },
-  ],
   screens: ['01-contacts', '02-contact', '07-invite'],
   device: 'phone',
   pages: { en: contactsEn, de: contactsDe, fr: contactsFr },
@@ -1845,13 +1721,6 @@ export const CONTACTS_PAGES: AppPageSet = {
 
 export const FIT_PAGES: AppPageSet = {
   app: 'fit',
-  downloads: [
-    { target: 'android', href: playUrl('app.tenshu.fit.android') },
-    { target: 'ios', href: null },
-    { target: 'macos', href: macosDownloadNeutralUrl('fit') },
-    { target: 'windows', href: windowsDownloadNeutralUrl('fit') },
-    { target: 'web', href: null },
-  ],
   screens: ['01-home', '03-workout', '06-sleep'],
   device: 'phone',
   pages: { en: fitEn, de: fitDe, fr: fitFr },
@@ -1863,9 +1732,13 @@ export const APP_PAGES: readonly AppPageSet[] = [CONTROL_PAGES, DRIVE_PAGES, PHO
 /** The pages' languages, in the order the language picker lists them (English first). */
 export const APP_PAGE_LANGUAGES = ['en', 'de', 'fr'] as const
 
-export function appPageUrl(app: string, lang: string): string {
-  return `/apps/${app}/${lang}`
+/** `/apps/<app>/<lang>`, or with [platform] that platform's page, `/apps/<app>/<lang>/<platform>`. */
+export function appPageUrl(app: string, lang: string, platform?: AppPlatform): string {
+  return platform ? `/apps/${app}/${lang}/${platform}` : `/apps/${app}/${lang}`
 }
+
+/** The platform a page without one in its URL shows until its script has read the visitor's system. */
+export const DEFAULT_PLATFORM: AppPlatform = 'macos'
 
 /** `/apps/<app>`, the language-neutral URL: the carousel's link, x-default, and Caddy's redirect. */
 export function appPageNeutralUrl(app: string): string {
@@ -1875,30 +1748,58 @@ export function appPageNeutralUrl(app: string): string {
 const escape = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 
-const BUTTON = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold'
-/** The detected (or, with JavaScript off, the first) target's button. */
+const BUTTON = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-6 text-base font-semibold'
 export const BUTTON_PRIMARY = `${BUTTON} bg-primary text-on-primary hover:opacity-90`
-/** The hero's button for the visitor's own system, once the page's script has detected it. */
-export const BUTTON_DETECTED = `${BUTTON_PRIMARY} sm:min-h-12 sm:px-6 sm:text-base`
-export const BUTTON_SECONDARY = `${BUTTON} border border-line bg-surface text-text hover:bg-surface-2`
 const BUTTON_SOON = `${BUTTON} border border-dashed border-line text-text-3`
+const SWITCH_LINK =
+  'flex min-h-10 w-full items-center justify-center rounded-md px-1.5 text-sm font-medium text-text-2 hover:bg-surface-2 aria-[current=page]:bg-primary aria-[current=page]:text-on-primary sm:px-3'
+/** One line down to a 375px phone: the five share the row, each as wide as its name needs. */
+const SWITCH_LIST = 'flex w-full gap-0.5 rounded-lg border border-line bg-surface p-1 sm:inline-flex sm:w-auto sm:gap-1'
+
+/** The switch's links; [selected] is marked current. Each is the platform's own page, so it works without JavaScript. */
+function platformLinks(set: AppPageSet, lang: string, selected: AppPlatform | null): string {
+  const copy = PLATFORM_COPY[lang]!
+  return PLATFORMS.map((platform) => {
+    const current = platform === selected ? ' aria-current="page"' : ''
+    return `<li class="flex-auto"><a class="${SWITCH_LINK}" href="${appPageUrl(set.app, lang, platform)}" data-platform-link="${platform}"${current}>${escape(copy.names[platform])}</a></li>`
+  }).join('')
+}
+
+/** What a platform's panel offers: its one action, and what to know before taking it. */
+function platformPanel(set: AppPageSet, lang: string, platform: AppPlatform, shown: boolean): string {
+  const copy = PLATFORM_COPY[lang]!
+  const offer = platformOffer(set.app, platform)
+  const action = offer.href
+    ? `<a class="${BUTTON_PRIMARY}" href="${escape(offer.href)}"${offer.href.startsWith('https:') ? ' rel="noopener"' : ''}>${escape(copy.get[offer.channel])}</a>`
+    : `<span class="${BUTTON_SOON}">${escape(copy.soon[offer.channel])}</span>`
+  const controlLink = `<a class="text-primary underline underline-offset-4" href="${appPageUrl('control', lang, platform)}">${escape(copy.controlName)}</a>`
+  const notes = [
+    offer.status === 'limited' ? escape(copy.webNotes[set.app]) : '',
+    offer.href && set.app !== 'control' && NEEDS_CONTROL.has(platform) ? escape(copy.needsControl).replace('{control}', controlLink) : '',
+  ].filter(Boolean)
+  return (
+    // Every platform's panel keeps the tallest one's height (a button and up to three note lines,
+    // de/fr web), so switching platforms never moves the hero's centred text.
+    `<div class="mt-5 lg:min-h-30" data-platform-panel="${platform}"${shown ? '' : ' hidden'}>${action}` +
+    notes.map((note) => `<p class="mt-3 text-sm text-text-2">${note}</p>`).join('') +
+    '</div>'
+  )
+}
 
 /**
- * The download buttons, in the set's order. [primaryFirst]: the hero's row, where the first
- * available target is the primary button until the page's script (generate.ts appDownloadScript)
- * moves the detected one first. The closing row has no primary button. A target that is not
- * available yet is a `<span>`, never a link.
+ * The hero's Platform → Distribution block: the switch, then the selected platform's way to get the
+ * app. Every panel is in the markup. [platform] null is the language page, `/apps/<app>/<lang>`,
+ * whose inline script (appPageHtml, after the carousel) selects the visitor's own system before the
+ * first paint.
  */
-function downloadRow(set: AppPageSet, page: AppPage, primaryFirst: boolean): string {
-  const firstAvailable = set.downloads.find((d) => d.href)?.target
-  return set.downloads.map(({ target, href }) => {
-    const label = escape(page.targets[target])
-    if (!href) {
-      return `<li data-os="${target}" data-soon><span class="${BUTTON_SOON}">${label} <span class="font-normal">· ${escape(page.comingSoon)}</span></span></li>`
-    }
-    const cls = primaryFirst && target === firstAvailable ? BUTTON_PRIMARY : BUTTON_SECONDARY
-    return `<li data-os="${target}"><a class="${cls}" href="${escape(href)}" rel="noopener">${label}</a></li>`
-  }).join('')
+function platformBlock(set: AppPageSet, lang: string, platform: AppPlatform | null): string {
+  const selected = platform ?? DEFAULT_PLATFORM
+  return [
+    `<div class="app-hero__fill mt-8" data-platforms${platform ? '' : ' data-platform-auto'}>`,
+    `<nav aria-label="${escape(PLATFORM_COPY[lang]!.switchLabel)}"><ul class="${SWITCH_LIST}">${platformLinks(set, lang, selected)}</ul></nav>`,
+    ...PLATFORMS.map((p) => platformPanel(set, lang, p, p === selected)),
+    '</div>',
+  ].join('')
 }
 
 const CHECK =
@@ -1950,8 +1851,9 @@ function widgetHtml(widget: DifferenceWidget): string {
  * The page body as HTML. The hero is two columns from 64rem: the app's icon and text on the left,
  * [carousel] on the right — the landing page's app carousel with this one app (generate.ts
  * buildAppPages; support.css `.app-hero` hides its list of names). [icon] is the app's light and
- * dark icon (hub.ts appIcon); [lang] picks the links; [platformNames] and [downloadFor] label the
- * detected system's button (or its coming-soon line).
+ * dark icon (hub.ts appIcon); [lang] picks the links; [platform] the platform of this page, null on
+ * the language page, whose [platformScript] picks the visitor's own: its download panel and its
+ * screenshot set, so it runs after both, at the hero's end, before the first paint.
  * ⚠ Every <h2> carries `class` after its id, so generate.ts's table-of-contents match skips them.
  */
 export function appPageHtml(
@@ -1959,20 +1861,23 @@ export function appPageHtml(
   page: AppPage,
   lang: string,
   hero: { readonly carousel: string; readonly icon: { readonly light: string; readonly dark: string } | null; readonly frameNote: string },
-  platformNames: Record<string, string>,
-  downloadFor: string,
+  platform: AppPlatform | null,
+  platformScript: string,
 ): string {
   const link = 'text-primary underline underline-offset-4'
   const card = 'rounded-2xl border border-line bg-surface p-6 sm:p-8'
   const kicker = (text: string) => `<p class="text-sm font-semibold uppercase tracking-wide text-primary">${escape(text)}</p>`
   const text = (d: Difference) =>
     `${kicker(d.kicker)}<h3 class="mt-2 text-2xl font-semibold tracking-tight">${escape(d.heading)}</h3><p class="mt-3 text-text-2">${escape(d.body)}</p>`
-  const names = Object.fromEntries(set.downloads.map(({ target }) => [target, platformNames[target] ?? page.targets[target]]))
   const pricingHref = `${PRICING_NEUTRAL_URL}/${lang}`
   const [first, ...rest] = page.differences
   return [
     // Hero
-    '<section class="app-hero grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-12" aria-labelledby="app-heading">',
+    // From 64rem the text keeps one 30rem column on every platform, so switching platforms never
+    // moves it: only the right column changes, the phone centred in it or the Mac window filling it.
+    // The hero is the phone's height on every platform (the screen less the header, padding and
+    // controls, ~8.5rem), so the copy centres on the screen and the next section starts below it.
+    '<section class="app-hero grid items-center gap-10 lg:min-h-[calc(100svh-8.5rem)] lg:grid-cols-[minmax(0,_30rem)_minmax(0,1fr)] lg:gap-12" aria-labelledby="app-heading">',
     // As wide as the icon and the headline together; the lede and the download row fill that width
     // and never widen it (support.css .app-hero__fill), so they end where the headline does.
     '<div class="w-fit max-w-full">',
@@ -1985,15 +1890,14 @@ export function appPageHtml(
       : '',
     `<p class="${hero.icon ? 'mt-3 ' : ''}text-center text-base font-semibold whitespace-nowrap text-primary lg:text-lg">${escape(page.eyebrow)}</p>`,
     '</div>',
-    `<h1 id="app-heading" class="min-w-0 text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">${escape(page.heading[0])}<br>${escape(page.heading[1])}</h1>`,
+    // In the 30rem column the headline balances each sentence over two lines.
+    `<h1 id="app-heading" class="min-w-0 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">${escape(page.heading[0])}<br>${escape(page.heading[1])}</h1>`,
     '</div>',
     `<p class="app-hero__fill mt-6 text-lg text-text-2">${escape(page.lede)}</p>`,
-    `<div class="app-download app-hero__fill mt-8" data-download data-names="${escape(JSON.stringify(names))}" data-download-for="${escape(downloadFor)}" data-soon-text="${escape(page.detectedSoon)}">`,
-    `<ul class="flex flex-wrap gap-3">${downloadRow(set, page, true)}</ul>`,
-    '<p class="mt-3 min-h-6 text-sm text-text-3" data-download-hint></p>',
-    '</div>',
+    platformBlock(set, lang, platform),
     '</div>',
     `<div class="app-hero__shots">${hero.carousel}</div>`,
+    platform ? '' : `<script>${platformScript}</script>`,
     '</section>',
     // Parity
     '<section class="mt-24" aria-labelledby="parity-heading">',
@@ -2002,7 +1906,7 @@ export function appPageHtml(
     ...page.parity.map(
       (row) =>
         `<li class="flex gap-3 rounded-xl border border-line bg-surface p-5">${ICONS[row.status].replace('{label}', escape(row.status === 'yes' ? page.availableLabel : row.status === 'soon' ? page.notYetLabel : page.notPartLabel))}` +
-        `<div><p class="font-semibold text-text">${escape(row.title)}</p><p class="mt-1 text-sm text-text-2">${escape(row.detail)}</p></div></li>`,
+        `<div><p class="font-semibold text-text">${escape(row.title)}</p><p class="mt-1 text-sm text-text-2">${escape(row.availability ? everyDeviceLine(set.app, lang) : row.detail)}</p></div></li>`,
     ),
     '</ul>',
     '</section>',
@@ -2038,8 +1942,8 @@ export function appPageHtml(
     '</section>',
     // Download
     '<section class="mt-24 border-t border-line pt-12 text-center" aria-labelledby="download-heading">',
-    `<h2 id="download-heading" class="text-2xl font-semibold tracking-tight">${escape(page.downloadHeading)}</h2>`,
-    `<ul class="mt-6 flex flex-wrap justify-center gap-3">${downloadRow(set, page, false)}</ul>`,
+    `<h2 id="download-heading" class="text-2xl font-semibold tracking-tight">${escape(PLATFORM_COPY[lang]!.getHeading.replace('{app}', page.eyebrow))}</h2>`,
+    `<ul class="mt-6 ${SWITCH_LIST}">${platformLinks(set, lang, null)}</ul>`,
     // The hero's device frames are drawn: the trademark line the carousel carries everywhere.
     `<p class="mt-10 text-xs text-text-3">${escape(hero.frameNote)}</p>`,
     '</section>',

@@ -133,7 +133,7 @@ verified email address. A redemption code works without one.
 :::
 
 ::: android
-### Fit says "Not syncing — this device has no storage plan"
+### Fit says "Not syncing. This device has no storage plan"
 
 Your data is safe on this device, but it cannot reach your other devices yet. Tap **Set up
 storage**, or open Tenshu Control and pick a storage plan under **Services**. The free plan

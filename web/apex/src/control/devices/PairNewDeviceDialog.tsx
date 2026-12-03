@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pairing, type HostPairingSession, type HostPairingStatus } from '@tenshu/sdk/onboarding'
 import { QrDisplay } from '../../onboarding/widgets/QrDisplay'
+import { PairingCodeText } from '../../onboarding/widgets/PairingCodeText'
 import { DevicesDialog } from './DevicesDialog'
 import { AutoContinueButton } from './AutoContinueButton'
 import { useAutoContinue } from './useAutoContinue'
@@ -169,12 +170,7 @@ function ShowingStep({
       <p className="text-sm text-text-2">{t('devices.pair.showing.body')}</p>
       <div className="mt-4 flex flex-col items-center gap-4 rounded-md border border-line bg-surface-2 p-4">
         <QrDisplay value={pairingUri} size={200} />
-        <div className="w-full">
-          <p className="text-[11px] uppercase tracking-wide text-text-2">{t('devices.pair.showing.label')}</p>
-          <p className="mt-1 break-all font-mono text-xs text-text">
-            {pairingUri}
-          </p>
-        </div>
+        <PairingCodeText code={pairingUri} label={t('devices.pair.showing.label')} />
       </div>
       <p className="mt-3 text-xs text-text-2">{t('devices.pair.showing.validity')}</p>
       <div className="mt-6 flex flex-wrap items-center gap-3">

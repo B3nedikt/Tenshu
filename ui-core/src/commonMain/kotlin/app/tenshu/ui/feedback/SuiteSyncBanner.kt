@@ -35,7 +35,9 @@ import app.tenshu.ui.resources.suite_sync_needs_attention
 import app.tenshu.ui.resources.suite_sync_offline
 import app.tenshu.ui.resources.suite_sync_open_control
 import app.tenshu.ui.resources.suite_sync_storage_full
-import app.tenshu.ui.storage.rememberControlServicesLauncher
+import app.tenshu.ui.storage.RealmStorageStrip
+import app.tenshu.ui.storage.rememberControlLauncher
+import app.tenshu.ui.topics.rememberStorageSetupAction
 import org.jetbrains.compose.resources.stringResource
 import org.tenshu.storage.common.RealmStorageState
 
@@ -46,9 +48,9 @@ import org.tenshu.storage.common.RealmStorageState
  * ⚠⚠ **One at a time.** Apps used to stack their Control banner above their storage banner; this
  * draws exactly the strip [problem] names and nothing for [SuiteSyncProblem.None].
  *
- * ⚠ The Control and storage strips stay **the app's own** ([controlBanner], [storageBanner]): their
- * copy names the app and its install and update routes, and moving nine apps' wording is its own
- * step. What is new is the health half — locked, device not recognised, needs attention, offline —
+ * ⚠ The Control strip stays **the app's own** ([controlBanner]): its copy names the app and its
+ * install and update routes. The storage strip names no app, so [storageBanner] defaults to the
+ * suite's [RealmStorageStrip]; only Drive, which words storage as files, passes its own. What is new is the health half — locked, device not recognised, needs attention, offline —
  * which until now only Drive could say, so a phone the relay had stopped accepting showed Photos as
  * a grid of grey tiles with nothing on screen saying why.
  *
@@ -60,8 +62,8 @@ import org.tenshu.storage.common.RealmStorageState
 fun SuiteSyncBanner(
     problem: SuiteSyncProblem,
     controlBanner: @Composable (UnreachableReason) -> Unit,
-    storageBanner: @Composable (RealmStorageState) -> Unit,
     modifier: Modifier = Modifier,
+    storageBanner: @Composable (RealmStorageState) -> Unit = { RealmStorageStrip(it) },
 ) {
     when (problem) {
         SuiteSyncProblem.None -> Unit
@@ -78,7 +80,7 @@ fun SuiteSyncBanner(
                     icon = Icons.Default.Warning,
                     error = true,
                     actionLabel = stringResource(Res.string.suite_sync_manage_storage),
-                    onAction = rememberControlServicesLauncher(),
+                    onAction = rememberStorageSetupAction(),
                     modifier = modifier,
                 )
             }
@@ -88,7 +90,7 @@ fun SuiteSyncBanner(
             icon = Icons.Default.Lock,
             error = false,
             actionLabel = stringResource(Res.string.suite_sync_locked_action),
-            onAction = rememberControlServicesLauncher(),
+            onAction = rememberControlLauncher(),
             modifier = modifier,
         )
         SuiteSyncProblem.DeviceUnrecognized -> HealthStrip(
@@ -96,7 +98,7 @@ fun SuiteSyncBanner(
             icon = Icons.Default.Warning,
             error = true,
             actionLabel = stringResource(Res.string.suite_sync_open_control),
-            onAction = rememberControlServicesLauncher(),
+            onAction = rememberControlLauncher(),
             modifier = modifier,
         )
         SuiteSyncProblem.NeedsAttention -> HealthStrip(
@@ -104,7 +106,7 @@ fun SuiteSyncBanner(
             icon = Icons.Default.Warning,
             error = true,
             actionLabel = stringResource(Res.string.suite_sync_open_control),
-            onAction = rememberControlServicesLauncher(),
+            onAction = rememberControlLauncher(),
             modifier = modifier,
         )
         SuiteSyncProblem.Offline -> HealthStrip(

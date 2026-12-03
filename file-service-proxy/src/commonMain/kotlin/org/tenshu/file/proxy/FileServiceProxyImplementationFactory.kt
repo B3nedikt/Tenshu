@@ -196,6 +196,7 @@ fun fileServiceProxyImplementationFactory(
                     confirmWritable = confirmWritable,
                 )
             },
+            syncBlockEmitterHolder = syncBlockEmitterHolder,
         )
         UploadFile.ID -> UploadFileImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,

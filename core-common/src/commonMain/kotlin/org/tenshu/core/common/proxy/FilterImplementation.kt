@@ -106,11 +106,12 @@ internal fun evaluatePredicateOn(
             callstack = predicateCallstack,
             allowDeferring = false
         )
-    } catch (_: AbsentPropertyException) {
+    } catch (_: AbsentKeyException) {
         // ⚠⚠ A row without the stored property does not match — it is not an error that fails the
         // whole read (`photos-app.md` §40). `contentHash oneOf …` over a realm walks every folder
         // and every file uploaded before hashes were stamped; raising there made the predicate
-        // unusable on any real realm. Only an ABSENT stored value is read this way: an unresolvable
+        // unusable on any real realm. Only an ABSENT value is read this way — an unset stored property
+        // or an unset optional field (`AbsentKeyException`): an unresolvable
         // dynamic property, reference property or entity relation still raises.
         false.toTBoolean(executionContext.context)
     }

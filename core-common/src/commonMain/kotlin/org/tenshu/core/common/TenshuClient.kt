@@ -53,6 +53,21 @@ interface TenshuClient {
     suspend fun controlInstalled(): Boolean? = null
 
     /**
+     * Whether the proxy process answers a store-free ping (`TaskTransport.ping`): `null` where the
+     * transport has none (in-process clients, EPC over one that has none).
+     *
+     * ⚠⚠ Liveness only — a `true` here says Control is not frozen, never that it will serve a read.
+     * `ControlReachability` asks it when a call goes overdue, to tell a frozen Control from a busy one.
+     */
+    suspend fun proxyAlive(): Boolean? = null
+
+    /**
+     * Whether a connect to the proxy is in flight (`TaskTransport.bindPending`). `ControlReachability`
+     * reads it to hold a launch-time *not connected* back while Control is still starting.
+     */
+    fun proxyBindPending(): Boolean = false
+
+    /**
      * Whether the proxy last answered with something this build **could not read** — schema skew,
      * not an outage (`CallOutcome.Unintelligible`).
      *
@@ -96,6 +111,20 @@ interface TenshuClient {
      */
     val proxyAnswered: Flow<Unit> get() = emptyFlow()
 
+    /**
+     * One event per call still **unanswered** past its bound (`CallOutcome.Overdue`) — the only
+     * signal a Control that is alive and bound but not answering produces (`core-client-resubscription.md`
+     * §4.10): the channel stays up, so [proxyConnected] never drops.
+     *
+     * ⚠⚠ **Evidence, not a verdict**, exactly as [proxyAnswered] is in the other direction: a long
+     * upload is overdue too. `ControlReachability` takes it as a reason to run its deadline-bounded
+     * probe, and the probe decides.
+     *
+     * ⚠ Silent where client and proxy share a process (iOS route-1, the web runtime, every
+     * in-process test): no round trip is classified there.
+     */
+    val proxyOverdue: Flow<Unit> get() = emptyFlow()
+
     fun <T : Service> getService(id: String): T
 
     fun init()
@@ -123,8 +152,21 @@ class DefaultTenshuClient(
 
     override val proxyAnswered: Flow<Unit> = answered.asSharedFlow()
 
+    private val overdue = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    override val proxyOverdue: Flow<Unit> = overdue.asSharedFlow()
+
     override suspend fun controlInstalled(): Boolean? =
         (environment.taskExecutor as? RemoteTaskExecutor)?.controlInstalled()
+
+    override suspend fun proxyAlive(): Boolean? =
+        (environment.taskExecutor as? RemoteTaskExecutor)?.ping()
+
+    override fun proxyBindPending(): Boolean =
+        (environment.taskExecutor as? RemoteTaskExecutor)?.bindPending() == true
 
     override fun <T : Service> getService(id: String): T = environment.getService(id)
 
@@ -149,6 +191,10 @@ class DefaultTenshuClient(
                     // reconnect then has to re-earn — during which the banner tells the user to
                     // check a connection instead of to update.
                     CallOutcome.NotConnected -> Unit
+
+                    // ⚠ Leaves the latch alone too: no answer has been read yet, and the call is
+                    // still running. Only a reason to re-check — see [proxyOverdue].
+                    CallOutcome.Overdue -> overdue.tryEmit(Unit)
                 }
             }
             executor.bind()

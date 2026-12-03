@@ -15,6 +15,10 @@ import app.tenshu.control.shared.resources.Res
 import app.tenshu.control.shared.resources.device_protection_add_lock
 import app.tenshu.control.shared.resources.device_protection_body
 import app.tenshu.control.shared.resources.device_protection_continue
+import app.tenshu.control.shared.resources.device_protection_keyring_locked_body
+import app.tenshu.control.shared.resources.device_protection_keyring_locked_title
+import app.tenshu.control.shared.resources.device_protection_memory_only_body
+import app.tenshu.control.shared.resources.device_protection_memory_only_title
 import app.tenshu.control.shared.resources.device_protection_title
 import app.tenshu.ui.components.marks.MarkOutline
 import org.jetbrains.compose.resources.stringResource
@@ -32,6 +36,10 @@ import org.jetbrains.compose.resources.stringResource
  * ([onAddLock]) — and the everyday privacy curtain is the soft "Require unlock"
  * app-lock, which is on by default and never touches keys (§4.2).
  *
+ * ⚠ The title and body promise secure storage and a setup that survives a restart. Where
+ * [keyStorage] says the keys are in memory only, the step says that instead: the same exits, but
+ * no promise the device cannot keep.
+ *
  * Pure UI; the calling screen owns the state and the proxy call.
  */
 @Composable
@@ -40,17 +48,32 @@ fun DeviceProtectionStep(
     error: String?,
     onContinue: () -> Unit,
     onAddLock: () -> Unit,
+    keyStorage: DeviceKeyStorage = DeviceKeyStorage.SecureStorage,
 ) {
     MarkOutline(size = 120.dp)
     Spacer(modifier = Modifier.height(24.dp))
     Text(
-        text = stringResource(Res.string.device_protection_title),
+        text = stringResource(
+            when (keyStorage) {
+                DeviceKeyStorage.SecureStorage -> Res.string.device_protection_title
+                DeviceKeyStorage.MemoryOnly -> Res.string.device_protection_memory_only_title
+                // Not reached today: the Welcome screen lets a missing-key device on only once it has
+                // started over, and it then reads as SecureStorage here.
+                DeviceKeyStorage.KeyringLocked, DeviceKeyStorage.KeyMissing -> Res.string.device_protection_keyring_locked_title
+            },
+        ),
         style = MaterialTheme.typography.headlineMedium,
         textAlign = TextAlign.Center,
     )
     Spacer(modifier = Modifier.height(16.dp))
     Text(
-        text = stringResource(Res.string.device_protection_body),
+        text = stringResource(
+            when (keyStorage) {
+                DeviceKeyStorage.SecureStorage -> Res.string.device_protection_body
+                DeviceKeyStorage.MemoryOnly -> Res.string.device_protection_memory_only_body
+                DeviceKeyStorage.KeyringLocked, DeviceKeyStorage.KeyMissing -> Res.string.device_protection_keyring_locked_body
+            },
+        ),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,

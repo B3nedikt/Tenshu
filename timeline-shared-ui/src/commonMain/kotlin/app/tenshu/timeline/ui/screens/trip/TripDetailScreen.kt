@@ -1,5 +1,6 @@
 package app.tenshu.timeline.ui.screens.trip
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,6 +95,11 @@ private fun TripContent(
                 // Gesture-free here (this page scrolls); tapping opens the full-screen map.
                 onClick = onOpenRouteMap,
             )
+            // The first-use map question (control-settings-topics.md §7a), under the map it is about.
+            app.tenshu.ui.map.MapChoicePrompt(
+                appName = "Timeline",
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+            )
             // "Keep this trip's map areas offline" (maps-region-delivery.md track 3d), under the map it
             // is about. A trip can cross several regions, so this offers the whole set.
             if (offlineOffer != null) {
@@ -105,6 +111,18 @@ private fun TripContent(
                     onKeepOffline = onKeepOffline,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
                 )
+                // ST-5: a failed download (most often on mobile data) goes through Control's list, pinned
+                // to the region when only one is missing.
+                if (offlineFailed && offlineOffer.missing.isNotEmpty()) {
+                    app.tenshu.ui.topics.OpenOfflineMapsButton(
+                        regionId = offlineOffer.missing.singleOrNull()?.regionId,
+                        opener = remember {
+                            org.koin.core.context.GlobalContext.getOrNull()
+                                ?.getOrNull<org.tenshu.core.common.app.SettingsTopicOpener>()
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
             }
         }
         Column(Modifier.padding(16.dp)) {

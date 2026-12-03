@@ -110,7 +110,7 @@ final class SyncCapsuleUITests: XCTestCase {
         XCTAssertEqual(storage("mounted"), 3, "one banner and one capsule observation")
         XCTAssertEqual(storage("banner-added"), 5, "a second banner observes too")
         XCTAssertEqual(storage("banner-removed"), 3, "and stops when it is discarded")
-        // One capsule observation holds two collectors of the scripted input, however many tabs.
-        XCTAssertEqual(values["mounted"]?.hasSuffix("activity:2"), true, "one observation for the whole app")
+        // One capsule observation holds one collector of the scripted input, however many tabs.
+        XCTAssertEqual(values["mounted"]?.hasSuffix("activity:1"), true, "one observation for the whole app")
     }
 }

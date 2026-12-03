@@ -40,7 +40,6 @@
 
     <!-- Top bar. -->
     <string name="maps_title">Maps</string>
-    <string name="maps_search_cd">Search</string>
     <string name="maps_settings_cd">Settings</string>
 
     <!-- Offline region picker (maps-region-delivery.md D5 — Maps owns the picker). -->
@@ -61,18 +60,17 @@
 
     <!-- Your places tab. -->
     <string name="maps_yours_blurb">The places that anchor your week. Labels here name visits across Timeline and Photos.</string>
-    <string name="maps_add_a_place">Add a place</string>
+    <string name="maps_yours_empty">No places yet. They appear as Timeline records the places you visit.</string>
 
     <!-- Saved tab. -->
     <string name="maps_places_count_one">%1$d place</string>
     <string name="maps_places_count_other">%1$d places</string>
-    <string name="maps_new_list">New list</string>
+    <string name="maps_saved_empty">Saved lists arrive when places can carry a bookmark. The store has no field for one yet.</string>
 
     <!-- For you tab. -->
     <string name="maps_for_you_blurb">Proposed from your own history, your contacts, and curated lists — computed on your device. Every suggestion shows where it came from.</string>
     <string name="maps_action_save">Save</string>
     <string name="maps_action_saved">Saved</string>
-    <string name="maps_action_dismiss">Dismiss</string>
 
     <!-- Contribute tab (D3 — queued stub). -->
     <string name="maps_contribute_blurb">Help the map get better for everyone. Contributions are yours until you send them.</string>
@@ -86,9 +84,6 @@
 
     <!-- Place detail. -->
     <string name="maps_detail_offline_line">Offline basemap · this location never leaves your device</string>
-    <string name="maps_action_edit">Edit</string>
-    <string name="maps_action_directions">Directions</string>
-    <string name="maps_action_share">Share</string>
     <string name="maps_detail_history">History</string>
     <string name="maps_detail_first_seen">First seen %1$s</string>
     <!-- Contextual offline trigger on the place detail (maps-region-delivery.md track 3d). The map
@@ -99,7 +94,6 @@
     <string name="maps_offline_failed">Couldn't download %1$s — tap to try again</string>
     <string name="maps_offline_failed_hint">The map keeps working; it just still needs the network</string>
     <string name="maps_offline_kept">%1$s is available offline</string>
-    <string name="maps_detail_directions_note">Directions hands off to your system navigation app. Turn-by-turn Navigate is a later Maps milestone.</string>
     <string name="maps_detail_photos">Photos · from this place</string>
     <string name="maps_detail_trips_title">Trips through here</string>
     <string name="maps_detail_trips_sub">routes live in Timeline</string>
@@ -122,10 +116,6 @@
     <string name="maps_month_12">December</string>
     <!-- Realm storage (drive-synced-folders.md §8b.5c). No plan is the silent state — nothing
          syncs from any app; full blocks new data only. Neither loses anything. -->
-    <string name="maps_storage_no_plan_text">Not syncing — this device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.</string>
-    <string name="maps_storage_full_text">Storage full — %1$s of %2$s used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.</string>
-    <string name="maps_storage_action">Manage storage</string>
-    <string name="maps_storage_setup_action">Set up storage</string>
     <string name="maps_control_unreachable_text">Can't reach Tenshu Control — your places can't load. Make sure Control is installed and running.</string>
     <string name="maps_control_open_action">Open Control</string>
     <string name="maps_control_not_installed">Tenshu Control isn't installed on this device. Maps reads your places through Control, so there's nothing to show until it's installed.</string>

@@ -121,7 +121,7 @@ describe('SharedFolderBrowser', () => {
     renderBrowser()
 
     await userEvent.click(await screen.findByText('note.txt'))
-    expect(await screen.findByText(/hasn't synced to this device yet/i)).toBeInTheDocument()
+    expect(await screen.findByText(/hasn.t synced to this device yet/i)).toBeInTheDocument()
   })
 
   // ⚠⚠ On a shared realm these are genuinely different problems: a failed read is usually the
@@ -134,7 +134,7 @@ describe('SharedFolderBrowser', () => {
     renderBrowser()
 
     await userEvent.click(await screen.findByText('secret.txt'))
-    expect(await screen.findByText(/couldn't open "secret.txt" \(read\)/i)).toBeInTheDocument()
-    expect(screen.queryByText(/hasn't synced/i)).not.toBeInTheDocument()
+    expect(await screen.findByText(/couldn't open “secret.txt” \(read\)/i)).toBeInTheDocument()
+    expect(screen.queryByText(/hasn.t synced/i)).not.toBeInTheDocument()
   })
 })

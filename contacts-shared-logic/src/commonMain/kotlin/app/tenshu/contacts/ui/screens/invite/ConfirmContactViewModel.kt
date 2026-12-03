@@ -5,6 +5,9 @@ import app.tenshu.error.ErrorCopyKey
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.contacts.data.ContactsRepository
+import app.tenshu.contacts.data.loadedContacts
+import app.tenshu.contacts.model.OwnProfileRead
+import kotlinx.coroutines.flow.filterIsInstance
 import app.tenshu.contacts.data.RepositoryResult
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.InviteConfirmation
@@ -93,14 +96,15 @@ class ConfirmContactViewModel(
                 }
         }
         viewModelScope.launch {
-            repository.contacts()
+            repository.loadedContacts()
                 .catch { /* keep last-known */ }
                 .collect { contacts -> _uiState.update { it.copy(contacts = contacts) } }
         }
         viewModelScope.launch {
             repository.ownProfile()
+                .filterIsInstance<OwnProfileRead.Loaded>()
                 .catch { /* keep last-known */ }
-                .collect { profile ->
+                .collect { (profile) ->
                     if (!ownNamePrefilled && profile.displayName.isNotEmpty()) {
                         ownNamePrefilled = true
                         _uiState.update { it.copy(ownName = profile.displayName) }

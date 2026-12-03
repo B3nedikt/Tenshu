@@ -1,13 +1,7 @@
 package app.tenshu.fit.ui.components
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tenshu.fit.data.RouteRegionStream
@@ -24,8 +18,8 @@ import org.jetbrains.compose.resources.stringResource
  * A workout's real GPS route over the offline `:ui-map` basemap (`maps-region-delivery.md` R6) —
  * the map counterpart to the schematic [RoutePath]. Rendered when the workout carries real GPS
  * ([app.tenshu.fit.model.Workout.geoRoute]); the route line is framed to its own bbox over the
- * downloaded [regionBundlePath] region when installed, else the bundled demo (desktop draws the
- * schematic route). Mirrors Timeline's `TripRouteMap`, including its two shapes:
+ * downloaded [regionBundlePath] region when installed, else the bundled demo (desktop has no map
+ * and draws the route alone). Mirrors Timeline's `TripRouteMap`, including its two shapes:
  *
  * - the **inline hero** on the workout detail — the defaults: a fixed [height], gesture-free
  *   ([interactive] `false`), and — when the caller passes an [onClick] — tappable to open the
@@ -36,11 +30,8 @@ import org.jetbrains.compose.resources.stringResource
  *
  * [onClick] `null` renders exactly as before: no click action, no button role, no a11y label.
  *
- * ⚠ The tap target is a transparent overlay **inside** the basemap's content slot rather than a
- * `clickable` on the surface's own modifier: on Android the live render is a MapLibre `AndroidView`
- * filling the surface, and a view that consumes the touch would defeat a `clickable` on its Compose
- * ancestor. Composed after [BasemapChrome], the overlay is the topmost hit target by construction —
- * and the attribution chip under it is non-interactive, so nothing is shadowed.
+ * ⚠ The tap target belongs to [BasemapChrome]: inside the map's content slot, because a live view
+ * would swallow a `clickable` on its ancestor, and below the chip, so Apple's Legal link still works.
  */
 @Composable
 fun WorkoutRouteMap(
@@ -64,14 +55,6 @@ fun WorkoutRouteMap(
         },
         interactive = interactive,
     ) {
-        BasemapChrome(showPin = false)
-        if (onClick != null) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .semantics { contentDescription = openLabel; role = Role.Button }
-                    .clickable(onClick = onClick),
-            )
-        }
+        BasemapChrome(showPin = false, onClick = onClick, onClickLabel = openLabel)
     }
 }

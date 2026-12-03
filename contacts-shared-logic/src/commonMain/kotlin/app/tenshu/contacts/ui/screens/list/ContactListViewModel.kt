@@ -9,6 +9,7 @@ import app.tenshu.contacts.data.RepositoryResult
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.InviteConfirmation
 import app.tenshu.contacts.model.findMergeCandidates
+import app.tenshu.liststate.ListLoadState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -40,6 +41,11 @@ data class ContactListUiState(
      * different states — conflating them shows an empty list as an eternal spinner.
      */
     val loaded: Boolean = false,
+    /**
+     * The latest read failed. Shown in place of the list only while nothing has loaded: rows an
+     * earlier read answered with stay on screen, and the read retries itself.
+     */
+    val loadFailed: Boolean = false,
     /**
      * How many pairs look like duplicates (D7). Derived from [contacts] on every
      * emission, so a merge on another device simply makes the banner go away — there is no
@@ -91,13 +97,18 @@ class ContactListViewModel(
 
     init {
         viewModelScope.launch {
-            repository.contacts().collect { v ->
-                _uiState.update {
-                    it.copy(
-                        contacts = v,
-                        loaded = true,
-                        duplicateCount = findMergeCandidates(v).size,
-                    )
+            repository.contacts().collect { read ->
+                when (read) {
+                    is ListLoadState.Loaded -> _uiState.update {
+                        it.copy(
+                            contacts = read.items,
+                            loaded = true,
+                            loadFailed = false,
+                            duplicateCount = findMergeCandidates(read.items).size,
+                        )
+                    }
+                    ListLoadState.Failed -> _uiState.update { it.copy(loadFailed = true) }
+                    ListLoadState.Loading -> Unit
                 }
             }
         }

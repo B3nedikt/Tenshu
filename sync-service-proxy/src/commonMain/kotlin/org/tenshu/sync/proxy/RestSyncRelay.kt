@@ -44,6 +44,12 @@ import org.tenshu.sync.SyncLogResponse
 import org.tenshu.sync.TombstonesResponse
 import org.tenshu.sync.common.MemberDeviceBinding
 import org.tenshu.sync.common.MembershipCapability
+import org.tenshu.sync.common.MemberStanding
+import org.tenshu.sync.common.ShareRecordEvidence
+import org.tenshu.sync.common.RealmStopCancelAnswer
+import org.tenshu.sync.common.RealmStopAnswer
+import org.tenshu.sync.common.RealmDeletionCancel
+import org.tenshu.sync.common.RealmDeletion
 import org.tenshu.sync.common.MembershipRevocation
 import org.tenshu.sync.common.PushOutcome
 import org.tenshu.sync.common.RevivedContent
@@ -180,7 +186,17 @@ class RestSyncRelay(
                     )
                 )
             } else {
-                PushOutcome.Failed(GenericError.create(context, "Server error: ${response.statusWithReason()}"))
+                val refusal = response.statusWithReason()
+                // ⚠ Tagged here and not in `statusWithReason`: on a grant drop this marker tells the
+                // user to create an account. For a push it means the same token would be refused again.
+                val doomed = response.status == HttpStatusCode.Forbidden &&
+                    RelayRefusal.isEntitlementOwnerMismatch(refusal)
+                PushOutcome.Failed(
+                    GenericError.create(
+                        context,
+                        if (doomed) "$ENTITLEMENT_REJECTION_MARKER: push rejected ($refusal)" else "Server error: $refusal",
+                    )
+                )
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -1061,6 +1077,124 @@ class RestSyncRelay(
         }
     }
 
+    override suspend fun memberStanding(
+        realmId: String,
+        memberAuthorityPublicKey: ByteArray,
+    ): MemberStanding? = realmStanding(realmId, memberAuthorityPublicKey, masterPublicKey = null)
+
+    override suspend fun realmStanding(
+        realmId: String,
+        memberAuthorityPublicKey: ByteArray?,
+        masterPublicKey: ByteArray?,
+    ): MemberStanding? = try {
+        require(memberAuthorityPublicKey != null || masterPublicKey != null) { "a standing question names a key" }
+        val response: HttpResponse = httpClient.post("$baseUrl/sync/realm-member/standing") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                MemberStandingBody(
+                    realmId = realmId,
+                    memberAuthorityPublicKey = memberAuthorityPublicKey?.let { Base64.encode(it) },
+                    masterPublicKey = masterPublicKey?.let { Base64.encode(it) },
+                ),
+            )
+        }
+        when {
+            // ⚠⚠ A relay from before this route is UNKNOWN, never "not revoked": that answer would drop a second
+            // grant as a leftover, and a genuine re-invitation after a removal is exactly such a grant.
+            !response.status.isSuccess() -> null
+            else -> {
+                val answer = memberStandingJson.decodeFromString<MemberStandingAnswer>(response.bodyAsText())
+                MemberStanding(
+                    masterPublicKey = answer.masterPublicKey?.let { Base64.decode(it) },
+                    revocation = answer.revocation?.let {
+                        MembershipRevocation(
+                            realmId = realmId,
+                            memberAuthorityPublicKey = Base64.decode(it.memberAuthorityPublicKey),
+                            epoch = it.epoch,
+                            revokedAt = it.revokedAt,
+                            signature = Base64.decode(it.signature),
+                        )
+                    },
+                    // ⚠ Only alongside a deletion: an `erased` with nothing signed is no reason to delete anything.
+                    erased = answer.erased && answer.realmDeletion != null,
+                    realmDeletion = answer.realmDeletion?.let {
+                        RealmDeletion(realmId, it.deletedAt, Base64.decode(it.signature))
+                    },
+                    erasesAt = answer.erasesAt,
+                    cancelledThrough = answer.cancelledThrough,
+                    accountClosure = answer.accountClosure,
+                    closureErasesAt = answer.closureErasesAt,
+                    realmErased = answer.realmErased,
+                )
+            }
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    override suspend fun stopSharedRealm(
+        deletion: RealmDeletion,
+        shareRecord: ShareRecordEvidence?,
+    ): RealmStopAnswer = try {
+        val response: HttpResponse = httpClient.post("$baseUrl/sync/realm/delete") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                RealmDeleteBody(
+                    realmId = deletion.realmId,
+                    deletedAt = deletion.deletedAt,
+                    signature = Base64.encode(deletion.signature),
+                    shareRecord = shareRecord?.let {
+                        ShareRecordBody(it.ownerId, it.publisherId, it.productId, it.validFrom, it.validUntil, Base64.encode(it.signature))
+                    },
+                ),
+            )
+        }
+        val answer = runCatchingCancellable {
+            memberStandingJson.decodeFromString<RealmDeleteAnswer>(response.bodyAsText())
+        }.getOrNull()
+        when (response.status) {
+            HttpStatusCode.Accepted -> RealmStopAnswer.Holding(
+                deletedAt = answer?.deletedAt ?: deletion.deletedAt,
+                erasesAt = answer?.erasesAt ?: 0L,
+            )
+            HttpStatusCode.OK -> RealmStopAnswer.Erased(answer?.deletedAt ?: deletion.deletedAt)
+            // `cancelled` or `stale_stop`: either way, sign again past the time the relay names.
+            HttpStatusCode.Conflict -> RealmStopAnswer.Cancelled(answer?.cancelledThrough ?: answer?.floor)
+            HttpStatusCode.Forbidden ->
+                if (answer?.error == "not_a_share") RealmStopAnswer.NotAShare else RealmStopAnswer.Failed
+            else -> RealmStopAnswer.Failed
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        RealmStopAnswer.Failed
+    }
+
+    override suspend fun cancelSharedRealmStop(cancel: RealmDeletionCancel): RealmStopCancelAnswer = try {
+        val response: HttpResponse = httpClient.post("$baseUrl/sync/realm/delete/cancel") {
+            contentType(ContentType.Application.Json)
+            setBody(RealmDeleteCancelBody(cancel.realmId, cancel.deletedAt, Base64.encode(cancel.signature)))
+        }
+        when (response.status) {
+            // ⚠ A relay without `cancelledNow` says nothing of who lifted the hold: taken as this request, as before.
+            HttpStatusCode.OK -> {
+                val now = runCatchingCancellable {
+                    memberStandingJson.decodeFromString<RealmDeleteAnswer>(response.bodyAsText()).cancelledNow
+                }.getOrNull()
+                if (now == false) RealmStopCancelAnswer.ALREADY_CANCELLED else RealmStopCancelAnswer.CANCELLED
+            }
+            HttpStatusCode.Gone -> RealmStopCancelAnswer.ERASED
+            HttpStatusCode.NotFound, HttpStatusCode.Conflict -> RealmStopCancelAnswer.NO_SUCH_STOP
+            else -> RealmStopCancelAnswer.FAILED
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        RealmStopCancelAnswer.FAILED
+    }
+
     override suspend fun recoveryChallenge(): TResult<org.tenshu.core.TByteArray> {
         // Unauthenticated by JWT — recovering device hasn't been admitted yet. The
         // master signature on the follow-up /sync/recovery-claim is the credential.
@@ -1270,6 +1404,81 @@ private data class RevokeDeviceAccessBody(
 
 @kotlinx.serialization.Serializable
 private data class RevokeDeviceAccessReply(val applied: Boolean)
+
+@kotlinx.serialization.Serializable
+private data class MemberStandingBody(
+    val realmId: String,
+    val memberAuthorityPublicKey: String? = null,
+    val masterPublicKey: String? = null,
+)
+
+// ⚠ Later phases add fields to this answer, and an installed app must keep reading it.
+private val memberStandingJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+@kotlinx.serialization.Serializable
+private data class MemberStandingRecord(
+    val memberAuthorityPublicKey: String,
+    val epoch: Long,
+    val revokedAt: Long,
+    val signature: String,
+)
+
+@kotlinx.serialization.Serializable
+private data class MemberStandingDeletion(
+    val deletedAt: Long,
+    val signature: String,
+)
+
+@kotlinx.serialization.Serializable
+private data class MemberStandingAnswer(
+    val masterPublicKey: String? = null,
+    val revocation: MemberStandingRecord? = null,
+    val erased: Boolean = false,
+    val realmDeletion: MemberStandingDeletion? = null,
+    val erasesAt: Long? = null,
+    val cancelledThrough: Long? = null,
+    /** SL-7: the shared realm's owner closed their account; a commerce-signed record, checked on the device. */
+    val accountClosure: String? = null,
+    val closureErasesAt: Long? = null,
+    /** SL-7: the relay erased the realm. Unsigned: never a reason to delete anything. */
+    val realmErased: Boolean = false,
+)
+
+@kotlinx.serialization.Serializable
+private data class ShareRecordBody(
+    val ownerId: String,
+    val publisherId: String,
+    val productId: String,
+    val validFrom: Long,
+    val validUntil: Long,
+    val sig: String,
+)
+
+@kotlinx.serialization.Serializable
+private data class RealmDeleteBody(
+    val realmId: String,
+    val deletedAt: Long,
+    val signature: String,
+    val shareRecord: ShareRecordBody? = null,
+)
+
+@kotlinx.serialization.Serializable
+private data class RealmDeleteAnswer(
+    val state: String? = null,
+    val deletedAt: Long? = null,
+    val erasesAt: Long? = null,
+    val cancelledThrough: Long? = null,
+    val floor: Long? = null,
+    val error: String? = null,
+    val cancelledNow: Boolean? = null,
+)
+
+@kotlinx.serialization.Serializable
+private data class RealmDeleteCancelBody(
+    val realmId: String,
+    val deletedAt: Long,
+    val signature: String,
+)
 
 @kotlinx.serialization.Serializable
 private data class RevokeMemberBody(

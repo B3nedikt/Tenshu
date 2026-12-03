@@ -119,7 +119,14 @@ the other Tenshu apps and buys storage through Stripe. Updating means downloadin
 
 - **An F-Droid channel**, its own build, independent of the website APKs (D4). Open: whether F-Droid
   signs it (then its key is a third channel for `FirstPartySigning` and needs registering under D5 via
-  the delegated-key path) or ships our signature through a reproducible build.
+  the delegated-key path) or ships our signature through a reproducible build. ⚠ On that second route
+  F-Droid's build must equal an APK we signed, in practice the `--direct` one: the two channels then
+  share a binary, though still not an update path. ⚠ Measured on one Mac,
+  2026-11-30: Home's two builds were the same file, **Control and Photos do not reproduce** (R8 9.5
+  gives one of two outputs for one commit; R8 9.6.0-alpha16 gave one), so until the Android Gradle plugin ships R8 9.6 F-Droid builds
+  from its own branch with that pre-release R8, and its APK is a second binary (decided 2026-12-03). ⚠ Home built in an x86-64 Debian container equalled the
+  Mac build (2026-12-02), but only with the pinned NDK installed there. Details and what is still
+  unmeasured: `android-release.md` *Reproducible builds*.
 - A signed `release.json` (Ed25519, the `model-signer` pattern, its own key).
 - A changelog page (`/apps/<app>/changelog/<platform>/<lang>`, reserved in §4.1).
 

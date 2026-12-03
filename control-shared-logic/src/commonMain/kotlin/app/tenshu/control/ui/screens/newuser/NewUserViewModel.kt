@@ -7,9 +7,11 @@ import app.tenshu.control.data.BiometricPromptHost
 import app.tenshu.control.data.BiometricUnlockDelegate
 import app.tenshu.control.data.EnrollResult
 import app.tenshu.control.data.SyncRepository
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.tenshu.core.common.util.Bip39
@@ -72,6 +74,14 @@ sealed interface NewUserError {
 class NewUserViewModel(
     private val syncRepository: SyncRepository,
     private val biometricDelegate: BiometricUnlockDelegate,
+    /**
+     * Whether this realm has funded storage, i.e. whether it actually syncs. ⚠ "Turn on sync" pushes
+     * the sign-in screen and verifying pops back to "You're set up", so without this the page went on
+     * saying nothing leaves the device, and offering the same sign-in again, to a user who had just
+     * turned sync on. ⚠⚠ Funded storage, never the session: a verified sign-in whose entitlement has
+     * not arrived (or failed to mint) is still held local by the storage gate.
+     */
+    syncFunded: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NewUserUiState())
@@ -83,6 +93,9 @@ class NewUserViewModel(
         viewModelScope.launch {
             val available = biometricDelegate.isAvailable()
             _uiState.update { it.copy(biometricAvailable = available) }
+        }
+        viewModelScope.launch {
+            syncFunded.collect { funded -> _uiState.update { it.copy(syncFunded = funded) } }
         }
     }
 
@@ -338,4 +351,6 @@ data class NewUserUiState(
      * headless intro or the credential-setup flow.
      */
     val advancedUnlock: Boolean = false,
+    /** The realm has funded storage: "You're set up" then says sync is on and drops "Turn on sync". */
+    val syncFunded: Boolean = false,
 )

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Fit
+Comment=Workouts and health, private
+Comment[de]=Trainings & Gesundheit, privat
+Exec=/opt/tenshu/fit/bin/TenshuFit
+TryExec=/opt/tenshu/fit/bin/TenshuFit
+Icon=app.tenshu.fit
+Terminal=false
+Categories=Utility;
+StartupWMClass=app-tenshu-fit-MainKt

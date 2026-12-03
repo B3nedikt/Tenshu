@@ -14,12 +14,12 @@ struct EventDetailView: View {
     var body: some View {
         List {
             Section {
-                Text(CalendarAgenda.shared.titleOf(occurrence: occurrence))
+                Text(agendaTitle(occurrence))
                     .font(.title3.weight(.semibold))
                     .listRowSeparator(.hidden)
 
                 LabeledContent {
-                    Text(CalendarAgenda.shared.spanLabel(occurrence: occurrence))
+                    Text(agendaText(CalendarAgenda.shared.spanLabel(occurrence: occurrence)))
                 } label: {
                     Label("When", systemImage: "clock")
                 }

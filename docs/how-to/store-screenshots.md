@@ -731,8 +731,9 @@ check for a named row.
   the current session only, as one row titled by its first question, and is empty in any other launch.
 - **Never captured: Settings.** Every row there is *Coming soon*; a listing must not show one.
 - **The iPad has no `05-workouts`.** `screens.json` marks it `"devices": ["iphone69"]`, which
-  `check_screens` honours, and `listing.json` lists it anyway: `store-listing.py screenshots` warns
-  that the iPad set has one screen fewer and pushes the rest. Recovering the iPhone's realm on the
+  `check_screens` honours, and `listing.json`'s `ipad13` list names it anyway: `store-listing.py
+  screenshots` warns that the iPad set has one screen fewer and pushes the rest (each device has its own
+  list, so dropping it there is a one-line change). Recovering the iPhone's realm on the
   iPad (Fit's way, §3e) would add it, at the cost of an iPad run that seeds nothing of its own.
 - **German.** Mia's grammar is English (`TimeGrammar`, MQ-D4) and its answers are Kotlin strings, so a
   `--lang de` run types the same English questions into Mia's German chrome — what a German user gets.
@@ -758,10 +759,12 @@ erased simulator's global preferences before it boots — otherwise the iPad sta
 SpringBoard draws, still reads *Wed 14. Oct*.
 
 `--lang de` passes `-testLanguage de -testRegion DE` to the test run and writes to `…/de/`. Every
-iOS app here carries German strings (`Resources/Localizable.xcstrings`), though not for every screen:
-Control's onboarding, sign-in and pairing, the "Not syncing" banner (Kotlin), Fit's category titles,
-Photos' grouping button and selection title are English in a German run, because the app draws them
-in English. The fixtures stay as they are (*Holiday 2026*, the invented person) — one data set for
+iOS app here carries German strings (`Resources/Localizable.xcstrings`), and a German run should show
+no English the app draws itself. ⚠ The usual cause of a new leftover is
+`Text(String)`, which SwiftUI shows verbatim: a helper returning `String`, a ternary of literals or a
+`+` join never reaches the catalog. Route it through `String(localized:)` or a `LocalizedStringKey`,
+and add the key with its German. The sync strip is worded in Swift by `SyncStripWords`
+(`ios-storage`), so its keys live in all ten catalogs. The fixtures stay as they are (*Holiday 2026*, the invented person) — one data set for
 every language.
 
 **How a walk finds a label in another language.** The tabs go by **position** (`tab(index)` →
@@ -1187,8 +1190,8 @@ Florence end.
   ends with *CAPTURED AUTOMATICALLY · tenshu://timeline/g-move:…*, a raw id, and wrong for an import.
   Both are on the captures because they are on the app; the listing's set leaves out `03-trip`.
 
-**Maps** — ⚠ Maps cannot make a place: search, *Add a place*, *Save* and the detail's *Edit /
-Directions / Share* do nothing yet, and the listing claims none of them (`store/maps/claims.md`).
+**Maps** — ⚠ Maps cannot make a place: it has no search and no *Add a place* row (removed
+2026-11-27), and *Save* does nothing yet (the detail's *Edit / Directions / Share* were removed 2026-11-28), and the listing claims none of them (`store/maps/claims.md`).
 Its places are Timeline's (one `placeService`), so its walk runs after Timeline's import and captures
 *Your places* and one Florence place's detail — the only map in the app, drawn from the basemap
 bundled with Maps (central Florence). No map of every place exists to capture.
@@ -1326,8 +1329,8 @@ store/<app>/screenshots/android/phonelanding/en/dark/NN-<screen>.png   dark
   3 s, and fails rather than capture it: the seed's bytes were still uploading in every dark Drive
   capture on 2026-10-23.
 - **Maps is not captured** (2026-10-17): the Android Maps app has no map of saved places to show —
-  its only map is the place detail's snippet, nothing in it creates a place (search, *Add a place*
-  and *Save* are not wired), places come only from Timeline's capture or a Takeout import, and its
+  its only map is the place detail's snippet, nothing in it creates a place (there is no search or
+  *Add a place* row, and *Save* is not wired), places come only from Timeline's capture or a Takeout import, and its
   tiles are streamed from production's tiles host, which a debug build cannot repoint
   (`ProxyModule` `tilesHostUrl`). A Maps landing capture waits for a place-creating flow.
 

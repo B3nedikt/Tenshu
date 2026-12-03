@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.tenshu.contacts</id>
+  <name>Tenshu Contacts</name>
+  <summary>Your contacts, encrypted</summary>
+  <summary xml:lang="de">Deine Kontakte, verschlüsselt</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="app.tenshu">
+    <name>Tenshu</name>
+  </developer>
+  <description>
+    <p>Tenshu Contacts keeps your contacts encrypted and in sync across your devices. They are encrypted on your device before they sync, and only your own devices can read them.</p>
+    <p>Tenshu Contacts needs Tenshu Control, which holds your keys and connects your devices. It is installed with Contacts.</p>
+  </description>
+  <launchable type="desktop-id">app.tenshu.contacts.desktop</launchable>
+  <url type="homepage">https://tenshu.app</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

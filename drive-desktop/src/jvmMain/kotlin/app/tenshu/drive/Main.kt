@@ -1,5 +1,7 @@
 package app.tenshu.drive
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +43,8 @@ private const val REMOVE_FINDER_DOMAIN_FLAG = "--remove-finder-domain"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 fun main(args: Array<String>) {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
     // A local reset's way in (scripts/reset-local-device-state.sh): the domain can only be
     // removed by a process this bundle is responsible for, so the script cannot do it itself.
     if (REMOVE_FINDER_DOMAIN_FLAG in args) {
@@ -63,6 +67,8 @@ fun main(args: Array<String>) {
     // must NOT run its own in-process drain, or it would double-scan alongside
     // Control's `FolderWatcher`. (Android keeps the full `start()`.)
     koin.get<SyncedFolderController>().startRegistrationOnly()
+    // A removed share's decrypted temp files go even if the user never opens Shared again.
+    koin.get<app.tenshu.drive.data.EndedSharesMonitor>().start()
 
     FinderIntegration.registerDomain()
 
@@ -88,70 +94,73 @@ fun main(args: Array<String>) {
                 val addFileActionsViewModel: AddFileActionsViewModel = koinViewModel()
 
                 TenshuTheme {
-                    App(
-                        openTargets = GlobalContext.get().get<OpenTargetInbox>().targets,
-                        fabViewModel = addFileActionsViewModel,
-                        onUploadFile = { parentPath ->
-                            val dialog =
-                                FileDialog(window, "Select Files to Upload", FileDialog.LOAD)
-                            dialog.isMultipleMode = true
-                            dialog.isVisible = true
-                            // `files` is empty on cancel; each pick is its own upload.
-                            dialog.files.forEach { picked ->
-                                scope.launch {
-                                    addFileActionsViewModel.uploadFile(picked.absolutePath, parentPath)
-                                }
-                            }
-                        },
-                        onUploadFolder = { parentPath ->
-                            System.setProperty("apple.awt.fileDialogForDirectories", "true")
-                            val dialog =
-                                FileDialog(window, "Select Folder to Upload", FileDialog.LOAD)
-                            dialog.isVisible = true
-                            val folder = dialog.file
-                            val directory = dialog.directory
-                            System.setProperty("apple.awt.fileDialogForDirectories", "false")
-
-                            if (folder != null && directory != null) {
-                                val fullPath = java.io.File(directory, folder).absolutePath
-                                scope.launch {
-                                    addFileActionsViewModel.uploadFolder(fullPath, parentPath)
-                                }
-                            }
-                        },
-                        onAddBackupFolder = { report ->
-                            scope.launch {
-                                when (val result = koin.get<BackupFolderGrants>().pick()) {
-                                    is BackupFolderPickResult.Added -> {
-                                        koin.get<BackupPreferences>().addGrantedBucketAndSelect(result.id)
-                                        report(result)
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App(
+                            openTargets = GlobalContext.get().get<OpenTargetInbox>().targets,
+                            fabViewModel = addFileActionsViewModel,
+                            onUploadFile = { parentPath ->
+                                val dialog =
+                                    FileDialog(window, "Select Files to Upload", FileDialog.LOAD)
+                                dialog.isMultipleMode = true
+                                dialog.isVisible = true
+                                // `files` is empty on cancel; each pick is its own upload.
+                                dialog.files.forEach { picked ->
+                                    scope.launch {
+                                        addFileActionsViewModel.uploadFile(picked.absolutePath, parentPath)
                                     }
-                                    BackupFolderPickResult.Cancelled,
-                                    BackupFolderPickResult.Unavailable,
-                                    BackupFolderPickResult.Failed -> report(result)
                                 }
-                            }
-                        },
-                        onUploadImages = { parentPath ->
-                            val dialog =
-                                FileDialog(window, "Select Images to Upload", FileDialog.LOAD)
-                            dialog.setFilenameFilter { _, name ->
-                                val lower = name.lowercase()
-                                lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(
-                                    ".png"
-                                ) || lower.endsWith(
-                                    ".webp"
-                                ) || lower.endsWith(".heic")
-                            }
-                            dialog.isMultipleMode = true
-                            dialog.isVisible = true
-                            dialog.files.forEach { picked ->
+                            },
+                            onUploadFolder = { parentPath ->
+                                System.setProperty("apple.awt.fileDialogForDirectories", "true")
+                                val dialog =
+                                    FileDialog(window, "Select Folder to Upload", FileDialog.LOAD)
+                                dialog.isVisible = true
+                                val folder = dialog.file
+                                val directory = dialog.directory
+                                System.setProperty("apple.awt.fileDialogForDirectories", "false")
+
+                                if (folder != null && directory != null) {
+                                    val fullPath = java.io.File(directory, folder).absolutePath
+                                    scope.launch {
+                                        addFileActionsViewModel.uploadFolder(fullPath, parentPath)
+                                    }
+                                }
+                            },
+                            onAddBackupFolder = { report ->
                                 scope.launch {
-                                    addFileActionsViewModel.uploadFile(picked.absolutePath, parentPath)
+                                    when (val result = koin.get<BackupFolderGrants>().pick()) {
+                                        is BackupFolderPickResult.Added -> {
+                                            koin.get<BackupPreferences>().addGrantedBucketAndSelect(result.id)
+                                            report(result)
+                                        }
+                                        BackupFolderPickResult.Cancelled,
+                                        BackupFolderPickResult.Unavailable,
+                                        BackupFolderPickResult.RefusedOwnDrive,
+                                        BackupFolderPickResult.Failed -> report(result)
+                                    }
+                                }
+                            },
+                            onUploadImages = { parentPath ->
+                                val dialog =
+                                    FileDialog(window, "Select Images to Upload", FileDialog.LOAD)
+                                dialog.setFilenameFilter { _, name ->
+                                    val lower = name.lowercase()
+                                    lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(
+                                        ".png"
+                                    ) || lower.endsWith(
+                                        ".webp"
+                                    ) || lower.endsWith(".heic")
+                                }
+                                dialog.isMultipleMode = true
+                                dialog.isVisible = true
+                                dialog.files.forEach { picked ->
+                                    scope.launch {
+                                        addFileActionsViewModel.uploadFile(picked.absolutePath, parentPath)
+                                    }
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

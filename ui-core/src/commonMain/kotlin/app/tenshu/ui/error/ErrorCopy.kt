@@ -14,6 +14,7 @@ import app.tenshu.ui.resources.error_operation_invalid_parameter
 import app.tenshu.ui.resources.error_index_pass_refused
 import app.tenshu.ui.resources.error_internal
 import app.tenshu.ui.resources.error_invite_code_not_shown
+import app.tenshu.ui.resources.error_share_content_uploading
 import app.tenshu.ui.resources.error_invite_response_changed
 import app.tenshu.ui.resources.error_generic
 import app.tenshu.ui.resources.error_not_found
@@ -29,6 +30,7 @@ import app.tenshu.ui.resources.error_relay_route_unsupported
 import app.tenshu.ui.resources.error_model_unavailable
 import app.tenshu.ui.resources.error_face_groups_unavailable
 import app.tenshu.ui.resources.error_semantic_search_unavailable
+import app.tenshu.ui.resources.error_content_search_unavailable
 import app.tenshu.ui.resources.error_already_exists
 import app.tenshu.ui.resources.error_insufficient
 import app.tenshu.ui.resources.error_no_storage
@@ -103,6 +105,7 @@ internal val CATALOGUE: Map<String, StringResource> = mapOf(
     "error_move_needs_local_bytes" to Res.string.error_move_needs_local_bytes,
     "error_internal" to Res.string.error_internal,
     "error_invite_code_not_shown" to Res.string.error_invite_code_not_shown,
+    "error_share_content_uploading" to Res.string.error_share_content_uploading,
     "error_invite_response_changed" to Res.string.error_invite_response_changed,
     "error_generic" to Res.string.error_generic,
     "error_not_found" to Res.string.error_not_found,
@@ -116,6 +119,7 @@ internal val CATALOGUE: Map<String, StringResource> = mapOf(
     "error_recovery_phrase_unreadable" to Res.string.error_recovery_phrase_unreadable,
     "error_device_already_set_up" to Res.string.error_device_already_set_up,
     "error_semantic_search_unavailable" to Res.string.error_semantic_search_unavailable,
+    "error_content_search_unavailable" to Res.string.error_content_search_unavailable,
     "error_face_groups_unavailable" to Res.string.error_face_groups_unavailable,
     "error_model_unavailable" to Res.string.error_model_unavailable,
     "error_index_pass_refused" to Res.string.error_index_pass_refused,

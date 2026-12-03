@@ -45,12 +45,12 @@ Checked against the iOS code on 2026-10-17 (`photos-ios/Sources`, `tenshu-sdk-io
 | Exact duplicates, keep one, rest to trash | `DuplicatesScreen.swift` (exact only) |
 | Trash: restore, delete for good | `TrashScreen.swift` |
 | Search by file name | `SearchScreen.swift`; `PhotoSearchViewModel.kt` |
+| Search by description, on the device (iOS 26 or later, enough memory; after a model download and a switch in Settings → Models) | `photos-ios/project.yml` (`TENSHU_PHOTOS_ON_DEVICE_AI = YES`); `AiStaticGates.kt`; `docs/how-to/pio7-phone-session.md` *Shown 2026-11-26* |
 | iOS 16, iPhone and iPad | `photos-ios/project.yml` (`deploymentTarget` 16.0, device family 1,2) |
 
 **Left out on purpose — the iOS app does not do it today:** backing up or importing from inside
 Photos (Drive does), video playback in the viewer (stills and short muted grid clips only; PIO-6),
-search by description, face grouping and People, model downloads (all behind
-`TENSHU_PHOTOS_ON_DEVICE_AI = NO`), sharing, exporting and editing photos (deliberately absent until
+face grouping and People below iOS 26 (on above it since 2026-11-29, `TENSHU_PHOTOS_FACES = YES`), search by description below iOS 26, sharing, exporting and editing photos (deliberately absent until
 PH-G11), a Settings screen.
 
 ## Deutsch (de-DE)

@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * ⚠⚠ **What is faked is exactly one thing: the payment processor.** The rail hands back a URL to a
  * commerce-hosted confirm page; confirming it posts a **correctly HMAC-signed** Stripe-shaped event
  * to the **real** `POST /commerce/webhook/stripe`. So signature verification, the replay window,
- * idempotency by event id, account create-or-find from the collected email, owner rebinding, the
+ * idempotency by event id, binding the event to the buying account, owner rebinding, the
  * entitlement ledger and the statutory invoice row all execute unmodified. Going live is then a
  * config flip (`STRIPE_MODE=real` + keys), not a different code path — which is the point: the part
  * of the money path most worth rehearsing is the part *after* the processor, and a fake that
@@ -33,6 +33,8 @@ class FakeStripeClient(
     /** A checkout the user has been sent to but not yet confirmed. */
     data class PendingCheckout(
         val sessionId: String,
+        /** The buying account, echoed into both events' metadata as Stripe echoes ours. */
+        val accountId: String,
         val ownerId: String,
         val productId: String,
         /** The price the checkout route resolved; what the recorded subscription bills on. */
@@ -41,8 +43,8 @@ class FakeStripeClient(
         val cancelUrl: String,
         /** Echoed into the fake event's metadata, exactly as Stripe echoes ours (policy §5.4). */
         val withdrawalAckTosVersion: String = "",
-        /** Set when the buyer was signed in; the confirm page then offers no other address. */
-        val customerEmail: String? = null,
+        /** The buying account's address, as real Stripe has it pinned. The page offers no other. */
+        val customerEmail: String,
         /** The existing customer the checkout was opened for; the purchase stays on it. */
         val customerId: String? = null,
     )
@@ -61,10 +63,13 @@ class FakeStripeClient(
     override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? {
         // Stripe refuses a session for a customer it does not know; so does the rail (e.g. one
         // created before a restart), rather than silently selling on a fresh customer.
-        val customerEmail = request.customerId?.let { customers[it] ?: return null } ?: request.customerEmail
+        val customerEmail = request.customerId?.let { customers[it] ?: return null }
+            ?: request.customerEmail
+            ?: return null
         val sessionId = "cs_fake_${randomToken()}"
         pending[sessionId] = PendingCheckout(
             sessionId = sessionId,
+            accountId = request.accountId,
             ownerId = request.ownerId,
             productId = request.productId,
             priceId = request.priceId,

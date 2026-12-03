@@ -16,7 +16,7 @@ import app.tenshu.ui.map.RegionStreamSource
  * — a place is a *point*, not a journey (D1).
  *
  * A thin wrapper over `:ui-map`'s [OfflineBasemap] with the standard [BasemapChrome] (centre pin +
- * "Offline · MapLibre" attribution + scale). The live-vs-schematic render, the bundled offline
+ * attribution + scale). The platform render, the bundled offline
  * tiles, and the House-Rule-#1 posture all live in `:ui-map` now.
  *
  * Both real-data seams are threaded through to [OfflineBasemap]:

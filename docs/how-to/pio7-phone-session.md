@@ -33,26 +33,115 @@ session does not run them again.
 - ✅ "cat" finds all 5 cats, after the relevance-floor fix (B6 step 1, in part: not "dog", not ≥ 200).
 - ✅ The idle hint and the iOS 26 indexing copy (§14.18.16 item 15).
 
+**Shown 2026-11-26** (same phone and OS, flag on, development build from master `1886fbaf1` plus three diagnostic lines):
+- ✅ **Item 1, H5:** "dog" typed into search brings the dogs back first, over **119 photos** (112 indexed from
+  synced previews). ⭐ **The maintainer's decision, 2026-11-26: 119 is accepted in place of H5's ≥ 200.** Main Thread
+  Checker was loaded over every pass of the session and reported nothing (no report naming `UIDevice`).
+- ⚠ Main Thread Checker without Xcode: `xcrun devicectl device process launch --console --terminate-existing
+  --environment-variables '{"DYLD_INSERT_LIBRARIES":"/usr/lib/libMainThreadChecker.dylib"}' app.tenshu.photos.ios`.
+  That path is the one that loads (check once with `"DYLD_PRINT_LIBRARIES":"1"`); `/Developer/…` and
+  `/System/Developer/…` are silently ignored.
+- ⚠⚠ **Search's own switch was off** while pets' was on: every pass then marks the whole library current with
+  `embedded=0`, and nothing on screen says why. The pass's `halves:` line names it (`search=off(noConsent)`).
+- ⚠⚠ **Never relaunch or reinstall Photos while an *Index now* task is live** (`--terminate-existing` included).
+  The killed task stays *failed*, and iOS shows its "Tasks failed" beside every later success until the phone is
+  restarted. Restart the phone before item 4. The `IndexNowContinuation ->` line says what each task really ended with.
+- ✅ **Item 2:** two relaunches over the `Ready` model: the row reads *Ready* only (screen recording, frame by
+  frame), no *Checking* and no feature question. Mia's process answers "photos **showing** dogs" with the
+  `NO_BACKEND` line naming Photos' Settings → Models. ⚠ "photos **of** dogs" is a *label* search
+  (`FIND_PHOTOS_OF_LABEL`) and answers "Nothing matched" whatever the switches say: no device writes labels.
+  ⚠ The row's name is the raw model id for the first frames (`ModelSetupJoin.modelsOf`: no catalog read yet, and
+  the installed record keeps no display name). Cosmetic, not item 2's *Checking*.
+- ✅ **Item 3:** ten leaves and returns over `Ready`: the state never moved; a "dog" search left in flight was answered on return (dogs first).
+- ✅ **Item 4** (index emptied by an uncommitted `IOS_PREPROCESSING_REVISION` bump; the stop run also slowed to
+  500 ms a photo, uncommitted, because a ~10 s pass ended before a Stop could land): leaving mid-pass, *"the pass
+  goes on"* and the system shows *Indexing your photos* with done of total; the live activity's **Stop** arrives
+  as the expiry, the pass stops at the next photo (3 of 119, `setTaskCompleted(success: false)`, no failure shown
+  for a user's stop), and the section says *Stopped when you left Photos*; the next press resumes from the store
+  (`current=3 embedded=116`); a continued pass finishing in the background ends as done
+  (`setTaskCompleted(success: true) at 119 of 119`) and the count has grown.
+- ✅ **Item 5, recorded:** a swipe-away with a task live ends Photos cleanly (exit 0, no `setTaskCompleted`), iOS
+  shows **no** error, the photos done so far stay searchable (2), and nothing restarts the pass by itself. Heat in
+  front: *"Waiting because this iPhone is warm"* after an hour of installs on the charger, then the pass went on by
+  itself once cooled. A walk at `0 of 0` and a refused submit were **not provoked** (119 photos; every submit accepted).
+- ✅ **Item 6:** Low Power Mode on mid-pass stops it, off restarts it with no press. *Unplugged below 20 %* **not
+  reachable** (battery above 20 %). **Records:** a full pass over 119 photos (112 from previews, search and pets
+  both embedding) took **5.47 s, ~46 ms a photo**; Photos' `phys_footprint` (Instruments *Activity Monitor*,
+  `xctrace record --template 'Activity Monitor' --device <udid> --all-processes`, 1 s samples) went ~127 MiB idle →
+  **200.8 MiB peak** during the pass with a "dog" search → ~160 MiB after, on a phone with 7.53 GiB; no memory
+  warning logged, none provoked. ⚠ Idle Photos showed a steady ~10 % CPU on a 1 s rhythm throughout, with Main
+  Thread Checker and the console attached: unconfirmed as Photos' own.
+- ✅ **Item 7:** delete from *Ready* returned ~2.56 GB (iPhone Storage, 209.65 → 207.09 GB used); both towers
+  went at once, the archives at the next launch's sweep. ⚠⚠ **A download in the same process as the delete fetches
+  nothing**: the archives are still on disk (garbage list, swept only at the next launch) and are adopted as whole
+  (M12), so a "re-download" right after a delete tests no transfer. Relaunch between them. ⭐ The sweep skips every
+  path the live index names (`DefaultModelStore.sweep`), so that adoption is safe. Then one real download: a
+  force-quit restarted it from zero; Wi-Fi off read *Waiting for Wi-Fi.* with no mobile data used, and went on with
+  Wi-Fi back; a background SIGKILL (`devicectl device process signal --signal SIGKILL`, as an Xcode stop) did not
+  stop it; leave and lock, then open: it installed through *Preparing* and *Checking* to *Ready* with no tap.
+  *Not now* wrote nothing (the question shown on *Checking → Ready* with search off, via an uncommitted
+  `IOS_PREPROCESSING_REVISION` bump instead of a fourth download; ⚠ only asked when search is **off**). The
+  reboot mid-download was **not run** (the maintainer's call: unpinned, and a ~743 MB download each).
+- ✅ **Item 8, after a fix:** this phone cannot be filled below 2.85 GB (iOS freed ~120 GB of purgeable data as a
+  43.6 GB filler went in: "used" 210 → 87 → 43 GB), so the refusal was forced by an uncommitted margin bump. It
+  refuses before a byte moves and the row says *"Needs N free. This iPhone has M."* ⚠⚠ **Found:** M read
+  `NSFileSystemFreeSize` (free blocks), **~20 GB below** Settings (193.1 against ~213 GB), so a full phone holding
+  purgeable data was refused a download iOS would make room for. ⇒ **Fixed:** a user-requested download reads
+  `FileDatabase.availableSpaceForUserRequestBytes` (iOS: `volumeAvailableCapacityForImportantUsage`), the cache
+  passes keep `availableSpaceBytes`; after it M = 212.2 against ~213 GB in Settings.
+  (`theDownloadIsJudgedByTheSpaceAUserRequestMayUseNotByFreeBlocksAlone`, red with the read reverted.)
+  ⚠ To fill a phone for a test, the file must not be sparse: a `dd seek` file reaches the phone as 0 bytes.
+- ✅ **Item 9 (screens), shown + audited:** the gear sits beside the density button in iOS 26's bar, photos under
+  it, both clearly visible; Models opens from it. VoiceOver and the largest text were run as Apple's accessibility
+  audit instead of by hand (`ModelsAccessibilityUITests`: every `-photosModels` state at the default size and at
+  `AccessibilityXXXL`, plus the feature question, on an iOS 27.2 simulator): **no missing label, no clipped text,
+  no unreachable element**. Flagged, not gating: a few *Contrast failed* on secondary text, many *nearly passed*
+  (the system secondary grey), *Dynamic Type partially unsupported* on the Indexing header/footer and the feature
+  row's lines; the fixture's `models-probe-*` buttons account for 252 of 689 flags. ⚠ Sign-out with Models open
+  (§14.18.7 item 23) was **not run** (the maintainer's call, 2026-11-27: it clears the phone's local realm state).
+- ✅ **Item 10, so far.** (a) Backgrounded at the moment the download completed: on return both towers compiled,
+  each with its `ready`, and no `tmp` left. (e) A swipe-away during a tower load is `transient`, never
+  `interrupted` (`AiReadiness -> a PROBE load … did not end after Photos left the foreground: transient`, the
+  verdict file `transient 1, interrupted 0`), seen twice, under two preflight keys. ⭐ A delete followed by
+  *Download* in the **same** process re-adopts the archives, so (a)-style checks need no 743 MB transfer; a
+  preprocessing-revision bump (uncommitted) puts the towers through *Checking* at launch with no download at all.
+- ✅ **Item 10, the rest.** (b) A SIGKILL mid-*Preparing* left a vision directory with no `ready` and a `tmp`; the
+  next launch removed both, compiled both towers again (each with its `ready`) and counted **one** interrupted
+  load. ⚠ *Preparing* says *"About ten seconds"*; it took **1–2 minutes** on this phone each time (the text tower).
+  (c) A delete with Photos sent away at once still removed both tower directories; the archives wait on the
+  garbage list for the next launch, as designed. (d) Two SIGKILLs during the launch check (`devicectl … process
+  signal --signal SIGKILL` at +2.7 s, the verdict's `begun` record present each time) → `interrupted 2`,
+  `passed false`, the row *"Photos stopped trying after it closed twice…"* with **Try again**; the press wrote
+  `loadedAgain 1` and its load, killed the same way, ended on *"This iPhone couldn't run the model well enough…"*
+  with **no** Try again. ⚠ A kill is counted at the **next** launch, which starts the 60 s backoff; the retry
+  waits for a foreground after it. A watcher that polls `preflight.verdict` for `begun` and then kills times a
+  press's load without a stopwatch.
+- ✅ **Item 11:** the flag-off build (master + this session's commits, no dev change) installed over a live download
+  (journal 1 KB, `.part` + `.part.sha` for each artifact): nothing installs (no SigLIP in the index, no tower
+  directory), Settings has no Models row, and the journal and the staged parts stay, for the next enabled build
+  to resume (§14.16: no reclaimer in such a build). *Not relaunched for the transfers* has no readout (unpinned);
+  none was seen. ⭐ **The phone ends on flag off.**
+
 ⚠ PR-6's overnight wake (§16) has its own runbook, [`photos-processing-wake.md`](photos-processing-wake.md): run it after this session's flag-on install, on the same build.
 
 **Owed, in this order:**
 
 | # | Do | Pass when | Closes |
 |---|---|---|---|
-| 1 | **H5 as written**: ≥ 200 photos in the library, *Index now*, search "dog". Once, from Xcode with Main Thread Checker on | dogs come back first; no Main Thread Checker report naming `UIDevice` | H5 (§14.18.16 item 2), §14.19.9 · B6 step 1 |
-| 2 | Relaunch Photos twice over the `Ready` model; ask Mia (its own process) for photos by description | the row reads *Ready* with no *Checking* and no feature question; Mia's line names Photos' Settings | items 4, 7 (7 is answered in code; *Checking* seen at a launch is the finding §14.18.16 item 7 describes) · B5 step 2, B6 step 7 |
-| 3 | With the model `Ready`, leave and return ten times, once with a search in flight | the state does not move; the search is answered | §14.17.6 item 12 · B5 step 5 |
-| 4 | **iOS 26 continuation**: *Index now* over a long library, leave Photos; then stop it from the live activity; then let a second one finish in the background | the system shows *"Indexing your photos"* with done of total; a stop ends at the next photo and the section says *Stopped when you left Photos*; a finished task ends as done and the count has grown | PR-7, §15.6 items 1, 3, 8 · B6 step 8 |
-| 5 | Same pass, recorded rather than judged: a long walk at `0 of 0`; a refused submit (`NotPermitted`, `ImmediateRunIneligible`); a swipe-away with a task live; heat touching `.serious` in front | — a record: write down what happened | §15.6 items 2, 4, 6, 7, 9 · B6 step 8 |
-| 6 | A foreground pass under Low Power Mode, and unplugged below 20 %; read Photos' footprint over a full pass with a "dog" search during it; time the pass per photo; note whether a memory warning is logged before any jetsam | each stops with its reason and restarts by itself when cleared; footprint recorded beside the phone's limit; per-photo time and the warning are a **record** (no criterion) | item 12, §14.19.9 (unnumbered: *Low Power Mode and battery transitions*, *memory over a full pass*, *per-photo timing in the product path*, *a memory warning before a jetsam*), D10 / D12 ① · B6 steps 3–6 |
-| 7 | Delete from *Ready* and read free space; download again and answer the feature question *Not now*; then download through the interruptions: force-quit; Wi-Fi off (cellular on); leave and lock; kill from Xcode in the background; reboot | the row goes and the space returns (the towers at once); *Not now* writes nothing (read the rows); force-quit restarts from zero; Wi-Fi off says *Waiting for Wi-Fi.* and uses no cellular data; the rest finish and install with no tap | §14.16 items 1–7, 9–10, §14.18.7 13–15, 17, 18, 22 · B3, B5 |
-| 8 | Under ~2.85 GB free, press *Download*; free space before, after a cancel, after the prepare | refused before a byte moves, with the two figures Settings shows | §14.16 items 8, 11, §14.18.7 16, item 6 · B1, B2, B4 |
-| 9 | The screens: the Settings button on iOS 26's bar; VoiceOver and the largest text on each state met; sign out with Models open | every sentence and button read and fit; no screen stays up over the wall | §14.18.7 19, 21, 23, 24 · B1, B7 |
-| 10 | Kills that count: background the moment a download completes; kill in *Preparing*; delete with Photos backgrounded; then two Xcode-stop kills during *Checking*, **Try again**, a third kill; two swipe-aways during a load | `inference/coreml` has two directories and no `tmp`, then none; two kills → *"Photos stopped trying…"* with Try again; after the retry's kill → *"This iPhone couldn't run the model well enough…"* with **no** Try again (one press per key, §14.18.16 item 10); swipe-aways never stop it. ⚠ A kill *after* a pass counts from zero: a pass resets the count, so one later kill leaves the model *Ready* | items 1, 8, 9, 10, §14.17.6 8–10 · B8 |
-| 11 | Last: start a download, install the **flag-off** build over it, launch | Photos is not relaunched for the transfers; nothing installs; the phone ends on flag off | item 5 (the Swift drain) · B9 |
+| ~~1~~ ✅ | **H5 as written** (shown 2026-11-26, above): ≥ 200 photos in the library, *Index now*, search "dog". Once, from Xcode with Main Thread Checker on | dogs come back first; no Main Thread Checker report naming `UIDevice` | H5 (§14.18.16 item 2), §14.19.9 · B6 step 1 |
+| ~~2~~ ✅ | Relaunch Photos twice over the `Ready` model; ask Mia (its own process) for photos by description | the row reads *Ready* with no *Checking* and no feature question; Mia's line names Photos' Settings | items 4, 7 (7 is answered in code; *Checking* seen at a launch is the finding §14.18.16 item 7 describes) · B5 step 2, B6 step 7 |
+| ~~3~~ ✅ | With the model `Ready`, leave and return ten times, once with a search in flight | the state does not move; the search is answered | §14.17.6 item 12 · B5 step 5 |
+| ~~4~~ ✅ | **iOS 26 continuation**: *Index now* over a long library, leave Photos; then stop it from the live activity; then let a second one finish in the background | the system shows *"Indexing your photos"* with done of total; a stop ends at the next photo and the section says *Stopped when you left Photos*; a finished task ends as done and the count has grown | PR-7, §15.6 items 1, 3, 8 · B6 step 8 |
+| ~~5~~ ✅ | Same pass, recorded rather than judged: a long walk at `0 of 0`; a refused submit (`NotPermitted`, `ImmediateRunIneligible`); a swipe-away with a task live; heat touching `.serious` in front | — a record: write down what happened | §15.6 items 2, 4, 6, 7, 9 · B6 step 8 |
+| ~~6~~ ✅ | A foreground pass under Low Power Mode, and unplugged below 20 %; read Photos' footprint over a full pass with a "dog" search during it; time the pass per photo; note whether a memory warning is logged before any jetsam | each stops with its reason and restarts by itself when cleared; footprint recorded beside the phone's limit; per-photo time and the warning are a **record** (no criterion) | item 12, §14.19.9 (unnumbered: *Low Power Mode and battery transitions*, *memory over a full pass*, *per-photo timing in the product path*, *a memory warning before a jetsam*), D10 / D12 ① · B6 steps 3–6 |
+| ~~7~~ ✅ | Delete from *Ready* and read free space; download again and answer the feature question *Not now*; then download through the interruptions: force-quit; Wi-Fi off (cellular on); leave and lock; kill from Xcode in the background; reboot | the row goes and the space returns (the towers at once); *Not now* writes nothing (read the rows); force-quit restarts from zero; Wi-Fi off says *Waiting for Wi-Fi.* and uses no cellular data; the rest finish and install with no tap | §14.16 items 1–7, 9–10, §14.18.7 13–15, 17, 18, 22 · B3, B5 |
+| ~~8~~ ✅ | Under ~2.85 GB free, press *Download*; free space before, after a cancel, after the prepare | refused before a byte moves, with the two figures Settings shows | §14.16 items 8, 11, §14.18.7 16, item 6 · B1, B2, B4 |
+| ~~9~~ ✅ | The screens: the Settings button on iOS 26's bar; VoiceOver and the largest text on each state met; sign out with Models open | every sentence and button read and fit; no screen stays up over the wall | §14.18.7 19, 21, 23, 24 · B1, B7 |
+| ~~10~~ ✅ | Kills that count: background the moment a download completes; kill in *Preparing*; delete with Photos backgrounded; then two Xcode-stop kills during *Checking*, **Try again**, a third kill; two swipe-aways during a load | `inference/coreml` has two directories and no `tmp`, then none; two kills → *"Photos stopped trying…"* with Try again; after the retry's kill → *"This iPhone couldn't run the model well enough…"* with **no** Try again (one press per key, §14.18.16 item 10); swipe-aways never stop it. ⚠ A kill *after* a pass counts from zero: a pass resets the count, so one later kill leaves the model *Ready* | items 1, 8, 9, 10, §14.17.6 8–10 · B8 |
+| ~~11~~ ✅ | Last: start a download, install the **flag-off** build over it, launch | Photos is not relaunched for the transfers; nothing installs; the phone ends on flag off | item 5 (the Swift drain) · B9 |
 
-⚠ Not the phone's, and not on this list: D12 ⓪'s iOS 17 load (no iOS 17 runtime for Xcode 27.2,
-§14.18.16 item 2), a floor-class iPhone (D10/D12), an update's row (no second catalog entry), and the
+⚠ Not the phone's, and not on this list: D12 ⓪ (closed 2026-11-26 by raising AI-L's floor to iOS 26,
+the lowest OS both towers were loaded on; §14.18.16 item 2), a floor-class iPhone (D10/D12), an update's row (no second catalog entry), and the
 App Store privacy label.
 
 ---
@@ -467,12 +556,12 @@ more ~743 MB downloads.
 ### B9. Last: the flag-off reinstall and the drain (§14.18.16 item 5; §14.16 *Codex round 11*)
 
 Start a download with the flag-on build. While it is in flight, build and install the **flag-off**
-build over it (the same `xcodebuild` line without `TENSHU_PHOTOS_ON_DEVICE_AI=YES`). Launch it.
+build over it (the same `xcodebuild` line with `TENSHU_PHOTOS_ON_DEVICE_AI=NO`: ⚠ since 2026-11-27 the line without it builds flag **on**). Launch it.
 - **What it tests:** *"that a flag-off build's `getAllTasks` lists an enabled build's tasks, and that
   cancelling them ends the relaunches"* (§14.16). **Unpinned** as a readout: no doc says how to
   observe the relaunches ending. The journal, the staging and an installed model have *"no
   reclaimer in such a build"* (§14.16), so this leaves the phone holding them.
-- The phone ends the session on the shipping configuration: flag off.
+- The phone ends the session flag off (the shipping configuration until 2026-11-27; flag on since).
 
 ---
 
@@ -495,8 +584,8 @@ what the coverage line says; its wording is 5e-2's (§14.19.6).
 
 ## Not in this session
 
-- D12 ⓪: the load of both towers on an **iOS 17 simulator** (§14.18.16 item 2; Xcode 27.2 offers
-  no iOS 17 runtime, checked 2026-11-09).
+- ~~D12 ⓪: the load of both towers on an iOS 17 simulator~~ — closed 2026-11-26: AI-L's floor is
+  iOS 26 now, the lowest OS the towers were loaded on (§14.18.16 item 2).
 - §14.18.16 item 3 (build numbering: archives are numbered, development builds are written down),
   item 10 (the *Try again* cap: one press per key), item 11 and item 14: decided or built, not
   phone readings.

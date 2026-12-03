@@ -54,6 +54,10 @@ import app.tenshu.control.shared.resources.account_deletion_kept
 import app.tenshu.control.shared.resources.account_deletion_permanent
 import app.tenshu.control.shared.resources.account_deletion_resend
 import app.tenshu.control.shared.resources.account_deletion_send_code
+import app.tenshu.control.shared.resources.account_deletion_shared_by_you
+import app.tenshu.control.shared.resources.account_deletion_shared_not_checked
+import app.tenshu.control.shared.resources.account_deletion_shared_not_left
+import app.tenshu.control.shared.resources.account_deletion_shared_with_you
 import app.tenshu.control.shared.resources.account_deletion_sending
 import app.tenshu.control.shared.resources.account_deletion_subscriptions
 import app.tenshu.control.shared.resources.account_deletion_synced_data
@@ -62,6 +66,9 @@ import app.tenshu.control.shared.resources.account_deletion_web_hint
 import app.tenshu.ui.chrome.AppTopAppBar
 import app.tenshu.ui.layout.appContentWidth
 import org.jetbrains.compose.resources.stringResource
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 
 @Composable
 fun AccountDeletionScreen(
@@ -97,6 +104,13 @@ fun AccountDeletionScreenContent(
     onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
+    // ⚠ Back is held while busy: past the confirm the account may already be gone and its shared folders being left, and
+    // popping the screen then would hide the outcome (the ViewModel finishes the leave pass either way).
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = state.busy,
+        onBackCompleted = {},
+    )
     Scaffold(topBar = { AppTopAppBar(title = stringResource(Res.string.account_deletion_title)) }) { padding ->
         Box(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -116,6 +130,17 @@ fun AccountDeletionScreenContent(
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     Text(stringResource(Res.string.account_deletion_done_body), style = MaterialTheme.typography.bodyMedium)
+                    when (state.sharedFolders) {
+                        SharedFolderExit.Left -> Unit
+                        SharedFolderExit.SomeNotLeft -> Text(
+                            stringResource(Res.string.account_deletion_shared_not_left),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        SharedFolderExit.NotChecked -> Text(
+                            stringResource(Res.string.account_deletion_shared_not_checked),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     Text(stringResource(Res.string.account_deletion_apple), style = MaterialTheme.typography.bodySmall)
                     Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(Res.string.account_deletion_done_close))
@@ -223,6 +248,8 @@ private fun Explanation() {
             Res.string.account_deletion_subscriptions,
             Res.string.account_deletion_apple,
             Res.string.account_deletion_synced_data,
+            Res.string.account_deletion_shared_with_you,
+            Res.string.account_deletion_shared_by_you,
             Res.string.account_deletion_kept,
             Res.string.account_deletion_devices,
         )) {

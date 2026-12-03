@@ -33,6 +33,16 @@ class TestSystemBuilder {
 
     private var durable: DurableContentPlane? = null
 
+    private var membershipWrapper: ((org.tenshu.sync.relay.mailbox.MembershipRegistry) -> org.tenshu.sync.relay.mailbox.MembershipRegistry)? = null
+
+    /** Wrap the relay's membership store, so a test can make one of its writes fail. */
+    fun membershipStore(
+        wrap: (org.tenshu.sync.relay.mailbox.MembershipRegistry) -> org.tenshu.sync.relay.mailbox.MembershipRegistry,
+    ): TestSystemBuilder {
+        membershipWrapper = wrap
+        return this
+    }
+
     private var stepped = false
 
     /**
@@ -79,6 +89,8 @@ class TestSystemBuilder {
         val hlcTipStore = HlcTipStore()
         val syncMailbox = SyncMailbox()
         val admissionRevocationStore = AdmissionRevocationStore()
+        val membershipStore = org.tenshu.sync.relay.mailbox.MembershipStore()
+            .let { store -> membershipWrapper?.invoke(store) ?: store }
         val plane = durable
         val clock: () -> Long = plane?.clock ?: System::currentTimeMillis
         val database = plane?.let {
@@ -121,6 +133,11 @@ class TestSystemBuilder {
             )
         }
 
+        // SL-6: the *Stop sharing* hold runs on its own clock, which a test moves past the hold, and the sweep is the
+        // test's to run (`module` schedules it on real time, longer than any test).
+        val realmEndOffsetMs = java.util.concurrent.atomic.AtomicLong(0L)
+        val realmEndsRef = java.util.concurrent.atomic.AtomicReference<org.tenshu.sync.relay.RealmEnds?>(null)
+
         // Long-lived TestApplication (vs the closure-scoped `testApplication { }`
         // function) so the relay stays up across multiple TestClient setup calls
         // and across the test body itself.
@@ -134,6 +151,7 @@ class TestSystemBuilder {
                     hlcTipStore = hlcTipStore,
                     syncMailbox = syncMailbox,
                     admissionRevocationStore = admissionRevocationStore,
+                    membershipStore = membershipStore,
                     contentRefStore = contentRefStore,
                     contentEdgeStore = contentEdgeStore,
                     contentBlobStore = contentBlobStore,
@@ -143,6 +161,8 @@ class TestSystemBuilder {
                     // longer than any system test, so in practice only the test runs it.
                     contentSweepJob = contentSweep,
                     shareStore = shareStore,
+                    realmEndClock = { System.currentTimeMillis() + realmEndOffsetMs.get() },
+                    realmEndsReady = { realmEndsRef.set(it) },
                 )
             }
         }
@@ -164,6 +184,7 @@ class TestSystemBuilder {
             realmStore = realmStore,
             hlcTipStore = hlcTipStore,
             admissionRevocations = admissionRevocationStore,
+            membershipStore = membershipStore,
             syncMailbox = syncMailbox,
             contentRefs = contentRefStore,
             contentEdges = contentEdgeStore,
@@ -172,6 +193,8 @@ class TestSystemBuilder {
             contentSweep = contentSweep,
             stepped = stepped,
             syncClock = if (stepped) TestSyncClock(startMs = System.currentTimeMillis()) else null,
+            realmEndOffsetMs = realmEndOffsetMs,
+            realmEndsRef = realmEndsRef,
             onShutdown = { database?.close() },
         )
     }

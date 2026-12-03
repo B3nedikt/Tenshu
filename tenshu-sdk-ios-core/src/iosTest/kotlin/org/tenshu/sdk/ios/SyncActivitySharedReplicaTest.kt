@@ -21,8 +21,8 @@ import org.tenshu.sync.common.CatchUpHeartbeatTiming
 import org.tenshu.sync.common.wallClockMillis
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.proxy.SyncCatchUp
-import org.tenshu.sync.proxy.SyncRuntime
-import org.tenshu.sync.proxy.SyncRuntimeHolder
+import org.tenshu.sync.proxy.SyncEngine
+import org.tenshu.sync.proxy.SyncEngineHolder
 import platform.Foundation.NSTemporaryDirectory
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -59,7 +59,7 @@ class SyncActivitySharedReplicaTest {
             secureStorage = InMemorySecureStorageDelegate(),
         )
 
-        /** What this app's own surface would be told. Also brings the sync runtime up. */
+        /** What this app's own surface would be told. Also brings the sync engine up. */
         suspend fun reads(): Boolean = readsOf(id)
 
         /** What this process's view of the store holds for ANOTHER writer. */
@@ -95,13 +95,13 @@ class SyncActivitySharedReplicaTest {
         /** One real tick of this runtime, serialized with its loop. */
         suspend fun tick() = liveRuntime().components.scheduler.drainNow()
 
-        private suspend fun liveRuntime(): SyncRuntime {
+        private suspend fun liveRuntime(): SyncEngine {
             reads()
             return withTimeout(30_000) {
-                var runtime = base.koin.get<SyncRuntimeHolder>().runtime
+                var runtime = base.koin.get<SyncEngineHolder>().engine
                 while (runtime == null) {
                     delay(20)
-                    runtime = base.koin.get<SyncRuntimeHolder>().runtime
+                    runtime = base.koin.get<SyncEngineHolder>().engine
                 }
                 runtime
             }

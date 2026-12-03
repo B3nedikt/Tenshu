@@ -29,7 +29,7 @@ export function MarketingHeader({ supportHref = SUPPORT_HREF, current }: Marketi
           regardless of the brand / CTA widths. On phones the centre cell
           is empty (links hidden) so the brand and the "…" menu sit at the
           two edges. */}
-      <div className="mx-auto grid h-14 max-w-5xl grid-cols-[1fr_auto_1fr] items-center px-6">
+      <div className="mx-auto grid h-14 max-w-[92rem] grid-cols-[1fr_auto_1fr] items-center px-6 lg:px-8">
         <div className="justify-self-start">
           <Link to="/">
             <BrandLockup />

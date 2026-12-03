@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Drive
+Comment=Encrypted file storage
+Comment[de]=Verschlüsselter Dateispeicher
+Exec=/opt/tenshu/drive/bin/TenshuDrive
+TryExec=/opt/tenshu/drive/bin/TenshuDrive
+Icon=app.tenshu.drive
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=app-tenshu-drive-MainKt

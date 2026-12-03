@@ -291,7 +291,7 @@ struct RecordView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func summaryStat(_ value: String, _ label: String) -> some View {
+    private func summaryStat(_ value: String, _ label: LocalizedStringKey) -> some View {
         VStack(spacing: 2) {
             Text(value).font(.headline).monospacedDigit()
             Text(label).font(.caption2).foregroundStyle(.secondary)
@@ -333,7 +333,7 @@ struct RecordView: View {
         }
     }
 
-    private func liveStat(_ value: String, _ label: String) -> some View {
+    private func liveStat(_ value: String, _ label: LocalizedStringKey) -> some View {
         VStack(spacing: 2) {
             Text(value).font(.title2.weight(.semibold)).foregroundStyle(.white).monospacedDigit()
             Text(label).font(.caption).foregroundStyle(.white.opacity(0.6))

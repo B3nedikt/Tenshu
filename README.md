@@ -12,7 +12,7 @@ server that backs E2EE sync, and the first-party apps that consume them — `Dri
 Contacts, Fit, Photos, Home, Mia).
 
 > **Status.** Version 1.0.1 is out on Google Play; the App Store and Mac App Store builds follow. The
-> core type system, 20 feature services, the binary protocol, the sync relay and its content
+> core type system, 21 feature services, the binary protocol, the sync relay and its content
 > plane, pairing, recovery-from-phrase and cross-user shared realms are all implemented and
 > exercised by tests. Platforms: **Android** (Google Play) and **macOS** (Mac App Store for
 > Control and Drive, notarized downloads for all ten apps); **iOS** runs the first-party apps on
@@ -145,6 +145,7 @@ layered modules hold the DTO, RO, and implementation factories.
 | `:routine-service`       | Automations as realm data, evaluated locally in every proxy.                     |
 | `:home-device-service`   | Bridged smart-home devices as synced state.                                      |
 | `:hub-management-service`| Management surface for Tenshu Hub nodes.                                         |
+| `:mail-service`          | End-to-end encrypted mail between contacts; no mail server is deployed yet.      |
 
 ### Servers
 
@@ -152,6 +153,10 @@ layered modules hold the DTO, RO, and implementation factories.
   plane, and pairing mailboxes. Holds ciphertext and ephemeral state only.
 - `:commerce-service` — Ktor issuer for accounts, sessions and signed entitlement tokens.
   Deliberately separate from the relay: the bridge between them is a signed token.
+- `:mail-server` — Ktor server holding the mail delivery mailbox: a queue of sealed messages
+  between two contacts, on its own host and database, apart from the sync relay. Built and
+  tested end to end with its client (`:mail-service`), but not deployed and in no app yet
+  (`docs/proposals/mail-private-email-service.md` §3.5–§3.7).
 - `:hub` — the Tenshu Hub node (JVM; deployed to a Raspberry Pi, see
   [docs/how-to/hub-pi-deploy.md](docs/how-to/hub-pi-deploy.md)).
 - `deploy/` — container build and Terraform/Compose deployment for the above.

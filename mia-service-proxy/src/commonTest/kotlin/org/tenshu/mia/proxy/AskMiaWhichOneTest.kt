@@ -158,7 +158,7 @@ class AskMiaWhichOneTest {
         assertTrue(proxy.commands().isEmpty())
         // The re-asked question is answerable; the first one is spent.
         assertEquals("Turn off Bedroom lamp", assertNotNull(reply(proxy, reasked.token.get(), "bedroom").action).title.get())
-        assertEquals("That question is no longer open — ask me again.", reply(proxy, asked.token.get(), "bedroom").explanation.get())
+        assertEquals("That question is no longer open. Ask me again.", reply(proxy, asked.token.get(), "bedroom").explanation.get())
 
         val newQuestion = reply(proxy, ask(proxy, "turn off the lamp").asked().token.get(), "what devices do I have")
         assertNotEquals(MiaAnswer.VERDICT_CLARIFY, newQuestion.verdict.get())

@@ -15,6 +15,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.paging.PagingData
+import app.tenshu.drive.data.PictureSearchSource
+import app.tenshu.drive.data.DocumentTextSource
 import app.tenshu.drive.data.FileSort
 import app.tenshu.drive.data.ConflictResolution
 import app.tenshu.drive.data.FileActivity
@@ -143,8 +145,8 @@ class HomeScreenTest {
         ): RepositoryResult<List<app.tenshu.drive.data.SharedFolderEntry>> =
             error("browseSharedFolder not used in this test")
 
-        override suspend fun readSharedFile(realmId: String, fileId: String): RepositoryResult<ByteArray> =
-            error("readSharedFile not used in this test")
+        override suspend fun openSharedFileStream(realmId: String, fileId: String): RepositoryResult<app.tenshu.drive.data.StreamingContentHandle> =
+            error("openSharedFileStream not used in this test")
 
         override suspend fun sharedWithMe(): RepositoryResult<List<app.tenshu.drive.data.InboundSharedRealm>> =
             RepositoryResult.Success(emptyList())
@@ -163,7 +165,7 @@ class HomeScreenTest {
                 }
                 single<SyncRulesPreferences> { NoopSyncRulesPreferences }
                 viewModel { SelectionViewModel(get(), get(), get()) }
-                viewModel { FilesSearchBarViewModel(get()) }
+                viewModel { FilesSearchBarViewModel(get(), PictureSearchSource.NotBuiltHere, DocumentTextSource.NotBuiltHere) }
                 viewModel { AddFileActionsViewModel(get(), get()) }
                 viewModel { HomeScreenViewModel(get(), get()) }
             }

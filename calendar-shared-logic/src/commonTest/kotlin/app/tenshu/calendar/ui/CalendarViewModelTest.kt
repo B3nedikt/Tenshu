@@ -427,6 +427,97 @@ class CalendarViewModelTest {
         assertEquals(2026, model.uiState.value.year)
     }
 
+    @Test
+    fun a_screen_on_today_follows_midnight() = vmTest { vms ->
+        val model = vm(vms, FakeRepository())
+
+        model.updateToday(LocalDate(2026, 8, 13))
+
+        val tomorrow = LocalDate(2026, 8, 13)
+        assertEquals(tomorrow, model.uiState.value.today)
+        assertEquals(tomorrow, model.uiState.value.selectedDate)
+    }
+
+    @Test
+    fun a_day_the_user_navigated_to_stays_put_at_midnight() = vmTest { vms ->
+        val model = vm(vms, FakeRepository())
+        val chosen = LocalDate(2026, 8, 20)
+        model.selectDate(chosen)
+
+        model.updateToday(LocalDate(2026, 8, 13))
+
+        assertEquals(LocalDate(2026, 8, 13), model.uiState.value.today)
+        assertEquals(chosen, model.uiState.value.selectedDate)
+    }
+
+    @Test
+    fun a_month_the_user_paged_to_stays_put_at_midnight() = vmTest { vms ->
+        val model = vm(vms, FakeRepository())
+        model.step(2)
+
+        model.updateToday(LocalDate(2026, 8, 13))
+
+        assertEquals(10, model.uiState.value.month)
+        assertEquals(today, model.uiState.value.selectedDate)
+    }
+
+    @Test
+    fun following_today_over_a_month_end_loads_the_new_month() = vmTest { vms ->
+        val repo = FakeRepository()
+        val model = vms.own(CalendarViewModel(repo, LocalDate(2026, 8, 31)))
+        repo.windows.clear()
+
+        model.updateToday(LocalDate(2026, 9, 1))
+
+        assertEquals(9, model.uiState.value.month)
+        assertEquals(LocalDate(2026, 9, 1), model.uiState.value.selectedDate)
+        assertEquals(1, repo.windows.size, "the September grid must be loaded")
+    }
+
+    @Test
+    fun midnight_inside_the_same_grid_does_not_reload() = vmTest { vms ->
+        val repo = FakeRepository()
+        val model = vm(vms, repo)
+        repo.windows.clear()
+
+        model.updateToday(LocalDate(2026, 8, 13))
+
+        assertTrue(repo.windows.isEmpty())
+        assertFalse(model.uiState.value.isLoading)
+    }
+
+    @Test
+    fun the_agenda_window_moves_with_today() = vmTest { vms ->
+        val repo = FakeRepository()
+        val model = vm(vms, repo)
+        model.showAgenda()
+
+        model.updateToday(LocalDate(2026, 8, 13))
+
+        assertEquals(LocalDate(2026, 8, 13), repo.windows.last().first)
+    }
+
+    @Test
+    fun the_today_button_targets_the_new_day() = vmTest { vms ->
+        val model = vm(vms, FakeRepository())
+        model.selectDate(LocalDate(2026, 8, 20))
+        model.updateToday(LocalDate(2026, 8, 13))
+
+        model.goToToday()
+
+        assertEquals(LocalDate(2026, 8, 13), model.uiState.value.selectedDate)
+    }
+
+    @Test
+    fun a_time_zone_change_can_move_today_backwards() = vmTest { vms ->
+        val model = vm(vms, FakeRepository())
+
+        model.updateToday(LocalDate(2026, 8, 11))
+
+        assertEquals(LocalDate(2026, 8, 11), model.uiState.value.today)
+        assertEquals(LocalDate(2026, 8, 11), model.uiState.value.selectedDate)
+    }
+
     /** ⚠ The agenda is a forward list from today; there is no page to step. */
     @Test
     fun stepping_does_nothing_in_the_agenda() = vmTest { vms ->

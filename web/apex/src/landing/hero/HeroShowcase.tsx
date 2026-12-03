@@ -26,10 +26,14 @@ import { AppIcon } from '../carousel/AppCarousel'
 import { ADVANCE_MS, shotSrcset, type CarouselImage, type CarouselShot } from '../carousel/carouselModel'
 import { HERO_APPS, LANDING_APPS, desktopShot, landingShots } from '../carousel/landingApps'
 
-/** The laptop screen's width on the page (hero.css), for `sizes`. */
-const LAPTOP_SIZES = '(min-width: 48rem) 42rem, 0px'
-/** The phone screen's width on the page (hero.css), for `sizes`. */
-const PHONE_SIZES = '9rem'
+/** The laptop screen's width on the page (hero.css: mid-size, then stacked), for `sizes`. */
+const LAPTOP_SIZES =
+  '(min-width: 64rem) and (max-height: 74.999rem) max(22rem, min((min(100vw, 92rem) - 31rem) / 1.35, (100vh - 21rem) / 0.68)), ' +
+  '(min-width: 48rem) max(24rem, min(100vw - 6rem, (100vh - 38rem) * 1.55)), 0px'
+/** The phone screen's width on the page (hero.css: mid-size, then stacked), for `sizes`. */
+const PHONE_SIZES =
+  '(min-width: 64rem) and (max-height: 74.999rem) max(6rem, min((min(100vw, 92rem) - 31rem) * 0.2, (100vh - 21rem) * 0.4)), ' +
+  '(min-width: 48rem) max(6rem, min(22vw, (100vh - 38rem) * 0.37)), 9rem'
 
 interface HeroApp {
   readonly id: string

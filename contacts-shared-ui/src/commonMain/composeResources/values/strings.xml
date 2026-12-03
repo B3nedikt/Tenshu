@@ -18,17 +18,19 @@
     -->
     <!-- Realm storage (drive-synced-folders.md §8b.5c). No plan is the silent state — nothing
          syncs from any app; full blocks new data only. Neither loses anything. -->
-    <string name="contacts_storage_no_plan_text">Not syncing — this device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.</string>
-    <string name="contacts_storage_full_text">Storage full — %1$s of %2$s used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.</string>
-    <string name="contacts_storage_action">Manage storage</string>
-    <string name="contacts_storage_setup_action">Set up storage</string>
     <string name="contacts_control_unreachable">Can't reach Tenshu Control. Your contacts will appear once it is running.</string>
+    <string name="contacts_list_load_failed_title">Couldn't load your contacts</string>
+    <string name="contacts_list_load_failed_body">Your contacts are safe. Contacts couldn't read them just now and is trying again.</string>
+    <string name="contacts_detail_load_failed_title">Couldn't load this contact</string>
+    <string name="contacts_detail_load_failed_body">Contacts couldn't read this contact just now and is trying again.</string>
+    <string name="contacts_profile_load_failed_title">Couldn't load your profile</string>
+    <string name="contacts_profile_load_failed_body">Contacts couldn't read your name just now and is trying again.</string>
     <string name="contacts_control_open_action">Open Control</string>
     <string name="contacts_control_not_installed">Tenshu Control isn't installed on this device. Your contacts live in Control, so there's nothing to show until it's installed.</string>
     <string name="contacts_control_wall_title">Set up Tenshu Control</string>
     <!-- ADR 0025 §Decision 8: Control installed and answering, no realm on this device. -->
-    <string name="contacts_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Your contacts live in Control — open it to start fresh or join your other devices, then come back.</string>
-    <string name="contacts_control_not_installed_unpublished">Tenshu Control isn't installed on this device, and it isn't in the store yet — your contacts stay empty until it is.</string>
+    <string name="contacts_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Your contacts live in Control. Open it to start fresh or join your other devices, then come back.</string>
+    <string name="contacts_control_not_installed_unpublished">Tenshu Control isn't installed on this device, and it isn't in the store yet. Your contacts stay empty until it is.</string>
     <string name="contacts_control_not_installed_other_channel">Tenshu Control isn't installed on this device. Install it the same way you installed Contacts.</string>
     <string name="contacts_control_get_action">Get Control</string>
     <string name="contacts_update_action">Update</string>
@@ -74,7 +76,7 @@
     <string name="contacts_trust_unverified">Not verified</string>
     <string name="contacts_trust_unverified_detail">You have not compared this contact's code yet. Their messages still arrive; verifying confirms you are talking to the person you think you are.</string>
     <string name="contacts_trust_needs_reverification">Key changed</string>
-    <string name="contacts_trust_needs_reverification_detail">This contact is using a key you have not verified. That happens after they reinstall or set up a new device — verify again to be sure it is still them.</string>
+    <string name="contacts_trust_needs_reverification_detail">This contact is using a key you have not verified. That happens after they reinstall or set up a new device. Verify again to be sure it is still them.</string>
     <string name="contacts_trust_not_connected">Not connected</string>
     <string name="contacts_trust_not_connected_detail">You added this person yourself, so there is no key to verify.</string>
 
@@ -100,7 +102,7 @@
       here mentions folders or sharing.
     -->
     <string name="contacts_invite_title">Invite someone</string>
-    <string name="contacts_invite_intro">Create a one-time invitation. Whoever accepts it becomes one of your contacts — nothing is shared until you choose to share it.</string>
+    <string name="contacts_invite_intro">Create a one-time invitation. Whoever accepts it becomes one of your contacts. Nothing is shared until you choose to share it.</string>
     <string name="contacts_invite_create">Invite someone</string>
     <string name="contacts_invite_creating">Creating…</string>
     <string name="contacts_invite_qr_description">Invitation QR code</string>
@@ -113,6 +115,8 @@
     <string name="contacts_invite_one_session_warning">This link is shown once and works once. If you lose it, revoke the invitation and make a new one.</string>
     <string name="contacts_invite_outstanding">Waiting for a reply</string>
     <string name="contacts_invite_revoke">Revoke</string>
+    <string name="contacts_invite_row">Invitation</string>
+    <string name="contacts_invite_row_numbered">Invitation %1$d</string>
 
     <!--
       The completion prompt. The header quotes their claimed name because that is what it
@@ -124,7 +128,7 @@
     <string name="contacts_confirm_header">"%1$s" accepted your invitation</string>
     <string name="contacts_confirm_unnamed">Someone</string>
     <string name="contacts_confirm_claim_note">That is the name they gave. Their key:</string>
-    <string name="contacts_confirm_sas_note">Read these six digits to them — over a call, or in person. They see the same six on their side.</string>
+    <string name="contacts_confirm_sas_note">Read these six digits to them over a call or in person. They see the same six on their side.</string>
     <string name="contacts_confirm_sas_check">The codes match</string>
     <string name="contacts_confirm_petname_label">Save them as</string>
     <string name="contacts_confirm_own_name_label">Your name</string>
@@ -142,7 +146,7 @@
     <string name="contacts_add_supporting">You can add someone without connecting to them. Exchange an invitation later to share with them.</string>
     <string name="contacts_add_confirm">Add</string>
     <string name="contacts_rename_title">Rename</string>
-    <string name="contacts_rename_supporting">This name is yours — it is not shared with them.</string>
+    <string name="contacts_rename_supporting">This name is yours. It is not shared with them.</string>
     <string name="contacts_rename_confirm">Save</string>
     <string name="contacts_delete_title">Delete contact</string>
     <string name="contacts_delete_body">This removes them and their keys from all your devices.</string>
@@ -165,7 +169,7 @@
     <string name="contacts_verify_action">Verify</string>
     <string name="contacts_unverify_action">Un-verify</string>
     <string name="contacts_verify_title">Compare your codes</string>
-    <string name="contacts_verify_body">Read these six digits to them — over a call, or in person. They see the same six on their side. Only confirm if they match.</string>
+    <string name="contacts_verify_body">Read these six digits to them over a call or in person. They see the same six on their side. Only confirm if they match.</string>
     <string name="contacts_verify_loading">Getting the code…</string>
     <string name="contacts_verify_unavailable">The code is not available right now. Unlock this device and try again.</string>
     <string name="contacts_verify_confirm">They match</string>
@@ -183,8 +187,9 @@
     <string name="contacts_merge_reason_phone">Same phone number</string>
     <string name="contacts_merge_reason_email">Same email address</string>
     <string name="contacts_merge_reason_name">Same name</string>
-    <!-- Two people genuinely can share a name, so a name-only match is not evidence. -->
-    <string name="contacts_merge_name_only_note">— which two people can share.</string>
+    <!-- Two people genuinely can share a name, so a name-only match is not evidence. One whole
+         sentence, matching iOS's "Same name, which two people can share.", never spliced. -->
+    <string name="contacts_merge_reason_name_only">Same name, which two people can share.</string>
     <string name="contacts_merge_keep_label">Which one should be kept? The other is combined into it, and its name is the one you will see.</string>
     <!--
       ⚠ Said before the merge, not discovered after it: the rows that move carry no memory of
@@ -193,7 +198,7 @@
     <string name="contacts_merge_no_undo">Their keys, cards and photo all move across. This cannot be undone.</string>
     <string name="contacts_merge_confirm">Combine</string>
     <string name="contacts_merge_empty_title">No duplicates found</string>
-    <string name="contacts_merge_empty_body">Nobody in your contacts looks like anyone else. Imported contacts are never combined for you — this is where they would show up if they were.</string>
+    <string name="contacts_merge_empty_body">Nobody in your contacts looks like anyone else. Imported contacts are never combined for you. This is where they would show up if they were.</string>
 
     <!--
       Contact photos (Ph8). No confirmation dialog behind this: an imported card keeps its
@@ -226,7 +231,7 @@
       OS dialog be the first news of it.
     -->
     <string name="contacts_import_title">Import contacts</string>
-    <string name="contacts_import_intro">Bring people in from this device. Nothing is sent anywhere — imported contacts live in your own Tenshu, like everything else.</string>
+    <string name="contacts_import_intro">Bring people in from this device. Nothing is sent anywhere. Imported contacts live in your own Tenshu, like everything else.</string>
     <!-- The same thing in one line, for the FAB sheet row that opens the import sheet. -->
     <string name="contacts_import_intro_short">Bring people in from this device.</string>
     <string name="contacts_import_one_contact">Pick one person</string>

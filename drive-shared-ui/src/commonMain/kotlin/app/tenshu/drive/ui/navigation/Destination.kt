@@ -62,8 +62,10 @@ interface Destination {
     /**
      * "Move to" destination picker for the files/folders at [sourcePaths] — one
      * item for the per-file *Move* action, the whole selection for multi-select.
-     * [folderPath] is the folder currently being browsed in the picker (starts at
-     * the sources' shared parent, deepens as the user drills in). [sourcePaths] is
+     * [folderPath] is the folder currently being browsed in the picker. The back stack holds
+     * one level per folder from the root down to it (`movePickerTrail`): the picker opens on
+     * the sources' shared parent with its ancestors beneath, and deepens as the user drills
+     * in. [sourcePaths] is
      * carried unchanged so each level can exclude the sources' own rows (which
      * also blocks moving into a descendant).
      */
@@ -102,5 +104,13 @@ interface Destination {
         val realmId: String,
         val parentFileId: String,
         val title: String,
+    ) : Destination
+
+    /** One file inside a shared realm, open for viewing and saving. */
+    @Serializable
+    data class SharedFilePreview(
+        val realmId: String,
+        val fileId: String,
+        val name: String,
     ) : Destination
 }

@@ -1500,10 +1500,11 @@ that can never be released once N6 retires the edge plane:
    `ContentId`/`ContentHash` and no root, and `FileSliceEntry` has no field for one. The window
    closes when the authoritative entity block lands, but a thumbnail minted on that device before
    it does describes content with no handle.
-3. **Shared-realm content**, which is undescribed entirely: `shareContentToRealm` copies chunks
-   and PUTs a re-keyed manifest but declares nothing — no edge, no describe. `SharedFile` binds a
-   reference root all the same, so the row is ready the day that path declares; today the root is
-   write-only.
+3. **Shared-realm content**, which was undescribed entirely: `shareContentToRealm` copied chunks
+   and PUT a re-keyed manifest but declared nothing — no edge, no describe. ⚠ Superseded by SL-4
+   (`shared-realm-lifecycle.md` §4.7): a copy is now described when its realm pushes edges, and the
+   reclaim backfill describes and edges an existing realm all at once. The reference root itself was
+   retired with B6.
 
 4. ⚠⚠ **A fourth, measured 2026-09-21 — and it fits none of the three above.** On the freshly reset
    realm, with every row created by an N1 client, `content_edge` ran exactly **28** ahead of

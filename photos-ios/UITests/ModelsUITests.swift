@@ -65,8 +65,10 @@ final class ModelsUITests: XCTestCase {
 
     // MARK: - The flag
 
-    /// ⚠ Settings is in every build (it holds the privacy-policy row); only Models is flagged.
-    func testWithoutTheFlagAndWithoutTheFixtureSettingsHasNoModelsRow() {
+    /// ⚠ Settings is in every build (it holds the privacy-policy row); Models follows the build flag
+    /// alone (`PhotosLocalRuntime.modelsScreenInThisBuild`), which is on since 2026-11-27. ⚠ A build made
+    /// with `TENSHU_PHOTOS_ON_DEVICE_AI=NO` fails this case: its row is absent by design.
+    func testWithoutTheFixtureTheShippingBuildsSettingsHasAModelsRow() {
         launch(nil)
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 20), "the Library")
         let settings = app.buttons["library-settings"]
@@ -74,7 +76,7 @@ final class ModelsUITests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10), "Settings")
         XCTAssertTrue(app.descendants(matching: .any)["Privacy policy"].firstMatch.waitForExistence(timeout: 10), "the privacy-policy link")
-        XCTAssertFalse(element("settings-models").exists, "a Models row in a build without on-device AI")
+        XCTAssertTrue(element("settings-models").waitForExistence(timeout: 10), "no Models row in the shipping build, whose on-device AI is on")
     }
 
     // MARK: - Every main state: its sentence, and exactly its actions
@@ -98,7 +100,7 @@ final class ModelsUITests: XCTestCase {
         Expected(state: "installedUnreadable", notice: ["Couldn't read what's installed on this iPhone."], tryAgain: true),
         Expected(state: "catalogUnavailable", notice: ["The list of models couldn't be loaded."], tryAgain: true),
         Expected(state: "nothingPublished", notice: ["No model is available for this iPhone yet."]),
-        Expected(state: "notOfferedOs", notice: ["Search by description isn't available on this iPhone.", "It needs iOS 17 or later."], feature: nil),
+        Expected(state: "notOfferedOs", notice: ["Search by description isn't available on this iPhone.", "It needs iOS 26 or later."], feature: nil),
         Expected(state: "notOfferedMemory", notice: ["Search by description isn't available on this iPhone.", "This iPhone doesn't have enough memory for the model."], feature: nil),
         Expected(state: "absent", row: ["SigLIP base (multilingual)", "743 MB download", "about 2.6 GB on this iPhone", "Apache-2.0"],
                  actions: ["DOWNLOAD", "DOWNLOAD_WITH_MOBILE_DATA"], labels: ["DOWNLOAD": "Download", "DOWNLOAD_WITH_MOBILE_DATA": "Use mobile data"]),

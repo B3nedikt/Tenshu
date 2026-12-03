@@ -324,20 +324,10 @@ struct NewUserView: View {
             .font(.onboardingHeadline)
             .multilineTextAlignment(.center)
         vGap(8)
-        Text(OnboardingStrings.newUserYoureSetUpBody)
-            .font(.body)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-        vGap(8)
-        // ⚠⚠ Directly under the sentence it answers, and BEFORE the phrase ceremony below —
-        // fact then remedy, while the user is still reading the fact. A realm created here is
-        // held local-only by `StorageSyncGate` until an account is bound, and a host cannot be
-        // rescued by a peer (`joinedFundedRealm` is false for the device that started the realm),
-        // so this is the difference between a realm that syncs and one that silently never can
-        // (ios-services-status-and-purchase.md §3.5). ⚠ A link, never a gate: finishing without
-        // an account is a legitimate local-first choice (ADR 0019), not a mistake to block.
-        Button(OnboardingStrings.newUserTurnOnSync, action: onSignIn)
-            .buttonStyle(LinkButtonStyle())
+        // ⚠⚠ The sync sentence and its remedy, as one view that knows whether an account is bound:
+        // sign-in pops back to this page, and without that it went on saying nothing leaves the
+        // device, and offering the same sign-in again, to someone who had just turned sync on.
+        YoureSetUpSyncLine(onSignIn: onSignIn)
         vGap(24)
         // RG/§5b.12 link 1: **offer** the phrase here. C2c minted it silently and nothing on iOS ever
         // showed it — not this screen, not Settings (a placeholder), not the shared banner (unbound).
@@ -359,5 +349,38 @@ struct NewUserView: View {
         Button(RecoveryPhraseStrings.onboardingSkip) { model.openControl() }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+    }
+}
+
+/// "You're set up"'s sync sentence and its remedy (`newUserTurnOnSync`), driven by the Services status
+/// so a user back from sign-in reads that sync is on, once the plan has arrived, rather than an offer
+/// to turn it on.
+/// ⚠ Its own view so the Services status is read only once this page shows: the realm exists by then.
+private struct YoureSetUpSyncLine: View {
+    let onSignIn: () -> Void
+    @StateObject private var services = ServicesModel()
+
+    var body: some View {
+        // ⚠⚠ Funded storage (a plan), never the session: a verified sign-in whose entitlement has not
+        // arrived is still held local by `StorageSyncGate`.
+        let syncFunded = services.planKey != "none"
+        VStack(spacing: 8) {
+            Text(syncFunded ? OnboardingStrings.newUserYoureSetUpSignedInBody : OnboardingStrings.newUserYoureSetUpBody)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if !syncFunded {
+                // ⚠⚠ Directly under the sentence it answers, and BEFORE the phrase ceremony below —
+                // fact then remedy, while the user is still reading the fact. A realm created here is
+                // held local-only by `StorageSyncGate` until an account is bound, and a host cannot be
+                // rescued by a peer (`joinedFundedRealm` is false for the device that started the realm),
+                // so this is the difference between a realm that syncs and one that silently never can
+                // (ios-services-status-and-purchase.md §3.5). ⚠ A link, never a gate: finishing without
+                // an account is a legitimate local-first choice (ADR 0019), not a mistake to block.
+                Button(OnboardingStrings.newUserTurnOnSync, action: onSignIn)
+                    .buttonStyle(LinkButtonStyle())
+            }
+        }
+        .task { await services.observe() }
     }
 }

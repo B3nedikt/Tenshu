@@ -1,6 +1,7 @@
 package org.tenshu.systemtest
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.tenshu.contact.CompleteContactHandshake
 import org.tenshu.contact.ContactService
 import org.tenshu.contact.TenshuIdentity
@@ -16,6 +17,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
+import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.util.InviteLinkPayload
 import org.tenshu.core.common.util.sha256
 import org.tenshu.core.entity.DataId
@@ -34,6 +36,7 @@ import org.tenshu.sync.proxy.RealmRegistryHolder
 import org.tenshu.sync.removeSharedRealmMember
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -74,9 +77,14 @@ class GrantSharedRealmSystemTest {
             val bobPersonId = alice.identityRow(bobFingerprint)!!.stringField(TenshuIdentity.Field.PERSON_ID)!!
             val realmId = ((alice.tenshuClient.syncService.createSharedRealm() as TResult.Success).value as TString).get()
 
-            alice.tenshuClient.syncService.grantSharedRealmMembership(realmId, bobPersonId, label = "Trip")
-            val secondAuthorityHex = ((alice.tenshuClient.syncService
-                .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            // The mailbox has one slot, so the second grant replaces the first only if no poll of Bob's lands between
+            // them. Holding his grant lock keeps his sync cycle's poll out; the other order is the test below.
+            val bobGrantOps = bob.koinApp.koin.get<RealmRegistryHolder>().realmRegistry!!.grantOps
+            val secondAuthorityHex = bobGrantOps.withLock {
+                alice.tenshuClient.syncService.grantSharedRealmMembership(realmId, bobPersonId, label = "Trip")
+                ((alice.tenshuClient.syncService
+                    .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            }
             assertEquals(2, alice.invitationIds(realmId).size, "both grants wait")
 
             bob.tenshuClient.syncService.pollPendingGrants()
@@ -89,6 +97,185 @@ class GrantSharedRealmSystemTest {
             }
             assertNotNull(alice.memberRow(realmId, acceptedMemberId), "Bob is a member under the grant he accepted")
             assertEquals(emptyList(), alice.invitationIds(realmId), "and no invitation is left waiting")
+        } finally {
+            system.shutdown()
+        }
+    }
+
+    /**
+     * The other order: Bob's sync cycle picks the first grant up before the second lands. He joins under the first, the
+     * second stays in the slot, and when it is picked up it changes nothing: same key, same member authority.
+     */
+    @Test
+    fun aPollBetweenTwoGrants_endsWithOneMemberUnderTheFirstGrant(): Unit = runBlocking {
+        val system = TestSystem.builder().build()
+        try {
+            val alice = system.client("alice", TestClientRole.RealmHost)
+            val bob = system.client("bob", TestClientRole.RealmHost)
+            alice.bootstrapAsHost(deviceName = "Alice Laptop")
+            bob.bootstrapAsHost(deviceName = "Bob Phone")
+            completeHandshake(system, alice, bob)
+            val bobFingerprint = alice.identityRows().single().first
+            val aliceFingerprint = bob.identityRows().single().first
+            val bobPersonId = alice.identityRow(bobFingerprint)!!.stringField(TenshuIdentity.Field.PERSON_ID)!!
+            val realmId = ((alice.tenshuClient.syncService.createSharedRealm() as TResult.Success).value as TString).get()
+
+            val firstAuthorityHex = ((alice.tenshuClient.syncService
+                .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            bob.tenshuClient.syncService.pollPendingGrants()
+            val secondAuthorityHex = ((alice.tenshuClient.syncService
+                .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            bob.tenshuClient.syncService.acceptSharedRealmGrant(aliceFingerprint).let { assertTrue(it is TResult.Success, "$it") }
+
+            val memberId = sha256(firstAuthorityHex.hexToByteArray()).toHexString()
+            system.advanceUntil(timeout = 25.seconds) {
+                alice.tenshuClient.syncService.pollPendingGrants()
+                alice.memberRow(realmId, memberId) != null
+            }
+            assertEquals(emptyList(), alice.invitationIds(realmId), "no invitation is left waiting")
+
+            bob.tenshuClient.syncService.pollPendingGrants()
+            val stored = bob.executionContext.database.getData(
+                DataId.StringDataId.create(bob.executionContext.context, org.tenshu.identity.MemberAuthorityKey.ID, realmId),
+            ) as org.tenshu.identity.MemberAuthorityKey
+            assertEquals(firstAuthorityHex, stored.publicKey.get().toHexString(), "the leftover grant changed nothing")
+            val stillHeld = bob.executionContext.database.getArrayData(
+                bob.executionContext.relationReference(org.tenshu.identity.IdentityService.Relations.PENDING_GRANTS),
+            )?.toList().orEmpty()
+            assertEquals(emptyList(), stillHeld, "and it is dropped, so it cannot block this contact's next grant")
+
+            // ⚠⚠ A leftover with no wait left is not revoked: with nothing tying it to Bob, it could be another member
+            // whose row this device has not pulled yet (threat model T-GR-11, residual 4).
+            alice.tenshuClient.syncService.removeSharedRealmMember(realmId, memberId).let { assertTrue(it is TResult.Success, "$it") }
+            val revoked = system.membershipStore.revocations(realmId).map { it.memberAuthorityPublicKey.toHexString() }.toSet()
+            assertEquals(setOf(firstAuthorityHex), revoked, "the leftover ${secondAuthorityHex.take(8)} stays")
+        } finally {
+            system.shutdown()
+        }
+    }
+
+    /**
+     * ⚠⚠ A member invited again holds a second key the owner still waits on. Removing them revokes it too, so a later
+     * accept of that grant cannot restore access, whatever the owner devices' clocks said. Another person's
+     * invitation stays.
+     */
+    /** ⚠⚠ Cancelling one of two grants to someone who has not accepted yet cancels the other too. */
+    @Test
+    fun cancellingADoubleGrant_revokesBothKeys(): Unit = runBlocking {
+        val system = TestSystem.builder().build()
+        try {
+            val alice = system.client("alice", TestClientRole.RealmHost)
+            val bob = system.client("bob", TestClientRole.RealmHost)
+            alice.bootstrapAsHost(deviceName = "Alice Laptop")
+            bob.bootstrapAsHost(deviceName = "Bob Phone")
+            completeHandshake(system, alice, bob)
+            val bobFingerprint = alice.identityRows().single().first
+            val bobPersonId = alice.identityRow(bobFingerprint)!!.stringField(TenshuIdentity.Field.PERSON_ID)!!
+            val realmId = ((alice.tenshuClient.syncService.createSharedRealm() as TResult.Success).value as TString).get()
+            val bobGrantOps = bob.koinApp.koin.get<RealmRegistryHolder>().realmRegistry!!.grantOps
+            val (firstHex, secondHex) = bobGrantOps.withLock {
+                ((alice.tenshuClient.syncService
+                    .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get() to
+                    ((alice.tenshuClient.syncService
+                        .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            }
+            assertEquals(2, alice.invitationIds(realmId).size)
+
+            alice.tenshuClient.syncService.removeSharedRealmMember(realmId, sha256(secondHex.hexToByteArray()).toHexString())
+                .let { assertTrue(it is TResult.Success, "$it") }
+
+            val revoked = system.membershipStore.revocations(realmId).map { it.memberAuthorityPublicKey.toHexString() }.toSet()
+            assertEquals(setOf(firstHex, secondHex), revoked)
+        } finally {
+            system.shutdown()
+        }
+    }
+
+    /** ⚠⚠ A refused revocation of the waiting key fails the whole removal, before anything is revoked or rotated. */
+    @Test
+    fun aRefusedRevocationOfTheWaitingKey_failsTheRemovalCleanly(): Unit = runBlocking {
+        val refused = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val system = TestSystem.builder().membershipStore { store ->
+            object : org.tenshu.sync.relay.mailbox.MembershipRegistry by store {
+                override fun appendRevocation(record: org.tenshu.sync.relay.mailbox.MembershipRegistry.RevocationRecord) {
+                    check(record.memberAuthorityPublicKey.toHexString() != refused.get()) { "store refused" }
+                    store.appendRevocation(record)
+                }
+            }
+        }.build()
+        try {
+            val alice = system.client("alice", TestClientRole.RealmHost)
+            val bob = system.client("bob", TestClientRole.RealmHost)
+            alice.bootstrapAsHost(deviceName = "Alice Laptop")
+            bob.bootstrapAsHost(deviceName = "Bob Phone")
+            completeHandshake(system, alice, bob)
+            val bobFingerprint = alice.identityRows().single().first
+            val bobPersonId = alice.identityRow(bobFingerprint)!!.stringField(TenshuIdentity.Field.PERSON_ID)!!
+            val realmId = ((alice.tenshuClient.syncService.createSharedRealm() as TResult.Success).value as TString).get()
+            val bobGrantOps = bob.koinApp.koin.get<RealmRegistryHolder>().realmRegistry!!.grantOps
+            val (firstHex, secondHex) = bobGrantOps.withLock {
+                ((alice.tenshuClient.syncService
+                    .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get() to
+                    ((alice.tenshuClient.syncService
+                        .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            }
+            refused.set(firstHex)
+
+            val first = alice.tenshuClient.syncService.removeSharedRealmMember(realmId, sha256(secondHex.hexToByteArray()).toHexString())
+
+            assertFalse(first is TResult.Success, "the removal must fail")
+            assertEquals(emptySet(), system.membershipStore.revocations(realmId).map { it.memberAuthorityPublicKey.toHexString() }.toSet())
+            refused.set(null)
+            alice.tenshuClient.syncService.removeSharedRealmMember(realmId, sha256(secondHex.hexToByteArray()).toHexString())
+                .let { assertTrue(it is TResult.Success, "the retry: $it") }
+            assertEquals(
+                setOf(firstHex, secondHex),
+                system.membershipStore.revocations(realmId).map { it.memberAuthorityPublicKey.toHexString() }.toSet(),
+            )
+        } finally {
+            system.shutdown()
+        }
+    }
+
+    @Test
+    fun removingAMemberInvitedAgain_revokesTheWaitingKey_andKeepsOthersInvitations(): Unit = runBlocking {
+        val system = TestSystem.builder().build()
+        try {
+            val alice = system.client("alice", TestClientRole.RealmHost)
+            val bob = system.client("bob", TestClientRole.RealmHost)
+            val carol = system.client("carol", TestClientRole.RealmHost)
+            alice.bootstrapAsHost(deviceName = "Alice Laptop")
+            bob.bootstrapAsHost(deviceName = "Bob Phone")
+            carol.bootstrapAsHost(deviceName = "Carol Phone")
+            completeHandshake(system, alice, bob)
+            val bobFingerprint = alice.identityRows().single().first
+            completeHandshake(system, alice, carol)
+            val carolFingerprint = alice.identityRows().map { it.first }.single { it != bobFingerprint }
+            val aliceFingerprint = bob.identityRows().single().first
+            val bobPersonId = alice.identityRow(bobFingerprint)!!.stringField(TenshuIdentity.Field.PERSON_ID)!!
+            val carolPersonId = alice.identityRow(carolFingerprint)!!.stringField(TenshuIdentity.Field.PERSON_ID)!!
+            val realmId = ((alice.tenshuClient.syncService.createSharedRealm() as TResult.Success).value as TString).get()
+
+            val firstAuthorityHex = ((alice.tenshuClient.syncService
+                .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            bob.tenshuClient.syncService.pollPendingGrants()
+            bob.tenshuClient.syncService.acceptSharedRealmGrant(aliceFingerprint).let { assertTrue(it is TResult.Success, "$it") }
+            val memberId = sha256(firstAuthorityHex.hexToByteArray()).toHexString()
+            system.advanceUntil(timeout = 25.seconds) {
+                alice.tenshuClient.syncService.pollPendingGrants()
+                alice.memberRow(realmId, memberId) != null
+            }
+            val againHex = ((alice.tenshuClient.syncService
+                .grantSharedRealmMembership(realmId, bobPersonId, label = "Trip") as TResult.Success).value!!).get()
+            val carolHex = ((alice.tenshuClient.syncService
+                .grantSharedRealmMembership(realmId, carolPersonId, label = "Trip") as TResult.Success).value!!).get()
+            assertEquals(2, alice.invitationIds(realmId).size)
+
+            alice.tenshuClient.syncService.removeSharedRealmMember(realmId, memberId).let { assertTrue(it is TResult.Success, "$it") }
+
+            val revoked = system.membershipStore.revocations(realmId).map { it.memberAuthorityPublicKey.toHexString() }.toSet()
+            assertEquals(setOf(firstAuthorityHex, againHex), revoked, "Bob's waiting key is revoked, Carol's is not")
+            assertEquals(listOf(sha256(carolHex.hexToByteArray()).toHexString()), alice.invitationIds(realmId))
         } finally {
             system.shutdown()
         }

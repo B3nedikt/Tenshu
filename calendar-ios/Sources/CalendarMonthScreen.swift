@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import TenshuSdk
 import UIKit
@@ -31,6 +32,9 @@ struct CalendarMonthScreen: View {
                     model.viewModel.showMonth(year: Int32(year), month: Int32(month))
                 }
             )
+            // ⚠ Rebuilt when today changes: the grid holds the calendar and time zone it was built
+            // with, and a new one opens on the model's month, so a paged month stays put.
+            .id(model.todayKey)
             .fixedSize(horizontal: false, vertical: true)
             // ⚠⚠ On an iPad, `UICalendarView` draws the NEIGHBOURING months beside the one it
             // shows. Its month page is ~390 pt wide whatever the view's width, centred; on an
@@ -56,6 +60,10 @@ struct CalendarMonthScreen: View {
                 Button { creating = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("New event")
             }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink { CalendarSettingsScreen() } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Settings")
+            }
         }
         .sheet(isPresented: $creating, onDismiss: { model.viewModel.refresh() }) {
             NavigationStack {
@@ -69,7 +77,11 @@ struct CalendarMonthScreen: View {
                 ) { creating = false }
             }
         }
-        .task { await model.observe() }
+        .onReceive(CalendarScreenModel.clockChanges) { _ in model.syncToday() }
+        .task {
+            model.syncToday()
+            await model.observe()
+        }
     }
 }
 
@@ -154,6 +166,32 @@ final class CalendarScreenModel: ObservableObject {
         }
     }
 
+    /// Everything that can change the civil date under an open screen. Delivered on main because
+    /// `NSCalendarDayChanged` is posted on an arbitrary thread.
+    static let clockChanges: AnyPublisher<Void, Never> = Publishers.MergeMany(
+        NotificationCenter.default.publisher(for: .NSCalendarDayChanged),
+        NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange),
+        NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification),
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+    )
+    .map { _ in () }
+    .receive(on: DispatchQueue.main)
+    .eraseToAnyPublisher()
+
+    /// Tells the view model the date right now; it ignores an unchanged one.
+    func syncToday() {
+        NSTimeZone.resetSystemTimeZone()
+        let now = isoCalendar.dateComponents([.year, .month, .day], from: Date())
+        guard let year = now.year, let month = now.month, let day = now.day else { return }
+        viewModel.updateToday(year: Int32(year), month: Int32(month), day: Int32(day))
+    }
+
+    /// Today as a `CalendarDayDot`-style key, which identifies the month grid.
+    var todayKey: Int? {
+        guard let today = state?.today else { return nil }
+        return Int(CalendarMonthDots.shared.keyOf(date: today))
+    }
+
     func observe() async {
         // SKIE renders a `StateFlow` as a throwing `AsyncSequence`; it never actually throws here
         // (the unreachable-`catch` warning is a known SKIE artefact — parity doc §6).
@@ -173,10 +211,10 @@ final class CalendarScreenModel: ObservableObject {
 
     /// Today: the model jumps (month and selection), and the grid is told to, explicitly.
     func goToToday() {
+        syncToday()
         viewModel.goToToday()
-        // ⚠ The model's own today, not the clock's: they differ after midnight until the next
-        // launch, and the grid must land where the model's title does.
-        guard let day = state?.today else { return }
+        // ⚠ Read from the view model: the published `state` has not received this update yet.
+        guard let day = viewModel.uiState.value.today else { return }
         let today = CalendarHostInput.shared.dateParts(date: day)
         monthJump = MonthJump(id: (monthJump?.id ?? 0) + 1, monthKey: Int(today.year) * 100 + Int(today.month))
     }
@@ -212,7 +250,7 @@ final class CalendarScreenModel: ObservableObject {
 
     var selectedDayHeading: String {
         guard let state, let selected = state.selectedDate, let today = state.today else { return "" }
-        return CalendarAgenda.shared.heading(day: selected, today: today)
+        return agendaText(CalendarAgenda.shared.heading(day: selected, today: today))
     }
 
     /// The nav-bar title: the month the grid is showing.

@@ -114,6 +114,9 @@ data class CalendarUiState(
  * makes every test deterministic without a fake clock — the same discipline
  * `FiringCalculator` and `RecurrenceExpander` already follow.
  *
+ * ⚠⚠ The constructor's value is only the **first** answer: this view model outlives
+ * midnight, so the host must keep calling [updateToday].
+ *
  * ⚠ The loaded window is the **whole month grid**, not the calendar month: the
  * grid shows leading and trailing days from the adjacent months, and loading
  * only the month would render those cells permanently empty — a bug that looks
@@ -121,9 +124,11 @@ data class CalendarUiState(
  */
 class CalendarViewModel(
     private val repository: CalendarRepository,
-    private val today: LocalDate,
+    today: LocalDate,
     private val weekStart: DayOfWeek = DayOfWeek.MONDAY,
 ) : ViewModel() {
+
+    private var currentToday: LocalDate = today
 
     private val _uiState = MutableStateFlow(
         CalendarUiState(
@@ -219,7 +224,7 @@ class CalendarViewModel(
                 _uiState.update { it.copy(year = year, month = month) }
             }
             CalendarView.WEEK, CalendarView.DAY -> {
-                val anchor = state.selectedDate ?: today
+                val anchor = state.selectedDate ?: currentToday
                 val moved = anchor.plus(delta * state.view.periodDays, DateTimeUnit.DAY)
                 // ⚠ The month follows the anchor, so switching back to MONTH
                 // after paging weeks lands where the user actually is.
@@ -260,10 +265,50 @@ class CalendarViewModel(
 
     /** Jump back to today and select it. */
     fun goToToday() {
+        val today = currentToday
         _uiState.update {
             it.copy(year = today.year, month = today.month.number, selectedDate = today)
         }
         refresh()
+    }
+
+    /**
+     * The host's clock says the civil date is now [date]: midnight passed, the time zone changed,
+     * or the app came back from sleep. The date can move backwards as well as forwards.
+     *
+     * ⚠⚠ **Moves the user's place only if they were still on today**, meaning today is selected
+     * and its month is showing. A day they navigated to stays put; only the marker moves.
+     *
+     * ⚠ Resubscribes only when the window changed, so an ordinary midnight in MONTH view does not
+     * put the screen through a loading state.
+     */
+    fun updateToday(date: LocalDate) {
+        val previous = currentToday
+        if (date == previous) return
+        currentToday = date
+
+        val before = _uiState.value
+        val followingToday = before.selectedDate == previous &&
+            before.year == previous.year &&
+            before.month == previous.month.number
+        val after = if (followingToday) {
+            before.copy(
+                today = date,
+                selectedDate = date,
+                year = date.year,
+                month = date.month.number,
+            )
+        } else {
+            before.copy(today = date)
+        }
+        _uiState.value = after
+        if (after.loadWindow() != before.loadWindow()) refresh()
+    }
+
+    /** [updateToday] from date parts, for a native host; unparseable parts are ignored. */
+    fun updateToday(year: Int, month: Int, day: Int) {
+        val date = runCatching { LocalDate(year, month, day) }.getOrNull() ?: return
+        updateToday(date)
     }
 
     /**

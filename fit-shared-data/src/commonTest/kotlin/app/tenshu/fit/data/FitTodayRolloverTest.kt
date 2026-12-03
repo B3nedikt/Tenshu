@@ -1,6 +1,7 @@
 package app.tenshu.fit.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -58,6 +59,17 @@ class FitTodayRolloverTest {
             repo.today,
             "a repository that outlives midnight must not keep serving yesterday's date",
         )
+    }
+
+    @Test
+    fun theDayStreamReadsTheInjectedClock() = runTest {
+        val zone = TimeZone.currentSystemDefault()
+        val clock = MovableClock(LocalDateTime(2026, 8, 12, 21, 17).toInstant(zone))
+        val repo = repository(this, clock)
+        assertEquals(LocalDate(2026, 8, 12), repo.todayUpdates().first())
+
+        clock.instant = LocalDateTime(2026, 8, 13, 0, 1).toInstant(zone)
+        assertEquals(LocalDate(2026, 8, 13), repo.todayUpdates().first())
     }
 
     /** The same in-process `:health-service` stack `HealthImportTest` stands up. */

@@ -64,6 +64,8 @@ struct CreateFolderSheet: View {
             return "Name already taken. Keep both or choose a different name."
         case CreateFolderDialogViewModel.companion.ERROR_NAME_HAS_SEPARATOR:
             return "A name cannot contain a slash (/). Create the folder, then open it to add folders inside."
+        case CreateFolderDialogViewModel.companion.ERROR_NAME_IS_RESERVED:
+            return "An item or the folder it's in can't be named “.” or “..”."
         case CreateFolderDialogViewModel.companion.ERROR_INSUFFICIENT_STORAGE:
             return "Not enough storage to create this folder."
         default:

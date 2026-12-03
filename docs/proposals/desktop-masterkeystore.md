@@ -261,6 +261,10 @@ therefore needs a `docs/sync/threat-model.md` amendment in the implementing PR:
    - **This is the phase that delivers the user's "fingerprint or laptop password" UX** — proven on a
      free team; production needs the Developer-ID/notarize packaging.
 3. **Phase 3 — Windows Hello / Linux equivalents + DPAPI/libsecret baseline** (when those apps exist).
+   The two baselines are built and recorded with their ports: DPAPI in
+   [`desktop-windows-port.md`](desktop-windows-port.md) §3.1 (2026-11-10), and the Linux login keyring
+   through the Secret Service D-Bus API, not libsecret, in
+   [`desktop-linux-port.md`](desktop-linux-port.md) §9 (2026-11-29). Neither gated path is built.
 
 ---
 

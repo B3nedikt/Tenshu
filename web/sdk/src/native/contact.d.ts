@@ -51,6 +51,8 @@ interface NativeContactItem {
   readonly personId: string
   readonly displayName: string
   readonly fingerprint: string
+  // Every key fingerprint linked to this contact, `fingerprint` included.
+  readonly keys: readonly string[]
   readonly grantable: boolean
   // The Q2b rule: true iff the keyring's trust is 'verified' (mixed = false, ATTESTED-only = true).
   readonly verified: boolean

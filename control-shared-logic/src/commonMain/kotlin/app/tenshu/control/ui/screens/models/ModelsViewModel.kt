@@ -88,6 +88,15 @@ enum class ModelsMessage {
     IndexPaused,
     IndexNotReady,
     IndexFailed,
+
+    /**
+     * `drive-content-search.md` §17 — *Index now* for documents. ⚠ Its own words: "indexing your
+     * photos" over a document press would be false. A pause answers [IndexPaused], the one pause.
+     */
+    DocumentIndexingStarted,
+    DocumentIndexNoConsent,
+    DocumentIndexNotReady,
+    DocumentIndexFailed,
 }
 
 data class ModelsUiState(
@@ -160,6 +169,13 @@ data class ModelsUiState(
     val consentsRead: Boolean = false,
     /** A start is in flight — the button is disabled for the moment the call takes. */
     val startingIndex: Boolean = false,
+    /**
+     * The document pass (`drive-content-search.md` §17). ⚠⚠ `null` where this platform has no
+     * text index (iOS, a test double): the screen then draws the indexing section as before.
+     */
+    val documentIndexing: DocumentIndexingState? = null,
+    /** A document *Index now* is in flight. */
+    val startingDocumentIndex: Boolean = false,
     /** The realm's other devices and their answers, per capability — the feature screen's list (§38). */
     val otherDevices: Map<InferenceCapability, List<OtherDeviceConsent>> = emptyMap(),
     /**
@@ -354,6 +370,13 @@ class ModelsViewModel(
     private var seenUsable = emptySet<String>()
 
     /**
+     * Features whose model landed while another feature's question was up. ⚠⚠ Never written over
+     * the question on screen: its answer carries no subject, so *Turn on* would consent to a
+     * feature the user was not asked about.
+     */
+    private var waitingOffers = emptyList<InferenceCapability>()
+
+    /**
      * ⚠⚠ **One consent write at a time, in press order.** Each press launches its own coroutine, and
      * unserialised writes can land out of order — on then off, with the older `true` stored last and
      * indexing permitted against the user's last press. `Mutex` is fair, so presses queue in order.
@@ -372,6 +395,7 @@ class ModelsViewModel(
         // process started is not what is published now. The rows stay while it is read.
         if (forTheModelsScreen) refresh()
         observeIndexProgress()
+        observeDocumentIndexing()
         observeConsents()
         observeIndexingPaused()
         observeCoverage()
@@ -466,6 +490,8 @@ class ModelsViewModel(
                     endAnswered = endAnswered - news.removalsEnded.keys
                     val closing = ended.values.firstNotNullOfOrNull { it?.closingMessage() }
                     val said = news.message ?: closing
+                    val shownOffer = _uiState.value.featureOffer ?: offer
+                    if (offer != null && offer != shownOffer && offer !in waitingOffers) waitingOffers = waitingOffers + offer
                     _uiState.update {
                         it.copy(
                             availability = now.availability,
@@ -473,7 +499,7 @@ class ModelsViewModel(
                             storeReadOnly = now.storeReadOnly,
                             // ⚠ Not said twice: a store's refusal is also its press's answer.
                             message = said?.takeUnless { new -> new == it.message } ?: it.message,
-                            featureOffer = offer ?: it.featureOffer,
+                            featureOffer = it.featureOffer ?: shownOffer,
                             serves = now.serves,
                         )
                     }
@@ -514,6 +540,17 @@ class ModelsViewModel(
             bestEffort("Models -> observing index progress") {
                 repository.indexProgress().collect { progress ->
                     _uiState.update { it.copy(indexProgress = progress) }
+                }
+            }
+        }
+    }
+
+    /** ⚠ Once, from `init`, for [observeIndexProgress]'s reason: the stream never completes. */
+    private fun observeDocumentIndexing() {
+        viewModelScope.launch {
+            bestEffort("Models -> observing the document pass") {
+                repository.documentIndexing().collect { documents ->
+                    _uiState.update { it.copy(documentIndexing = documents) }
                 }
             }
         }
@@ -645,11 +682,23 @@ class ModelsViewModel(
     /** Yes to [ModelsUiState.featureOffer]: the same two writes as switching it on by hand. */
     fun acceptFeatureOffer() {
         val capability = _uiState.value.featureOffer ?: return
-        _uiState.update { it.copy(featureOffer = null) }
+        val next = nextWaitingOffer()
+        _uiState.update { it.copy(featureOffer = next) }
         setRealmConsent(capability, true)
     }
 
-    fun dismissFeatureOffer() = _uiState.update { it.copy(featureOffer = null) }
+    fun dismissFeatureOffer() {
+        val next = nextWaitingOffer()
+        _uiState.update { it.copy(featureOffer = next) }
+    }
+
+    /** The next feature still off here whose question waited ([waitingOffers]). */
+    private fun nextWaitingOffer(): InferenceCapability? {
+        val consents = _uiState.value.consents
+        val open = waitingOffers.filter { waiting -> consents.none { it.capability == waiting && it.realm && it.device } }
+        waitingOffers = open.drop(1)
+        return open.firstOrNull()
+    }
 
     /**
      * The feature to offer once a model serving [capabilityIds] has landed: the first one it serves that this screen has
@@ -727,6 +776,30 @@ class ModelsViewModel(
             // long as it is true. Whatever was said before stays.
             _uiState.update { it.copy(startingIndex = false, message = outcome.message() ?: it.message) }
         }
+    }
+
+    /**
+     * **Index now** for documents (`drive-content-search.md` §17). ⚠ The row needs nothing from
+     * here: [observeDocumentIndexing]'s stream reports the pass this starts.
+     */
+    fun indexDocumentsNow() {
+        if (_uiState.value.startingDocumentIndex) return
+        _uiState.update { it.copy(startingDocumentIndex = true) }
+        viewModelScope.launch {
+            val outcome = runCatchingCancellable { repository.startDocumentIndexing() }
+                .getOrDefault(IndexStartOutcome.Failed)
+            _uiState.update { it.copy(startingDocumentIndex = false, message = outcome.documentMessage() ?: it.message) }
+        }
+    }
+
+    private fun IndexStartOutcome.documentMessage(): ModelsMessage? = when (this) {
+        IndexStartOutcome.Started -> ModelsMessage.DocumentIndexingStarted
+        IndexStartOutcome.NoConsent -> ModelsMessage.DocumentIndexNoConsent
+        IndexStartOutcome.Paused -> ModelsMessage.IndexPaused
+        IndexStartOutcome.NotReady -> ModelsMessage.DocumentIndexNotReady
+        // ⚠ Never answered for documents; said as a failure rather than as a model to install.
+        IndexStartOutcome.NoModel, IndexStartOutcome.Failed -> ModelsMessage.DocumentIndexFailed
+        IndexStartOutcome.Waiting -> null
     }
 
     private fun IndexStartOutcome.message(): ModelsMessage? = when (this) {
@@ -835,7 +908,11 @@ class ModelsViewModel(
             _uiState.update { it.copy(pendingDeletion = null) }
             return
         }
-        if (modelId in state.removing) return
+        if (modelId in state.removing) {
+            // ⚠ The alert has closed: a question left standing would hide any offer behind it.
+            _uiState.update { it.copy(pendingDeletion = null) }
+            return
+        }
 
         // ⚠ Its own mark covers only the moment until the repository reports the removal; from
         // then on *removing* is the repository's, on this screen and on any other.

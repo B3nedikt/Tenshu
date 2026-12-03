@@ -31,6 +31,7 @@ kotlin {
         val commonMain = getByName("commonMain") {
             dependencies {
                 implementation(project(":ui-core"))
+                implementation(libs.lifecycle.runtime.compose)
                 // `api` so the app shells (:fit-desktop, :fit-android) get VM /
                 // repository types transitively; screens here resolve them via the
                 // shared package across the module boundary (no import).

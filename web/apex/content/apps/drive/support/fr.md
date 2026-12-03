@@ -203,9 +203,9 @@ vérifiée. Un code d’activation fonctionne sans.
 :::
 
 ::: android macos windows
-### Drive affiche « Not syncing — this device has no storage plan »
+### Drive affiche « Not syncing. This device has no storage plan »
 
-(« Pas de synchronisation — cet appareil n’a pas d’offre de stockage ».) Vos fichiers sont en
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Vos fichiers sont en
 sécurité sur cet appareil, mais ne peuvent pas encore atteindre vos autres appareils. Ouvrez
 Tenshu Control et choisissez une offre de stockage dans **Services**. L’offre gratuite demande une
 adresse e-mail vérifiée. Un code d’activation fonctionne sans.

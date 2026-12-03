@@ -9,7 +9,7 @@ import org.tenshu.sync.common.PendingContentEmit
  * [SyncObserver] and the scheduler's drain.
  *
  * ⚠⚠ Same reason as [TombstoneCascades]: every connected app gets its own observer, and all of them
- * feed one scheduler ([SyncRuntimeHolder]). A table kept per observer would let an overwrite through
+ * feed one scheduler ([SyncEngineHolder]). A table kept per observer would let an overwrite through
  * one session never contend with an emit — or with a move's successor declare — running through
  * another, so the ownership would serialise nothing across apps: two apps overwriting one file would
  * race exactly as if there were no guard.

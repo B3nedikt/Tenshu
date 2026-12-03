@@ -392,6 +392,65 @@ interface ObjectStore {
             )
         )
 
+    /**
+     * Where the tombstone-index backfill (`TombstoneIndexBackfill` in `:sync-service-proxy`) has
+     * walked to, or `null` if it has never run. It walks every syncable type in turn, so its
+     * position is a type and a hash within it; [SWEEP_COMPLETE] as the hash means finished, never
+     * walk again.
+     *
+     * ⚠ Durable for the reason [loadRetiredBlockSweepCursor] is: the walk reads every syncable row
+     * once, and held in memory it would start over at every process start.
+     *
+     * ⚠⚠ Finished means every syncable row has its index entry, and only that. The walk deletes
+     * nothing, so a pass that later removes rows a recorded tombstone was never applied to must
+     * keep a marker of its own and not read this one.
+     */
+    fun loadTombstoneIndexBackfillCursor(): TypeScanCursor? {
+        val fields = getObject(TOMBSTONE_INDEX_BACKFILL_HASH)?.fields ?: return null
+        val afterHash = (fields.getOrNull(0) as? DbValue.LongValue)?.value ?: return null
+        val typeId = (fields.getOrNull(1) as? DbValue.StringValue)?.value ?: return null
+        return TypeScanCursor(typeId, afterHash)
+    }
+
+    /** Persist the backfill's position as its reserved store row (see [loadTombstoneIndexBackfillCursor]). */
+    fun storeTombstoneIndexBackfillCursor(cursor: TypeScanCursor) =
+        storeObject(
+            DbEntry(
+                TOMBSTONE_INDEX_BACKFILL_TYPE,
+                TOMBSTONE_INDEX_BACKFILL_HASH,
+                listOf(DbValue.LongValue(cursor.afterHash), DbValue.StringValue(cursor.typeId)),
+            )
+        )
+
+    /**
+     * Where the stranded-row pass (`StrandApply` in `:sync-service-proxy`) has walked to, or `null`
+     * if it has never run; the same shape as [loadTombstoneIndexBackfillCursor], and
+     * [SWEEP_COMPLETE] as the hash means finished, never walk again.
+     *
+     * ⚠⚠ Its own row. The index backfill's says "every row that could be indexed safely is", this
+     * one says "every stranded row has been put to the strand test". Neither implies the other, and
+     * neither pass reads the other's.
+     */
+    fun loadStrandApplyCursor(): TypeScanCursor? {
+        val fields = getObject(STRAND_APPLY_HASH)?.fields ?: return null
+        val afterHash = (fields.getOrNull(0) as? DbValue.LongValue)?.value ?: return null
+        val typeId = (fields.getOrNull(1) as? DbValue.StringValue)?.value ?: return null
+        return TypeScanCursor(typeId, afterHash)
+    }
+
+    /** Persist the stranded-row pass's position as its reserved store row (see [loadStrandApplyCursor]). */
+    fun storeStrandApplyCursor(cursor: TypeScanCursor) =
+        storeObject(
+            DbEntry(
+                STRAND_APPLY_TYPE,
+                STRAND_APPLY_HASH,
+                listOf(DbValue.LongValue(cursor.afterHash), DbValue.StringValue(cursor.typeId)),
+            )
+        )
+
+    /** A position in a walk over several types: the type being scanned and the hash it reached. */
+    data class TypeScanCursor(val typeId: String, val afterHash: Long)
+
     companion object {
         /**
          * Reserved [DbEntry.dataIdHash] for the sync-cursor row. A fixed sentinel no real
@@ -468,6 +527,22 @@ interface ObjectStore {
          */
         const val FIRST_PULL_HASH: Long = Long.MIN_VALUE + 7
         const val FIRST_PULL_TYPE: String = "tenshu/sync/firstPull"
+
+        /**
+         * Reserved hash for the tombstone-index backfill's position
+         * ([loadTombstoneIndexBackfillCursor]), ninth in the sentinel run. A raw [DbEntry] like the
+         * others, so it owes no version bump of any kind (see [BACKFILL_CURSOR_HASH]).
+         */
+        const val TOMBSTONE_INDEX_BACKFILL_HASH: Long = Long.MIN_VALUE + 8
+        const val TOMBSTONE_INDEX_BACKFILL_TYPE: String = "tenshu/sync/tombstoneIndexBackfillCursor"
+
+        /**
+         * Reserved hash for the stranded-row pass's position ([loadStrandApplyCursor]), tenth in the
+         * sentinel run. A raw [DbEntry] like the others, so it owes no version bump of any kind (see
+         * [BACKFILL_CURSOR_HASH]).
+         */
+        const val STRAND_APPLY_HASH: Long = Long.MIN_VALUE + 9
+        const val STRAND_APPLY_TYPE: String = "tenshu/sync/strandApplyCursor"
 
         /** A first forward pull was begun on this store and has not finished. */
         const val FIRST_PULL_STARTED: Long = 1L
