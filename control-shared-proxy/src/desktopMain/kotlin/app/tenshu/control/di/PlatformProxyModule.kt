@@ -436,6 +436,13 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
         }
         listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor())
     }
+    // CS-5a (`drive-content-search.md` §18): on macOS the same reader also reads a scan's pages with
+    // Vision, used by the walk only while `TEXT_IN_IMAGES` is on. ⚠ Empty off macOS, and on a JDK
+    // without FFM: there every read would fail, and the switch must not be offered.
+    single<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
+        val vision = org.tenshu.file.proxy.jvm.VisionPageOcr
+        if (vision.isAvailable) listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = vision)) else emptyList()
+    }
 
     single<org.tenshu.inference.proxy.TextIndex> {
         when (val files = get<FileDatabase>()) {

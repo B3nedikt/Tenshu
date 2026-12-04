@@ -61,7 +61,21 @@ enum class TextKind {
 }
 
 sealed interface TextExtraction {
-    data class Text(val text: String, val truncated: Boolean = false) : TextExtraction
+    /**
+     * @property kind where this text came from, when the extractor can say per document: a PDF
+     *   reader that OCRs its scanned pages answers [TextKind.OCR] for a document any page of which
+     *   was read from pixels. `null` is the extractor's own [TextExtractor.kind].
+     * @property mentionText the text amounts and dates are read from, when that is not all of
+     *   [text]: a PDF with a text layer AND scanned pages gives its text layer alone, so every
+     *   device finds the same amounts in it whether or not it reads scans (CS5-D10). `null` is [text].
+     *   ⚠⚠ What withdrawing `TEXT_IN_IMAGES` deletes is found by this (`drive-content-search.md` CS5-D6).
+     */
+    data class Text(
+        val text: String,
+        val truncated: Boolean = false,
+        val kind: TextKind? = null,
+        val mentionText: String? = null,
+    ) : TextExtraction
 
     /** The bytes are not something this extractor can read. [reason] is for a log line. */
     data class Failed(val reason: String) : TextExtraction
@@ -96,7 +110,8 @@ class TextExtractors(private val extractors: List<TextExtractor>) {
 
 /** What reading one file and extracting its text came to — see [readAndExtract]. */
 sealed interface IndexText {
-    data class Extracted(val text: String, val kind: TextKind, val truncated: Boolean) : IndexText
+    /** @property mentionText [TextExtraction.Text.mentionText]; `null` is [text]. */
+    data class Extracted(val text: String, val kind: TextKind, val truncated: Boolean, val mentionText: String? = null) : IndexText
 
     /** The file's bytes are not on this device. ⚠ Never fetched: see [readAndExtract]. */
     data object NotOnDevice : IndexText
@@ -141,7 +156,7 @@ fun TextExtractor.readAndExtract(files: FileDatabase, filePath: String): IndexTe
     val capped = if (bytes.size > maxBytes) bytes.copyOf(maxBytes) else bytes
     return try {
         when (val extraction = extract(capped, cutShort)) {
-            is TextExtraction.Text -> IndexText.Extracted(extraction.text, kind, extraction.truncated || cutShort)
+            is TextExtraction.Text -> IndexText.Extracted(extraction.text, extraction.kind ?: kind, extraction.truncated || cutShort, extraction.mentionText)
             is TextExtraction.Failed -> IndexText.Failed(extraction.reason)
             // ⚠ `ReadFailed` is the pass's unstamped outcome: looked at again next time.
             is TextExtraction.NotNow -> IndexText.ReadFailed(extraction.reason)

@@ -233,8 +233,11 @@ mkdir -p "$(dirname "$BUILD_LOG")"
 # commerce-store-link-out.md §0.8). Nothing else builds it, so a Play-only reference from shared
 # code would break the non-Play APK silently. Compile only (`:control-shared`, where the rails
 # differ), not a second assemble: cheap, and it is the compile that can break.
+# `:control` differs too: on this rail it compiles `control/src/noTelemetry` in place of Google's
+# telemetry runtime and checks that the runtime is gone (control/build.gradle.kts, "No telemetry
+# library"). Both exist only under the property, so this is the one gate that reaches them.
 echo "==> Compiling Control's Stripe billing rail (-Ptenshu.android.billingRail=stripe)…"
-if ! ./gradlew -q :control-shared:compileAndroidMain -Ptenshu.android.billingRail=stripe >"$BUILD_LOG.stripe-rail" 2>&1; then
+if ! ./gradlew -q :control-shared:compileAndroidMain :control:compileDebugJavaWithJavac :control:checkNoTelemetryLibraryDebug -Ptenshu.android.billingRail=stripe >"$BUILD_LOG.stripe-rail" 2>&1; then
   echo
   echo "SMOKE GATE: FAILED — Control's Stripe billing rail does not compile (log: $BUILD_LOG.stripe-rail)."
   grep -E '^e: ' "$BUILD_LOG.stripe-rail" | head -10 || true

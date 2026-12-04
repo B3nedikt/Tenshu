@@ -55,10 +55,12 @@ class AmountMentionWriter(
         /**
          * [AmountRules.find] over [text], as [contentId]'s complete set of mentions.
          *
+         * @param fromPixels [text] was read out of pixels: every row's producer carries [FROM_PIXELS],
+         *   which is how [deleteFromPixels] finds them (CS5-D6).
          * @return how many rows were written. ⚠ Rows that could not be tombstoned are kept and
          *   counted in [Outcome.kept].
          */
-        fun replace(contentId: String, text: String): Outcome {
+        fun replace(contentId: String, text: String, fromPixels: Boolean = false): Outcome {
             val context = executionContext.context
             val found = AmountRules.find(text)
             val written = HashSet<String>()
@@ -73,7 +75,7 @@ class AmountMentionWriter(
                     position = amount.position,
                     line = amount.line,
                     role = amount.role,
-                    producedBy = AmountRules.PRODUCER,
+                    producedBy = if (fromPixels) AmountRules.PRODUCER + FROM_PIXELS else AmountRules.PRODUCER,
                 )
                 executionContext.saveData(Entity.create<AmountMention>(context = context, composite = row))
                 written += row.mentionKey.get()
@@ -86,7 +88,7 @@ class AmountMentionWriter(
             executionContext.saveData(
                 Entity.create<DocumentFacts>(
                     context = context,
-                    composite = DocumentFacts.create(context, contentId, DocumentDates.find(text), FACTS_PRODUCER),
+                    composite = DocumentFacts.create(context, contentId, DocumentDates.find(text), if (fromPixels) FACTS_PRODUCER + FROM_PIXELS else FACTS_PRODUCER),
                 ),
             )
             factsOf += contentId
@@ -119,6 +121,44 @@ class AmountMentionWriter(
             factsOf -= (facts - factsKept)
             return Outcome(written = 0, deleted = doomed.size - kept.size + facts.size - factsKept.size, kept = kept.size + factsKept.size)
         }
+
+        /**
+         * Every mention and document date read out of pixels, by any device — an explicit **realm**
+         * withdrawal of `TEXT_IN_IMAGES` (CS5-D6). ⚠ Found by their producer's [FROM_PIXELS] mark,
+         * read here and not kept: it is asked rarely, and only while that withdrawal holds.
+         */
+        fun deleteFromPixels(): Outcome {
+            val (mentionKeys, factContents) = readFromPixels()
+            val kept = delete(mentionKeys, AmountMention.ID)
+            if (mentionKeys.isNotEmpty()) byContent.values.forEach { it.removeAll(mentionKeys - kept) }
+            val factsKept = delete(factContents, DocumentFacts.ID)
+            factsOf -= (factContents - factsKept)
+            return Outcome(
+                written = 0,
+                deleted = mentionKeys.size - kept.size + factContents.size - factsKept.size,
+                kept = kept.size + factsKept.size,
+            )
+        }
+
+        private fun readFromPixels(): Pair<Set<String>, Set<String>> {
+            val mentions = rows(InferenceService.Relations.AMOUNT_MENTIONS, AmountMention.ID).mapNotNullTo(HashSet()) { row ->
+                row.text(AmountMention.Fields.MENTION_KEY)
+                    ?.takeIf { row.text(AmountMention.Fields.PRODUCED_BY)?.endsWith(FROM_PIXELS) == true }
+            }
+            val facts = rows(InferenceService.Relations.DOCUMENT_FACTS, DocumentFacts.ID).mapNotNullTo(HashSet()) { row ->
+                row.text(DocumentFacts.Fields.CONTENT_ID)
+                    ?.takeIf { row.text(DocumentFacts.Fields.PRODUCED_BY)?.endsWith(FROM_PIXELS) == true }
+            }
+            return mentions to facts
+        }
+
+        private fun rows(relation: String, schema: String) = executionContext.getArrayData(
+            ArrayDatabaseReference(
+                arrayId = DataId.RelationDataId.create(context = executionContext.context, type = TList.ID, relationId = relation),
+                isEntity = true,
+                elementSchemaId = schema,
+            ),
+        )?.toList().orEmpty()
 
         /** @return the keys that were NOT deleted because they could not be tombstoned. */
         private fun delete(keys: Set<String>, type: String): Set<String> {
@@ -175,6 +215,12 @@ class AmountMentionWriter(
     companion object {
         /** [DocumentFacts.producedBy]. */
         val FACTS_PRODUCER: String = "${DocumentDates.ID}/${DocumentDates.VERSION}"
+
+        /**
+         * Ends the producer of a row read out of pixels (CS5-D6). ⚠⚠ The only record, realm-wide, of
+         * which rows came from a scan: no reader filters on the producer, and none may strip it.
+         */
+        const val FROM_PIXELS: String = "+ocr"
     }
 
     data class Outcome(val written: Int, val deleted: Int, val kept: Int) {

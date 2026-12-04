@@ -8,6 +8,13 @@ architectural conventions — they are things that should be fixed or revisited 
 
 ## Platform / client wiring
 
+### ⚠ No face task has run on a Control without Google's telemetry runtime (2026-12-04)
+
+A build for outside Play swaps `datatransport` for `control/src/noTelemetry`. The stand-ins match
+the one MediaPipe class that calls them, by bytecode, and Control starts; the detector half of
+`ReleaseStackWalkerInstrumentedTest` (model pushed, Stripe rail) has not been run. Owed before the
+first release cut after this change. `docs/how-to/android-release.md` *The F-Droid recipe*.
+
 ### A route crossing the antimeridian is framed the wrong way round (2026-11-22)
 
 `normalizeRoute`, `fitRouteToSurface`, `routeCameraFrame` and `map-snapshot-helper` treat longitude as
@@ -101,7 +108,8 @@ other eight apps gave one in six runs each. It blocks only the F-Droid route tha
 signature (`android-direct-apk-distribution.md` Phase 3); every other channel is unaffected.
 R8 9.6.0-alpha16 gives one output for all ten. Nothing in the build was changed; the F-Droid
 build alone takes that pre-release R8, on the public repository's `fdroid-release` branch
-(`scripts/fdroid-release-branch.sh`).
+(`scripts/fdroid-release-branch.sh`). With it, all ten apps built on x86-64 Debian equalled the Mac
+build (2026-12-04; three runner builds each for Control and Photos, one or two for the others).
 
 - **Follow-up (about an hour of machine time, no code):** when the Android Gradle plugin ships R8
   9.6 as stable, run `scripts/android-r8-repeat.sh`, retire the `fdroid-release` branch and its

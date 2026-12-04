@@ -1,8 +1,13 @@
 package org.tenshu.file.proxy.jvm
 
 import org.apache.pdfbox.Loader
+import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
+import org.apache.pdfbox.rendering.ImageType
+import org.apache.pdfbox.rendering.PDFRenderer
 import org.apache.pdfbox.text.PDFTextStripper
+import org.tenshu.file.proxy.OcrLayout
+import org.tenshu.file.proxy.PageOcr
 import org.tenshu.file.proxy.TextExtraction
 import org.tenshu.file.proxy.TextExtractor
 import org.tenshu.file.proxy.TextKind
@@ -23,11 +28,12 @@ import org.tenshu.file.proxy.TextKind
  *    ⚠ A single page that never finishes is NOT interrupted: PDFBox offers no cancellation inside
  *    a page, and stopping it needs a thread this seam does not own.
  *
- * ⚠ **A scan has no text layer.** A PDF of page images extracts to nothing, which is a success
- * with no text, and the pass stamps it so it is not parsed again. ⚠ That stamp is also what
- * stands between a scan and OCR (CS-5): the index keeps ONE stamp per content and the extractor
- * set asks the first extractor that claims a name, so OCR for PDFs needs a change to that seam,
- * not just a second extractor.
+ * ⚠ **A scan has no text layer.** Without [ocr] a PDF of page images extracts to nothing, which is a
+ * success with no text, and the pass stamps it so it is not parsed again. With [ocr] (CS-5a, §18),
+ * each page whose text layer holds no letter and no digit is rendered and read by the engine
+ * instead, and the document's text is then [TextKind.OCR]. ⚠⚠ The two are different extractors
+ * with different ids: a walk picks this one with [ocr] only while `TEXT_IN_IMAGES` is on, so a scan
+ * stamped "no text" by the plain reader is read again once OCR is allowed (CS5-D5).
  *
  * ⚠ An encrypted PDF that opens with the empty user password is read like any other; one that
  * needs a password is refused. Nothing here ever asks for one.
@@ -38,9 +44,16 @@ class PdfBoxTextExtractor(
     private val maxChars: Int = DEFAULT_MAX_CHARS,
     private val budgetMillis: Long = DEFAULT_BUDGET_MILLIS,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    /** Reads the pages that have no text layer; `null` reads text layers only. */
+    private val ocr: PageOcr? = null,
+    /** At most this many pages of one document are read by [ocr]: about a second each (§18.2). */
+    private val maxOcrPages: Int = DEFAULT_MAX_OCR_PAGES,
+    /** [budgetMillis] once a page has been read by [ocr]. */
+    private val ocrBudgetMillis: Long = DEFAULT_OCR_BUDGET_MILLIS,
 ) : TextExtractor {
 
-    override val id: String = "pdfTextLayer"
+    /** ⚠ Another id with [ocr], and the engine's in it: see the class note. */
+    override val id: String = if (ocr == null) "pdfTextLayer" else "pdfOcr-${ocr.id}"
 
     /**
      * ⚠ Bump when what this extracts from the same bytes changes: the stamp is what makes a pass
@@ -71,9 +84,14 @@ class PdfBoxTextExtractor(
                 }
                 val text = StringBuilder()
                 var truncated = pages > maxPages
+                var ocrPages = 0
+                var readFromPixels = false
+                // The text layer's pages alone: what a mixed document's amounts are read from (CS5-D10).
+                val layerText = StringBuilder()
+                val renderer by lazy { PDFRenderer(document) }
                 var page = 1
                 while (page <= minOf(pages, maxPages)) {
-                    if (nowMillis() - started > budgetMillis) {
+                    if (nowMillis() - started > (if (ocrPages > 0) ocrBudgetMillis else budgetMillis)) {
                         // ⚠ Out of time before a single page: nothing was learned about this
                         // document (loading it paid for PDFBox's one-off font scan, say), so it
                         // must not be stamped as a document with no text.
@@ -83,7 +101,38 @@ class PdfBoxTextExtractor(
                     }
                     stripper.startPage = page
                     stripper.endPage = page
-                    text.append(stripper.getText(document))
+                    val layer = stripper.getText(document)
+                    if (ocr != null && layer.none { it.isLetterOrDigit() }) {
+                        if (ocrPages >= maxOcrPages) {
+                            truncated = true
+                            break
+                        }
+                        val pieces = try {
+                            // ⚠ A page the renderer cannot draw is a page with no text, as one with no
+                            // area is: the rest of the document, its text layer too, is still read.
+                            val image = try {
+                                render(renderer, document, page - 1)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (image == null) {
+                                emptyList()
+                            } else {
+                                ocr.read(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+                            }
+                        } catch (failure: Exception) {
+                            // ⚠⚠ The ENGINE failed, which says nothing about the document (CS5-D9):
+                            // unstamped, never the `Failed` the catch below would stamp.
+                            return@use TextExtraction.NotNow("text recognition failed: ${failure::class.simpleName}")
+                        }
+                        ocrPages++
+                        val read = OcrLayout.text(pieces)
+                        if (read.isNotBlank()) readFromPixels = true
+                        text.append(read).append('\n')
+                    } else {
+                        text.append(layer)
+                        layerText.append(layer)
+                    }
                     if (text.length > maxChars) {
                         // ⚠ Not inside a surrogate pair: the index stores what it is given.
                         var end = maxChars
@@ -94,7 +143,13 @@ class PdfBoxTextExtractor(
                     }
                     page++
                 }
-                TextExtraction.Text(text.toString(), truncated)
+                // ⚠ OCR only when the engine added text: a blank scan is no text, under either reader.
+                if (!readFromPixels) return@use TextExtraction.Text(text.toString(), truncated)
+                // ⚠⚠ A document with a text layer anywhere has its amounts read from that layer alone,
+                // so a device that reads scans and one that does not write the same rows for it, and
+                // neither replaces the other's (CS5-D10). A scan with no text layer has them from OCR.
+                val hasLayer = layerText.any { it.isLetterOrDigit() }
+                TextExtraction.Text(text.toString(), truncated, TextKind.OCR, mentionText = if (hasLayer) layerText.toString() else null)
             }
         } catch (_: InvalidPasswordException) {
             TextExtraction.Failed("needs a password")
@@ -111,7 +166,29 @@ class PdfBoxTextExtractor(
         }
     }
 
+    /**
+     * Page [index] in grey at [OCR_DPI], its long edge at most [MAX_OCR_EDGE] pixels; `null` for a
+     * page with no area. ⚠⚠ The edge cap is what stops a page that declares itself a metre wide
+     * asking for a gigabyte of pixels.
+     */
+    private fun render(renderer: PDFRenderer, document: PDDocument, index: Int): java.awt.image.BufferedImage? {
+        val box = document.getPage(index).cropBox
+        val longEdgePoints = maxOf(box.width, box.height)
+        if (!(longEdgePoints > 0f) || !(minOf(box.width, box.height) > 0f)) return null
+        val scale = minOf(OCR_DPI / POINTS_PER_INCH, MAX_OCR_EDGE / longEdgePoints)
+        return renderer.renderImage(index, scale, ImageType.GRAY)
+    }
+
     companion object {
+        /** About what a scanner writes, and enough for Vision to read 8-point print. */
+        const val OCR_DPI: Float = 200f
+        private const val POINTS_PER_INCH: Float = 72f
+
+        /** A4 at [OCR_DPI] is 2339 pixels long. */
+        const val MAX_OCR_EDGE: Float = 3000f
+        const val DEFAULT_MAX_OCR_PAGES: Int = 30
+        const val DEFAULT_OCR_BUDGET_MILLIS: Long = 60_000
+
         /** A PDF is held whole in memory to be parsed; this bounds that. */
         const val DEFAULT_MAX_BYTES: Int = 32 shl 20
         const val DEFAULT_MAX_PAGES: Int = 500

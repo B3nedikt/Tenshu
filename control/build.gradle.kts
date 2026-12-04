@@ -10,6 +10,22 @@ kotlin {
     jvmToolchain(17)
 }
 
+// ⚠⚠ No telemetry library in a build for outside Play (`-Ptenshu.android.billingRail=stripe`).
+// MediaPipe Tasks pulls in Google's `datatransport` runtime and upload backend, and with them
+// `com.google.firebase.encoders`, which F-Droid's APK scanner refuses by package name. On this rail
+// MediaPipe is their only user, through one class (`RemoteLoggingClient`), so both are left out and
+// `src/noTelemetry` supplies the three types that class links against, which drop every event.
+// The Play rail keeps the real runtime, which the Play Billing Library also calls; there the upload
+// is disarmed in the manifest instead. `checkNoTelemetryLibrary` below holds this rail to it.
+val outsidePlay: Boolean =
+    (findProperty("tenshu.android.billingRail") as String?)?.trim() == "stripe"
+if (outsidePlay) {
+    configurations.configureEach {
+        exclude(group = "com.google.android.datatransport", module = "transport-runtime")
+        exclude(group = "com.google.android.datatransport", module = "transport-backend-cct")
+    }
+}
+
 android {
     namespace = "app.tenshu.control.android"
     compileSdk = 37
@@ -40,6 +56,10 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    if (outsidePlay) {
+        sourceSets.getByName("main").java.srcDir("src/noTelemetry/java")
     }
 }
 
@@ -105,6 +125,8 @@ dependencies {
     androidTestImplementation(libs.ui.test.junit4)
     // `ReleaseStackWalkerInstrumentedTest` calls MediaPipe directly; the copy that runs is the app's.
     androidTestImplementation(libs.mediapipeTasksVision)
+    // What `src/noTelemetry` implements. Not shipped from here: MediaPipe brings its own copy.
+    if (outsidePlay) compileOnly(libs.datatransportApi)
     debugImplementation(libs.ui.tooling)
     debugImplementation(libs.ui.test.manifest)
 }
@@ -133,9 +155,52 @@ abstract class CheckNoTelemetryBackend : DefaultTask() {
     }
 }
 
+// The other half, for a build outside Play: the libraries themselves are absent. An exclusion names
+// two modules, so a MediaPipe bump that reaches the same code through a renamed or third module
+// would bring it back without a word.
+abstract class CheckNoTelemetryLibrary : DefaultTask() {
+    @get:Input
+    abstract val runtimeComponents: ListProperty<String>
+
+    @TaskAction
+    fun check() {
+        val found = runtimeComponents.get().filter {
+            it.startsWith("com.google.firebase:") ||
+                (it.startsWith("com.google.android.datatransport:") &&
+                    !it.startsWith("com.google.android.datatransport:transport-api:"))
+        }
+        if (found.isNotEmpty()) {
+            throw GradleException(
+                "Control's build for outside Play carries Google's telemetry library again " +
+                    "($found): F-Droid refuses it. See \"No telemetry library\" in control/build.gradle.kts.",
+            )
+        }
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
+        if (outsidePlay) {
+            val libraries = tasks.register<CheckNoTelemetryLibrary>("checkNoTelemetryLibrary$name") {
+                runtimeComponents.set(
+                    variant.runtimeConfiguration.incoming.resolutionResult.rootComponent.map { root ->
+                        val seen = LinkedHashSet<ResolvedComponentResult>()
+                        val queue = ArrayDeque(listOf(root))
+                        while (queue.isNotEmpty()) {
+                            val component = queue.removeFirst()
+                            if (!seen.add(component)) continue
+                            component.dependencies.filterIsInstance<ResolvedDependencyResult>()
+                                .forEach { queue.add(it.selected) }
+                        }
+                        seen.map { it.id.displayName }.sorted()
+                    },
+                )
+            }
+            tasks.matching { it.name in setOf("assemble$name", "bundle$name", "install$name") }
+                .configureEach { dependsOn(libraries) }
+            tasks.matching { it.name == "check" }.configureEach { dependsOn(libraries) }
+        }
         val check = tasks.register<CheckNoTelemetryBackend>("checkNoTelemetryBackend$name") {
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
         }

@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.inference.FileTextMatch
 import org.tenshu.inference.InferenceCapability
 
 /**
@@ -96,8 +97,18 @@ sealed interface DocumentText {
     /**
      * @property source one of `FileTextMatch.Sources`.
      * @property truncated the document was longer than the extractor's cap; [text] is its start.
+     * @property mentionText what amounts and dates are read from: a PDF with a text layer and
+     *   scanned pages gives its text layer alone (CS5-D10).
+     * @property mentionsFromPixels [mentionText] was read out of pixels: its rows are marked so, and
+     *   a realm-wide `TEXT_IN_IMAGES` off finds them by that mark (CS5-D6).
      */
-    data class Extracted(val text: String, val source: String, val truncated: Boolean = false) : DocumentText
+    data class Extracted(
+        val text: String,
+        val source: String,
+        val truncated: Boolean = false,
+        val mentionText: String = text,
+        val mentionsFromPixels: Boolean = source == FileTextMatch.Sources.OCR,
+    ) : DocumentText
 
     /**
      * The bytes are not on this device. ⚠⚠ **Counted, never downloaded, and never stamped**: on a
@@ -284,6 +295,14 @@ class DocumentIndexer(
      */
     suspend fun readiness(executionContext: ExecutionContext): DocumentPassReadiness {
         val index = index ?: return DocumentPassReadiness.NO_INDEX
+        // ⚠ Under the pass's own lock, and skipped while a pass holds it: that pass does the same first.
+        if (single.tryLock()) {
+            try {
+                forgetWithdrawnOcrText(executionContext, index)
+            } finally {
+                single.unlock()
+            }
+        }
         if (executionContext.hasInferenceConsent(CAPABILITY, deviceId())) {
             // ⚠ A pause is the user's "stop": nothing to walk for until they lift it.
             return if (executionContext.isIndexingPaused(deviceId())) DocumentPassReadiness.PAUSED else DocumentPassReadiness.READY
@@ -374,6 +393,8 @@ class DocumentIndexer(
         var result = DocumentPassResult(documentsWalked = documents.size, rebuilt = rebuilt)
         // ⚠ One per pass: it reads the mention rows once, on first use, and keeps them current.
         val mentionSession = mentions?.session(executionContext)
+        // CS5-D6: text read out of pixels goes when its switch is explicitly off, before anything is read.
+        result = result.copy(mentions = result.mentions + forgetWithdrawnOcrText(executionContext, index, mentionSession))
         var reached = 0
         progress?.start(documents.size)
         // ⚠ A full disk fails every write. Without this each document would still be read and
@@ -436,6 +457,15 @@ class DocumentIndexer(
                 // and a parser that throws on a hostile file instead is the case this is for.
                 DocumentText.Failed("threw: ${failure::class.simpleName}")
             }
+            // ⚠⚠ Text read out of pixels is kept only while `TEXT_IN_IMAGES` is on, asked NOW (CS5-D7):
+            // the walk chose its OCR reader under consent, and a switch-off since must stop at this
+            // document. Unstamped, and counted as a document consent kept out, so nothing is reconciled.
+            if (outcome is DocumentText.Extracted && outcome.source == FileTextMatch.Sources.OCR &&
+                !executionContext.hasInferenceConsent(OCR_CAPABILITY, deviceId())
+            ) {
+                result = result.copy(skippedNoConsent = result.skippedNoConsent + 1)
+                continue
+            }
             // ⚠⚠ Mentions BEFORE the stamp. The stamp is what stops the next pass reading this content
             // again, so it may only say "mentions current" once they are: a write that threw, or a
             // replace whose old rows could not be tombstoned (a locked realm), stores the bare
@@ -444,8 +474,8 @@ class DocumentIndexer(
             // writes nothing — the same bytes may have been read on another device, whose rows
             // are right, and a delete here would tombstone them realm-wide.
             var textStamp = stamp
-            if (mentionSession != null && outcome is DocumentText.Extracted && outcome.text.isNotBlank()) {
-                val written = writeMentions { mentionSession.replace(contentId, outcome.text) }
+            if (mentionSession != null && outcome is DocumentText.Extracted && outcome.mentionText.isNotBlank()) {
+                val written = writeMentions { mentionSession.replace(contentId, outcome.mentionText, outcome.mentionsFromPixels) }
                 if (written != null) result = result.copy(mentions = result.mentions + written)
                 if (written == null || written.kept > 0) textStamp = document.extractor
             }
@@ -569,6 +599,39 @@ class DocumentIndexer(
     }
 
     /**
+     * CS5-D6: an explicit off for `TEXT_IN_IMAGES` deletes every content whose text came from OCR,
+     * keeping its links so the next pass reads it again from its text layer.
+     *
+     * ⚠⚠ A **realm** off deletes the mentions read from pixels too, found by the mark on their own
+     * rows, never by this index: a device that switched off only for itself earlier, or one with no
+     * index, has forgotten which contents were scans, and the rows are the realm's. Asked on every
+     * pass and readiness check while the off holds, so rows a lagging device wrote after the
+     * tombstones go too, and rows that could not be tombstoned are tried again.
+     */
+    private suspend fun forgetWithdrawnOcrText(
+        executionContext: ExecutionContext,
+        index: TextIndex,
+        session: AmountMentionWriter.Session? = null,
+    ): AmountMentionWriter.Outcome {
+        if (!executionContext.inferenceConsentWithdrawn(OCR_CAPABILITY, deviceId())) return AmountMentionWriter.Outcome.NONE
+        val writer = mentions
+        val outcome = if (writer != null && executionContext.inferenceRealmConsentWithdrawn(OCR_CAPABILITY)) {
+            writeMentions { (session ?: writer.session(executionContext)).deleteFromPixels() } ?: AmountMentionWriter.Outcome.NONE
+        } else {
+            AmountMentionWriter.Outcome.NONE
+        }
+        try {
+            val ocr = index.contentIdsFrom(FileTextMatch.Sources.OCR)
+            if (ocr.isNotEmpty()) index.forgetContents(ocr)
+        } catch (failure: TextIndexWriteFailed) {
+            println("DocumentIndexPass -> the withdrawn OCR text could not be deleted: ${failure.message}")
+        } catch (failure: TextIndexOutOfStep) {
+            println("DocumentIndexPass -> the withdrawn OCR text could not be deleted: ${failure.message}")
+        }
+        return outcome
+    }
+
+    /**
      * ⚠⚠ Only an explicit **realm** switch-off deletes mentions: they are realm rows every device
      * shares, and a device-level switch-off asks only this device to stop (A48). Asked on every pass
      * and every readiness check while it holds, so rows a lagging device wrote after the
@@ -608,6 +671,9 @@ class DocumentIndexer(
 
     private companion object {
         val CAPABILITY = InferenceCapability.TEXT_IN_DOCUMENTS
+
+        /** Text read out of pixels: IN-D3's own capability for it (`drive-content-search.md` CS5-D4). */
+        val OCR_CAPABILITY = InferenceCapability.TEXT_IN_IMAGES
         const val RECONCILE_PAGE = 500
 
         /** Consecutive failed writes after which a pass stops: the disk will not recover mid-pass. */

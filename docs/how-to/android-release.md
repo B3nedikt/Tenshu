@@ -269,6 +269,10 @@ ONNX only, worked. `-keep class com.google.common.flogger.**` fixed it. Two guar
     -Pandroid.testInstrumentationRunnerArguments.class=app.tenshu.control.android.release.ReleaseStackWalkerInstrumentedTest
   ```
 
+  ⚠ That is the Play rail. For the build that ships outside Play add
+  `-Ptenshu.android.billingRail=stripe`, which needs a release key configured
+  (`TENSHU_RELEASE_STORE_FILE` and its three companions; a throwaway key will do for a test).
+
   Its detector half runs only when `face_landmarker.task` and `scripts/inference/face-probe-photo.jpg`
   are pushed to `/sdcard/Android/data/app.tenshu.control.android/files/`; otherwise it prints why it
   skipped. Under that property `control/release-test-rules.pro` joins Control's release R8 run (the
@@ -449,8 +453,8 @@ scripts/fdroid-release-branch.sh v1.0.2     # base: the released tag. Replaces t
 writes another dex, so the `--direct` APK on tenshu.app is not that file. An F-Droid release is a
 second binary, signed with the same side-channel key.
 ⚠ `android-release.sh --direct` has not been run in a public clone or on that branch.
-⚠ The override in `gradle.properties` was checked on Home only: its dex then carries R8's own
-marker for 9.6.0-alpha16. The script refuses the private repository, because a branch pushed from
+The override in `gradle.properties` takes effect: Home's, Control's and Photos' dex then carry
+R8's own marker for 9.6.0-alpha16. The script refuses the private repository, because a branch pushed from
 there publishes its history.
 
 The workflow **Android reproducible build** (`.github/workflows/android-reproducible.yml`) builds
@@ -473,14 +477,110 @@ onto its own build and verifies the result on its own server.
 ⚠ When they differ, look first at what the local build compiled in: `local.properties` and the
 environment feed origins and ids into `:identity-service` and `:ui-core`, and the runner has
 neither. A checkout of the public repository has no `local.properties`.
-⚠⚠ The workflow has never run. It reaches the public repository with the next sync, and nothing in
-this repository runs it.
+**Measured with it, 2026-12-04, on the public repository's `fdroid-release` (public master plus
+the R8 line), version 9 / 1.0.2, every build with its own throwaway key:**
 
-⚠⚠ **Not measured:** whole APKs of the eight apps other than Home and Control, Linux builds of any
-app but Home (`aapt2` and the NDK's strip tool are host binaries; Control and Photos also need
-R8 9.6, above), F-Droid's own build server, and a build from the public export. ⚠ A reproducible
+| App | Runner builds (x86-64 Debian) | Mac build of the same commit | Result |
+|---|---|---|---|
+| Home | 1 | 1 | the same apart from the signature |
+| Control | 3 | 1 | all four the same apart from the signature |
+| Photos | 3 | 1 | all four the same apart from the signature |
+| Drive, Maps, Timeline, Calendar, Contacts, Fit, Mia | 2 each | 1 each | all three the same apart from the signature, for each app |
+
+So a build from the public export, on real x86-64 Debian, with the pre-release R8, equalled the Mac
+build for all ten apps, the two that flip under the bundled R8 included. A job took 6 to 12 minutes.
+⚠ One further Calendar run failed after 19 s, before compiling anything: Gradle could not fetch a
+plugin (`co.touchlab.skie`) from the plugin repositories. A second start passed. A build that
+fetches from the network can fail this way on F-Droid's server too.
+⚠ Four agreeing builds are thin for an app that agreed 17 times in 20 on the bundled R8: three more
+agreeing builds would be seen about six times in ten even with that defect still there. The 24
+agreeing R8 runs for Photos above are the stronger evidence; these runs add the second machine.
+⚠ Nothing in this repository runs the workflow: internal Actions are off, and it is started by hand
+on the public one.
+
+⚠⚠ **Not measured:** F-Droid's own build server; an APK signed with the side-channel key (every
+comparison used throwaway keys); more than three builds of any app but Control and Photos. ⚠ A reproducible
 release is cut from a checkout of the **public** repository at the
 released tag: the export rewrites strings, and one that reaches the binary would differ.
+
+#### The F-Droid recipe
+
+F-Droid keeps one file per app in its `fdroiddata` repository, `metadata/<application id>.yml`.
+`scripts/fdroid-metadata.py` writes the ten for one release; nothing here sends them anywhere.
+
+```bash
+scripts/fdroid-metadata.py --commit <full hash of the fdroid-release commit> \
+    --version-code 9 --version-name 1.0.2 \
+    --binaries 'https://<host>/<path>/%v/tenshu-{app}-%c.apk' --out ~/src/fdroiddata/metadata
+```
+
+| Line in the recipe | Why |
+|---|---|
+| `commit:` | The `fdroid-release` commit, as a full hash. F-Droid's documentation asks for that, not a branch or tag name. |
+| `subdir:` + `gradle: [yes]` | F-Droid runs `assembleRelease` inside the app's module, with the `gradleprops` as `-P` flags: the Stripe rail and the version, as `--direct` passes them. |
+| `sudo:` | JDK 21 for Gradle and JDK 17 for the modules' toolchain, both from Debian. |
+| `sed … '/foojay/d'` | Removes the plugin that downloads JDKs. F-Droid's scanner refuses it (its only finding in the source tree), and with it gone a missing JDK fails the build. |
+| `echo tenshu.releaseStoreFile=… >> ../local.properties` | F-Droid deletes `signingConfig = release` from the root `build.gradle.kts` and builds unsigned. The Stripe rail refuses to package without a configured key; this line answers that check. The file it names is never opened. |
+| `ndk: r28c` | The pinned NDK. Without it one library is packaged unstripped and the APK differs. |
+| `Binaries:` + `AllowedAPKSigningKeys:` | F-Droid downloads our signed APK, copies its signature onto its own build and publishes only if that verifies and the signer is the side-channel key. |
+
+**Checked 2026-12-04 on the Mac, with F-Droid's own tools (fdroidserver 2.4.6, apksigcopier 1.1.1)
+against the public `fdroid-release` commit:**
+
+- `fdroid lint` with fdroiddata's category list passes for all ten, and `fdroid rewritemeta` leaves
+  the files as written (fdroiddata's CI refuses a file either would change).
+- F-Droid's source scanner finds one thing in the tree: the foojay plugin.
+- Home and Control were built the way the recipe does: signing removed by fdroidserver's own
+  function, the foojay line deleted, JDK download off and only JDK 21 and 17 offered, the
+  `local.properties` line as written (Home; Control with a throwaway key file). Each gave
+  `*-release-unsigned.apk`, and `apksigcopier compare` put the signed Mac APK's signature on it and
+  verified. So an unsigned build equals a signed one here, and no module asked for a third JDK.
+  ⚠ fdroidserver also appends `sdk.dir` and `ndk.dir` to `local.properties` and sets
+  `SOURCE_DATE_EPOCH`; these two builds had neither.
+- `apksigcopier compare`, the check F-Droid publishes by, also passes for all ten pairs of Mac APK
+  and runner APK from the table above. The signature of another app is refused.
+
+**Control and F-Droid's APK scanner.** MediaPipe Tasks brings Google's `datatransport` runtime and
+upload backend, and with them `com.google.firebase.encoders`, which the scanner refuses by package
+name (17 findings in the Control built from `fdroid-release` commit `46e5581b`). A build for
+outside Play now leaves both libraries out: `control/build.gradle.kts` (*No telemetry library*)
+excludes them, and `control/src/noTelemetry` holds the three types MediaPipe's one calling class
+(`RemoteLoggingClient`) links against, which drop every event. The Play rail is unchanged: Play
+Billing calls the real runtime there, and the manifest keeps its upload backend out.
+Measured 2026-12-04 on a Stripe-rail release built from this tree: the scanner reports 0 problems,
+the dex holds no `com/google/firebase` class and the manifest no datatransport component.
+`checkNoTelemetryLibrary<Variant>` fails the build if either library resolves again; it reads
+Maven coordinates, so classes shaded into another artifact would pass it. The smoke gate compiles
+the stand-ins and runs that check on the Stripe rail.
+`ReleaseStackWalkerInstrumentedTest.mediaPipeUsageLoggingDoesNotThrow` makes MediaPipe's logging
+call; it passed on the Stripe-rail R8 build on an Android 17 emulator. ⚠ That proves little: R8
+inlines the stand-ins to nothing there. What holds them to MediaPipe is their signatures, read
+against `RemoteLoggingClient`'s bytecode in 0.10.35, and a debug Stripe-rail run of the test
+(`:control:connectedDebugAndroidTest` with the rail property; passed the same day).
+⚠ Its detector half did not run in that pass (no model pushed), so no face task has been created
+on this build (`tech-debt.md`). ⚠⚠ The public `fdroid-release` branch predates this change: a recipe must name a
+commit cut after it, and the equality measurements above were taken on the older commit.
+
+⚠⚠ **Not done:**
+- **No recipe was built by F-Droid**, on its server or in its build container. Debian's JDK 17
+  compiles the modules there; every measured build used Temurin 17.0.18. Whether its Debian
+  offers both JDK packages, and whether it can fetch NDK r28c, is unknown as well (fdroidserver
+  installs an NDK under `$ANDROID_HOME/ndk/<version>`, where the plugin looks).
+- **The file `Binaries:` points at does not exist.** It must be a build of the `fdroid-release`
+  commit signed with the side-channel key, at an address that carries the version. The release
+  bucket names files by their SHA-256, which F-Droid's `%c`/`%v` template cannot express; where
+  these ten files live is not decided.
+- **Listing texts, icons and screenshots.** F-Droid reads them from the source repository
+  (`fastlane/metadata/android/…` per app). The public repository has none in that layout.
+- **Anti-features.** The recipes declare none. The apps sync through the relay at tenshu.app and
+  sell storage over Stripe; whether that is `NonFreeNet` or `TetheredNet` is for the merge request.
+- ⚠ Play Billing is on no Stripe-rail classpath, but its coordinate is in
+  `gradle/libs.versions.toml`. The scanner did not flag it; a reviewer may ask.
+
+Tests: `python3 scripts/test_fdroid_metadata.py` (the constants against the build and this file,
+the refusals). ⚠ They do not run F-Droid's tools. Those are a `pip install fdroidserver` away:
+`fdroid lint` and `fdroid rewritemeta` inside a directory holding `metadata/` and fdroiddata's
+`config/categories.yml`.
 
 ### Publishing a direct release
 

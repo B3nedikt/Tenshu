@@ -255,6 +255,11 @@ internal fun turnOffText(capability: InferenceCapability, everywhere: Boolean): 
         "Every device stops indexing and deletes its index, and searching inside documents stops working."
     capability == InferenceCapability.TEXT_IN_DOCUMENTS ->
         "It stops indexing and deletes its index. Other devices are not changed."
+    // ⚠ CS5-D6: the text read from scans goes, and its amounts only when it is off everywhere.
+    capability == InferenceCapability.TEXT_IN_IMAGES && everywhere ->
+        "Every device stops reading scans and deletes the text it read from them, and the amounts found in them."
+    capability == InferenceCapability.TEXT_IN_IMAGES ->
+        "It stops reading scans and deletes the text it read from them. Other devices are not changed."
     everywhere -> "Every device stops indexing, and searching by description stops working."
     else -> "It stops indexing. Other devices are not changed."
 }

@@ -146,6 +146,38 @@ class ContentSearchWiringTest {
     }
 
     /**
+     * ⚠⚠ CS-5a (`drive-content-search.md` §18): scans are read only where the engine runs, only under
+     * `TEXT_IN_IMAGES`, and the switch is offered exactly where they are. This JVM has no FFM, so the
+     * desktop graph resolved here must bind NO engine and say it reads no scans; `VisionScannedPdfTest`
+     * in `:control-desktop` resolves the same binding on a Mac's JDK 25 and finds Vision.
+     */
+    @Test
+    fun `scans are read only where an engine runs, under text in images, and the switch says so`() {
+        val common = file("src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt").readText()
+        val source = Regex("""single<DocumentSource>\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(common)?.groupValues?.get(1).orEmpty()
+        assertTrue(Regex("""ocrExtractors\s*=\s*ocrTextExtractors\(\)""").containsMatchIn(source), "the document source is not given the OCR extractors")
+        assertTrue(
+            Regex("""ocrAllowed\s*=.*hasInferenceConsent\([^)]*TEXT_IN_IMAGES""", RegexOption.DOT_MATCHES_ALL).containsMatchIn(source),
+            "the OCR walk is not gated on TEXT_IN_IMAGES consent",
+        )
+        assertTrue(
+            Regex("""readsTextInImages\s*=\s*ocrTextExtractors\(\)\s*!=\s*null""").containsMatchIn(common),
+            "the Models screen is not told whether scans are read here",
+        )
+        val desktop = module("desktop")
+        val binding = Regex("""named\(PLATFORM_OCR_TEXT_EXTRACTORS\)\)\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(desktop)?.groupValues?.get(1)
+        assertTrue(binding != null && "isAvailable" in binding && "PdfBoxTextExtractor(ocr = " in binding, "the desktop binds no guarded OCR reader")
+        assertFalse("PLATFORM_OCR_TEXT_EXTRACTORS" in module("android"), "Android has no engine (IN-D2) and must bind none")
+
+        val koin = koinApplication { modules(buildProxyModule(), buildPlatformProxyModule()) }.koin
+        try {
+            assertEquals(emptyList(), koin.get<List<org.tenshu.file.proxy.TextExtractor>>(org.koin.core.qualifier.named(PLATFORM_OCR_TEXT_EXTRACTORS)))
+        } finally {
+            koin.close()
+        }
+    }
+
+    /**
      * ⚠⚠ The desktop's PDF reader reaches the pass. `ProxyModule` joins a platform's extractors by
      * a Koin name and treats an absent one as "none here" — so a renamed or dropped binding would
      * ship a desktop that silently indexes no PDF. Resolved from the two production modules.
