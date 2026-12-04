@@ -84,7 +84,7 @@ final class AdaptiveShellUITests: XCTestCase {
     func test_navigationDepthSurvivesRotation() throws {
         guard isPad else { throw XCTSkip("iPad-only: on iPhone every width is compact") }
 
-        let folder = app.buttons["Photos, 12 files"]
+        let folder = app.buttons["Photos, 12 items"]
         XCTAssertTrue(folder.waitForExistence(timeout: 15), "no folder row to push")
         folder.tap()
 

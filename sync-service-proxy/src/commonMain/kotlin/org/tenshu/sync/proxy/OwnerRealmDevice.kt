@@ -4,6 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.common.RealmContext
+import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.common.SyncRelay
 import org.tenshu.sync.common.deviceIdForPublicKey
 
@@ -16,9 +17,8 @@ import org.tenshu.sync.common.deviceIdForPublicKey
  * with their personal A4, so every id inside a share (`peerTips`, the JWT, the block HLC) was the
  * owner's personal device id, linkable to their personal realm's pushes.
  *
- * ⚠ Like a member's, the key lives in memory only: shared realms are registered per session today,
- * and a re-registration mints a new key and admits it again. Persisting per-realm keys is a separate
- * change, for owners and members alike.
+ * The key is kept at rest ([org.tenshu.sync.common.SyncManager.realmDeviceKey]), so a restart comes
+ * back as the device the relay already admitted.
  */
 internal object OwnerRealmDevice {
 
@@ -32,6 +32,7 @@ internal object OwnerRealmDevice {
      * The realm's relay comes from the registry's factory, which signs as the registered device.
      */
     fun register(
+        syncManager: SyncManager,
         cryptoManager: SyncCryptoManager,
         realmRegistry: RealmRegistry,
         realmId: String,
@@ -41,9 +42,12 @@ internal object OwnerRealmDevice {
         personalPublicKey: ByteArray,
         reuse: RealmContext? = null,
     ): RealmContext {
-        val key = reuse?.deviceSigningKeyPair
-            ?.takeUnless { it.publicKey.contentEquals(personalPublicKey) }
-            ?: cryptoManager.generateDeviceSigningKeyPair()
+        val reused = reuse?.deviceSigningKeyPair?.takeUnless { it.publicKey.contentEquals(personalPublicKey) }
+        val stored = syncManager.realmDeviceKey(realmId)
+        if (reused != null && stored?.keyPair?.publicKey?.contentEquals(reused.publicKey) != true) {
+            syncManager.keepRealmDeviceKey(realmId, reused, admitted = false)
+        }
+        val key = reused ?: syncManager.realmDeviceKeyOrMint(cryptoManager, realmId, personalPublicKey).keyPair
         val context = RealmContext(
             ownerId = realmId,
             deviceId = deviceIdForPublicKey(key.publicKey),

@@ -72,6 +72,7 @@ class ProxyGraphJob {
     object Owners {
         const val MODEL_DELIVERY = "modelDelivery"
         const val MEDIA_INDEX_RUNNER = "mediaIndexRunner"
+        const val DOCUMENT_INDEX_RUNNER = "documentIndexRunner"
         const val MAP_REGION = "mapRegion"
         const val SERVICE_SCOPE = "serviceScope"
         const val CLIENT_STREAM = "clientStream"

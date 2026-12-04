@@ -212,6 +212,7 @@ class NoBackgroundWorkInATabTest {
             "FileHistoryPolicyObserver" to "file: history policy applied inside each file save",
             "FileSyncSettingsRelationMaintainer" to "file: relation membership inside each save",
             "MemberSelfBindObserver" to "sync: self-binds a synced shared-realm grant",
+            "SharedRealmEndObserver" to "sync: inside a synced membership delete, journals that access ended; starts nothing",
             "SharedRealmJoinObserver" to "sync: registers a synced shared-realm membership",
             "SyncObserver" to "sync: emits this tab's own writes — the sync itself",
             "TombstoneRegistry" to "sync: tombstone / write-metadata index inside each save",

@@ -56,7 +56,17 @@ fun Application.testModule(
     shareStore: ShareStore = ShareStore(),
     inviteStore: InviteStore = InviteStore(),
     grantStore: GrantStore = GrantStore(),
-    membershipStore: MembershipStore = MembershipStore(),
+    // The registry, so a test can wire a decorator that interleaves a concurrent `/revoke`.
+    membershipStore: org.tenshu.sync.relay.mailbox.MembershipRegistry = MembershipStore(),
+    // ⚠ Null matches what a relay with this config would run (SQLite when it names a database), as below.
+    realmEndStore: org.tenshu.sync.relay.mailbox.RealmEndRegistry? = null,
+    realmEndClock: () -> Long = System::currentTimeMillis,
+    realmEndsReady: (RealmEnds) -> Unit = {},
+    accountWitnessStore: org.tenshu.sync.relay.mailbox.AccountWitnessRegistry =
+        org.tenshu.sync.relay.mailbox.AccountWitnessStore(),
+    credentialIssuanceStore: org.tenshu.sync.relay.mailbox.CredentialIssuanceRegistry =
+        org.tenshu.sync.relay.mailbox.CredentialIssuanceStore(),
+    sharedRealmClosureNotices: SharedRealmClosureNotices = SharedRealmClosureNotices(),
     rendezvousStore: RendezvousStore = RendezvousStore(),
     admissionRevocationStore: AdmissionRevocationStore = AdmissionRevocationStore(),
     // The registry, so a test can wire a clock-shifting decorator (the route stamps wall-clock time).
@@ -84,6 +94,13 @@ fun Application.testModule(
     inviteStore = inviteStore,
     grantStore = grantStore,
     membershipStore = membershipStore,
+    realmEndStore = realmEndStore ?: config.databaseUrl?.let { org.tenshu.sync.relay.storage.SqliteRealmEndStore(RelayDatabase(it)) }
+        ?: org.tenshu.sync.relay.mailbox.RealmEndStore(),
+    realmEndClock = realmEndClock,
+    realmEndsReady = realmEndsReady,
+    accountWitnessStore = accountWitnessStore,
+    credentialIssuanceStore = credentialIssuanceStore,
+    sharedRealmClosureNotices = sharedRealmClosureNotices,
     rendezvousStore = rendezvousStore,
     admissionRevocationStore = admissionRevocationStore,
     pairingOfferStore = pairingOfferStore,
@@ -111,3 +128,22 @@ private fun defaultContentEdgeStore(config: RelayConfig): ContentEdgeRegistry =
 
 private fun defaultContentRefStore(config: RelayConfig): ContentRefRegistry =
     config.databaseUrl?.let { SqliteContentRefStore(RelayDatabase(it)) } ?: ContentRefStore()
+
+/**
+ * A [RealmEnds] that has stopped nothing, for a test that mounts one routing function by hand. Its stores are
+ * private, so nothing it is handed can be stopped: the routes' stopped-share refusal is wired and inert.
+ */
+fun inertRealmEnds(membership: org.tenshu.sync.relay.mailbox.MembershipRegistry = MembershipStore()): RealmEnds {
+    val devices = KnownDevicesStore()
+    val tips = HlcTipStore()
+    return RealmEnds(
+        records = org.tenshu.sync.relay.mailbox.RealmEndStore(),
+        realms = RealmStore(),
+        membership = membership,
+        deviceRevocation = org.tenshu.sync.relay.auth.DeviceRevocation(devices, tips),
+        erasure = AccountErasure(emptyList()),
+        ed25519 = StubEd25519Backend(),
+        shareRecordIssuerKey = null,
+        holdMs = RelayConfig.DEFAULT_REALM_STOP_HOLD_MS,
+    )
+}

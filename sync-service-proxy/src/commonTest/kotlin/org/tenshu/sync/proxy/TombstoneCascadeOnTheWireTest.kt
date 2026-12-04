@@ -199,7 +199,7 @@ class TombstoneCascadeOnTheWireTest {
     @Test
     fun aSecondSessionsFolderDeleteRidesTheSharedDrain() = runTest {
         // ⚠⚠ Every connected app gets its own observer and all of them share one scheduler
-        // (SyncRuntimeHolder). A cascade kept on an observer reached the drain only for the first
+        // (SyncEngineHolder). A cascade kept on an observer reached the drain only for the first
         // session; any other app's folder delete pushed the folder alone.
         val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = backgroundScope)
         proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
@@ -213,9 +213,9 @@ class TombstoneCascadeOnTheWireTest {
         val relay = Relay(MockSyncRelay(proxy.tContext), proxy.tContext, mutableSetOf())
         proxy.additionalImplementations[PushTombstone.ID] =
             requireNotNull(syncProxyImplementationFactory(PushTombstone.ID, relay, syncManager, crypto))
-        val holder = SyncRuntimeHolder()
+        val holder = SyncEngineHolder()
         fun session() = proxy.executionContext.initSyncService(
-            syncManager, crypto, startBackgroundLoops = false, runtimeHolder = holder,
+            syncManager, crypto, startBackgroundLoops = false, engineHolder = holder,
             platformScheduler = NoOpPlatformScheduler,
         )
         val first = session()
@@ -282,9 +282,9 @@ class TombstoneCascadeOnTheWireTest {
             storageDelegate = InMemorySecureStorageDelegate(),
             context = proxy.tContext,
         ).apply { initialize("mock phrase") }
-        val holder = SyncRuntimeHolder()
+        val holder = SyncEngineHolder()
         fun session() = proxy.executionContext.initSyncService(
-            syncManager, crypto, startBackgroundLoops = false, runtimeHolder = holder,
+            syncManager, crypto, startBackgroundLoops = false, engineHolder = holder,
             platformScheduler = NoOpPlatformScheduler,
         )
         val first = session()

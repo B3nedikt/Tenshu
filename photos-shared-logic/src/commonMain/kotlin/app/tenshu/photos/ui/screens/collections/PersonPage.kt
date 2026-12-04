@@ -1,5 +1,6 @@
 package app.tenshu.photos.ui.screens.collections
 
+import app.tenshu.photos.model.ContactNameMatch
 import app.tenshu.photos.model.NamingOutcome
 import app.tenshu.photos.ui.screens.albumdetail.PersonHeader
 import app.tenshu.photos.ui.screens.albumdetail.companionsFor
@@ -23,6 +24,12 @@ import app.tenshu.photos.ui.screens.albumdetail.companionsFor
  *   Answered like a question: Confirm (`acceptSuggestion`) labels them, Not (`rejectSuggestion`)
  *   unfolds them.
  * @property suggestionRejectFailed the last "No" on this person could not be recorded.
+ * @property renameFrom the name a Rename starts from (IN-6 F6c-1): a NAMED person's, `null` for an
+ *   unnamed one, a pet, or a page whose photographs are not known yet. Renamed with
+ *   `CollectionsViewModel.renamePerson` on [nameId].
+ * @property contactMatch *"Is this Anna Schmidt from your contacts?"* (F6c.10): the contact name to
+ *   ask about, or `null`. Answered with `acceptContactMatch` / `declineContactMatch` on [nameId].
+ * @property renameFailed [nameFailure] is a rename's, so the page says "renamed", not "named".
  */
 data class PersonPage(
     val header: PersonHeader?,
@@ -32,6 +39,9 @@ data class PersonPage(
     val suggestedName: String? = null,
     val unconfirmedCount: Int = 0,
     val suggestionRejectFailed: Boolean = false,
+    val renameFrom: String? = null,
+    val contactMatch: String? = null,
+    val renameFailed: Boolean = false,
 )
 
 /**
@@ -69,5 +79,41 @@ fun CollectionsUiState.personPage(smartId: String, page: SmartPage): PersonPage 
             ?.let { fold -> fold.unlabelledPaths.toHashSet().let { paths -> album?.photos?.count { it.path in paths } } }
             ?: 0,
         suggestionRejectFailed = nameId != null && suggestionRejectFailedFor == nameId,
+        renameFrom = nameId?.let { renameFromOf(it) },
+        contactMatch = nameId?.let { contactMatchFor(it) },
+        renameFailed = nameFailureWasRename && nameFailureFor in addresses,
     )
+}
+
+/** A named person's name, which a Rename starts from — `null` for an unnamed person or a pet. */
+private fun CollectionsUiState.renameFromOf(smartId: String): String? =
+    smartId.takeUnless { it.startsWith(PET_ID_PREFIX) }
+        ?.let { id -> people.firstOrNull { it.id == id } }
+        ?.title?.trim()?.takeIf { it.isNotEmpty() }
+
+/**
+ * The contact a named person's name probably means ([ContactNameMatch]), unless answered No this run.
+ * ⚠ Never for an unnamed person: there is no typed name to compare yet, and a face is not a name.
+ */
+fun CollectionsUiState.contactMatchFor(smartId: String): String? {
+    val name = renameFromOf(smartId) ?: return null
+    if (ContactNameMatch.normalised(name) in contactMatchDeclined) return null
+    return ContactNameMatch.match(name, contactNames)
+}
+
+/**
+ * Someone else already called [typed] — renaming [smartId] to it MERGES the two, which a second
+ * rename cannot undo, so the page asks first (F6c.4: *"Merge Anna (41 photos) into Anne (12)?"*).
+ * ⚠ Matched ignoring case, as People groups names.
+ */
+data class MergeTarget(val fromName: String, val fromCount: Int, val intoName: String, val intoCount: Int)
+
+fun CollectionsUiState.mergeTarget(smartId: String, typed: String): MergeTarget? {
+    val from = people.firstOrNull { it.id == smartId } ?: return null
+    val wanted = typed.trim()
+    if (wanted.isEmpty() || wanted.equals(from.title.trim(), ignoreCase = true)) return null
+    val into = people.firstOrNull { other ->
+        other.id != from.id && !other.id.startsWith(PET_ID_PREFIX) && other.title.trim().equals(wanted, ignoreCase = true)
+    } ?: return null
+    return MergeTarget(from.title.trim(), from.photos.size, into.title.trim(), into.photos.size)
 }

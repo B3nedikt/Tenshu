@@ -5579,7 +5579,7 @@ Numbered on from B.12.
      unswitched app on files). Each pulls the realm from the relay. Whether a write on one side
      reaches the other is not determined (B.13.6 Q30). The runbook says to use a throwaway realm.
 169. **The loops are the sync runtime's scheduler and schedule drain**, resolved when the protection
-     asks (`SyncRuntimeLoops`). `stop()` cancels both and is remembered; `start()` restarts only
+     asks (`SyncEngineLoops`). `stop()` cancels both and is remembered; `start()` restarts only
      after such a stop, so a foreground never starts a loop that the runtime's own election did not.
      ⚠ `awaitStopped` returns at once: neither loop exposes the job it cancelled, and waiting needs
      a change to `:sync-service-proxy`. What waits for an in-flight tick's store access is the
@@ -6346,7 +6346,7 @@ opens.
 | The interrupt's trigger | `ReplicaProtection`'s shutdown with `interrupt = true` (the expiry that ends protection, the background with no time granted), issued in step 4 under the state lock; an expiry during its own release's drain, at once or at its quiesce's close; the expiry ended in the quiesce's `finally` before the gates reopen. `expiryInterrupts` for the tests and the log | `ReplicaProtection.kt` |
 | A job's own token | `ReplicaExpiryScope`: the holds a job arms on its thread while its run goes on are the scope's; the job token's expiration handler expires them, and any armed after, whatever else protects. The worker wraps the `REPLACEMENT` run (with its end-of-job checkpoint) and the walk's run in one | `ReplicaHoldWatchdog.kt`, `ReplicaConfirmationWalk.kt` (`ReplicaWorker`) |
 | The refusal | `ProtectionExpired`, a `HoldCeilingExceeded` by kind (now `open`), so every handler of the watchdog already treats it: rule (a) for an access, `ChunkStop("ProtectionExpired")` for a job's chunk, a retryable `StoreUnavailable` for the open (not counted as a slow open), `NotReset` for a checkpoint (not counted as a `CKPT_MAX` stop) | `ReplicaVerdicts.kt`, `ReplicaReplacement.kt`, `SharedReplicaStoreOpen.kt`, `ReplicaCheckpointer.kt` |
-| The loops wait | `SyncRuntimeLoops.stop()` starts each loop's own `stopAndAwait()` undispatched (the cancel happens inside `stop()`), and `awaitStopped(timeoutMs)` waits for those joins, at most its timeout | `SharedReplicaBinding.kt` |
+| The loops wait | `SyncEngineLoops.stop()` starts each loop's own `stopAndAwait()` undispatched (the cancel happens inside `stop()`), and `awaitStopped(timeoutMs)` waits for those joins, at most its timeout | `SharedReplicaBinding.kt` |
 | The wrapped entries | Drive's and Fit's background refresh, Control's request refresh, Drive's new-folder notification action, Timeline's location events (a seam on `IosLocationCapture`) | `DriveLocalRuntime.kt`, `FitLocalRuntime.kt`, `ControlSurface.kt`, `DriveBackupSurface.kt`, `IosLocationCapture.kt`, `TimelineCaptureRuntime.kt` |
 
 #### B.15.2 Every entry, and how it is wrapped
@@ -11253,3 +11253,52 @@ Suites, `--rerun`, on the simulator (fix round, merged with master at b16f2fec5)
 `iosSimulatorArm64Test` 1,237 tests, 0 failed;
 `:tenshu-sdk-ios-core` 198, 0 failed (2 skipped, the `@Ignore`d pair of B.22.9);
 `:tenshu-sdk-ios-control` 23, 0 failed.
+
+### B.25 A call in flight when the host closes its graph (2026-11-28)
+
+**Why.** Seen on the maintainer's iPhone, upgrading all ten apps from 1.0.1 to master with Control
+launched first: the store migrated (B.24), the open did not wait for it, so Control's graph was
+built on the not-ready stand-in (Q35); at `JOB_FINISHED` the host rebuilt it (§6 step 4). Control's
+`ControlRootView` probe, `landingStateKey()`, was awaiting `getUnlockStatus()` on the old graph.
+The op answered, and `LocalTaskExecutor` built the `TResult.Success` around that answer through the
+old graph's `TContext`, which is a **live Koin lookup** (`coreCommonModule`). Koin was closed, the
+lookup answered null, and `dataFactory()`'s cast threw `NullPointerException` out of
+`executeAsync`, uncaught in the SKIE suspend wrapper's coroutine: **the app aborted on the first
+launch of every upgrade that migrates the store.** Every later launch was clean, since nothing
+migrates then.
+
+(443) **A call in flight on a closed graph gets its answer, or ends as a cancellation, never an
+NPE.** `LocalTaskExecutor.buildResult` builds every result (success and failure) through the live
+context first, as always. If that fails **and** the live context no longer resolves a
+`DataFactory` (the graph is closed, never a guess about an open one), it builds through the
+session's own `ExecutionContext.components`, a snapshot of the map's entries taken the first time
+the session used them, so it still holds the closed graph's schema registry and the op's answer
+(or its typed failure) reaches the caller. A session that never used its components has no
+snapshot: the call ends as `ProxyGraphClosedException`, a `CancellationException`, which a
+coroutine ends on without an uncaught-exception abort and a Swift caller sees as an ordinary
+cancellation. An open context whose `create` failed for another reason still throws the original
+cause. This is in `:core-common`, so it covers every route-1 app's graph (`FirstPartyLocalRuntime`
+closes the same way, `closeProxyGraph`), not only Control's.
+
+(443a) **Control's launch probes answer from the graph that serves when they return.**
+`landingStateKey()` and `isRealmDevice()` run through `ControlSurface.onServingSyncRepository`:
+when `installedSyncRepository` was replaced during the call (the rebuild reinstalls every seam),
+the probe is asked again over the new graph, at most three attempts, and the last one's outcome
+stands. Without it the old graph's answer would stand: one from the not-ready stand-in, or a
+typed teardown failure that `landingStateKey` reads as `"first_time"`, which routes a realm device
+to onboarding. The caller's own cancellation always propagates.
+
+⚠ **Not done here.** A view model built over the old graph's seams before a rebuild (a SwiftUI
+screen holding `unlockViewModel()`, say) keeps the old repository; its calls no longer crash, but
+they talk to a closed graph until the screen is rebuilt. Whether the Swift screens should rebuild
+their view models at a graph rebuild is open.
+
+**Tests.** `ClosedGraphResultTest` (`:core-common` commonTest, JVM and the iOS simulator) closes a
+stand-in for the Koin-backed context while an async op is in flight: the op's success and its
+typed failure both reach the caller, and a session with no snapshot ends as
+`ProxyGraphClosedException`. All three fail before the fix with the device's
+`null cannot be cast to non-null type …DataFactory` / `…SchemaProvider`.
+`LandingProbeRebuildTest` (`:tenshu-sdk-ios-control`, the simulator) swaps the sync seam while the
+probe is in flight: the rebuilt graph's repository is asked, the old graph's
+`ProxyGraphClosedException` never reaches the caller, and with no rebuild the probe is asked once.
+📱 Not run on a device: a migrating upgrade's first launch, Control first, is the check.

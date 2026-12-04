@@ -242,7 +242,7 @@ object PhotosModelsCopy {
     const val CATALOG_UNAVAILABLE = "The list of models couldn't be loaded."
     const val CATALOG_STALE = "Couldn't refresh the list of models. Showing it as it was last read."
     const val JOURNAL_UNREADABLE = "Couldn't read the download's record."
-    const val OS_TOO_OLD = "It needs iOS 17 or later."
+    const val OS_TOO_OLD = "It needs iOS 26 or later."
 
     fun notOffered(device: String) = "Search by description isn't available on this $device."
     fun notEnoughMemory(device: String) = "This $device doesn't have enough memory for the model."
@@ -594,6 +594,12 @@ object PhotosModelsCopy {
         ModelsMessage.IndexPaused -> indexPaused(device)
         ModelsMessage.IndexNotReady -> "Photos can't index right now. Try again in a moment."
         ModelsMessage.IndexFailed -> "Indexing couldn't start."
+        // ⚠ Never said on iOS: documents are not offered there (no text index, no document row).
+        // Here only because the message is total.
+        ModelsMessage.DocumentIndexingStarted -> "Indexing documents started."
+        ModelsMessage.DocumentIndexNoConsent -> "Searching inside documents is off for this $device."
+        ModelsMessage.DocumentIndexNotReady -> "This $device can't index documents right now."
+        ModelsMessage.DocumentIndexFailed -> "Indexing documents couldn't start."
     }
 }
 

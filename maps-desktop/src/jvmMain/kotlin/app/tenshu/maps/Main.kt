@@ -1,5 +1,7 @@
 package app.tenshu.maps
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.Window
@@ -13,6 +15,8 @@ import app.tenshu.maps.di.platformClientModule
 import app.tenshu.maps.ui.App
 import app.tenshu.ui.layout.TenshuWindowIcon
 import app.tenshu.ui.layout.rememberPersistedWindowState
+import app.tenshu.ui.map.LocalBasemapWindow
+import app.tenshu.ui.map.installDesktopDiagnostics
 import app.tenshu.ui.theme.TenshuTheme
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
@@ -25,6 +29,9 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
 // ViewModelStore / SavedState infra, so we provide them manually (same shims as
 // :timeline-desktop) before wrapping in TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().targets) } — ready for the Ph3 VMs.
 fun main() {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
+    installDesktopDiagnostics()
     // The client graph (IPC to Control-desktop over UDS) + the app modules. Requires the Control
     // desktop app running (like Drive-desktop) so the region picker reaches the real service (D6).
     startKoin {
@@ -50,9 +57,12 @@ fun main() {
                 LocalViewModelStoreOwner provides viewModelStoreOwner,
                 LocalSavedStateRegistryOwner provides savedStateRegistryOwner,
                 LocalLifecycleOwner provides savedStateRegistryOwner,
+                LocalBasemapWindow provides window,
             ) {
                 TenshuTheme {
-                    App()
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        App()
+                    }
                 }
             }
         }

@@ -20,6 +20,7 @@ import org.tenshu.commerce.constantTimeEquals
 import org.tenshu.commerce.play.GooglePlayClient
 import org.tenshu.commerce.play.PlayLookup
 import org.tenshu.commerce.play.PlaySubscription
+import org.tenshu.commerce.store.Account
 import org.tenshu.commerce.store.AccountStatus
 import org.tenshu.commerce.store.CommerceStore
 import org.tenshu.commerce.store.EntitlementHistory
@@ -313,14 +314,16 @@ private fun recordGoogleGrant(
  *
  * ⚠ Called by the Stripe webhook **before** it books anything, so a failure can be answered with a
  * redelivery request: the webhook's invoice write is not idempotent.
+ *
+ * ⚠⚠ [account] is the account the event is BOUND to (`resolveGrantAccount`), never one looked up
+ * by the address on the event: this revokes a paid subscription.
  */
 internal suspend fun stopGoogleForStripePurchase(
     play: GooglePlaySupport?,
     store: CommerceStore,
-    email: String,
+    account: Account,
     nowMs: Long,
 ): Boolean {
-    val account = store.findAccountByEmail(email) ?: return true
     // A closed account is granted nothing (the webhook refuses it), and closing already stopped
     // its Google renewals (SubscriptionCanceller): nothing to revoke on its behalf here.
     if (account.status == AccountStatus.Closed) return true

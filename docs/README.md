@@ -61,6 +61,9 @@ Always-relevant guidance for writing platform-shaped code.
 
 - [`how-to/add-composites-and-operations.md`](how-to/add-composites-and-operations.md) —
   step-by-step recipe for adding a new domain type and the operations on it.
+- [`how-to/add-a-feature-service.md`](how-to/add-a-feature-service.md) — wiring a new feature
+  service into the Control proxy: every registration point on Android, desktop, iOS, the browser
+  and the hub, in order, with the ones that fail silently marked.
 - [`how-to/claude-web-environment.md`](how-to/claude-web-environment.md) — configure a
   Claude Code on the web environment so `./gradlew` works (Android SDK, JDK 17, `dl.google.com`).
 - [`how-to/new-web-app.md`](how-to/new-web-app.md) — scaffolding a web app on `@tenshu/app-kit` (`scripts/new-web-app.sh`), the steps left by hand, and shipping it to the dev lab.
@@ -89,6 +92,7 @@ Always-relevant guidance for writing platform-shaped code.
 - [`proposals/store-screenshot-stories.md`](proposals/store-screenshot-stories.md) — **Plan, no code.** One 3–5 frame story per app (Drive, Photos, Calendar, Contacts, Fit), desktop captures (automated windows, manual Finder/tray), seeded content owed; feeds the apex hero. ⚠ A platform's set drops a frame its build doesn't ship — never capture a flagged-off screen.
 - [`proposals/desktop-macos-distribution.md`](proposals/desktop-macos-distribution.md) — getting the macOS apps to users: Developer ID + notarization first, one suite `.pkg`, lockstep updates; the Mac App Store assessed and deferred. ⚠ Every Mach-O must be re-signed by our team, including dylibs inside jars.
 - [`proposals/desktop-windows-port.md`](proposals/desktop-windows-port.md) — Control on Windows: DPAPI key store, peer gate, tray, autostart, toasts/reminders; the Microsoft Store (MSIX) first, which also serves `winget --source msstore`, and a SignPath-signed per-machine MSI later. ⚠⚠ The transport is AF_UNIX, not named pipes. ⚠⚠ A per-user install cannot be protected by any certificate — the gate pins package identity or signer + `%ProgramFiles%`, never a signer alone.
+- [`proposals/desktop-linux-port.md`](proposals/desktop-linux-port.md) — **Platform layer built, nothing packaged for release** (peer gate, key store, tray, indexing probe). Linux: Ubuntu LTS x86-64 first, our own signed APT repository first, one `.deb` per app with an exact-version dependency on Control for lockstep; Snap, Flatpak and Flathub later. ⚠⚠ The Linux peer gate is the weakest of the three: it stops an impostor binary, not a same-user process borrowing a genuine launcher. ⚠ Only root-owned installs; an AppImage or user-local install cannot hold the gate.
 
 *Deploy & operate*
 
@@ -119,7 +123,7 @@ Always-relevant guidance for writing platform-shaped code.
 
 - [`how-to/commerce-dry-run.md`](how-to/commerce-dry-run.md) — walk the whole commerce flow once, locally.
 - [`how-to/reset-and-commerce-test.md`](how-to/reset-and-commerce-test.md) — the production-reset runbook: wipe every plane and every client in order, then verify (+ the commerce/enforcement test).
-- [`how-to/pio7-phone-session.md`](how-to/pio7-phone-session.md) — PIO-7's one iPhone session before `TENSHU_PHOTOS_ON_DEVICE_AI` flips: IN-3m-iOS, then every phone-only item of `ios-on-device-inference.md` §14, destructive steps last.
+- [`how-to/pio7-phone-session.md`](how-to/pio7-phone-session.md) — PIO-7's iPhone session that flipped `TENSHU_PHOTOS_ON_DEVICE_AI` (run 2026-11-26/27): IN-3m-iOS, then every phone-only item of `ios-on-device-inference.md` §14, destructive steps last.
 - [`how-to/photos-processing-wake.md`](how-to/photos-processing-wake.md) — PIO-7 PR-6's overnight index wake on the iPhone: the debugger's forced launch and expiry, then three real nights read from the wake's own journal (`ios-on-device-inference.md` §16).
 
 ### Doc gates
@@ -291,6 +295,7 @@ renumbered in 2026-08-13 to break the collision.
 - [`adr/0024-merger-field-resolution.md`](adr/0024-merger-field-resolution.md) — a `SemanticMerger` reads a collection field with `resolveListField`, never `getField`. Closes the long-standing lazy-vs-materialised seam.
 - [`adr/0025-forward-to-control-surface.md`](adr/0025-forward-to-control-surface.md) — every first-party app offers one route back to Control, on every platform. Supersedes 0022 by widening it off iOS; the posture follows the *reason*, not the platform.
 - [`adr/0026-app-icon-system.md`](adr/0026-app-icon-system.md) — **app icons: the whole contract.** The 64-unit grid, the five colour tokens, the five output sets, the Android and macOS recipes, and the five gates that catch a bad mark. Self-contained — this is the file to hand a design session. ⚠ Not the brand cat mark; that is ADR 0004.
+- [`adr/0028-android-content-root.md`](adr/0028-android-content-root.md) — Android file content lives in `<dataDir>/content`, outside Control's own state; how existing content moves there, and why not reserved names.
 
 ---
 
@@ -320,6 +325,14 @@ hard to find by filename, or when the doc supersedes something a reader would ot
 
 ### `core-` — platform-core changes
 
+- **Chain aggregates and money mentions** — `sumOf`, `minOf`, `maxOf` run proxy-side; `Amount`,
+  `CurrencyCode` and synced `AmountMention` rows exist; the document pass writes them by rules (A3),
+  and Mia answers "how much did I pay for X", over a span by each document's own date (A4, §4.6);
+  [`proposals/core-chain-aggregates.md`](proposals/core-chain-aggregates.md). The phase plan from
+  the chain step to Mia answering "how much did I pay for X", with no model. ⚠⚠ No core version
+  fences the aggregates: the first app that sends one over IPC owes the
+  `TENSHU_STORAGE_FORMAT_VERSION` bump (§4.1). ⚠ A mention's line is document text that syncs
+  (threat model A48).
 - **Semantic permissions** — proposal (2026-11-17), nothing built;
   [`proposals/core-semantic-permissions.md`](proposals/core-semantic-permissions.md).
   Refines `tenshu-rei.md` §2.2: a permission is stated over the callstack, as a *request
@@ -387,6 +400,10 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   `ServiceDataRelation`) and a property *is* a `Relation`; wire selectors renamed
   `*PropertyRelation`. Graduated the `core-value-property.md` +
   `core-property-relation-unification.md` proposals.
+- [`proposals/core-session-proxy-context.md`](proposals/core-session-proxy-context.md) —
+  Proposed, design only. Splits `ExecutionContext` into a per-app `SessionContext` and one
+  `ProxyContext` per proxy graph, with the observer registry on the proxy so a save reaches each
+  store-wide observer once; replaces the sync track's system session. Phases SC0 to SC4.
 - [`proposals/core-sql-persistence.md`](proposals/core-sql-persistence.md) —
   Spec'd. Durable SQLite blob-KV `ObjectStore` (raw `androidx.sqlite`, no
   ORM, no SQL migrations) behind a sync write-through cache; `InMemoryObjectStore`
@@ -570,6 +587,15 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   **E4 compaction**, already designed in
   [`proposals/core-schema-evolution.md`](proposals/core-schema-evolution.md) §8.3; the cheap lever is
   **newest-first catch-up via a reverse cursor** (§5.4).
+- [`proposals/sync-stranded-row-recovery.md`](proposals/sync-stranded-row-recovery.md) —
+  Proposed, design only. Runs the ordinary tombstone rule for rows whose delete was recorded and
+  never applied: one pass with its own marker, a strict strand test for every non-folder type, and
+  folders removed only when nothing lies under their path.
+- [`proposals/sync-runtime-process-owner.md`](proposals/sync-runtime-process-owner.md) —
+  Every phase built (P0 to P4): the system session is on for desktop Control, the Hub, Android
+  Control and Control on iOS, and the runtime is named `SyncEngine`. Gives the one sync runtime per process an owner that outlives client
+  sessions: the system session, after the platform initialisation is split; lists every assumption
+  that stops holding when the runtime no longer dies with its building session.
 
 ### `commerce-` — paid storage, billing, entitlements
 
@@ -637,6 +663,12 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   first-run registration on the IPC handshake, and per-device-default removal +
   *remove from all devices* + OS-uninstall hint. Backs the Apps section in
   `control-ia.md` §4; layers on `tenshu-rei.md` §3.6 + `desktop-ipc.md` §3.
+- [`proposals/control-settings-topics.md`](proposals/control-settings-topics.md) — **Accepted,
+  nothing built (2026-11-24).** An app sends the user to the right setup page (map download, model
+  feature) through `openTarget` and an allowlisted topic. ⚠⚠ A topic never downloads or consents,
+  and resolves to Photos or Maps on iOS, not Control. §7a adds a first-use choice between
+  Tenshu Maps and Apple Maps.
+
 - [`proposals/control-cross-app-open.md`](proposals/control-cross-app-open.md) —
   Design, no code. The missing verb on the *other* side: *show me this row in the
   app that owns it*. `OpenTarget(DataId, locator)` mediated by Control — the
@@ -681,6 +713,10 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   landed through Phase 3d.2b. Folder sharing's two-link model: `SharedFile` is
   content *inside* a realm, `Placement` is the per-member realm mount. The read
   surface is dedicated ops, not the chain DSL (§6 records why).
+- [`proposals/shared-realm-lifecycle.md`](proposals/shared-realm-lifecycle.md) —
+  **Proposal, nothing built.** Live shared folders, deletes and reclaiming their bytes, removal, leave,
+  *Stop sharing*, account closure and `realm_allowance`. ⚠⚠ Absence is never a delete, and only a
+  master signature removes a member's local copy.
 - [`proposals/drive-folder-link-sharing.md`](proposals/drive-folder-link-sharing.md) —
   v0.5, design settled, no code. Account-less Mode A for whole trees via one
   `K_share` plus an encrypted manifest, which also closes the plaintext-filename
@@ -739,6 +775,15 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   resolution (Overwrite = atomic `ReplaceFile` op, not delete+reupload, §9);
   ambient status bar. Phases 2–3 outstanding; Phase 3 defers to
   `core-background-processing.md`.
+- [`proposals/drive-content-search.md`](proposals/drive-content-search.md) — **CS-0 and CS-1 built
+  (2026-12-01); the rest is a proposal.** Searching Drive by what a file contains: text in PDFs,
+  text files and office documents, OCR, and the picture index Photos already built. Reuses the
+  inference pass, consent and op contracts; adds text extractors, a device-local full-text index, an
+  extracted-text derivative on the content plane, and one Mia plan (CS-D1…CS-D10). §7 covers
+  opening office documents and which libraries the Apache-2.0 tree can take. §10 is the as-built
+  record of the device-local text pipeline (`filesContaining`, the FTS5 index, the document pass) —
+  ⚠ built and not yet run by any device. §11 is picture hits in Drive's search (CS-0); §12 the
+  desktop's PDF text-layer reader (the first part of CS-2).
 - [`proposals/cross-app-file-access.md`](proposals/cross-app-file-access.md) — **P3 built
   (2026-11-01): Drive is a read-only root in the Android system file dialogs, hosted by Control
   (§9).** Decisions D-A–D-H locked 2026-08-02; the rest has no code. Opened off `contacts-app.md` §5. Two opposite
@@ -1147,11 +1192,15 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   2026-06-14** — half the screen has been dead on Android and desktop since June, and an empty
   section is indistinguishable from "you have none".
 
+- [`proposals/desktop-basemap-renderer.md`](proposals/desktop-basemap-renderer.md) — **Proposal,
+  spike run (2026-11-22).** A real default map for Mac and Windows from our own tiles. Embedding
+  MapLibre passes with conditions on macOS, at about +85–115 MiB for an inline map. ⚠ Windows is
+  untested.
 - [`proposals/ios-apple-maps-option.md`](proposals/ios-apple-maps-option.md) —
   **v1.6, ACCEPTED + BUILT 2026-08-13 (AM-1…AM-5a).** MapKit is a *user-elected* renderer on
   iOS, off by default; the rule it narrows rejected MapKit **as the renderer** —
   the option shape was never argued. ⚠⚠ It is licensed **only** behind the
-  `MapRendererControl` election, for the three heroes (D6), and the election is per **app**,
+  `MapRendererControl` election, for the three heroes and their full-screen route (D6), and the election is per **app**,
   not per device (D9 — route-1 sandboxes). The A35 amendment landed with AM-2: sub-clause (f),
   T-MR-05, surface #18. ⭐ Two facts reopened it: **D10 made our own tile plane
   egress per-view too** (streamed-by-default; the categorical "one download, then zero egress"

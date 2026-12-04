@@ -48,7 +48,19 @@ data class CollectionsPeopleRow(
     val failure: String? = null,
     /** *People*, or *People & pets* while pet recognition is on here (`photos-pets.md` PT-D3). */
     val title: String = CollectionSection.PEOPLE.title,
-)
+    /**
+     * The setup page [statusLine] can send the user to, or `null` (`control-settings-topics.md` ST-2).
+     * ⚠ Only with a status line, so a button never floats without its reason.
+     */
+    val setup: org.tenshu.core.common.app.SettingsTopic? = null,
+) {
+    /** Whether there is a setup page to offer. ⚠ For Swift, which does not see [setup]'s type. */
+    val hasSetup: Boolean get() = setup != null
+
+    /** The feature [setup] opens, for a shell that navigates in-app (iOS); `null` opens the Models list. */
+    val setupCapability: org.tenshu.inference.InferenceCapability?
+        get() = app.tenshu.photos.ui.setup.ModelSetup.capabilityOf(setup)
+}
 
 /** PT-D3: the People row's and page's title — *People & pets* only while pet recognition is on here. */
 fun peopleTitle(state: CollectionsUiState): String =
@@ -239,6 +251,16 @@ sealed interface CollectionsLayout {
                 people = if (state.people.isNotEmpty() || peopleLine != null || peopleFailure != null || peoplePending) {
                     CollectionsPeopleRow(
                         statusLine = if (peopleFailure != null) null else peopleLine,
+                        // ⚠ Not while the face model is being prepared: the line then says it will be
+                        // ready, and a button to download it would ask for one the phone already has.
+                        setup = if (
+                            peopleFailure != null || peopleLine == null ||
+                            (faceModelPending && (state.peopleStatus as? PeopleStatus.Unavailable)?.reason == FaceGroupsUnavailable.Reasons.NO_BACKEND)
+                        ) {
+                            null
+                        } else {
+                            app.tenshu.photos.ui.setup.ModelSetup.forPeople(state.peopleStatus, groupingRunsHere, modelsSwitch)
+                        },
                         people = state.people.take(ROW_LIMIT),
                         viewAll = state.people.isNotEmpty(),
                         pending = peoplePending,

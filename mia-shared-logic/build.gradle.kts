@@ -43,6 +43,9 @@ kotlin {
                 // `ControlReachability` for the shell's Control-unavailable surface (ADR 0025).
                 // `api`, since the reason type appears in `MiaReachability`'s signature.
                 api(project(":app-reachability"))
+                // §26: a turn reads the pull-fence row, so a fenced device says it is behind.
+                implementation(project(":sync-service"))
+                implementation(project(":sync-service-client"))
                 implementation(libs.kotlinx.coroutines)
                 implementation(libs.kotlinx.datetime)
             }

@@ -50,7 +50,8 @@
   },
   "block1": {
     "heading": "Vos applis. Vos données. Votre contrôle.",
-    "lede": "Tenshu est un écosystème d’applications open source dont vous gardez le contrôle.",
+    "lede": "Tenshu est un écosystème d’applications dont vous gardez le contrôle.",
+    "ledeTags": "Chiffré de bout en bout · Open source",
     "ledeLine2": "La confidentialité par défaut.",
     "learnMore": "En savoir plus",
     "appsLabel": "Apps Tenshu",
@@ -63,29 +64,65 @@
     "heading": "Comment fonctionnent les géants de la tech aujourd’hui.",
     "body1": "Chaque appli de votre téléphone parle à un serveur. Le serveur garde une copie de tout. Vos photos, vos messages, votre position. Ils peuvent les vendre, entraîner leur IA sur vos données ou les utiliser d’autres manières que vous ne souhaitez peut-être pas, sans même que vous le sachiez.",
     "body2": "Les géants de la tech ont conçu leurs applis et leurs services pour empiéter sur votre vie privée par défaut.",
-    "bridge": "Ce qu’il faudrait"
+    "bridge": "Ce qu’il faudrait",
+    "labels": {
+      "phone": "Votre téléphone",
+      "cloud": "Votre fournisseur cloud",
+      "computer": "Votre ordinateur"
+    }
   },
   "block3": {
     "heading": "Ce qu’il faudrait.",
-    "body": "Avec Tenshu, vos applis vous parlent à vous, pas à un serveur. Une appli proxy sur votre appareil fixe les règles pour toutes les applis. Vos données restent chiffrées sur tous vos appareils, et le serveur relais entre eux ne voit jamais que des données chiffrées.",
+    "body1": "Avec Tenshu, vos applis parlent à l’appli Tenshu Control sur votre appareil, pas à un serveur. Control garde toutes vos données synchronisées entre vos appareils, et vous seul en gardez le contrôle.",
+    "body2": "Toute la synchronisation est chiffrée de bout en bout : le serveur relais entre vos appareils ne voit jamais que des données chiffrées.",
+    "labels": {
+      "phone": "Votre téléphone",
+      "relay": "Serveur relais Tenshu",
+      "computer": "Votre ordinateur"
+    },
+    "legend": {
+      "control": {
+        "name": "Tenshu Control",
+        "body": "Garde toutes vos données synchronisées entre vos appareils. Vos autres applis Tenshu ne parlent qu’à Control."
+      },
+      "drive": {
+        "name": "Tenshu Drive",
+        "body": "Vos fichiers sur tous vos appareils, synchronisés via Tenshu Control."
+      }
+    },
     "bridgeAriaLabel": "Continuer vers votre realm"
   },
   "block4": {
     "heading": "Votre realm.",
     "subhead": "Tout ce qui vous appartient, chiffré sur chacun de vos appareils.",
     "body1": "Vos fichiers, vos photos, vos appareils, et même ce que vous possédez, comme votre stockage : tout cela vit dans un espace privé que Tenshu appelle votre <em>realm</em>. C’est l’image complète de votre vie numérique, et elle n’appartient qu’à vous.",
-    "body2": "Votre realm se synchronise entre vos appareils via le relais de Tenshu, mais seuls vos appareils détiennent les clés. Le relais ne transporte jamais que des données chiffrées. Si les serveurs de Tenshu étaient piratés, il n’y aurait rien à y lire.",
-    "body3": "Vous pouvez ajouter et retirer des appareils de votre realm à tout moment."
-  },
-  "block5": {
-    "heading": "Honnêtes sur les limites.",
-    "body1": "Aucun système n’est parfaitement confidentiel, et nous ne prétendrons pas le contraire. Le relais de Tenshu ne voit jamais vos données, mais il voit des <em>métadonnées</em> : la fréquence de synchronisation de vos appareils, la taille approximative de chaque bloc chiffré et lesquels de vos appareils communiquent entre eux.",
-    "body2": "Tenshu est conçu pour que ce soit tout ce qu’il puisse jamais voir. Partout où Tenshu doit faire tourner un serveur, celui-ci est conçu selon un seul principe : le compromettre ne change rien. Un service Tenshu compromis ne livre que des données chiffrées et des informations de temps. Jamais votre contenu, jamais vos clés. C’est une couche de confort, pas quelque chose à quoi vous devez faire confiance.",
-    "body3": "Nous vous disons exactement ce qui fuit, et concevons chaque partie de Tenshu pour qu’elle en laisse fuir le moins possible. <threatModel>Lire notre modèle de menace.</threatModel>"
+    "points": {
+      "e2ee": {
+        "title": "Chiffré de bout en bout",
+        "summary": "Seuls vos appareils détiennent les clés de vos données.",
+        "body": "Votre realm se synchronise entre vos appareils via le relais de Tenshu, mais seuls vos appareils détiennent les clés. Le relais ne transporte jamais que des données chiffrées."
+      },
+      "servers": {
+        "title": "Serveurs à connaissance nulle",
+        "summary": "Si les serveurs de Tenshu étaient piratés, il n’y aurait rien à y lire.",
+        "body": "Partout où Tenshu doit faire tourner un serveur, celui-ci est conçu selon un seul principe : le compromettre ne change rien. Un service Tenshu compromis ne livre que des données chiffrées et des informations de temps. Jamais votre contenu, jamais vos clés. C’est une couche de confort, pas quelque chose à quoi vous devez faire confiance."
+      },
+      "devices": {
+        "title": "Vos appareils, votre realm",
+        "summary": "Ajoutez ou retirez des appareils à tout moment.",
+        "body": "Vous pouvez ajouter et retirer des appareils de votre realm à tout moment. Un nouvel appareil ne rejoint votre realm que si l’un de vos appareils existants l’approuve : même Tenshu ne peut pas en ajouter un sans vous."
+      },
+      "limits": {
+        "title": "Des limites claires",
+        "summary": "Le relais voit des métadonnées, comme le moment où vos appareils se synchronisent, jamais votre contenu.",
+        "body1": "Aucun système n’est parfaitement confidentiel, et nous ne prétendrons pas le contraire. Le relais de Tenshu ne voit jamais vos données, mais il voit des <em>métadonnées</em> : la fréquence de synchronisation de vos appareils, la taille approximative de chaque bloc chiffré et lesquels de vos appareils communiquent entre eux.",
+        "body2": "Tenshu est conçu pour que ce soit tout ce qu’il puisse jamais voir. Nous vous disons exactement ce qui fuit, et concevons chaque partie de Tenshu pour qu’elle en laisse fuir le moins possible. <threatModel>Lire notre modèle de menace.</threatModel>"
+      }
+    }
   },
   "block6": {
     "heading": "Fonctionne partout.",
-    "lede": "Un seul cœur chiffré de bout en bout, développé une fois et livré sur chacun de vos appareils. Votre realm a le même aspect et fonctionne de la même façon, que vous soyez sur votre téléphone, votre ordinateur portable ou le web.",
+    "lede": "Les mêmes applis et les mêmes données sur votre téléphone, votre ordinateur et le web.",
     "platforms": {
       "android": {
         "name": "Android",
@@ -169,15 +206,24 @@
       }
     }
   },
-  "developers": {
-    "heading": "Créez des applis privées en quelques mois, pas en plusieurs années.",
-    "body1": "Le chiffrement de bout en bout, la synchronisation entre appareils, le partage et la récupération demandent des années de travail pour être bien faits, et c’est pourquoi si peu d’applis les proposent. Les SDK de Tenshu vous fourniront tout cela clés en main, pour Android, iOS, ordinateur et le web, assez simples pour qu’un agent de programmation IA s’en serve aussi facilement que vous.",
-    "body2": "Tout repose sur une idée : tout décrire une seule fois. Vos données, vos services, les autorisations que demande votre appli et le format d’échange découlent tous d’un seul langage, l’IDL Tenshu, au lieu de protobuf ici, de REST là et d’un manifeste d’autorisations qui ne correspond qu’à peu près au code. Ce qu’un utilisateur accorde est donc exactement ce que votre appli peut faire, et Control peut le faire respecter."
-  },
-  "publishing": {
-    "heading": "Publiez partout, digne de confiance partout.",
-    "body1": "Aujourd’hui, une appli atteint ses utilisateurs par l’une de deux boutiques, selon leurs conditions et après leur examen. Tenshu vous offrira plus d’une voie. Depuis la Tenshu App Console, vous publierez une fois et toucherez de nombreux canaux, du Tenshu Store aux boutiques d’applis que vous utilisez déjà.",
-    "body2": "La confiance voyage avec votre appli. Tenshu Rei enregistre qui l’a signée et ce que des évaluateurs indépendants ont confirmé à son sujet, dans des registres ouverts que personne ne contrôle seul. Ainsi, les utilisateurs peuvent faire confiance à votre appli où qu’ils la trouvent, et ce qu’ils achètent dans une boutique peut fonctionner dans une autre."
+  "open": {
+    "heading": "Ouvert et extensible.",
+    "lede": "Tenshu est conçu pour que tout développeur puisse créer des applis privées et les faire connaître sans dépendre d’un seul gardien.",
+    "visionLink": "En savoir plus dans notre vision",
+    "points": {
+      "build": {
+        "title": "Créez des applis privées en quelques mois, pas en plusieurs années.",
+        "summary": "Chiffrement, synchronisation, partage et récupération clés en main.",
+        "body1": "Le chiffrement de bout en bout, la synchronisation entre appareils, le partage et la récupération demandent des années de travail pour être bien faits, et c’est pourquoi si peu d’applis les proposent. Les SDK de Tenshu vous fourniront tout cela clés en main, pour Android, iOS, ordinateur et le web, assez simples pour qu’un agent de programmation IA s’en serve aussi facilement que vous.",
+        "body2": "Tout repose sur une idée : tout décrire une seule fois. Vos données, vos services, les autorisations que demande votre appli et le format d’échange découlent tous d’un seul langage, l’IDL Tenshu, au lieu de protobuf ici, de REST là et d’un manifeste d’autorisations qui ne correspond qu’à peu près au code. Ce qu’un utilisateur accorde est donc exactement ce que votre appli peut faire, et Control peut le faire respecter."
+      },
+      "publish": {
+        "title": "Publiez partout, digne de confiance partout.",
+        "summary": "Publiez une fois dans de nombreuses boutiques, avec une confiance qui voyage avec votre appli.",
+        "body1": "Aujourd’hui, une appli atteint ses utilisateurs par l’une de deux boutiques, selon leurs conditions et après leur examen. Tenshu vous offrira plus d’une voie. Depuis la Tenshu App Console, vous publierez une fois et toucherez de nombreux canaux, du Tenshu Store aux boutiques d’applis que vous utilisez déjà.",
+        "body2": "La confiance voyage avec votre appli. Tenshu Rei enregistre qui l’a signée et ce que des évaluateurs indépendants ont confirmé à son sujet, dans des registres ouverts que personne ne contrôle seul. Ainsi, les utilisateurs peuvent faire confiance à votre appli où qu’ils la trouvent, et ce qu’ils achètent dans une boutique peut fonctionner dans une autre."
+      }
+    }
   },
   "block8": {
     "heading": "Du matériel dédié.",

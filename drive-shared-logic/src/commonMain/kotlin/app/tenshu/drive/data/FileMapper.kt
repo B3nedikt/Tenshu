@@ -30,6 +30,15 @@ import org.tenshu.core.time.Instant
 import kotlin.math.log10
 import kotlin.math.pow
 
+/**
+ * A folder's child count in English: *"1 item"*, *"3 items"*.
+ *
+ * ⚠ "items", never "files": `Folder.FileCount` counts every direct child, subfolders included, so
+ * a folder holding one subfolder read "1 files". Telling folders from files would need a second
+ * proxy-side count; "items" is true of any mix.
+ */
+fun folderItemCountLine(count: Long): String = if (count == 1L) "1 item" else "$count items"
+
 class FileMapper {
 
     fun map(file: Entity<File>): FileModel {
@@ -49,9 +58,9 @@ class FileMapper {
                     // ships every child entity just for `.size` (a full-array
                     // deserialisation per folder row + the whole child list
                     // over IPC).
-                    // ⚠ English, for SwiftUI only (drive-ios reads `subLine`). Compose words the
-                    // count from [childCount] in the app's language (`FileUiModel.supportingText`).
-                    subLine = "$childCount files",
+                    // ⚠ English, and only a fallback: Compose words the count from [childCount] in
+                    // the app's language (`FileUiModel.supportingText`), and so does drive-ios.
+                    subLine = folderItemCountLine(childCount),
                     previewIcon = FileIcon.Folder,
                     childCount = childCount,
                 )

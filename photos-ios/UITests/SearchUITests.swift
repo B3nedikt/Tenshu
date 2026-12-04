@@ -132,8 +132,11 @@ final class SearchUITests: XCTestCase {
         XCTAssertTrue(tile(40).waitForExistence(timeout: 10), "precondition: #40 is a result")
         tile(40).tap()
         XCTAssertTrue(app.descendants(matching: .any)["viewerPhoto"].waitForExistence(timeout: 10))
-        app.buttons["More"].tap()
-        app.buttons["Move to Trash"].tap()
+        // ⚠ The viewer's trash is the bottom bar's Bin (ED-D7), not an item in More.
+        let bin = app.buttons["Bin"]
+        expectation(for: NSPredicate(format: "exists == true AND enabled == true"), evaluatedWith: bin)
+        waitForExpectations(timeout: 10)
+        bin.tap()
         // The viewer closes on a trash that happened, and the results re-read.
         XCTAssertTrue(tile(41).waitForExistence(timeout: 10), "back on the results")
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: tile(40))

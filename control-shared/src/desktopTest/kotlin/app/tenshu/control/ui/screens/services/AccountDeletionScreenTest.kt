@@ -42,7 +42,7 @@ class AccountDeletionScreenTest {
 
         composeTestRule.onNodeWithText("scheduled for permanent deletion after a 30-day grace period", substring = true).performScrollTo()
         composeTestRule.onNodeWithText("Kept: your invoices", substring = true).performScrollTo()
-        composeTestRule.onNodeWithText("Not touched: anything on your own devices", substring = true).performScrollTo()
+        composeTestRule.onNodeWithText("Not touched: your own files on your devices", substring = true).performScrollTo()
         composeTestRule.onNodeWithText("Apple's App Store", substring = true).performScrollTo()
         composeTestRule.onNodeWithText("Deleting your account is permanent and cannot be undone.").performScrollTo()
         composeTestRule.onNodeWithText("Delete my account").assertDoesNotExist()
@@ -83,6 +83,36 @@ class AccountDeletionScreenTest {
         composeTestRule.onNodeWithText("Your account has been deleted.").performScrollTo()
         composeTestRule.onNodeWithText("scheduled for deletion after a 30-day grace period", substring = true).performScrollTo()
         composeTestRule.onNodeWithText("Delete my account").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFolderThatCouldNotBeLeft_isSaid_andOnlyThen() {
+        show(AccountDeletionUiState(step = AccountDeletionStep.Deleted))
+        composeTestRule.onNodeWithText("could not be left", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("could not check", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun anUncheckedList_isSaidAsSuch_notAsAFailedLeave() {
+        show(AccountDeletionUiState(step = AccountDeletionStep.Deleted, sharedFolders = SharedFolderExit.NotChecked))
+        composeTestRule.onNodeWithText("could not check which shared folders you had joined", substring = true)
+            .performScrollTo()
+        composeTestRule.onNodeWithText("Some folders shared with you could not be left", substring = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun aFolderThatCouldNotBeLeft_isSaidOnTheDoneStep() {
+        show(AccountDeletionUiState(step = AccountDeletionStep.Deleted, sharedFolders = SharedFolderExit.SomeNotLeft))
+        composeTestRule.onNodeWithText("Some folders shared with you could not be left", substring = true).performScrollTo()
+    }
+
+    @Test
+    fun theExplanationSaysWhatHappensToSharedFolders() {
+        show(AccountDeletionUiState())
+        composeTestRule.onNodeWithText("Folders other people share with you: you leave them", substring = true)
+            .performScrollTo()
+        composeTestRule.onNodeWithText("Folders you share with other people", substring = true).performScrollTo()
     }
 
     @Test

@@ -11,8 +11,8 @@ import TenshuSdk
 // whole cost of the feature and it is why the switch exists. It does not change custody: no
 // coordinate reaches the relay under either renderer, and House Rule #1 is untouched.
 //
-// ⚠ D6 bounds this to the three heroes. MapKit does not become the region picker, does not gain
-// pan/zoom where MapLibre has it disabled, and does not grow an Explore/Navigate surface.
+// ⚠ D6 bounds this to the three heroes and the full-screen route they open. MapKit does not become
+// the region picker and does not grow an Explore/Navigate surface.
 
 /// An `MKMapView` that reports its own layout passes.
 ///
@@ -189,6 +189,67 @@ struct MapKitRouteMap: UIViewRepresentable {
 
         private static func sameCoord(_ a: BasemapCoord, _ b: BasemapCoord) -> Bool {
             abs(a.latitude - b.latitude) < 1e-9 && abs(a.longitude - b.longitude) < 1e-9
+        }
+    }
+}
+
+/// The elected route hero with a way into the full-screen map. The hero itself stays gesture-free,
+/// because a pannable map would fight the detail page's scroll.
+struct MapKitExpandableRoute: View {
+
+    let route: [BasemapCoord]
+    let colorHex: String
+    @State private var isExpanded = false
+
+    var body: some View {
+        MapKitRouteMap(route: route, colorHex: colorHex, interactive: false)
+            // Top-trailing: MapKit's logo and Legal link sit along the bottom and may not be obscured.
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    isExpanded = true
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.footnote.weight(.semibold))
+                        .padding(9)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .padding(8)
+                .accessibilityLabel(Text("Open full-screen map"))
+            }
+            .fullScreenCover(isPresented: $isExpanded) {
+                MapKitRouteFullScreen(route: route, colorHex: colorHex)
+            }
+    }
+}
+
+/// The elected **full-screen** route: a live, pannable `MKMapView` (`ios-apple-maps-option.md` D6).
+///
+/// ⚠⚠ It re-reads the election, so revoking closes it and tears the view down rather than leaving an
+/// Apple map open behind a choice the user has taken back.
+struct MapKitRouteFullScreen: View {
+
+    let route: [BasemapCoord]
+    let colorHex: String
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var election = MapRendererControl.shared
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if election.renderer == .mapKit {
+                    MapKitRouteMap(route: route, colorHex: colorHex, interactive: true)
+                        .ignoresSafeArea(edges: .bottom)
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .onChange(of: election.renderer) { renderer in
+            if renderer != .mapKit { dismiss() }
         }
     }
 }

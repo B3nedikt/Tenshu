@@ -135,6 +135,8 @@ kotlin {
                 implementation(libs.documentfile)
                 // androidx.core.content.FileProvider for "open in another app" (D3).
                 implementation(libs.core.ktx)
+                // The system "save as" flow for a shared file (FileSaver.android.kt).
+                implementation(libs.activity.compose)
                 // Phase 2c — the in-Drive background backup worker (WorkManager).
                 implementation(libs.androidx.work.runtime)
             }
@@ -161,6 +163,9 @@ kotlin {
                 implementation(project(":core-test-utils"))
                 implementation(project(":viewmodel-test-utils"))
                 implementation(project(":control-shared"))
+                // The integration harness composes its proxy's operation factories by hand, and
+                // file search now reaches `photosLike` (`PictureSearchIntegrationTest`).
+                implementation(project(":inference-service-proxy"))
                 implementation(compose.desktop.uiTestJUnit4)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.coroutines.test)

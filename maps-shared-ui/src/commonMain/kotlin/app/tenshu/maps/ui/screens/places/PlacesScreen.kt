@@ -1,6 +1,5 @@
 package app.tenshu.maps.ui.screens.places
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
@@ -36,10 +34,8 @@ import androidx.compose.ui.unit.sp
 import app.tenshu.maps.model.Place
 import app.tenshu.maps.model.Reason
 import app.tenshu.maps.shared.resources.Res
-import app.tenshu.maps.shared.resources.maps_action_dismiss
 import app.tenshu.maps.shared.resources.maps_action_save
 import app.tenshu.maps.shared.resources.maps_action_saved
-import app.tenshu.maps.shared.resources.maps_add_a_place
 import app.tenshu.maps.shared.resources.maps_contribute_add_body
 import app.tenshu.maps.shared.resources.maps_contribute_add_title
 import app.tenshu.maps.shared.resources.maps_contribute_blurb
@@ -49,10 +45,9 @@ import app.tenshu.maps.shared.resources.maps_contribute_report_body
 import app.tenshu.maps.shared.resources.maps_contribute_report_title
 import app.tenshu.maps.shared.resources.maps_contribute_your_contributions
 import app.tenshu.maps.shared.resources.maps_for_you_blurb
-import app.tenshu.maps.shared.resources.maps_new_list
 import app.tenshu.maps.shared.resources.maps_places_count_one
 import app.tenshu.maps.shared.resources.maps_places_count_other
-import app.tenshu.maps.shared.resources.maps_search_cd
+import app.tenshu.maps.shared.resources.maps_saved_empty
 import app.tenshu.maps.shared.resources.maps_settings_cd
 import app.tenshu.maps.shared.resources.maps_tab_contribute
 import app.tenshu.maps.shared.resources.maps_tab_for_you
@@ -60,6 +55,7 @@ import app.tenshu.maps.shared.resources.maps_tab_saved
 import app.tenshu.maps.shared.resources.maps_tab_yours
 import app.tenshu.maps.shared.resources.maps_title
 import app.tenshu.maps.shared.resources.maps_yours_blurb
+import app.tenshu.maps.shared.resources.maps_yours_empty
 import app.tenshu.maps.ui.components.CategoryAvatar
 import app.tenshu.maps.ui.components.Eyebrow
 import app.tenshu.maps.ui.components.LabelChip
@@ -119,7 +115,7 @@ fun PlacesScreen(
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.m),
             ) {
                 when (state.tab) {
-                    MapsTab.Yours -> YourPlacesTab(state.yours, today, onOpenPlace)
+                    MapsTab.Yours -> YourPlacesTab(state.yours, state.emptyIsReal, today, onOpenPlace)
                     MapsTab.Saved -> SavedTab(state, today, onOpenPlace) { id, saved -> viewModel.setSaved(id, saved) }
                     MapsTab.ForYou -> ForYouTab(state.recommended) { id, saved -> viewModel.setSaved(id, saved) }
                     MapsTab.Contribute -> ContributeTab()
@@ -142,11 +138,10 @@ private fun MapsTopBar(onOpenRegions: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        // Search is gated on P4 geocoding (D4); settings opens the offline-region picker
+        // No search button: world search waits on forward geocoding (maps-app.md D4 / Ph10) and
+        // local search is not built here, and a button that does nothing is worse than none
+        // (control-cross-app-open.md CO-D7). Settings opens the offline-region picker
         // (maps-region-delivery.md D5 — Maps owns the picker).
-        IconButton(onClick = {}) {
-            Icon(MapsIcons.search, contentDescription = stringResource(Res.string.maps_search_cd), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         IconButton(onClick = onOpenRegions) {
             Icon(MapsIcons.settings, contentDescription = stringResource(Res.string.maps_settings_cd), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -154,8 +149,13 @@ private fun MapsTopBar(onOpenRegions: () -> Unit) {
 }
 
 @Composable
-private fun YourPlacesTab(places: List<Place>, today: LocalDate, onOpenPlace: (String) -> Unit) {
+private fun YourPlacesTab(places: List<Place>, emptyIsReal: Boolean, today: LocalDate, onOpenPlace: (String) -> Unit) {
     Blurb(stringResource(Res.string.maps_yours_blurb))
+    // No "Add a place" row: a place is minted by Timeline's capture and `PlaceReconciler`, not by
+    // hand (maps-app.md, web decision 2), so an empty tab says where places come from instead.
+    // ⚠ Only once a read succeeded: before it, or with Control unreachable, the list is empty because
+    // nothing could be read, and "no places yet" would be false (the shell's banner says why).
+    if (places.isEmpty() && emptyIsReal) EmptyNote(stringResource(Res.string.maps_yours_empty))
     places.forEach { place ->
         MapsCard(Modifier.clickable { onOpenPlace(place.id) }) {
             Row(
@@ -181,7 +181,6 @@ private fun YourPlacesTab(places: List<Place>, today: LocalDate, onOpenPlace: (S
             }
         }
     }
-    AddRow(stringResource(Res.string.maps_add_a_place))
 }
 
 @Composable
@@ -191,6 +190,11 @@ private fun SavedTab(
     onOpenPlace: (String) -> Unit,
     onToggleSaved: (String, Boolean) -> Unit,
 ) {
+    // No "New list" row: `:place-service` carries no saved field, so the real store has no list
+    // to add to (`PlaceProjectionRepository.setSaved` is a documented no-op).
+    if (state.savedLists.isEmpty() && state.saved.isEmpty() && state.emptyIsReal) {
+        EmptyNote(stringResource(Res.string.maps_saved_empty))
+    }
     state.savedLists.forEach { list ->
         val items = state.saved.filter { it.savedList == list.id }
         SectionLabel(
@@ -219,7 +223,6 @@ private fun SavedTab(
             }
         }
     }
-    AddRow(stringResource(Res.string.maps_new_list))
 }
 
 @Composable
@@ -254,7 +257,8 @@ private fun RecommendedCard(place: Place, onSave: () -> Unit) {
                             modifier = Modifier.padding(start = MaterialTheme.spacing.xs),
                         )
                     }
-                    OutlinedButton(onClick = {}) { Text(stringResource(Res.string.maps_action_dismiss)) }
+                    // No Dismiss: nothing stores a dismissal, so it could only hide the card until the
+                    // list next emits (control-cross-app-open.md CO-D7; maps-app.md §4.4).
                 }
             }
         }
@@ -304,11 +308,12 @@ private fun ContributeAction(icon: androidx.compose.ui.graphics.vector.ImageVect
                     Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
+            // ⚠ No chevron: the flow behind it is not built (D3), so the card describes what is coming
+            // and must not look like something to tap.
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(MapsIcons.chevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -319,18 +324,13 @@ private fun Blurb(text: String) {
 }
 
 @Composable
-private fun AddRow(label: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = MaterialTheme.spacing.s),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.m),
-    ) {
-        Box(
-            Modifier.size(44.dp).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(MapsIcons.plus, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        }
-        Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+private fun EmptyNote(text: String) {
+    MapsCard {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(MaterialTheme.spacing.m),
+        )
     }
 }

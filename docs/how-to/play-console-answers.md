@@ -863,8 +863,10 @@ Where each secret lives — and nowhere else:
 |---|---|---|
 | Google review address | `commerce-review-address-google` | `deploy.env`, Play Console App access |
 | Apple review address | `commerce-review-address-apple` | `deploy.env`, App Store Connect App Review Information |
+| Microsoft review address | `commerce-review-address-microsoft` | `deploy.env`, Partner Center certification notes |
 | Google code (6 digits) | `commerce-review-signin-code-google` | Play Console App access — **never the box** |
 | Apple code (6 digits) | `commerce-review-signin-code-apple` | App Store Connect — **never the box** |
+| Microsoft code (6 digits) | `commerce-review-signin-code-microsoft` | Partner Center certification notes — **never the box** |
 | HMAC key | `commerce-review-signin-hmac-key` | `deploy.env` |
 
 ⚠⚠ Never paste an address, a code or the key into a terminal transcript, a commit, an issue, `store/`
@@ -957,6 +959,8 @@ cloud-init writes them only on first boot, and whatever you set there lands in t
 (§0.10, §1): username the Google address, password the Google code. App Store Connect → the
 version's App Review Information → Sign-in required: user name the Apple address, password the Apple
 code (`app-store-release.md` §5.2).
+
+**Microsoft** has no private sign-in field: its address and code go into the certification notes of the submission, replacing `<DEMO EMAIL>` and `<DEMO CODE>` there and never in `store/<app>/windows/`. It gets its own pair so that it can be rotated without touching App Review.
 
 **Rotate** periodically (say yearly) and **at once after a suspected leak** of a code (a store-side
 incident) — a code, not the address, unless the address leaked too: repeat step 3 for the affected

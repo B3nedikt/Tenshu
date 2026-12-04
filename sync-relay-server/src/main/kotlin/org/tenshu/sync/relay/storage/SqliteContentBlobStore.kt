@@ -21,7 +21,26 @@ class SqliteContentBlobStore(
 
     private fun blobKey(ownerId: String, ref: String): String = "$ownerId/$ref"
 
-    override fun put(ownerId: String, ref: String, ciphertext: ByteArray, nowMs: Long) {
+    /**
+     * Whether [mayReplace] refuses the bytes at [ref]. Called under the write lock, before the dequeue,
+     * so a refused PUT neither revives a ref queued for deletion nor refreshes its liveness.
+     *
+     * ⚠ Asks the [BlobStore], not the index: `get` serves whatever bytes exist, including a blob whose
+     * index row a crash or a failed delete left behind.
+     */
+    private fun refused(ownerId: String, ref: String, mayReplace: ((ByteArray) -> Boolean)?): Boolean {
+        if (mayReplace == null) return false
+        val stored = blobs.get(blobKey(ownerId, ref)) ?: return false
+        return !mayReplace(stored)
+    }
+
+    override fun put(
+        ownerId: String,
+        ref: String,
+        ciphertext: ByteArray,
+        nowMs: Long,
+        mayReplace: ((stored: ByteArray) -> Boolean)?,
+    ): ContentBlobRegistry.PutResult {
         // Bytes first (idempotent overwrite — content-addressed), then the index. A crash
         // between leaves at worst an orphan file (never an index row without bytes). ⚠ Nothing
         // reclaims it: `BlobStore` has no enumeration call by design (GC works off the SQL
@@ -29,10 +48,14 @@ class SqliteContentBlobStore(
         // ⚠⚠ Both under the lock, as in [putWithinQuota]: `ContentReclaimJob.drain` deletes bytes
         // while HOLDING it, so a PUT whose bytes landed outside it could be deleted by a drain that
         // then lets this index row commit — a row with no bytes behind it.
-        db.withConnection { conn ->
+        return db.withConnection { conn ->
+            if (refused(ownerId, ref, mayReplace)) {
+                return@withConnection ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE
+            }
             dequeue(conn, ownerId, ref)
             blobs.put(blobKey(ownerId, ref), ciphertext)
             upsertIndex(conn, ownerId, ref, ciphertext.size.toLong(), nowMs)
+            ContentBlobRegistry.PutResult.STORED
         }
     }
 
@@ -42,8 +65,12 @@ class SqliteContentBlobStore(
         ciphertext: ByteArray,
         quotaBytes: Long,
         nowMs: Long,
+        mayReplace: ((stored: ByteArray) -> Boolean)?,
     ): ContentBlobRegistry.PutResult {
         return db.withConnection { conn ->
+            if (refused(ownerId, ref, mayReplace)) {
+                return@withConnection ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE
+            }
             // Whole check-and-store runs under the single write lock, so no concurrent PUT/GC can
             // change the owner's total between the SUM and the upsert — the durable backend is
             // race-free where the in-memory one tolerates a bounded overshoot.

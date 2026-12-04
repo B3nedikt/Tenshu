@@ -40,6 +40,8 @@ class FakeContactsRepository(
         ),
     ),
     private val pendingRedemptions: List<PendingRedemptionModel> = emptyList(),
+    /** Photos on the user's own cards, by `personId` — the Share screen's avatars. */
+    private val photos: Map<String, ByteArray> = emptyMap(),
 ) : ContactsRepository {
 
     val invitesFlow: MutableStateFlow<List<ContactInviteModel>> = MutableStateFlow(invites)
@@ -76,6 +78,9 @@ class FakeContactsRepository(
 
     override suspend fun connectedContacts(): RepositoryResult<List<ContactModel>> =
         RepositoryResult.Success(contacts)
+
+    override suspend fun contactPhotos(personIds: Set<String>): RepositoryResult<Map<String, ByteArray>> =
+        RepositoryResult.Success(photos.filterKeys { it in personIds })
 
     override suspend fun revokeInvite(inviteId: String): RepositoryResult<Unit> {
         revoked += inviteId

@@ -123,6 +123,10 @@ import org.tenshu.core.resolve
 import org.tenshu.file.client.asksForHeroByName
 import org.tenshu.file.client.fileService
 import org.tenshu.inference.FaceGroupsUnavailable
+import org.tenshu.inference.renamePerson
+import org.tenshu.contact.Person
+import org.tenshu.contact.client.contactService
+import org.tenshu.contact.displayName
 import org.tenshu.inference.INDEX_MARKER_LABEL
 import org.tenshu.inference.MediaLabel
 import org.tenshu.inference.SemanticSearchUnavailable
@@ -1701,6 +1705,26 @@ class TenshuPhotosRepository(
     /** Pets PT-3d: [nameFaceGroup]'s chunking and verdicts over `namePetGroup` (A40's second realm write). */
     override suspend fun namePetGroup(filePaths: List<String>, name: String): NamingOutcome =
         nameInChunks(filePaths, name) { chunk, typed -> client.inferenceService.namePetGroup(chunk, typed) }
+
+    override suspend fun renamePerson(from: String, to: String): NamingOutcome =
+        when (val result = client.inferenceService.renamePerson(from, to)) {
+            // ⚠ The op answers how many photographs still carry the old name: 0 is done.
+            is TResult.Success -> if ((result.value?.get() ?: 0L) == 0L) NamingOutcome.Saved else NamingOutcome.PartiallySaved
+            else -> {
+                val error = (result as? TResult.Failure<*>)?.error
+                if (error is FaceGroupsUnavailable && error.reason.get() == FaceGroupsUnavailable.Reasons.NO_CONSENT) {
+                    NamingOutcome.NoConsent
+                } else {
+                    NamingOutcome.Failed
+                }
+            }
+        }
+
+    override suspend fun contactNames(): List<String>? =
+        when (val read = client.contactService.persons.select { fields(Person.Field.DISPLAY_NAME) }.getAll()) {
+            is TResult.Success -> read.value?.toList().orEmpty().map { it.displayName.get() }
+            else -> null
+        }
 
     private suspend fun nameInChunks(
         filePaths: List<String>,

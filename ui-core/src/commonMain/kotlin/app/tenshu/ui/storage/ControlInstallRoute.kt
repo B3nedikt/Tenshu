@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 
 /**
  * Where a user with no Tenshu Control is sent to get one — the *install* route, as distinct from
- * `rememberControlServicesLauncher`'s *launch* route (`ADR 0025` §Decision 6).
+ * `rememberControlLauncher`'s *launch* route (`ADR 0025` §Decision 6).
  *
  * ## ⚠⚠ Three answers, because "no link" means two different things
  *

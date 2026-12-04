@@ -7,6 +7,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
@@ -16,7 +17,7 @@ import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
 import kotlinx.serialization.Serializable
 import org.tenshu.core.Data
-import org.tenshu.core.GenericError
+import org.tenshu.core.InternalError
 import org.tenshu.core.TResult
 import org.tenshu.core.core.TContext
 import org.tenshu.sync.common.ShareRelayClient
@@ -85,13 +86,13 @@ class RestShareRelayClient(
             } else {
                 TResult.Failure.create(
                     context,
-                    GenericError.create(context, "Share POST error: ${response.status}")
+                    refused("Share POST", response)
                 )
             }
         } catch (e: Exception) {
             TResult.Failure.create(
                 context,
-                GenericError.create(context, e.message ?: "Network error")
+                unreachable(e)
             )
         }
     }
@@ -118,13 +119,13 @@ class RestShareRelayClient(
             } else {
                 TResult.Failure.create(
                     context,
-                    GenericError.create(context, "Share chunk PUT error: ${response.status}")
+                    refused("Share chunk PUT", response)
                 )
             }
         } catch (e: Exception) {
             TResult.Failure.create(
                 context,
-                GenericError.create(context, e.message ?: "Network error")
+                unreachable(e)
             )
         }
     }
@@ -145,16 +146,30 @@ class RestShareRelayClient(
             } else {
                 TResult.Failure.create(
                     context,
-                    GenericError.create(context, "Share DELETE error: ${response.status}")
+                    refused("Share DELETE", response)
                 )
             }
         } catch (e: Exception) {
             TResult.Failure.create(
                 context,
-                GenericError.create(context, e.message ?: "Network error")
+                unreachable(e)
             )
         }
     }
+
+    /**
+     * A relay refusal, as an [InternalError] so the error recorder keeps the status and the relay's
+     * reason (it drops a `GenericError`'s message by design). A share that failed with nothing but
+     * `error_generic` on the phone and an empty Errors row could not be diagnosed without this.
+     */
+    private suspend fun refused(verb: String, response: HttpResponse): InternalError {
+        val reason = runCatching { response.bodyAsText().take(MAX_REASON_CHARS) }.getOrNull().orEmpty()
+        return InternalError.create(context, "$verb refused: ${response.status} $reason".trimEnd())
+    }
+
+    /** A request that never got an answer (offline, TLS, timeout), with the exception's class. */
+    private fun unreachable(e: Exception): InternalError =
+        InternalError.create(context, "Share request failed: ${e::class.simpleName}: ${e.message}")
 
     /** Streams the chunk ciphertext without an intermediate serializer copy. */
     private class ChunkBody(private val bytes: ByteArray) : OutgoingContent.WriteChannelContent() {
@@ -171,6 +186,10 @@ class RestShareRelayClient(
      * exactly (field names + nullability). Kept private here — the public
      * surface is [ShareRelayClient.ShareDescriptor]; this is the JSON projection.
      */
+    private companion object {
+        const val MAX_REASON_CHARS = 200
+    }
+
     @Serializable
     private data class CreateShareRequest(
         val shareId: String,

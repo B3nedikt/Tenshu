@@ -14,10 +14,9 @@ import java.io.IOException
  * ### Storage layout
  *
  * `<context.filesDir>/.previews/<sha256-hex>__<w>x<h>` — one file per
- * cache entry. The `.previews/` dot-prefix segregates the cache root
- * from user content (`AndroidFileDatabaseImpl` writes user bytes
- * directly under `filesDir`, never inside `.previews/`); the directory
- * is created lazily on first `put`.
+ * cache entry. It sits outside the content root (`AndroidContentRoot`),
+ * so no logical file path can reach it; the directory is created lazily
+ * on first `put`.
  *
  * ### Key encoding
  *

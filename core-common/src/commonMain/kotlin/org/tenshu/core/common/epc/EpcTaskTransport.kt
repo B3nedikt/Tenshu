@@ -51,6 +51,11 @@ class EpcTaskTransport(
     // Nothing to seal: the answer is a local fact about this device, never a frame on the wire.
     override suspend fun controlInstalled(): Boolean? = inner.controlInstalled()
 
+    // Nothing to seal either: a ping carries no payload, and asks the process, not the session.
+    override suspend fun ping(): Boolean? = inner.ping()
+
+    override fun bindPending(): Boolean = inner.bindPending()
+
     override fun sendFile(uri: String) = inner.sendFile(uri)
 
     override var onCallback: ((ByteArray) -> Unit)? = null

@@ -222,8 +222,10 @@ To validate the money path end-to-end, use Stripe **test mode** first (`sk_test_
 1. In the Stripe dashboard (test mode), create two **recurring Prices** — one for Basic, one for
    Premium — and note their `price_…` ids.
 2. Add a **webhook endpoint** → `https://<your-domain>/commerce/webhook/stripe`, subscribed to at least
-   `checkout.session.completed`, `invoice.paid`, and `customer.subscription.deleted`. Copy its signing
-   secret (`whsec_…`).
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `invoice.paid`, and `customer.subscription.deleted`. Copy its
+   signing secret (`whsec_…`). ⚠ The two `async_payment` events matter as soon as a delayed method (SEPA
+   Direct Debit) is enabled: a session grants only once it is paid (threat model T-CB-17).
 3. Set these (tfvars `stripe_*`, or `deploy.env`):
 
    ```dotenv
@@ -366,6 +368,19 @@ it is still valid. Generate a fresh one per request.
 
 ⚠ Both factors failing look identical from outside (one opaque `401`); the server log says which. If
 you are locked out, read the log rather than guessing.
+
+## Rolling commerce back and forward (shared folders, SL-7)
+
+⚠⚠ **After a rollback to an image older than SL-7, purge `realm_closure_due` before rolling forward again:**
+
+```sql
+DELETE FROM realm_closure_due;
+```
+
+The older image's reservation does not clear due rows and its account deletion deletes allowance rows. A share deleted
+under SL-7, taken back by its owner during the rollback and deleted again would otherwise come back due with the
+**first** deletion's time, and be erased although its owner returned in between. The purge fails safe: a share deleted
+before the rollback is then kept, as before SL-7 (`shared-realm-lifecycle.md` §13.9).
 
 ## Still deferred
 

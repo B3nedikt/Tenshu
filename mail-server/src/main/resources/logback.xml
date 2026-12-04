@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Production logging for the mail server. Policy and its reasons: docs/how-to/server-logging.md.
+  The same configuration as the relay's (sync-relay-server/src/main/resources/logback.xml), which
+  carries the full commentary.
+
+  * Without this file logback logs EVERYTHING at DEBUG.
+  * LOG_LEVEL (env, default INFO) sets our own lines and Ktor's application logger (boot lines and
+    the one-line-per-request call log). Third-party libraries stay at WARN.
+  * Any e-mail address in a message or stack trace is masked to `***@domain`.
+  * Ktor's engine logs a request that fails past StatusPages as `<status>: <METHOD> - <path>`, and
+    the path carries a mailbox address, which is a capability. The outer %replace swaps the path in
+    that shape for the literal text `<path>`. MailServerLoggingTest pins it.
+  * ⚠ The regexes avoid `\`, `{`, `}`, `,` and `%`: logback's option parser treats them specially.
+-->
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} - %replace(%replace(%msg){'[A-Za-z0-9._+-]+@([A-Za-z0-9-]+[.][A-Za-z0-9.-]+)', '***@$1'}){': ([A-Z]+) - /[^ ]*', ': $1 - &lt;path&gt;'}%n%replace(%ex){'[A-Za-z0-9._+-]+@([A-Za-z0-9-]+[.][A-Za-z0-9.-]+)', '***@$1'}%nopex</pattern>
+        </encoder>
+    </appender>
+
+    <!-- Our own lines, and Ktor's application logger (boot lines + CallLogging + StatusPages). -->
+    <logger name="org.tenshu" level="${LOG_LEVEL:-INFO}"/>
+    <logger name="io.ktor.server.Application" level="${LOG_LEVEL:-INFO}"/>
+
+    <!-- Third-party: WARN regardless of LOG_LEVEL. -->
+    <logger name="io.ktor" level="WARN"/>
+    <logger name="io.netty" level="WARN"/>
+    <logger name="org.sqlite" level="WARN"/>
+    <logger name="org.xerial" level="WARN"/>
+
+    <root level="${LOG_LEVEL:-INFO}">
+        <appender-ref ref="STDOUT"/>
+    </root>
+</configuration>

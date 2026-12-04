@@ -12,3 +12,5 @@ actual val inAppCheckoutEnabled: Boolean = ANDROID_BILLING_RAIL == BillingRail.S
 actual val billingRail: BillingRail = ANDROID_BILLING_RAIL
 
 actual val faceClusteringRunsHere: Boolean = true
+
+actual val pairingScanHintsSameComputer: Boolean = false

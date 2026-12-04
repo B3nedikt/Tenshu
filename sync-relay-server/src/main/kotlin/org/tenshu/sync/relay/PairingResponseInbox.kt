@@ -179,17 +179,15 @@ class PairingResponseInbox(
     }
 
     /**
-     * Newest `admittedAt` among live (unexpired) responses queuing a registration of [deviceId] into
-     * [ownerId] — `DeviceRevocation` orders a `Device` tombstone against it (see there).
+     * The registrations of [deviceId] into [ownerId] that live (unexpired) responses queue.
+     * ⚠⚠ Not every one orders a removal — `routing/QueuedAdmission.kt` decides which stamps count.
      */
-    fun pendingAdmittedAt(ownerId: String, deviceId: String): HlcStamp? {
+    fun pendingRegistrations(ownerId: String, deviceId: String): List<PendingRegistration> {
         val now = nowMs()
         return live.values
             .filter { now - it.storedAtMs < ttlMs }
             .mapNotNull { it.registration }
             .filter { it.ownerId == ownerId && it.deviceId == deviceId }
-            .mapNotNull { it.admittedAt }
-            .maxOrNull()
     }
 
     /** Live response count — for the bound's tests, not for logic. */

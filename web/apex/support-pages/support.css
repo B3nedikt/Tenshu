@@ -391,6 +391,9 @@ body > footer {
   width: auto;
   min-height: 0;
   margin-inline: 0;
+  /* The phone stands in the middle of its column (appPages.ts gives every platform the same wide
+     one); the Mac window stretches across it (appCarousel.css). */
+  align-items: center;
   /* What the phone shares the window with: the header and the page's top padding above it, its
      control row and the switch's note line under it. */
   --stage-offset: 10rem;
@@ -400,6 +403,13 @@ body > footer {
 }
 .app-hero .hub {
   margin-top: 0;
+}
+/* The Mac and Web sets' window fills the hero's right column (appPages.ts). */
+@media (min-width: 64rem) {
+  .app-hero .hub-stage [data-hub-set="mac"] .hub-device,
+  .app-hero .hub-stage [data-hub-set="web"] .hub-device {
+    width: 100%;
+  }
 }
 /* Without JavaScript the captures sit side by side, with no box around them. */
 .app-hero .hub:not(.is-enhanced) .hub-entry {

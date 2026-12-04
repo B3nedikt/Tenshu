@@ -1,5 +1,9 @@
 package app.tenshu.fit.model
 
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+
 /**
  * Pure chart geometry (Ph1, docs/proposals/fit-app.md D8). The composables in
  * `:fit-shared-ui` (`Ring`, `TrendBars`, `HrChart`, `RoutePath`) are thin Canvas
@@ -128,6 +132,18 @@ object ChartMath {
      */
     fun windowAggregates(aggregates: List<DailyAggregate>, range: ChartRange): List<DailyAggregate> =
         aggregates.sortedBy { it.date }.takeLast(range.days)
+
+    /**
+     * The [count] calendar days ending at [endingOn], oldest first. The store holds only days that
+     * have data, so a day without a row is a real, all-zero day here.
+     */
+    fun calendarDays(aggregates: List<DailyAggregate>, endingOn: LocalDate, count: Int): List<DailyAggregate> {
+        val byDate = aggregates.associateBy { it.date }
+        return (count - 1 downTo 0).map { daysBack ->
+            val date = endingOn.minus(daysBack, DateTimeUnit.DAY)
+            byDate[date] ?: DailyAggregate(date, steps = 0, distanceM = 0, activeEnergyKj = 0, activeMinutes = 0)
+        }
+    }
 
     /** Whole-number daily average over a window; zero for an empty window. */
     fun dailyAverage(values: List<Int>): Int =

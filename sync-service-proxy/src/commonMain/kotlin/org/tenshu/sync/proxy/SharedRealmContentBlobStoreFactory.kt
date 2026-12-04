@@ -33,9 +33,11 @@ fun sharedRealmContentBlobStoreFactory(
     context: TContext,
     @Suppress("UNUSED_PARAMETER") syncManager: SyncManager,
     cryptoManager: SyncCryptoManager,
+    /** ⚠ Required: without it the relay refuses every chunk under `ENTITLEMENT_ENFORCE`. */
+    entitlements: SharedRealmEntitlements,
     nowEpochSec: () -> Long,
 ): (RealmContext) -> ContentBlobStore = { realm ->
-    RestContentBlobStore(
+    val store = RestContentBlobStore(
         baseUrl = baseUrl,
         httpClient = httpClient,
         context = context,
@@ -50,5 +52,7 @@ fun sharedRealmContentBlobStoreFactory(
             },
             nowEpochSec = nowEpochSec,
         ),
+        entitlementProofProvider = { entitlements.proofHeader(realm) },
     )
+    AllowanceGrowingContentBlobStore(store, realm.ownerId, entitlements)
 }

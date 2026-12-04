@@ -65,6 +65,16 @@ fun ExecutionContext.inferenceConsentWithdrawn(capability: InferenceCapability, 
         BooleanAdapter.fromData(readDeviceSettingValue(deviceId, capability.deviceConsent.id)) == false
 
 /**
+ * Has the user **explicitly** switched [capability] off **for the realm** — on any device?
+ *
+ * ⚠⚠ Narrower than [inferenceConsentWithdrawn], for what synced derived rows owe: a device-level
+ * switch-off asks *this device* to stop, and another device may still hold the realm's consent, so
+ * it must not delete rows every device shares. Only an explicit realm `false` does (threat model A48).
+ */
+fun ExecutionContext.inferenceRealmConsentWithdrawn(capability: InferenceCapability): Boolean =
+    BooleanAdapter.fromData(readRealmSettingValue(capability.realmConsent.id)) == false
+
+/**
  * Has the user paused indexing on **this** device (IN-D6 / [org.tenshu.inference.IndexingPaused])?
  *
  * ⚠ Device-scoped, so [deviceId] is required for the same reason `hasInferenceConsent` requires it:

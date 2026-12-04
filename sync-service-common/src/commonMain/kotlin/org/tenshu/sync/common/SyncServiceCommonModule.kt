@@ -48,6 +48,12 @@ import org.tenshu.sync.AcceptSharedRealmGrant
 import org.tenshu.sync.DeclinePendingGrant
 import org.tenshu.sync.PollPendingGrants
 import org.tenshu.sync.RemoveSharedRealmMember
+import org.tenshu.sync.LeaveSharedRealm
+import org.tenshu.sync.GetShareAvailability
+import org.tenshu.sync.RemoveUnavailableShare
+import org.tenshu.sync.ShareAvailability
+import org.tenshu.sync.StopSharingRealm
+import org.tenshu.sync.UndoStopSharingRealm
 import org.tenshu.sync.DeleteBlock
 import org.tenshu.sync.FileChunkRef
 import org.tenshu.sync.FileContentManifestPayload
@@ -539,6 +545,26 @@ val syncServiceCommonModule = tModule {
     operation(GrantSharedRealmMembership.Schema)
     operation(AcceptSharedRealmGrant.Schema)
     operation(RemoveSharedRealmMember.Schema)
+    operation(LeaveSharedRealm.Schema)
+    // SL-7 (`shared-realm-lifecycle.md` §7.2): a member's folder whose owner closed their account.
+    operation(GetShareAvailability.Schema)
+    operation(RemoveUnavailableShare.Schema)
+    // Finding 7 of the share lifecycle's final review: ended member realms, left out of *Shared with me*.
+    operation(org.tenshu.sync.GetEndedSharedRealms.Schema)
+    composite(
+        interfaceClass = ShareAvailability::class,
+        dataSchema = ShareAvailability.Schema,
+        dtoFactory = ::ShareAvailabilityDto,
+    )
+    trait(
+        dataSchema = ShareAvailability.Schema,
+        traitSchema = ShareAvailability.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+    operation(StopSharingRealm.Schema)
+    operation(UndoStopSharingRealm.Schema)
     operation(PollPendingGrants.Schema)
     operation(DeclinePendingGrant.Schema)
     operation(RecoveryClaim.Schema)

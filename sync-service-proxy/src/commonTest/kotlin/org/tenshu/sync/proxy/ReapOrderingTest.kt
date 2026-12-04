@@ -135,7 +135,7 @@ class ReapOrderingTest {
                 ownerId = "user-1",
                 hlc = hlc(atMillis),
                 targetEntityIdHash = id(FOLDER).wireIdIn(syncManager),
-                targetEntityType = File.ID,
+                targetEntityType = TombstoneWireType.NON_DEVICE, // as a peer sends it
             ),
             keys.sharedIdentityKey,
         ),

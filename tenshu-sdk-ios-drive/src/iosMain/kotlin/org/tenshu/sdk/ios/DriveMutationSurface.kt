@@ -5,6 +5,7 @@ import app.tenshu.drive.ui.common.createfolder.CreateFolderDialogViewModel
 import app.tenshu.drive.ui.common.rename.RenameFileDialogViewModel
 import app.tenshu.drive.ui.model.FileUiModel
 import app.tenshu.drive.ui.screens.movepicker.MovePickerViewModel
+import app.tenshu.drive.ui.screens.movepicker.MoveUndoViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.tenshu.core.paging.TenshuPagingPresenter
@@ -44,6 +45,12 @@ object DriveMutationSurface {
      */
     fun movePicker(sourcePath: String, folderPath: String): MoveBound =
         movePicker(DriveReadSurface.installedRepository(), sourcePath, folderPath, CoroutineScope(Dispatchers.Main), Dispatchers.Main)
+
+    /**
+     * *Undo* for a finished move. Held by the Files screen, not the picker: the picker sheet is
+     * dismissed when the move lands, and its scope would cancel the undo part-way.
+     */
+    fun moveUndo(): MoveUndoViewModel = MoveUndoViewModel(DriveReadSurface.installedRepository())
 
     fun movePicker(
         repository: FilesRepository,

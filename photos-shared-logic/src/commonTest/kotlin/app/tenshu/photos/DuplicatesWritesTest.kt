@@ -156,7 +156,7 @@ class DuplicatesWritesTest {
         val group = state.group("h1")
         assertTrue(group.photos[1].path in state.uncertain)
         assertTrue(group.photos.none { state.canKeep(group, it) }, "nothing destructive is offered on this set")
-        assertFalse("tap" in state.heading(group), state.heading(group))
+        assertFalse("Choose" in state.heading(group), state.heading(group))
         // ⚠ And no read unlocks it: a NO from a dropped transport can come before the write commits.
         vm.refresh()
         testScheduler.advanceUntilIdle()
@@ -756,12 +756,12 @@ class DuplicatesWritesTest {
     fun aSetNoCopyOfWhichCanBeChosenDoesNotSayTap() {
         val group = DuplicateGroup("h1", listOf(photo(1, "h1"), photo(2, "h1")), 10)
         val open = DuplicatesUiState(groups = listOf(group), loading = false)
-        assertEquals("2 identical copies — tap the one to keep", open.heading(group))
+        assertEquals("2 identical copies. Choose the one to keep.", open.heading(group))
         // p2's write went unanswered: p2 is locked, and keeping p1 would leave nothing to remove.
         val locked = open.copy(uncertain = setOf(group.photos[1].path))
         assertFalse(locked.canKeep(group, group.photos[0]))
-        assertFalse("tap" in locked.heading(group), locked.heading(group))
+        assertFalse("Choose" in locked.heading(group), locked.heading(group))
         // ⚠ While a write merely RUNS the heading stays — the tiles come back when it ends.
-        assertEquals("2 identical copies — tap the one to keep", open.copy(writing = true).heading(group))
+        assertEquals("2 identical copies. Choose the one to keep.", open.copy(writing = true).heading(group))
     }
 }

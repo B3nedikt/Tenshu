@@ -121,4 +121,27 @@ class CallOutcomeRoutingTest {
         executor.emit?.invoke(CallOutcome.NotConnected)
         assertEquals(true, client.proxyAnswerUnreadable.value)
     }
+
+    /**
+     * An overdue call is routed to [TenshuClient.proxyOverdue] and **nowhere else**: it is not an
+     * answer (no [TenshuClient.proxyAnswered]), and no answer has been read, so the skew latch is
+     * left exactly as it was.
+     */
+    @Test
+    fun anOverdueCallIsItsOwnSignalAndTouchesNothingElse() = runTest {
+        val executor = FakeRemote()
+        val client = clientOn(executor)
+
+        val overdue = async { client.proxyOverdue.first() }
+        val answered = async { client.proxyAnswered.first() }
+        runCurrent()
+        executor.emit?.invoke(CallOutcome.Unintelligible)
+
+        executor.emit?.invoke(CallOutcome.Overdue)
+        runCurrent()
+        assertTrue(overdue.isCompleted, "the overdue call was reported")
+        assertFalse(answered.isCompleted, "an unanswered call is not an answer")
+        assertTrue(client.proxyAnswerUnreadable.value, "nothing was read, so the latch stands")
+        answered.cancel()
+    }
 }

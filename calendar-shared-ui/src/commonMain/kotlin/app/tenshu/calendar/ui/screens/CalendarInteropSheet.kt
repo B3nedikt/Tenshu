@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tenshu.calendar.data.CalendarSummary
@@ -164,7 +163,7 @@ private fun CalendarChooser(
                 subtitle = stringResource(Res.string.calendar_import_into_this),
                 icon = {
                     Box(
-                        Modifier.size(16.dp).clip(CircleShape).background(Color(calendar.colorArgb)),
+                        Modifier.size(16.dp).clip(CircleShape).background(calendarColor(calendar.colorArgb)),
                     )
                 },
             ) { viewModel.chooseCalendar(calendar.calendarId, calendar.name) }

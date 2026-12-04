@@ -59,21 +59,7 @@ fun NativeBridgeServer.registerDataMethods(
 
     register("recentNotifications") { params ->
         val limit = params["limit"]?.toIntOrNull()?.coerceIn(1, MAX_NOTIFICATIONS) ?: DEFAULT_NOTIFICATIONS
-        val client = koin.get<TenshuClient>()
-        val mapper = NotificationMapper()
-        val events = runBlocking {
-            val result = client.notificationService.notifications.flow().first()
-            val notifications = (result as? TResult.Success)?.value?.toList().orEmpty()
-            // No client-side burst fold: the producer coalesces a bulk upload
-            // into one `count`-bearing row, and `mapToEventOrNull` renders it
-            // as the "N files added" event directly
-            // (notification-burst-aggregation.md Slice 1/3).
-            notifications
-                .mapNotNull { mapper.mapToEventOrNull(it) }
-                .sortedByDescending { it.timestamp }
-                .take(limit)
-        }
-        notificationsResult(events)
+        notificationsResult(recentEvents(koin, limit))
     }
 
     register("launchApp") { params ->
@@ -88,6 +74,27 @@ fun NativeBridgeServer.registerDataMethods(
             throw BridgeException("not_found", "no installed app for bundle id $bundleId (appId=$appId)")
         }
         mapOf("launched" to true)
+    }
+}
+
+/**
+ * The newest [limit] events of the notification feed, as `recentNotifications` reports them. Also read
+ * in-process by the Linux tray, which has no bridge client. Blocks on the proxy.
+ */
+fun recentEvents(koin: Koin, limit: Int): List<Event> {
+    val client = koin.get<TenshuClient>()
+    val mapper = NotificationMapper()
+    return runBlocking {
+        val result = client.notificationService.notifications.flow().first()
+        val notifications = (result as? TResult.Success)?.value?.toList().orEmpty()
+        // No client-side burst fold: the producer coalesces a bulk upload
+        // into one `count`-bearing row, and `mapToEventOrNull` renders it
+        // as the "N files added" event directly
+        // (notification-burst-aggregation.md Slice 1/3).
+        notifications
+            .mapNotNull { mapper.mapToEventOrNull(it) }
+            .sortedByDescending { it.timestamp }
+            .take(limit)
     }
 }
 

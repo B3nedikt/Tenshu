@@ -31,11 +31,11 @@ import app.tenshu.contacts.shared.resources.contacts_merge_confirm
 import app.tenshu.contacts.shared.resources.contacts_merge_empty_body
 import app.tenshu.contacts.shared.resources.contacts_merge_empty_title
 import app.tenshu.contacts.shared.resources.contacts_merge_keep_label
-import app.tenshu.contacts.shared.resources.contacts_merge_name_only_note
 import app.tenshu.contacts.shared.resources.contacts_merge_no_undo
 import app.tenshu.contacts.shared.resources.contacts_merge_pair
 import app.tenshu.contacts.shared.resources.contacts_merge_reason_email
 import app.tenshu.contacts.shared.resources.contacts_merge_reason_name
+import app.tenshu.contacts.shared.resources.contacts_merge_reason_name_only
 import app.tenshu.contacts.shared.resources.contacts_merge_reason_phone
 import app.tenshu.contacts.shared.resources.contacts_merge_title
 import app.tenshu.contacts.shared.resources.contacts_dialog_cancel
@@ -149,17 +149,19 @@ private fun CandidateRow(candidate: MergeCandidate, onClick: () -> Unit) {
         // The reason is the whole content of the row: "same name" and "same phone number"
         // deserve very different amounts of the user's trust, and hiding which one fired
         // would make the weakest suggestion look like the strongest.
+        // A name-only match is a question rather than a finding, so it gets its own whole
+        // sentence (`isNameOnly` implies the `SameName` headline): one string to translate, the
+        // same one iOS's `ContactsDuplicatesView` shows.
         supportingText = stringResource(
-            when (candidate.headlineReason) {
-                MergeReason.SharedPhone -> Res.string.contacts_merge_reason_phone
-                MergeReason.SharedEmail -> Res.string.contacts_merge_reason_email
-                MergeReason.SameName -> Res.string.contacts_merge_reason_name
+            when {
+                candidate.isNameOnly -> Res.string.contacts_merge_reason_name_only
+                else -> when (candidate.headlineReason) {
+                    MergeReason.SharedPhone -> Res.string.contacts_merge_reason_phone
+                    MergeReason.SharedEmail -> Res.string.contacts_merge_reason_email
+                    MergeReason.SameName -> Res.string.contacts_merge_reason_name
+                }
             }
-        ) + if (candidate.isNameOnly) {
-            " " + stringResource(Res.string.contacts_merge_name_only_note)
-        } else {
-            ""
-        },
+        ),
         onClick = onClick,
         leadingContent = { Icon(Icons.AutoMirrored.Filled.MergeType, contentDescription = null) },
     )

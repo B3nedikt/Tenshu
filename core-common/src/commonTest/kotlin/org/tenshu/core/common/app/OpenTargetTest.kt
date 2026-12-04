@@ -321,6 +321,113 @@ class OpenTargetTest {
         assertEquals("app.tenshu.timeline", outcome.appId.get())
     }
 
+    @Test
+    fun aTopicGoesToItsPlatformOwnerAndTheHostNeedsNoRegistration() = runTest {
+        // ⚠⚠ Control answers the call, so it is never an `AppRegistration` row: a registration check
+        // would refuse every topic with NOT_INSTALLED_HERE on every device.
+        val proxy = createProxy(backgroundScope)
+        val delivery = RecordingDelivery()
+
+        val outcome = proxy.openTopic(SettingsTopic.Models.toDataId(proxy.tContext), delivery)
+
+        assertEquals(SettingsTopicRoutes.CONTROL_APP_ID, outcome.appId.get())
+        assertEquals(SettingsTopicRoutes.CONTROL_APP_ID, delivery.seenAppId)
+        assertEquals(SettingsTopic.Models, delivery.seenTarget?.let(SettingsTopic::parse))
+    }
+
+    @Test
+    fun aTopicOffTheAllowlistIsNoHandler() = runTest {
+        val proxy = createProxy(backgroundScope)
+        val delivery = RecordingDelivery()
+
+        val error = proxy.openTopicFailing(
+            DataId.StringDataId.create(proxy.tContext, type = SettingsTopic.TYPE, keyValue = "recovery"),
+            delivery,
+        )
+
+        assertEquals(OpenTargetUnavailable.Reasons.NO_HANDLER, error.reason.get())
+        assertNull(delivery.seenAppId)
+    }
+
+    @Test
+    fun aTopicWithNoOwnerOnThisPlatformIsNoHandler() = runTest {
+        // ⚠ iOS until ST-4 and Windows: callers read NO_HANDLER as "use the plain Open Control route".
+        val proxy = createProxy(backgroundScope)
+
+        val error = proxy.openTopicFailing(
+            SettingsTopic.OfflineMaps.toDataId(proxy.tContext),
+            RecordingDelivery(),
+            routes = SettingsTopicRoutes.NONE,
+        )
+
+        assertEquals(OpenTargetUnavailable.Reasons.NO_HANDLER, error.reason.get())
+    }
+
+    @Test
+    fun aCallerThatIsNotInFrontIsRefusedAndNothingIsDelivered() = runTest {
+        // ⚠⚠ CO-D6's gesture rule, enforced for topics: a background app must not raise a page.
+        val proxy = createProxy(backgroundScope)
+        listOf(false, null).forEach { answer ->
+            val delivery = RecordingDelivery()
+
+            val error = proxy.openTopicFailing(
+                SettingsTopic.Storage.toDataId(proxy.tContext),
+                delivery,
+                inFront = answer,
+            )
+
+            assertEquals(OpenTargetUnavailable.Reasons.NOT_PERMITTED, error.reason.get(), "answer $answer")
+            assertNull(delivery.seenAppId, "delivered although the caller's front state was $answer")
+        }
+    }
+
+    @Test
+    fun aTopicOwnedByAnotherAppStillNeedsThatAppHere() = runTest {
+        // ⚠ iOS's shape (ST-4): Photos owns model topics there, and Photos may be absent.
+        val proxy = createProxy(backgroundScope)
+
+        val error = proxy.openTopicFailing(
+            SettingsTopic.Models.toDataId(proxy.tContext),
+            RecordingDelivery(),
+            routes = SettingsTopicRoutes { "app.tenshu.photos" },
+        )
+
+        assertEquals(OpenTargetUnavailable.Reasons.NOT_INSTALLED_HERE, error.reason.get())
+    }
+
+    private suspend fun TestProxy.openTopic(
+        target: DataId,
+        delivery: TargetDelivery?,
+        routes: SettingsTopicRoutes = SettingsTopicRoutes.CONTROL,
+        inFront: Boolean? = true,
+    ): OpenOutcome {
+        val implementation = appOpenTargetImplementationFactory(
+            id = OpenTarget.ID,
+            deviceId = { deviceId },
+            delivery = delivery,
+            topicRoutes = routes,
+            hostAppId = SettingsTopicRoutes.CONTROL_APP_ID,
+            callerInFront = { inFront },
+        ) as AsyncOperationImplementation
+        return implementation.execute<OpenOutcome>(
+            executionContext = executionContext,
+            operationContext = null,
+            implementationFactory = { null },
+            caller = null,
+            params = mapOf(OpenTarget.Params.TARGET to target),
+        )!!
+    }
+
+    private suspend fun TestProxy.openTopicFailing(
+        target: DataId,
+        delivery: TargetDelivery?,
+        routes: SettingsTopicRoutes = SettingsTopicRoutes.CONTROL,
+        inFront: Boolean? = true,
+    ): OpenTargetUnavailable {
+        val thrown = assertFailsWith<TenshuException> { openTopic(target, delivery, routes, inFront) }
+        return thrown.error as OpenTargetUnavailable
+    }
+
     private fun placeId(proxy: TestProxy): DataId = DataId.StringDataId.create(
         context = proxy.tContext,
         type = HandlerTable.PLACE_TYPE,

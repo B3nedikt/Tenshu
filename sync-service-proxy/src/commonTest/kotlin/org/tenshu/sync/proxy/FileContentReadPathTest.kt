@@ -10,8 +10,11 @@ import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.impl.TByteArrayDto
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
+import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
+import org.tenshu.core.common.proxy.RefusedFilePathException
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.core.TComponent
 import org.tenshu.core.core.dataFactory
@@ -23,6 +26,7 @@ import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.sync.common.BlockPayloadEnvelope
 import org.tenshu.sync.common.EnvelopeAuth
+import org.tenshu.sync.DataBlockPayload
 import org.tenshu.sync.FileChunkRef
 import org.tenshu.sync.FileContentManifestPayload
 import org.tenshu.sync.SyncBlock
@@ -32,6 +36,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -91,13 +96,19 @@ class FileContentReadPathTest {
      */
     private class StubPathWriter(private val supported: String) : ExternalPropertyWriter, TComponent {
         val paths = mutableMapOf<String, String>() // entityIdHash -> path
+        var writeFailure: Throwable? = null
+        var writeAttempts = 0
         override fun supports(propertyId: String): Boolean = propertyId == supported
         override fun write(
             executionContext: ExecutionContext,
             targetEntityId: DataId,
             propertyId: String,
             value: Data
-        ) { /* not used by the P2 manifest path */ }
+        ) {
+            // Not used by the P2 manifest path; the inline property path reaches it.
+            writeAttempts++
+            writeFailure?.let { throw it }
+        }
 
         override fun resolveExternalPath(
             executionContext: ExecutionContext,
@@ -330,6 +341,19 @@ class FileContentReadPathTest {
     }
 
     @Test
+    fun aDotSegmentRowsContentIsNotWritten() = runTest {
+        val name = "/a/../m.jpg"
+        val id = emitFile(name, ByteArray(128) { 7 })
+        val manifest = pendingManifestBlocks().map { decodeManifest(it) }
+            .first { it.fileId.get() == id.wireIdIn(senderSync) }
+
+        val written = processor.runCatchingApply(name, manifest)
+
+        assertFalse(written, "nothing may be promoted onto a dot-segment path")
+        assertNull(receiverFiles.readBytes("$name.tenshu-partial"), "no partial left")
+    }
+
+    @Test
     fun tamperedCiphertext_fileDoesNotSurface() = runTest {
         val bytes = ByteArray(chunkSize + 555) { (it and 0xFF).toByte() }
         val id = emitFile("/t.jpg", bytes)
@@ -396,6 +420,149 @@ class FileContentReadPathTest {
         assertFalse(ok, "wrong whole-file hash ⇒ apply fails cleanly")
         assertNull(receiverFiles.readBytes("/w.jpg"))
         assertNull(receiverFiles.readBytes("/w.jpg.tenshu-partial"))
+    }
+
+    // ---- a path the store refuses never stalls ingest ------------------------------------------
+
+    private fun processorOver(files: FileDatabase): SyncProcessor =
+        SyncProcessor(
+            wireIdResolver = WireIdResolver(senderSync),
+            executionContext = receiver.executionContext,
+            syncManager = receiverSync,
+            cryptoManager = receiver.tContext.syncCryptoManager(),
+            tombstoneRegistry = receiverTombstones,
+            manifestApplier = FileContentManifestApplier(
+                syncManager = receiverSync,
+                cryptoManager = receiver.tContext.syncCryptoManager(),
+                fileDatabase = files,
+                contentBlobStore = contentSink,
+            ),
+        )
+
+    private suspend fun manifestFor(name: String, bytes: ByteArray): FileContentManifestPayload {
+        val id = emitFile(name, bytes)
+        return pendingManifestBlocks().map { decodeManifest(it) }
+            .first { it.fileId.get() == id.wireIdIn(senderSync) }
+    }
+
+    /** ⚠⚠ The cleanup may run at any point of a download, and no point may put plaintext back behind it. */
+    @Test
+    fun aDownloadRunningWhenAccessEnds_leavesNoBytes_atAnyPoint() = runTest {
+        // Two chunks: asked before and after each write, and before and after the promote.
+        for (endsAtCheck in 1..6) {
+            val name = "/ended-$endsAtCheck.jpg"
+            val manifest = manifestFor(name, ByteArray(chunkSize + 17) { (it + endsAtCheck).toByte() })
+            val block = deliverEntityAndManifest(name, manifest)
+            var checks = 0
+            var ended = false
+            var writesAfterTheEnd = 0
+            val watching = object : FileDatabase by receiverFiles {
+                override fun writeBytesRange(filePath: String, offset: Long, bytes: ByteArray) {
+                    if (ended) writesAfterTheEnd++
+                    receiverFiles.writeBytesRange(filePath, offset, bytes)
+                }
+
+                override fun moveFile(fromPath: String, toPath: String) {
+                    if (ended) writesAfterTheEnd++
+                    receiverFiles.moveFile(fromPath, toPath)
+                }
+            }
+            val ending = SyncProcessor(
+                wireIdResolver = WireIdResolver(senderSync),
+                executionContext = receiver.executionContext,
+                syncManager = receiverSync,
+                cryptoManager = receiver.tContext.syncCryptoManager(),
+                tombstoneRegistry = receiverTombstones,
+                manifestApplier = FileContentManifestApplier(
+                    syncManager = receiverSync,
+                    cryptoManager = receiver.tContext.syncCryptoManager(),
+                    fileDatabase = watching,
+                    contentBlobStore = contentSink,
+                    hasEnded = { (++checks >= endsAtCheck).also { if (it) ended = true } },
+                ),
+            )
+
+            ending.processSyncBlockAsync(block)
+
+            assertEquals(endsAtCheck, checks, "the download stopped at the check that saw the end")
+            assertNull(receiverFiles.readBytes(name), "no file after check $endsAtCheck")
+            assertNull(receiverFiles.readBytes("$name.tenshu-partial"), "no partial after check $endsAtCheck")
+            // ⚠⚠ The browser's store writes in the background: a write after the end could land after the cleanup.
+            assertEquals(0, writesAfterTheEnd, "nothing was written once check $endsAtCheck saw the end")
+        }
+    }
+
+    /** The whole file was decrypted to the partial by now, so the partial must not outlive this. */
+    @Test
+    fun aPromoteTheStoreRefuses_isDroppedAndLeavesNoPartial() = runTest {
+        val manifest = manifestFor("/refused.jpg", ByteArray(chunkSize + 17) { it.toByte() })
+        val refusing = object : FileDatabase by receiverFiles {
+            override fun moveFile(fromPath: String, toPath: String) =
+                throw RefusedFilePathException(toPath)
+        }
+
+        processorOver(refusing).processSyncBlockAsync(deliverEntityAndManifest("/refused.jpg", manifest))
+
+        assertNull(receiverFiles.readBytes("/refused.jpg"), "nothing surfaces")
+        assertNull(receiverFiles.readBytes("/refused.jpg.tenshu-partial"), "no plaintext partial left")
+    }
+
+    @Test
+    fun aChunkWriteTheStoreRefuses_isDropped() = runTest {
+        val manifest = manifestFor("/refused-chunk.jpg", ByteArray(64) { it.toByte() })
+        val refusing = object : FileDatabase by receiverFiles {
+            override fun writeBytesRange(filePath: String, offset: Long, bytes: ByteArray) =
+                throw RefusedFilePathException(filePath)
+        }
+
+        processorOver(refusing).processSyncBlockAsync(deliverEntityAndManifest("/refused-chunk.jpg", manifest))
+
+        assertNull(receiverFiles.readBytes("/refused-chunk.jpg"))
+    }
+
+    private fun inlinePropertyBlock(name: String): SyncBlock {
+        val entity = Entity.create<SyntheticTestData>(
+            context = receiver.tContext,
+            composite = SyntheticTestData.Factory.create(receiver.tContext, name, 1L),
+            properties = emptyMap(),
+        )
+        receiver.executionContext.saveData(entity)
+        val id = receiver.executionContext.getDataId(entity)!!
+        val payload = DataBlockPayload.create(
+            receiver.tContext,
+            propertyId = propertyId,
+            value = TByteArrayDto(byteArrayOf(1, 2, 3)),
+        )
+        return EnvelopeAuth.sealSyncBlock(
+            crypto = receiver.tContext.syncCryptoManager(),
+            context = receiver.tContext,
+            blockId = "property-$name",
+            ownerId = "user-1",
+            hlc = receiverSync.hlcManager.tick(),
+            targetEntityIdHash = id.wireIdIn(receiverSync),
+            plaintext = BlockPayloadEnvelope.seal(BinarySerializer().serialize(payload), receiver.versionStampBytes()),
+            identityKey = receiverSync.getDerivedKeys()!!.sharedIdentityKey,
+        )
+    }
+
+    /** ⚠⚠ This runs inside a page: a throw stops the cursor and re-pulls that page on every tick. */
+    @Test
+    fun anInlineWriteTheStoreRefuses_isDroppedSoThePageKeepsMoving() {
+        pathWriter.writeFailure = RefusedFilePathException("/../x")
+
+        processor.processSyncBlock(inlinePropertyBlock("/inline-refused.jpg"))
+
+        assertEquals(1, pathWriter.writeAttempts, "the write must actually have been attempted")
+    }
+
+    /** A genuine IO failure is not a refusal: it must still fail the page so it is retried. */
+    @Test
+    fun anInlineWriteThatFailsForAnyOtherReason_stillPropagates() {
+        pathWriter.writeFailure = IllegalStateException("disk full")
+
+        assertFailsWith<IllegalStateException> {
+            processor.processSyncBlock(inlinePropertyBlock("/inline-failed.jpg"))
+        }
     }
 
     /**

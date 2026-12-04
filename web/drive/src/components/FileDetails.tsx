@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import type { FileActivity, FileDetails as FileDetailsData } from '@tenshu/sdk/files'
 import { activity, details } from '../lib/proxy'
 import { basename, formatBytes, formatDate, formatDateTime } from '../lib/paths'
@@ -11,6 +12,7 @@ import { downloadFile } from '../lib/downloadFile'
 // selects, the pane shows the selection, ⓘ / ⌘I opens and closes it and it stays as you left it).
 // Snapshot reads keyed on the path; the pane's own Close is [onClose]. Download saves the bytes.
 export function FileDetails({ path, onClose }: { path: string; onClose: () => void }) {
+  const { t } = useTranslation()
   const detailsQuery = useQuery({
     queryKey: queryKeys.details(path),
     queryFn: () => details(path),
@@ -35,7 +37,7 @@ export function FileDetails({ path, onClose }: { path: string; onClose: () => vo
   }
 
   return (
-    <section aria-label="File details" className="flex flex-col">
+    <section aria-label={t('details.label')} className="flex flex-col">
         <header className="flex items-center justify-between gap-3 border-b border-line pb-4">
           <h2 className="min-w-0 truncate text-base font-semibold text-text">
             {basename(path)}
@@ -43,7 +45,7 @@ export function FileDetails({ path, onClose }: { path: string; onClose: () => vo
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close details"
+            aria-label={t('details.close')}
             className="shrink-0 rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text"
           >
             <svg className="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
@@ -59,38 +61,38 @@ export function FileDetails({ path, onClose }: { path: string; onClose: () => vo
             disabled={downloading}
             className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
           >
-            {downloading ? 'Downloading…' : 'Download'}
+            {downloading ? t('common.downloading') : t('common.download')}
           </button>
           {downloadError && <p className="mt-2 text-sm text-danger">{downloadError}</p>}
         </div>
 
         <div className="space-y-7 py-5">
           <section>
-            <SectionTitle>Details</SectionTitle>
+            <SectionTitle>{t('details.details')}</SectionTitle>
             {detailsQuery.isPending ? (
-              <Muted>Loading…</Muted>
+              <Muted>{t('common.loading')}</Muted>
             ) : !detailsQuery.data ? (
-              <Muted>No details available.</Muted>
+              <Muted>{t('details.none')}</Muted>
             ) : !detailsQuery.data.ok ? (
               // ⚠ "the read failed" is not "there is nothing here". Both rendered the same
               // "No details available." before, so a broken listing read looked like an empty
               // file — the drawer's own version of the blank that hid W2a.
-              <Muted>Couldn't load details ({detailsQuery.data.error.kind}).</Muted>
+              <Muted>{t('details.failed', { kind: detailsQuery.data.error.kind })}</Muted>
             ) : detailsQuery.data.row ? (
               <DetailRows data={detailsQuery.data.row} />
             ) : (
-              <Muted>No details available.</Muted>
+              <Muted>{t('details.none')}</Muted>
             )}
           </section>
 
           <section>
-            <SectionTitle>Activity</SectionTitle>
+            <SectionTitle>{t('details.activity')}</SectionTitle>
             {activityQuery.isPending ? (
-              <Muted>Loading…</Muted>
+              <Muted>{t('common.loading')}</Muted>
             ) : activityQuery.data && activityQuery.data.length > 0 ? (
               <ActivityList rows={activityQuery.data} />
             ) : (
-              <Muted>No activity yet.</Muted>
+              <Muted>{t('details.noActivity')}</Muted>
             )}
           </section>
         </div>
@@ -99,12 +101,13 @@ export function FileDetails({ path, onClose }: { path: string; onClose: () => vo
 }
 
 function DetailRows({ data }: { data: FileDetailsData }) {
+  const { t } = useTranslation()
   return (
     <dl className="space-y-2 text-sm">
-      <Row label="Size" value={formatBytes(data.size)} />
-      <Row label="Created" value={formatDate(data.createdAt) || '—'} />
-      <Row label="Modified" value={formatDate(data.lastModified) || '—'} />
-      <Row label="Path" value={data.path} mono />
+      <Row label={t('details.size')} value={formatBytes(data.size)} />
+      <Row label={t('details.created')} value={formatDate(data.createdAt) || '—'} />
+      <Row label={t('details.modified')} value={formatDate(data.lastModified) || '—'} />
+      <Row label={t('details.path')} value={data.path} mono />
     </dl>
   )
 }
@@ -120,20 +123,22 @@ function Row({ label, value, mono = false }: { label: string; value: string; mon
   )
 }
 
-const KIND_LABEL: Record<FileActivity['kind'], string> = {
-  Created: 'Created',
-  Modified: 'Modified',
-  Renamed: 'Renamed',
-  Moved: 'Moved',
+// The catalogue key per activity kind — a Record, so a new kind fails to compile until it has copy.
+const KIND_KEY: Record<FileActivity['kind'], string> = {
+  Created: 'details.kindCreated',
+  Modified: 'details.kindModified',
+  Renamed: 'details.kindRenamed',
+  Moved: 'details.kindMoved',
 }
 
 function ActivityList({ rows }: { rows: readonly FileActivity[] }) {
+  const { t } = useTranslation()
   return (
     <ul className="space-y-3">
       {rows.map((row, i) => (
         <li key={`${row.timestampMillis}-${i}`} className="text-sm">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="font-medium text-text">{KIND_LABEL[row.kind]}</span>
+            <span className="font-medium text-text">{t(KIND_KEY[row.kind])}</span>
             <span className="shrink-0 text-xs text-text-3">
               {formatDateTime(row.timestampMillis)}
             </span>

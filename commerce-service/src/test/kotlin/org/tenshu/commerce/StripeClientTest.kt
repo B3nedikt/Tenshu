@@ -50,6 +50,7 @@ class StripeClientTest {
                     productId = ProductCatalog.BASIC,
                     successUrl = "tenshu://ok",
                     cancelUrl = "tenshu://no",
+                    accountId = "acct-1",
                 ),
             )
         }
@@ -62,6 +63,10 @@ class StripeClientTest {
         assertEquals("owner-1", form!!["client_reference_id"])
         assertEquals("true", form!!["automatic_tax[enabled]"])
         assertEquals(ProductCatalog.BASIC, form!!["metadata[product_id]"])
+        // The webhook grants by this (T-CB-16). On the subscription too: a renewal is an
+        // `invoice.paid`, which carries the subscription's metadata and never the session's.
+        assertEquals("acct-1", form!!["metadata[account_id]"])
+        assertEquals("acct-1", form!!["subscription_data[metadata][account_id]"])
     }
 
     @Test
@@ -100,7 +105,7 @@ class StripeClientTest {
 
         val result = runBlocking {
             client.createCheckoutSession(
-                CheckoutSessionRequest("price_x", "owner-1", ProductCatalog.BASIC, "tenshu://ok", "tenshu://no"),
+                CheckoutSessionRequest("price_x", "owner-1", ProductCatalog.BASIC, "tenshu://ok", "tenshu://no", accountId = "acct-1"),
             )
         }
         assertNull(result)

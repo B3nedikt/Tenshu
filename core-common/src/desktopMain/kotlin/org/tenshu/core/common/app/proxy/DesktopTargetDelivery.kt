@@ -21,10 +21,17 @@ import org.tenshu.core.common.proxy.ClientConnection
  *
  * ⚠ [launch] is `open -b`-shaped: idempotent, and on an already-running app it activates rather
  * than starting a second copy.
+ *
+ * ⚠⚠ **The host is not a client** (`control-settings-topics.md` ST-D7). Control's window runs in the
+ * daemon's own process and never connects over the socket, so a request for [hostAppId] would launch
+ * nothing and then wait for a connection that never comes. It goes to [deliverHere] instead, which
+ * hands it to Control's own navigation and raises the window.
  */
 internal class DesktopTargetDelivery(
     private val connectionFor: (clientId: String) -> ClientConnection?,
     private val launch: (appId: String) -> Boolean,
+    private val hostAppId: String? = null,
+    private val deliverHere: ((OpenTargetRequest) -> Boolean)? = null,
     private val connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
     private val pollIntervalMs: Long = POLL_INTERVAL_MS,
 ) : TargetDelivery {
@@ -34,6 +41,11 @@ internal class DesktopTargetDelivery(
         request: OpenTargetRequest,
         caller: ClientConnection,
     ): TargetDelivery.Delivered? {
+        // 0. The host itself: in-process, never over the socket (see the class KDoc).
+        if (hostAppId != null && appId == hostAppId) {
+            return if (deliverHere?.invoke(request) == true) TargetDelivery.Delivered(launchTicketId = null) else null
+        }
+
         // 1. Already connected: push, then raise. ⚠ Both — see the class KDoc.
         connectionFor(appId)?.let { handler ->
             handler.send(request)
@@ -94,4 +106,11 @@ internal class DesktopTargetDelivery(
 fun desktopTargetDelivery(
     connectionFor: (clientId: String) -> ClientConnection?,
     launch: (appId: String) -> Boolean,
-): TargetDelivery = DesktopTargetDelivery(connectionFor = connectionFor, launch = launch)
+    hostAppId: String? = null,
+    deliverHere: ((OpenTargetRequest) -> Boolean)? = null,
+): TargetDelivery = DesktopTargetDelivery(
+    connectionFor = connectionFor,
+    launch = launch,
+    hostAppId = hostAppId,
+    deliverHere = deliverHere,
+)

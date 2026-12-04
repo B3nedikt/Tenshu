@@ -1,5 +1,7 @@
 package app.tenshu.photos.ui.screens.collections
 
+import app.tenshu.photos.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
 import app.tenshu.ui.layout.LocalNavBarClearance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,7 +103,7 @@ fun CollectionsScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
-                        Text("Try again")
+                        Text(stringResource(Res.string.photos_try_again))
                     }
                 }
             }
@@ -124,7 +126,7 @@ fun CollectionsScreen(
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onRetry) { Text("Try again") }
+                        TextButton(onClick = onRetry) { Text(stringResource(Res.string.photos_try_again)) }
                     }
                 }
             }
@@ -151,7 +153,7 @@ fun CollectionsScreen(
             layout.people?.let { people ->
                 item(key = "people") {
                     SectionRow(
-                        title = people.title,
+                        title = peopleSectionTitle(people.title),
                         onViewAll = { onOpenSection(CollectionSection.PEOPLE) }.takeIf { people.viewAll },
                     ) {
                         if (people.pending) PlaceholderRow(circles = true)
@@ -162,6 +164,11 @@ fun CollectionsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 16.dp).testTag(PEOPLE_STATUS_TAG),
+                            )
+                            // ST-2: the page that fixes it, where Control owns it.
+                            app.tenshu.photos.ui.setup.ModelSetupAction(
+                                topic = people.setup,
+                                modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
                         if (people.people.isNotEmpty()) {
@@ -180,7 +187,7 @@ fun CollectionsScreen(
 
             item(key = "albums") {
                 SectionRow(
-                    title = CollectionSection.ALBUMS.title,
+                    title = sectionTitle(CollectionSection.ALBUMS),
                     onViewAll = { onOpenSection(CollectionSection.ALBUMS) }.takeIf { layout.albumsViewAll },
                 ) {
                     layout.albumsFailure?.let { failure -> SectionFailed(failure, onRetry) }
@@ -206,7 +213,7 @@ fun CollectionsScreen(
             // §36: the library walk is what years (and everything derived) wait for — say so while it runs.
             if (layout.libraryPending) {
                 item(key = "library-pending") {
-                    SectionRow(title = CollectionSection.YEARS.title, onViewAll = null) { PlaceholderRow(circles = false) }
+                    SectionRow(title = sectionTitle(CollectionSection.YEARS), onViewAll = null) { PlaceholderRow(circles = false) }
                 }
             }
 
@@ -266,7 +273,7 @@ private fun LazyListScope.smartRow(
     onRetry: () -> Unit,
 ) {
     item(key = "row-${row.section.title}") {
-        SectionRow(title = row.section.title, onViewAll = { onOpenSection(row.section) }.takeIf { row.albums.isNotEmpty() }) {
+        SectionRow(title = sectionTitle(row.section), onViewAll = { onOpenSection(row.section) }.takeIf { row.albums.isNotEmpty() }) {
             if (row.albums.isNotEmpty()) {
                 CardRow(row.albums, key = { it.id }) { smart ->
                     AlbumCard(
@@ -301,7 +308,7 @@ private fun SectionRow(
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (onViewAll != null) {
-                TextButton(onClick = onViewAll) { Text("View all") }
+                TextButton(onClick = onViewAll) { Text(stringResource(Res.string.photos_collections_view_all)) }
             }
         }
         content()
@@ -330,7 +337,7 @@ private fun NewAlbumTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Default.Add, contentDescription = null)
         }
-        Text("New album", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(Res.string.photos_album_new), style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -408,7 +415,7 @@ private fun SectionFailed(message: String, onRetry: () -> Unit) {
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onRetry) { Text("Try again") }
+        TextButton(onClick = onRetry) { Text(stringResource(Res.string.photos_try_again)) }
     }
 }
 

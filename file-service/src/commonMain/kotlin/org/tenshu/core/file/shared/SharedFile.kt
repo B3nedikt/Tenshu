@@ -119,6 +119,14 @@ interface SharedFile : Composite {
         const val ROOT_PARENT = ""
 
         /**
+         * Sentinel [parentFileId] of a **soft-deleted** row (`shared-realm-lifecycle.md` §4.1): a delete in a
+         * shared realm is an ordinary row write that moves the row here. ⚠ Ids are never dot-prefixed, so it
+         * cannot name a real folder, and readers list a row only under its **current** parent, so the row
+         * drops out of every listing. Its `contentId` is cleared once the realm's reclaim marker is complete.
+         */
+        const val REMOVED_PARENT = ".removed"
+
+        /**
          * Property id for a folder's **children** array within a realm — the
          * per-parent derived collection the tree is walked over (`SharedFile` →
          * its child `SharedFile`s). Maintained by `SharedFileRelationMaintainer`

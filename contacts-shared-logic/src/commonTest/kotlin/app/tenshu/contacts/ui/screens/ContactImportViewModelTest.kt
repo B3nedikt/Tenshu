@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui.screens
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.MockContactsRepository
 import app.tenshu.contacts.ui.screens.importing.ContactImportProblem
 import app.tenshu.contacts.ui.screens.importing.ContactImportViewModel
@@ -41,7 +42,7 @@ class ContactImportViewModelTest {
         vm.onVcardText(card("Mira") + card("Dad"))
 
         assertEquals(2, vm.uiState.value.importedCount)
-        assertEquals(2, repository.contacts().first().size)
+        assertEquals(2, repository.loadedContacts().first().size)
         assertNull(vm.uiState.value.problem)
         assertFalse(vm.uiState.value.isImporting)
     }
@@ -57,7 +58,7 @@ class ContactImportViewModelTest {
         vm.onVcardText(card("Mira"))
         vm.onVcardText(card("Mira"))
 
-        assertEquals(2, repository.contacts().first().size)
+        assertEquals(2, repository.loadedContacts().first().size)
     }
 
     @Test

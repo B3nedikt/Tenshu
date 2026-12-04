@@ -20,6 +20,11 @@ sealed interface WorkoutDetailUiState {
         val regionBundlePath: String? = null,
         /** The D10 streamed source for this workout's route (preferred over [regionBundlePath]). */
         val regionStream: RouteRegionStream? = null,
+        /**
+         * Regions under this route not downloaded here (`control-settings-topics.md` ST-5): non-empty
+         * offers Control's Offline maps, pinned to the region when there is one.
+         */
+        val missingRegionIds: List<String> = emptyList(),
     ) : WorkoutDetailUiState
     /**
      * The store answered and has no such row. ⚠ Only a genuine absence may land here — a read
@@ -121,6 +126,11 @@ class WorkoutDetailViewModel(
                     if (path != null) {
                         _uiState.value = WorkoutDetailUiState.Loaded(workout, path)
                     }
+                }
+                // ST-5: after the map, as an extra. Unknown offers nothing.
+                val missing = runCatchingCancellable { regions.missingRegionIds(geoRoute) }.getOrNull().orEmpty()
+                if (missing.isNotEmpty()) {
+                    (_uiState.value as? WorkoutDetailUiState.Loaded)?.let { _uiState.value = it.copy(missingRegionIds = missing) }
                 }
             }
         }

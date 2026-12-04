@@ -1,5 +1,6 @@
 package app.tenshu.fit.ui.screens.home
 
+import app.tenshu.fit.ui.components.FollowToday
 import app.tenshu.ui.layout.LocalPrimaryActionClearance
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -114,6 +115,7 @@ fun HomeScreen(
     onOpenMetric: (CategoryMetric) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
+    FollowToday(viewModel, viewModel::followToday)
     // Whether the unavailable state may claim to be retrying (§8.6) — see [HomeUnavailableState].
     val waitingWillFix by viewModel.waitingWillFix.collectAsState()
     val today = state.today

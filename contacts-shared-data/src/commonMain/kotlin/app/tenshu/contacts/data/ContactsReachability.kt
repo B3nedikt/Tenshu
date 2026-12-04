@@ -80,5 +80,12 @@ fun contactsControlReachability(
     // see `ControlReachability.answered`. The repositories make no `markReachable` calls of their
     // own.
     answered = client.proxyAnswered,
+    // The other direction: a call left unanswered re-checks a reachable engine, so a Control that
+    // is alive and bound but frozen is reported (`core-client-resubscription.md` §4.10).
+    overdue = client.proxyOverdue,
+    // A store-free ping for that overdue check: frozen, not busy (§4.10).
+    liveness = { client.proxyAlive() },
+    // A bind still in flight at launch is Control starting, not down (§4.10).
+    bindPending = { client.proxyBindPending() },
     controlHasRealm = controlHasRealm,
 )

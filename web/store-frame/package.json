@@ -8,7 +8,8 @@
     "frame": "node src/cli.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "web-shots": "node src/webShots.ts"
   },
   "dependencies": {
     "playwright-core": "1.56.1"

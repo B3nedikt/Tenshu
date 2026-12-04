@@ -1,5 +1,7 @@
 package app.tenshu.timeline
 
+import app.tenshu.ui.feedback.UpgradedAppNotice
+import app.tenshu.ui.window.LinuxWindowClass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -34,6 +36,8 @@ import app.tenshu.timeline.di.timelineClientModule
 import app.tenshu.timeline.di.timelineModules
 import app.tenshu.timeline.ui.App
 import app.tenshu.timeline.ui.components.ImportResultDialog
+import app.tenshu.ui.map.LocalBasemapWindow
+import app.tenshu.ui.map.installDesktopDiagnostics
 import app.tenshu.ui.theme.TenshuTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -57,6 +61,9 @@ import java.io.File
 // then the native picker → GoogleTimelineParser → the shared writer. Desktop is the first import
 // surface; the reactive projector Flows re-emit as rows land, so no manual refresh.
 fun main() {
+    // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
+    LinuxWindowClass.claim()
+    installDesktopDiagnostics()
     val koin = startKoin {
         // The standalone Timeline data graph + a best-effort region client reaching Control-desktop
         // over UDS for real offline basemaps (maps-region-delivery.md §7); absent Control → demo.
@@ -115,33 +122,36 @@ fun main() {
                 LocalViewModelStoreOwner provides viewModelStoreOwner,
                 LocalSavedStateRegistryOwner provides savedStateRegistryOwner,
                 LocalLifecycleOwner provides savedStateRegistryOwner,
+                LocalBasemapWindow provides window,
             ) {
                 TenshuTheme {
-                    // ⚠⚠ See the Android shell: the inbox was resolved and never handed over, so
-                    // Timeline's receiving half (TT-2b) navigated nowhere on either platform.
-                    App(openTargets = koin.get<OpenTargetInbox>().targets)
+                    UpgradedAppNotice(onExit = ::exitApplication) {
+                        // ⚠⚠ See the Android shell: the inbox was resolved and never handed over, so
+                        // Timeline's receiving half (TT-2b) navigated nowhere on either platform.
+                        App(openTargets = koin.get<OpenTargetInbox>().targets)
 
-                    if (showGuide) {
-                        GoogleTimelineGuideDialog(
-                            onChooseFile = {
-                                showGuide = false
-                                pickAndImport(awtWindow, koin) { result = it }
-                            },
-                            onDismiss = { showGuide = false },
-                        )
-                    }
-                    result?.let { outcome ->
-                        // The place-name-lookup offer (place-geocoding.md G3, D5): only after a
-                        // successful import, and only while lookups are still off — enabling is
-                        // the same consent the Settings toggle drives; the backfill trigger
-                        // then fires by itself.
-                        val geocodingControl = remember(koin) { koin.get<PlaceGeocodingControl>() }
-                        ImportResultDialog(
-                            message = outcome.message,
-                            geocodingControl = geocodingControl
-                                .takeIf { outcome.imported && !it.enabled.value },
-                            onDismiss = { result = null },
-                        )
+                        if (showGuide) {
+                            GoogleTimelineGuideDialog(
+                                onChooseFile = {
+                                    showGuide = false
+                                    pickAndImport(awtWindow, koin) { result = it }
+                                },
+                                onDismiss = { showGuide = false },
+                            )
+                        }
+                        result?.let { outcome ->
+                            // The place-name-lookup offer (place-geocoding.md G3, D5): only after a
+                            // successful import, and only while lookups are still off — enabling is
+                            // the same consent the Settings toggle drives; the backfill trigger
+                            // then fires by itself.
+                            val geocodingControl = remember(koin) { koin.get<PlaceGeocodingControl>() }
+                            ImportResultDialog(
+                                message = outcome.message,
+                                geocodingControl = geocodingControl
+                                    .takeIf { outcome.imported && !it.enabled.value },
+                                onDismiss = { result = null },
+                            )
+                        }
                     }
                 }
             }

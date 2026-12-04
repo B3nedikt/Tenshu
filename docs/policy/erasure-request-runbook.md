@@ -24,6 +24,21 @@ their account themselves, in Control (Services → Delete account, on Android an
 and `ACCOUNT_CLOSURE_RECLAIM=true` on the relay. Both have been on in production since 2026-10-24. If
 either is ever turned off, the notice is wrong. Fix the flag first; do not change the notice to match.
 
+⚠⚠ **A closure the relay cannot tie to the realm is held, not deleted** (threat model T-CB-15). The relay
+answers `202 not_witnessed` and logs `Closure for owner … not acted on`. This happens for accounts closed
+before the check shipped, and for accounts whose devices never wrote after it did. Past 30 days that
+overruns the notice, so check for it:
+
+1. Find the held owners in the relay log, and match each to a request or a closed account.
+2. Confirm the closure is genuine. ⚠ A stranger's closure looks the same, and releasing it **permanently
+   deletes someone else's data**. An owner with recent writes from its devices is a warning sign.
+3. Add only the confirmed owners to `ACCOUNT_CLOSURE_RELEASED_OWNERS` (comma-separated) and recreate the
+   relay. A realm that has had members stays held.
+4. After the next sweep, confirm `erased_realm`, then clear the variable and recreate the relay.
+
+⚠ **No record at all:** if another **open** account is bound to the same `ownerId`, commerce sends nothing, and
+this list will not show it. Check `account_owner` for the owner when a due erasure has not happened.
+
 ## Handling a request
 
 ### 1. Log it (the request record)

@@ -29,6 +29,8 @@ internal class FakeContactsRepository(
         RepositoryResult.Success(emptyList()),
     var connectedContactsResult: RepositoryResult<List<ContactModel>> =
         RepositoryResult.Success(emptyList()),
+    /** Photos on the user's own cards by `personId`; `null` makes the read fail. */
+    var photos: Map<String, ByteArray>? = emptyMap(),
 ) : ContactsRepository {
 
     val invites = MutableStateFlow<List<ContactInviteModel>>(emptyList())
@@ -65,6 +67,15 @@ internal class FakeContactsRepository(
 
     override suspend fun connectedContacts(): RepositoryResult<List<ContactModel>> =
         connectedContactsResult
+
+    /** Each photo read's asked-for people, in order. */
+    val photoReads = mutableListOf<Set<String>>()
+
+    override suspend fun contactPhotos(personIds: Set<String>): RepositoryResult<Map<String, ByteArray>> {
+        photoReads += personIds
+        val all = photos ?: return RepositoryResult.Error(RepositoryError.Unknown(ErrorCopyKey.UNEXPECTED))
+        return RepositoryResult.Success(all.filterKeys { it in personIds })
+    }
 
     override suspend fun createInvite(
         intentKind: String,

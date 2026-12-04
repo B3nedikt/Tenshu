@@ -11,7 +11,7 @@ import org.tenshu.commerce.store.CommerceStore
  */
 sealed interface SessionGateResult {
     /** Mint for [ownerId] (the account's live owner) at [productId] (its current entitlement). */
-    data class Authorized(val ownerId: String, val productId: String) : SessionGateResult
+    data class Authorized(val ownerId: String, val productId: String, val accountId: String) : SessionGateResult
 
     /** No/expired session → 401. */
     data object NoSession : SessionGateResult
@@ -48,5 +48,5 @@ fun CommerceStore.gateBySession(sessionToken: String, nowMs: Long): SessionGateR
         ?: return SessionGateResult.NoEntitlement
     val ownerId = liveOwner(session.accountId)
         ?: return SessionGateResult.NoEntitlement
-    return SessionGateResult.Authorized(ownerId = ownerId, productId = entitlement.productId)
+    return SessionGateResult.Authorized(ownerId = ownerId, productId = entitlement.productId, accountId = session.accountId)
 }

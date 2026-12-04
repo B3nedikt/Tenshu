@@ -138,6 +138,30 @@ enum class MiaSource(
         chainReferenceId = InferenceService.ID,
         preference = grant("visualSearch"),
     ),
+    /**
+     * Searching **inside documents** — the CS-1 `filesContaining` op (`drive-content-search.md`
+     * CS-D9).
+     *
+     * ⚠⚠ **Its own grant, not folded into [FILES].** "Mia may read my file names" and "Mia may
+     * quote what is written inside my files" are different permissions: an answer here carries a
+     * passage of the document itself, which no other Mia answer does. Reusing the files grant would
+     * have made a user who allowed the first allow the second silently.
+     *
+     * ⚠⚠ **It shares [LABELS]' and [VISUAL_SEARCH]'s `chainReferenceId`**, so the validator's
+     * service check cannot tell the three apart; the **op** allowlist does (`policyFor` drops
+     * `filesContaining` when this is revoked). Without that, this switch would be decorative.
+     *
+     * ⚠ Granted by default, for [VISUAL_SEARCH]'s reason: there is nothing to search unless the user
+     * separately turned on "Search inside documents" in Control (CS-D7, off by default) on this
+     * device, and a device without it answers `noConsent`, which Mia turns into a sentence naming
+     * that switch. Defaulting this one off as well would ask twice for one decision — the double
+     * switch MQ-3b's calendar write grant was removed for.
+     */
+    DOCUMENT_TEXT(
+        serviceId = InferenceService.ID,
+        chainReferenceId = InferenceService.ID,
+        preference = grant("documentText"),
+    ),
     CALENDAR(
         serviceId = CalendarService.ID,
         chainReferenceId = CalendarService.ID,

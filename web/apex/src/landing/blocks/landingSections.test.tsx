@@ -1,5 +1,5 @@
 // Smoke coverage for the landing sections (Multiplatform, Apps,
-// Hardware, Developers, Founder). These blocks are pure presentational components —
+// Hardware, Open, Founder). These blocks are pure presentational components —
 // no SDK probe, no router — so they render standalone. The test pins
 // the headlines, the availability/planning badges, and the Apps carousel's
 // roster, icons, captures and its one status ("Coming later"). How the
@@ -7,14 +7,15 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { Block6Multiplatform } from './Block6Multiplatform'
+import { STORIES } from '../../../support-pages/stories.ts'
 import { Block7Apps } from './Block7Apps'
 import { HUB_APPS } from '../../../support-pages/hub.ts'
 import { APPS_WITH_PAGES, landingAppHref } from '../carousel/landingApps'
 import { APP_PAGES } from '../../../support-pages/appPages.ts'
 import { Block8Hardware } from './Block8Hardware'
-import { BlockDevelopers } from './BlockDevelopers'
 import { BlockFounder } from './BlockFounder'
-import { BlockPublishing } from './BlockPublishing'
+import { BlockOpen } from './BlockOpen'
+import { MemoryRouter } from 'react-router'
 import i18n from '../../i18n'
 
 describe('Block6Multiplatform', () => {
@@ -139,19 +140,14 @@ describe('Block7Apps', () => {
   it('shows the published captures for Control, Drive, Photos, Fit, Calendar and Contacts and a placeholder card for the rest', () => {
     const { container } = render(<Block7Apps />)
     const shots = (id: string, platform = 'android') => container.querySelectorAll(`[data-hub-panel="${id}"] [data-hub-platform="${platform}"] img.shot--light`)
-    expect(shots('control')).toHaveLength(2)
-    expect(shots('drive')).toHaveLength(3)
-    expect(shots('photos')).toHaveLength(3)
-    // iPhone: Control's support captures; Drive's and Photos' landing sets (ios/iphone69landing).
-    expect(shots('control', 'ios')).toHaveLength(2)
-    expect(shots('drive', 'ios')).toHaveLength(3)
-    expect(shots('photos', 'ios')).toHaveLength(3)
-    // Light only (no dark set yet), so their images are plain `.shot`, not `.shot--light`.
-    const plain = (id: string, platform: string) => container.querySelectorAll(`[data-hub-panel="${id}"] [data-hub-platform="${platform}"] img.shot`)
-    for (const id of ['fit', 'calendar', 'contacts']) {
-      expect(plain(id, 'android'), id).toHaveLength(3)
-      expect(plain(id, 'ios'), id).toHaveLength(3)
-    }
+    // Android: each app's whole story, light and dark.
+    for (const id of ['control', 'drive', 'photos', 'fit', 'calendar', 'contacts']) expect(shots(id), id).toHaveLength(STORIES[id]!.length)
+    // One set for every visitor: a Mac or iPhone must not default to the old captures.
+    expect(container.querySelector('[data-hub-platform="ios"]')).toBeNull()
+    expect(container.querySelector('[data-hub-pick]')).toBeNull()
+    // The Mac story is an app page's alone: the landing carousel never shows a Mac window or names a set.
+    expect(container.querySelector('[data-hub-platform="mac"]')).toBeNull()
+    expect(container.querySelector('[data-hub-set]')).toBeNull()
     for (const img of container.querySelectorAll('img.shot')) {
       expect(img.getAttribute('src')).toMatch(/^https:\/\/assets\.tenshu\.app\/sha256\/[0-9a-f]{64}\.png$/)
     }
@@ -171,7 +167,7 @@ describe('Block7Apps', () => {
       expect(screen.getByText(lede)).toBeInTheDocument()
       expect([...container.querySelectorAll('.hub-card__note')].map((n) => n.textContent)).toEqual([later, later])
       // Captures fall back to English where the language has none.
-      expect(container.querySelectorAll('[data-hub-panel="drive"] [data-hub-platform="android"] img.shot--light')).toHaveLength(3)
+      expect(container.querySelectorAll('[data-hub-panel="drive"] [data-hub-platform="android"] img.shot--light')).toHaveLength(STORIES.drive!.length)
     })
   }
 })
@@ -213,26 +209,24 @@ describe('BlockFounder', () => {
   })
 })
 
-// ⚠ The SDKs do not exist yet. The block must keep saying so.
-describe('BlockDevelopers', () => {
-  it('pitches the SDKs as planned', () => {
-    render(<BlockDevelopers />)
-    expect(
-      screen.getByRole('heading', { name: 'Build private apps in months, not years.' }),
-    ).toBeInTheDocument()
+// ⚠ The SDKs, the App Console, the Store and Rei are whitepaper designs. The section must keep
+// saying so, and both halves must stay findable: their old headings are the point titles.
+describe('BlockOpen', () => {
+  it('pitches the SDKs and publishing as planned, each as a point with its full text', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <BlockOpen />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'Open and extendable.' })).toBeInTheDocument()
     expect(screen.getByText('In planning')).toBeInTheDocument()
-  })
-})
-
-// ⚠ The App Console, the Store and Rei are whitepaper designs. The block must keep saying so.
-describe('BlockPublishing', () => {
-  it('pitches publishing and Tenshu Rei as planned', () => {
-    render(<BlockPublishing />)
-    expect(
-      screen.getByRole('heading', { name: 'Publish anywhere, trusted everywhere.' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText('In planning')).toBeInTheDocument()
+    expect(screen.getByText('Build private apps in months, not years.')).toBeInTheDocument()
+    expect(screen.getByText('Publish anywhere, trusted everywhere.')).toBeInTheDocument()
+    // Folded, not dropped: the full text is in the page for search engines and a click away.
     expect(screen.getByText(/Tenshu Rei records who signed it/)).toBeInTheDocument()
+    expect(container.querySelectorAll('details')).toHaveLength(2)
+    expect(container.querySelector('details[open]')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Read more in our vision' })).toHaveAttribute('href', '/vision')
   })
 })
 

@@ -12,17 +12,19 @@ import TenshuSdk
 func dataSourceName(_ kind: DataSourceKind) -> String {
     switch kind {
     case .tenshuHealth: return "Tenshu Health"
-    case .healthConnect: return "Health Connect"
+    // ⚠⚠ Never "Health Connect" on iOS (Guideline 2.3.10): the row's device line ("On Pixel 8")
+    // already says where it lives. ios-fit-timeline-maps-parity.md D13.
+    case .healthConnect: return String(localized: "Health data")
     case .appleHealth: return "Apple Health"
-    @unknown default: return "Health data"
+    @unknown default: return String(localized: "Health data")
     }
 }
 
 func dataSourceHint(_ kind: DataSourceKind) -> String {
     switch kind {
-    case .tenshuHealth: return "Workouts you record, enter or that are detected"
+    case .tenshuHealth: return String(localized: "Workouts you record, enter or that are detected")
     // Both platform stores read the same categories, so the one hint serves both.
-    case .healthConnect, .appleHealth: return "Steps, workouts, sleep and vitals"
+    case .healthConnect, .appleHealth: return String(localized: "Steps, workouts, sleep and vitals")
     @unknown default: return ""
     }
 }
@@ -31,28 +33,28 @@ func dataSourceHint(_ kind: DataSourceKind) -> String {
 func dataSourceStatus(_ state: DataSourceState) -> String {
     switch onEnum(of: state) {
     case .neverRun:
-        return "Not imported yet"
+        return String(localized: "Not imported yet")
     case .running(let s):
-        return s.imported > 0 ? "Importing… \(Int(s.imported)) so far" : "Importing…"
+        return s.imported > 0 ? String(localized: "Importing… \(Int(s.imported)) so far") : String(localized: "Importing…")
     case .imported(let s):
         // ⚠ n = 1 is the common case — a refresh that adds one row is the normal outcome — so
         // "1 items" would be on screen constantly. Compose does the same via one-vs-other keys.
-        let items = s.itemCount == 1 ? "1 item" : "\(Int(s.itemCount)) items"
+        let items = s.itemCount == 1 ? String(localized: "1 item") : String(localized: "\(Int(s.itemCount)) items")
         return "\(items) · \(formatRunDate(s.at))"
     case .noData(let s):
-        return "Nothing found · \(formatRunDate(s.at))"
+        return String(localized: "Nothing found · \(formatRunDate(s.at))")
     case .failed(let s):
-        return "Import failed · \(formatRunDate(s.at))"
+        return String(localized: "Import failed · \(formatRunDate(s.at))")
     case .permissionNeeded:
-        return "Permission needed"
+        return String(localized: "Permission needed")
     case .unavailable:
-        return "Not available on this device"
+        return String(localized: "Not available on this device")
     case .sample:
-        return "Sample data, not yours"
+        return String(localized: "Sample data, not yours")
     case .recording(let s):
         // ⚠ The setting, not a quantity: a count of Fit's own workouts cannot be produced
         // honestly (see `TenshuHealthInput`), and there is no import here to report on.
-        return s.autoDetect ? "Detecting automatically" : "Detection off"
+        return s.autoDetect ? String(localized: "Detecting automatically") : String(localized: "Detection off")
     @unknown default:
         return ""
     }
@@ -62,10 +64,10 @@ func dataSourceStatus(_ state: DataSourceState) -> String {
 func importRunHeadline(_ entry: ImportRunEntry) -> String {
     switch entry.status {
     case .succeeded:
-        return entry.itemCount == 1 ? "1 item" : "\(Int(entry.itemCount)) items"
-    case .noData: return "Nothing found"
-    case .permissionsMissing: return "Permission needed"
-    case .failed: return "Failed"
+        return entry.itemCount == 1 ? String(localized: "1 item") : String(localized: "\(Int(entry.itemCount)) items")
+    case .noData: return String(localized: "Nothing found")
+    case .permissionsMissing: return String(localized: "Permission needed")
+    case .failed: return String(localized: "Failed")
     @unknown default: return ""
     }
 }
@@ -76,11 +78,11 @@ func importRunHeadline(_ entry: ImportRunEntry) -> String {
 /// bytes, so `byteCount` is nil there and inventing one would be a fabricated figure (D6).
 func importRunDetail(_ entry: ImportRunEntry) -> String {
     var parts = [formatRunDate(entry.startedAt)]
-    if entry.window == .fullHistory { parts.append("Full history") }
+    if entry.window == .fullHistory { parts.append(String(localized: "Full history")) }
     if entry.workoutCount == 1 {
-        parts.append("1 workout")
+        parts.append(String(localized: "1 workout"))
     } else if entry.workoutCount > 0 {
-        parts.append("\(Int(entry.workoutCount)) workouts")
+        parts.append(String(localized: "\(Int(entry.workoutCount)) workouts"))
     }
     if let bytes = entry.byteCount { parts.append(formatBytes(Int64(truncating: bytes))) }
     if let name = entry.fileName { parts.append(name) }

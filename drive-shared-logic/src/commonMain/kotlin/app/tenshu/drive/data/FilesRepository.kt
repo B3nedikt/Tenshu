@@ -79,6 +79,22 @@ interface FilesRepository : BackupDataPlane {
         flowOf(ListLoadState.Loaded(emptyList()))
 
     /**
+     * The rows for [paths], as a search result row needs them — whichever of them still name a
+     * file or folder. Order is not promised; a path with no row is simply absent.
+     *
+     * ⚠ One parent-scoped read per path, so the cost follows the number of paths asked for and not
+     * the size of the drive. Meant for a short list — a page of search hits.
+     *
+     * ⚠⚠ `null` is "the rows could not be read", never "none of these exist": the caller ranks
+     * hits another service found, and dropping every hit because a read failed would render a
+     * failure as "nothing matched" (`drive-content-search.md` CS-D10).
+     *
+     * ⚠ Defaults to `null` — the could-not-read answer — so a fake that never reads rows needs
+     * nothing and cannot be mistaken for one that found none.
+     */
+    suspend fun filesAt(paths: List<String>): List<FileModel>? = null
+
+    /**
      * Paged variant of [getFiles]. Each page is a windowed `drop(n).take(m)`
      * over the folder's children, so only the visible slice is materialised on
      * the proxy — and the per-row `File.Category` resolves for that
@@ -424,11 +440,14 @@ interface FilesRepository : BackupDataPlane {
     ): RepositoryResult<List<SharedFolderEntry>>
 
     /**
-     * Read a shared *file*'s bytes (`readSharedFile` op) — an OnDemand fetch from
-     * the realm's content store, reassembled realm-key-aware. The member must hold
-     * the realm membership (the read is realm-JWT-gated).
+     * Open a shared *file* as a bounded range stream (`openContentStream`), decrypted under the
+     * realm's keys in Control. The member must hold the realm membership.
+     *
+     * ⚠ This is how Drive reads a shared file, and not `readSharedFile`: that op returns the
+     * whole file in one reply, so a large file would cross IPC and sit in both heaps at once.
+     * The caller closes the handle.
      */
-    suspend fun readSharedFile(realmId: String, fileId: String): RepositoryResult<ByteArray>
+    suspend fun openSharedFileStream(realmId: String, fileId: String): RepositoryResult<StreamingContentHandle>
 
     /**
      * The shared realms **shared with this member** — the inbound *Shared with me*

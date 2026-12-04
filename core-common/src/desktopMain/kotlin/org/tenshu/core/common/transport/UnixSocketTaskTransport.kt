@@ -335,7 +335,7 @@ class UnixSocketTaskTransport(
             }
 
             // Only ever the answer to our own hello, which is only outstanding under `callLock` —
-            // so the negotiator is the one reading the queue.
+            // so the negotiator (or a [ping]) is the one reading the queue.
             StreamFramer.TYPE_HELLO -> {
                 lastHelloRevision = StreamFramer.helloRevision(payload)
                 responseQueue.put(HELLO_ACK)
@@ -408,6 +408,43 @@ class UnixSocketTaskTransport(
         return callLock.withLock {
             negotiated?.takeIf { it.channel === ch }?.let { return@withLock it }
             withContext(NonCancellable + Dispatchers.IO) { negotiate(ch) }
+        }
+    }
+
+    /**
+     * A hello re-sent on the open connection, as a store-free liveness check ([TaskTransport.ping]).
+     *
+     * ⚠⚠ Every server this build talks to answers a hello **inline from its read loop**
+     * (`desktop-ipc.md` §2.2), never through the request dispatcher or the store — which is the whole
+     * point: a Control busy with a big import answers at once, a frozen one never does. No wire
+     * change: the hello is already part of every negotiated connection.
+     *
+     * ⚠ Under [callLock] and `NonCancellable`, exactly like [negotiate]: one hello outstanding at a
+     * time, and its answer always consumed here, so it can never be read as the answer to a later
+     * negotiation. It therefore waits for as long as the proxy stays frozen — the caller bounds its
+     * *wait* — and ends `false` once the channel dies (the reader drops it).
+     *
+     * `null` before this channel has negotiated: there is no hello exchange yet to repeat.
+     */
+    override suspend fun ping(): Boolean? {
+        val ch = channel ?: return false
+        if (negotiated?.channel !== ch) return null
+        return callLock.withLock {
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (channel !== ch) return@withContext false
+                runCatching { writeOn(ch, StreamFramer.frame(StreamFramer.HELLO_BODY, StreamFramer.TYPE_HELLO)) }
+                    .onFailure { return@withContext false }
+                var alive: Boolean? = null
+                while (alive == null) {
+                    val answer = responseQueue.poll(RESPONSE_POLL_MS, TimeUnit.MILLISECONDS)
+                    alive = when {
+                        answer != null -> answer === HELLO_ACK
+                        channel !== ch -> false
+                        else -> null
+                    }
+                }
+                alive
+            }
         }
     }
 

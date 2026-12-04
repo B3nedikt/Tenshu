@@ -110,8 +110,9 @@ class RevocationLedgerErasureContractTest {
             twin.name to (twin.observe(CLOSED) to twin.observe(OPEN))
         }
         assertEquals(outcomes.getValue("sqlite"), outcomes.getValue("in-memory"), "the twins disagree after closure")
-        // No revocation fence is kept; `share_takedown` is the operator's abuse-notice record, not a fence.
-        assertEquals(setOf("erased_realm", "share_takedown"), AccountErasure.KEPT_TABLES)
+        // No revocation fence is kept; `share_takedown` is the operator's abuse-notice record and `realm_end_record` a
+        // stopped share's signed record (SL-6), neither a fence.
+        assertEquals(setOf("erased_realm", "share_takedown", "realm_end_record"), AccountErasure.KEPT_TABLES)
     }
 
     private companion object {

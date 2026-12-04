@@ -78,4 +78,24 @@ class SuiteSyncBannerTest {
         assertEquals(0, onAllNodesWithText("BANNER", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithText("Offline", substring = true).fetchSemanticsNodes().size)
     }
+
+    /**
+     * ⚠⚠ The storage strip is the suite's, not each app's: an app that passes no [storageBanner]
+     * shows `:ui-core`'s own sentence, so a wording change is made once.
+     */
+    @Test
+    fun storage_defaultsToTheSuitesOwnStrip() = runComposeUiTest(effectContext = NoMotion) {
+        var problem: SuiteSyncProblem by mutableStateOf(SuiteSyncProblem.NoPlan)
+        setContent {
+            TenshuTheme {
+                SuiteSyncBanner(problem = problem, controlBanner = {})
+            }
+        }
+        onNodeWithText(
+            "Not syncing. This device has no storage plan, so your data stays on this device. " +
+                "Set up storage to sync across your devices.",
+        ).assertIsDisplayed()
+        problem = SuiteSyncProblem.StorageFull(RealmStorageState.Full(usedBytes = 2_000_000, limitBytes = 2_000_000))
+        onNodeWithText("Storage full: ", substring = true).assertIsDisplayed()
+    }
 }

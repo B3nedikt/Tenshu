@@ -223,7 +223,8 @@ class CoreMlModelCache(
          */
         override fun spaceRefusal(archivePath: String): SpaceRefusal? {
             val archiveSize: Long = files.fileSize(archivePath) ?: return SpaceRefusal.NoArchive(archivePath)
-            val free: Long = files.availableSpaceBytes() ?: return null
+            // ⚠ The download's own reading, or a download it admitted could be refused here.
+            val free: Long = files.availableSpaceForUserRequestBytes() ?: return null
             val needed: Long = CoreMlDiskBudget.towerNeed(archiveSize)
             return if (free < needed) SpaceRefusal.Insufficient(archivePath, needed, free) else null
         }

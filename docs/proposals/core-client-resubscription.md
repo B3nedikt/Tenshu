@@ -4,7 +4,7 @@
   `DefaultInteractorProvider.resubscribeAll()` with retained start tasks; desktop reconnect loop;
   **R1b** = `changes()` *and* `flow()` retry a *failed* subscribe, §4.1; **R3** = the replay buffer,
   §4.2; **R4** = the staleness signal, §4.3; **R5** = convergence onto that signal, §4.4; **R6** =
-  R3's residual bound, §4.5; **R9** = a too-large Binder transaction is not a dead connection, and an oversize stream message travels in `SharedMemory`, §4.8; **R10** = concurrent subscribes no longer lose a stream's registration, §4.9). **Phase map R1–R6 COMPLETE** —
+  R3's residual bound, §4.5; **R9** = a too-large Binder transaction is not a dead connection, and an oversize stream message travels in `SharedMemory`, §4.8; **R10** = concurrent subscribes no longer lose a stream's registration, §4.9; **R11** = a Control alive and bound but not answering is reported, §4.10). **Phase map R1–R6 COMPLETE** —
   see the §4 phase table, which is canonical. The §5 `am force-stop` reproduction **was run
   2026-08-03 and R1 passed it** — which is what proved the remaining symptom was R1b's separate
   path, not a broken R1. Found on-device 2026-07-22.
@@ -231,6 +231,7 @@ streams it risks duplicates. **Q2**.
 | ~~**R5**~~ **SHIPPED** | Convergence (§4.4): the retry loops and the apps' reachability engine both **poll** for a fact the transport already knows. Both now take the connection signal, so a retry waits on the reconnect edge and an outage is reported without a probe. | ✅ |
 | ~~**R6**~~ **SHIPPED** | R3's residual (§4.5): the replay buffer was bounded by rows *ever seen* because a removal could not be dropped. It can be, when the row it cancels is in no replayed payload. | ✅ |
 | ~~**R9**~~ **SHIPPED** | §4.8: a Binder transaction that failed with the binding alive (too large) was read as a dead connection, and every later send and file token went with it; and a stream message over one transaction now travels in `SharedMemory`. | ✅ |
+| ~~**R11**~~ **SHIPPED** | §4.10: a Control **alive and bound but not answering** (frozen, wedged) was reported nowhere — its channel stays up and a reachable engine never probes. A call unanswered past a bound is now evidence that wakes a deadline-bounded probe. | ✅ |
 | ~~**R10**~~ **SHIPPED** | §4.9: concurrent subscribes on one session raced `StreamRegistry`'s unguarded maps — a stream that lost its registration token sent no snapshot (a read that never emits), one that lost its callback or ref set never heard a change. Not a restart path at all; found as an iOS "subscribe-window race". | ✅ |
 
 R1 is the whole user-visible fix on the platform where it actually bites.
@@ -834,6 +835,161 @@ lost reads as often as the wrapped one).
 ⚠ **Every platform had it**, not only iOS: the registry is `commonMain` and every proxy — Control
 on Android and desktop, route 1 on iOS, the web runtime — subscribes concurrently. It is likeliest
 wherever a screen combines several reads; the timing only made it common on the simulator.
+
+### 4.10 R11 — a Control alive and bound but not answering (2026-11-24)
+
+**Measured** on an emulator: Contacts launched and loaded, Control frozen with
+`kill -STOP <pid>`, then the *You* tab opened. It spun for the whole 25 s freeze and **no banner
+appeared**. Every app on `:app-reachability` shares it, and it is the remaining candidate for a
+store-capture spinner that ~400 emulator launches never reproduced.
+
+**Why nothing moved.** A frozen process keeps its binder, so `proxyConnected` never goes `false`
+(R5's one authoritative direction never fires), and its calls never *end*, so the executor never
+classifies one (§4.4b). The engine's probe loop runs only while `state` is not `true`. A reachable
+engine had no input left that could ever change it.
+
+**Three places a deadline could go, and the one chosen.**
+
+- *Probe on an interval while reachable* — rejected. It costs one IPC round trip per app per
+  interval on every healthy, idle device, background processes included, to detect a condition
+  that matters only when something is waiting on Control; and its latency is the interval.
+- *Time out each call in the executor* — rejected. Abandoning a call is not the executor's
+  decision: a long upload may legitimately take minutes, and a call that is given up on is a
+  failure the caller did not earn.
+- ⭐ **A call still unanswered past a bound is evidence — and the probe, under a deadline, decides.**
+  `RemoteBinaryTaskExecutor` arms a timer *beside* each round trip and reports
+  `CallOutcome.Overdue` once when `CALL_OVERDUE_MS` (5 s) passes with the call outstanding; the
+  call goes on and still ends however it ends. `TenshuClient.proxyOverdue` carries it to
+  `ControlReachability(overdue = …)`, which — **while reachable** — runs one probe bounded by
+  `PROBE_DEADLINE_MS` (10 s). A probe that fails or misses it moves `state` to `false`. It costs
+  nothing on an idle device, fires exactly when a screen is waiting, and a slow call to a healthy
+  Control costs one probe and changes nothing.
+
+This is R5's rule applied in the other direction, not a new one: `Overdue` is a **reason to
+re-check, never an answer**, exactly as `proxyAnswered` and the reconnect edge are. `markReachable`
+stays `internal`; nothing outside the engine sets its state. And the recovery path is unchanged —
+the outage branch owns the `false → true` flip, so the reads that hung through the freeze are
+re-subscribed (`readEpoch`) and `onRecovered` runs.
+
+**Measured after** (emulator, local stack, Control frozen with `kill -STOP` once Contacts had
+loaded, then the *You* tab opened): the *"Can't reach Tenshu Control"* banner appears between 13 s
+and 18 s into the freeze — the 5 s overdue bound plus the 10 s probe deadline — and after
+`kill -CONT` it clears and the tab loads within 6 s.
+
+⚠⚠ **The probe is abandoned, never cancelled — the trap a naive deadline falls into.** A Binder
+transaction blocks an IO thread inside `withContext(Dispatchers.IO)` that no cancellation reaches,
+so `withTimeout { probe() }` waits for the very call it is giving up on, and a frozen Control
+freezes the engine with it. The probe runs in its own coroutine on the engine's scope and only the
+*wait* is bounded. `UnansweredControlTest`'s hung probes ignore cancellation for this reason: a test
+hung on `awaitCancellation()` passes against the broken shape.
+
+⚠ **At most one probe in flight.** An abandoned probe still pins its thread; starting a fresh one
+per interval would pin one more per tick for as long as Control stays frozen. An outstanding probe
+is awaited again instead, and its eventual completion wakes the loop, so a thaw is seen at once.
+
+⚠ **The deadline now applies at launch too**, which changes one behaviour: a Control whose first
+probe takes longer than 10 s is reported unreachable instead of leaving the engine at `null`
+(*Checking*) for as long as it takes. That is the same freeze seen earlier, and it is why the bound
+is generous — a Control still opening its store must clear it.
+
+⚠ **ADR 0025's realm rule holds because nothing about the outage is new.** The deadline only ever
+produces `state = false`, and the existing outage path moves a remembered `PRESENT` to `RECHECKING`
+(writers held) — never to a writable `UNKNOWN`. Only a realm read after recovery releases it.
+Pinned by `aFreezeDetectedThisWayHoldsTheRealmWritersLikeAnyOutage`.
+
+⚠⚠ **The overdue check asks a store-free ping, not the probe (2026-11-25).** The first cut probed
+the store, on the reasoning that a Control too busy to answer it was stuck anyway. Measured, that was
+wrong. On an emulator (4 cores), with Drive backing up a camera roll with sync on and Photos, Drive and
+Contacts cycling in front:
+
+| Store size | Probes | Slowest probe | False *can't reach* flips | Longest lock hold |
+|---|---|---|---|---|
+| 2,000 photos | 36 | 5.2 s | 0 | 3.4 s |
+| ~6,000 photos | 90 | **11.4 s** | **6** (Drive, Photos; 50 ms – 10 s) | 4.0 s |
+
+No single store-lock hold came near the deadline. Every late probe finished within ~20 ms of the
+app's own overdue list calls: the probe **queued behind the calls that set it off**. Control's
+`Dispatchers.Default` workers sit blocked in `ReentrantLock` waits, so the probe's coroutine cannot
+even start until they clear. A store read cannot tell *frozen* from *busy*, and every flip cost a
+RECHECKING hold plus a `readEpoch` re-subscription of every read, piled onto a Control that was
+already struggling.
+
+So `ControlReachability(liveness = client.proxyAlive)` answers the overdue question with
+`TaskTransport.ping()`, which is answered **beneath Control's request handling**:
+- **Android:** `IBinder.pingBinder()`, a `PING_TRANSACTION` libbinder serves on a binder thread
+  without running any of Control's code (no admission, no `runBlocking`, no store).
+- **Desktop:** a hello re-sent on the open connection, which every negotiated server answers inline
+  from its read loop (`desktop-ipc.md` §2.2). No wire change.
+- **In-process runtimes:** `null`, which falls back to the probe.
+
+**Measured after the change** on the same rig, with all 6,000 photos queued at once (harsher: one
+store-lock hold reached 20 s): 154 overdue calls in Drive and Photos, 154 pings, slowest 1.9 s,
+median 5–18 ms, **no false flips**.
+
+⚠⚠ **The launch grace waits for a bind in flight (2026-11-26).** In the same run, Contacts was
+cold-started mid-backup and read *can't reach* for 5 s at launch. Its Binder took ~8 s to connect
+against `FIRST_CONNECT_GRACE_MS` (2 s), so the transport's `false` was taken as an answer. That path
+asks neither a ping nor a probe; it only reads the channel.
+- **The fix:** `TaskTransport.bindPending()`, forwarded as `TenshuClient.proxyBindPending()`. On
+  Android it is `true` from an accepted `bindService` until `onServiceConnected`, `onNullBinding`,
+  `onBindingDied` or an unbind.
+- **Past the plain grace:** a pending bind keeps the launch verdict unknown (a spinner, no banner) for
+  up to `PENDING_BIND_CAP_MS` (15 s, about twice the measured connect). A connect ends the wait at
+  once.
+- **Unchanged:** a bind the platform refused (Control absent or disabled) is not pending, so it is
+  still reported after 2 s. The desktop socket connects synchronously, so its default `false` keeps
+  the old behaviour.
+- ⚠ **The cap is load-bearing:** a Control crash-looping in `onCreate` keeps its bind pending for
+  good (`SlowControlStartTest.aBindStillPendingAtTheCapIsReported`).
+- ⚠ **Launch only:** once there is a verdict, a drop is reported at once, pending rebind or not.
+- ⚠⚠ **`markUnreachable()` defers to the hold.** Fit, Timeline and Maps fold a failed read into it.
+  A launch read gives up after the client's 5 s `awaitConnected`, so without this a bind slower
+  than 5 s still put up the banner in those three apps.
+- ⚠⚠ **A held launch that connects is a recovery.** Calls made during the hold may have failed on
+  that 5 s wait, and only a `readEpoch` bump re-runs them. Before the hold existed, every slow start
+  went `null → false → true` and got that bump for free. A prompt launch (no hold) still does not
+  bump, so reads are not issued twice (`SlowControlStartTest.aPromptLaunchIsNotARecovery`).
+
+**Measured on the emulator.** A slow bind only happens when **Control itself has to start**: once
+any app has bound it, the system hands every later client the cached binder without running Control
+at all. That held for 77 cold and first-run launches during the backup (slowest 252 ms). So the slow
+start was reproduced on demand: Contacts starts Control by binding it, and Control is frozen
+(`run-as … kill -STOP`) the moment its process exists, for 12 s, before it can publish its binder.
+
+| Build | Bind time | States | Banner |
+|---|---|---|---|
+| `bindPending` not wired | 5.7–6.2 s | `null → false → true` | 6 of 6 |
+| `bindPending` wired | 7.9–8.0 s | `null → true` | 0 of 3 |
+
+⚠⚠ **Liveness only.** A Control refusing the session on a schema mismatch answers a ping perfectly
+well, so **recovery stays the store probe's**: only a real read proves Control will serve
+(`BusyControlTest.recoveryNeedsTheStoreProbeNotThePing`).
+
+⚠ **A saturated binder pool still reads as unreachable.** `ProxyService` holds a binder thread for
+each call's whole duration, so with every thread taken even `pingBinder` waits. That is the honest
+answer: Control cannot take another call either. The measured load came nowhere near it.
+
+⚠⚠ **The realm read follows the same rule.** `refreshControlHasRealm` used to wrap its read in
+`withTimeoutOrNull(REALM_READ_TIMEOUT_MS) { coroutineScope { async { … } } }`, and `coroutineScope`
+waits for its blocked child — so against a frozen Control neither the 15 s bound nor a *Try again*
+recheck ended the wait, and a read hung across an outage stalled the realm loop's `collectLatest`
+(which joins the block it cancels) until Control thawed. The read now runs on the engine's scope and
+only the wait is raced (completion, recheck, timeout). A read that timed out is waited on again, not
+restarted, while it belongs to the same recheck and the same `readEpoch`; one from before a recheck
+or an outage is never reused, because its answer may predate what the user fixed in Control.
+`HungRealmReadTest` pins all three, with hangs that ignore cancellation — `NotSetUpTest`'s
+`awaitCancellation()` hangs passed against the broken version.
+
+⚠⚠ **The epoch key is not enough on its own.** The probe loop sets `_state = true` *before* it bumps
+`readEpoch`, and app scopes run on `Dispatchers.Default`, so the realm loop can start its recovery
+read in between, see the old epoch, and reuse the pre-outage read — whose late `true` would release
+RECHECKING's held writes. The realm loop's outage branch therefore also drops the outstanding read.
+No single-threaded test can reach that interleaving; the comment at the drop names it.
+
+⚠ **A probe that ends cancelled is a failed probe.** The probe's `async` is awaited by `join` and its
+outcome read afterwards: a `CancellationException` thrown by the probe itself, rethrown through
+`await`, ended the outage loop quietly — unreachable, and nobody probing again
+(`UnansweredControlTest.aProbeThatThrowsItsOwnCancellationIsAFailedProbeNotTheEndOfTheLoop`).
 
 ## 5. Testing
 

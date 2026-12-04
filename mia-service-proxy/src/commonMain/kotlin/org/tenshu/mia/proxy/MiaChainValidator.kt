@@ -7,7 +7,11 @@ import org.tenshu.core.collection.list.Select
 import org.tenshu.core.collection.list.Selector
 import org.tenshu.core.collection.list.SortBy
 import org.tenshu.core.collection.list.TList
+import org.tenshu.core.collection.list.ExtremumOf
+import org.tenshu.core.collection.list.SumOf
 import org.tenshu.core.collection.list.Take
+import org.tenshu.core.relation.DynamicPropertyRelation
+import org.tenshu.core.relation.StaticPropertyRelation
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.get
 import org.tenshu.core.number.TInteger
@@ -43,7 +47,8 @@ import org.tenshu.core.reference.ServiceTypeReference
  *    field, property and relation a chain names is looked up in [Policy.fieldUses] **for
  *    the use its position gives it** ([FieldUse]): a top-level reference is a traversal, a
  *    reference inside a `filter` predicate is a filter, inside a `sortBy` selector a sort
- *    key, and a `select` selector a projection. An allowlist (fails closed), never a
+ *    key, inside a `sumOf`/`minOf`/`maxOf` selector an aggregate key, and a `select` selector a
+ *    projection. An allowlist (fails closed), never a
  *    denylist (fails open on the next property somebody adds).
  *    ⚠⚠ **Filter is a read** (`core-semantic-permissions.md` SP-D3): `contains("a")`,
  *    `contains("ab")`, … reconstructs a field that was never projected, which is why this
@@ -83,6 +88,13 @@ object MiaChainValidator {
 
         /** ⚠ Ordered by in `sortBy` — a comparison oracle, so still a read. */
         SORT,
+
+        /**
+         * ⚠⚠ Added up or ranked by `sumOf` / `minOf` / `maxOf` (`core-chain-aggregates.md` A1).
+         * Its own use, not [PROJECT]: `maxOf` returns the value itself, and a sum over a one-row
+         * list is that row's value — so it is a read, granted per field like every other.
+         */
+        AGGREGATE,
 
         /** Walked to reach rows: a top-level relation step (`root`, `files`, `moments`). */
         TRAVERSE,
@@ -213,6 +225,17 @@ object MiaChainValidator {
             is Selector.DynamicPropertySelector<*> ->
                 return projection(data.dynamicPropertyReference.get(), use, policy)
 
+            // ⚠⚠ A property-handle key (`sortBy(File.Size)`, `sumOf(File.Size)`) is a relation
+            // composite, not a [Reference]: without these arms the walk took it for a literal
+            // and never looked the property up at all.
+            is StaticPropertyRelation -> return propertyUse(data.reference.get(), use, policy)
+
+            is DynamicPropertyRelation -> {
+                propertyUse(data.reference.get(), use, policy)?.let { return it }
+                // Its params are values, never references: a reference there is refused.
+                data.params?.let { params -> walk(params, use = null, policy)?.let { return it } }
+            }
+
             is TList<*> -> data.toList().filterIsInstance<Data>().forEach { child ->
                 walk(child, use, policy)?.let { return it }
             }
@@ -221,6 +244,12 @@ object MiaChainValidator {
             else -> Unit
         }
         return null
+    }
+
+    private fun propertyUse(id: String, use: FieldUse?, policy: Policy): Verdict.Refused? = when {
+        use == null -> Verdict.Refused("property in a value position: $id")
+        use !in policy.fieldUses[id].orEmpty() -> refusal(use, id)
+        else -> null
     }
 
     private fun projection(id: String, use: FieldUse?, policy: Policy): Verdict.Refused? = when {
@@ -236,6 +265,7 @@ object MiaChainValidator {
     private fun useOf(paramId: String): FieldUse? = when (paramId) {
         Filter.Params.PREDICATE -> FieldUse.FILTER
         SortBy.Params.SELECTOR, SortBy.Params.THEN_SELECTORS -> FieldUse.SORT
+        SumOf.Params.SELECTOR, ExtremumOf.Params.SELECTOR -> FieldUse.AGGREGATE
         Select.Params.SELECTORS -> FieldUse.PROJECT
         else -> null
     }
@@ -245,6 +275,7 @@ object MiaChainValidator {
             FieldUse.PROJECT -> "projection not allowed: $id"
             FieldUse.FILTER -> "filter field not allowed: $id"
             FieldUse.SORT -> "sort key not allowed: $id"
+            FieldUse.AGGREGATE -> "aggregate key not allowed: $id"
             FieldUse.TRAVERSE -> "traversal not allowed: $id"
         },
     )

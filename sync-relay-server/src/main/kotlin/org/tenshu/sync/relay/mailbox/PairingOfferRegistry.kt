@@ -140,15 +140,15 @@ interface PairingOfferRegistry : OwnerScopedStore {
     fun fetch(pairingSecretHash: String, nowMs: Long = System.currentTimeMillis()): Fetch
 
     /**
-     * Newest `admittedAt` among **served** (unexpired) terminal responses queuing a registration of
-     * [deviceId] into [ownerId] — `DeviceRevocation` orders a `Device` tombstone against it, since
-     * the admission is not on record until the offerer fetches.
+     * The registrations of [deviceId] into [ownerId] that **served** (unexpired) terminal responses
+     * queue — the admission is not on record until the offerer fetches. ⚠⚠ Not every one orders a
+     * removal: `routing/QueuedAdmission.kt` decides which stamps count.
      */
-    fun pendingAdmittedAt(
+    fun pendingRegistrations(
         ownerId: String,
         deviceId: String,
         nowMs: Long = System.currentTimeMillis(),
-    ): org.tenshu.core.common.util.HlcStamp?
+    ): List<PairingResponseInbox.PendingRegistration>
 
     /**
      * Drop consumed markers (and any blob still attached) whose serving expiry

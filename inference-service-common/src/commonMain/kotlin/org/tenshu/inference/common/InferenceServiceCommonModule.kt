@@ -8,7 +8,15 @@ import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.trait
 import org.tenshu.core.entity.StringDataIdProviderSchema
 import org.tenshu.inference.InferenceService
+import org.tenshu.inference.AmountMention
+import org.tenshu.inference.DocumentFacts
+import org.tenshu.inference.DocumentFactsDataIdProvider
+import org.tenshu.inference.common.impl.DocumentFactsDataIdProviderImpl
+import org.tenshu.inference.common.impl.DocumentFactsDto
+import org.tenshu.inference.AmountMentionDataIdProvider
 import org.tenshu.inference.MediaLabel
+import org.tenshu.inference.common.impl.AmountMentionDataIdProviderImpl
+import org.tenshu.inference.common.impl.AmountMentionDto
 import org.tenshu.inference.MediaLabelDataIdProvider
 import org.tenshu.inference.common.impl.MediaLabelDataIdProviderImpl
 import org.tenshu.inference.AvailableModel
@@ -39,6 +47,8 @@ import org.tenshu.inference.PhotosLike
 import org.tenshu.inference.SemanticSearchUnavailable
 import org.tenshu.inference.SimilarPhoto
 import org.tenshu.inference.common.impl.AvailableModelDto
+import org.tenshu.inference.common.impl.ContentSearchUnavailableDto
+import org.tenshu.inference.common.impl.FileTextMatchDto
 import org.tenshu.inference.common.impl.InstalledModelDto
 import org.tenshu.inference.common.impl.IndexPassRefusedDto
 import org.tenshu.inference.common.impl.MediaIndexProgressDto
@@ -74,6 +84,47 @@ val inferenceServiceCommonModule = tModule {
     schemaMigration(
         org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 2) {},
     )
+    // v3 → v4 (IN-6 F6c-1, `photos-people-and-pets.md` §6a F6c.4): one new operation, `renamePerson`,
+    // over the existing `MediaLabel`. Nothing stored reshaped, so the step is empty (HR #9).
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 3) {},
+    )
+    // v4 → v5 (`drive-content-search.md` §14): `filesContaining` gets its first caller-facing
+    // schedule, and the headless `documentIndexPass` joins it. CS-1's additions (`filesContaining`,
+    // `FileTextMatch`, `ContentSearchUnavailable`) were deliberately left at v4 until something
+    // would call them (§10.6); this is that bump. Nothing stored reshaped, so the step is empty (HR #9).
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 4) {},
+    )
+    // v5 → v6 (`drive-content-search.md` §17): one new operation, `startDocumentIndexPass` — *Index
+    // now* for documents — refusing with the existing `IndexPassRefused`. Nothing stored reshaped,
+    // so the step is empty (HR #9).
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 5) {},
+    )
+    // v6 → v7 (`core-chain-aggregates.md` A2): a new row type, `AmountMention`, with its relation, and
+    // `FileTextMatch.contentId` on a return shape. No stored row reshaped, so the step is empty (HR #9).
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 6) {},
+    )
+
+    // v7 → v8 (`core-chain-aggregates.md` §4.6): a new row type, `DocumentFacts`, with its relation.
+    // No stored row reshaped, so the step is empty (HR #9).
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 7) {},
+    )
+
+    composite(
+        interfaceClass = DocumentFacts::class,
+        dataSchema = DocumentFacts.Schema,
+        dtoFactory = ::DocumentFactsDto,
+    )
+
+    composite(
+        interfaceClass = AmountMention::class,
+        dataSchema = AmountMention.Schema,
+        dtoFactory = ::AmountMentionDto,
+    )
 
     composite(
         interfaceClass = MediaLabel::class,
@@ -97,6 +148,23 @@ val inferenceServiceCommonModule = tModule {
         interfaceClass = SemanticSearchUnavailable::class,
         dataSchema = SemanticSearchUnavailable.Schema,
         dtoFactory = ::SemanticSearchUnavailableDto,
+    )
+
+    // Content search (`drive-content-search.md` CS-1). ⚠ A RETURN shape like `SimilarPhoto` — no
+    // DataId provider, no `Syncable`, nothing writes one — and it must stay that way: it carries a
+    // piece of a document's text, and a stored or synced copy of it is exactly what CS-1 does not add.
+    composite(
+        interfaceClass = org.tenshu.inference.FileTextMatch::class,
+        dataSchema = org.tenshu.inference.FileTextMatch.Schema,
+        dtoFactory = ::FileTextMatchDto,
+    )
+
+    // ⚠⚠ Its typed error, for the reason two blocks up — and on iOS the failure path is the ONLY
+    // path: with no index there `filesContaining` answers `NO_INDEX` on every call.
+    composite(
+        interfaceClass = org.tenshu.inference.ContentSearchUnavailable::class,
+        dataSchema = org.tenshu.inference.ContentSearchUnavailable.Schema,
+        dtoFactory = ::ContentSearchUnavailableDto,
     )
 
     // IN-6 F3. ⚠ A RETURN shape like `SimilarPhoto`, and for a sharper reason: a face GROUP is
@@ -167,6 +235,9 @@ val inferenceServiceCommonModule = tModule {
     )
 
     operation(PhotosLike.Schema)
+    // CS-1 (`drive-content-search.md` §10), and its scheduled pass (§14): v5.
+    operation(org.tenshu.inference.FilesContaining.Schema)
+    operation(org.tenshu.inference.DocumentIndexPass.Schema)
     operation(FaceGroups.Schema)
     // IN-6 F3b. ⚠⚠ The op that makes a person's name realm data; its typed error is
     // `FaceGroupsUnavailable`, already registered above, because a refused NAME and a refused
@@ -175,6 +246,9 @@ val inferenceServiceCommonModule = tModule {
     // IN-6 F6c name suggestions: the device-local "No" and its read. Neither writes realm data.
     operation(RejectFaceSuggestion.Schema)
     operation(FaceSuggestionRejections.Schema)
+    // IN-6 F6c-1: person-wide rename; a merge is a rename onto a name that exists. Writes and DELETES
+    // `MediaLabel` rows (A40 *Label edits*). Arrived with the v3 → v4 bump above.
+    operation(org.tenshu.inference.RenamePerson.Schema)
     // Pets PT-3b (`photos-pets.md` §3): the face ops' four contracts over `pets.log` and
     // `PET_RECOGNITION`, reusing their return shapes and their typed error. ⚠ New ops are a reshape of
     // the service's wire surface: they arrived with the v1 → v2 bump below.
@@ -216,6 +290,9 @@ val inferenceServiceCommonModule = tModule {
     // §34. ⚠ The manual twin of the pass above, and NOT `HeadlessSafe`: it has a receiver and a
     // client RO because a person presses it, where the scheduled one is dispatched by id alone.
     operation(StartMediaIndexPass.Schema)
+    // v6 (`drive-content-search.md` §17): the document pass's manual twin, as the line above is the
+    // image pass's. ⚠ Not `HeadlessSafe`: a person presses it.
+    operation(org.tenshu.inference.StartDocumentIndexPass.Schema)
 
     // ⚠⚠ Its typed refusal. An op registered without its error makes the failure path the one thing
     // that cannot cross IPC — and a refusal is the likely outcome on a device with no model.
@@ -223,6 +300,22 @@ val inferenceServiceCommonModule = tModule {
         interfaceClass = IndexPassRefused::class,
         dataSchema = IndexPassRefused.Schema,
         dtoFactory = ::IndexPassRefusedDto,
+    )
+
+    trait(
+        dataSchema = DocumentFacts.Schema,
+        traitSchema = DocumentFactsDataIdProvider.Schema,
+        traitFactory = { context, schema ->
+            DocumentFactsDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+
+    trait(
+        dataSchema = AmountMention.Schema,
+        traitSchema = AmountMentionDataIdProvider.Schema,
+        traitFactory = { context, schema ->
+            AmountMentionDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
     )
 
     trait(

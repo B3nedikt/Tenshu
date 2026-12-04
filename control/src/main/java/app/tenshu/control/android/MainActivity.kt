@@ -26,13 +26,14 @@ import app.tenshu.ui.theme.TenshuTheme
  * `FragmentActivity` extends `ComponentActivity`, so `enableEdgeToEdge()`
  * + `setContent { ... }` keep working unchanged.
  *
- * **Deep link** (`docs/proposals/storage-capacity-gating.md` Phase 5): Drive's
- * "set up storage" CTA launches Control with the [EXTRA_DEEPLINK] extra so it
- * opens straight on the Services screen instead of Home. Cross-app contract is
- * a plain string extra on the existing launcher intent (no manifest filter
- * needed — MainActivity is already the exported LAUNCHER). [App] applies the
- * deep link only when the app is in its Active state. An already-running
- * instance is handled via [onNewIntent] → [recreate].
+ * **Control's own deep links** ([EXTRA_DEEPLINK]): Control's notifications open a page here
+ * (the notification center, the Sync surface). [App] applies one only when the app is in its
+ * Active state. An already-running instance is handled via [onNewIntent] → [recreate].
+ *
+ * ⚠⚠ **Not a cross-app contract any more** (`control-settings-topics.md` ST-6). Another app opens a
+ * page in Control through a settings topic, which reaches [App] in-process and is gated on who is in
+ * front. This activity is the exported LAUNCHER, so any app can set the extra: it names only pages
+ * that are harmless to land on, and must stay that way.
  */
 class MainActivity : FragmentActivity() {
 
@@ -57,9 +58,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         // Re-launch with the new intent so a deep link applied to an
         // already-running Control takes effect (recompose from onCreate).
-        setIntent(intent)
         recreate()
     }
 
@@ -93,7 +94,6 @@ class MainActivity : FragmentActivity() {
 
     private fun deepLinkFrom(intent: Intent?): Destination? =
         when (intent?.getStringExtra(EXTRA_DEEPLINK)) {
-            DEEPLINK_SERVICES -> Destination.Services
             DEEPLINK_NOTIFICATIONS -> Destination.Notifications
             DEEPLINK_SYNC -> Destination.Sync
             else -> null
@@ -103,9 +103,8 @@ class MainActivity : FragmentActivity() {
         private const val PREFS = "tenshu_control_permissions"
         private const val KEY_ASKED_NOTIFICATIONS = "asked_post_notifications"
 
-        /** Cross-app deep-link contract — kept in sync with Drive's `AndroidStorageSetupLauncher`. */
+        /** Control's own deep links, from its notifications. ⚠ Mirrored in `AndroidPendingRequestNotifier`. */
         const val EXTRA_DEEPLINK = "app.tenshu.control.deeplink"
-        const val DEEPLINK_SERVICES = "services"
 
         /** Internal deep link — a central-notifications OS alert opens the center (§4.3.4). */
         const val DEEPLINK_NOTIFICATIONS = "notifications"

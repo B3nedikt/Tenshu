@@ -40,6 +40,7 @@ import app.tenshu.fit.ui.screens.workout.WorkoutDetailViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -191,18 +192,20 @@ class FitViewModelsTest {
      * in its constructor pins the feed's day headers to whenever the screen was first opened — and
      * a `ViewModel` outlives midnight just as readily as the process-scoped repository does.
      *
-     * ⚠ Restore `val today = repository.today` in [HistoryViewModel] and this fails.
+     * ⚠ Stop [HistoryViewModel.followToday] moving the date and this fails.
      */
     @Test
     fun history_todayFollowsTheRepositoryAcrossMidnight() = vmTest { vms ->
         val repo = RollingDayRepository(MockFitRepository(scope = backgroundScope), LocalDate(2026, 8, 12))
         val vm = vms.own(HistoryViewModel(repo))
-        assertEquals(LocalDate(2026, 8, 12), vm.today)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.followToday() }
+        assertEquals(LocalDate(2026, 8, 12), vm.today.value)
 
-        repo.day = LocalDate(2026, 8, 13)
+        repo.day.value = LocalDate(2026, 8, 13)
+        runCurrent()
         assertEquals(
             LocalDate(2026, 8, 13),
-            vm.today,
+            vm.today.value,
             "the feed's day headers must be relative to today, not to when the screen was opened",
         )
     }
@@ -238,6 +241,32 @@ class FitViewModelsTest {
         assertIs<WorkoutDetailUiState.Loaded>(loaded)
         assertEquals("/staged/it-firenze.pmtiles", loaded.regionBundlePath)
         assertEquals(2, seen?.size)
+    }
+
+    @Test
+    fun workoutDetail_offersControlsOfflineMapsOnlyForAnAreaNotDownloaded() = vmTest { vms ->
+        // ST-5: Fit never downloads itself; a route over a region not on this device offers Control's list.
+        val base = MockFitRepository(scope = backgroundScope)
+        val repo = object : FitRepository by base {
+            override suspend fun workout(id: String) =
+                when (val read = base.workout(id)) {
+                    is app.tenshu.fit.data.WorkoutRead.Found -> app.tenshu.fit.data.WorkoutRead.Found(
+                        read.workout.copy(geoRoute = listOf(GeoCoord(43.77, 11.25), GeoCoord(43.78, 11.26))),
+                    )
+                    else -> read
+                }
+        }
+        fun resolver(missing: List<String>?) = object : RegionBundleResolver {
+            override suspend fun bundlePath(route: List<GeoCoord>): String? = null
+            override suspend fun missingRegionIds(route: List<GeoCoord>): List<String>? = missing
+        }
+
+        val missing = vms.own(WorkoutDetailViewModel(repo, resolver(listOf("it-toscana")), "w-sat-ride")).uiState.value
+        assertEquals(listOf("it-toscana"), assertIs<WorkoutDetailUiState.Loaded>(missing).missingRegionIds)
+        // Unknown: no offer. (Which regions count as missing is the terminus's rule, pinned by
+        // `MissingRegionsForRouteTest`.)
+        val unknown = vms.own(WorkoutDetailViewModel(repo, resolver(null), "w-sat-ride")).uiState.value
+        assertEquals(emptyList(), assertIs<WorkoutDetailUiState.Loaded>(unknown).missingRegionIds)
     }
 
     @Test
@@ -978,7 +1007,9 @@ private class EmptyFitRepository : app.tenshu.fit.data.FitRepository {
  */
 private class RollingDayRepository(
     delegate: FitRepository,
-    var day: LocalDate,
+    start: LocalDate,
 ) : FitRepository by delegate {
-    override val today: LocalDate get() = day
+    val day = kotlinx.coroutines.flow.MutableStateFlow(start)
+    override val today: LocalDate get() = day.value
+    override fun todayUpdates() = day
 }

@@ -32,6 +32,7 @@ class EntitlementTokenMinter(
         tier: String,
         quotaBytes: Long,
         nowMs: Long,
+        accountWitness: String? = null,
     ): String {
         val issuedAtSec = nowMs / 1000
         val expiresAtSec = issuedAtSec + config.tokenTtlHours * SECONDS_PER_HOUR
@@ -42,6 +43,7 @@ class EntitlementTokenMinter(
             issuedAtSec = issuedAtSec,
             expiresAtSec = expiresAtSec,
             keyId = config.signingKeyId,
+            accountWitness = accountWitness,
         )
         return encodeEntitlementToken(claims) { message -> issuerKeypair.sign(message) }
     }

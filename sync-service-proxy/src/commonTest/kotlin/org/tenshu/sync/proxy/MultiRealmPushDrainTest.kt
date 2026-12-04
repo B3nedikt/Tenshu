@@ -155,13 +155,15 @@ class MultiRealmPushDrainTest {
         val delegate = MockSyncRelay(proxy.tContext)
         var pushes = 0
         val forgettingRelay = object : org.tenshu.sync.common.SyncRelay by delegate {
-            override suspend fun pushBlock(
+            // ⚠ `pushEdged`: the shared drain pushes through it, so a revive can follow a `content_freed`.
+            override suspend fun pushEdged(
                 block: SyncBlock,
                 edges: List<org.tenshu.core.common.content.ContentEdge>,
-            ): org.tenshu.core.TResult<Data?> {
+                revive: List<org.tenshu.sync.common.RevivedContent>,
+            ): org.tenshu.sync.common.PushOutcome {
                 pushes++
                 components.realmRegistry.unregisterAll() // the forget lands during the first push
-                return delegate.pushBlock(block, edges)
+                return delegate.pushEdged(block, edges, revive)
             }
         }
         components.realmRegistry.register(

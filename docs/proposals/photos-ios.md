@@ -1344,7 +1344,7 @@ where the shared `CollectionsLayout` has always put it (`photos-app.md` §16.3),
 | ⭐ `DuplicatesConfirmation` — the survivor's path, the paths it counted, the mode, and its five sentences — built by `DuplicatesUiState.confirmation(group, keep)`, handed back to `keepOnly` | same file | Finding 5. ⚠⚠ **What was confirmed is what runs, or nothing does**: a switch flipped afterwards changes nothing, and a set a re-read changed under the dialog (the survivor gone, a counted copy gone or locked) writes nothing and says "These Copies Changed". The kept path is never among the paths acted on — by construction |
 | `DuplicatesUiState.uncertain` (paths), `canKeep`, `heading` | same file | A copy whose write did not answer YES — abandoned, or refused (§8.18 note 1) — is locked for the screen's life: never written again, and ⚠⚠ **never offered as the copy to keep** — it may already be gone or its delete may still land, and removing the others would then leave none. The confirmation counts only what it will act on (§8.17 note 8), and a set none of whose copies can be chosen stops saying "tap" |
 | Reads: single-flight with one queued rerun, bounded (`boundedCall`, detached, over a local), publishing only their own fields; `retry()`; `DuplicatesUiState.status` | same file | Finding 2 and 6. ⚠⚠ An error REPLACES the list even when groups from an earlier read are held — a list that could not be re-read is not one to act on (`canKeep` is false over it). ⚠ Fields before `init` (§8.16 note 2) |
-| `DuplicatesCopy` — every sentence, pluralised; `status`, `summary`, `canLeave`, `canSetDeletePermanently` | same file | One copy for both shells. ⚠⚠ The two modes never share a word that matters: *"Move the other copies to the trash? … You can restore it from there."* / **Move to Trash** against *"Delete the other copies for good? … This can't be undone."* / **Delete for Good**. ⚠ "Couldn't look for duplicates. Nothing was compared — that doesn't mean there are none." (`photos-app.md` §40). ⚠ Compose's "1 sets … out of 1 files" and "1 other copies" never counted |
+| `DuplicatesCopy` — every sentence, pluralised; `status`, `summary`, `canLeave`, `canSetDeletePermanently` | same file | One copy for both shells. ⚠⚠ The two modes never share a word that matters: *"Move the other copies to the trash? … You can restore it from there."* / **Move to Trash** against *"Delete the other copies for good? … This can't be undone."* / **Delete for Good**. ⚠ "Couldn't look for duplicates. Nothing was compared, so there may still be some." (`photos-app.md` §40). ⚠ Compose's "1 sets … out of 1 files" and "1 other copies" never counted |
 | A copy with no content id is not sent to the trash; the report says why | same file | The trash record is keyed on it (`photos-app.md` §16) — it used to be a silent `false` |
 | `onChanged` hook — after Done, after a NO and after an unanswered write | `DuplicatesViewModel`; `PhotosSurface.duplicates`; Android's DI (`params.getOrNull`) + the route | Finding 6; §8.17 note 1 for this route (`DuplicatesRouteWiringTest`) |
 | Compose `DuplicatesScreen` draws from all of it: the report dialog, *Try Again*, Back and the checkbox disabled while a write runs; `BackHandler` on the route | `:photos-shared-ui`, `DuplicatesScreenTest` (12) | Finding 4. Android behaves differently where it was wrong, and only there |
@@ -1802,8 +1802,8 @@ fade the harder one to read):
 button was "transparent white with four transparent white squares"):
 
 11. **While photographs lie under the bar, a control in it is clear glass over a 35 % dim with a
-    white label** (`BarButtonOverPhotos` + `barItemOverPhotos`, `BarControlOverPhotos.swift`) — the
-    density button, the selection's Cancel and Settings' gear (where the build has one); at rest each is the plain system item. ⚠⚠ Why: on
+    white label** (`BarButtonOverPhotos` + `barItemDrawsOwnGlass`, `BarControlOverPhotos.swift`) — the
+    density button, the selection's Cancel and Settings' gear (where the build has one); at rest each draws regular glass with the system's label colour. ⚠⚠ Why: on
     iOS 26.x toolbar glass **adapts** to the luminance behind it (Apple's Photos, Safari and a stock
     toolbar all flip, 0.3–0.5 s after the backdrop changes; it is luminance, not motion), but rule 7's
     forced dark scheme **pins the label white** while the glass still turns light — 1.4–2.7:1 over
@@ -1815,9 +1815,12 @@ button was "transparent white with four transparent white squares"):
     of 35% opacity". The dim is 60 % under Increase Contrast and 80 % under Reduce Transparency.
     - ⚠⚠ **One signal**: the title's `underBar`, nothing derived beside it. The swap is a cut — one
       frame, never both glasses and never none.
-    - ⚠⚠ **The glass is a background that overhangs the label**, so the label is laid out as the
-      system's item lays it out and neither the control nor the bar's height can change with the
-      backdrop. The metrics are the system's, measured, and differ between 26 and 27 for a text
+    - ⚠⚠ **The item's shared background is hidden in both states** (2026-11-22). Toggling it re-lays
+      out the bar by an amount that changes between releases (27.2: density 4 pt, gear 12 pt), so a
+      measured correction cannot hold; one layout for both states cannot move. iOS 27 takes 4 pt off
+      each side of a hidden-background item, given back outside the glass (`itemMargin`).
+    - ⚠⚠ **The glass is a background that overhangs the label**, so neither the control nor the
+      bar's height can change with the backdrop. The metrics differ between 26 and 27 for a text
       label (`textInset`); `BarControlUITests` pins both controls' centres, a tap 16 pt off centre
       as a hit target, and the label's contrast over `-photosTileTone white` (it reads 1.55:1 with the
       glass taken out). ⚠ On 26.5 the item's hit frame is the system's 36×36, so the glass's outer
@@ -2244,3 +2247,12 @@ fold — answering through `CollectionsViewModel.acceptSuggestion` / `rejectSugg
 "With…" narrows the grid (`nameId` is nil then, as for naming). Every word is `PersonPageCopy`'s.
 Fixture: `-photosPeople suggest`; UI test `CollectionsUITests.testAnUnsureGroupIsAskedAndASureOneIsFoldedUntilNo`.
 ⚠ Not verified on the phone yet — `ios-face-grouping.md` §17.6.
+### 8.24 German across the SwiftUI screens
+
+`Text(someString)` never localises a runtime string, and the shared layouts carry English, so the shell words them in `PhotosWords.swift` through `Localizable.xcstrings`.
+
+- `PhotosWords.say` takes a sentence the app wrote: an exact catalog key, then a pattern for sentences holding a count, device, size or feature name. On an English device it returns its input untouched, so the English UI tests pin the same strings as before.
+- ⚠⚠ Never pass it a name. Albums, people, devices, places, model tags, licences and filter looks stay as written. Lines mixing a name with app copy use `collectionCount`, `albumLine` or `named`.
+- ⚠ A changed Kotlin sentence with no matching key falls back to English silently, so change its catalog key in the same PR.
+- `PhotosDates` formats dates in the device locale on the Gregorian calendar, because the feed's sections and year pills are cut on Gregorian years. This is the one deliberate change on an English device: en_US now reads "September 21, 2026". The time of day stays the shared 24-hour `PhotoDates.timeOfDay`.
+

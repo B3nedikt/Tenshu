@@ -21,9 +21,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +33,8 @@ import app.tenshu.mia.shared.resources.Res
 import app.tenshu.mia.shared.resources.mia_detail_back
 import app.tenshu.mia.shared.resources.mia_history_empty
 import app.tenshu.mia.ui.screens.chat.MessageRow
-import kotlinx.datetime.TimeZone
+import app.tenshu.ui.format.WallClock
+import app.tenshu.ui.format.rememberWallClock
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 
@@ -45,9 +46,10 @@ import org.jetbrains.compose.resources.stringResource
 fun HistoryScreen(
     viewModel: MiaHistoryViewModel,
     onOpen: (conversationId: String) -> Unit,
+    wallClock: State<WallClock> = rememberWallClock(),
 ) {
     val state by viewModel.uiState.collectAsState()
-    val timeZone = remember { TimeZone.currentSystemDefault() }
+    val timeZone = wallClock.value.timeZone
 
     if (state.loaded && state.conversations.isEmpty()) {
         Text(

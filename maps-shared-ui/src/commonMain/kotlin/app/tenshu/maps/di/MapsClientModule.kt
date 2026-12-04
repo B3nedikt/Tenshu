@@ -52,7 +52,7 @@ val mapsSchemaConfigs: List<ModuleConfiguration> = listOf(
     placeServiceClientModule,
     mapRegionServiceCommonModule,
     mapRegionServiceClientModule,
-    // Realm storage, for `RealmStorageBannerHost`. ⚠⚠ Registration is the load-bearing
+    // Realm storage, for `rememberRealmStorageState`. ⚠⚠ Registration is the load-bearing
     // half: without it the read fails at DISPATCH on a device, not at compile, and every
     // caller catches — the banner would simply never appear.
     org.tenshu.storage.common.storageServiceCommonModule,

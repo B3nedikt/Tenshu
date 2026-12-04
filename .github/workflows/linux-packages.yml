@@ -1,0 +1,67 @@
+# The Linux packages for x86-64 (amd64), built on GitHub's Ubuntu runner and handed back as a download
+# (docs/how-to/linux-release.md §2; docs/proposals/desktop-linux-port.md §15).
+#
+# ⚠ Manual only, on purpose: internal CI is off for cost, and a release needs one run, not one per push.
+# The arm64 packages are built on an arm64 host from the SAME commit; both go into one release.
+#
+# ⚠ It builds and packages, nothing else. Signing happens on the maintainer's Mac and publishing from
+# there; this workflow never sees the repository key or the bucket's credentials.
+name: Linux packages (amd64)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # Pinned: the packages take their library dependencies from the host they are built on, so the
+    # release a package is built on is the oldest it installs on (§13, D1: Ubuntu 24.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      # 25 for the desktop FFM toolchain and the runtime jpackage bundles, 17 as Gradle's daemon (last).
+      - name: Set up JDK 25 + JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: |
+            25
+            17
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Register both JDKs with Gradle toolchain detection
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.java.installations.fromEnv=JAVA_HOME_25_X64,JAVA_HOME_17_X64" >> ~/.gradle/gradle.properties
+
+      # What scripts/linux-package.sh checks for: readelf (binutils), PIL for the icon set, the
+      # desktop-entry validator, zstd for the Debian archives.
+      - name: Install the packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils python3-pil desktop-file-utils zstd dpkg-dev
+
+      - name: Build and package the ten apps
+        run: scripts/linux-package.sh
+
+      - name: Record the commit
+        run: |
+          git rev-parse HEAD > dist/linux/COMMIT
+          (cd dist/linux && sha256sum *.deb > SHA256SUMS)
+          cat dist/linux/COMMIT dist/linux/SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages-amd64
+          path: |
+            dist/linux/*.deb
+            dist/linux/COMMIT
+            dist/linux/SHA256SUMS
+          retention-days: 7
+          if-no-files-found: error

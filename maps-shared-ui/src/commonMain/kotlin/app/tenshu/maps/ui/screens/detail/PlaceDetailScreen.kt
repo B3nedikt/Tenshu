@@ -1,5 +1,6 @@
 package app.tenshu.maps.ui.screens.detail
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,12 +28,8 @@ import app.tenshu.maps.data.RegionStreamHandle
 import app.tenshu.maps.model.Place
 import app.tenshu.maps.model.PlaceSection
 import app.tenshu.maps.shared.resources.Res
-import app.tenshu.maps.shared.resources.maps_action_directions
-import app.tenshu.maps.shared.resources.maps_action_edit
 import app.tenshu.maps.shared.resources.maps_action_save
 import app.tenshu.maps.shared.resources.maps_action_saved
-import app.tenshu.maps.shared.resources.maps_action_share
-import app.tenshu.maps.shared.resources.maps_detail_directions_note
 import app.tenshu.maps.shared.resources.maps_detail_embed_note
 import app.tenshu.maps.shared.resources.maps_detail_first_seen
 import app.tenshu.maps.shared.resources.maps_detail_history
@@ -102,7 +99,7 @@ fun PlaceDetailScreen(
 
 /**
  * The canonical, **embeddable** place-detail body (D2) — a single-pin snippet, identity,
- * action pills, visit history, a Directions hand-off note, photos, and the "Trips through
+ * a Save pill (not on your own places), visit history, photos, and the "Trips through
  * here → Timeline" cross-link (routes belong to Timeline, D1). No VM dependency, so Timeline
  * & Photos embed the same view.
  *
@@ -142,7 +139,12 @@ fun PlaceDetailContent(
                     regionBundlePath = regionBundlePath,
                     regionStream = regionStream,
                 )
-                Row(
+                // The first-use map question (control-settings-topics.md §7a), under the map it is about. ⚠ Only
+                // under a real coordinate: `location` is always filled and (0, 0) is the Atlantic (D11).
+                val hasCoordinate = place.location?.let { it.latitude != 0.0 || it.longitude != 0.0 } == true
+                if (hasCoordinate) app.tenshu.ui.map.MapChoicePrompt(appName = "Maps")
+                // ⚠ Not while Apple draws the map: Apple then sees this place, so the line would be false.
+                if (!app.tenshu.ui.map.appleMapsDrawHere()) Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
@@ -165,6 +167,16 @@ fun PlaceDetailContent(
                         failed = offlineFailed,
                         onKeepOffline = onKeepOffline,
                     )
+                    // ST-5: a failed download (most often on mobile data) goes through Control's list.
+                    if (offlineFailed && !offlineOffer.installed) {
+                        app.tenshu.ui.topics.OpenOfflineMapsButton(
+                            regionId = offlineOffer.regionId,
+                            opener = remember {
+                                org.koin.core.context.GlobalContext.getOrNull()
+                                    ?.getOrNull<org.tenshu.core.common.app.SettingsTopicOpener>()
+                            },
+                        )
+                    }
                 }
             }
 
@@ -185,21 +197,17 @@ fun PlaceDetailContent(
                 if (!isYours) SavedToggle(saved = place.saved, onToggle = onToggleSaved)
             }
 
-            // Actions.
-            Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.s)) {
-                if (isYours) {
-                    ActionPill(MapsIcons.edit, stringResource(Res.string.maps_action_edit), Modifier.weight(1f)) {}
-                } else {
-                    ActionPill(
-                        icon = if (place.saved) MapsIcons.bookmarkFilled else MapsIcons.bookmark,
-                        label = if (place.saved) stringResource(Res.string.maps_action_saved) else stringResource(Res.string.maps_action_save),
-                        modifier = Modifier.weight(1f),
-                        filled = true,
-                        onClick = { onToggleSaved(!place.saved) },
-                    )
-                }
-                ActionPill(MapsIcons.directions, stringResource(Res.string.maps_action_directions), Modifier.weight(1f)) {}
-                ActionPill(MapsIcons.share, stringResource(Res.string.maps_action_share), Modifier.weight(1f)) {}
+            // Actions. ⚠ Only what works: Edit, Directions and Share were drawn with no handler, and a tap
+            // that does nothing is worse than no control (control-cross-app-open.md CO-D7). Renaming
+            // lives in Timeline; a navigation hand-off is deferred with the Navigate tab (maps-app.md §4.4).
+            if (!isYours) {
+                ActionPill(
+                    icon = if (place.saved) MapsIcons.bookmarkFilled else MapsIcons.bookmark,
+                    label = if (place.saved) stringResource(Res.string.maps_action_saved) else stringResource(Res.string.maps_action_save),
+                    modifier = Modifier.fillMaxWidth(),
+                    filled = true,
+                    onClick = { onToggleSaved(!place.saved) },
+                )
             }
 
             // History.
@@ -219,9 +227,6 @@ fun PlaceDetailContent(
                     }
                 }
             }
-
-            // Directions hand-off note (Navigate is deferred).
-            DetailNote(MapsIcons.directions, stringResource(Res.string.maps_detail_directions_note))
 
             // Photos.
             if (place.photos.isNotEmpty()) {

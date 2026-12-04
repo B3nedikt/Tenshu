@@ -343,7 +343,7 @@ alive** — which is why §3.4/§3.5 are the real scheduling work, not a Windows
 > **As built (W3) — metered.** `WindowsNetworkCost` reads `GetNetworkConnectivityHint` (Windows 10 2004+):
 > approaching/over the data limit, roaming, or cost Fixed/Variable → METERED; Unrestricted → UNMETERED; else
 > UNKNOWN. `DesktopNetworkStateProvider` reads it on every call (no cache, no thread); UNKNOWN and non-Windows
-> hosts keep the old UNMETERED, and it never reports `NONE` (offline is `RelayReachability`'s). Observed here:
+> hosts keep the old UNMETERED (Linux has since gained a reading of its own, `desktop-linux-port.md` §10.2), and it never reports `NONE` (offline is `RelayReachability`'s). Observed here:
 > Unrestricted WLAN, cross-checked against WinRT `GetConnectionCost`. ⚠ The struct's BOOLEAN offsets (8/9/10)
 > are documented but were never exercised with a true value; no real metered link was tested.
 > - Both FFM bindings live in private classes loaded inside `runCatching` (they load on JDK 17), and their

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { File as FsEntry } from '@tenshu/sdk/files'
 import { usePreview } from '../lib/usePreview'
 import { previewKind, type Preview } from '../lib/preview'
@@ -32,6 +33,7 @@ export function FileViewer({
   onToggleDetails: () => void
   details?: ReactNode
 }) {
+  const { t } = useTranslation()
   const name = basename(path)
   const index = files.findIndex((f) => f.path === path)
   const entry = index >= 0 ? files[index] : undefined
@@ -118,7 +120,7 @@ export function FileViewer({
         <button
           type="button"
           onClick={onClose}
-          aria-label={`Back to ${folder}`}
+          aria-label={t('viewer.backTo', { folder })}
           className={`${barButton} max-w-[30%] truncate`}
         >
           ‹ {folder}
@@ -126,20 +128,20 @@ export function FileViewer({
         <div className="min-w-0 flex-1 text-center">
           <h2 className="truncate text-sm font-medium">{name}</h2>
           <p className="truncate text-xs text-white/60">
-            {[index >= 0 ? `${index + 1} of ${files.length}` : '', date].filter(Boolean).join(' · ')}
+            {[index >= 0 ? t('viewer.position', { index: index + 1, total: files.length }) : '', date].filter(Boolean).join(' · ')}
           </p>
         </div>
         <button
           type="button"
           onClick={onToggleDetails}
           aria-pressed={detailsOpen}
-          aria-label="Details"
+          aria-label={t('viewer.details')}
           className={`${barButton} ${detailsOpen ? 'bg-white/15' : ''}`}
         >
           ⓘ
         </button>
         <button type="button" onClick={() => onShare(path)} className={barButton}>
-          Share
+          {t('common.share')}
         </button>
         {/* The video kind streams a virtual URL — a plain download would get only one window's
             206 — so it has no Download. */}
@@ -152,7 +154,7 @@ export function FileViewer({
           />
         )}
         <button type="button" onClick={() => onDelete(path)} className={barButton}>
-          Delete
+          {t('common.delete')}
         </button>
       </header>
 
@@ -172,12 +174,12 @@ export function FileViewer({
               {handle.downloadError}
             </p>
           )}
-          <ArrowButton side="left" label="Previous file" target={prev} onNavigate={onNavigate} />
-          <ArrowButton side="right" label="Next file" target={next} onNavigate={onNavigate} />
+          <ArrowButton side="left" label={t('viewer.previous')} target={prev} onNavigate={onNavigate} />
+          <ArrowButton side="right" label={t('viewer.next')} target={next} onNavigate={onNavigate} />
         </div>
         {detailsOpen && details !== undefined && (
           <aside
-            aria-label="File details"
+            aria-label={t('viewer.fileDetails')}
             className="w-80 shrink-0 overflow-y-auto border-l border-line bg-surface-2 p-5 text-text"
           >
             {details}
@@ -204,16 +206,17 @@ function DownloadControl({
   onDownloadOriginal: () => void
   className: string
 }) {
+  const { t } = useTranslation()
   if (preview && !preview.standIn) {
     return (
       <a href={preview.url} download={preview.name} className={className}>
-        Download
+        {t('common.download')}
       </a>
     )
   }
   return (
     <button type="button" onClick={onDownloadOriginal} disabled={downloading} className={className}>
-      {downloading ? 'Downloading…' : 'Download'}
+      {downloading ? t('common.downloading') : t('common.download')}
     </button>
   )
 }
@@ -235,19 +238,20 @@ function ViewerBody({
   downloading: boolean
   onDownloadOriginal: () => void
 }) {
-  if (loading) return <p className="text-sm text-white/60">Opening “{name}”…</p>
+  const { t } = useTranslation()
+  if (loading) return <p className="text-sm text-white/60">{t('viewer.opening', { name })}</p>
   if (error) return <p role="alert" className="text-sm text-red-300">{error}</p>
   if (unpreviewable || !preview) {
     return (
       <div className="flex flex-col items-center gap-3 text-sm text-white/70">
-        <p>No preview</p>
+        <p>{t('viewer.noPreview')}</p>
         <button
           type="button"
           onClick={onDownloadOriginal}
           disabled={downloading}
           className="rounded-lg border border-white/20 px-3 py-1.5 font-medium text-white hover:bg-white/10 disabled:opacity-50"
         >
-          {downloading ? 'Downloading…' : 'Download'}
+          {downloading ? t('common.downloading') : t('common.download')}
         </button>
       </div>
     )
@@ -302,6 +306,7 @@ function Filmstrip({
   current: string
   onNavigate: (path: string) => void
 }) {
+  const { t } = useTranslation()
   const currentRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     // ⚠ jsdom has no scrollIntoView.
@@ -312,7 +317,7 @@ function Filmstrip({
   }, [current])
 
   return (
-    <nav aria-label="Files in this folder" className="border-t border-white/10 px-3 py-2">
+    <nav aria-label={t('viewer.filmstrip')} className="border-t border-white/10 px-3 py-2">
       <ul className="flex items-center gap-1.5 overflow-x-auto">
         {files.map((file) => {
           const isCurrent = file.path === current

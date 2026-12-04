@@ -88,7 +88,7 @@ struct SelectableTile: View {
             .accessibilityAddTraits(.isButton)
             // The file's name — how a UI test finds one photograph among hundreds of "Photo"s.
             .accessibilityIdentifier(photo.path.split(separator: "/").last.map(String.init) ?? photo.path)
-            .accessibilityAction(named: selected ? "Deselect" : "Select") { selection.toggle(photo) }
+            .accessibilityAction(named: PhotosWords.say(selected ? "Deselect" : "Select")) { selection.toggle(photo) }
     }
 }
 
@@ -115,10 +115,17 @@ struct LibraryChrome: ViewModifier {
         return false
     }
 
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    private var tabBarSharesTheBottomEdge: Bool {
+        if #available(iOS 26.0, *) { return widthClass == .compact }
+        return false
+    }
+
     func body(content: Content) -> some View {
         let selecting = !selection.paths.isEmpty
         content
-            .navigationTitle(selecting ? "\(selection.paths.count) Selected" : "Library")
+            .navigationTitle(selecting ? String(localized: "\(selection.paths.count) Selected") : String(localized: "Library"))
             .modifier(LibraryTitleStyle(selecting: selecting, date: date, underBar: underBar))
             .toolbar {
                 // Settings, where this build has any (ios-on-device-inference.md §14.18, M1). Over
@@ -133,10 +140,10 @@ struct LibraryChrome: ViewModifier {
                 if let openSettings, !selecting {
                     ToolbarItem(placement: .topBarTrailing) {
                         BarButtonOverPhotos(label: .symbol("gearshape"), overPhotos: overPhotos, action: openSettings)
-                            .accessibilityLabel(PhotosModelsCopy.shared.SETTINGS)
+                            .accessibilityLabel(PhotosWords.say(PhotosModelsCopy.shared.SETTINGS))
                             .accessibilityIdentifier("library-settings")
                     }
-                    .barItemOverPhotos(overPhotos)
+                    .barItemDrawsOwnGlass()
                     if #available(iOS 26.0, *) {
                         ToolbarSpacer(.fixed, placement: .topBarTrailing)
                     }
@@ -147,17 +154,17 @@ struct LibraryChrome: ViewModifier {
                     // a bright photograph (photos-ios.md §8.21, rule 11).
                     // ⚠ The identifier's suffix is the state, for the UI test — never spoken.
                     if selecting {
-                        BarButtonOverPhotos(label: .text("Cancel"), overPhotos: overPhotos) { selection.clear() }
+                        BarButtonOverPhotos(label: .text(String(localized: "Cancel")), overPhotos: overPhotos) { selection.clear() }
                             .accessibilityIdentifier("library-cancel-selection" + (overPhotos ? ".over-photos" : ""))
                     } else {
                         // ⚠ One button that CYCLES, as on Android (`photos-app.md` §32): the label
                         // names the CURRENT grouping, shared with Compose.
                         BarButtonOverPhotos(label: .symbol(symbol), overPhotos: overPhotos, action: cycleDensity)
-                            .accessibilityLabel(density.description_)
+                            .accessibilityLabel(PhotosWords.say(density.description_))
                             .accessibilityIdentifier("library-density" + (overPhotos ? ".over-photos" : ""))
                     }
                 }
-                .barItemOverPhotos(overPhotos)
+                .barItemDrawsOwnGlass()
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
                         Button { selection.pickingAlbum = true } label: {
@@ -175,17 +182,21 @@ struct LibraryChrome: ViewModifier {
                 }
             }
             .toolbar(selecting ? .visible : .hidden, for: .bottomBar)
+            // ⚠⚠ On a compact iOS 26+ layout the selection's actions and the floating tab bar share
+            // the bottom edge, and on 26.5 the tab bar is drawn over them: nothing the selection
+            // offers can be seen or tapped. A wide layout's tabs are not at that edge, so they stay.
+            .toolbar(selecting && tabBarSharesTheBottomEdge ? .hidden : .automatic, for: .tabBar)
             .sheet(isPresented: $selection.pickingAlbum) {
                 AlbumPickerSheet { albumId in selection.addToAlbum(albumId) }
             }
             .alert(
-                selection.outcome?.title ?? "",
+                selection.outcome.map { PhotosWords.say($0.title) } ?? "",
                 isPresented: Binding(get: { selection.outcome != nil }, set: { if !$0 { selection.outcome = nil } }),
                 presenting: selection.outcome
             ) { _ in
                 Button("OK") {}
             } message: { outcome in
-                Text(outcome.message)
+                Text(PhotosWords.say(outcome.message))
             }
     }
 }

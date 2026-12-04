@@ -46,12 +46,13 @@
     <string name="calendar_all_day">Ganztägig</string>
     <string name="calendar_pick_a_day">Wähle einen Tag</string>
     <string name="calendar_no_events">Keine Termine</string>
-    <string name="calendar_storage_full_text">Speicher voll – %1$s von %2$s belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst wieder synchronisiert werden, wenn du Platz freigibst oder mehr Speicher holst.</string>
-    <string name="calendar_storage_no_plan_text">Keine Synchronisierung – dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren.</string>
-    <string name="calendar_storage_action">Speicher verwalten</string>
-    <string name="calendar_storage_setup_action">Speicher einrichten</string>
     <string name="calendar_subscribe_title">Kalender abonnieren</string>
     <string name="calendar_new_calendar">Neuer Kalender</string>
+    <string name="calendar_settings">Einstellungen</string>
+    <string name="calendar_add_calendar">Kalender hinzufügen</string>
+    <string name="calendar_add_new_supporting">Ein leerer Kalender auf allen deinen Geräten</string>
+    <string name="calendar_add_subscribe_supporting">Einem veröffentlichten Kalender über seine Webadresse folgen</string>
+    <string name="calendar_add_copy_supporting">Fragt nach Kalenderzugriff, dann wählst du aus, was kopiert wird</string>
     <string name="calendar_edit_calendar">Kalender bearbeiten</string>
     <string name="calendar_no_calendars">Noch keine Kalender.</string>
     <string name="calendar_subscribe_address">Kalenderadresse</string>

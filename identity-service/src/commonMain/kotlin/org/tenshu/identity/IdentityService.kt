@@ -111,8 +111,32 @@ interface IdentityService : Service {
                     chainReadable = false,
                 ),
                 serviceDataRelation(
+                    id = Relations.ENDED_SHARES,
+                    type = TList.typeOf(EndedShare.Schema),
+                    maintained = true,
+                    chainReadable = false,
+                ),
+                serviceDataRelation(
                     id = Relations.MEMBERSHIP_RECORDS,
                     type = TList.typeOf(MembershipRecord.Schema),
+                    maintained = true,
+                    chainReadable = false,
+                ),
+                serviceDataRelation(
+                    id = Relations.REALM_STOPS,
+                    type = TList.typeOf(RealmStop.Schema),
+                    maintained = true,
+                    chainReadable = false,
+                ),
+                serviceDataRelation(
+                    id = Relations.OUTBOUND_LEAVES,
+                    type = TList.typeOf(OutboundLeave.Schema),
+                    maintained = true,
+                    chainReadable = false,
+                ),
+                serviceDataRelation(
+                    id = Relations.RECEIVED_LEAVES,
+                    type = TList.typeOf(ReceivedLeave.Schema),
                     maintained = true,
                     chainReadable = false,
                 ),
@@ -126,6 +150,9 @@ interface IdentityService : Service {
         const val GET_REALM_MEMBERS = GetRealmMembers.ID
         const val GET_REALM_INVITATIONS = GetRealmInvitations.ID
         const val GET_PENDING_ACCEPTANCES = GetPendingAcceptances.ID
+        const val GET_ENDED_SHARES = GetEndedShares.ID
+        const val DISMISS_ENDED_SHARE = DismissEndedShare.ID
+        const val GET_REALM_STOPS = GetRealmStops.ID
     }
 
     object Relations {
@@ -175,6 +202,18 @@ interface IdentityService : Service {
 
         /** A member's acceptances not yet delivered to the grantor (read-only-members D7). Personal realm. */
         const val OUTBOUND_ACCEPTANCES = "$ID/outboundAcceptances"
+
+        /** Shared folders this device lost access to (`shared-realm-lifecycle.md` §5.3). Device-local. */
+        const val ENDED_SHARES = "$ID/endedShares"
+
+        /** The owner's *Stop sharing* records (`shared-realm-lifecycle.md` §6.2). Personal realm, synced. */
+        const val REALM_STOPS = "$ID/realmStops"
+
+        /** A member's leave notices, delivered or not (`shared-realm-lifecycle.md` §6.1). Personal realm, synced. */
+        const val OUTBOUND_LEAVES = "$ID/outboundLeaves"
+
+        /** Verified leave notices an owner has not yet acted on (§6.1). Personal realm, synced. */
+        const val RECEIVED_LEAVES = "$ID/receivedLeaves"
 
         /**
          * The member's flat collection of [SharedRealmMembership] rows — every shared

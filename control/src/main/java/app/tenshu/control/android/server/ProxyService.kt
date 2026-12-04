@@ -207,21 +207,29 @@ class ProxyService : Service() {
     override fun onDestroy() {
         livenessScope.cancel()
         // Service destruction ≠ process death: quiesce (cancel + join) the
-        // sessions' background loops, but keep the ClientRegistry OPEN. The OS
+        // sessions this service served, but keep the ClientRegistry OPEN. The OS
         // routinely destroys this bound-only service (last Binder client
         // unbinds) while the app process — Control's own UI, which talks to
         // the proxy in-process and holds no binding — lives on. A full
         // `shutdownAndJoin()` here would close every session for good and leave each
         // in-process op dying against a cancelled sessionScope (a
         // silently-swallowed CancellationException — the "Registering your
-        // realm" forever-spinner); re-binding Binder clients and the
-        // session-aware local executor both mint fresh sessions after this.
+        // realm" forever-spinner); re-binding Binder clients mint fresh sessions after this.
+        //
+        // ⚠⚠ Two sessions are NOT ended here (`sync-runtime-process-owner.md`, "As built (P2b)"):
+        //  - the proxy's own system session, which the registry never hands to a teardown short
+        //    of shutdown. The sync engine lives on it, WorkManager's workers reach it through
+        //    the holders it filled, and it is NOT rebuilt: a bind after this finds it running.
+        //  - Control's own in-process session, named by `packageName`. The system session's
+        //    constraint gate and background-sync registration read the realm's preferences
+        //    through it, and an in-process stream is not opened again on a replaced session, so
+        //    ending it would freeze both on their last value while the runtime runs on.
         // onUnbind intentionally stays on the fire-and-forget unregisterClient()
         // path — never a join — so a detached Layer-2 task can outlive a routine
         // unbind.
         // runBlocking is consistent with the binder bridge in this file; the
         // join is not expressible synchronously in commonMain.
-        runBlocking { proxyGateway.quiesceSessionsAndJoin() }
+        runBlocking { proxyGateway.quiesceSessionsAndJoin(processClientId = packageName) }
         super.onDestroy()
     }
 

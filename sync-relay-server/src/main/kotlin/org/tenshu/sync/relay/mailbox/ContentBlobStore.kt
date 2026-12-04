@@ -102,10 +102,21 @@ class ContentBlobStore(
         ownerId: String,
         ref: String,
         ciphertext: ByteArray,
-        nowMs: Long
-    ) {
+        nowMs: Long,
+        mayReplace: ((stored: ByteArray) -> Boolean)?,
+    ): ContentBlobRegistry.PutResult {
         val ownerBlobs = store.computeIfAbsent(ownerId) { ConcurrentHashMap() }
-        ownerBlobs[ref] = Blob(ciphertext, nowMs)
+        var result = ContentBlobRegistry.PutResult.STORED
+        // `compute`, so the guard and the write hold the same per-ref bin lock.
+        ownerBlobs.compute(ref) { _, existing ->
+            if (existing != null && mayReplace?.invoke(existing.ciphertext) == false) {
+                result = ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE
+                existing
+            } else {
+                Blob(ciphertext, nowMs)
+            }
+        }
+        return result
     }
 
     /**
@@ -125,11 +136,15 @@ class ContentBlobStore(
         ciphertext: ByteArray,
         quotaBytes: Long,
         nowMs: Long,
+        mayReplace: ((stored: ByteArray) -> Boolean)?,
     ): ContentBlobRegistry.PutResult {
         val ownerBlobs = store.computeIfAbsent(ownerId) { ConcurrentHashMap() }
         var result = ContentBlobRegistry.PutResult.STORED
         ownerBlobs.compute(ref) { _, existing ->
-            if (existing != null && ciphertext.size <= existing.ciphertext.size) {
+            if (existing != null && mayReplace?.invoke(existing.ciphertext) == false) {
+                result = ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE
+                existing
+            } else if (existing != null && ciphertext.size <= existing.ciphertext.size) {
                 // Re-PUT at no growth: always accepted, bytes replaced (see [put]), not re-checked.
                 Blob(ciphertext, nowMs)
             } else {

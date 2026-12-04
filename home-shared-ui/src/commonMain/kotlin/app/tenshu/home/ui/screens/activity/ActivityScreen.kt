@@ -19,9 +19,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tenshu.home.model.ActivityEvent
 import app.tenshu.home.model.ActivityKind
+import app.tenshu.home.model.CurrentDay
 import app.tenshu.home.model.formatTimeOfDay
 import app.tenshu.home.model.localDayOf
 import app.tenshu.home.shared.resources.Res
@@ -40,12 +41,10 @@ import app.tenshu.home.shared.resources.home_activity_filter_devices
 import app.tenshu.home.shared.resources.home_activity_filter_voice
 import app.tenshu.home.shared.resources.home_activity_today
 import app.tenshu.home.shared.resources.home_activity_yesterday
-import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.DatePeriod
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -54,10 +53,12 @@ import org.jetbrains.compose.resources.stringResource
  * and grouped under day headers.
  */
 @Composable
-fun ActivityScreen(viewModel: ActivityViewModel) {
+fun ActivityScreen(
+    viewModel: ActivityViewModel,
+    currentDay: State<CurrentDay> = rememberCurrentDay(),
+) {
     val state by viewModel.uiState.collectAsState()
-    val timeZone = remember { TimeZone.currentSystemDefault() }
-    val today = remember { Clock.System.now().toLocalDateTime(timeZone).date }
+    val (today, timeZone) = currentDay.value
 
     Column(Modifier.fillMaxSize()) {
         Row(

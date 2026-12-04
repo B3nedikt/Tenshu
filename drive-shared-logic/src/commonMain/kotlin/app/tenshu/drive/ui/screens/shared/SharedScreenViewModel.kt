@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.drive.data.ContactInviteModel
 import app.tenshu.drive.data.ContactsRepository
+import app.tenshu.drive.data.EndedSharesMonitor
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.liststate.ListLoadPhase
 import app.tenshu.liststate.ListLoadState
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.tenshu.contact.AwaitInviteAck
 import org.tenshu.contact.ContactInvite
 
@@ -39,6 +42,8 @@ class SharedScreenViewModel(
     private val filesRepository: FilesRepository,
     private val contactsRepository: ContactsRepository,
     private val membershipRepository: MembershipRepository,
+    /** Which folders ended, for the notice. App-scoped, so a viewer opened from here hears it too. */
+    private val endedSharesMonitor: EndedSharesMonitor? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SharedScreenUiState())
@@ -67,6 +72,13 @@ class SharedScreenViewModel(
      * member is filtered out structurally.
      */
     private val dismissedOffers = mutableSetOf<String>()
+
+    // ⚠ Above `init`: on iOS `viewModelScope` is `Main.immediate`, so the refresh there runs during
+    // construction, and an initializer below it would overwrite this.
+    private var folderNameWatch: Job? = null
+
+    /** One *Shared with me* read at a time, so an older reply can never overwrite a newer one. */
+    private val sharedWithMeLock = Mutex()
 
     init {
         loadGrantableContacts()
@@ -114,6 +126,70 @@ class SharedScreenViewModel(
         refreshSharedFolders()
         refreshSharedWithMe()
         resumeRedemptions()
+        endedSharesMonitor?.let { monitor ->
+            viewModelScope.launch {
+                monitor.ended.collect { ended ->
+                    // ⚠ Only a finished cleanup: the notice says the copy was removed.
+                    _uiState.update { state -> state.copy(endedShares = ended.filter { it.cleanedUp }) }
+                    if (ended.isNotEmpty()) refreshSharedWithMe()
+                }
+            }
+        }
+    }
+
+    /** The member has read that they lost access to [realmId]. */
+    fun onEndedShareDismissed(realmId: String) {
+        viewModelScope.launch { endedSharesMonitor?.dismiss(realmId) }
+    }
+
+    /** *Leave* on a folder shared with me: ask first (§6.1). */
+    fun onLeaveRequested(realmId: String) {
+        if (_uiState.value.leavingRealmId != null) return
+        val realm = _uiState.value.sharedWithMe.firstOrNull { it.sharedRealmId == realmId } ?: return
+        _uiState.update { it.copy(pendingLeave = realm, leaveError = null) }
+    }
+
+    fun onLeaveDismissed() {
+        _uiState.update { it.copy(pendingLeave = null) }
+    }
+
+    /** Leave the folder: Control queues the notice for the owner and removes the folder's copy from this device. */
+    fun onLeaveConfirmed() {
+        val realm = _uiState.value.pendingLeave ?: return
+        _uiState.update { it.copy(pendingLeave = null, leavingRealmId = realm.sharedRealmId, leaveError = null) }
+        viewModelScope.launch {
+            val result = membershipRepository.leave(realm.sharedRealmId)
+            _uiState.update {
+                it.copy(leavingRealmId = null, leaveError = (result as? RepositoryResult.Error)?.error?.toString())
+            }
+            endedSharesMonitor?.refresh()
+            refreshSharedWithMe()
+        }
+    }
+
+    /** *Remove from this device* on a folder that is no longer available (§7.2): ask first. */
+    fun onRemoveFromDeviceRequested(realmId: String) {
+        if (_uiState.value.removingRealmId != null) return
+        if (_uiState.value.shareAvailability[realmId]?.unavailable != true) return
+        val realm = _uiState.value.sharedWithMe.firstOrNull { it.sharedRealmId == realmId } ?: return
+        _uiState.update { it.copy(pendingRemoval = realm, removeError = null) }
+    }
+
+    fun onRemoveFromDeviceDismissed() {
+        _uiState.update { it.copy(pendingRemoval = null) }
+    }
+
+    /** Remove this device's copy of the folder. Control refuses it unless the folder is reported gone. */
+    fun onRemoveFromDeviceConfirmed() {
+        val realm = _uiState.value.pendingRemoval ?: return
+        _uiState.update { it.copy(pendingRemoval = null, removingRealmId = realm.sharedRealmId, removeError = null) }
+        viewModelScope.launch {
+            val result = membershipRepository.removeUnavailableShare(realm.sharedRealmId)
+            _uiState.update {
+                it.copy(removingRealmId = null, removeError = (result as? RepositoryResult.Error)?.error?.toString())
+            }
+            refreshSharedWithMe()
+        }
     }
 
     fun onTabSelected(tab: Tab) {
@@ -127,13 +203,74 @@ class SharedScreenViewModel(
      */
     fun refreshSharedWithMe() {
         viewModelScope.launch {
-            when (val result = filesRepository.sharedWithMe()) {
+            when (val result = readSharedWithMe()) {
                 is RepositoryResult.Success ->
-                    _uiState.value = _uiState.value.copy(sharedWithMe = result.value)
+                    if (result.value.any { it.name == null }) watchFolderNames()
                 is RepositoryResult.Error -> Unit // leave the prior list; empty-state otherwise
             }
         }
         refreshAwaitingAccount()
+        refreshShareAvailability()
+    }
+
+    /** SL-7: which of these folders are ending or gone. ⚠ An unanswered read leaves the last answer, never clears it. */
+    private fun refreshShareAvailability() {
+        viewModelScope.launch { readShareAvailability() }
+    }
+
+    private suspend fun readShareAvailability() {
+        when (val result = membershipRepository.shareAvailability()) {
+            is RepositoryResult.Success -> _uiState.update { it.copy(shareAvailability = result.value) }
+            is RepositoryResult.Error -> Unit
+        }
+    }
+
+    /**
+     * Re-read [SharedScreenUiState.shareAvailability] every [AVAILABILITY_RECHECK_MS] for as long as the caller runs: the
+     * screen calls it while it is shown (`LaunchedEffect`, SwiftUI `.task`). ⚠ Nothing pushes a change: the tracker in
+     * Control learns of a closure on a sync cycle, so a screen left open would otherwise never show it, nor offer the
+     * removal. Scoped to the screen, not [viewModelScope], so it stops when the screen goes.
+     */
+    suspend fun watchShareAvailability() {
+        var sinceAvailability = 0L
+        while (true) {
+            delay(SCREEN_RECHECK_MS)
+            sinceAvailability += SCREEN_RECHECK_MS
+            // ⚠⚠ The grant mailbox and the folder list too (SL-8's D8): a grant posted while this screen was open was
+            // picked up by Control's own poll and never shown until Drive relaunched, and a folder left or ended stayed
+            // listed. Control polls grants every 30 s while it runs, and so does this, while the screen is shown.
+            pollPendingGrantsNow()
+            readSharedWithMe()
+            if (sinceAvailability >= AVAILABILITY_RECHECK_MS) {
+                sinceAvailability = 0L
+                readShareAvailability()
+            }
+        }
+    }
+
+    /**
+     * A just-accepted folder has no name until its wrapper row syncs, and nothing tells this screen
+     * when that happens. Re-read until every folder is named, for a bounded time.
+     */
+    private fun watchFolderNames() {
+        if (folderNameWatch?.isActive == true) return
+        folderNameWatch = viewModelScope.launch {
+            repeat(FOLDER_NAME_RECHECKS) {
+                delay(FOLDER_NAME_RECHECK_MS)
+                val result = readSharedWithMe()
+                if (result is RepositoryResult.Success && result.value.none { it.name == null }) {
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private suspend fun readSharedWithMe() = sharedWithMeLock.withLock {
+        filesRepository.sharedWithMe().also { result ->
+            if (result is RepositoryResult.Success) {
+                _uiState.update { it.copy(sharedWithMe = result.value) }
+            }
+        }
     }
 
     /**
@@ -279,15 +416,17 @@ class SharedScreenViewModel(
      * leaves the prior cards.
      */
     fun pollPendingGrants() {
-        viewModelScope.launch {
-            when (val result = membershipRepository.pollPendingGrants()) {
-                is RepositoryResult.Success -> {
-                    pendingFingerprints = result.value.map { it.grantorFingerprint }
-                    recomputePendingCards()
-                    refreshAwaitingAccount() // the poll just retried any queued acceptance
-                }
-                is RepositoryResult.Error -> Unit // keep prior cards
+        viewModelScope.launch { pollPendingGrantsNow() }
+    }
+
+    private suspend fun pollPendingGrantsNow() {
+        when (val result = membershipRepository.pollPendingGrants()) {
+            is RepositoryResult.Success -> {
+                pendingFingerprints = result.value.map { it.grantorFingerprint }
+                recomputePendingCards()
+                refreshAwaitingAccount() // the poll just retried any queued acceptance
             }
+            is RepositoryResult.Error -> Unit // keep prior cards
         }
     }
 
@@ -475,8 +614,16 @@ class SharedScreenViewModel(
         revoked = revoked,
     )
 
-    private companion object {
-        const val AWAITING_ACCOUNT_RECHECK_MS = 30_000L
-        const val AWAITING_ACCOUNT_RECHECKS = 20
+    companion object {
+        private const val AWAITING_ACCOUNT_RECHECK_MS = 30_000L
+        private const val AWAITING_ACCOUNT_RECHECKS = 20
+        private const val FOLDER_NAME_RECHECK_MS = 3_000L
+
+        /** How often an open *Shared* screen re-reads which folders are ending or gone (an in-memory read in Control). */
+        private const val AVAILABILITY_RECHECK_MS = 60_000L
+
+        /** How often an open Shared screen re-reads its grants and folders: Control's own grant-poll cadence. */
+        const val SCREEN_RECHECK_MS = 30_000L
+        private const val FOLDER_NAME_RECHECKS = 100
     }
 }

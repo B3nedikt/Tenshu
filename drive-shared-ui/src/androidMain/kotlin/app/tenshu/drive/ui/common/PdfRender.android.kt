@@ -12,6 +12,7 @@ actual class PdfDocument internal constructor(
     private val file: File,
     private val descriptor: ParcelFileDescriptor,
     private val renderer: PdfRenderer,
+    private val deleteOnClose: Boolean = true,
 ) {
     actual val pageCount: Int get() = renderer.pageCount
 
@@ -38,7 +39,7 @@ actual class PdfDocument internal constructor(
     actual fun close() {
         renderer.close()
         descriptor.close()
-        file.delete()
+        if (deleteOnClose) file.delete()
     }
 }
 
@@ -49,6 +50,19 @@ actual fun openPdfDocument(bytes: ByteArray): PdfDocument? = try {
     file.writeBytes(bytes)
     val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     PdfDocument(file, descriptor, PdfRenderer(descriptor))
+} catch (e: Throwable) {
+    null
+}
+
+actual fun openPdfDocumentFile(path: String): PdfDocument? = try {
+    val file = File(path)
+    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    try {
+        PdfDocument(file, descriptor, PdfRenderer(descriptor), deleteOnClose = false)
+    } catch (e: Throwable) {
+        descriptor.close()
+        null
+    }
 } catch (e: Throwable) {
     null
 }

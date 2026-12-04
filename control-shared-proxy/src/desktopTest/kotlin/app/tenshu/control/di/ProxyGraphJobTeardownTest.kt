@@ -46,7 +46,7 @@ import kotlin.test.assertTrue
  *
  * ⭐ The real `buildProxyModule()` over the desktop platform module, with only the stores that
  * would reach the developer's real data directory replaced, and the platform's per-session
- * initialisation left out (it is not what is under test and it starts the sync runtime).
+ * initialisation left out (it is not what is under test and it starts the sync engine).
  *
  * ⚠⚠ A full graph is torn down here by cancelling its root and **joining** it before the close,
  * never by a bare close: `HostPairingMonitor` and the pending-requests feed start ops in their
@@ -75,6 +75,7 @@ class ProxyGraphJobTeardownTest {
     private fun resolveOwners(koin: Koin) {
         koin.get<ModelDeliveryComponents>()
         koin.get<MediaIndexRunner>()
+        koin.get<org.tenshu.inference.proxy.DocumentPassRunner>()
         koin.get<MapRegionProxyComponents>()
         koin.get<ClientRegistry>()
         koin.get<AsyncTaskExecutor>()
@@ -101,6 +102,10 @@ class ProxyGraphJobTeardownTest {
         val serviceScope = assertNotNull(registry.serviceScope)
         assertSame(graph.scopes.getValue(ProxyGraphJob.Owners.SERVICE_SCOPE), serviceScope)
         assertSame(graph.scopes.getValue(ProxyGraphJob.Owners.MEDIA_INDEX_RUNNER), privateScope(koin.get<MediaIndexRunner>()))
+        assertSame(
+            graph.scopes.getValue(ProxyGraphJob.Owners.DOCUMENT_INDEX_RUNNER),
+            privateScope(koin.get<org.tenshu.inference.proxy.DocumentPassRunner>()),
+        )
         assertSame(graph.scopes.getValue(ProxyGraphJob.Owners.HOST_PAIRING_MONITOR), privateScope(koin.get<HostPairingMonitor>()))
         assertSame(graph.scopes.getValue(ProxyGraphJob.Owners.PENDING_REQUESTS), privateScope(koin.get<PendingRequestsRepository>()))
 
@@ -218,6 +223,7 @@ class ProxyGraphJobTeardownTest {
         val ALL_OWNERS = setOf(
             ProxyGraphJob.Owners.MODEL_DELIVERY,
             ProxyGraphJob.Owners.MEDIA_INDEX_RUNNER,
+            ProxyGraphJob.Owners.DOCUMENT_INDEX_RUNNER,
             ProxyGraphJob.Owners.MAP_REGION,
             ProxyGraphJob.Owners.SERVICE_SCOPE,
             ProxyGraphJob.Owners.CLIENT_STREAM,

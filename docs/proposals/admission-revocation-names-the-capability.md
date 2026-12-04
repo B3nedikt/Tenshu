@@ -2116,3 +2116,38 @@ error), so the approver sees §7j.5's copy. No wire change; no `RELAY_PROTOCOL_V
 `…revocationNamingAnotherKeyOfTheApprover_stillRefuses` (inverts `revocationNamingAnotherKey_doesNotRevoke_whateverItsEpoch`);
 `PairingResponseAdmissionChainTest.aP4ReMintForARevokedApprover_returns403_andDoesNotRegister`,
 `…aChainThatNamesADeviceTwice_returns403AdmissionRevoked_andDoesNotRegister` (was `…returns401…`).
+
+### ✅ 7j.11 Fix (2026-11-25, security review) — a delegated admission is not a stamp refresh
+
+**Found by code review of the relay, reproduced in relay tests before any change.** §7j made every
+member device an admitter, and both pairing routes record a client-asserted admission stamp for the
+device they admit — the stamp a removal is ordered against (threat model T-K-02). Nothing stopped the
+admitted device from being one already in the realm, the approver itself included: a device that
+kept posting an admission of **itself** (or two devices admitting each other) held its stamp ahead of
+every removal authored before the latest post, and the relay answered each one `applied: false`.
+
+**Fix (relay only; `routing/QueuedAdmission.kt`, `verifyAdmissionDelegation`):**
+1. A delegated admission whose new device is its approver is refused, `403`
+   (`DelegationOutcome.SELF_ADMISSION`), on both routes.
+2. A queued delegated admission orders no removal of an already-registered device, and its delivery
+   writes nothing for one. The stamp moves only on a first registration or an A1-signed admission.
+3. A queued admission that can no longer be delivered (approver removed or revoked, device removed)
+   orders nothing.
+
+**What §7j still promises.** A SAS-confirmed approval on a current member always works: an approval
+of a *new* device is untouched, and so is the re-pair of a registered device through another member
+(§7j.10.1's edge — accepted, delivered, and its later `RejectRepeatedDevice` consequence unchanged).
+⚠ What changed for that re-pair: it no longer supersedes a removal of the same device authored
+before it and delivered after. That removal applies — the result F2′ always gave when the removal
+arrived first.
+
+No wire, route, token or stored-row change ⇒ no `RELAY_PROTOCOL_VERSION` bump, no HR 9 bump; needs a
+relay redeploy. ⚠ Deliberately not applied to `/sync/realm-member/admit`, where a member's
+re-admission also refreshes its stamp: a per-device removal is not a boundary on that route (§7f.2; an
+applied one does not fence the re-admission either), and member removal is the stamp-free
+`/sync/realm-member/revoke`. Reasoning in the threat-model amendment; pinned by
+`MemberAdmitStampOrderingTest`.
+
+**Tests:** `DelegatedAdmissionStampRefreshTest` (each guard on both routes, plus the three cases that
+must keep working), `SqlitePairingOfferStoreTest.pendingRegistrations_carryTheStampAndTheChain_onlyWhileServed_parityAcrossBackends`
+(the durable store must return the chain, or the rule is inert on a SQLite relay).

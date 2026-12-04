@@ -422,7 +422,9 @@ object FitProjection {
         medical: List<MedicalRecord>,
         today: LocalDate,
     ): List<CategorySummary> {
-        val todayAggregate = aggregates.lastOrNull()
+        // ⚠ Rows exist only for days with data, so the newest one is not necessarily today.
+        val newestAggregate = aggregates.maxByOrNull { it.date }
+        val todayAggregate = newestAggregate?.takeIf { it.date == today }
         val lastNutrition = nutrition.maxByOrNull { it.date }
         val cycleDay = cycleDay(cycle, today)
         val lastCycle = cycle.maxByOrNull { it.date }
@@ -434,9 +436,9 @@ object FitProjection {
         return listOf(
             CategorySummary(
                 id = CategoryId.Activity,
-                teaser = todayAggregate?.let { CategoryTeaser.ActiveMinutesToday(it.activeMinutes) }
+                teaser = newestAggregate?.let { CategoryTeaser.ActiveMinutesToday(todayAggregate?.activeMinutes ?: 0) }
                     ?: CategoryTeaser.NoEntries,
-                updated = if (todayAggregate?.date == today) LastUpdated.Today else LastUpdated.Never,
+                updated = newestAggregate?.let { lastUpdated(it.date, today) } ?: LastUpdated.Never,
             ),
             CategorySummary(
                 id = CategoryId.Body,

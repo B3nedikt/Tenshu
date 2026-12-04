@@ -5,7 +5,8 @@ charger). The plan is [`ios-on-device-inference.md`](../proposals/ios-on-device-
 *the plan*); this runbook records no results. Each result goes into §16.6 of the plan.
 
 ⚠ The wake is behind the on-device AI build flag, like everything of PIO-7: a build without
-`TENSHU_PHOTOS_ON_DEVICE_AI=YES` registers the handler and never submits a request. Faces ride the same
+`TENSHU_PHOTOS_ON_DEVICE_AI=YES` registers the handler and never submits a request. ⭐ The flag is on by
+default since 2026-11-27 (`project.yml`), so the three nights run on the shipping build. Faces ride the same
 pass when `TENSHU_PHOTOS_FACES=YES` is set too.
 
 ---

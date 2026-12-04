@@ -1,4 +1,5 @@
 import type { File as FsEntry } from '@tenshu/sdk/files'
+import i18n from '../i18n'
 
 // Pure path + formatting helpers for the Drive browser. Kept framework-free
 // so they're trivially unit-testable. Paths are the Tenshu FS convention:
@@ -19,6 +20,18 @@ export function basename(path: string): string {
   const trimmed = path.replace(/\/+$/, '')
   if (trimmed === '') return 'Drive'
   return trimmed.slice(trimmed.lastIndexOf('/') + 1)
+}
+
+// `.` and `..` are directory aliases, so they cannot name an item. The file service refuses them
+// too; this lets a dialog say why instead of reporting a generic failure. A backslash counts as a
+// separator because the desktop store on Windows resolves it as one.
+export function hasDotSegment(name: string): boolean {
+  return name.split(/[/\\]/).some((segment) => segment === '.' || segment === '..')
+}
+
+// Read at call time: the sentence follows the UI language.
+export function dotSegmentMessage(): string {
+  return i18n.t('names.dotSegment')
 }
 
 // Join a folder path and a child name into an absolute path. Root ("/") stays
@@ -55,33 +68,36 @@ export function breadcrumbs(path: string): Crumb[] {
 }
 
 // Human-readable byte size — "0 B", "12 KB", "3.4 MB", binary (1024) units to
-// match how the native Drive renders sizes.
+// match how the native Drive renders sizes. The number and the unit follow the UI language
+// ("3,4 MB" in German, "3,4 Mo" in French).
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
 
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+export function formatBytes(bytes: number, locale: string = i18n.language): string {
+  const unit = (exponent: number) => i18n.t(`size.${UNITS[exponent]}`, { lng: locale })
+  if (!Number.isFinite(bytes) || bytes <= 0) return `0 ${unit(0)}`
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1)
   const value = bytes / 1024 ** exponent
   // No decimals for whole bytes; one decimal otherwise.
   const rounded = exponent === 0 ? value : Math.round(value * 10) / 10
-  return `${rounded} ${UNITS[exponent]}`
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false }).format(rounded)
+  return `${number} ${unit(exponent)}`
 }
 
-// Localised short date for a millisecond epoch; empty for the 0 sentinel.
-export function formatDate(epochMillis: number): string {
+// Short date for a millisecond epoch in the UI language; empty for the 0 sentinel.
+export function formatDate(epochMillis: number, locale: string = i18n.language): string {
   if (!epochMillis) return ''
-  return new Date(epochMillis).toLocaleDateString(undefined, {
+  return new Date(epochMillis).toLocaleDateString(locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
   })
 }
 
-// Localised date + time for a millisecond epoch — the Activity timestamps;
+// Date + time in the UI language for a millisecond epoch — the Activity timestamps;
 // empty for the 0 sentinel.
-export function formatDateTime(epochMillis: number): string {
+export function formatDateTime(epochMillis: number, locale: string = i18n.language): string {
   if (!epochMillis) return ''
-  return new Date(epochMillis).toLocaleString(undefined, {
+  return new Date(epochMillis).toLocaleString(locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

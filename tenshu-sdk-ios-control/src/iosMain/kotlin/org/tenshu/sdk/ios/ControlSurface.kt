@@ -13,12 +13,16 @@ import app.tenshu.control.data.Event
 import app.tenshu.control.data.EventRepository
 import app.tenshu.control.data.MockAppRegistry
 import app.tenshu.control.data.MockEventRepository
+import app.tenshu.control.data.CommercePublisherClient
 import app.tenshu.control.data.MockPublisherClient
 import app.tenshu.control.data.MockRealmDataClient
 import app.tenshu.control.data.NotificationMapper
 import app.tenshu.control.data.RealmDataClient
 import app.tenshu.control.data.SyncRepository
 import app.tenshu.control.data.TenshuEventRepository
+import app.tenshu.control.di.MINT_SYSTEM_SESSION
+import app.tenshu.control.di.PUBLISHES_COMMERCE_SESSION
+import app.tenshu.control.di.SYSTEM_MINT_WAIT
 import app.tenshu.control.di.ProxyGraphJob
 import app.tenshu.control.di.buildPlatformProxyModule
 import app.tenshu.control.di.buildProxyModule
@@ -64,6 +68,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.tenshu.core.TResult
 import org.tenshu.core.common.epc.RealmKeyMaterial
+import org.tenshu.core.common.epc.CommerceSessionBridge
 import org.tenshu.core.common.epc.RealmKeyMaterialBridge
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.revokeDevice
@@ -88,10 +93,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.koin.core.Koin
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.koin.dsl.koinApplication
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
@@ -383,6 +392,20 @@ object ControlSurface {
      */
     private fun controlOnlyModule(): Module = module {
         single<BiometricUnlockDelegate> { IosBiometricUnlockDelegate() }
+        // Control is the one process that publishes its commerce session to the co-resident first-party apps
+        // (`CommerceSessionBridge`, for a shared realm's allowance). Last-wins over the platform module's `false`.
+        single(named(PUBLISHES_COMMERCE_SESSION)) { true }
+        // The proxy's own session (`sync-runtime-process-owner.md`, "As built (P2c)"): Control hosts
+        // its own in-process session and the EPC-paired apps', so its sync engine and process
+        // duties sit on a session that belongs to none of them and ends with this graph.
+        // ⚠⚠ Here and never in `buildPlatformProxyModule()`: every route-1 app assembles that
+        // module, and a route-1 process has one session and nothing to outlive it.
+        single(named(MINT_SYSTEM_SESSION)) { true }
+        // ⚠⚠ With it, the wait for that session's mint: a worker inside the system initialisation
+        // parks at the shared store's gate when the process loses its protection, and only the
+        // main thread reopens the gate. So no thread blocks on the mint, and the main thread's
+        // step asks for the protection itself (`mintWaitStep`).
+        single<() -> Unit>(named(SYSTEM_MINT_WAIT)) { ControlSharedReplica::systemMintWaitStep }
     }
 
     /**
@@ -750,8 +773,9 @@ object ControlSurface {
     // device on every cold start. Returns false on any failure (treat as first-run).
 
     /** True iff this device has already completed genesis/recovery (durable across process death). */
-    suspend fun isRealmDevice(): Boolean =
-        installedSyncRepository.getUnlockStatus().getOrNull()?.isSetUp?.get() == true
+    suspend fun isRealmDevice(): Boolean = onServingSyncRepository { repository ->
+        repository.getUnlockStatus().getOrNull()?.isSetUp?.get() == true
+    }
 
     /**
      * The canonical launch-time landing decision, mirroring `TenshuLandingStateRepository.detect()`
@@ -761,12 +785,47 @@ object ControlSurface {
      * first because a sealed realm has a wrapper but no `ownerId` yet (keys not derived). Returns a
      * plain `String` key (the `genesisStepKey` discipline) so SwiftUI never switches on a sealed type.
      */
-    suspend fun landingStateKey(): String {
-        val unlock = installedSyncRepository.getUnlockStatus().getOrNull()
-        if (unlock?.isLocked?.get() == true) return "locked"
-        val ownerId = installedSyncRepository.getSyncStatus().getOrNull()?.ownerId
-        return if (ownerId != null) "active" else "first_time"
+    suspend fun landingStateKey(): String = onServingSyncRepository { repository ->
+        val unlock = repository.getUnlockStatus().getOrNull()
+        if (unlock?.isLocked?.get() == true) return@onServingSyncRepository "locked"
+        val ownerId = repository.getSyncStatus().getOrNull()?.ownerId
+        if (ownerId != null) "active" else "first_time"
     }
+
+    /**
+     * Runs a launch-time probe against the sync repository of the graph that **serves when it
+     * answers**. ⚠⚠ The shared store's host rebuilds Control's graph when the store finishes
+     * migrating (`ios-shared-store-sqlite.md` B.25 (443)), which on an upgrade is the first launch,
+     * while `ControlRootView`'s probe is in flight. An answer from the closed graph is not this
+     * launch's answer: it ran on the not-ready stand-in, or failed as the graph was torn down
+     * (a typed failure, which `landingStateKey` reads as `"first_time"` and would route a realm
+     * device to onboarding, or a [org.tenshu.core.common.proxy.ProxyGraphClosedException]). So when
+     * the seam was replaced during the call the probe is asked again, over the new graph;
+     * [MAX_PROBE_ATTEMPTS] bounds it, and the last attempt's outcome stands.
+     *
+     * A cancellation of the caller's own coroutine always propagates.
+     */
+    private suspend fun <T> onServingSyncRepository(probe: suspend (SyncRepository) -> T): T {
+        var attempt = 1
+        while (true) {
+            val repository = installedSyncRepository
+            val outcome = try {
+                Result.success(probe(repository))
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                Result.failure(e)
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+            if (installedSyncRepository === repository || attempt >= MAX_PROBE_ATTEMPTS) {
+                return outcome.getOrThrow()
+            }
+            println("[landing] Control's graph was rebuilt during a launch probe: asked again over the new graph")
+            attempt++
+        }
+    }
+
+    private const val MAX_PROBE_ATTEMPTS = 3
 
     // ---- Returning-user unlock (the LandingState.Locked screen) -----------------------------
     //
@@ -1155,6 +1214,9 @@ object ControlSurface {
     fun clearDriveSession() {
         driveSessionProvisioner.clear()
         RealmKeyMaterialBridge.clear()
+        // The bridged commerce session goes with the keys: it is the same co-resident custody, and a device
+        // whose identity is being destroyed must leave no account credential readable by Drive.
+        CommerceSessionBridge.shared.clear()
     }
 
     /**
@@ -1414,6 +1476,10 @@ object ControlSurface {
             // realm owner's real synced entitlement — so a re-joined device presents a dev-signed proof
             // the relay rejects `entitlement_invalid` (docs/proposals/ios-joiner-entitlement-proof-rejection.md).
             runCatching { delegate.remove(MockPublisherClient.STORAGE_KEY) }
+            // And the real commerce session: it is bound to the realm being forgotten, and leaving it would let the
+            // next start republish it to the co-resident apps (`CommerceSessionBridge`), which `clearDriveSession`
+            // above has just cleared. The rebuilt client starts signed out and reconciles the bridge to empty.
+            runCatching { delegate.remove(CommercePublisherClient.STORAGE_KEY) }
         }
         if (!replicaWipe.custodyMayGo) {
             println("[wipe] ⚠⚠ NOT FINISHED, custody kept: ${replicaWipe.note} ($queueNote)")

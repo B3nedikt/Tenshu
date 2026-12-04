@@ -1,5 +1,6 @@
 package org.tenshu.sdk.ios
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.RepositoryResult
 import app.tenshu.contacts.data.TenshuContactsRepository
 import kotlinx.coroutines.flow.first
@@ -49,7 +50,7 @@ class ContactsConcurrentSubscribeTest {
                 val repository = if (bare) TenshuContactsRepository(assembly.tenshuClient, reachability = null) else assembly.contactsRepository
                 // ⚠ Not a sleep: the row arrives in milliseconds when the read is healthy; the
                 // bound only turns a read that never emits into a named failure.
-                val listed = withTimeoutOrNull(10_000) { repository.contacts().first { it.isNotEmpty() } }
+                val listed = withTimeoutOrNull(10_000) { repository.loadedContacts().first { it.isNotEmpty() } }
                 if (listed == null) stalls += "assembly $i (${if (bare) "bare repository" else "with reachability"})"
             } finally {
                 // As `ContactsLocalRuntimeTest.closeAssemblies`: a teardown failure must not mask the read's.

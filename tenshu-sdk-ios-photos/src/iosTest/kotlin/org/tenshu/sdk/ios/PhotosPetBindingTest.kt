@@ -82,7 +82,7 @@ class PhotosPetBindingTest {
     private val replica: String = temp("photos-pets-replica")
 
     private fun inputs(ai: Boolean = true, pets: Boolean = true) = PhotosLocalRuntime.OnDeviceAiInputs(
-        buildFlag = ai, osMajorVersion = 17, physicalMemoryBytes = eightGigabytes, petsBuildFlag = pets,
+        buildFlag = ai, osMajorVersion = 26, physicalMemoryBytes = eightGigabytes, petsBuildFlag = pets,
     )
 
     private fun photos(onDeviceAi: PhotosLocalRuntime.OnDeviceAiInputs = inputs()): PhotosLocalRuntime.Assembly =

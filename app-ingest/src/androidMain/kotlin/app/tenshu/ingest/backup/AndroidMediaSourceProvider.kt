@@ -30,6 +30,8 @@ class AndroidMediaSourceProvider(
     private val context: Context,
 ) : MediaSourceProvider {
 
+    override val selectsAllBucketsByDefault: Boolean get() = true
+
     override suspend fun listBuckets(includeVideo: Boolean): List<MediaBucket> =
         withContext(Dispatchers.IO) {
             val byId = linkedMapOf<String, MutableBucket>()

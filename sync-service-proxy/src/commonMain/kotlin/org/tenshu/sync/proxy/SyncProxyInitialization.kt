@@ -4,6 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.time.clock
 import org.tenshu.sync.common.DescribeOutcome
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.tenshu.core.common.proxy.BackgroundLiveness
@@ -61,21 +62,39 @@ class SyncProxyComponents(
      * tests; production reads its row through `SyncService.catchUp(hostAppId)`.
      */
     val catchUp: SyncCatchUp,
+    /**
+     * The observer of the session that built the runtime. The same one in every session's view,
+     * and what the three emitters below resolve to.
+     */
+    internal val runtimeObserver: SyncObserver = syncObserver,
 ) {
-    val tombstoneEmitter: TombstoneEmitter get() = syncObserver
-    val syncBlockEmitter: SyncBlockEmitter get() = syncObserver
+    /**
+     * ⚠⚠ The three emitters are the **runtime's**, identical in every session's view, because a
+     * host puts them in process-wide holders that each session's initialisation overwrites. Were
+     * they this session's, the holders would name whichever app connected last: an observer that
+     * stops consuming when that app disconnects. The queues they fill are relations in the one
+     * store, so which observer queues a tombstone or a block does not matter; that it is alive does.
+     * [syncObserver] stays this session's.
+     */
+    val tombstoneEmitter: TombstoneEmitter get() = runtimeObserver
+
+    /** Emits through the runtime's observer; waits and task lanes reach every live session. */
+    val syncBlockEmitter: SyncBlockEmitter = RuntimeSyncBlockEmitter(runtimeObserver, realmRegistry.sessionObservers)
 
     /**
-     * Two-plane file-content emitter (`docs/adr/0017-file-content-two-plane-channel.md` P1) — the same [SyncObserver].
+     * Two-plane file-content emitter (`docs/adr/0017-file-content-two-plane-channel.md` P1) — the runtime's [SyncObserver].
      * Production pushes it into `SyncBlockEmitterHolder.fileContentEmitter` so uploads take the
      * bounded-memory chunk path instead of a whole-file `emitPropertyBlock`.
+     *
+     * ⚠ The scheduler reads its content state (chunks landed, a storage refusal, the plane's
+     * backoff) off the same observer, so an inline upload from any app is counted.
      */
-    val fileContentEmitter: FileContentSyncEmitter get() = syncObserver
+    val fileContentEmitter: FileContentSyncEmitter get() = runtimeObserver
 
     /**
      * The shared runtime seen through another session's observer (`drive-upload-progress.md` P3).
      * An observer only sees saves made through its own `ExecutionContext`, so every session wires
-     * its own — see [SyncRuntimeHolder].
+     * its own — see [SyncEngineHolder].
      */
     internal fun copyForSession(syncObserver: SyncObserver): SyncProxyComponents =
         SyncProxyComponents(
@@ -89,6 +108,7 @@ class SyncProxyComponents(
             realmRegistry = realmRegistry,
             syncHealthHolder = syncHealthHolder,
             catchUp = catchUp,
+            runtimeObserver = runtimeObserver,
         )
 }
 
@@ -194,6 +214,12 @@ fun ExecutionContext.initSyncService(
      * ⚠ Additive by construction (it uploads or does nothing).
      */
     repairDanglingContent: Boolean = false,
+    /**
+     * Whether this runtime makes the shared folders it owns follow their personal folders (`shared-realm-lifecycle.md`
+     * §3, SL-5). ⚠ `false` for a web owner session (§3.1): a tab that closes mid-pass is not where a share's
+     * changes should be decided. Every native runtime keeps the default.
+     */
+    liveFolders: Boolean = true,
     /**
      * Collects plaintext an *ingested* delete stranded on this device (`docs/tech-debt.md`, "A delete
      * frees the deleting device's disk and no one else's"). `null` — the default — runs nothing.
@@ -308,17 +334,11 @@ fun ExecutionContext.initSyncService(
      */
     taskRegistry: TaskRegistry? = null,
     /**
-     * Handle to the ONE sync runtime per process (`drive-upload-progress.md` P3). When already
+     * Handle to the ONE sync engine per process (`drive-upload-progress.md` P3). When already
      * populated, this call builds only this session's observers and reuses the runtime — see
-     * [SyncRuntimeHolder]. Null (tests, legacy wirings) builds a complete runtime on every call.
+     * [SyncEngineHolder]. Null (tests, legacy wirings) builds a complete runtime on every call.
      */
-    runtimeHolder: SyncRuntimeHolder? = null,
-    /**
-     * Scope for the process-scoped loops (scheduler, schedule drain, status derivations), as
-     * opposed to [coroutineScope]'s per-session work: the runtime must outlive the session that
-     * built it, or one client disconnecting stops sync for every app. Defaults to the session scope.
-     */
-    processScope: CoroutineScope? = null,
+    engineHolder: SyncEngineHolder? = null,
     /**
      * Start the [SyncScheduler] and [ScheduleDrainLoop] loops; production never passes `false`.
      * A test that steps the scheduler by hand wants the components built and the loops NOT
@@ -338,17 +358,24 @@ fun ExecutionContext.initSyncService(
      * its `WorkManagerScheduler`; everyone else keeps the loop as the only driver.
      */
     platformScheduler: PlatformScheduler,
+    /**
+     * The count of open streams that selects the scheduler's fast poll interval. Default: this
+     * context's own registry, which is right when the building session is also the one an app
+     * streams through.
+     *
+     * ⚠ A host that mints a system session must pass the sum over its client sessions
+     * (`ClientRegistry.clientStreamCount`): the runtime is built on the system context, which no
+     * app streams through, so its own count stays at zero and the fast interval is never taken.
+     */
+    activeStreamCount: StateFlow<Int>? = null,
 ): SyncProxyComponents {
     // ⚠⚠ The whole check → build → publish runs under the holder's lock. See [electing].
-    return runtimeHolder.electing {
-        // A runtime already exists in this process: build only the per-session observers (see
-        // [SyncRuntimeHolder]) and hand the shared runtime back. Everything below this block is process
-        // work that must not run twice.
-        // ⚠ Re-elect if the held runtime is dead. It lives on the scope of the session that built it,
-        // which can go away while other sessions carry on; handing out a scheduler whose loops are
-        // cancelled would stop sync process-wide. Checked here, so the next client rebuilds it
-        // (`drive-upload-progress.md` §6 tracks giving the runtime a real process-lifetime owner).
-        runtimeHolder?.runtime?.takeIf { it.isAlive() }?.let { existing ->
+    return engineHolder.electing {
+        // A live runtime already exists in this process: build only the per-session observers (see
+        // [SyncEngineHolder]) and hand the shared runtime back. Everything below this block is process
+        // work that must not run twice. A dead one is not handed out: its scheduler's loops are
+        // cancelled. Whether this caller may replace it is [SyncEngineHolder.checkMayBuild]'s.
+        engineHolder?.engine?.takeIf { it.isAlive() }?.let { existing ->
             val sessionObserver = registerSessionObservers(
                 syncManager = syncManager,
                 // ⚠ A fresh resolver on the re-attach path, but a realm-AWARE one — which is the
@@ -370,26 +397,29 @@ fun ExecutionContext.initSyncService(
                 grantedRelayFactory = grantedRelayFactory,
                 nowMs = nowMs,
                 backgroundScope = coroutineScope ?: sessionScope,
+                engineHolder = engineHolder,
             )
             // One line per session init: the multiplicity is otherwise invisible, and getting it wrong
             // reads as a flickering status banner.
-            println("SyncProxy -> reusing this process's sync runtime for a new client session")
-            // ⚠ The view carries the SHARED scheduler and THIS session's observer; callers wire the
-            // observer into their own emitter holders.
+            println("SyncProxy -> reusing this process's sync engine for a new client session")
+            // ⚠ The view carries the SHARED scheduler, the RUNTIME's emitters (what a host stores in its
+            // emitter holders) and THIS session's observer.
             return existing.components.copyForSession(syncObserver = sessionObserver)
         }
+
+        // ⚠⚠ Throws unless this context may build: it owns the process's work, and a runtime
+        // already published is dead and was built on a system session since torn down.
+        engineHolder?.checkMayBuild(this)
 
         // Realm schema epoch max-merge (`core-schema-evolution.md` §7.1). ⚠ Registered HERE, the one
         // seam every wiring funnels through, so the "merger registered in tests only" gotcha cannot
         // recur for the epoch; without it the row degrades to last-writer-wins. Idempotent by typeId.
         mergerRegistry.register(RealmSchemaEpochMerger())
 
-        // Session-owned by default: per-session work dies with the session.
-        val backgroundScope = coroutineScope ?: sessionScope
-        // ⚠ The process-scoped loops must not run on the session scope when a runtime holder is in
-        // play, or the first client to initialise takes the scheduler down with it when it disconnects.
-        // Single-session wirings (tests, JS) fall back to the session scope.
-        val runtimeScope = processScope ?: backgroundScope
+        // The runtime's loops and its observer's emit consumer share one scope: the building
+        // session's, which on a host that mints a system session is that session's and ends only
+        // with the proxy graph. JS passes its runtime's service scope as [coroutineScope].
+        val runtimeScope = coroutineScope ?: sessionScope
 
         // EI-1 (`sync-entity-identity.md`): filled in below, once `realmRegistry` exists.
         //
@@ -505,6 +535,7 @@ fun ExecutionContext.initSyncService(
                             contentBlobStore = realmStore,
                             realmKeys = realm.derivedKeys,
                             realmHistoricalKeys = realm.historicalDerivedKeys,
+                            hasEnded = realmRegistryRef.endWatch(realm.ownerId),
                         )
                     } else {
                         null
@@ -518,6 +549,7 @@ fun ExecutionContext.initSyncService(
                     tombstoneRegistry = tombstoneRegistry,
                     manifestApplier = realmManifestApplier,
                     realmKeys = realm.derivedKeys,
+                    realmId = realm.ownerId,
                     realmRetiredKeys = realm.retiredKeys,
                     // ⚠⚠ The runtime's clock, the one `SyncObserver` stamps this realm's blocks with
                     // (T-GR-05): one clock per realm, so emit sees what ingest saw.
@@ -553,7 +585,10 @@ fun ExecutionContext.initSyncService(
             syncGate = syncGate.and(pauseGate),
             grantedRelayFactory = grantedRelayFactory,
             nowMs = nowMs,
-            backgroundScope = backgroundScope,
+            // ⚠⚠ The engine's scope, the one its loops run on: this observer's emit consumer seals for
+            // the scheduler, the shared-realm passes and every wait that reads "sealed", so it lives
+            // exactly as long as they do.
+            backgroundScope = runtimeScope,
         )
 
         // Now that the emitter exists, give the late-bound repair its body
@@ -609,15 +644,16 @@ fun ExecutionContext.initSyncService(
 
         // Task-scoped sync lane (`core-background-processing.md` §10.3 D6): seal deltas a prior session
         // journaled but never checkpointed. No-op on an empty journal; if the realm is still locked, the
-        // locked→enabled edge replays instead (`SyncObserver.reemitPendingLockedWork`).
+        // locked→enabled edge replays instead (`SyncObserver.replayHeldContent`, from `onEnabled` below).
         runtimeScope.launch {
             runCatchingCancellable { syncObserver.replaySyncLaneJournal() }
                 .onFailure { println("SyncProxy -> lane-journal replay failed (will retry on unlock): $it") }
         }
 
         // Task composite (TS-3): D9 lease sweep — the task lease IS the lane lease.
+        // On every session: the lane is open on the session that registered the task.
         taskRegistry?.startLeaseSweep(runtimeScope) { taskId ->
-            syncObserver.closeSyncLane(taskId)
+            realmRegistry.sessionObservers.closeLane(taskId)
         }
 
         // Sync-health signal (`drive-connectivity-service.md`): the scheduler reports into this holder
@@ -726,7 +762,7 @@ fun ExecutionContext.initSyncService(
             // ingested deletes have just landed.
             onTickSettled = orphanedBytesSweep,
             declarationBackfill = declarationBackfill,
-            activeStreamCount = streamRegistry.activeStreamCount,
+            activeStreamCount = activeStreamCount ?: streamRegistry.activeStreamCount,
             onPeerTip = divergenceTracker::observe,
             wakeSignal = wakeSignal,
             syncGate = syncGate,
@@ -747,8 +783,30 @@ fun ExecutionContext.initSyncService(
             backgroundLiveness = backgroundLiveness,
             // On the locked→enabled edge, replay saves and file-content emits held while the realm had
             // no keys — otherwise a file saved during the lock window is stranded local forever.
-            onEnabled = {
-                syncObserver.reemitPendingLockedWork()
+            onEnabled = edge@{
+                // ⚠⚠ Saves first, of EVERY session, and sealed before any content goes: an app's row is
+                // held by that app's observer and its content by this one, and a row is in the
+                // outbound queue before its bytes are on the content plane. The wait cannot outlive
+                // a session, and is bounded: see `SessionSyncObservers.sealHeldSaves`.
+                // ⚠⚠ Not sealed within the bound: the edge is not consumed. No content goes, and the
+                // scheduler runs all of this again on its next tick (every step below is idempotent).
+                // The next tick waits on the barriers this one placed, so a session that keeps saving
+                // cannot hold the edge open.
+                if (!realmRegistry.sessionObservers.sealHeldSaves(first = syncObserver)) {
+                    println("SyncProxy -> a session has not sealed its locked-window saves yet; the held content waits for the next tick")
+                    return@edge false
+                }
+                syncObserver.replayHeldContent()
+                // What is left of every other session's replay: content it held itself, and its lane
+                // journal. ⚠⚠ Launched on the session's OWN scope, never awaited here. It waits for
+                // an answer from that session's emit consumer for as long as the uploads take, and
+                // this runs under the scheduler's tick lock. On its own scope it ends with the session.
+                realmRegistry.sessionObservers.answering().filterNot { it.observer === syncObserver }.forEach { session ->
+                    session.scope.launch {
+                        runCatchingCancellable { session.observer.replayHeldContent() }
+                            .onFailure { println("SyncProxy -> a session's locked-window replay failed: $it") }
+                    }
+                }
                 // Same repair as at init, for a cold start into the lock screen. Idempotent.
                 runCatching {
                     if (reconcileOwnDeviceRow(syncManager, tombstoneRegistry)) {
@@ -775,6 +833,7 @@ fun ExecutionContext.initSyncService(
                     val resumed = DataIdMigrator(executionContext, syncObserver).resumeOwedTombstones()
                     if (resumed > 0) println("SyncProxy -> resumed $resumed rekey migration(s) on unlock")
                 }.onFailure { println("SyncProxy -> rekey-migration resume failed on unlock: $it") }
+                true
             },
             drainDeferredContent = { force, onProgress ->
                 syncObserver.drainDeferredContent(force, onProgress)
@@ -785,6 +844,8 @@ fun ExecutionContext.initSyncService(
             contentPlaneWaiting = syncObserver::contentPlaneWaiting,
             contentPlaneWaitRemaining = syncObserver::contentPlaneWaitRemainingMs,
             retryContentPlane = syncObserver::retryContentPlane,
+            retryContentEntitlement = syncObserver::retryContentEntitlement,
+            takeContentEntitlementRecovery = syncObserver::takeContentEntitlementRecovery,
             // Read *after* each drain to classify a `507` (over quota) the same way the block drain's
             // 402/401 are classified — see `SyncObserver.contentStorageRejected`.
             // ⚠⚠ The FRESH refusal, not the sticky latch. Classifying a tick on the sticky flag reports
@@ -801,6 +862,15 @@ fun ExecutionContext.initSyncService(
             contentBlobStore = contentBlobStore,
             freedContentResolver = freedContentResolverFor(this, syncProcessor, syncObserver, onChangeLost),
         )
+        if (grantedRelayFactory != null) installBackgroundGrantPoll(scheduler, realmRegistry, syncManager, nowMs, runtimeScope, cryptoManager, personalRelay, fileDatabase, grantedRelayFactory, mergerRegistry)
+        installSharedRealmFiles(scheduler, realmRegistry, syncObserver, mergerRegistry, nowMs, runtimeScope, liveFolders)
+        // Rows the tombstone index never held get their entry; it deletes nothing (`docs/sync/design.md` §2.6).
+        installTombstoneIndexBackfill(scheduler, syncManager, tombstoneRegistry, wireIds, realmRegistry, objectStore)
+        // Rows with a recorded delete that was never applied are put to the strand test (`docs/sync/design.md` §2.6).
+        installStrandApply(scheduler, syncManager, tombstoneRegistry, wireIds, realmRegistry, objectStore, engineHolder?.strandApplyEnabled ?: false)
+        // A tick that sees the realm locked ends the unlock edge in progress: its kept barriers go, and
+        // the next edge places its own (`SessionSyncObservers.sealHeldSaves`).
+        scheduler.addMaintenanceHook { if (!syncManager.isEnabled()) realmRegistry.sessionObservers.discardHeldSeals() }
         if (startBackgroundLoops) scheduler.start()
 
         // C8 write half: a periodic idle+charging maintenance item that seals slices for OTHER devices,
@@ -834,9 +904,14 @@ fun ExecutionContext.initSyncService(
         )
         // Publish the runtime for the NEXT session (`drive-upload-progress.md` P3) — after everything
         // is built and started, so nobody can observe a half-constructed runtime.
-        runtimeHolder?.let {
-            it.runtime = SyncRuntime(components = components, wakeSignal = wakeSignal, scope = runtimeScope)
-            println("SyncProxy -> sync runtime elected by this session (one scheduler per process)")
+        engineHolder?.let {
+            it.engine = SyncEngine(
+                components = components,
+                wakeSignal = wakeSignal,
+                scope = runtimeScope,
+                builderClientId = clientId,
+            )
+            println("SyncProxy -> sync engine elected by session '$clientId' (one scheduler per process)")
         }
         return components
     }
@@ -844,12 +919,13 @@ fun ExecutionContext.initSyncService(
 
 /**
  * Build and register the observers that are genuinely per client session, returning the
- * [SyncObserver] (this session's tombstone / block / file-content emitter).
+ * [SyncObserver] (what seals this session's saves and holds its task lanes; the emitters every
+ * session shares are the runtime's).
  *
  * ⚠ These cannot be process-scoped: `ExecutionContext.observerRegistry` is per context, so an
  * observer only sees saves made through its own context, and one process-wide observer would
  * silently miss every other app's writes. That asymmetry is why [initSyncService] splits as it
- * does — see [SyncRuntimeHolder]. Everything passed in is shared runtime state, so a later
+ * does — see [SyncEngineHolder]. Everything passed in is shared runtime state, so a later
  * session's observers enqueue into the queues the one scheduler drains.
  */
 private fun ExecutionContext.registerSessionObservers(
@@ -868,7 +944,27 @@ private fun ExecutionContext.registerSessionObservers(
     grantedRelayFactory: ((RealmContext) -> SyncRelay?)?,
     nowMs: () -> Long,
     backgroundScope: CoroutineScope,
+    /**
+     * Where the runtime that seals what this observer leaves unsealed when its session ends is
+     * found ([SyncObserver.adoptLeftoversOf]), read when the session ends. `null` on the build
+     * path: there this observer IS the runtime's, and it ends with the runtime.
+     */
+    engineHolder: SyncEngineHolder? = null,
 ): SyncObserver {
+    // ⚠⚠ The ONE registry, on EVERY session's context. It registers itself only on the context that
+    // built it, and its index of wire name → `DataId` is filled from saves: without this line a row
+    // an app saves through its own session is never indexed, and a peer's tombstone for it resolves
+    // to nothing and deletes nothing, silently (`TombstoneForALaterSessionsRowTest`). The same hook
+    // stamps the session's local writes and local deletes, which the tombstone and echo guards read.
+    if (!observerRegistry.any { it === tombstoneRegistry }) addDataObserver(tombstoneRegistry)
+    // ⚠⚠ The same for the share reconciler: it skips a realm it believes unchanged, and only a save
+    // or delete it observes says otherwise. Seeing one session, it never learns that the owner
+    // changed a shared folder from an app, and the members wait for an ingest or a restart. It
+    // adds itself to the context that builds it, which is why it can be absent here on that one.
+    realmRegistry.shareReconciler?.let { reconciler ->
+        if (!observerRegistry.any { it === reconciler }) addDataObserver(reconciler)
+    }
+
     val syncObserver = SyncObserver(
         executionContext = this,
         syncManager = syncManager,
@@ -880,24 +976,48 @@ private fun ExecutionContext.registerSessionObservers(
         contentBlobStore = contentBlobStore,
         fileDatabase = fileDatabase,
         wakeSignal = wakeSignal,
-        // The emit consumer shares the session-owned scope.
+        // The emit consumer's scope: the session's own for a client, the runtime's for the session
+        // that builds the runtime.
         coroutineScope = backgroundScope,
         realmRegistry = realmRegistry,
         // The metered policy is enforced here, on the content plane (`sync-metered-plane-split.md` §3).
         contentGate = syncGate,
     )
     addDataObserver(syncObserver)
+    realmRegistry.sessionObservers.add(syncObserver, backgroundScope)
+    backgroundScope.coroutineContext[Job]?.invokeOnCompletion {
+        realmRegistry.sessionObservers.remove(syncObserver)
+        // `sync-runtime-process-owner.md` §3.4: the session's staged lanes and every save it was
+        // given and did not seal go to the runtime's observer. On a process-lifetime runtime
+        // nothing else would seal them before the next unlock or restart, and a save not even then.
+        // Here, once the Job is complete, because only then has this observer's emit consumer
+        // stopped for good. An observer whose own consumer is gone refuses, so a dead runtime's
+        // takes nothing (`SyncObserver.adoptLeftoversOf`).
+        if (engineHolder == null) return@invokeOnCompletion
+        val runtime = engineHolder.engine?.components?.syncObserver
+        val left = runCatching { runtime?.adoptLeftoversOf(syncObserver) }
+            .onFailure { println("SyncProxy -> could not hand an ended session's leftovers to the runtime: $it") }
+            .getOrNull()
+        when {
+            left == null ->
+                println("SyncProxy -> session '$clientId' ended and no live sync engine took over what it left unsealed")
+            left.lanes || left.saves > 0 -> println(
+                "SyncProxy -> session '$clientId' ended with " +
+                    "${if (left.lanes) "staged lane deltas" else "no staged lane deltas"} and " +
+                    "${left.saves} unsealed save(s); the runtime's observer seals them"
+            )
+        }
+    }
 
     // SR-3b.2 auto-join: a `SharedRealmMembership` landing locally (own or synced in) registers its
     // realm. Must observe SYNC_INGEST saves — that is how a second device joins. Skips realms
     // already registered.
     // ⚠ D10: under a per-realm key, admitting itself with the synced realm master when it owns the realm.
-    addDataObserver(
-        SharedRealmJoinObserver(
-            this, syncManager, cryptoManager, realmRegistry,
-            coroutineScope = backgroundScope,
-        ),
+    val joinObserver = SharedRealmJoinObserver(
+        this, syncManager, cryptoManager, realmRegistry,
+        coroutineScope = backgroundScope,
     )
+    addDataObserver(joinObserver)
 
     // §5b R6a: a verified removal record (own or ingested) takes the device out of the local roster.
     addDataObserver(DeviceRecordObserver(this, DeviceRecords(this, syncManager, cryptoManager)))
@@ -912,18 +1032,26 @@ private fun ExecutionContext.registerSessionObservers(
     // GR-3 / D9-b: a member's second device mints its own per-realm device key and admits itself
     // once the member-authority key and membership have synced in; the personal-key join observer
     // above cannot admit a cross-user member.
-    if (grantedRelayFactory != null) {
-        addDataObserver(
-            MemberSelfBindObserver(
-                executionContext = this,
-                syncManager = syncManager,
-                cryptoManager = cryptoManager,
-                realmRegistry = realmRegistry,
-                grantedRelayFactory = grantedRelayFactory,
-                nowMs = nowMs,
-                coroutineScope = backgroundScope,
-            ),
-        )
+    val selfBindObserver = grantedRelayFactory?.let { relayFactory ->
+        MemberSelfBindObserver(
+            executionContext = this,
+            syncManager = syncManager,
+            cryptoManager = cryptoManager,
+            realmRegistry = realmRegistry,
+            grantedRelayFactory = relayFactory,
+            nowMs = nowMs,
+            coroutineScope = backgroundScope,
+        ).also(::addDataObserver)
+    }
+    // Shared realms live in memory, so a new runtime starts with none: bring back the ones this store
+    // holds a membership for. ⚠ Launched, because it admits and emits through wiring the caller is
+    // still finishing. A read that gets here first asks too (`OnDemandResolutionImpl`).
+    // ⚠⚠ Only the session that built this registry: its scope is the runtime's. A later client's dies
+    // when that client unbinds, and an admission launched on it would silently never run.
+    addDataObserver(SharedRealmEndObserver(this, realmRegistry))
+    if (realmRegistry.restorer == null) {
+        realmRegistry.restorer = SharedRealmRestorer(this, syncManager, realmRegistry, joinObserver, selfBindObserver)
+        backgroundScope.launch { realmRegistry.restoreMissingRealms() }
     }
     return syncObserver
 }

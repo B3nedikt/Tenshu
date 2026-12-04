@@ -70,7 +70,11 @@ class SharedRealmJoinObserver(
         join(realmId)
     }
 
-    private fun join(realmId: String) {
+    internal fun join(realmId: String) {
+        // ⚠ Before anything mints a key: one stored now would outlive the identity being forgotten.
+        if (realmRegistry.isForgetting) return
+        // ⚠⚠ Access ended here, and the rows are mid-cleanup: registering would undo it.
+        if (realmRegistry.isEnded(realmId)) return
         val existing = realmRegistry.runtimeFor(realmId)?.context
         val owned = readOwnedRealmMaster(realmId)
         // Don't clobber an existing registration — the creating device's own OWNER registration, or
@@ -110,6 +114,7 @@ class SharedRealmJoinObserver(
         // itself; without it, it registers locally and waits for the master (or for a member's
         // self-bind, which replaces this registration).
         val realmContext = OwnerRealmDevice.register(
+            syncManager = syncManager,
             cryptoManager = cryptoManager,
             realmRegistry = realmRegistry,
             realmId = realmId,
@@ -141,6 +146,7 @@ class SharedRealmJoinObserver(
         if (derivedKeys == existing.derivedKeys) return false
         println("SharedRealmJoinObserver -> $realmId: a newer realm key synced in — re-registering on it")
         OwnerRealmDevice.register(
+            syncManager = syncManager,
             cryptoManager = cryptoManager,
             realmRegistry = realmRegistry,
             realmId = realmId,

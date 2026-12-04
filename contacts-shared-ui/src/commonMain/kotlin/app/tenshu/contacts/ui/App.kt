@@ -70,7 +70,6 @@ import app.tenshu.contacts.ui.screens.merge.MergeViewModel
 import app.tenshu.contacts.ui.screens.profile.ProfileScreen
 import app.tenshu.contacts.ui.screens.profile.ProfileViewModel
 import app.tenshu.ui.chrome.AppBottomSheet
-import app.tenshu.contacts.ui.components.RealmStorageBannerHost
 import app.tenshu.contacts.ui.components.rememberRealmStorageState
 import org.tenshu.storage.common.RealmStorageState
 import app.tenshu.ui.feedback.ErrorBanner
@@ -307,7 +306,6 @@ fun App(repository: ContactsRepository = koinInject()) {
             SuiteSyncBanner(
                 problem = syncProblem,
                 controlBanner = {},
-                storageBanner = { RealmStorageBannerHost(it) },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 NavContent(

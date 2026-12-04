@@ -8,6 +8,7 @@
     <string name="error_still_syncing">Dieses Element wird noch mit diesem Gerät synchronisiert. Versuche es gleich noch einmal.</string>
     <string name="error_move_needs_local_bytes">Du bist offline und dieses Element ist nicht heruntergeladen. Lade es zuerst herunter oder verschiebe es, sobald du wieder online bist.</string>
     <string name="error_content_unavailable">Der Inhalt dieser Datei konnte nicht geladen werden. Möglicherweise wird er noch synchronisiert.</string>
+    <string name="error_share_content_uploading">Einige Dateien in diesem Ordner werden noch hochgeladen. Warte, bis sie fertig sind, und teile den Ordner dann erneut.</string>
     <string name="error_invite_response_changed">Die Antwort auf diese Einladung hat sich geändert, nachdem sie angezeigt wurde, daher wurde nichts gespeichert. Lehne diese Einladung ab und sende eine neue.</string>
     <string name="error_invite_code_not_shown">Für diese Einladung gibt es noch keinen Code zum Bestätigen. Versuche es gleich noch einmal.</string>
     <string name="error_dispatch_missing_parameter">Etwas ist schiefgelaufen. Bitte versuche es erneut.</string>
@@ -27,13 +28,14 @@
     <string name="error_recovery_phrase_unreadable">Dieses Gerät kann seine gespeicherte Wiederherstellungsphrase nicht lesen, daher kann das Entsperren nicht gelingen. Verwende „Dieses Gerät hinzufügen“ auf einem anderen Gerät, das noch angemeldet ist.</string>
     <string name="error_device_already_set_up">Dieses Gerät ist bereits mit einem anderen Realm eingerichtet. Um hier ein anderes Realm wiederherzustellen, verwende zuerst „Dieses Gerät vergessen“ und versuche es dann erneut.</string>
     <string name="error_semantic_search_unavailable">Die intelligente Suche ist auf diesem Gerät nicht verfügbar.</string>
+    <string name="error_content_search_unavailable">Die Suche in Dateiinhalten ist auf diesem Gerät nicht verfügbar.</string>
     <string name="error_face_groups_unavailable">„Personen“ ist auf diesem Gerät nicht verfügbar.</string>
     <string name="error_model_unavailable">Dieses Modell ist auf diesem Gerät nicht verfügbar.</string>
     <string name="error_index_pass_refused">Die Foto-Indexierung konnte auf diesem Gerät nicht gestartet werden.</string>
     <string name="error_already_exists">Ein Element mit diesem Namen existiert bereits.</string>
     <string name="error_insufficient">Es ist nicht mehr genug Speicher frei.</string>
     <string name="error_no_storage">Dieses Realm hat noch keinen Speicher.</string>
-    <string name="error_metered_network_refused">Nicht heruntergeladen – du nutzt eine getaktete Verbindung.</string>
+    <string name="error_metered_network_refused">Nicht heruntergeladen: Du nutzt eine getaktete Verbindung.</string>
     <string name="control_checking_title">Tenshu Control wird geprüft…</string>
     <string name="control_checking_timed_out_title">Einrichtung von Tenshu Control lässt sich nicht bestätigen</string>
     <string name="control_checking_timed_out_body">Tenshu Control antwortet, hat die Einrichtung dieses Geräts aber noch nicht bestätigt. Öffne Control, um sie zu prüfen, und versuche es dann erneut.</string>
@@ -68,17 +70,28 @@
     <string name="oss_data_models_title">Modelle auf dem Gerät</string>
     <string name="oss_data_models_credit">Werden separat geladen; jedes Modell zeigt seine Lizenz unter Einstellungen → Modelle</string>
 
-    <string name="suite_sync_locked">Tenshu ist gesperrt – entsperre Control, um mit deinen anderen Geräten zu synchronisieren.</string>
+    <string name="suite_sync_locked">Tenshu ist gesperrt. Entsperre Control, um mit deinen anderen Geräten zu synchronisieren.</string>
     <string name="suite_sync_locked_action">Entsperren</string>
-    <string name="suite_sync_device_unrecognized">Dieses Gerät ist nicht mehr mit deinem Konto verbunden, daher wird hier nichts synchronisiert. Deine Daten darauf sind sicher. Öffne Control und füge dieses Gerät von einem deiner anderen Geräte aus erneut hinzu. Verwende nicht zuerst „Dieses Gerät vergessen“ – alles, was noch auf den Upload wartet, ginge sonst verloren.</string>
+    <string name="suite_sync_device_unrecognized">Dieses Gerät ist nicht mehr mit deinem Konto verbunden, daher wird hier nichts synchronisiert. Deine Daten darauf sind sicher. Öffne Control und füge dieses Gerät von einem deiner anderen Geräte aus erneut hinzu. Verwende nicht zuerst „Dieses Gerät vergessen“, sonst ginge alles verloren, was noch auf den Upload wartet.</string>
     <string name="suite_sync_open_control">Control öffnen</string>
-    <string name="suite_sync_needs_attention">Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit – deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Öffne Control, um auf diesem Gerät zu synchronisieren.</string>
-    <string name="suite_sync_storage_full">Speicher voll – deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst.</string>
+    <string name="suite_sync_needs_attention">Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit. Deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Öffne Control, um auf diesem Gerät zu synchronisieren.</string>
+    <string name="suite_sync_storage_full">Speicher voll. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst.</string>
     <string name="suite_sync_manage_storage">Speicher verwalten</string>
-    <string name="suite_sync_offline">Offline – deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist.</string>
+    <string name="realm_storage_full_text">Speicher voll: %1$s von %2$s belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst.</string>
+    <string name="realm_storage_no_plan_text">Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren.</string>
+    <string name="realm_storage_setup_action">Speicher einrichten</string>
+    <string name="suite_sync_offline">Offline. Deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist.</string>
 
     <string name="sync_activity_catching_up">Wird synchronisiert…</string>
     <string name="sync_activity_uploading_count">%1$d von %2$d werden hochgeladen</string>
     <string name="sync_activity_uploading">Wird hochgeladen…</string>
     <string name="sync_activity_catching_up_a11y">Wird mit deinen anderen Geräten synchronisiert</string>
+    <!-- Settings topics (control-settings-topics.md): a button that opens another app's setup page, and why it did not. -->
+    <string name="settings_topic_unreachable">Tenshu Control ist gerade nicht erreichbar.</string>
+    <string name="settings_topic_old_control">Diese Version von Control kann diese Seite nicht öffnen. Öffne Control und such sie dort.</string>
+    <string name="settings_topic_not_in_front">Control wurde nicht geöffnet, weil diese App nicht im Vordergrund war.</string>
+    <string name="settings_topic_other">Control wurde nicht geöffnet. Öffne es und such die Seite dort.</string>
+    <string name="settings_topic_open_offline_maps">Offline-Karten in Control öffnen</string>
+    <string name="app_updated_notice">Diese App wurde aktualisiert. Starte sie neu, um weiterzuarbeiten.</string>
+    <string name="app_updated_restart">Neu starten</string>
 </resources>

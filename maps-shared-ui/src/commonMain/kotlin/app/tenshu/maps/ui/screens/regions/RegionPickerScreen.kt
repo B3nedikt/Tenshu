@@ -78,6 +78,12 @@ fun RegionPickerScreen(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = MaterialTheme.spacing.l),
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.s),
         ) {
+            // The renderer election, above the regions as on iOS (`RegionPickerView`): this is the screen
+            // Maps' settings gear opens, so it is where the first-use map question's "change this in
+            // Settings" lands. Only where Apple Maps can be drawn, so no empty item adds a gap elsewhere.
+            if (app.tenshu.ui.map.appleMapsElectable()) {
+                item(key = "map-renderer") { app.tenshu.ui.map.MapRendererSetting() }
+            }
             item {
                 Text(
                     text = stringResource(Res.string.maps_regions_blurb),

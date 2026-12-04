@@ -21,6 +21,9 @@ import java.util.Base64
  * Stripe sale. A valid code mints the signed entitlement directly for the caller's `ownerId` and
  * skips checkout; the only state touched is the code's `used_count`.
  *
+ * ⚠ No request budget: a code is as strong as its own entropy, and a wrong guess costs the caller
+ * nothing here (threat model T-CB-18, residual).
+ *
  * The whitelist's old founder/debug-grant role lives here now (§4.3): codes are seeded from
  * `REDEMPTION_CODES` at startup.
  */
@@ -40,6 +43,7 @@ fun Route.configureRedeemRouting(
         val code = store.getRedemptionCode(OtpCodes.hash(request.code))
         if (code == null || !code.isRedeemable(nowMs)) {
             // Unknown, exhausted, or expired → uniform 403, no mint, no detail leaked.
+            // ⚠ An early refusal only. This read decides nothing: see the spend below.
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "forbidden"))
             return@post
         }
@@ -66,7 +70,13 @@ fun Route.configureRedeemRouting(
             }
         }
 
-        store.incrementRedemptionUse(code.codeHash)
+        // ⚠⚠ The spend IS the decision (threat model T-CB-18). The row read above may be stale by
+        // now: any number of parallel requests read the same unused code, and only the store's
+        // one-step check-and-count tells them apart. Losing here is the same uniform 403.
+        if (!store.spendRedemptionUse(code.codeHash, nowMs)) {
+            call.respond(HttpStatusCode.Forbidden, mapOf("error" to "forbidden"))
+            return@post
+        }
         val signed = minter.mint(ownerId = request.ownerId, productId = code.productId, nowMs = nowMs)
 
         // Bind the tier to the account, exactly as the Stripe rail does. `currentEntitlement` picks

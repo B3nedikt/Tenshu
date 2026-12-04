@@ -113,7 +113,8 @@ struct ProfileEditorSheet: View {
             measurementFooter
 
         case .weight:
-            TextField(values.units == .imperial ? "Pounds" : "Kilograms", text: $weightText)
+            // ⚠ A key per branch: a ternary of literals is a `String`, which `TextField` shows verbatim.
+            TextField(values.units == .imperial ? LocalizedStringKey("Pounds") : LocalizedStringKey("Kilograms"), text: $weightText)
                 .keyboardType(.decimalPad)
             measurementFooter
         }
@@ -126,11 +127,11 @@ struct ProfileEditorSheet: View {
 
     private var title: String {
         switch field {
-        case .name: return "Your name"
-        case .birthDate: return "Birth date"
-        case .sex: return "Sex"
-        case .height: return "Height"
-        case .weight: return "Weight"
+        case .name: return String(localized: "Your name")
+        case .birthDate: return String(localized: "Birth date")
+        case .sex: return String(localized: "Sex")
+        case .height: return String(localized: "Height")
+        case .weight: return String(localized: "Weight")
         }
     }
 
@@ -201,7 +202,8 @@ func parseWeight(_ text: String) -> Double? {
 /// A tappable "label … value ›" Form row — the editable successor to the old read-only
 /// `LabeledRow`, whose "none of them is editable in v1" comment FP-4 retires.
 struct EditableRow: View {
-    let label: String
+    /// A key, not a `String`: `Text(String)` is verbatim, so the rows stayed English in German.
+    let label: LocalizedStringKey
     let value: String
     let action: () -> Void
 

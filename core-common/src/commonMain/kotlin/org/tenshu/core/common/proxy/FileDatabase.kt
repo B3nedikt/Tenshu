@@ -2,6 +2,28 @@ package org.tenshu.core.common.proxy
 
 import org.tenshu.core.TByteArray
 
+/** A logical path a [FileDatabase] will not write to. See the interface for the rule. */
+class RefusedFilePathException(filePath: String, reason: String = "is outside the content root") :
+    IllegalArgumentException("File path $reason: $filePath")
+
+/**
+ * Byte storage addressed by **logical** paths: keys in a virtual tree (`/Photos/a.jpg`,
+ * `/.thumbnails/<id>/list`), never host paths.
+ *
+ * A store on a real filesystem keeps every logical path, once normalised, inside its content root,
+ * and refuses anything else. On Android and iOS a refused path follows the side of the contract it
+ * is on:
+ *  - [writeRawByteArray], [writeByteArray], [writeBytesRange] and the destination of [moveFile]
+ *    raise [IllegalArgumentException], because the caller goes on to believe the bytes landed;
+ *  - [readBytes], [fileSize], [readBytesRange] and [lastModifiedMs] answer as for an absent file,
+ *    [deleteFile] does nothing, and a refused source makes [moveFile] the absent-source no-op, so
+ *    one bad row cannot abort a sweep over many.
+ *
+ * ⚠ `JvmFileDatabase` enforces the same boundary but raises on the read side too.
+ *
+ * A refusal is a [RefusedFilePathException], so sync ingest can drop that one write and keep its
+ * page moving while a genuine IO failure still propagates and is retried.
+ */
 interface FileDatabase {
 
     fun writeRawByteArray(filePath: String, bytes: ByteArray)
@@ -81,6 +103,8 @@ interface FileDatabase {
      * (`File.renameTo`) and on the in-memory store (map key move) —
      * keeps the read path `O(CHUNK)`. The default is a non-atomic
      * copy+delete fallback; impls SHOULD override with a true rename.
+     *
+     * Moves a file only: a [fromPath] that is absent or a directory is a no-op.
      */
     fun moveFile(fromPath: String, toPath: String) {
         val bytes = readBytes(fromPath)?.get() ?: return
@@ -95,10 +119,33 @@ interface FileDatabase {
      * write left behind). Default is a no-op for impls that don't
      * model deletion; `InMemoryFileDatabase`/`AndroidFileDatabaseImpl`
      * override it.
+     *
+     * ⚠⚠ Never recursive. A path that names a directory is a no-op, and everything under it stays:
+     * folder reaps call this on a folder's path while keeping children newer than the delete.
      */
     fun deleteFile(filePath: String) {
         // no-op default
     }
+
+    /**
+     * Delete the directory at [directoryPath] and everything under it, returning whether this store
+     * did so. An absent directory counts as done.
+     *
+     * For a whole namespace this device must stop holding: a removed member's shared folder, where a
+     * partial download or a file no row names any more would otherwise stay as plaintext
+     * (`shared-realm-lifecycle.md` §5.3).
+     *
+     * ⚠⚠ Refuses the store's root. ⚠ `false` is the default, so a store that cannot do this says so
+     * rather than looking finished.
+     */
+    fun deleteTree(directoryPath: String): Boolean = false
+
+    /**
+     * Suspends until every write and delete issued before this call is durable. A store that applies them
+     * synchronously has nothing to wait for. ⚠ A caller that records "done" (a cleanup's journal) waits here
+     * first, or a crash can leave the record without the deletes it describes.
+     */
+    suspend fun awaitWrites() = Unit
 
     /**
      * When the local copy at [filePath] was last written, in epoch millis, or
@@ -125,4 +172,21 @@ interface FileDatabase {
      * that cannot report free space must not be treated as having none.
      */
     fun availableSpaceBytes(): Long? = null
+
+    /**
+     * Free space for something the **user asked for** (a model they pressed *Download* on), in
+     * bytes, or `null` if unknown. ⚠ Counts what the system frees on demand: on iOS that is
+     * `volumeAvailableCapacityForImportantUsage`, the figure Settings → iPhone Storage shows as
+     * available, which can be tens of GB above [availableSpaceBytes] (purgeable data, seen on the
+     * iPhone 17e 2026-11-27: 193.1 GB free blocks against ~213 GB in Settings).
+     *
+     * ⚠⚠ **Never for sizing a cache.** A cache that counted purgeable space would grow into room the
+     * system is about to reclaim: `ThumbnailCachePass`, `OfflineKeeperImplementation` and
+     * `VerifiedContentCopy` read [availableSpaceBytes]. The model download and its prepare step read
+     * this one, so a download it admits is not refused at the compile. Defaults to [availableSpaceBytes].
+     *
+     * ⚠⚠ A wrapper `object : FileDatabase by x` that overrides [availableSpaceBytes] alone does **not**
+     * change this one: `by` forwards a defaulted member to `x`. Override both.
+     */
+    fun availableSpaceForUserRequestBytes(): Long? = availableSpaceBytes()
 }

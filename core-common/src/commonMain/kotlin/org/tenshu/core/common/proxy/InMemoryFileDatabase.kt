@@ -79,6 +79,13 @@ class InMemoryFileDatabase : FileDatabase {
         writeStamps.remove(filePath)
     }
 
+    override fun deleteTree(directoryPath: String): Boolean {
+        val directory = directoryPath.trimEnd('/')
+        if (directory.isEmpty()) return false
+        files.keys.filter { it.startsWith("$directory/") }.forEach(::deleteFile)
+        return true
+    }
+
     /** ⚠ A write-order counter, not epoch millis — see [writeStamps]. */
     override fun lastModifiedMs(filePath: String): Long? = writeStamps[filePath]
 }

@@ -1,9 +1,11 @@
 package app.tenshu.drive.ui.shared
 
+import app.tenshu.drive.data.InboundSharedRealm
 import app.tenshu.drive.ui.FakeContactsRepository
 import app.tenshu.drive.ui.FakeFilesRepository
 import app.tenshu.drive.ui.FakeMembershipRepository
 import app.tenshu.drive.ui.screens.shared.SharedScreenViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -15,6 +17,7 @@ import kotlinx.coroutines.test.setMain
 import org.tenshu.viewmodel.test.vmTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -46,6 +49,67 @@ class SharedScreenNeedsAccountTest {
         vm.pollPendingGrants()
         advanceUntilIdle()
         assertFalse(vm.uiState.value.needsAccountToJoin, "the notice clears by itself")
+    }
+
+    @Test
+    fun anAcceptedFolderGetsItsNameWithoutARestart() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val files = FakeFilesRepository(sharedWithMeResult = listOf(InboundSharedRealm("r1", name = null)))
+        val vm = vms.own(SharedScreenViewModel(files, FakeContactsRepository(), FakeMembershipRepository()))
+        runCurrent()
+        assertEquals(null, vm.uiState.value.sharedWithMe.single().name)
+
+        files.sharedWithMeResult = listOf(InboundSharedRealm("r1", name = "Holiday")) // the wrapper row synced
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertEquals("Holiday", vm.uiState.value.sharedWithMe.single().name)
+
+        val readsWhenNamed = files.sharedWithMeReads
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(readsWhenNamed, files.sharedWithMeReads, "nothing is re-read once every folder has its name")
+    }
+
+    @Test
+    fun aSlowNameReadCannotDropAFolderJustAccepted() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val files = FakeFilesRepository(sharedWithMeResult = listOf(InboundSharedRealm("r1", name = null)))
+        val vm = vms.own(SharedScreenViewModel(files, FakeContactsRepository(), FakeMembershipRepository()))
+        runCurrent()
+
+        val slowRead = CompletableDeferred<Unit>()
+        files.holdSharedWithMeRead = slowRead
+        advanceTimeBy(4_000L)
+        runCurrent() // the watch has read a list without the new folder, and its reply is on the way
+        files.holdSharedWithMeRead = null
+        files.sharedWithMeResult = listOf(
+            InboundSharedRealm("r1", name = "Holiday"),
+            InboundSharedRealm("r2", name = "Work"),
+        )
+
+        vm.onAcceptPendingGrant("grantor-fp")
+        runCurrent()
+        slowRead.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf("r1", "r2"), vm.uiState.value.sharedWithMe.map { it.sharedRealmId })
+    }
+
+    @Test
+    fun waitingForAFolderNameIsBounded() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val files = FakeFilesRepository(sharedWithMeResult = listOf(InboundSharedRealm("r1", name = null)))
+        vms.own(SharedScreenViewModel(files, FakeContactsRepository(), FakeMembershipRepository()))
+        runCurrent()
+
+        advanceTimeBy(24 * 60 * 60 * 1000L)
+        runCurrent()
+        val readsAfterADay = files.sharedWithMeReads
+        advanceTimeBy(60 * 60 * 1000L)
+        runCurrent()
+
+        assertTrue(readsAfterADay in 2..200, "re-read a bounded number of times, was $readsAfterADay")
+        assertEquals(readsAfterADay, files.sharedWithMeReads)
     }
 
     @Test

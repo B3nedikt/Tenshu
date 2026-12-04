@@ -5,8 +5,8 @@ import org.tenshu.core.messageOrNull
 
 /**
  * Stable marker embedded in the [org.tenshu.core.GenericError] a relay write raises on an
- * HTTP `402 Payment Required` (entitlement enforcement, `second-device-entitlement-enforcement.md`).
- * Both the producer ([RestSyncRelay.pushBlock] / [RestContentBlobStore.putChunk]) and the consumer
+ * HTTP `402 Payment Required` (entitlement enforcement, `second-device-entitlement-enforcement.md`),
+ * and on a push's `403` for a token bound to another owner, which is just as doomed. Both the producer ([RestSyncRelay.pushBlock] / [RestContentBlobStore.putChunk]) and the consumer
  * ([SyncScheduler] via [isEntitlementRejection]) live in `:sync-service-proxy`, so this string
  * contract never crosses a module boundary — it lets the scheduler distinguish a *doomed*
  * entitlement rejection (back off) from a transient network failure (retry next tick) without a
@@ -54,6 +54,12 @@ internal fun Throwable.isEntitlementRejection(): Boolean {
  */
 internal const val STORAGE_REJECTION_MARKER = "storage-full-507"
 
+/** The relay's body code for a `507` caused by **this owner's** quota, not the relay-wide ceiling. */
+internal const val OWNER_QUOTA_REFUSAL_CODE = "over_quota"
+
+/** Added to a [STORAGE_REJECTION_MARKER] message when the `507` carried [OWNER_QUOTA_REFUSAL_CODE]. */
+internal const val OWNER_QUOTA_REFUSAL_MARKER = "[owner-quota]"
+
 /**
  * True if [this] (or anything in its cause chain) is a relay `507` over-quota rejection — i.e.
  * carries [STORAGE_REJECTION_MARKER]. Same cause-chain walk as [isEntitlementRejection], for the
@@ -66,6 +72,23 @@ internal fun Throwable.isStorageRejection(): Boolean {
             return true
         }
         if (t.message?.contains(STORAGE_REJECTION_MARKER) == true) return true
+        t = t.cause
+    }
+    return false
+}
+
+/**
+ * The relay's `error` for a write into a realm its owner stopped sharing (`shared-realm-lifecycle.md` §6.2). It rides
+ * a `402`, which an installed app's drain already stops its pass on, so the body is what tells it apart.
+ */
+internal const val REALM_STOPPED_REFUSAL = "realm_stopped"
+
+/** True if [this] is a `402` whose body names [REALM_STOPPED_REFUSAL]. */
+internal fun Throwable.isRealmStoppedRejection(): Boolean {
+    var t: Throwable? = this
+    while (t != null) {
+        val text = (t as? TenshuException)?.error?.messageOrNull() ?: t.message
+        if (text != null && text.contains(ENTITLEMENT_REJECTION_MARKER) && text.contains(REALM_STOPPED_REFUSAL)) return true
         t = t.cause
     }
     return false

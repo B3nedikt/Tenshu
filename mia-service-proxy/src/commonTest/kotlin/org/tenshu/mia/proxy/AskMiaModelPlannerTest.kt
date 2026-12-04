@@ -223,6 +223,32 @@ class AskMiaModelPlannerTest {
         assertEquals(emptyList<MiaHit>(), answer.hits.toList().filterIsInstance<MiaHit>())
     }
 
+    /**
+     * ⚠⚠ A refusal the grammar made because the user revoked a source is an answer, not a
+     * sentence it failed to place: a model is not asked, and cannot turn "I'm not allowed to read
+     * your documents' contents" into a confident file-name search.
+     */
+    @Test
+    fun aGrantRefusalIsNotSecondGuessedByTheModel() = runTest {
+        val backend = ScriptedBackend(answer = MiaIntent.FIND_FILES_NAMED.id)
+        val proxy = createMiaProxy(backgroundScope, backend).apply {
+            consentToPlanning()
+            executionContext.saveData(
+                RealmSetting.create(
+                    context = tContext,
+                    preferenceId = MiaSource.DOCUMENT_TEXT.preference.id,
+                    value = false.toTBoolean(tContext),
+                )
+            )
+        }
+
+        val answer = ask(proxy, "which file says invoice 2024-113")
+
+        assertTrue(backend.seen.isEmpty(), "the model was asked to overrule a grant refusal")
+        assertEquals(MiaAnswer.VERDICT_NO_MATCH, answer.verdict.get())
+        assertTrue(answer.explanation.get().contains("documents' contents"), answer.explanation.get())
+    }
+
     @Test
     fun oneSwitchOffIsACompleteAnswer() = runTest {
         // IN-D3: realm AND device. Either being no stops the model running.

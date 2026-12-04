@@ -1,7 +1,7 @@
 // One of Mia's answers, by verdict — native `TenshuConversationRepository.bodyOf` + `MessageRow`:
 //   - `answered` with hits → the citations cell: the explanation as its caption, then the rows,
 //     each with its kind's glyph (native's `CitationsCell`);
-//   - `answered` with none → "<explanation> — nothing matched." (the ONLY empty result there is);
+//   - `answered` with none → "<explanation>. Nothing matched." (the ONLY empty result there is);
 //   - `noMatch` → the explanation alone. ⚠⚠ It covers "not understood" AND every refusal (a grant
 //     switched off, an action this device withholds); the sentence says which. It is never rendered
 //     as a result list, empty or not (mia-query-layer.md §14.1);
@@ -31,7 +31,7 @@ export function Answer({ answer }: { answer: MiaAnswer }) {
     )
   }
   const text =
-    answer.verdict === 'answered' ? t('chat.nothingMatched', { explanation: answer.explanation }) : answer.explanation
+    answer.verdict === 'answered' ? t('chat.nothingMatched', { explanation: answer.explanation.trim().replace(/\.+$/, '') }) : answer.explanation
   return (
     <p data-verdict={answer.verdict} className={`${BUBBLE} bg-surface-2 text-text`}>
       {text}

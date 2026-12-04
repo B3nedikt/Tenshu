@@ -121,7 +121,7 @@ export function screenshotOrigins(storeDir: string = STORE_DIR): string[] {
  */
 export function inlineScriptHashes(html: string): string[] {
   const hashes: string[] = []
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)) {
     const attrs = match[1] ?? ''
     const body = match[2] ?? ''
     if (/\ssrc\s*=/i.test(attrs)) continue

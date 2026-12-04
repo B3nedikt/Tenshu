@@ -86,6 +86,13 @@ afterEach(() => {
 })
 
 describe('ManageAccessView', () => {
+  it('says before the first share that the folder stays live', async () => {
+    renderFromFiles()
+    expect(await screen.findByText(/Files you add to this folder later are shared too/)).toBeInTheDocument()
+    // Not the camera backup, so no backup warning.
+    expect(screen.queryByText(/camera backup/)).not.toBeInTheDocument()
+  })
+
   it('lists members with the owner badge', async () => {
     realmMembers.mockResolvedValue([
       { memberId: 'm1', displayName: 'Me', contactFingerprint: '', role: 'owner' },
@@ -95,6 +102,26 @@ describe('ManageAccessView', () => {
 
     await screen.findByText('Bob')
     expect(screen.getByText(/· owner/)).toBeInTheDocument()
+  })
+
+  it('names the owner row You and a member by the contact holding their key', async () => {
+    realmMembers.mockResolvedValue([
+      { memberId: 'm2', displayName: '', contactFingerprint: '2166cebeb1e7f01aa', role: 'member' },
+      { memberId: 'm1', displayName: '', contactFingerprint: 'ebd711e9f480a5fbb', role: 'owner' },
+      { memberId: 'm3', displayName: '', contactFingerprint: 'ffff0000ffff0000cc', role: 'member' },
+    ])
+    connectedContacts.mockResolvedValue([
+      { personId: 'p-hannah', displayName: 'Hannah Becker', fingerprint: 'other-key', keys: ['other-key', '2166cebeb1e7f01aa'], grantable: true },
+    ])
+    renderShared()
+
+    const rows = within((await screen.findByText('Hannah Becker')).closest('ul') as HTMLElement).getAllByRole('listitem')
+    // The owner is pinned first and reads "You", without its own key.
+    expect(rows[0]).toHaveTextContent(/^You · owner$/)
+    expect(rows[1]).toHaveTextContent('Hannah Becker')
+    expect(rows[1]).toHaveTextContent('2166C-EBEB1-E7F01')
+    expect(rows[2]).toHaveTextContent('Unnamed')
+    expect(screen.queryByText('EBD71-1E9F4-80A5F')).not.toBeInTheDocument()
   })
 
   it('grants a grantable contact not already a member', async () => {

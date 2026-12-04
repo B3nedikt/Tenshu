@@ -71,6 +71,19 @@ class WithdrawalAcknowledgementTest {
         setBody(body)
     }
 
+    /** A live session for [email]; every checkout is bought signed in. */
+    private fun signIn(email: String): String {
+        val account = store.findAccountByEmail(email)
+            ?: store.createAccount(email, org.tenshu.commerce.store.Rail.Free, clock.get())
+        val token = "session-${account.id}"
+        store.createSession(SessionTokens.hash(token), account.id, clock.get(), clock.get() + 100_000)
+        return token
+    }
+
+    private fun acknowledgedBody(email: String) =
+        """{"ownerId":"owner-1","productId":"${ProductCatalog.PREMIUM}","withdrawalAcknowledged":true,""" +
+            """"tosVersion":"$tosVersion","sessionToken":"${signIn(email)}"}"""
+
     @Test
     fun aCheckoutWithoutTheAcknowledgementIsRefused() = appTest { client ->
         val response = client.checkout(
@@ -104,25 +117,18 @@ class WithdrawalAcknowledgementTest {
 
     @Test
     fun anAcknowledgedCheckoutProceeds() = appTest { client ->
-        val response = client.checkout(
-            """{"ownerId":"owner-1","productId":"${ProductCatalog.PREMIUM}","withdrawalAcknowledged":true,"tosVersion":"$tosVersion"}""",
-        )
+        val response = client.checkout(acknowledgedBody("proceeds@example.com"))
         assertEquals(HttpStatusCode.OK, response.status)
     }
 
     @Test
     fun completingThePurchaseRecordsTheWaiverAgainstTheAccount() = appTest { client ->
         // The evidence trail, end to end: the acknowledgement rides to the rail as metadata and
-        // comes back on the event, because at checkout time there is no account to attach it to —
-        // the account is created from the email the rail collects.
-        val checkoutUrl = client.checkout(
-            """{"ownerId":"owner-1","productId":"${ProductCatalog.PREMIUM}","withdrawalAcknowledged":true,"tosVersion":"$tosVersion"}""",
-        ).bodyAsText().substringAfter("\"checkoutUrl\":\"").substringBefore("\"")
+        // comes back on the event, so the waiver is written only for a purchase that completed.
+        val checkoutUrl = client.checkout(acknowledgedBody("waiver@example.com"))
+            .bodyAsText().substringAfter("\"checkoutUrl\":\"").substringBefore("\"")
 
-        client.post("$checkoutUrl/confirm") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("email=waiver@example.com")
-        }
+        client.post("$checkoutUrl/confirm") { contentType(ContentType.Application.FormUrlEncoded) }
 
         val account = assertNotNull(store.findAccountByEmail("waiver@example.com"))
         val waiver = store.acceptances()
@@ -140,7 +146,9 @@ class WithdrawalAcknowledgementTest {
             rail = org.tenshu.commerce.store.Rail.Stripe,
             createdAt = clock.get(),
         )
-        val payload = """{"id":"evt_renewal","type":"invoice.paid","data":{"object":{"id":"in_1","customer_email":"renewal@example.com","amount_paid":999,"currency":"eur","metadata":{"product_id":"${ProductCatalog.PREMIUM}"}}}}"""
+        // As a renewal arrives: the tier and the account on the SUBSCRIPTION's metadata snapshot,
+        // the invoice's own metadata empty.
+        val payload = """{"id":"evt_renewal","type":"invoice.paid","data":{"object":{"id":"in_1","customer_email":"renewal@example.com","amount_paid":999,"currency":"eur","metadata":{},"parent":{"subscription_details":{"metadata":{"product_id":"${ProductCatalog.PREMIUM}","account_id":"${account.id}"}}}}}}"""
         val ts = clock.get() / 1000
         val signature = "t=$ts,v1=${hmacSha256Hex(webhookSecret, "$ts.$payload")}"
         val response = client.post("/commerce/webhook/stripe") {
@@ -149,6 +157,9 @@ class WithdrawalAcknowledgementTest {
         }
         assertEquals(HttpStatusCode.OK, response.status)
 
+        // The renewal was GRANTED: without this the assertion below would also hold for an event
+        // the webhook simply refused.
+        assertNotNull(store.currentEntitlement(account.id, clock.get()))
         assertTrue(
             store.acceptances().none {
                 it.accountId == account.id && it.kind == AcceptanceKind.PurchaseWithdrawalWaiver
@@ -161,9 +172,8 @@ class WithdrawalAcknowledgementTest {
     fun theHostedPageStatesWhatIsBeingAcknowledged() = appTest { client ->
         // The dev rail's page stands in for Stripe Checkout. Wherever the purchase is confirmed,
         // the immediate-start consequence has to be legible at that moment — not only in the terms.
-        val checkoutUrl = client.checkout(
-            """{"ownerId":"owner-1","productId":"${ProductCatalog.PREMIUM}","withdrawalAcknowledged":true,"tosVersion":"$tosVersion"}""",
-        ).bodyAsText().substringAfter("\"checkoutUrl\":\"").substringBefore("\"")
+        val checkoutUrl = client.checkout(acknowledgedBody("page@example.com"))
+            .bodyAsText().substringAfter("\"checkoutUrl\":\"").substringBefore("\"")
 
         val page = client.get(checkoutUrl).bodyAsText()
         assertTrue(page.contains("starts immediately", ignoreCase = true), "page was: $page")

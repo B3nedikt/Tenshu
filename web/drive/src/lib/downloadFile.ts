@@ -4,6 +4,7 @@
 // W7: stream straight to disk where the browser allows it, so the tab never holds the file. The
 // fallback holds it twice — once from `getData` and again in the Blob copy — which is why a large
 // file used to be undownloadable rather than slow.
+import i18n from '../i18n'
 import { getData } from './proxy'
 import { basename } from './paths'
 import { download } from './preview'
@@ -19,9 +20,9 @@ export async function downloadFile(path: string): Promise<string | null> {
   const read = await getData(path)
   // ⚠ A failed read and a file with no bytes here are different things, and the user can act on
   // only one of them. Naming the failure beats "Couldn't download this file" for both.
-  if (!read.ok) return `Couldn't download this file (${read.error.kind}).`
+  if (!read.ok) return i18n.t('download.failedKind', { kind: read.error.kind })
   const bytes = read.bytes
-  if (!bytes) return "This file's contents aren't on this device yet."
+  if (!bytes) return i18n.t('download.notHere')
   // Copy into a plain ArrayBuffer (not the Kotlin/JS heap's shared buffer) before the Blob.
   const copy = new Uint8Array(bytes.length)
   copy.set(bytes)

@@ -571,6 +571,23 @@ interface PhotosRepository {
     suspend fun namePetGroup(filePaths: List<String>, name: String): NamingOutcome = NamingOutcome.Failed
 
     /**
+     * Renames the person called [from] to [to] on every photograph (IN-6 F6c-1); a merge when [to]
+     * already names someone. ⚠⚠ Two strings, never a path list: the proxy finds the rows itself.
+     *
+     * @return [NamingOutcome.Saved] once no photograph carries [from]; [NamingOutcome.PartiallySaved]
+     *   when some still do, which the same rename finishes. ⚠ Defaults to `Failed`: nothing renamed
+     *   is never "saved".
+     */
+    suspend fun renamePerson(from: String, to: String): NamingOutcome = NamingOutcome.Failed
+
+    /**
+     * The display names in the user's contacts, for People's *"Is this Anna Schmidt from your
+     * contacts?"* (F6c.10). ⚠ `null` when they could not be read — no question is asked then, never
+     * one built from a partial list. Read on this device; nothing is written to a contact.
+     */
+    suspend fun contactNames(): List<String>? = null
+
+    /**
      * Every "this face is not X" answered on this device (IN-6 F6c name suggestions) — what keeps
      * an answered *"Is this X?"* from coming back.
      *

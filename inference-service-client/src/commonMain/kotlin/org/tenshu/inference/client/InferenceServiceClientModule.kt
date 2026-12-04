@@ -12,10 +12,13 @@ import org.tenshu.inference.DownloadModel
 import org.tenshu.inference.DownloadProgress
 import org.tenshu.inference.FaceGroups
 import org.tenshu.inference.FaceSuggestionRejections
+import org.tenshu.inference.FilesContaining
 import org.tenshu.inference.IndexProgress
 import org.tenshu.inference.InferenceService
 import org.tenshu.inference.InstalledModel
 import org.tenshu.inference.InstalledModels
+import org.tenshu.inference.AmountMention
+import org.tenshu.inference.DocumentFacts
 import org.tenshu.inference.MediaLabel
 import org.tenshu.inference.NameFaceGroup
 import org.tenshu.inference.PhotosLike
@@ -27,10 +30,12 @@ import org.tenshu.inference.client.impl.DownloadModelRo
 import org.tenshu.inference.client.impl.DownloadProgressRo
 import org.tenshu.inference.client.impl.FaceGroupsRo
 import org.tenshu.inference.client.impl.FaceSuggestionRejectionsRo
+import org.tenshu.inference.client.impl.FilesContainingRo
 import org.tenshu.inference.client.impl.IndexProgressRo
 import org.tenshu.inference.client.impl.InferenceServiceRo
 import org.tenshu.inference.client.impl.InstalledModelsRo
 import org.tenshu.inference.client.impl.NameFaceGroupRo
+import org.tenshu.inference.client.impl.RenamePersonRo
 import org.tenshu.inference.client.impl.NamePetGroupRo
 import org.tenshu.inference.client.impl.PeopleIndexChangesRo
 import org.tenshu.inference.client.impl.PetGroupsRo
@@ -38,6 +43,7 @@ import org.tenshu.inference.client.impl.PetSuggestionRejectionsRo
 import org.tenshu.inference.client.impl.PhotosLikeRo
 import org.tenshu.inference.client.impl.RejectFaceSuggestionRo
 import org.tenshu.inference.client.impl.RejectPetSuggestionRo
+import org.tenshu.inference.client.impl.StartDocumentIndexPassRo
 import org.tenshu.inference.client.impl.StartMediaIndexPassRo
 
 val inferenceServiceClientModule = tModule {
@@ -57,6 +63,28 @@ val inferenceServiceClientModule = tModule {
         },
     )
 
+    // §4.6: typed for the same reason — `filter<DocumentFacts> { … }` runs on it.
+    type(
+        interfaceClass = DocumentFacts::class,
+        dataSchema = DocumentFacts.Schema,
+        roFactory = { chain, ctx ->
+            object : CompositeRo(chain, ctx, DocumentFacts.Schema), DocumentFacts {
+                override val schema: CompositeSchema get() = DocumentFacts.Schema
+            }
+        },
+    )
+
+    // A2: typed for the same reason as `MediaLabel` above — `filter<AmountMention> { … }` runs on it.
+    type(
+        interfaceClass = AmountMention::class,
+        dataSchema = AmountMention.Schema,
+        roFactory = { chain, ctx ->
+            object : CompositeRo(chain, ctx, AmountMention.Schema), AmountMention {
+                override val schema: CompositeSchema get() = AmountMention.Schema
+            }
+        },
+    )
+
     // IN-4b. ⚠ The RO is the CLIENT half of the op: it turns a call into a params map on the
     // chain. Registering the operation schema in `-common` alone leaves `photosLike` resolvable
     // and uncallable.
@@ -64,6 +92,14 @@ val inferenceServiceClientModule = tModule {
         interfaceClass = PhotosLike::class,
         protocolSchema = PhotosLike.Schema,
         roFactory = ::PhotosLikeRo,
+    )
+
+    // Content search (`drive-content-search.md` CS-1) — the client half, for the reason above.
+    // ⚠ `FileTextMatch` needs no `roFactory`: it is only ever reached inside the op's `TList`.
+    operation(
+        interfaceClass = FilesContaining::class,
+        protocolSchema = FilesContaining.Schema,
+        roFactory = ::FilesContainingRo,
     )
 
     // IN-6 F3. ⚠⚠ The same two-sided registration, and the miss costs a whole afternoon: with only
@@ -79,6 +115,13 @@ val inferenceServiceClientModule = tModule {
         interfaceClass = NameFaceGroup::class,
         protocolSchema = NameFaceGroup.Schema,
         roFactory = ::NameFaceGroupRo,
+    )
+
+    // IN-6 F6c-1: person-wide rename (merge = rename onto an existing name).
+    operation(
+        interfaceClass = org.tenshu.inference.RenamePerson::class,
+        protocolSchema = org.tenshu.inference.RenamePerson.Schema,
+        roFactory = ::RenamePersonRo,
     )
 
     // IN-6 F6c name suggestions — both halves registered, for the reason above.
@@ -170,6 +213,13 @@ val inferenceServiceClientModule = tModule {
         interfaceClass = StartMediaIndexPass::class,
         protocolSchema = StartMediaIndexPass.Schema,
         roFactory = ::StartMediaIndexPassRo,
+    )
+    // `drive-content-search.md` §17 — the document pass's manual twin. ⚠ The scheduled
+    // `documentIndexPass` has no RO, for `MediaIndexPass`'s reason.
+    operation(
+        interfaceClass = org.tenshu.inference.StartDocumentIndexPass::class,
+        protocolSchema = org.tenshu.inference.StartDocumentIndexPass.Schema,
+        roFactory = ::StartDocumentIndexPassRo,
     )
 
     // 1c-3 — the stream op. ⚠ `ModelDownloadProgress` needs no `roFactory`: it is only ever read

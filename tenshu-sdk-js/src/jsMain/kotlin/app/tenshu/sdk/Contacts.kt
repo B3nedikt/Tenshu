@@ -302,6 +302,7 @@ object Contacts {
                     personId = personId,
                     displayName = person.displayName.get(),
                     fingerprint = primary.fingerprint.get(),
+                    keys = keyring.map { it.fingerprint.get() }.toTypedArray(),
                     grantable = grantableIdentity != null,
                     // ⚠⚠ The Q2b rule, not "any key is VERIFIED": a mixed keyring is
                     // `needsReverification` (one key nobody compared), and an ATTESTED-only
@@ -677,6 +678,8 @@ class ContactItem internal constructor(
     val personId: String,
     val displayName: String,
     val fingerprint: String,
+    /** Every key fingerprint linked to this contact, [fingerprint] included: a member who joined with a merged-in key is still this contact. */
+    val keys: Array<String>,
     val grantable: Boolean,
     /** True once the contact cleared the §5.3 SAS verify (MB-5); false = UNVERIFIED (TOFU). */
     val verified: Boolean,

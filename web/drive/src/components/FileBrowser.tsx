@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,10 +10,11 @@ import {
   type ReactNode,
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { ContextMenu, Menu, MenuItem, type MenuEntry } from '@tenshu/web-tokens/ui'
 import type { File as FsEntry } from '@tenshu/sdk/files'
 import { deleteEntry, listFiles, move, rename } from '../lib/proxy'
-import { basename, formatBytes, formatDate, isFolder } from '../lib/paths'
+import { basename, dotSegmentMessage, formatBytes, formatDate, hasDotSegment, isFolder, joinPath, parentDir } from '../lib/paths'
 import { defaultDescending, type ListingPrefs, type SortKey } from '../lib/listingPrefs'
 import { useListingPrefs } from '../lib/deviceSettings'
 import { queryKeys } from '../lib/queryKeys'
@@ -20,6 +22,7 @@ import { downloadFile } from '../lib/downloadFile'
 import { Breadcrumbs } from './Breadcrumbs'
 import { ConfirmDialog, PromptDialog } from './Dialog'
 import { MovePicker } from './MovePicker'
+import { MoveToast, type MovedBatch } from './MoveToast'
 import { ShareDialog } from './ShareDialog'
 import { ManageAccessView } from './ManageAccessView'
 import { FileThumbnail } from './FileThumbnail'
@@ -96,6 +99,7 @@ export function FileBrowser({
   onFocusChange,
   details,
 }: FileBrowserProps = {}) {
+  const { t } = useTranslation()
   // Sort + layout, remembered on this browser only — see listingPrefs for why not the
   // PreferenceService.
   // Sort + layout: this browser's stored rows (L6), the local copy where a row is not stored yet.
@@ -128,6 +132,7 @@ export function FileBrowser({
   const [mover, setMover] = useState<{ sources: string[] } | null>(null)
   const [sharing, setSharing] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [moved, setMoved] = useState<MovedBatch | null>(null)
   // MB-4: the realm being managed right after a folder share completes.
   // The folder whose Share screen is open (it takes over the browser).
   const [managing, setManaging] = useState<{ path: string; name: string } | null>(null)
@@ -234,8 +239,9 @@ export function FileBrowser({
   // Each handler resolves null on success (the dialog/picker closes) or an error message to show.
   async function onRename(entry: FsEntry, newName: string): Promise<string | null> {
     if (newName === basename(entry.path)) return null
+    if (hasDotSegment(newName)) return dotSegmentMessage()
     const ok = await rename(entry.path, newName)
-    if (!ok) return `Couldn't rename — “${newName}” may already exist.`
+    if (!ok) return t('browser.renameFailed', { name: newName })
     clearSelection()
     refresh()
     return null
@@ -243,7 +249,7 @@ export function FileBrowser({
 
   async function onDelete(entry: FsEntry): Promise<string | null> {
     const ok = await deleteEntry(entry.path)
-    if (!ok) return `Couldn't delete “${basename(entry.path)}”.`
+    if (!ok) return t('browser.deleteFailed', { name: basename(entry.path) })
     clearSelection()
     if (viewing === entry.path) view(null, 'close')
     refresh()
@@ -255,8 +261,22 @@ export function FileBrowser({
     const failures = results.filter((ok) => !ok).length
     clearSelection()
     refresh()
-    if (failures > 0) return `${failures} item${failures === 1 ? '' : 's'} couldn't be moved.`
+    if (failures > 0) return t('browser.moveFailed', { count: failures })
+    setMoved({ sources, destination: destFolder })
     return null
+  }
+
+  // Undo puts each item back in the folder it came from. Best-effort, like the move: an item that
+  // cannot go back (its old folder is gone, or the name is taken there) stays, and says so.
+  const dismissMoved = useCallback(() => setMoved(null), [])
+
+  async function undoMove(batch: MovedBatch) {
+    setMoved(null)
+    const results = await Promise.all(
+      batch.sources.map((source) => move(joinPath(batch.destination, basename(source)), parentDir(source))),
+    )
+    refresh()
+    if (results.some((ok) => !ok)) setNotice(t('move.undoFailed'))
   }
 
   async function onDeleteMany(paths: readonly string[]): Promise<string | null> {
@@ -264,7 +284,7 @@ export function FileBrowser({
     const failures = results.filter((ok) => !ok).length
     clearSelection()
     refresh()
-    if (failures > 0) return `${failures} item${failures === 1 ? '' : 's'} couldn't be deleted.`
+    if (failures > 0) return t('browser.deleteManyFailed', { count: failures })
     return null
   }
 
@@ -290,7 +310,7 @@ export function FileBrowser({
   function menuFor(entry: FsEntry): MenuEntry[] {
     const folder = isFolder(entry)
     const info: MenuEntry = {
-      label: 'Get info',
+      label: t('browser.getInfo'),
       shortcut: '⌘I',
       groupStart: true,
       onSelect: () => {
@@ -301,13 +321,13 @@ export function FileBrowser({
       },
     }
     return [
-      { label: 'Open', shortcut: '↵', onSelect: () => open(entry) },
-      ...(folder ? [] : [{ label: 'Download', onSelect: () => void download([entry.path]) }]),
-      { label: folder ? 'Share folder' : 'Share', groupStart: true, onSelect: () => share(entry) },
-      { label: 'Move', groupStart: true, onSelect: () => setMover({ sources: [entry.path] }) },
-      { label: 'Rename', shortcut: 'F2', onSelect: () => setAction({ type: 'rename', entry }) },
+      { label: t('common.open'), shortcut: '↵', onSelect: () => open(entry) },
+      ...(folder ? [] : [{ label: t('common.download'), onSelect: () => void download([entry.path]) }]),
+      { label: folder ? t('browser.shareFolder') : t('common.share'), groupStart: true, onSelect: () => share(entry) },
+      { label: t('common.move'), groupStart: true, onSelect: () => setMover({ sources: [entry.path] }) },
+      { label: t('common.rename'), shortcut: 'F2', onSelect: () => setAction({ type: 'rename', entry }) },
       ...(onTogglePane ? [info] : []),
-      { label: 'Delete', shortcut: '⌫', danger: true, groupStart: true, onSelect: () => setAction({ type: 'delete', entry }) },
+      { label: t('common.delete'), shortcut: '⌫', danger: true, groupStart: true, onSelect: () => setAction({ type: 'delete', entry }) },
     ]
   }
 
@@ -585,7 +605,7 @@ export function FileBrowser({
       {notice && (
         <p role="alert" className="flex items-center justify-between rounded-lg bg-danger/10 px-4 py-2 text-sm text-danger">
           {notice}
-          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="ml-4">
+          <button type="button" onClick={() => setNotice(null)} aria-label={t('common.dismiss')} className="ml-4">
             ✕
           </button>
         </p>
@@ -595,21 +615,21 @@ export function FileBrowser({
         // The multi-select sheet (§3.3), replacing the toolbar while a set is selected.
         <div
           role="toolbar"
-          aria-label="Selection"
+          aria-label={t('browser.selection')}
           className="flex min-h-11 items-center gap-3 rounded-xl border border-primary-soft bg-primary-soft/40 px-3 text-sm text-text"
         >
-          <button type="button" onClick={clearSelection} aria-label="Clear selection" className="rounded p-1 hover:bg-surface-3">
+          <button type="button" onClick={clearSelection} aria-label={t('browser.clearSelection')} className="rounded p-1 hover:bg-surface-3">
             ✕
           </button>
-          <span className="font-medium">{selected.size} selected</span>
+          <span className="font-medium">{t('browser.selected', { count: selected.size })}</span>
           {selectedBytes > 0 && <span className="text-text-3">· {formatBytes(selectedBytes)}</span>}
           <div className="ml-auto flex items-center gap-1">
             {selectedEntries.every((entry) => !isFolder(entry)) && (
-              <BarButton onClick={() => void download([...selected])}>Download</BarButton>
+              <BarButton onClick={() => void download([...selected])}>{t('common.download')}</BarButton>
             )}
-            <BarButton onClick={() => setMover({ sources: [...selected] })}>Move</BarButton>
+            <BarButton onClick={() => setMover({ sources: [...selected] })}>{t('common.move')}</BarButton>
             <BarButton danger onClick={() => setAction({ type: 'deleteMany', paths: [...selected] })}>
-              Delete
+              {t('common.delete')}
             </BarButton>
           </div>
         </div>
@@ -617,7 +637,7 @@ export function FileBrowser({
         <div className="flex min-h-11 items-center justify-between gap-4">
           <Breadcrumbs path={path} onNavigate={goTo} />
           <div className="flex items-center gap-2">
-            <label className="sr-only" htmlFor="sort-key">Sort by</label>
+            <label className="sr-only" htmlFor="sort-key">{t('browser.sortBy')}</label>
             <select
               id="sort-key"
               value={prefs.key}
@@ -629,25 +649,25 @@ export function FileBrowser({
               }}
               className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-text"
             >
-              <option value="name">Name</option>
-              <option value="modified">Last modified</option>
-              <option value="created">Created</option>
-              <option value="size">Size</option>
+              <option value="name">{t('browser.sortName')}</option>
+              <option value="modified">{t('browser.sortModified')}</option>
+              <option value="created">{t('browser.sortCreated')}</option>
+              <option value="size">{t('browser.sortSize')}</option>
             </select>
             <ToolButton
-              label={prefs.descending ? 'Sort ascending' : 'Sort descending'}
+              label={prefs.descending ? t('browser.sortAscending') : t('browser.sortDescending')}
               onClick={() => setPrefs({ ...prefs, descending: !prefs.descending })}
             >
               {prefs.descending ? '↓' : '↑'}
             </ToolButton>
             <ToolButton
-              label={prefs.layout === 'list' ? 'Switch to grid' : 'Switch to list'}
+              label={prefs.layout === 'list' ? t('browser.toGrid') : t('browser.toList')}
               onClick={() => setPrefs({ ...prefs, layout: prefs.layout === 'list' ? 'grid' : 'list' })}
             >
               {prefs.layout === 'list' ? '▦' : '☰'}
             </ToolButton>
             {onTogglePane && (
-              <ToolButton label="Details" pressed={paneOpen} onClick={onTogglePane}>
+              <ToolButton label={t('browser.details')} pressed={paneOpen} onClick={onTogglePane}>
                 ⓘ
               </ToolButton>
             )}
@@ -681,15 +701,15 @@ export function FileBrowser({
       >
         <div className="overflow-hidden rounded-xl border border-line">
           {isPending ? (
-            <Message>Loading…</Message>
+            <Message>{t('common.loading')}</Message>
           ) : isError ? (
             <Message tone="error">{String(error)}</Message>
           ) : entries.length === 0 ? (
-            <Message>This folder is empty.</Message>
+            <Message>{t('browser.empty')}</Message>
           ) : (
             <ul
               ref={listRef}
-              aria-label="Files"
+              aria-label={t('browser.files')}
               onKeyDown={onKeyDown}
               // Focusable by script only: a press on empty space (and a band) gives the list focus.
               tabIndex={-1}
@@ -758,6 +778,7 @@ export function FileBrowser({
 
       {sharing && <ShareDialog path={sharing} onClose={() => setSharing(null)} />}
 
+      {moved && <MoveToast batch={moved} onUndo={() => void undoMove(moved)} onDismiss={dismissMoved} />}
       {mover && (
         <MovePicker
           sourcePaths={mover.sources}
@@ -768,38 +789,30 @@ export function FileBrowser({
 
       {action?.type === 'rename' && (
         <PromptDialog
-          title="Rename"
-          label="New name"
+          title={t('browser.renameTitle')}
+          label={t('browser.renameLabel')}
           initialValue={basename(action.entry.path)}
-          submitLabel="Rename"
+          submitLabel={t('common.rename')}
           onSubmit={(name) => onRename(action.entry, name)}
           onClose={() => setAction(null)}
         />
       )}
       {action?.type === 'delete' && (
         <ConfirmDialog
-          title={isFolder(action.entry) ? 'Delete folder' : 'Delete file'}
-          confirmLabel="Delete"
-          message={
-            <>
-              Delete “<strong>{basename(action.entry.path)}</strong>”?
-              {isFolder(action.entry) && ' This removes the folder and everything in it.'}
-            </>
-          }
+          title={isFolder(action.entry) ? t('browser.deleteFolderTitle') : t('browser.deleteFileTitle')}
+          confirmLabel={t('common.delete')}
+          message={t(isFolder(action.entry) ? 'browser.deleteFolder' : 'browser.deleteFile', {
+            name: basename(action.entry.path),
+          })}
           onConfirm={() => onDelete(action.entry)}
           onClose={() => setAction(null)}
         />
       )}
       {action?.type === 'deleteMany' && (
         <ConfirmDialog
-          title="Delete items"
-          confirmLabel="Delete"
-          message={
-            <>
-              Delete <strong>{action.paths.length}</strong> selected item
-              {action.paths.length === 1 ? '' : 's'}? Folders are removed with their contents.
-            </>
-          }
+          title={t('browser.deleteManyTitle')}
+          confirmLabel={t('common.delete')}
+          message={t('browser.deleteMany', { count: action.paths.length })}
           onConfirm={() => onDeleteMany(action.paths)}
           onClose={() => setAction(null)}
         />
@@ -861,10 +874,11 @@ function FileRow({
   // Grid tile: the size and date go UNDER the name (beside it, a 13rem tile leaves the name no room).
   stacked?: boolean
 }) {
+  const { t } = useTranslation()
   const folder = isFolder(entry)
   const name = basename(entry.path)
   const meta = folder
-    ? `${entry.itemCount} item${entry.itemCount === 1 ? '' : 's'}`
+    ? t('common.itemCount', { count: entry.itemCount })
     : [formatBytes(entry.size), formatDate(entry.lastModified)].filter(Boolean).join(' · ')
 
   return (
@@ -879,7 +893,7 @@ function FileRow({
       >
         <input
           type="checkbox"
-          aria-label={`Select ${name}`}
+          aria-label={t('browser.select', { name })}
           checked={selected}
           onChange={onToggle}
           className={`ml-3 size-4 rounded border-line ${selecting || selected ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
@@ -913,7 +927,7 @@ function FileRow({
           trigger={
             <button
               type="button"
-              aria-label={`Actions for ${name}`}
+              aria-label={t('browser.actionsFor', { name })}
               className="rounded p-1.5 text-text-3 hover:bg-surface-3 hover:text-text-2"
             >
               <DotsGlyph />

@@ -34,7 +34,7 @@
         }
       }
     },
-    "Ask me about your photos, files, places, workouts and calendar — I'll show you what I found." : {
+    "Ask me about your photos, files, places, workouts and calendar, and I'll show you what I found." : {
       "comment" : "Chat empty state",
       "localizations" : {
         "de" : {
@@ -243,6 +243,17 @@
         }
       }
     },
+    "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
     "Noto Sans (map labels)" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -265,6 +276,17 @@
         }
       }
     },
+    "Offline. Your changes are saved on this device and will sync when you reconnect." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline. Deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist."
+          }
+        }
+      }
+    },
     "On-device models" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -272,6 +294,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modelle auf dem Gerät"
+          }
+        }
+      }
+    },
+    "Open Control" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control öffnen"
           }
         }
       }
@@ -397,6 +430,17 @@
         }
       }
     },
+    "Set up storage" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher einrichten"
+          }
+        }
+      }
+    },
     "Settings" : {
       "comment" : "Screen title",
       "localizations" : {
@@ -419,6 +463,61 @@
         }
       }
     },
+    "Storage full. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage full: %@ of %@ used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner); %1$@ = used, %2$@ = limit",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll: %1$@ von %2$@ belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage needs attention on this device. Your changes are saved here but can't sync yet. Open Control to sync on this device." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit. Deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Öffne Control, um auf diesem Gerät zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Syncing with your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird mit deinen anderen Geräten synchronisiert"
+          }
+        }
+      }
+    },
+    "Syncing…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird synchronisiert…"
+          }
+        }
+      }
+    },
     "Tenshu Control isn’t installed on this iPhone yet." : {
       "comment" : "Onboarding notice",
       "localizations" : {
@@ -437,6 +536,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tenshu Control ist noch nicht im App Store. Installiere es über TestFlight oder Xcode, um fortzufahren."
+          }
+        }
+      }
+    },
+    "Tenshu is locked. Unlock Control to sync with your other devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu ist gesperrt. Entsperre Control, um mit deinen anderen Geräten zu synchronisieren."
           }
         }
       }
@@ -470,6 +580,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dieser Build enthält keine Lizenzliste."
+          }
+        }
+      }
+    },
+    "This device isn't connected to your account any more, so nothing syncs here. Your data on it is safe. Open Control and add this device again from one of your other devices. Don't use Forget this device first, or anything still waiting to upload would be lost." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist nicht mehr mit deinem Konto verbunden, daher wird hier nichts synchronisiert. Deine Daten darauf sind sicher. Öffne Control und füge dieses Gerät von einem deiner anderen Geräte aus erneut hinzu. Verwende nicht zuerst „Dieses Gerät vergessen“, sonst ginge alles verloren, was noch auf den Upload wartet."
+          }
+        }
+      }
+    },
+    "Uploading %lld of %lld" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld werden hochgeladen"
+          }
+        }
+      }
+    },
+    "Uploading to your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird auf deine anderen Geräte hochgeladen"
+          }
+        }
+      }
+    },
+    "Uploading…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird hochgeladen…"
           }
         }
       }

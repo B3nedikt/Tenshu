@@ -247,7 +247,7 @@ final class ViewerModel: ObservableObject {
 
     func title(for position: Int32) -> String {
         guard let photo = source.photoAt(position) else { return "" }
-        return PhotoDates.shared.shortDate(epochMs: photo.capturedAtMs)
+        return PhotosDates.short(photo.capturedAtMs)
     }
 
     func subtitle(for position: Int32) -> String {
@@ -318,7 +318,7 @@ struct PhotoViewerScreen: View {
                 set: { if !$0 { model.viewModel?.setInfoOpen(open: false) } }
             )) {
                 if let state = model.state {
-                    AboutSheetView(content: PhotosSurface.shared.aboutSheet(state: state))
+                    AboutSheetView(content: PhotosSurface.shared.aboutSheet(state: state), capturedAtMs: state.photo.capturedAtMs)
                         .presentationDetents([.medium, .large])
                 }
             }
@@ -326,7 +326,7 @@ struct PhotoViewerScreen: View {
                 AlbumPickerSheet { albumId in
                     guard let photo = albumFor else { return }
                     model.viewModel?.addToAlbum(albumId: albumId, photo: photo) { ok in
-                        if !ok.boolValue { refusal = "This photo couldn’t be added to the album." }
+                        if !ok.boolValue { refusal = PhotosWords.say("This photo couldn’t be added to the album.") }
                     }
                 }
             }
@@ -364,7 +364,7 @@ struct PhotoViewerScreen: View {
                 Button("Revert", role: .destructive) {
                     model.viewModel?.revertEdit { reverted in
                         if reverted != nil { model.source.refresh() } else {
-                            refusal = "This photo’s edit couldn’t be reverted."
+                            refusal = PhotosWords.say("This photo’s edit couldn’t be reverted.")
                         }
                     }
                 }
@@ -385,7 +385,7 @@ struct PhotoViewerScreen: View {
                 model.source.refresh()
                 dismiss()
             } else {
-                refusal = "This photo couldn’t be moved to the trash."
+                refusal = PhotosWords.say("This photo couldn’t be moved to the trash.")
             }
         }
     }
@@ -453,7 +453,7 @@ struct PhotoViewerScreen: View {
                 // ⚠ And until the flag is KNOWN: a tap during the read would write over a favourite
                 // it had not seen yet (`PhotoViewerViewModel.toggleFavourite`).
                 .disabled(!canFavourite || model.state?.favourite == nil || model.writing)
-                .accessibilityLabel(on ? "Remove from Favourites" : "Add to Favourites")
+                .accessibilityLabel(PhotosWords.say(on ? "Remove from Favourites" : "Add to Favourites"))
                 Menu {
                     // Compose's first item: the panel of what is known about the photograph.
                     Button { model.viewModel?.setInfoOpen(open: true) } label: {
@@ -559,7 +559,7 @@ struct HeroImageView: View {
                 ProgressView().tint(.white)
             }
         }
-        .accessibilityLabel(photo.isVideo ? "Video" : "Photo")
+        .accessibilityLabel(PhotosWords.say(photo.isVideo ? "Video" : "Photo"))
         // ⚠ ED-3: `previewPath` — an edited photo is drawn by its rendition or not at all
         // (`photos-editing.md` §12.4), and a save or revert re-keys the page.
         .task(id: photo.previewPath) {

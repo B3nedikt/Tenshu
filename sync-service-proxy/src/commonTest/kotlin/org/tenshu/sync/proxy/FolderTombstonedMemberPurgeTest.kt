@@ -130,7 +130,7 @@ class FolderTombstonedMemberPurgeTest {
                         ownerId = "user-1",
                         hlc = HybridLogicalClock.create(tContext, atMillis, 0, "device-remote"),
                         targetEntityIdHash = fileDataId(path).wireIdIn(syncManager),
-                        targetEntityType = File.ID,
+                        targetEntityType = TombstoneWireType.NON_DEVICE, // as a peer sends it
                     ),
                     keys.sharedIdentityKey,
                 )

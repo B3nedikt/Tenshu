@@ -43,6 +43,13 @@ export function shotSrcset(image: CarouselImage): string | undefined {
 export const CAROUSEL_SHOT_SIZES = '(min-width: 64rem) 75mm, (min-width: 27.5rem) 14rem, 51vw'
 
 /**
+ * A Mac or browser window capture's width on the page, for `sizes` (appCarousel.css `.hub-shot--mac`,
+ * `.hub-shot--web`): from 64rem an app page's right hero column (the 92rem shell less its padding, the
+ * 30rem text column and the gap, appPages.ts), else the column's width up to 32rem.
+ */
+export const CAROUSEL_MAC_SHOT_SIZES = '(min-width: 64rem) calc(min(100vw, 92rem) - 37rem), min(calc(100vw - 2rem), 32rem)'
+
+/**
  * One screenshot slot. Both captures published: both are in the markup and CSS shows the one that
  * matches the effective theme (`.shot--light` / `.shot--dark`). One: that one in both themes.
  * Neither is not a slot — leave it out, and an entry with no slots shows a placeholder card.
@@ -52,6 +59,8 @@ export interface CarouselShot {
   readonly dark: CarouselImage | null
   /** Plain text; the renderer escapes it. */
   readonly alt: string
+  /** The line shown above the phone while this capture shows (an app page's story). */
+  readonly caption?: string
   /**
    * The frame mode, per screenshot. Absent (the default): a bare screen capture, which the carousel
    * puts in its neutral CSS phone frame. Present: "pre-framed" — the image already carries a real
@@ -77,11 +86,14 @@ export interface CarouselIcon {
 
 /**
  * The platform a set of screenshots was captured on, and so the device frame it is drawn in
- * (appCarousel.css): an Android phone or an iPhone-style one. The visitor picks it with the
- * carousel's "iPhone | Android" switch; the default follows their OS (support-pages/hub.ts
- * defaultShotPlatform) and the choice is remembered (SHOT_PLATFORM_STORAGE_KEY).
+ * (appCarousel.css): an Android phone, an iPhone-style one, or a Mac window (no bezel). The visitor
+ * picks between the phones with the carousel's "iPhone | Android" switch; the default follows their
+ * OS (support-pages/hub.ts defaultShotPlatform) and the choice is remembered
+ * (SHOT_PLATFORM_STORAGE_KEY). ⚠ `mac` and `web` (a browser window, no bezel either) are never
+ * offered by that switch: only an app page shows them, chosen by the page's own platform switch
+ * ([CarouselEntry.shotSet]).
  */
-export type ShotPlatform = 'android' | 'ios'
+export type ShotPlatform = 'android' | 'ios' | 'mac' | 'web'
 
 /** Where the visitor's switch choice is kept: a per-viewer convenience, like `tenshu.theme`. */
 export const SHOT_PLATFORM_STORAGE_KEY = 'tenshu.shotPlatform'
@@ -109,6 +121,19 @@ export interface CarouselEntry {
   readonly shots: readonly CarouselShot[]
   /** The iPhone captures (`ios/iphone69…`), drawn in the iPhone-style frame. */
   readonly iosShots?: readonly CarouselShot[]
+  /** The Mac window captures (`desktop/macoslanding…`): only an app page's story has them. */
+  readonly macShots?: readonly CarouselShot[]
+  /** The browser captures (`web/webhero…`): only an app page's story has them. */
+  readonly webShots?: readonly CarouselShot[]
+  /** One set on purpose (a story, shown to every visitor): no "iPhone | Android" switch and no note. */
+  readonly oneSet?: true
+  /**
+   * The set this entry shows whatever the visitor's "iPhone | Android" choice is: an app page's, from
+   * the page's platform switch (Mac → `mac`, iOS → `ios`, Web → `web`, every other platform → `android`). `data-hub-set` on the
+   * panel; the language page's pre-paint script rewrites it to the visitor's system, and the hub
+   * script reads it. Absent (the landing page, the support hub): the visitor's choice decides.
+   */
+  readonly shotSet?: ShotPlatform
   /**
    * The hub's greyed-out "Coming soon" entry: a dashed, muted name with the label kept for screen
    * readers only, and the label in its placeholder. The landing page never sets it.
@@ -151,17 +176,19 @@ export interface PlatformLabels {
   readonly onlyIos: string
 }
 
-/** The entry's non-empty screenshot sets, Android first (the markup's, and no-JS's, order). */
-export function platformSets(entry: Pick<CarouselEntry, 'shots' | 'iosShots'>): { readonly platform: ShotPlatform; readonly shots: readonly CarouselShot[] }[] {
+/** The entry's non-empty screenshot sets, Android first (the markup's, and no-JS's, order), then iPhone, Mac and Web. */
+export function platformSets(entry: Pick<CarouselEntry, 'shots' | 'iosShots' | 'macShots' | 'webShots'>): { readonly platform: ShotPlatform; readonly shots: readonly CarouselShot[] }[] {
   const sets: { platform: ShotPlatform; shots: readonly CarouselShot[] }[] = [
     { platform: 'android', shots: entry.shots },
     { platform: 'ios', shots: entry.iosShots ?? [] },
+    { platform: 'mac', shots: entry.macShots ?? [] },
+    { platform: 'web', shots: entry.webShots ?? [] },
   ]
   return sets.filter((s) => s.shots.length > 0)
 }
 
 /** Which platform's set an entry shows when the visitor chose [chosen]: that one, else its only one. */
-export function shownPlatform(entry: Pick<CarouselEntry, 'shots' | 'iosShots'>, chosen: ShotPlatform): ShotPlatform | null {
+export function shownPlatform(entry: Pick<CarouselEntry, 'shots' | 'iosShots' | 'macShots' | 'webShots'>, chosen: ShotPlatform): ShotPlatform | null {
   const sets = platformSets(entry)
   return sets.find((s) => s.platform === chosen)?.platform ?? sets[0]?.platform ?? null
 }

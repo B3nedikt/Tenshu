@@ -10,7 +10,8 @@ import org.tenshu.core.schema.string
 import org.tenshu.core.toTString
 
 /**
- * A user-initiated index pass could not start — thrown by [StartMediaIndexPass].
+ * A user-initiated index pass could not start — thrown by [StartMediaIndexPass] and
+ * [StartDocumentIndexPass].
  *
  * ⚠⚠ **A button that reports success and indexes nothing is worse than a refusal.** Every reason
  * below is a different sentence and two of them are different *actions*: install a model, or switch
@@ -72,6 +73,12 @@ interface IndexPassRefused : TError {
          * not one of these: the user pressed the button, so they are using the device by definition.
          */
         const val NOT_READY = "notReady"
+
+        /**
+         * This platform has no full-text index, so there is no document pass to start
+         * ([StartDocumentIndexPass] only). ⚠ No screen offers the button there; a backstop.
+         */
+        const val NO_INDEX = "noIndex"
     }
 
     object Fields {

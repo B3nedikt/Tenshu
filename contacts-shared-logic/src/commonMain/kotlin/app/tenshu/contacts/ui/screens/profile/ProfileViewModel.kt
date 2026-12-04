@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.contacts.data.ContactsRepository
 import app.tenshu.contacts.model.OwnProfile
+import app.tenshu.contacts.model.OwnProfileRead
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -26,6 +27,8 @@ data class ProfileUiState(
     val editing: Boolean = false,
     val draftName: String = "",
     val loaded: Boolean = false,
+    /** The latest read failed; shown in place of the card only while nothing has loaded. */
+    val loadFailed: Boolean = false,
 ) {
     /** Blank names are not saveable — the name rides inside handshake payloads. */
     val canSave: Boolean get() = editing && draftName.isNotBlank()
@@ -54,11 +57,19 @@ class ProfileViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ownProfile().collect { profile ->
+            repository.ownProfile().collect { read ->
+                val profile = when (read) {
+                    is OwnProfileRead.Loaded -> read.profile
+                    OwnProfileRead.Failed -> {
+                        _uiState.update { it.copy(loadFailed = true) }
+                        return@collect
+                    }
+                }
                 _uiState.update { state ->
                     state.copy(
                         profile = profile,
                         loaded = true,
+                        loadFailed = false,
                         // Don't clobber what the user is typing. The flow re-emits on every
                         // change — including the one this screen just saved — so seeding the
                         // draft unconditionally would fight the keyboard.

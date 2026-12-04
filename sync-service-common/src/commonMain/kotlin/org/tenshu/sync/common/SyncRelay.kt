@@ -547,6 +547,39 @@ interface SyncRelay : TComponent {
     ): TResult<Data?> = error("revokeMember not implemented by ${this::class.simpleName}")
 
     /**
+     * Why this member may be refused (`POST /sync/realm-member/standing`, `shared-realm-lifecycle.md` §5.1).
+     * Unauthenticated: the signatures in the answer are the credential, and the caller checks them.
+     * `null` means no answer. ⚠⚠ A relay without the route is `null` too, never "holds nothing": that answer would
+     * drop a genuine re-invitation as a leftover grant.
+     */
+    suspend fun memberStanding(realmId: String, memberAuthorityPublicKey: ByteArray): MemberStanding? = null
+
+    /**
+     * [memberStanding] that may also name the realm's [masterPublicKey] (`shared-realm-lifecycle.md` §6.2). An owner
+     * device asks this way, and so does a member that knows the key: once a stopped realm is erased the relay no
+     * longer holds its member history, and the master key is then what earns the stop record. At least one of the
+     * two keys must be given. `null` is no answer, as for [memberStanding].
+     */
+    suspend fun realmStanding(
+        realmId: String,
+        memberAuthorityPublicKey: ByteArray?,
+        masterPublicKey: ByteArray?,
+    ): MemberStanding? = memberAuthorityPublicKey?.let { memberStanding(realmId, it) }
+
+    /**
+     * *Stop sharing* (`POST /sync/realm/delete`, §6.2). No JWT and no entitlement: the master signature on
+     * [deletion] is the authority, so a lapsed owner can always end exposure. [shareRecord] is the realm's
+     * commerce-signed shared-folder record, the share evidence for a realm that never had a member.
+     */
+    suspend fun stopSharedRealm(
+        deletion: RealmDeletion,
+        shareRecord: ShareRecordEvidence?,
+    ): RealmStopAnswer = RealmStopAnswer.Failed
+
+    /** Undo a *Stop sharing* during its hold (`POST /sync/realm/delete/cancel`). */
+    suspend fun cancelSharedRealmStop(cancel: RealmDeletionCancel): RealmStopCancelAnswer = RealmStopCancelAnswer.FAILED
+
+    /**
      * Recovery: fetch a fresh challenge (`GET /sync/recovery-challenge`, sync-relay-api.md
      * §3.4 step 1). Returns the raw challenge bytes — the caller signs
      * `(newDevicePublicKey || newDeviceId || challenge)` with the master identity and

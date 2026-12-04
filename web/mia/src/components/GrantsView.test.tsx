@@ -28,6 +28,13 @@ describe('GrantsView', () => {
     expect(screen.getByText('These switches apply to Mia on all your devices.')).toBeInTheDocument()
   })
 
+  it('labels every source in every language, never with its raw key', async () => {
+    for (const lang of ['en', 'de', 'fr']) {
+      const labels = (await import(`../../locales/${lang}/mia.json`)).default.grants.source as Record<string, string>
+      for (const source of SOURCES) expect(labels[source], `${lang}: ${source}`).toBeTruthy()
+    }
+  })
+
   it('turning a source off calls setGranted and draws the set the runtime read back', async () => {
     proxy.setGranted.mockResolvedValue({ ok: true, grants: defaultGrants({ FITNESS: { read: false } }) })
     renderWithProviders(<GrantsView />)

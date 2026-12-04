@@ -41,7 +41,7 @@ struct WorkoutDetailView: View {
                     Image(systemName: w.activityType.sfSymbol)
                         .font(.title2).foregroundStyle(w.activityType.tint)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(w.title).font(.title3.weight(.semibold))
+                        Text(w.displayTitle).font(.title3.weight(.semibold))
                         Text("\(w.start.hhmm)–\(w.end.hhmm)").font(.caption).foregroundStyle(.secondary)
                     }
                 }

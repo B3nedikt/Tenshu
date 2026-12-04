@@ -177,8 +177,9 @@ class FakeFilesRepository(
         files.value = files.value + FileModel.Folder(
             path = path,
             name = path.substringAfterLast('/'),
-            subLine = "0 files",
+            subLine = app.tenshu.drive.data.folderItemCountLine(0),
             previewIcon = FileIcon.Folder,
+            childCount = 0,
         )
         return RepositoryResult.Success(Unit)
     }
@@ -212,6 +213,7 @@ class FakeFilesRepository(
                     subLine = model.subLine,
                     previewIcon = model.previewIcon,
                     previewBytes = model.previewBytes,
+                    childCount = (model as? FileModel.Folder)?.childCount,
                 )
             }
         }
@@ -270,8 +272,8 @@ class FakeFilesRepository(
     override suspend fun sharedFolders(): RepositoryResult<List<SharedFolderModel>> = RepositoryResult.Success(shared.toList())
     override suspend fun browseSharedFolder(realmId: String, parentFileId: String): RepositoryResult<List<SharedFolderEntry>> =
         RepositoryResult.Success(emptyList())
-    override suspend fun readSharedFile(realmId: String, fileId: String): RepositoryResult<ByteArray> =
-        RepositoryResult.Success(ByteArray(0))
+    override suspend fun openSharedFileStream(realmId: String, fileId: String): RepositoryResult<StreamingContentHandle> =
+        notConfigured("openSharedFileStream")
     override suspend fun sharedWithMe(): RepositoryResult<List<InboundSharedRealm>> = RepositoryResult.Success(inboundShared)
 
     // Streaming preview (D2b) has no canned source — the fake can't decrypt real chunks. Screens that
@@ -292,7 +294,7 @@ class FakeFilesRepository(
 
         /** The default sample folder — a few entries so the Files list renders immediately. */
         val DEFAULT_LISTING: List<FileModel> = listOf(
-            FileModel.Folder(path = "/Photos", name = "Photos", subLine = "12 files", previewIcon = FileIcon.Folder),
+            FileModel.Folder(path = "/Photos", name = "Photos", subLine = "12 items", previewIcon = FileIcon.Folder, childCount = 12),
             FileModel.File(path = "/sunset.jpg", name = "sunset.jpg", subLine = "1.2 MB · Jun 12", previewIcon = FileIcon.Image),
             FileModel.File(path = "/notes.txt", name = "notes.txt", subLine = "4 KB · Jun 14", previewIcon = FileIcon.Document),
             FileModel.File(path = "/budget.pdf", name = "budget.pdf", subLine = "88 KB · Jun 15", previewIcon = FileIcon.Pdf),

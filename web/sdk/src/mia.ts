@@ -66,6 +66,7 @@ export const MIA_SOURCES = [
   'ROUTINES',
   'LABELS',
   'VISUAL_SEARCH',
+  'DOCUMENT_TEXT',
   'CALENDAR',
 ] as const
 export type MiaSource = (typeof MIA_SOURCES)[number]

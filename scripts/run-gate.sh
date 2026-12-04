@@ -35,6 +35,7 @@
 #   TENSHU_GATE_SKIP_LANES=1       # tests only. Prints what it did NOT verify; never silent.
 #   TENSHU_GATE_ACCEPT_MODULE_LOSS=1
 #   TENSHU_GATE_NO_LOCK=1          # do not queue behind other gates (scripts/lib/gate-lock.sh)
+#   TENSHU_GATE_SKIP_POSTGRES=1    # no throwaway Postgres for commerce. Prints NOT VERIFIED; never silent.
 #
 # A test task that hangs is stopped by the build, not by this script: every `Test` task has a
 # 20-minute limit (root build.gradle.kts, `-Ptenshu.testTaskTimeoutMinutes=N`), and a task that
@@ -188,6 +189,19 @@ run_js_tests() {
 echo "=== test-harness hygiene ==="
 python3 scripts/check-test-wallclock.py || OVERALL=1
 python3 scripts/check-test-koin.py || OVERALL=1
+
+# ── Commerce's Postgres suites need a database ───────────────────────────────────────────────────
+#
+# ⚠⚠ Without `COMMERCE_TEST_DATABASE_URL` every one of them returns at once and passes, so the gate
+# certified none of commerce's SQL (scripts/lib/commerce-postgres.sh says why). Only when the line
+# reaches `:commerce-service` (always in the full gate).
+# shellcheck source=scripts/lib/commerce-postgres.sh
+. scripts/lib/commerce-postgres.sh
+case " $TEST_TASKS " in
+  *" test "* | *":commerce-service:"*)
+    echo "=== commerce Postgres ==="
+    tenshu_commerce_postgres || OVERALL=1 ;;
+esac
 
 for i in $(seq 1 "$RUNS"); do
   echo "=== gate run $i/$RUNS ==="

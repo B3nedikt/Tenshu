@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tenshu Maps
+Comment=Offline maps of your places
+Comment[de]=Offline-Karten deiner Orte
+Exec=/opt/tenshu/maps/bin/TenshuMaps
+TryExec=/opt/tenshu/maps/bin/TenshuMaps
+Icon=app.tenshu.maps
+Terminal=false
+Categories=Utility;Maps;
+StartupWMClass=app-tenshu-maps-MainKt

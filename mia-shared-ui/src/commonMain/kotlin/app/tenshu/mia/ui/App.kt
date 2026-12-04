@@ -11,9 +11,12 @@ import org.tenshu.sync.client.syncService
 import org.tenshu.core.common.TenshuClient
 import app.tenshu.reachability.ControlReachability
 import app.tenshu.reachability.UnreachableReason
+import app.tenshu.ui.feedback.ErrorBanner
+import app.tenshu.reachability.UpdateTarget
 import app.tenshu.ui.feedback.AppControlUnavailableWall
 import app.tenshu.ui.feedback.AppControlCheckingGate
 import app.tenshu.ui.feedback.controlBannerIcon
+import app.tenshu.ui.feedback.ControlBannerAction
 import app.tenshu.ui.feedback.rememberControlBannerAction
 import app.tenshu.ui.storage.ControlInstallRoute
 import app.tenshu.ui.storage.rememberControlInstallRoute
@@ -36,6 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.tenshu.mia.shared.resources.Res
+import app.tenshu.mia.shared.resources.mia_update_action
+import app.tenshu.mia.shared.resources.mia_fenced_update_control
+import app.tenshu.mia.shared.resources.mia_fenced_update_this_app
+import app.tenshu.mia.shared.resources.mia_fenced_update_both
+import app.tenshu.mia.shared.resources.mia_fenced_update_unknown
 import app.tenshu.mia.shared.resources.mia_control_get_action
 import app.tenshu.mia.shared.resources.mia_control_not_installed
 import app.tenshu.mia.shared.resources.mia_control_not_installed_other_channel
@@ -59,7 +67,6 @@ import app.tenshu.ui.legal.OpenSourceLicencesScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.tenshu.ui.layout.AdaptiveNavItem
-import app.tenshu.mia.ui.components.RealmStorageBannerHost
 import app.tenshu.mia.ui.components.rememberRealmStorageState
 import app.tenshu.ui.layout.AdaptiveNavScaffold
 import app.tenshu.ui.navigation.KmpNavHost
@@ -132,12 +139,13 @@ fun App(
     when (onboarded) {
         null -> Unit
         false -> OnboardingScreen(koinViewModel<OnboardingViewModel>())
-        true -> MainShell()
+        true -> MainShell(fenced = reason as? UnreachableReason.Fenced)
     }
 }
 
+/** [fenced]: this device's fence verdict, the one Control reason the strip shows (§29). */
 @Composable
-private fun MainShell() {
+private fun MainShell(fenced: UnreachableReason.Fenced?) {
     val backStack = remember { mutableStateListOf<Destination>(Destination.Chat) }
     fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
     fun selectTop(destination: Destination.TopLevel) {
@@ -169,12 +177,14 @@ private fun MainShell() {
         // ⚠ Inside the scaffold's content, which is where the status-bar inset has already been
         // applied (`contentWindowInsets = systemBars` above) — so the banner is inset for free.
         // A hand-rolled inset puts the banner under the clock.
-        // ⚠⚠ One strip (`suite-sync-status.md` SS-1): this device's sync health and storage. No
-        // Control verdict: this app shows Control trouble as its walls, never as a strip.
+        // ⚠⚠ One strip (`suite-sync-status.md` SS-1): this device's sync health and storage, and
+        // of the Control verdicts only `Fenced` (`mia-query-layer.md` §29). The others are walls
+        // above, or transient; a fenced device answers every read, so it never walls, and without
+        // the strip Mia said so only inside an answer, after the user had asked.
         val tenshuClient: TenshuClient = koinInject()
         val connectivity = remember(tenshuClient) { tenshuClient.syncService.syncConnectivity() }
         val syncProblem = rememberSuiteSyncProblem(
-            reason = null,
+            reason = fenced,
             storage = rememberRealmStorageState(),
             connectivity = connectivity,
         )
@@ -185,8 +195,7 @@ private fun MainShell() {
         Column(Modifier.fillMaxSize()) {
             SuiteSyncBanner(
                 problem = syncProblem,
-                controlBanner = {},
-                storageBanner = { RealmStorageBannerHost(it) },
+                controlBanner = { FencedBanner(it) },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 NavContent(backStack, ::pop) { backStack.add(it) }
@@ -251,4 +260,35 @@ private fun navLabel(destination: Destination.TopLevel): String = when (destinat
     Destination.Chat -> stringResource(Res.string.mia_nav_chat)
     Destination.History -> stringResource(Res.string.mia_nav_history)
     Destination.Settings -> stringResource(Res.string.mia_nav_settings)
+}
+
+/**
+ * The fence strip (§29): this device stopped receiving changes. ⚠⚠ The app to name follows who
+ * hosts the runtime: Control on Android and desktop, so "update Mia" there would leave the user
+ * stuck after doing it; `null` names nothing rather than guess (`core-schema-skew-surface.md`).
+ * Only `Fenced` reaches this slot; anything else draws nothing.
+ */
+@Composable
+internal fun FencedBanner(reason: UnreachableReason) {
+    val fenced = reason as? UnreachableReason.Fenced ?: return
+    // ⚠ The siblings' icon and button (review): an update glyph, not the outage cloud, and an
+    // Update action wherever this copy has a page to open (a direct install, desktop).
+    val action = rememberControlBannerAction(fenced, rememberControlInstallRoute())
+    ErrorBanner(
+        text = when (fenced.update) {
+            UpdateTarget.CONTROL -> stringResource(Res.string.mia_fenced_update_control)
+            UpdateTarget.THIS_APP -> stringResource(Res.string.mia_fenced_update_this_app)
+            UpdateTarget.BOTH -> stringResource(Res.string.mia_fenced_update_both)
+            null -> stringResource(Res.string.mia_fenced_update_unknown)
+        },
+        icon = controlBannerIcon(fenced),
+        actionLabel = action?.let {
+            when (it.kind) {
+                ControlBannerAction.Kind.UPDATE -> stringResource(Res.string.mia_update_action)
+                ControlBannerAction.Kind.OPEN_CONTROL -> stringResource(Res.string.mia_control_open_action)
+                ControlBannerAction.Kind.GET_CONTROL -> stringResource(Res.string.mia_control_get_action)
+            }
+        },
+        onAction = action?.onClick,
+    )
 }

@@ -95,6 +95,12 @@ interface FaceTemplateStore {
      * @return how many were new.
      */
     suspend fun reject(rejections: List<FaceRejection>): Int
+
+    /**
+     * Moves every "not [from]" to "not [to]" (a person rename, D6). @return how many moved.
+     * ⚠ Defaulted for the test stores that hold no rejections; both real stores override it.
+     */
+    suspend fun renameRejections(from: String, to: String): Int = 0
 }
 
 /**
@@ -172,4 +178,6 @@ class InMemoryFaceTemplateStore : FaceTemplateStore {
         if (stamp == null) return@withLock 0
         rejected.add(rejections.filter { it.filePath in rows })
     }
+
+    override suspend fun renameRejections(from: String, to: String): Int = rejected.rename(from, to)
 }

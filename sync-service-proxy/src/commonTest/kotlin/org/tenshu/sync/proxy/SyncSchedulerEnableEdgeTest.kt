@@ -38,7 +38,7 @@ class SyncSchedulerEnableEdgeTest {
             syncProcessor = processor,
             cryptoManager = crypto,
             coroutineScope = this,
-            onEnabled = { enabledCount++ },
+            onEnabled = { enabledCount++; true },
         )
 
         scheduler.tickOnce() // still locked → no edge
@@ -56,6 +56,87 @@ class SyncSchedulerEnableEdgeTest {
         syncManager.initialize("mock phrase") // unlock again
         scheduler.tickOnce()
         assertEquals(2, enabledCount, "onEnabled re-arms and fires again after a re-lock")
+    }
+
+    /** A hook that answers "not consumed" is run again on the next enabled tick, until it answers "consumed". */
+    @Test
+    fun onEnabled_thatIsNotConsumedFiresAgainOnTheNextTick() = runTest {
+        val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = this)
+        proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
+        val crypto = proxy.tContext.syncCryptoManager()
+        val syncManager = SyncManagerImpl(
+            cryptoManager = crypto,
+            storageDelegate = InMemorySecureStorageDelegate(),
+            context = proxy.tContext,
+        )
+        val processor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
+
+        var asked = 0
+        var contentDrains = 0
+        val scheduler = SyncScheduler(
+            executionContext = proxy.executionContext,
+            syncManager = syncManager,
+            syncProcessor = processor,
+            cryptoManager = crypto,
+            coroutineScope = this,
+            onEnabled = { ++asked > 2 },
+            drainDeferredContent = { _, _ -> contentDrains++; 0 },
+        )
+
+        syncManager.initialize("mock phrase")
+        scheduler.tickOnce()
+        scheduler.tickOnce()
+        assertEquals(2, asked, "an edge that was not consumed was not taken again")
+        assertEquals(0, contentDrains, "the content journal was drained while the edge was not consumed")
+
+        scheduler.tickOnce()
+        assertEquals(3, asked)
+        assertEquals(1, contentDrains, "the content journal is drained again once the edge is consumed")
+
+        scheduler.tickOnce()
+        assertEquals(3, asked, "a consumed edge fired again")
+    }
+
+    /**
+     * The user's one-shot "upload over cellular" override, asked for while the unlock edge is not
+     * consumed. That tick skips the content drain, so it must leave the override for the tick that
+     * runs it.
+     */
+    @Test
+    fun aForcedDrainAskedForOnAnUnconsumedEdge_isKeptForTheTickThatDrains() = runTest {
+        val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = this)
+        proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
+        val crypto = proxy.tContext.syncCryptoManager()
+        val syncManager = SyncManagerImpl(
+            cryptoManager = crypto,
+            storageDelegate = InMemorySecureStorageDelegate(),
+            context = proxy.tContext,
+        )
+        val processor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
+
+        var consumed = false
+        val drains = mutableListOf<Boolean>()
+        val scheduler = SyncScheduler(
+            executionContext = proxy.executionContext,
+            syncManager = syncManager,
+            syncProcessor = processor,
+            cryptoManager = crypto,
+            coroutineScope = this,
+            onEnabled = { consumed },
+            drainDeferredContent = { forced, _ -> drains += forced; 0 },
+        )
+
+        syncManager.initialize("mock phrase")
+        scheduler.forceDrainOnce()
+        scheduler.tickOnce()
+        assertEquals(emptyList(), drains, "the fixture's tick drained content on an unconsumed edge")
+
+        consumed = true
+        scheduler.tickOnce()
+        assertEquals(listOf(true), drains, "the override was used up by a tick that drained nothing")
+
+        scheduler.tickOnce()
+        assertEquals(listOf(true, false), drains, "the override is one drain, not a standing switch")
     }
 
     @Test

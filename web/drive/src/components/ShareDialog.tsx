@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { APEX, createShareLink, storageStatus } from '../lib/proxy'
 import { basename } from '../lib/paths'
 import { shareUrl } from '../lib/share'
@@ -16,6 +17,7 @@ import { Dialog } from './Dialog'
 // the cached storage status first and show a hand-off to Tenshu instead of
 // firing a mint the proxy's Tier-2 `ensureCapacity` would reject anyway.
 export function ShareDialog({ path, onClose }: { path: string; onClose: () => void }) {
+  const { t } = useTranslation()
   const { data: status, isPending: statusPending } = useQuery({
     queryKey: queryKeys.storageStatus(),
     queryFn: () => storageStatus(),
@@ -46,22 +48,22 @@ export function ShareDialog({ path, onClose }: { path: string; onClose: () => vo
   }
 
   return (
-    <Dialog title={`Share “${basename(path)}”`} onClose={onClose}>
+    <Dialog title={t('shareLink.title', { name: basename(path) })} onClose={onClose}>
       {statusPending ? (
-        <p className="text-sm text-text-3">Checking storage…</p>
+        <p className="text-sm text-text-3">{t('shareLink.checkingStorage')}</p>
       ) : gate !== 'allow' ? (
         <StorageGateBlock full={gate === 'full'} onClose={onClose} />
       ) : isPending ? (
-        <p className="text-sm text-text-3">Creating link…</p>
+        <p className="text-sm text-text-3">{t('shareLink.creating')}</p>
       ) : isError || !url ? (
-        <p className="text-sm text-danger">Couldn't create a share link.</p>
+        <p className="text-sm text-danger">{t('shareLink.failed')}</p>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-text-2">Anyone with this link can view the file.</p>
+          <p className="text-sm text-text-2">{t('shareLink.anyone')}</p>
           <div className="flex gap-2">
             <input
               readOnly
-              aria-label="Share link"
+              aria-label={t('shareLink.label')}
               value={url}
               onFocus={(e) => e.target.select()}
               className="min-w-0 flex-1 rounded-lg border border-line px-3 py-1.5 font-mono text-xs text-text"
@@ -71,7 +73,7 @@ export function ShareDialog({ path, onClose }: { path: string; onClose: () => vo
               onClick={copy}
               className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
             >
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t('common.copied') : t('common.copy')}
             </button>
           </div>
           <div className="flex justify-end">
@@ -80,7 +82,7 @@ export function ShareDialog({ path, onClose }: { path: string; onClose: () => vo
               onClick={onClose}
               className="rounded-lg px-3 py-1.5 text-sm font-medium text-text-2 hover:bg-surface-3"
             >
-              Done
+              {t('common.done')}
             </button>
           </div>
         </div>
@@ -93,12 +95,11 @@ export function ShareDialog({ path, onClose }: { path: string; onClose: () => vo
 // Sharing can't proceed without the relay, so we route the user to Tenshu to
 // manage storage rather than minting a link the relay would reject.
 function StorageGateBlock({ full, onClose }: { full: boolean; onClose: () => void }) {
+  const { t } = useTranslation()
   return (
     <div className="space-y-3">
       <p className="text-sm text-text-2">
-        {full
-          ? "You're out of storage, so new share links can't be created. Free up space or upgrade your plan in Tenshu."
-          : "This realm has no storage plan, so share links can't be created. Set up storage in Tenshu to share files."}
+        {full ? t('shareLink.full') : t('shareLink.noPlan')}
       </p>
       <div className="flex justify-end gap-2">
         <button
@@ -106,7 +107,7 @@ function StorageGateBlock({ full, onClose }: { full: boolean; onClose: () => voi
           onClick={onClose}
           className="rounded-lg px-3 py-1.5 text-sm font-medium text-text-2 hover:bg-surface-3"
         >
-          Close
+          {t('common.close')}
         </button>
         <a
           href={APEX}
@@ -114,7 +115,7 @@ function StorageGateBlock({ full, onClose }: { full: boolean; onClose: () => voi
           rel="noreferrer"
           className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
         >
-          Open Tenshu
+          {t('shareLink.openTenshu')}
         </a>
       </div>
     </div>

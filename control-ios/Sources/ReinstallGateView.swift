@@ -125,14 +125,17 @@ struct ReinstallGateView: View {
     }
 }
 
+// ⚠ Every value goes through `String(localized:)` (`NSLocalizedString` where it is a format): the
+// views show these through `Text(String)`, which is verbatim, so a bare literal stays English in
+// German. A new entry needs the same, plus its German in `Resources/Localizable.xcstrings`.
 enum ReinstallGateStrings {
-    static let title = "This device already has an identity"
+    static let title = String(localized: "This device already has an identity")
     // ⚠ Says what is true and what the choice is, without implying a fault. The Keychain detail is
     // the one thing a user cannot possibly infer, so it is stated plainly rather than softened.
-    static let body = "Tenshu found an existing device identity in this device's keychain. It stays there when the app is deleted, so reinstalling picks up where you left off. You can carry on as this device, or discard it and set this device up from scratch."
-    static let continueAsThisDevice = "Continue as this device"
-    static let startFresh = "Start fresh on this device"
-    static let discarding = "Discarding this identity…"
+    static let body = String(localized: "Tenshu found an existing device identity in this device's keychain. It stays there when the app is deleted, so reinstalling picks up where you left off. You can carry on as this device, or discard it and set this device up from scratch.")
+    static let continueAsThisDevice = String(localized: "Continue as this device")
+    static let startFresh = String(localized: "Start fresh on this device")
+    static let discarding = String(localized: "Discarding this identity…")
     // ⚠ The confirm copy moved to `PhraseRescueStrings` with RG-2 — the sheet owns the whole
     // destructive conversation now, so keeping a second copy here would let the two drift.
 }

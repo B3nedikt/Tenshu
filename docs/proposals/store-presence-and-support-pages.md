@@ -775,8 +775,8 @@ screenshot pipeline captures it. A support app, if it is ever built, takes `/sup
   disabled (`HUB_APPS` `screens.android` empty).
 - **Photos (S6, 2026-10-24)** — the same shape: iOS and Android only, en/de/fr, iOS claims from
   `store/photos/claims.md`, Android's from `photos-shared-ui`/`photos-shared-logic`. ⚠ The platforms
-  differ in substance: iOS has no People (no face grouping, PIO-8; on-device AI off in the shipping
-  build), Android has People through Control's *Group photos by people* and its backup-source list
+  differ in substance: iOS has People since 2026-11-29 and search by description since 2026-11-27
+  (both iOS 26+, set up in Photos' own Settings → Models), Android has People through Control's *Group photos by people* and its backup-source list
   in Settings; **neither** can share, export or edit a photo (PH-G11), and the pages say so. The iOS
   page and the hub use the App Store set (`ios/iphone69/en/01–05`); Photos has no `android/phone`
   captures (only the landing set, which is never a support shot), so the Android block shows

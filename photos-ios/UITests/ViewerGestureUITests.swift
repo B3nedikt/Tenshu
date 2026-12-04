@@ -41,12 +41,49 @@ final class ViewerGestureUITests: XCTestCase {
     /// Magnified, a sideways drag is the PAN's — the pager must not move. At fit-scale it pages.
     func testMagnifiedTheSwipePansInsteadOfPaging() {
         let page = openThree()
-        page.pinch(withScale: 3, velocity: 2)
         page.swipeLeft()
-        attach("magnified-after-swipe")
-        XCTAssertTrue(app.staticTexts["22:00"].exists, "still #3 — the swipe panned the photograph")
+        XCTAssertTrue(app.staticTexts["21:35"].waitForExistence(timeout: 5), "at fit-scale it pages to #4")
+        let four = app.descendants(matching: .any)["viewerPhoto"]
+        four.swipeRight()
+        XCTAssertTrue(app.staticTexts["22:00"].waitForExistence(timeout: 5), "and back to #3")
 
+        let three = app.descendants(matching: .any)["viewerPhoto"]
+        three.pinch(withScale: 3, velocity: 2)
+        Thread.sleep(forTimeInterval: 1)
+        let before = (three.value as? String) ?? ""
+        XCTAssertGreaterThan(Self.number(after: "zoom=", in: before) ?? 0, 1.5, "precondition: magnified (\(before))")
+        three.swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        attach("magnified-after-swipe")
+        XCTAssertFalse(app.staticTexts["21:35"].waitForExistence(timeout: 2), "the pager did not move")
+        XCTAssertTrue(app.staticTexts["22:00"].exists, "still #3")
+        let after = (three.value as? String) ?? ""
+        XCTAssertNotEqual(Self.number(after: "focus=", in: after), Self.number(after: "focus=", in: before),
+                          "the swipe panned the photograph (\(before) -> \(after))")
+    }
+
+    /// Pinched back to fit-scale, the pager has the sideways drag again.
+    /// ⚠ XCUITest's pinch-in reaches the page as a pan on iOS 27.2, at every scale and velocity tried,
+    /// while a real two-finger pinch zooms out: there this reports a skip rather than a false result.
+    func testPinchedBackToFitScaleTheSwipePagesAgain() throws {
+        let page = openThree()
+        page.pinch(withScale: 3, velocity: 2)
+        Thread.sleep(forTimeInterval: 1)
+        let magnified = (page.value as? String) ?? ""
+        XCTAssertGreaterThan(Self.number(after: "zoom=", in: magnified) ?? 0, 1.5, "precondition: magnified (\(magnified))")
         page.pinch(withScale: 0.2, velocity: -2)
+        Thread.sleep(forTimeInterval: 1)
+        let reading = (page.value as? String) ?? ""
+        guard let zoom = Self.number(after: "zoom=", in: reading) else {
+            return XCTFail("no zoom reading: \(reading)")
+        }
+        if zoom > 1.01 {
+            // Only where the tool's limit is known: elsewhere this is a real failure to zoom out.
+            if #available(iOS 27.0, *) {
+                throw XCTSkip("XCUITest's pinch-in did not zoom out on this OS (\(reading))")
+            }
+            return XCTFail("a pinch-in did not return to fit-scale: \(reading)")
+        }
         page.swipeLeft()
         XCTAssertTrue(app.staticTexts["21:35"].waitForExistence(timeout: 5), "at fit-scale it pages to #4")
     }

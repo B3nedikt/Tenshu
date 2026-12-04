@@ -1,14 +1,14 @@
     # Tenshu Hub — Hardware Basis, Prototyping Plan & Hub Management Service Stub
 
-**Status:** Prototype track **H1–H4 all implemented** (2026-07-24; see the as-built notes in §13) — the `:hub` module, `:hub-management-service{,-common,-client,-proxy}`, and the systemd deploy unit all exist. ⚠ §8's `HubManagementService` stub is superseded by the platform-native as-built shape (§13 H4 / the note at §8): synced `HubStatus` / `HubCommand` rows, not remote operations. The hardware basis below remains intent, not a committed design.
+**Status:** Prototype track **H1–H4 all implemented** (2026-07-24; see the as-built notes in §13) — the `:hub` module, `:hub-management-service{,-common,-client,-proxy}`, and the systemd deploy unit all exist. ⚠ §8's `HubManagementService` stub is superseded by the platform-native as-built shape (§13 H4 / the note at §8): synced `HubStatus` / `HubCommand` rows, not remote operations. ⚠ **No phase has had its on-Pi pass** — H1–H4 are proven against an in-process relay only (§13 lists what each pass owes), and no run on hardware is recorded in this doc or in `hub-pi-deploy.md`. The hardware basis below remains intent, not a committed design.
 The Hub is a vision-doc feature (`whitepaper.adoc` §Mia; `milestones.md` §"Tenshu Hub").
 This proposal records *intent* — a hardware basis, a prototyping sequence, and a first-cut
 service interface — so the next person picking this up has a starting shape. It is **not**
 a committed hardware design, and the `HubManagementService` interface in §8 is a stub, not
 a frozen contract.
 
-**2026-07-23 update (maintainer discussion):** prototype hardware is in hand — a
-Raspberry Pi 5 with a Thread/Zigbee radio and a 1 TB NVMe. Three decisions landed and are
+**2026-07-23 update (maintainer discussion):** the prototype target is a Raspberry Pi 5
+with a Thread/Zigbee radio and a 1 TB NVMe. Three decisions landed and are
 specified in the new sections below: **§11** headless pairing (resolves the §10 bootstrap
 open question: *no* local bootstrap surface, *no* internet-facing listener — a printed
 static-key variant of the offer flow), **§12** relay backup = a full-replica realm device
@@ -774,7 +774,7 @@ Watch items, in priority order:
 
 ## 13. Prototype phasing (H1–H4)
 
-Sequences §7 steps 1–3 into shippable slices against the Pi 5 + NVMe in hand. Thread/
+Sequences §7 steps 1–3 into shippable slices against the prototype target, a Pi 5 + NVMe. Thread/
 Zigbee radios stay parked until `:home-device-service` exists (§7 step 4) — they interact
 with none of the below.
 

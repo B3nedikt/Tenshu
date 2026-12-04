@@ -54,7 +54,7 @@ class ContactsPipelineIntegrationTest {
             source = TenshuIdentity.Source.QR_SAS,
         )
 
-        val contacts = TenshuContactsRepository(client, reachability = null /* test: no reachability engine */).contacts().first()
+        val contacts = TenshuContactsRepository(client, reachability = null /* test: no reachability engine */).loadedContacts().first()
 
         assertEquals(listOf("Dad", "Mira Okonkwo"), contacts.map { it.displayName })
 
@@ -95,7 +95,7 @@ class ContactsPipelineIntegrationTest {
             source = TenshuIdentity.Source.INVITE_LINK,
         )
 
-        val sara = TenshuContactsRepository(client, reachability = null /* test: no reachability engine */).contacts().first().single()
+        val sara = TenshuContactsRepository(client, reachability = null /* test: no reachability engine */).loadedContacts().first().single()
 
         assertEquals(2, sara.identities.size, "a rotated key is a new row, not a mutation")
         assertEquals(TrustState.NeedsReverification, sara.trust)
@@ -117,7 +117,7 @@ class ContactsPipelineIntegrationTest {
             source = TenshuIdentity.Source.INVITE_LINK,
         )
 
-        val contacts = TenshuContactsRepository(client, reachability = null /* test: no reachability engine */).contacts().first()
+        val contacts = TenshuContactsRepository(client, reachability = null /* test: no reachability engine */).loadedContacts().first()
 
         assertEquals(1, contacts.size)
         assertTrue(contacts.single().identities.isEmpty())
@@ -209,7 +209,7 @@ class ContactsPipelineIntegrationTest {
 
         repository.deleteContact("person-mira")
 
-        assertTrue(repository.contacts().first().isEmpty())
+        assertTrue(repository.loadedContacts().first().isEmpty())
         // And the key is really gone, not merely unreferenced: re-creating a contact with
         // the same name must not resurrect a keyring.
         val fresh = when (val created = repository.createContact("Mira Okonkwo")) {
@@ -241,11 +241,11 @@ class ContactsPipelineIntegrationTest {
             source = TenshuIdentity.Source.INVITE_LINK,
         )
         val repository = TenshuContactsRepository(client, reachability = null /* test: no reachability engine */)
-        assertEquals(TrustState.NeedsReverification, repository.contacts().first().single().trust)
+        assertEquals(TrustState.NeedsReverification, repository.loadedContacts().first().single().trust)
 
         repository.unlinkIdentity("old-key")
 
-        val sara = repository.contacts().first().single()
+        val sara = repository.loadedContacts().first().single()
         assertEquals(listOf("new-key"), sara.identities.map { it.fingerprint })
         assertEquals(TrustState.Unverified, sara.trust, "the key-changed demotion resolves")
     }
@@ -351,7 +351,7 @@ class ContactsPipelineIntegrationTest {
         }
 
         assertEquals(2, count)
-        assertEquals(2, repository.contacts().first().size)
+        assertEquals(2, repository.loadedContacts().first().size)
     }
 
     // ── seeding ──────────────────────────────────────────────────────────────

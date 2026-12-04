@@ -172,6 +172,42 @@ class InferenceStoreCustodyTest {
         assertEquals(0, pets().size(), "and a relinquish takes them")
     }
 
+    /**
+     * The document text index (`drive-content-search.md` CS-1) is a plaintext copy of the realm's
+     * documents, so it leaves with the realm wherever the vectors do: on a change, on a blind read
+     * that names another owner, and on a relinquish.
+     */
+    @Test
+    fun theTextIndexLeavesWithTheRealm_onAChangeABlindOwnerChangeAndOnRelinquish() = runTest {
+        val text = InMemoryTextIndex()
+        suspend fun indexOne() {
+            assertTrue(text.put(text.generation(), "c1", ExtractorStamp("plainText", 1), "apricots", "textLayer", false))
+            assertTrue(text.link(text.generation(), "/a.txt", "c1"))
+        }
+        fun withText() = InferenceStoreCustody(
+            files = disk, embeddings = embeddings(), faces = faces(), cancelPass = {},
+            readRealm = { reading ?: realm?.let { RealmReading.Of(it) } ?: RealmReading.None }, textIndex = text,
+        )
+        assertTrue(withText().ensureCurrentRealm())
+        indexOne()
+
+        realm = InferenceRealm("owner-b")
+        assertTrue(withText().ensureCurrentRealm())
+        assertEquals(0, text.indexedCount(), "another realm's document text is gone")
+        assertEquals(emptyList(), text.links(10, 0))
+
+        indexOne()
+        reading = RealmReading.CannotTell("owner-c", "the epoch could not be read")
+        assertFalse(withText().ensureCurrentRealm())
+        assertEquals(0, text.indexedCount(), "an owner the stamp does not name clears whatever the epoch")
+
+        reading = null
+        assertTrue(withText().ensureCurrentRealm())
+        indexOne()
+        withText().relinquish()
+        assertEquals(0, text.indexedCount(), "and a relinquish takes it")
+    }
+
     @Test
     fun aMismatchStopsThePassBeforeItClears() = runTest {
         indexedForOwnerA()

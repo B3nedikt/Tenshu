@@ -1,5 +1,6 @@
 package app.tenshu.contacts.model
 
+import app.tenshu.contacts.data.loadedContacts
 import app.tenshu.contacts.data.MockContactsRepository
 import app.tenshu.contacts.ui.screens.detail.ContactDetailViewModel
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +64,7 @@ class ContactAvatarTest {
 
         vm.onRemovePhotoClicked()
 
-        val contact = repository.contacts().first().single()
+        val contact = repository.loadedContacts().first().single()
         assertNull(contact.avatar)
         assertEquals("Mira", contact.displayName, "the contact itself is untouched")
     }

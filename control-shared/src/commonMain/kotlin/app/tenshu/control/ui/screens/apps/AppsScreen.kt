@@ -141,7 +141,8 @@ private fun appSupportingTextLocalised(app: InstalledApp): String {
         null
     }
     return buildString {
-        if (app.shortDescription.isNotBlank()) append(app.shortDescription)
+        val description = appShortDescription(app)
+        if (description.isNotBlank()) append(description)
         if (versionText != null) {
             if (isNotEmpty()) append(" · ")
             append(versionText)

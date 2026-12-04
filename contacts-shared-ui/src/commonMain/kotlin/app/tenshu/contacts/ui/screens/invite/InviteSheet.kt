@@ -30,6 +30,8 @@ import app.tenshu.contacts.shared.resources.contacts_invite_one_session_warning
 import app.tenshu.contacts.shared.resources.contacts_invite_outstanding
 import app.tenshu.contacts.shared.resources.contacts_invite_qr_description
 import app.tenshu.contacts.shared.resources.contacts_invite_revoke
+import app.tenshu.contacts.shared.resources.contacts_invite_row
+import app.tenshu.contacts.shared.resources.contacts_invite_row_numbered
 import app.tenshu.contacts.shared.resources.contacts_invite_title
 import app.tenshu.ui.chrome.AppListItem
 import app.tenshu.ui.components.QrCode
@@ -118,11 +120,16 @@ fun InviteSheetContent(viewModel: InviteViewModel) {
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth().padding(top = MaterialTheme.spacing.s),
             )
-            state.outstanding.forEach { invite ->
+            val invites = state.outstanding.sortedBy { it.createdAtMillis }
+            invites.forEachIndexed { index, invite ->
                 AppListItem(
-                    // There is no name to show — nobody has answered yet, and the invite is
-                    // a link, not a person. The id is the only honest handle.
-                    headline = invite.inviteId,
+                    // Nobody has answered yet, so there is no name. The id is an internal handle
+                    // and never shown: oldest first, numbered only when there are several.
+                    headline = if (invites.size == 1) {
+                        stringResource(Res.string.contacts_invite_row)
+                    } else {
+                        stringResource(Res.string.contacts_invite_row_numbered, index + 1)
+                    },
                     trailingContent = {
                         Row(horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = { viewModel.onRevokeClicked(invite.inviteId) }) {

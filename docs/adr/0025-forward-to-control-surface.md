@@ -132,7 +132,7 @@ that waiting would fix an app that is not installed.
 `controlBannerIcon` / `rememberControlBannerAction`.
 
 **3. "Installed" and "launchable" are two questions, and the answer to the second is not evidence
-about the first.** `rememberControlServicesLauncher()` returning `null` is tempting as the
+about the first.** `rememberControlLauncher()` returning `null` is tempting as the
 not-installed signal and would be wrong: `ControlLauncher.desktop.kt` returns `null`
 *unconditionally* by design, so a user with a running Control would be told to install Control. The
 presence probe is separate, and deliberately **not** `getLaunchIntentForPackage`.
@@ -372,7 +372,7 @@ writes the owner's profile.
   "install" (it is installed) and never "unlock" (that is (b), and there is nothing to unlock).
 - **Button: Open Control** — `bannerActionKind(NotSetUp) = OPEN_CONTROL`, the `Transport` offer,
   because Control *is* installed and opening it is the whole recovery. ⚠ On desktop
-  `rememberControlServicesLauncher()` is `null` by design (§Decision 3), so the wall renders words
+  `rememberControlLauncher()` is `null` by design (§Decision 3), so the wall renders words
   alone there — which is why the body says *"open it"* rather than relying on the button.
 - **Icon:** a settings glyph — not `GetApp` (that says *install*) and not `CloudOff` (that says
   *wait*).

@@ -29,10 +29,12 @@ import app.tenshu.control.ui.faceClusteringRunsHere
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,6 +98,7 @@ fun ModelsScreen(
         onMessageShown = viewModel::consumeMessage,
         onSetIndexingPaused = viewModel::setIndexingPaused,
         onIndexNow = viewModel::indexNow,
+        onIndexDocumentsNow = viewModel::indexDocumentsNow,
         onOpenFeature = onOpenFeature,
         onAcceptFeatureOffer = viewModel::acceptFeatureOffer,
         onDismissFeatureOffer = viewModel::dismissFeatureOffer,
@@ -117,6 +120,7 @@ fun ModelsScreenContent(
     onMessageShown: () -> Unit = {},
     onSetIndexingPaused: (Boolean) -> Unit = {},
     onIndexNow: () -> Unit = {},
+    onIndexDocumentsNow: () -> Unit = {},
     onOpenFeature: (InferenceCapability) -> Unit = {},
     onAcceptFeatureOffer: () -> Unit = {},
     onDismissFeatureOffer: () -> Unit = {},
@@ -174,6 +178,15 @@ fun ModelsScreenContent(
                 "Not now — this device's battery is too low to index photos."
             ModelsMessage.IndexFailed ->
                 "Couldn't start indexing. Try again."
+            // `drive-content-search.md` §17 — the document pass's own press.
+            ModelsMessage.DocumentIndexingStarted ->
+                "Indexing your documents. It keeps going while Control is open."
+            ModelsMessage.DocumentIndexNoConsent ->
+                "\"Search inside documents\" is off for this device. Turn it on under Features first."
+            ModelsMessage.DocumentIndexNotReady ->
+                "Not now — this device's battery is too low to index documents."
+            ModelsMessage.DocumentIndexFailed ->
+                "Couldn't start indexing documents. Try again."
             null -> null
         }
         if (text != null) {
@@ -298,6 +311,7 @@ fun ModelsScreenContent(
                             state = state,
                             onSetIndexingPaused = onSetIndexingPaused,
                             onIndexNow = onIndexNow,
+                            onIndexDocumentsNow = onIndexDocumentsNow,
                             // ⚠ The Features rows are the last items, so the end of the list is them.
                             onShowFeatures = {
                                 scope.launch {
@@ -464,6 +478,8 @@ internal fun thisDeviceSupportingText(consent: CapabilityConsent): String = when
     !consent.realm && consent.device ->
         "Still allowed here. If it's turned back on from another device, this one starts indexing again."
     consent.realm && consent.device -> "On. Indexes while this device is idle and charging."
+    consent.capability == InferenceCapability.TEXT_IN_DOCUMENTS ->
+        "Uses this device's battery and storage to index documents here."
     else -> "Uses this device's battery and storage to index photos here."
 }
 
@@ -484,12 +500,14 @@ internal fun consentHeadline(capability: InferenceCapability): String = when (ca
     InferenceCapability.SEMANTIC_IMAGE_SEARCH -> "Search photos by description"
     InferenceCapability.FACE_CLUSTERING -> "Group photos by people"
     InferenceCapability.PET_RECOGNITION -> "Recognise your pets"
+    InferenceCapability.TEXT_IN_DOCUMENTS -> "Search inside documents"
     else -> capability.id
 }
 
 internal fun consentIcon(capability: InferenceCapability): ImageVector = when (capability) {
     InferenceCapability.FACE_CLUSTERING -> Icons.Default.Face
     InferenceCapability.PET_RECOGNITION -> Icons.Default.Pets
+    InferenceCapability.TEXT_IN_DOCUMENTS -> Icons.Default.Description
     else -> Icons.Default.ImageSearch
 }
 
@@ -516,6 +534,12 @@ internal fun featureDescription(capability: InferenceCapability): String = when 
         "Find your cats and dogs in your photos so you can name them. Pet data is made on each " +
             "device you allow and never leaves it. Only the names you type sync to your devices. " +
             "Turning this off deletes the pet data and keeps the names."
+    // ⚠ No model, nothing downloaded; the cost is said all the same, and what switching off removes.
+    // ⚠ "Text files" and "PDFs on a computer" are what this build reads (§12) — not "documents" at large.
+    InferenceCapability.TEXT_IN_DOCUMENTS ->
+        "Find files in Drive by the words in them: text files, and PDFs on a computer. Each device " +
+            "you allow reads the documents stored on it and keeps the index there; it never leaves " +
+            "that device. Nothing is downloaded. Turning this off deletes the index."
     else -> ""
 }
 
@@ -538,15 +562,20 @@ private fun IndexingSection(
     state: ModelsUiState,
     onSetIndexingPaused: (Boolean) -> Unit,
     onIndexNow: () -> Unit,
+    onIndexDocumentsNow: () -> Unit = {},
     onShowFeatures: () -> Unit = {},
 ) {
     val progress = state.indexProgress
+    val documents = documentRowState(state)
     val text = indexingSupportingText(
         progress = progress,
         paused = state.indexingPaused,
         anyModelInstalled = state.anyModelUsable,
-        anyAllowedHere = state.consents.any { it.realm && it.device },
+        // ⚠⚠ The photo line asks about the PHOTO features only (`drive-content-search.md` §17):
+        // "Search inside documents" switched on is not a photo pass that will run.
+        anyAllowedHere = state.consents.any { it.capability.indexesPhotos && it.realm && it.device },
         coverage = state.coverage,
+        documentsShown = documents != null,
     )
     Column(Modifier.fillMaxWidth()) {
         AppListItem(
@@ -562,7 +591,8 @@ private fun IndexingSection(
             // ⚠⚠ Absent while paused, never merely disabled: the answer to a paused device is
             // Resume, and two controls where one contradicts the other is the screen arguing
             // with itself (the §25 call).
-            if (!state.indexingPaused) {
+            // ⚠ Nor beside "no photo feature is switched on": the press could only refuse.
+            if (!state.indexingPaused && text != NO_PHOTO_FEATURE_ON) {
                 TextButton(
                     onClick = onIndexNow,
                     // ⚠ While a pass runs the control is Pause, not a second start: the op
@@ -572,8 +602,12 @@ private fun IndexingSection(
                     Text("Index now")
                 }
             }
-            TextButton(onClick = { onSetIndexingPaused(!state.indexingPaused) }) {
-                Text(if (state.indexingPaused) "Resume" else "Pause")
+            // ⚠ With a document row the pause has a row of its own below both: it is ONE device
+            // preference both passes read, and a Pause under the photo line would read as photos only.
+            if (documents == null) {
+                TextButton(onClick = { onSetIndexingPaused(!state.indexingPaused) }) {
+                    Text(if (state.indexingPaused) "Resume" else "Pause")
+                }
             }
         }
         indexBarFraction(progress)?.let { fraction ->
@@ -582,7 +616,116 @@ private fun IndexingSection(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             )
         }
+        if (documents != null) {
+            AppListItem(
+                headline = "Indexing documents",
+                supportingText = documentIndexingText(documents, paused = state.indexingPaused),
+                leadingContent = { Icon(Icons.Default.Description, contentDescription = null) },
+            )
+            Row(Modifier.fillMaxWidth().padding(start = 44.dp, end = 16.dp)) {
+                // ⚠ The photo row's rules: absent while paused, and not a second start while one runs.
+                if (!state.indexingPaused) {
+                    TextButton(
+                        onClick = onIndexDocumentsNow,
+                        enabled = !state.startingDocumentIndex && !documents.indexing,
+                    ) {
+                        Text("Index now")
+                    }
+                }
+            }
+            documentBarFraction(documents)?.let { fraction ->
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+            }
+            AppListItem(
+                headline = if (state.indexingPaused) "Indexing is paused" else "Pause indexing",
+                supportingText = PAUSE_COVERS_BOTH,
+                leadingContent = { Icon(Icons.Default.Pause, contentDescription = null) },
+                trailingContent = {
+                    TextButton(onClick = { onSetIndexingPaused(!state.indexingPaused) }) {
+                        Text(if (state.indexingPaused) "Resume" else "Pause")
+                    }
+                },
+            )
+        }
     }
+}
+
+/** ⚠ Said beside the one Pause, because the section now shows two passes. */
+internal const val PAUSE_COVERS_BOTH = "Stops photos and documents on this device until you resume."
+
+/**
+ * The document row's state, or `null` when the screen draws no document row
+ * (`drive-content-search.md` §17).
+ *
+ * ⚠⚠ `null` where the repository has no document pass (iOS, and Photos-on-iOS which shares this
+ * screen): the section is then exactly what it was. ⚠ Drawn while "Search inside documents" is on
+ * for this device, or while a document pass runs (one a withdrawal is about to stop is still
+ * running work, and hiding it would hide that).
+ */
+internal fun documentRowState(state: ModelsUiState): DocumentIndexingState? {
+    val documents = state.documentIndexing ?: return null
+    val on = state.consents.any { it.capability == InferenceCapability.TEXT_IN_DOCUMENTS && it.realm && it.device }
+    return documents.takeIf { on || it.indexing }
+}
+
+/** Whether a capability is one of the photo pass's halves — everything but documents. */
+internal val InferenceCapability.indexesPhotos: Boolean
+    get() = this != InferenceCapability.TEXT_IN_DOCUMENTS
+
+/** [indexBarFraction]'s rules, for the document pass: no bar while it waits or walks (`total = 0`). */
+internal fun documentBarFraction(documents: DocumentIndexingState): Float? = when {
+    !documents.indexing -> null
+    documents.total <= 0 -> null
+    else -> (documents.done.toFloat() / documents.total.toFloat()).coerceIn(0f, 1f)
+}
+
+/**
+ * The document row's second line (`drive-content-search.md` §17).
+ *
+ * ⚠⚠ **"Not indexed yet" and "nothing readable" are different sentences**, and the index's
+ * completed-pass marker is what tells them apart: a phone whose documents are all PDFs has been
+ * through its library and found nothing it can read, which is not a pass still to come.
+ *
+ * ⚠ *Can be searched*, never *indexed*: the count is the index's own, what a search can find.
+ * ⚠ What the last pass could not reach is said, as the photo line says it: without it a document
+ * that is only on the relay simply never turns up, with no explanation.
+ */
+internal fun documentIndexingText(documents: DocumentIndexingState, paused: Boolean): String {
+    val searchable = documents.searchable
+    return when {
+        paused -> "Paused on this device."
+        documents.indexing && documents.total <= 0 -> "Looking for documents…"
+        documents.indexing -> "${documents.done} of ${documents.total} documents"
+        searchable == null -> DOCUMENT_INDEX_UNREADABLE
+        !documents.passCompleted -> "Not indexed yet. $DOCUMENTS_RUN_WHEN"
+        else -> buildString {
+            append(documentsCanBeSearched(searchable))
+            documents.lastPass?.let { last ->
+                if (last.notOnDevice > 0) {
+                    append(" ${documentCount(last.notOnDevice)} ${if (last.notOnDevice == 1) "isn't" else "aren't"} stored on this device, so ${if (last.notOnDevice == 1) "its" else "their"} words can't be searched.")
+                }
+                if (last.unreadable > 0) {
+                    append(" ${documentCount(last.unreadable)} can't be read on this device.")
+                }
+            }
+            append(" ")
+            append(DOCUMENTS_RUN_WHEN)
+        }
+    }
+}
+
+internal const val DOCUMENTS_RUN_WHEN = "Runs when this device is idle and charging."
+internal const val DOCUMENT_INDEX_UNREADABLE = "Can't read this device's document index right now."
+
+private fun documentCount(n: Int): String = if (n == 1) "1 document" else "$n documents"
+
+private fun documentsCanBeSearched(n: Int): String = when (n) {
+    0 -> "No documents can be searched: this device found none it can read."
+    1 -> "1 document can be searched."
+    else -> "$n documents can be searched."
 }
 
 /**
@@ -629,9 +772,16 @@ internal fun indexingSupportingText(
     anyModelInstalled: Boolean?,
     anyAllowedHere: Boolean,
     coverage: IndexCoverage? = null,
+    /**
+     * A document row is drawn below (`drive-content-search.md` §17). ⚠ Then a device with no photo
+     * feature on is told THAT, first — "no model installed, so nothing is indexed yet" above a
+     * document row that is indexing would be false twice over.
+     */
+    documentsShown: Boolean = false,
 ): String = when {
     paused -> "Paused on this device."
     progress.indexing -> "${progress.done} of ${progress.total} photos"
+    documentsShown && !anyAllowedHere -> NO_PHOTO_FEATURE_ON
     // ⚠⚠ Not known is not none: over a read that failed, "no model installed" would be a claim
     // about exactly what could not be read.
     anyModelInstalled == null -> INSTALLED_NOT_KNOWN
@@ -645,6 +795,9 @@ internal fun indexingSupportingText(
             "${coverage.notOnDevice} aren't stored here, so they can't be searched or grouped."
     else -> "Runs when this device is idle and charging."
 }
+
+/** ⚠ Only with a document row: then "nothing is switched on" would be false. */
+internal const val NO_PHOTO_FEATURE_ON = "No photo feature is switched on for this device, so photos aren't indexed."
 
 internal const val INSTALLED_NOT_KNOWN = "Can't tell whether a model is installed right now."
 

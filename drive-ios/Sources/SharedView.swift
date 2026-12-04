@@ -40,6 +40,14 @@ struct SharedView: View {
             }
         }
         .task { await model.observe() }
+        // SL-7: a closure or an erasure learnt while this screen is open shows without leaving it.
+        .task { await model.watchShareAvailability() }
+        .navigationDestination(for: SharedBrowseRoute.self) { route in
+            SharedBrowseView(route: route)
+        }
+        .navigationDestination(for: SharedFileRoute.self) { route in
+            SharedFileView(route: route)
+        }
         .sheet(isPresented: $showRedeemSheet) {
             RedeemInviteSheet()
         }
@@ -59,6 +67,36 @@ struct SharedView: View {
                 ContactPromptSheet(inviteId: inviteId)
             }
         }
+        // §6.1. The buttons clear the state; a setter here could clear it before Leave's action reads it.
+        .alert(
+            leaveTitle,
+            isPresented: Binding(get: { model.state.pendingLeave != nil }, set: { _ in })
+        ) {
+            Button("Leave", role: .destructive) { model.confirmLeave() }
+            Button("Cancel", role: .cancel) { model.dismissLeave() }
+        } message: {
+            Text("It will be removed from your devices. You'd need a new invitation to get it back.")
+        }
+        // SL-7 (§7.2): the folder is gone at the relay. ⚠ Only this confirmation removes this device's copy.
+        .alert(
+            removeTitle,
+            isPresented: Binding(get: { model.state.pendingRemoval != nil }, set: { _ in })
+        ) {
+            Button("Remove from this device", role: .destructive) { model.confirmRemoval() }
+            Button("Cancel", role: .cancel) { model.dismissRemoval() }
+        } message: {
+            Text("The copy of this folder on this device will be deleted. Files you saved elsewhere are kept.")
+        }
+    }
+
+    private var removeTitle: Text {
+        if let name = model.state.pendingRemoval?.name { return Text("Remove \(name) from this device?") }
+        return Text("Remove this folder from this device?")
+    }
+
+    private var leaveTitle: Text {
+        if let name = model.state.pendingLeave?.name { return Text("Leave \(name)?") }
+        return Text("Leave this folder?")
     }
 
     // A redeemed invite is waiting for the inviter to confirm (handshake §2.3).
@@ -155,6 +193,18 @@ struct SharedView: View {
     }
 
     @ViewBuilder private var sharedWithMe: some View {
+        // ⚠ Says what happened on this device, and never that the files are gone everywhere.
+        ForEach(model.state.endedShares, id: \.realmId) { ended in
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    endedNotice(ended)
+                    Button("OK") { model.dismissEndedShare(ended.realmId) }
+                        .accessibilityIdentifier("shared-ended-dismiss")
+                }
+                .padding(.vertical, 4)
+            }
+        }
+
         if !model.state.pendingGrants.isEmpty {
             Section("Pending") {
                 ForEach(model.state.pendingGrants, id: \.fingerprint) { card in
@@ -177,7 +227,51 @@ struct SharedView: View {
                 Text("Nothing shared with you yet.").foregroundStyle(.secondary)
             } else {
                 ForEach(model.state.sharedWithMe, id: \.sharedRealmId) { realm in
-                    Label(realm.name ?? "Shared folder", systemImage: "folder.fill.badge.person.crop")
+                    if DriveShareSurface.shared.shareUnavailable(state: model.state, realmId: realm.sharedRealmId) {
+                        // SL-7 (§7.2): the owner's account closed and the folder is gone. Its copy stays until removed.
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let name = realm.name {
+                                Text("\(name) is no longer available")
+                            } else {
+                                Text("This folder is no longer available")
+                            }
+                            Button("Remove from this device", role: .destructive) {
+                                model.requestRemoval(realm.sharedRealmId)
+                            }
+                            .disabled(model.state.removingRealmId == realm.sharedRealmId)
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                    NavigationLink(value: SharedBrowseRoute(
+                        realmId: realm.sharedRealmId,
+                        parentFileId: DriveShareSurface.shared.sharedRootParentId,
+                        title: realm.name ?? String(localized: "Shared folder")
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let name = realm.name {
+                                Label(name, systemImage: "folder.fill.badge.person.crop")
+                            } else {
+                                Label("Shared folder", systemImage: "folder.fill.badge.person.crop")
+                            }
+                            // SL-7 (§7.2): the date comes from a closure record Control verified.
+                            if let date = DriveShareSurface.shared.shareClosingLabel(state: model.state, realmId: realm.sharedRealmId) {
+                                Text("This folder will stop being available on \(date).")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    // §6.1: a member can always leave. Not `role: .destructive`, which animates the row away
+                    // before the confirmation has been answered.
+                    .swipeActions {
+                        Button("Leave") { model.requestLeave(realm.sharedRealmId) }
+                            .tint(.red)
+                    }
+                    .contextMenu {
+                        Button("Leave", role: .destructive) { model.requestLeave(realm.sharedRealmId) }
+                    }
+                    .disabled(model.state.leavingRealmId == realm.sharedRealmId)
+                    }
                 }
             }
         }
@@ -192,6 +286,34 @@ struct SharedView: View {
 
         if let message = model.state.acceptMessage {
             Section { Text("Nothing shared from \(message) yet.").font(.caption).foregroundStyle(.secondary) }
+        }
+        if let error = model.state.leaveError {
+            Section { Text("Couldn't leave the folder: \(error)").font(.caption).foregroundStyle(.red) }
+        }
+        if let error = model.state.removeError {
+            Section { Text("Couldn't remove the folder: \(error)").font(.caption).foregroundStyle(.red) }
+        }
+    }
+
+    // ⚠ Says what happened on this device, and never that the files are gone everywhere.
+    @ViewBuilder private func endedNotice(_ ended: EndedShareModel) -> some View {
+        let name = DriveShareSurface.shared.endedShareName(share: ended)
+        if DriveShareSurface.shared.endedShareWasStopped(share: ended) {
+            if let name {
+                Text("\(name) is no longer shared with you. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.")
+            } else {
+                Text("This folder is no longer shared with you. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.")
+            }
+        } else if DriveShareSurface.shared.endedShareWasLeft(share: ended) {
+            if let name {
+                Text("You left \(name). Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.")
+            } else {
+                Text("You left this folder. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.")
+            }
+        } else if let name {
+            Text("You no longer have access to \(name). Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.")
+        } else {
+            Text("You no longer have access to this folder. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected.")
         }
     }
 }
@@ -246,6 +368,10 @@ final class SharedModel: ObservableObject {
         for await s in vm.uiState { state = s }
     }
 
+    func watchShareAvailability() async {
+        try? await vm.watchShareAvailability()
+    }
+
     func revokeShare(_ shareId: String) { vm.onRevokeShareClicked(shareId: shareId) }
     func acceptPending(_ fingerprint: String) { vm.onAcceptPendingGrant(grantorFingerprint: fingerprint) }
     func declinePending(_ fingerprint: String) { vm.onDeclinePendingGrant(grantorFingerprint: fingerprint) }
@@ -254,4 +380,11 @@ final class SharedModel: ObservableObject {
     func acceptFromContact(_ fingerprint: String) { vm.onAcceptFromContact(grantorFingerprint: fingerprint) }
     func showContactPrompt() { vm.onContactPromptBannerClicked() }
     func dismissContactPrompt() { vm.onContactPromptDismissed() }
+    func dismissEndedShare(_ realmId: String) { vm.onEndedShareDismissed(realmId: realmId) }
+    func requestLeave(_ realmId: String) { vm.onLeaveRequested(realmId: realmId) }
+    func confirmLeave() { vm.onLeaveConfirmed() }
+    func dismissLeave() { vm.onLeaveDismissed() }
+    func requestRemoval(_ realmId: String) { vm.onRemoveFromDeviceRequested(realmId: realmId) }
+    func confirmRemoval() { vm.onRemoveFromDeviceConfirmed() }
+    func dismissRemoval() { vm.onRemoveFromDeviceDismissed() }
 }

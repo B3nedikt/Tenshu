@@ -131,6 +131,9 @@ interface FileContentSyncEmitter {
      * to ask) the file at [filePath] is handed to [emitFileContent], which re-emits under the
      * entity's existing `contentId` exactly as `ContentRepair` does, and this answers `false`.
      *
+     * ⚠⚠ The one exception: a manifest that decrypts but names other content answers `false` and
+     * sends nothing, because the relay chose that answer (threat model T-R-09).
+     *
      * ⚠ The default always hands off: an emitter that cannot ask the relay must never skip.
      */
     suspend fun ensureContentOnRelay(
@@ -252,7 +255,50 @@ interface FileContentSyncEmitter {
         targetRealmOwnerId: String,
         targetPropertyId: String,
     ): Boolean
+
+    /**
+     * [shareContentToRealm], then **describes** the copied refs to the target realm's relay
+     * (`shared-realm-lifecycle.md` §4.2, R3), and says what it wrote. Null when nothing was copied.
+     *
+     * ⚠ The default describes nothing and names no refs: it is what a fake that only copies can honestly say.
+     */
+    suspend fun copyContentToRealm(
+        contentId: String,
+        targetRealmOwnerId: String,
+        targetPropertyId: String,
+    ): RealmContentCopy? =
+        if (shareContentToRealm(contentId, targetRealmOwnerId, targetPropertyId)) {
+            RealmContentCopy(refs = emptyList(), described = false, freed = false)
+        } else {
+            null
+        }
+
+    /**
+     * Whether rows naming [copies], just copied into [realmId], may now be written (`shared-realm-lifecycle.md` §4.2,
+     * R3). A realm whose rows push content edges needs every copy described first, since an edge with no description
+     * stalls its byte drain. A **fresh** realm whose every copy was described starts reclaiming at once, because it
+     * holds no row without an edge.
+     *
+     * ⚠ The default admits everything and turns nothing on: a fake that cannot describe cannot reclaim.
+     */
+    suspend fun admitRealmRows(realmId: String, copies: List<RealmContentCopy>): Boolean = true
 }
+
+/**
+ * What a copy of one content into a shared realm wrote ([FileContentSyncEmitter.copyContentToRealm]).
+ *
+ * @property refs every blob of the copy: each chunk and the manifest. A push reviving freed content carries them.
+ * @property described the realm's relay recorded the description, so an edge naming it may be pushed.
+ * @property freed the realm's relay refused the description because it had **freed** this content
+ *   (`content_freed`): the bytes are back, and the row's push must carry [refs] as its revive (§4.6).
+ */
+data class RealmContentCopy(
+    val refs: List<String>,
+    val described: Boolean,
+    val freed: Boolean,
+    /** The content copied; empty from a default implementation that names nothing. */
+    val contentId: String = "",
+)
 
 /**
  * What the content plane can say about a piece of content: it is there, it is definitely not, or we

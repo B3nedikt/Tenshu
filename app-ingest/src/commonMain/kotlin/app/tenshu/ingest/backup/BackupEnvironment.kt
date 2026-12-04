@@ -29,7 +29,7 @@ interface BackupEnvironment {
      * [MediaSourceProvider.observeChanges]: the controller re-reads both getters under its gate.
      *
      * ⚠ Abstract, not defaulted to an empty flow: without it the status line keeps the last
-     * gate verdict until the next media event, so "Paused — on mobile data" outlived the mobile
+     * gate verdict until the next media event, so "Paused: on mobile data" outlived the mobile
      * data. A platform that genuinely cannot change (desktop) says so explicitly.
      */
     fun changes(): Flow<Unit>

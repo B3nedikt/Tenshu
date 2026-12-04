@@ -21,7 +21,7 @@ for dirpath, dirnames, filenames in os.walk(ROOT):
         if f.endswith('.kt'):
             files.append(os.path.join(dirpath, f))
 # Pass 1: declarations (single-line and multi-line signatures ending ": TResult<")
-sig_re = re.compile(r'\bfun\s+(?:<[^>]+>\s+)?(?:[\w.<>?]+\.)*(\w+)\s*\(')
+sig_re = re.compile(r'\bfun\s+(?:<[^>]+>\s+)?(?:[\w.<>?]+\.)?(\w+)\s*\(')
 for path in files:
     src = open(path, encoding='utf-8', errors='replace').read()
     for m in sig_re.finditer(src):

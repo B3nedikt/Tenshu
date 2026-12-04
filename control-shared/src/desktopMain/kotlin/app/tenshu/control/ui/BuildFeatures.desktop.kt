@@ -15,3 +15,5 @@ actual val billingRail: app.tenshu.control.data.BillingRail = app.tenshu.control
 actual val faceClusteringRunsHere: Boolean =
     System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true) &&
         runCatching { app.tenshu.macos.MacFaceVision.isAvailable }.getOrDefault(false)
+
+actual val pairingScanHintsSameComputer: Boolean = true

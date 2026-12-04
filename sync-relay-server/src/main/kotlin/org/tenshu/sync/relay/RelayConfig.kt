@@ -161,6 +161,22 @@ data class RelayConfig(
      */
     val accountClosureGraceMs: Long = DEFAULT_ACCOUNT_CLOSURE_GRACE_MS,
     /**
+     * Owners whose held closure an operator has reviewed and released (T-CB-15), for accounts that can
+     * never produce an account witness, such as one closed before relays recorded them. Empty by
+     * default. ⚠⚠ Named one by one on purpose: a release permanently deletes that realm. It cannot
+     * free a realm that has had members. Parsed from `ACCOUNT_CLOSURE_RELEASED_OWNERS` (comma-separated).
+     */
+    val accountClosureReleasedOwners: Set<String> = emptySet(),
+    /**
+     * How long a stopped share is held before the relay erases it (`shared-realm-lifecycle.md` §6.2, maintainer
+     * decision 12.10: 7 days). Access ends at once either way; within the hold a master-signed cancel restores the
+     * share. Parsed from `REALM_STOP_HOLD_MS`. ⚠ Shorten it only on a local or test stack: it is the brake that
+     * stands between a stolen recovery phrase and a share's erasure.
+     */
+    val realmStopHoldMs: Long = DEFAULT_REALM_STOP_HOLD_MS,
+    /** How often the relay erases stopped shares whose hold ran out. Parsed from `REALM_STOP_SWEEP_INTERVAL_MS`. */
+    val realmStopSweepIntervalMs: Long = DEFAULT_REALM_STOP_SWEEP_INTERVAL_MS,
+    /**
      * Shared secret for the **operator** routes (`/ops/content-reclaim/{plan,enqueue,drain}`), or null to leave them
      * unregistered, the default. Parsed from `RELAY_OPERATOR_TOKEN`.
      *
@@ -191,14 +207,16 @@ data class RelayConfig(
      */
     val genesisRateLimitPerHour: Int = DEFAULT_GENESIS_RATE_LIMIT_PER_HOUR,
     /**
-     * Per-IP hourly cap on `POST /sync/pairing/request`, the other credential-less write
-     * (an unpaired joiner holds nothing to authenticate with); `<= 0` disables. Same keying and
+     * Per-IP hourly cap on the credential-less pairing writes, `POST /sync/pairing/request` and
+     * `POST /sync/pairing/hub-offer`, as ONE budget for both (an unpaired joiner or hub holds
+     * nothing to authenticate with); `<= 0` disables. Same keying and
      * the same caveats as [genesisRateLimitPerHour]. Parsed from `PAIRING_REQUEST_RATE_LIMIT_PER_HOUR`.
      *
      * ⚠ This is the *rate* half. What bounds the relay's memory is [PairingRequestInbox] and the
      * route's own refusals; this bounds how fast one address can churn a known owner's 32 slots,
-     * which is the flood that pushes a real joiner's request out. A joiner posts once per attempt,
-     * so the default leaves a shared NAT plenty of room.
+     * which is the flood that pushes a real joiner's request out, and how fast one address can fill
+     * the hub-offer store to its cap (T-P-18). A joiner posts once per attempt and a hub re-arms
+     * every few minutes, so the default leaves a shared NAT plenty of room.
      */
     val pairingRequestRateLimitPerHour: Int = DEFAULT_PAIRING_REQUEST_RATE_LIMIT_PER_HOUR,
     /**
@@ -308,9 +326,11 @@ data class RelayConfig(
          * | `ENTITLEMENT_ENFORCE` | `false` | Gate writes on a live entitlement (§8 Phase 2); needs the pubkey set + clients presenting `X-Entitlement`. |
          * | `ACCOUNT_CLOSURE_RECLAIM` | `false` | ⚠⚠ Accept commerce closure records and **permanently delete** that owner's content. ON in production since 2026-10-24 (⚖️ counsel review owed). |
          * | `ACCOUNT_CLOSURE_GRACE_MS` | 30 d | Wait after the recorded closure time before reclaiming (D4: configurable). |
+         * | `REALM_STOP_HOLD_MS` | 7 d | *Stop sharing*'s hold before the realm is erased (§6.2); a cancel within it restores the share. Local stacks only may shorten it. |
+         * | `REALM_STOP_SWEEP_INTERVAL_MS` | 10 min | How often held stops past their hold are erased. |
          * | `RELAY_OPERATOR_TOKEN` | _(unset)_ | ⚠⚠ Enables the loopback-only operator routes, which can **delete** undescribed ciphertext (`ContentReclaimJob`). Unset = routes absent. |
          * | `GENESIS_RATE_LIMIT_PER_HOUR` | `20` | Per-IP cap on the unauth `POST /sync/realm` bootstrap; `<= 0` disables. See [genesisRateLimitPerHour]. |
-         * | `PAIRING_REQUEST_RATE_LIMIT_PER_HOUR` | `120` | Per-IP cap on the unauth `POST /sync/pairing/request`; `<= 0` disables. See [pairingRequestRateLimitPerHour]. |
+         * | `PAIRING_REQUEST_RATE_LIMIT_PER_HOUR` | `120` | Per-IP cap on the unauth `POST /sync/pairing/request` and `/hub-offer` (one budget); `<= 0` disables. See [pairingRequestRateLimitPerHour]. |
          * | `RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE` | `6` | Per-IP (IPv6: per /64) cap on `GET /sync/recovery-challenge`; `<= 0` disables. See [recoveryChallengeRateLimitPerMinute]. |
          * | `CONTENT_SWEEP_MODE` | `off` | ⚠⚠ CR-2 B5: `off` / `dry_run` / `armed`. `armed` **frees** content unreferenced for T and stops charging held bytes. ⚠ Since CR-2 B6 it is the only freeing path (no client frees), and `sync-relay-server/docker-compose.yml` deploys `armed`; this default stays `off` so a relay started without it leaks, never frees. Unknown = refuse to start. |
          * | `CONTENT_GRACE_MS` | 15 min | T: how long content stays unreferenced before the sweep may free it. |
@@ -345,6 +365,11 @@ data class RelayConfig(
             accountClosureReclaim = getenv("ACCOUNT_CLOSURE_RECLAIM")?.toBooleanStrictOrNull() ?: false,
             accountClosureGraceMs = getenv("ACCOUNT_CLOSURE_GRACE_MS")?.toLongOrNull()
                 ?: DEFAULT_ACCOUNT_CLOSURE_GRACE_MS,
+            accountClosureReleasedOwners = getenv("ACCOUNT_CLOSURE_RELEASED_OWNERS")
+                ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty(),
+            realmStopHoldMs = positiveMs(getenv("REALM_STOP_HOLD_MS"), "REALM_STOP_HOLD_MS") ?: DEFAULT_REALM_STOP_HOLD_MS,
+            realmStopSweepIntervalMs = positiveMs(getenv("REALM_STOP_SWEEP_INTERVAL_MS"), "REALM_STOP_SWEEP_INTERVAL_MS")
+                ?: DEFAULT_REALM_STOP_SWEEP_INTERVAL_MS,
             operatorToken = getenv("RELAY_OPERATOR_TOKEN")?.takeIf { it.isNotBlank() },
             authFailureLimitPerHour = getenv("AUTH_FAILURE_LIMIT_PER_HOUR")?.toIntOrNull()
                 ?: AuthFailureLimiter.DEFAULT_AUTH_FAILURE_LIMIT_PER_HOUR,
@@ -419,6 +444,12 @@ data class RelayConfig(
          */
         const val DEFAULT_ACCOUNT_CLOSURE_GRACE_MS: Long = 30L * 24 * 60 * 60 * 1000
 
+        /** Maintainer decision 12.10: a stopped share's bytes are held 7 days before erasure. */
+        const val DEFAULT_REALM_STOP_HOLD_MS: Long = 7L * 24 * 60 * 60 * 1000
+
+        /** A held stop is erased within this long of its hold running out. */
+        const val DEFAULT_REALM_STOP_SWEEP_INTERVAL_MS: Long = 10L * 60 * 1000
+
         /**
          * Content-plane retention window — **`Long.MAX_VALUE` (disabled) by default**
          * (`docs/proposals/file-content-addressing.md` §4.2 / T-R-09).
@@ -477,8 +508,8 @@ data class RelayConfig(
 
         /**
          * Default [pairingRequestRateLimitPerHour] — per-IP hourly budget for
-         * `POST /sync/pairing/request`. A joiner posts once per pairing attempt; 120 is two a
-         * minute, sustained, from one address.
+         * `POST /sync/pairing/request` and `POST /sync/pairing/hub-offer` together. A joiner posts
+         * once per pairing attempt; 120 is two a minute, sustained, from one address.
          */
         const val DEFAULT_PAIRING_REQUEST_RATE_LIMIT_PER_HOUR: Int = 120
 

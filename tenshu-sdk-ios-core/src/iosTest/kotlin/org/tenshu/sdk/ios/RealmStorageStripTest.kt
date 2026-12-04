@@ -48,7 +48,8 @@ class RealmStorageStripTest {
         assertFalse(stripIsError(SuiteSyncProblem.NoPlan))
         assertTrue(stripIsError(SuiteSyncProblem.StorageFull(null)))
         assertNull(stripActionLabel(SuiteSyncProblem.Offline), "offline recovers by itself")
-        assertEquals("Manage storage", stripActionLabel(SuiteSyncProblem.NoPlan))
+        assertEquals("Set up storage", stripActionLabel(SuiteSyncProblem.NoPlan))
+        assertEquals("Manage storage", stripActionLabel(SuiteSyncProblem.StorageFull(null)))
         assertEquals("Open Control", stripActionLabel(SuiteSyncProblem.Locked))
     }
 
@@ -56,7 +57,36 @@ class RealmStorageStripTest {
     @Test
     fun aFullRealmWithFigures_saysHowFull() {
         val text = assertNotNull(stripText(SuiteSyncProblem.StorageFull(RealmStorageState.Full(2_000_000, 2_000_000))))
-        assertTrue(text.startsWith("Storage full — "), text)
+        assertTrue(text.startsWith("Storage full: "), text)
         assertTrue(text.contains(" of "), text)
+    }
+
+    /** The Swift banner words the strip by key, so every worded problem has one, and only those. */
+    @Test
+    fun everyWordedProblem_hasAKey_andAFullRealmItsFigures() {
+        val problems = listOf(
+            SuiteSyncProblem.Locked,
+            SuiteSyncProblem.DeviceUnrecognized,
+            SuiteSyncProblem.NoPlan,
+            SuiteSyncProblem.StorageFull(RealmStorageState.Full(10, 10)),
+            SuiteSyncProblem.StorageFull(null),
+            SuiteSyncProblem.NeedsAttention,
+            SuiteSyncProblem.Offline,
+            SuiteSyncProblem.None,
+            SuiteSyncProblem.Control(UnreachableReason.Transport),
+        )
+        for (problem in problems) {
+            val copy = stripCopy(problem)
+            assertEquals(stripText(problem) == null, copy == null, "$problem")
+            if (copy != null) {
+                assertEquals(stripText(problem), copy.text)
+                assertEquals(stripActionLabel(problem), copy.actionLabel)
+            }
+        }
+        assertEquals(6, problems.mapNotNull(::stripKey).toSet().size, "one key per sentence")
+        val full = assertNotNull(stripCopy(SuiteSyncProblem.StorageFull(RealmStorageState.Full(2_000_000, 2_000_000))))
+        assertNotNull(full.used); assertNotNull(full.limit)
+        val unknown = assertNotNull(stripCopy(SuiteSyncProblem.StorageFull(null)))
+        assertNull(unknown.used); assertNull(unknown.limit)
     }
 }

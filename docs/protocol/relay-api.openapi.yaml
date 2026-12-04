@@ -765,7 +765,8 @@ paths:
         `tenshu/pairing/hub/device-name/v1`, AAD `lp(ephemeralPublicKey) ‖ lp(deviceId)`); a clear
         `deviceName` is refused. ⚠ `pairingSecretHash` = `hex(SHA-256("tenshu/pairing/hub/rendezvous/v1" ‖ 0x00
         ‖ printedSecret))` — domain-separated, but of a long-lived printed secret, so it still links one
-        hub's arms (threat model T-P-17, accepted). The relay treats it as an opaque key.
+        hub's arms (threat model T-P-17, accepted). The relay treats it as an opaque key, but holds
+        every field to its exact shape, because the route is anonymous and stored (T-P-18).
       requestBody:
         required: true
         content:
@@ -774,14 +775,17 @@ paths:
               type: object
               required: [pairingSecretHash, deviceId, sealedDeviceName, ephemeralPublicKey, signature]
               properties:
-                pairingSecretHash: { type: string }
-                deviceId: { type: string }
+                pairingSecretHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+                deviceId: { type: string, pattern: '^[A-Za-z0-9_-]{1,256}$' }
                 sealedDeviceName: { $ref: '#/components/schemas/SealedDeviceName' }
-                ephemeralPublicKey: { $ref: '#/components/schemas/Base64' }
-                signature: { $ref: '#/components/schemas/Base64' }
+                ephemeralPublicKey: { allOf: [{ $ref: '#/components/schemas/Base64' }], description: 'Exactly 32 bytes decoded (X25519).' }
+                signature: { allOf: [{ $ref: '#/components/schemas/Base64' }], description: 'Exactly 64 bytes decoded (Ed25519).' }
       responses:
         '200': { description: 'Stored.', content: { text/plain: { schema: { const: OK } } } }
-        '400': { description: 'A missing field, a clear `deviceName`, a sealed name outside 1..1024 bytes, or bad base64.' }
+        '400': { description: 'A missing field, a clear `deviceName`, a sealed name outside 1..1024 bytes, bad base64, or a field outside its exact shape.' }
+        '413': { description: 'Body over 256 KiB (every route has a body limit; threat model T-R-15).' }
+        '429': { description: 'Over the per-IP pairing budget shared with `/sync/pairing/request`.' }
+        '503': { description: 'The relay holds its maximum of live hub offers; the hub retries.' }
 
   /sync/pairing/hub-offer/fetch:
     post:
@@ -950,6 +954,105 @@ paths:
         '400': { description: 'Malformed JSON, or bad base64.' }
         '401': { description: '`Invalid revocation signature`.' }
         '404': { description: '`Realm not found`.' }
+
+  /sync/realm-member/standing:
+    post:
+      tags: [membership]
+      summary: The master-signed records that end this caller's access (shared-realm-lifecycle.md §5.1, §6.2).
+      x-auth-capability: None. The signatures in the answer are the credential, and the caller verifies them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: At least one of the two keys. A stop record is served only to a caller naming the realm's master key or one of its member authorities (admitted or revoked).
+              required: [realmId]
+              properties:
+                realmId: { type: string }
+                memberAuthorityPublicKey: { $ref: '#/components/schemas/Base64' }
+                masterPublicKey: { $ref: '#/components/schemas/Base64' }
+      responses:
+        '200':
+          description: Whatever the relay holds for this caller; every field may be absent.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  masterPublicKey: { $ref: '#/components/schemas/Base64' }
+                  revocation:
+                    type: object
+                    properties:
+                      memberAuthorityPublicKey: { $ref: '#/components/schemas/Base64' }
+                      epoch: { type: integer, format: int64 }
+                      revokedAt: { type: integer, format: int64 }
+                      signature: { $ref: '#/components/schemas/Base64' }
+                  realmDeletion:
+                    type: object
+                    description: The owner's stop, while it stands. Never served once cancelled.
+                    properties:
+                      deletedAt: { type: integer, format: int64 }
+                      signature: { $ref: '#/components/schemas/Base64' }
+                  erasesAt: { type: integer, format: int64, description: 'When the hold ends (relay clock). Advisory.' }
+                  cancelledThrough: { type: integer, format: int64, description: 'The newest cancelled stop; only to a caller that named the master key. Advisory.' }
+                  erased: { type: boolean, description: 'True only together with realmDeletion.' }
+        '400': { description: 'Malformed JSON, bad base64, or neither key given.' }
+
+  /sync/realm/delete:
+    post:
+      tags: [membership]
+      summary: Stop sharing a realm. Ends every member's access at once and erases the realm after a hold (shared-realm-lifecycle.md §6.2).
+      x-auth-capability: A master signature, checked against the realm's stored key. No JWT, no entitlement.
+      x-signed-message: 'LP("tenshu-realm-delete-v1") ‖ LP(realmId) ‖ LP(deletedAt)'
+      x-limits: { hold: 'REALM_STOP_HOLD_MS, 7 d' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [realmId, deletedAt, signature]
+              properties:
+                realmId: { type: string }
+                deletedAt: { type: integer, format: int64 }
+                signature: { $ref: '#/components/schemas/Base64' }
+                shareRecord:
+                  type: object
+                  description: The realm's commerce-signed shared-folder record, as share evidence for a realm with no member history. Its expiry is not checked.
+                  required: [ownerId, publisherId, productId, validFrom, validUntil, sig]
+                  properties:
+                    ownerId: { type: string }
+                    publisherId: { type: string }
+                    productId: { type: string }
+                    validFrom: { type: integer, format: int64 }
+                    validUntil: { type: integer, format: int64 }
+                    sig: { $ref: '#/components/schemas/Base64' }
+      responses:
+        '202': { description: '`{state: "holding", deletedAt, erasesAt}`: access has ended. Re-posting during the hold changes nothing.' }
+        '200': { description: '`{state: "erased", deletedAt}`: the hold ran out and the realm is erased. Idempotent.' }
+        '400': { description: '`{error: "bad_request"}`.' }
+        '401': { description: '`{error: "invalid_signature"}`.' }
+        '403': { description: '`{error: "not_a_share"}`: no member history and no valid share record.' }
+        '404': { description: '`{error: "realm_not_found"}`.' }
+        '409': { description: '`{error: "cancelled", cancelledThrough}`: this deletion, or a newer one, was cancelled.' }
+
+  /sync/realm/delete/cancel:
+    post:
+      tags: [membership]
+      summary: Undo a stop within its hold.
+      x-auth-capability: A master signature.
+      x-signed-message: 'LP("tenshu-realm-delete-cancel-v1") ‖ LP(realmId) ‖ LP(deletedAt)'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [realmId, deletedAt, signature], properties: { realmId: { type: string }, deletedAt: { type: integer, format: int64 }, signature: { $ref: '#/components/schemas/Base64' } } } } }
+      responses:
+        '200': { description: '`{state: "cancelled", deletedAt}`. Idempotent. That deletion and every older one are refused from now on.' }
+        '400': { description: '`{error: "bad_request"}`.' }
+        '401': { description: '`{error: "invalid_signature"}`.' }
+        '404': { description: '`{error: "no_stop"}`.' }
+        '409': { description: '`{error: "different_stop"}`: the stop held is not the one named.' }
+        '410': { description: '`{error: "erased"}`: the hold already ran out.' }
 
   /sync/grant/{address}:
     parameters:

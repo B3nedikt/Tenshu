@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { breadcrumbs } from '../lib/paths'
 
 // Folder trail, root first. Every ancestor is a button that navigates there;
@@ -9,9 +10,10 @@ export function Breadcrumbs({
   path: string
   onNavigate: (path: string) => void
 }) {
+  const { t } = useTranslation()
   const crumbs = breadcrumbs(path)
   return (
-    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-sm">
+    <nav aria-label={t('browser.breadcrumb')} className="flex flex-wrap items-center gap-1 text-sm">
       {crumbs.map((crumb, i) => {
         const isLast = i === crumbs.length - 1
         return (

@@ -110,18 +110,20 @@ fun Route.configureSyncRouting(
      */
     contentFreeing: ContentFreeing? = null,
     /**
-     * When non-null, `POST /sync/pairing/request` is wrapped in `rateLimit(pairingRequestRateLimit)`
+     * When non-null, `POST /sync/pairing/request` and `POST /sync/pairing/hub-offer` are each wrapped
+     * in `rateLimit(pairingRequestRateLimit)` (one per-IP budget for both)
      * — the same arrangement, and the same install/pass coupling, as `configureRealmRouting`'s
      * `genesisRateLimit`. `null` (the default, and what tests use) mounts it unwrapped.
      */
     pairingRequestRateLimit: RateLimitName? = null,
     /**
-     * Which devices of a shared realm are **member** devices. A `Device` tombstone pushed by one
-     * of them revokes nothing unless it names the pusher itself (see `/push-tombstone`).
-     * ⚠ Must be the store `/sync/realm-member/admit` records into; the empty default turns the
-     * guard off.
+     * Which devices of a shared realm are **member** devices, whose writes are refused
+     * ([refuseMemberWrite]). ⚠ Must be the store `/sync/realm-member/admit` records into, so it has
+     * no default: an empty one would turn the guard off.
      */
-    membershipStore: MembershipRegistry = org.tenshu.sync.relay.mailbox.MembershipStore(),
+    membershipStore: MembershipRegistry,
+    /** Stopped shares (§6.2), whose writes are refused ([refuseRealmWrite]). No default: an empty one is no guard. */
+    realmEnds: org.tenshu.sync.relay.RealmEnds,
 ) {
     val context = object : TContext {
         override var components: Map<String, TComponent> = emptyMap()
@@ -239,6 +241,7 @@ fun Route.configureSyncRouting(
          */
         post("/push/probe") {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
             if (!requireEntitlement(call, ownerId, entitlementVerifier, config.entitlementEnforce)) {
                 return@post
             }
@@ -259,6 +262,7 @@ fun Route.configureSyncRouting(
          */
         post("/push") {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
+            if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
             // Write-gating (`commerce-billing-plane.md` §8): a mailbox push requires a live, owner-bound
             // entitlement when enforcement is on (opt-in; a no-op otherwise). Gated before the body is
             // even read.
@@ -472,6 +476,9 @@ fun Route.configureSyncRouting(
                 ownerId = claims.ownerId
                 pusherDeviceId = claims.deviceId
             }
+            // A stopped share takes no tombstones either, from any device (§6.2). The member-device refusal
+            // below needs the body; this one does not.
+            if (refuseStoppedRealm(call, ownerId, realmEnds)) return@post
 
             val push = receiveParsed<CascadedTombstonePush>(call, parser) ?: return@post
             if (!relayProtocolSupported(call, push.relayProtocolVersion.get())) return@post
@@ -495,6 +502,27 @@ fun Route.configureSyncRouting(
             val cascade = push.cascade.toList().map { it.get() }.filter { it.isNotEmpty() }
             if (cascade.any { !EDGE_ID_PATTERN.matches(it) }) {
                 call.respond(HttpStatusCode.BadRequest, "Malformed cascade holder")
+                return@post
+            }
+            // ⚠⚠ §5b R2b: only a client below protocol 2 revokes through a tombstone. A client at 2 uses
+            // `/sync/device-access/revoke` (signature-authorised), and its `Device` tombstone is data —
+            // the data plane no longer mutates access control for it. R5 retires the side effect.
+            val tombstoneRevokes = push.relayProtocolVersion.get() <
+                org.tenshu.core.common.RELAY_PROTOCOL_TOMBSTONE_IS_DATA_VERSION
+            // ⚠⚠ A member device's tombstone is never stored (T-GR-08, T-GR-10). The relay cannot verify
+            // its tag, and its target and HLC are the sender's choice, so a stored one would clear an
+            // edge or, through the GC sweep, drop the body of any row in the realm. All a member may do
+            // here is the legacy retirement of its own device.
+            if (pusherDeviceId != null && membershipStore.isMemberDevice(ownerId, pusherDeviceId)) {
+                val retiresItself = tombstoneRevokes && cascade.isEmpty() &&
+                    block.targetEntityType.get() == org.tenshu.identity.Device.ID &&
+                    block.revokedDeviceId?.get() == pusherDeviceId
+                if (!retiresItself) {
+                    respondMemberWriteRefused(call)
+                    return@post
+                }
+                deviceRevocation.applyDeviceTombstone(ownerId, pusherDeviceId, block.hlc.toStamp())
+                call.respond("OK")
                 return@post
             }
             val removed = (listOf(block.targetEntityIdHash.get()) + cascade).filter { it.isNotEmpty() }
@@ -526,34 +554,13 @@ fun Route.configureSyncRouting(
             // The lookup is identity-service-aware: only `Device.ID` (= "tenshu/identity/device")
             // entity tombstones trigger revocation. Other entity-type tombstones flow
             // through unchanged.
-            // ⚠⚠ §5b R2b: only for a client still below protocol 2. A client at 2 revokes through
-            // `/sync/device-access/revoke` (signature-authorised), and its `Device` tombstone is data —
-            // the data plane no longer mutates access control for it. R5 retires the side effect.
-            val tombstoneRevokes = push.relayProtocolVersion.get() <
-                org.tenshu.core.common.RELAY_PROTOCOL_TOMBSTONE_IS_DATA_VERSION
             if (tombstoneRevokes && block.targetEntityType.get() == org.tenshu.identity.Device.ID) {
                 // The serializer round-trips an absent optional `TString` as an empty
                 // string rather than null (known quirk in the binary parser). Guard
                 // both: a missing field gives null OR ""; a present field gives a
                 // non-empty deviceId.
                 val namedDeviceId = block.revokedDeviceId?.get()?.takeIf { it.isNotEmpty() }
-                // ⚠⚠ A shared-realm MEMBER device may revoke only itself. Owner and member devices
-                // share one registry under the realm's ownerId, the tag is unverifiable here, and
-                // the HLC is the sender's choice — so without this, any member could evict the
-                // owner's and every other member's devices. Removing a member is the master-signed
-                // `/sync/realm-member/revoke`. The tombstone is still stored; only the registry
-                // side effect is skipped (threat model T-GR-08).
-                val memberRevokingOther = namedDeviceId != null && pusherDeviceId != null &&
-                    namedDeviceId != pusherDeviceId &&
-                    membershipStore.isMemberDevice(ownerId, pusherDeviceId)
-                if (memberRevokingOther) {
-                    println(
-                        "SyncRouting -> ignored a Device tombstone for ${logId(namedDeviceId!!)} pushed by " +
-                            "member device ${logId(pusherDeviceId!!)} (realm ${logId(ownerId)}): a member " +
-                            "device may only revoke itself."
-                    )
-                }
-                namedDeviceId?.takeUnless { memberRevokingOther }?.let { revokedDeviceId ->
+                namedDeviceId?.let { revokedDeviceId ->
                     // ⚠⚠ Ordered, not unconditional. The tombstone carries the HLC it was
                     // AUTHORED at (`SyncObserver.emit` → `hlcManager.tick()`), and delivery order
                     // is not authorship order: a retirement that could not push for hours (401 on
@@ -915,6 +922,8 @@ fun Route.configureSyncRouting(
                                 "Admission capability has been revoked",
                             ),
                         )
+                    DelegationOutcome.SELF_ADMISSION ->
+                        return@post call.respond(HttpStatusCode.Forbidden, SELF_ADMISSION_REFUSAL)
                     DelegationOutcome.INVALID ->
                         return@post call.respond(HttpStatusCode.Unauthorized, "Invalid master delegation")
                 }
@@ -1034,10 +1043,11 @@ fun Route.configureSyncRouting(
                             ),
                         )
                     }
-                    // Unconditional (it also refreshes
-                    // `admittedAt`, which orders this admission against Device tombstones). The
-                    // joiner peeks once or twice after the response lands, so the write is rare.
-                    knownDevices.register(reg.ownerId, reg.deviceId, reg.publicKey, admittedAt = reg.admittedAt)
+                    // Also records `admittedAt`, which orders this admission against removals —
+                    // ⚠⚠ except for a delegated admission of a device already registered, which
+                    // writes nothing (`applyQueuedRegistration`). The joiner peeks once or twice
+                    // after the response lands, so the write is rare.
+                    applyQueuedRegistration(knownDevices, reg)
                 }
                 call.respondBytes(
                     delivery.encryptedKey,
@@ -1234,6 +1244,8 @@ fun Route.configureSyncRouting(
                                 "Admission capability has been revoked",
                             ),
                         )
+                        DelegationOutcome.SELF_ADMISSION ->
+                            return@post call.respond(HttpStatusCode.Forbidden, SELF_ADMISSION_REFUSAL)
                         DelegationOutcome.INVALID ->
                             return@post call.respond(HttpStatusCode.Unauthorized, "Invalid master delegation")
                     }
@@ -1322,7 +1334,8 @@ fun Route.configureSyncRouting(
                                     ),
                                 )
                             }
-                            knownDevices.register(reg.ownerId, reg.deviceId, reg.publicKey, admittedAt = reg.admittedAt)
+                            // ⚠⚠ As the join-flow peek: never a stamp refresh for a registered device.
+                            applyQueuedRegistration(knownDevices, reg)
                         }
                         call.respond(
                             HttpStatusCode.OK,
@@ -1342,7 +1355,10 @@ fun Route.configureSyncRouting(
                 }
             }
 
-            post("/hub-offer") {
+            // `POST /sync/pairing/hub-offer`, mounted bare or inside the per-IP rate-limit scope it
+            // shares with `/request`: both are credential-less pairing writes, and the store's cap
+            // is only as strong as the number of posts one address can make inside a TTL (T-P-18).
+            val hubOffer: suspend io.ktor.server.routing.RoutingContext.() -> Unit = hubOffer@{
                 // Headless hub pairing (hub proposal §11.3, H2): the hub — unpaired and
                 // credential-less — posts its signed ephemeral offer, keyed by the hash
                 // of its PRINTED long-lived pairing secret. Unauthenticated by design
@@ -1351,43 +1367,61 @@ fun Route.configureSyncRouting(
                 // on the hub's printed label, and the phone verifies against that (the
                 // relay-substitution threat closes phone-side, not here). Re-posting
                 // replaces (re-arming); a fetch consumes; TTL bounds the arming window.
+                //
+                // ⚠⚠ Anonymous AND stored, so every field is held to its exact shape (T-P-18). The
+                // key is caller-chosen, so "one entry per key" bounds nothing by itself: the hash
+                // and the store's own cap ([HubOfferRegistry.post]) are what bound this route.
                 val params = call.receive<Map<String, String>>()
                 val pairingSecretHash = params["pairingSecretHash"]
-                    ?: return@post call.respond(HttpStatusCode.BadRequest, "Missing pairingSecretHash")
+                    ?: return@hubOffer call.respond(HttpStatusCode.BadRequest, "Missing pairingSecretHash")
+                if (!isPairingSecretHash(pairingSecretHash)) {
+                    return@hubOffer call.respond(HttpStatusCode.BadRequest, "pairingSecretHash must be 64 lower-case hex characters")
+                }
                 val deviceId = params["deviceId"]
-                    ?: return@post call.respond(HttpStatusCode.BadRequest, "Missing deviceId")
+                    ?: return@hubOffer call.respond(HttpStatusCode.BadRequest, "Missing deviceId")
+                if (!RegistrationInputRules.isWellFormedDeviceId(deviceId)) {
+                    return@hubOffer call.respond(HttpStatusCode.BadRequest, RegistrationInputRules.DEVICE_ID_REFUSAL)
+                }
                 // F7: the hub's name crosses sealed under a key derived from its printed secret,
                 // which the relay never sees. A clear `deviceName` is refused, not stored.
                 if ("deviceName" in params) {
-                    return@post call.respond(
+                    return@hubOffer call.respond(
                         HttpStatusCode.BadRequest,
                         "deviceName is not accepted: send sealedDeviceName",
                     )
                 }
                 val sealedDeviceName = decodeSealedNameOrNull(
                     params["sealedDeviceName"]
-                        ?: return@post call.respond(HttpStatusCode.BadRequest, "Missing sealedDeviceName")
-                ) ?: return@post call.respond(
+                        ?: return@hubOffer call.respond(HttpStatusCode.BadRequest, "Missing sealedDeviceName")
+                ) ?: return@hubOffer call.respond(
                     HttpStatusCode.BadRequest,
                     "sealedDeviceName must be base64 of 1..$MAX_SEALED_DEVICE_NAME_BYTES bytes",
                 )
                 val ephemeralPublicKey = try {
                     java.util.Base64.getDecoder().decode(
                         params["ephemeralPublicKey"]
-                            ?: return@post call.respond(HttpStatusCode.BadRequest, "Missing ephemeralPublicKey")
+                            ?: return@hubOffer call.respond(HttpStatusCode.BadRequest, "Missing ephemeralPublicKey")
                     )
                 } catch (e: IllegalArgumentException) {
-                    return@post call.respond(HttpStatusCode.BadRequest, "ephemeralPublicKey is not valid base64")
+                    return@hubOffer call.respond(HttpStatusCode.BadRequest, "ephemeralPublicKey is not valid base64")
                 }
                 val signature = try {
                     java.util.Base64.getDecoder().decode(
                         params["signature"]
-                            ?: return@post call.respond(HttpStatusCode.BadRequest, "Missing signature")
+                            ?: return@hubOffer call.respond(HttpStatusCode.BadRequest, "Missing signature")
                     )
                 } catch (e: IllegalArgumentException) {
-                    return@post call.respond(HttpStatusCode.BadRequest, "signature is not valid base64")
+                    return@hubOffer call.respond(HttpStatusCode.BadRequest, "signature is not valid base64")
                 }
-                hubOfferStore.post(
+                // An X25519 public key and an Ed25519 signature: the relay verifies neither, and
+                // it does not have to in order to know how long each is.
+                if (ephemeralPublicKey.size != HUB_OFFER_KEY_BYTES || signature.size != HUB_OFFER_SIGNATURE_BYTES) {
+                    return@hubOffer call.respond(
+                        HttpStatusCode.BadRequest,
+                        "ephemeralPublicKey must be $HUB_OFFER_KEY_BYTES bytes and signature $HUB_OFFER_SIGNATURE_BYTES",
+                    )
+                }
+                val stored = hubOfferStore.post(
                     pairingSecretHash = pairingSecretHash,
                     offer = HubOfferRegistry.HubOffer(
                         ephemeralPublicKey = ephemeralPublicKey,
@@ -1397,8 +1431,19 @@ fun Route.configureSyncRouting(
                     ),
                     expiresAtMs = System.currentTimeMillis() + RelayConfig.HUB_OFFER_TTL_MS,
                 )
+                if (!stored) {
+                    // The store is at its cap with live offers. 503, not 429: nothing about THIS
+                    // caller is over a budget, and a hub re-arms by itself on a later attempt.
+                    return@hubOffer call.respond(HttpStatusCode.ServiceUnavailable, "Too many hubs are arming; try again shortly")
+                }
                 call.respond("OK")
             }
+            if (pairingRequestRateLimit != null) {
+                rateLimit(pairingRequestRateLimit) { post("/hub-offer") { hubOffer() } }
+            } else {
+                post("/hub-offer") { hubOffer() }
+            }
+
 
             post("/hub-offer/fetch") {
                 // Phone fetch — unauthenticated (the phone has no relation to the hub
@@ -1463,7 +1508,19 @@ internal data class PairingOfferResponseReply(
 /** Verdict of [verifyAdmissionDelegation] — the caller maps each to its HTTP status. */
 internal enum class DelegationOutcome {
     ADMITTED, REALM_NOT_FOUND, MALFORMED_INPUT, DEVICE_ID_NOT_KEY_DERIVED, MALFORMED_CHAIN, REVOKED, INVALID,
+
+    /**
+     * A delegated (A33) admission whose new device is its own approver. ⚠⚠ Every other check passes
+     * for it — the approver is the authenticated poster, registered, its chain valid — and it admits
+     * nobody: all it could do is queue a fresh admission stamp for a device already in the realm,
+     * which made every removal authored before that stamp stale (threat model T-DA-07). No honest
+     * client builds one: an approver admits the device whose code it scanned.
+     */
+    SELF_ADMISSION,
 }
+
+/** The `403` body of [DelegationOutcome.SELF_ADMISSION]. Plain text: no client keys copy on it. */
+internal const val SELF_ADMISSION_REFUSAL = "A device cannot admit itself"
 
 /**
  * §7j.3 rule 2, the binding half: an A33 chain's approver (`chain[0]`) must be the device that is
@@ -1545,6 +1602,9 @@ internal fun verifyAdmissionDelegation(
             return DelegationOutcome.MALFORMED_CHAIN
         }
         approverBinding(chain, approverDeviceId, isRegisteredDevice)?.let { return it }
+        // The binding above made `approverDeviceId` the chain's approver. ⚠ A1-signed admissions are
+        // not covered: they carry no approver, and A1's holder can re-admit any device anyway.
+        if (newDeviceId == approverDeviceId) return DelegationOutcome.SELF_ADMISSION
         val revocations = admissionRevocationsOf(admissionRevocationStore, ownerId)
         return when (
             AdmissionChainVerifier.verifyAdmission(
@@ -1673,6 +1733,10 @@ private val PAIRING_SECRET_HASH_PATTERN = Regex("^[0-9a-f]{64}$")
 
 /** `true` when [value] is shaped like a join-flow `pairingSecretHash`. */
 internal fun isPairingSecretHash(value: String): Boolean = PAIRING_SECRET_HASH_PATTERN.matches(value)
+
+/** `POST /sync/pairing/hub-offer`: an X25519 public key, and the Ed25519 signature over the offer. */
+internal const val HUB_OFFER_KEY_BYTES = 32
+internal const val HUB_OFFER_SIGNATURE_BYTES = 64
 
 /** Base64 of a sealed device name, or `null` when malformed, empty or over [MAX_SEALED_DEVICE_NAME_BYTES]. */
 private fun decodeSealedNameOrNull(base64: String): ByteArray? =

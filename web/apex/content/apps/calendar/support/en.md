@@ -170,11 +170,10 @@ and set up, then return to Calendar.
 :::
 
 ::: ios
-### Calendar says "Not syncing — this device has no storage plan"
+### Calendar says "Not syncing. This device has no storage plan"
 
-The banner at the top of Calendar says your files stay on this device: on iPhone and iPad it uses
-the same words in every Tenshu app, and here it means your events. They are safe, but they
-cannot reach your other devices yet. Tap **Manage storage** to open Tenshu Control, then pick a
+The banner at the top of Calendar says your data stays on this device, which here means your events. They are safe, but they
+cannot reach your other devices yet. Tap **Set up storage** to open Tenshu Control, then pick a
 storage plan (see below).
 
 ### Calendar says "Storage full"
@@ -191,7 +190,7 @@ a verified email address. A redemption code works without one.
 :::
 
 ::: android
-### Calendar says "Not syncing — this device has no storage plan"
+### Calendar says "Not syncing. This device has no storage plan"
 
 Your events are safe on this device, but they cannot reach your other devices yet. Tap **Set up
 storage**, or open Tenshu Control and pick a storage plan under **Services**. The free plan needs

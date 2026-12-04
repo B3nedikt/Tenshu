@@ -87,7 +87,7 @@ struct ProfileView: View {
                                 Label(dataSourceName(row.kind), systemImage: dataSourceSymbol(row.kind))
                                 // Another device's row is named, so "89 items" cannot be mistaken
                                 // for something this phone did.
-                                Text(row.deviceLabel.map { "On \($0)" } ?? dataSourceHint(row.kind))
+                                Text(row.deviceLabel.map { String(localized: "On \($0)") } ?? dataSourceHint(row.kind))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -122,8 +122,8 @@ struct ProfileView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(batch.lastRunAt.map { "Last import: \(formatRunDate(Int64(truncating: $0)))" }
-                                 ?? "Never imported")
+                            Text(batch.lastRunAt.map { String(localized: "Last import: \(formatRunDate(Int64(truncating: $0)))") }
+                                 ?? String(localized: "Never imported"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -174,20 +174,20 @@ struct ProfileView: View {
 
     // A profile value the user has never given us. Health Connect cannot supply sex or birth
     // date at all, so "unknown" is the true state until they say otherwise (fit-app.md §18.5).
-    private var notSet: String { "Not set" }
+    private var notSet: String { String(localized: "Not set") }
 
     /// The header still needs a name, so an unset one falls back to the generic "You" — a
     /// placeholder in a greeting is fine where one in a data row would be a claim.
     private func displayName(_ profile: FitProfile) -> String {
-        guard let name = profile.name, !name.isEmpty else { return "You" }
+        guard let name = profile.name, !name.isEmpty else { return String(localized: "You") }
         return name
     }
 
     private func sexText(_ sex: BiologicalSex?) -> String? {
         switch sex {
-        case .female: return "Female"
-        case .male: return "Male"
-        case .other: return "Other"
+        case .female: return String(localized: "Female")
+        case .male: return String(localized: "Male")
+        case .other: return String(localized: "Other")
         default: return nil
         }
     }

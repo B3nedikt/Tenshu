@@ -136,7 +136,8 @@ class WipeRefused(val outcome: ReplicaRunOutcome) : RuntimeException("the store 
  */
 internal class ReplicaDamaged(val detail: String) : RuntimeException(detail)
 
-open class StoreUnavailable(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+open class StoreUnavailable(message: String, cause: Throwable? = null) :
+    RuntimeException(message, cause), org.tenshu.core.common.proxy.db.RetryableStoreRefusal
 
 /** The `-wal` is past `Wmax − δ` and its reset could not be verified (writer rule 1, §4.2.1). */
 class WalResetPending(message: String) : StoreUnavailable(message)
@@ -186,7 +187,7 @@ class ReplicaReplaced(val fence: ReplicaFence) : org.tenshu.core.common.proxy.db
  * handle is fenced [fence] (§2.5 rule (a), §5.2.2).
  */
 open class ReplicaAccessFailed(val fence: ReplicaFence, message: String, cause: Throwable? = null) :
-    RuntimeException(message, cause)
+    RuntimeException(message, cause), org.tenshu.core.common.proxy.db.RetryableStoreRefusal
 
 /** The store refused a row whose encoded size is over `ROW_MAX`, before SQLite. Rule (a). */
 class RowTooLarge(val bytes: Int, val limit: Int) :

@@ -42,9 +42,10 @@ import sys
 # phone is at most 75mm (≈ 283 CSS px, a ≈ 268 px screen) and a support page's step frame 15rem
 # (≈ 228 px of screen), so 540 serves both at 1× AND 2× (536 px needed at 2×); 960 serves the
 # phones' 3× (a 390 px phone's card is ≈ 190 px of screen, 570 px at 3×) and the narrow support
-# column (17.5rem at 3×). Changing them leaves existing derivatives in place; a width that is new
-# is filled in for every PNG on the next publish.
-WIDTHS = (540, 960)
+# column (17.5rem at 3×). 1920 is the landing hero's laptop, which grows with the screen (≈ 1,300 CSS
+# px on a 1440p display); only captures wider than that get it. Changing them leaves existing
+# derivatives in place; a width that is new is filled in for every PNG on the next publish.
+WIDTHS = (540, 960, 1920)
 # Lossy WebP at q78 with sharp YUV keeps UI text crisp at 2× (checked against the 2× carousel
 # render, 2026-10-18) at roughly 15–110 KB for 540 and 30–220 KB for 960, photo grids the largest.
 CWEBP_ARGS = ["-quiet", "-q", "78", "-m", "6", "-sharp_yuv", "-metadata", "none"]

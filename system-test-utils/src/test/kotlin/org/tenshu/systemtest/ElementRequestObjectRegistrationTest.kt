@@ -62,10 +62,10 @@ import kotlin.test.fail
  * membership-maintenance opt-in, and the relations which opt out of it (`core-relation-system.md`
  * R2b) are still perfectly chain-readable.
  *
- * ## Coverage: all 20 schema services
+ * ## Coverage: all 21 schema services
  *
- * `serviceGraphConfigs()` wires every service in the repo that has a schema — all 20.
- * (`:commerce-service` is the 21st `*-service` module but is a Ktor server with no `-common` /
+ * `serviceGraphConfigs()` wires every service in the repo that has a schema — all 21.
+ * (`:commerce-service` is the 22nd `*-service` module but is a Ktor server with no `-common` /
  * `-client` twins and no `tModule`, so there is nothing to register.) The `required` floor below
  * keeps them there, because a test whose input silently shrinks passes by covering less.
  *

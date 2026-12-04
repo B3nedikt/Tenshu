@@ -39,7 +39,9 @@ import app.tenshu.control.shared.resources.new_user_registering
 import app.tenshu.control.shared.resources.new_user_turn_on_sync
 import app.tenshu.control.shared.resources.new_user_youre_set_up
 import app.tenshu.control.shared.resources.new_user_youre_set_up_body
+import app.tenshu.control.shared.resources.new_user_youre_set_up_signed_in_body
 import app.tenshu.control.ui.screens.unlock.DeviceProtectionStep
+import app.tenshu.control.ui.screens.unlock.rememberDeviceKeyStorage
 import app.tenshu.control.ui.screens.unlock.SetupUnlockStep
 import app.tenshu.ui.components.marks.MarkOutline
 import org.jetbrains.compose.resources.stringResource
@@ -73,6 +75,7 @@ fun NewUserScreen(
     val viewModel = koinViewModel<NewUserViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val promptHost = rememberBiometricPromptHost()
+    val keyStorage = rememberDeviceKeyStorage()
     val promptCopy = BiometricPromptCopy(
         title = stringResource(Res.string.biometric_prompt_setup_title),
         subtitle = stringResource(Res.string.biometric_prompt_setup_subtitle),
@@ -104,6 +107,7 @@ fun NewUserScreen(
                         error = state.error?.label(),
                         onContinue = viewModel::onUseDeviceProtection,
                         onAddLock = viewModel::onShowAdvancedUnlock,
+                        keyStorage = keyStorage,
                     )
                 } else {
                     // Expert opt-in — the old forced floor, now optional.
@@ -139,6 +143,7 @@ fun NewUserScreen(
                 NewUserStep.YoureSetUp -> YoureSetUpStep(
                     onContinue = viewModel::onOpenDrive,
                     onSignIn = onSignIn,
+                    syncFunded = state.syncFunded,
                 )
                 NewUserStep.Done -> CircularProgressIndicator()
             }
@@ -197,9 +202,10 @@ private fun BootstrappingStep() {
  * legitimate choice, not a mistake to block.
  */
 @Composable
-private fun YoureSetUpStep(
+internal fun YoureSetUpStep(
     onContinue: () -> Unit,
     onSignIn: () -> Unit,
+    syncFunded: Boolean = false,
 ) {
     MarkOutline(size = 160.dp)
     Spacer(modifier = Modifier.height(24.dp))
@@ -210,7 +216,9 @@ private fun YoureSetUpStep(
     )
     Spacer(modifier = Modifier.height(16.dp))
     Text(
-        text = stringResource(Res.string.new_user_youre_set_up_body),
+        text = stringResource(
+            if (syncFunded) Res.string.new_user_youre_set_up_signed_in_body else Res.string.new_user_youre_set_up_body,
+        ),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -222,11 +230,14 @@ private fun YoureSetUpStep(
     ) {
         Text(stringResource(Res.string.new_user_continue))
     }
-    Spacer(modifier = Modifier.height(8.dp))
-    TextButton(
-        onClick = onSignIn,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(Res.string.new_user_turn_on_sync))
+    // Gone once the realm syncs: offering sign-in again is a tap that does nothing new.
+    if (!syncFunded) {
+        Spacer(modifier = Modifier.height(8.dp))
+        TextButton(
+            onClick = onSignIn,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(Res.string.new_user_turn_on_sync))
+        }
     }
 }

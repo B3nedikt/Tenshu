@@ -432,10 +432,10 @@ class ProxyGateway(
      * afterwards. Android's `ProxyService.onDestroy` uses this; a full
      * process/test shutdown uses [shutdownAndJoin], which additionally closes
      * the registry against new sessions. See
-     * [ClientRegistry.quiesceSessionsAndJoin].
+     * [ClientRegistry.quiesceSessionsAndJoin], which also says what [processClientId] keeps.
      */
-    suspend fun quiesceSessionsAndJoin() {
-        clientRegistry.quiesceSessionsAndJoin()
+    suspend fun quiesceSessionsAndJoin(processClientId: String? = null) {
+        clientRegistry.quiesceSessionsAndJoin(processClientId)
     }
 
     private companion object {

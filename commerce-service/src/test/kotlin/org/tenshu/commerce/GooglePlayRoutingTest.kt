@@ -313,11 +313,31 @@ class GooglePlayRoutingTest {
         purchase("tok-g", accountId)
         appTest { client ->
             client.verify(session, "tok-g")
-            val response = client.postWebhook(invoicePaid("evt_g", "buyer@example.com"))
+            val response = client.postWebhook(invoicePaid("evt_g", "buyer@example.com", accountId))
             assertEquals(HttpStatusCode.OK, response.status)
         }
         assertEquals(listOf("tok-g"), play.revoked)
         assertEquals(EntitlementSource.Stripe, current(accountId)?.source)
+    }
+
+    /**
+     * T-CB-16: paying under someone else's address must not stop THEIR Google subscription. The
+     * event names the victim only by email, so it is tied to no account and touches none.
+     */
+    @Test
+    fun aStripePurchaseUnderAnotherAccountsEmail_revokesNothingAndGrantsNothing() {
+        val (accountId, session) = signedIn("victim@example.com")
+        purchase("tok-v", accountId)
+        appTest { client ->
+            client.verify(session, "tok-v")
+            val response = client.postWebhook(invoicePaid("evt_v", "victim@example.com", accountId = null))
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+        assertTrue(play.revoked.isEmpty(), "the victim's Google plan must keep running")
+        assertEquals(EntitlementSource.IapGoogle, current(accountId)?.source)
+        assertFalse(store.listEntitlementHistory(accountId).any { it.source == EntitlementSource.Stripe })
+        assertTrue(store.allInvoices().none { it.accountId == accountId })
+        assertEquals(null, store.findAccountById(accountId)?.stripeCustomerId)
     }
 
     @Test
@@ -327,10 +347,34 @@ class GooglePlayRoutingTest {
         appTest { client ->
             client.verify(session, "tok-h")
             play.failRevoke = true
-            assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(invoicePaid("evt_h", "fail@example.com")).status)
+            assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(invoicePaid("evt_h", "fail@example.com", accountId)).status)
         }
         assertTrue(store.allInvoices().none { it.accountId == accountId }, "no invoice before Google is stopped")
         assertFalse(store.listEntitlementHistory(accountId).any { it.source == EntitlementSource.Stripe })
+    }
+
+    /**
+     * ⚠⚠ The Google stop refunds and revokes a live subscription, and it runs before anything is
+     * booked. A checkout that completed without its payment (a delayed method) must not reach it:
+     * the buyer would lose the plan they hold for one they have not paid for.
+     */
+    @Test
+    fun anUnpaidStripeCheckoutOverAGooglePlan_revokesNothing_untilItIsPaid() {
+        val (accountId, session) = signedIn("sepa@example.com")
+        purchase("tok-sepa", accountId)
+        appTest { client ->
+            client.verify(session, "tok-sepa")
+
+            val unpaid = client.postWebhook(checkoutSession("evt_sepa", "sepa@example.com", accountId, "unpaid"))
+            assertEquals(HttpStatusCode.OK, unpaid.status)
+            assertTrue(play.revoked.isEmpty(), "nothing was paid, so nothing replaces the Google plan")
+            assertEquals(EntitlementSource.IapGoogle, current(accountId)?.source)
+
+            // The control: the same session once paid does stop Google, so the above is the gate.
+            client.postWebhook(checkoutSession("evt_sepa_paid", "sepa@example.com", accountId, "paid"))
+        }
+        assertEquals(listOf("tok-sepa"), play.revoked)
+        assertEquals(EntitlementSource.Stripe, current(accountId)?.source)
     }
 
     @Test
@@ -500,7 +544,7 @@ class GooglePlayRoutingTest {
             // In account hold the notifications ended the grants, but Play may still recover it.
             store.endEntitlements(accountId, EntitlementSource.IapGoogle, FIXED_NOW - 1)
             play.subscriptions["tok-hold"] = play.subscriptions.getValue("tok-hold").copy(state = "SUBSCRIPTION_STATE_ON_HOLD")
-            assertEquals(HttpStatusCode.OK, client.postWebhook(invoicePaid("evt_hold", "hold@example.com")).status)
+            assertEquals(HttpStatusCode.OK, client.postWebhook(invoicePaid("evt_hold", "hold@example.com", accountId)).status)
         }
         assertEquals(listOf("tok-hold"), play.revoked)
     }
@@ -513,7 +557,7 @@ class GooglePlayRoutingTest {
             client.verify(session, "tok-exp")
             play.subscriptions["tok-exp"] = play.subscriptions.getValue("tok-exp").copy(state = "SUBSCRIPTION_STATE_EXPIRED")
             play.failRevoke = true
-            assertEquals(HttpStatusCode.OK, client.postWebhook(invoicePaid("evt_exp", "expired@example.com")).status)
+            assertEquals(HttpStatusCode.OK, client.postWebhook(invoicePaid("evt_exp", "expired@example.com", accountId)).status)
         }
         assertTrue(play.revoked.isEmpty())
         assertEquals(EntitlementSource.Stripe, current(accountId)?.source)
@@ -526,9 +570,40 @@ class GooglePlayRoutingTest {
         appTest { client ->
             client.verify(session, "tok-cs")
             store.closeAccount(accountId, FIXED_NOW)
-            assertEquals(HttpStatusCode.OK, client.postWebhook(invoicePaid("evt_cs", "closed-s@example.com")).status)
+            assertEquals(HttpStatusCode.OK, client.postWebhook(invoicePaid("evt_cs", "closed-s@example.com", accountId)).status)
         }
         assertTrue(play.revoked.isEmpty(), "the grant is refused anyway; closing stops Google")
+        assertFalse(
+            store.listEntitlementHistory(accountId).any { it.source == EntitlementSource.Stripe },
+            "a closed account is granted nothing (CE-5)",
+        )
+    }
+
+    /**
+     * The stop revokes a paid subscription, so it must not run for an event the grant then refuses.
+     * Each of these is bound to the account by its metadata and still grants nothing.
+     */
+    @Test
+    fun aStripeEventThatWillNotGrant_revokesNothing() {
+        val (accountId, session) = signedIn("kept@example.com")
+        val (other, _) = signedIn("other@example.com")
+        store.attachStripeCustomer(other, "cus_of_other")
+        purchase("tok-kept", accountId)
+        appTest { client ->
+            client.verify(session, "tok-kept")
+            // Its customer is attached to a different account.
+            assertEquals(
+                HttpStatusCode.OK,
+                client.postWebhook(invoicePaid("evt_k1", "kept@example.com", accountId, customer = "cus_of_other")).status,
+            )
+            // It names no product, so there is nothing to grant.
+            assertEquals(
+                HttpStatusCode.OK,
+                client.postWebhook(invoicePaid("evt_k2", "kept@example.com", accountId, productId = null)).status,
+            )
+        }
+        assertTrue(play.revoked.isEmpty(), "nothing was granted, so the Google plan must keep running")
+        assertEquals(EntitlementSource.IapGoogle, current(accountId)?.source)
     }
 
     @Test
@@ -576,11 +651,31 @@ class GooglePlayRoutingTest {
         }
     }
 
-    private fun invoicePaid(eventId: String, email: String) = """
+    /** A Checkout Session event; names its account both ways the webhook may bind a purchase by. */
+    private fun checkoutSession(eventId: String, email: String, accountId: String, paymentStatus: String) = """
+        {"id":"$eventId","type":"checkout.session.completed","data":{"object":{
+          "id":"cs_$eventId","customer_email":"$email","payment_status":"$paymentStatus",
+          "amount_total":1999,"currency":"eur",
+          "metadata":{"product_id":"${ProductCatalog.PREMIUM}","account_id":"$accountId"}
+        }}}
+    """.trimIndent()
+
+    /**
+     * An `invoice.paid` as a checkout by [accountId] produces it: the account id rides on the
+     * subscription's metadata snapshot. Null [accountId] is an event tied to no account here.
+     */
+    private fun invoicePaid(
+        eventId: String,
+        email: String,
+        accountId: String?,
+        customer: String = "cus_$eventId",
+        productId: String? = ProductCatalog.PREMIUM,
+    ) = """
         {"id":"$eventId","type":"invoice.paid","data":{"object":{
-          "id":"in_$eventId","customer":"cus_$eventId","customer_email":"$email",
+          "id":"in_$eventId","customer":"$customer","customer_email":"$email",
           "amount_paid":999,"currency":"eur","tax":160,
-          "metadata":{"product_id":"${ProductCatalog.PREMIUM}"},
+          "metadata":{${productId?.let { "\"product_id\":\"$it\"" }.orEmpty()}},
+          "parent":{"subscription_details":{"metadata":{${accountId?.let { "\"account_id\":\"$it\"" }.orEmpty()}}}},
           "lines":{"data":[{"period":{"start":${FIXED_NOW / 1000},"end":${(FIXED_NOW + MONTH) / 1000}}}]}
         }}}
     """.trimIndent()

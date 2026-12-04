@@ -25,24 +25,63 @@ import javax.crypto.spec.SecretKeySpec
  * `docs/proposals/desktop-masterkeystore.md` §3 — Phase 1. The biometric /
  * Touch-ID gate (§4) is Phase 2 and reuses the same wrapping-key indirection.
  *
+ * On Windows the key is sealed with DPAPI ([DpapiWrappingKeyStore]); on Linux it is an item in the
+ * login keyring ([SecretServiceWrappingKeyStore]).
+ *
  * When no wrapping key is available ([WrappingKeyStore.loadOrCreate] returns
- * `null` — e.g. Windows/Linux today, or `security` unavailable) the store runs
- * **in-memory only**, matching the previous desktop behaviour: secrets are lost
- * on restart and the device must re-pair. [isPersistent] reports which mode is
- * active.
+ * `null` — no keyring on Linux or one that stayed locked, DPAPI or `security`
+ * unavailable) the store runs **in-memory only**: secrets are lost on restart
+ * and the device must re-pair. [isPersistent] reports which mode is active, and
+ * [keyAtRest] why.
  *
  * Threat model: `docs/sync/threat-model.md` asset **A21** + threat **T-C-17**.
  */
 class DesktopMasterKeyStore(
     storageDir: File,
-    wrappingKeyStore: WrappingKeyStore,
+    private val wrappingKeyStore: WrappingKeyStore,
 ) {
 
     private val file = File(storageDir, "secrets.enc")
 
-    /** `null` ⇒ no OS credential store ⇒ in-memory-only fallback. */
-    private val wrapKey: ByteArray? = try {
-        wrappingKeyStore.loadOrCreate()
+    /**
+     * `secrets.enc` as it was when this launch began, read once: its bytes, `null` when there is no
+     * file or an empty one, or the failure to read what is there. The witness and
+     * [loadInitial] both work on this one read, so what the key was proved against is what is loaded.
+     */
+    private val savedBlob: Result<ByteArray?> = runCatching {
+        when {
+            !file.exists() -> null
+            file.isFile && file.length() == 0L -> null
+            // Anything else at that path is read, and what cannot be read (no permission, an IO error,
+            // something that is not a file) is a failure, never "nothing saved".
+            else -> file.readBytes()
+        }
+    }.onFailure { System.err.println("[DesktopMasterKeyStore] secrets.enc could not be read (${it::class.simpleName})") }
+
+    /**
+     * What an earlier launch saved, as the wrapping-key store may ask about it. A file that is there
+     * and cannot be read is [KeyWitness.exists] and not [KeyWitness.readable]: it says nothing about
+     * any key, and must not pass for "no key opens it".
+     *
+     * ⚠⚠ `secrets.enc` is authenticated (AES-GCM), so it tells this device's key from any other, and
+     * a device that was set up from one that never was. A store that has no key for a file that
+     * exists is not looking at a first run (`desktop-linux-port.md` §9.4).
+     */
+    private val saved: KeyWitness = when {
+        savedBlob.isFailure -> KeyWitness(exists = true, readable = false) { false }
+        else -> when (val blob = savedBlob.getOrNull()) {
+            null -> KeyWitness.None
+            else -> KeyWitness(exists = true) { key -> runCatching { decrypt(key, blob) }.isSuccess }
+        }
+    }
+
+    /** `null` ⇒ no OS credential store, or none with this device's key ⇒ in-memory-only fallback. */
+    @Volatile
+    private var wrapKey: ByteArray? = try {
+        when (wrappingKeyStore) {
+            is WitnessedWrappingKeyStore -> wrappingKeyStore.loadOrCreate(saved)
+            else -> wrappingKeyStore.loadOrCreate()
+        }
     } catch (e: Exception) {
         System.err.println("[DesktopMasterKeyStore] wrapping-key store failed (${e.message}); secrets will not persist")
         null
@@ -52,6 +91,69 @@ class DesktopMasterKeyStore(
 
     /** True when secrets survive a restart (encrypted at rest); false in fallback. */
     fun isPersistent(): Boolean = wrapKey != null
+
+    /**
+     * [isPersistent], with the reason when it is false. Only the Linux store can tell a locked
+     * keyring from a missing one; every other in-memory fallback reads as [KeyAtRest.NO_KEYRING].
+     */
+    fun keyAtRest(): KeyAtRest = when {
+        wrapKey != null -> KeyAtRest.KEPT
+        wrappingKeyStore is SecretServiceWrappingKeyStore ->
+            wrappingKeyStore.state.takeUnless { it == KeyAtRest.KEPT } ?: KeyAtRest.NO_KEYRING
+        else -> KeyAtRest.NO_KEYRING
+    }
+
+    /**
+     * The user's own decision that this device's saved setup is gone for good
+     * ([KeyAtRest.KEY_MISSING]). In this order, so that no failure on the way loses anything:
+     *  1. the keyring is asked once more with the saved secrets as witness. A key that opens them now
+     *     (the right database was opened, a read that was refused is allowed this time) means the
+     *     setup is **not** gone: nothing is changed and the answer is [StartOver.KEY_FOUND], for a
+     *     restart. This launch already runs on an identity of its own and cannot switch under it;
+     *  2. a key is taken from the keyring with nothing to match it against: the oldest one it holds,
+     *     or a new one;
+     *  3. only then is the old `secrets.enc` moved aside, never overwritten, and what this launch
+     *     holds is saved under that key.
+     *
+     * ⚠⚠ Never called on its own account. The store cannot tell a key that is lost from one that
+     * sits in another desktop's keyring, and moving the file aside is what turns the second case into
+     * a lost identity. Only the Welcome screen's deliberate step calls this.
+     * ⚠ A locked or unreachable keyring is not this case and changes nothing here.
+     * ⚠ The keyring is asked outside this object's monitor: it may raise its unlock prompt, and every
+     * reader of a secret waits on that monitor. Never throws.
+     */
+    fun startOver(): StartOver {
+        if (wrapKey != null) return StartOver.STARTED_OVER
+        val store = wrappingKeyStore as? WitnessedWrappingKeyStore ?: return StartOver.FAILED
+        if (keyAtRest() != KeyAtRest.KEY_MISSING) return StartOver.FAILED
+        return try {
+            when {
+                store.loadOrCreate(saved) != null -> StartOver.KEY_FOUND
+                // Locked or unreadable by now: the key may be there after all.
+                keyAtRest() != KeyAtRest.KEY_MISSING -> StartOver.FAILED
+                else -> when (val key = store.loadOrCreate(KeyWitness.None)) {
+                    null -> StartOver.FAILED
+                    else -> if (replaceSavedSecretsUnder(key)) StartOver.STARTED_OVER else StartOver.FAILED
+                }
+            }
+        } catch (e: Exception) {
+            System.err.println("[DesktopMasterKeyStore] starting over failed (${e::class.simpleName}: ${e.message}); secrets stay in memory")
+            StartOver.FAILED
+        }
+    }
+
+    /** Step 3 of [startOver]. False when the old file could not be moved aside or the new one not written. */
+    @Synchronized
+    private fun replaceSavedSecretsUnder(key: ByteArray): Boolean {
+        if (wrapKey != null) return true
+        if (file.exists() && keepAside(file) == null) {
+            System.err.println("[DesktopMasterKeyStore] secrets.enc could not be moved aside; secrets stay in memory")
+            return false
+        }
+        wrapKey = key
+        persist()
+        return true
+    }
 
     @Synchronized
     fun storeSecret(key: String, value: String) {
@@ -71,7 +173,7 @@ class DesktopMasterKeyStore(
         val key = wrapKey ?: return mutableMapOf()
         if (!file.exists()) return mutableMapOf()
         return try {
-            val plain = decrypt(key, file.readBytes())
+            val plain = decrypt(key, savedBlob.getOrNull() ?: file.readBytes())
             val props = Properties().apply { load(ByteArrayInputStream(plain)) }
             props.entries.associate { it.key.toString() to it.value.toString() }.toMutableMap()
         } catch (e: Exception) {
@@ -155,6 +257,47 @@ class DesktopMasterKeyStore(
         const val NONCE_LEN = 12
         const val GCM_TAG_BITS = 128
     }
+}
+
+/** What [DesktopMasterKeyStore.startOver] did. */
+enum class StartOver {
+    /** The old setup was given up: its file is kept under another name and secrets are kept at rest again. */
+    STARTED_OVER,
+
+    /** A key that opens the saved secrets is there now. Nothing was changed; a restart has the setup back. */
+    KEY_FOUND,
+
+    /** Nothing was given up and nothing is kept at rest: the keyring is locked, unreachable, or refused. */
+    FAILED,
+}
+
+/**
+ * What already exists on disk under a wrapping key, for a store that may hold several keys or none.
+ *
+ * @param exists an earlier launch saved secrets. A store with no key that [opensWith] them is then
+ *   not looking at a first run, and must not mint.
+ * @param readable the saved secrets could be read from disk. When they could not, no key can be
+ *   judged against them, and "no key opens them" would be a guess.
+ */
+class KeyWitness(val exists: Boolean, val readable: Boolean = true, private val opens: (ByteArray) -> Boolean) {
+
+    /** Whether [key] is the one the saved secrets were written under. Never throws. */
+    fun opensWith(key: ByteArray): Boolean = exists && readable && runCatching { opens(key) }.getOrDefault(false)
+
+    companion object {
+        /** Nothing saved yet: a first run, or a deliberate start over. */
+        val None = KeyWitness(exists = false) { false }
+    }
+}
+
+/**
+ * A [WrappingKeyStore] that can hold more than one key, or be unable to say whether it holds one, and
+ * so is told what the key it returns has to open.
+ */
+interface WitnessedWrappingKeyStore : WrappingKeyStore {
+    fun loadOrCreate(witness: KeyWitness): ByteArray?
+
+    override fun loadOrCreate(): ByteArray? = loadOrCreate(KeyWitness.None)
 }
 
 /**
