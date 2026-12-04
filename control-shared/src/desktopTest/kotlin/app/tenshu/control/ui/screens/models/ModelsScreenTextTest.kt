@@ -421,4 +421,25 @@ class ModelsScreenTextTest {
         assertTrue("description" !in turnOffText(docs, everywhere = true), "the photo-search sentence")
         assertTrue("deletes its index" in turnOffText(docs, everywhere = false))
     }
+    /**
+     * `drive-content-search.md` CS5-D4/D6: reading scans says what it does, that it needs the document
+     * switch, that the amounts sync, and what switching off deletes — and it is a document feature,
+     * never one of the photo pass's halves.
+     */
+    @Test
+    fun readScannedDocuments_saysWhatItDoes_andIsNotAPhotoFeature() {
+        val scans = InferenceCapability.TEXT_IN_IMAGES
+        assertEquals("Read scanned documents", consentHeadline(scans))
+        val description = featureDescription(scans)
+        for (claim in listOf("scanned PDFs", "Needs Search inside documents", "Amounts found in them sync", "Nothing is downloaded", "deletes the text read from scans")) {
+            assertTrue(claim in description, "$claim: $description")
+        }
+        assertFalse("—" in description, "no em dash in public copy")
+        assertTrue("scanned documents" in thisDeviceSupportingText(CapabilityConsent(scans)))
+        assertTrue("amounts" in turnOffText(scans, everywhere = true), turnOffText(scans, everywhere = true))
+        assertFalse("amounts" in turnOffText(scans, everywhere = false), turnOffText(scans, everywhere = false))
+        assertTrue("deletes the text it read" in turnOffText(scans, everywhere = false))
+        assertFalse(scans.indexesPhotos)
+        assertTrue(InferenceCapability.SEMANTIC_IMAGE_SEARCH.indexesPhotos)
+    }
 }

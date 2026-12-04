@@ -3,7 +3,8 @@
 **Status:** v0.4 — **CS-0 and CS-1 built (2026-12-01), on Android and desktop; of CS-2, the
 desktop PDF reader only (§12). ⭐ The document pass is scheduled on Android and desktop (§14);
 ⭐ **Search inside documents is live on Android and desktop (§15):** Control offers the switch and
-Drive's search shows documents that contain the query.**
+Drive's search shows documents that contain the query.** ⭐ **CS-5a (§18): on macOS, scanned PDFs are
+read with Vision under `TEXT_IN_IMAGES`.**
 CS-0 (as-built §11): Drive's search shows pictures that look like the query, from the index Photos
 already built. CS-1 (as-built §10): the device-local text pipeline. ⚠⚠ **The text pipeline works
 and no device runs it**: the document pass has no production call site (§10.5) and no screen
@@ -241,7 +242,7 @@ Amend [`threat-model.md`](../sync/threat-model.md) in the slice that creates eac
 | **CS-2** ◐ *desktop reader built, §12* | PDF text layer on desktop, iOS and Android 35+; Mia's plan and grant | Real documents; the first measured throughput and text sizes |
 | **CS-3** | The synced text derivative + threat-model amendment | A phone searches a PDF it never downloaded |
 | **CS-4** | OOXML / ODF extraction | Office documents, one `commonMain` implementation |
-| **CS-5** | OCR: iOS and macOS first, then a model for the rest | `TEXT_IN_IMAGES` finally has a backend |
+| **CS-5** ◐ *scanned PDFs on macOS built, §18* | OCR: iOS and macOS first, then a model for the rest | `TEXT_IN_IMAGES` finally has a backend |
 
 CS-1 before CS-3 on purpose: device-local first makes the pipeline observable before a wire
 artifact exists. ⚠ CS-3 adds a derivative to `File`; run `SchemaShapeBaselineEnforcementTest` and
@@ -1405,3 +1406,169 @@ is unchanged. No call was added to Control's session initialisation.
 - What the last pass could not reach is process-local: after Control restarts the row says how many
   documents can be searched, and not how many are not stored here, until a pass ends.
 - §15.2's other items — Mia, the length of a passage in a row, iOS and the web — are unchanged.
+
+---
+
+## 18. CS-5a — OCR for scanned PDFs, macOS first (2026-12-04)
+
+A scanned PDF is pages of pictures with no text layer, so §12's reader finds nothing in it. That
+is the receipt, the letter from the tax office and the signed contract: the documents a person
+most wants to find, and the ones Mia's spend question (`core-chain-aggregates.md`) most needs.
+
+### 18.1 Decisions
+
+- **CS5-D1 — Apple Vision on macOS, and nothing else in this slice.** `VNRecognizeTextRequest`
+  runs on the Neural Engine, ships with the OS and costs no download (IN-D13). It is reached over
+  FFM from `:macos-helpers`, as the face path is (`MacFaceVision`). Android has no acceptable engine
+  (IN-D2 rejected ML Kit), and Linux and Windows need a model of our own; both come later. iOS has
+  no text index (§10.7), so OCR there waits for one.
+- **CS5-D2 — The text layer first, then OCR for each page that has none.** A page is read by
+  PDFBox. Only a page whose text layer holds no letter and no digit is rendered and given to
+  Vision. A scanned document with a typed cover page is read correctly, and a PDF with a text
+  layer costs exactly what it did before. The page is rendered at 200 DPI, with its long edge
+  capped so that a page declaring itself a metre wide cannot ask for a gigabyte of pixels.
+- **CS5-D3 — Lines rebuilt from boxes, in common code.** Vision returns pieces of text with
+  boxes. `OcrLayout` groups them into lines by vertical overlap, orders them left to right, and
+  joins a wide gap with the column gap the amount rules read as a price column. It is pure and in
+  `commonMain`, so an iOS or model backend reuses it.
+- **CS5-D4 — Under `TEXT_IN_IMAGES`, the two switches, absence is no.** Reading text out of pixels
+  is the capability IN-D3 named for it, so a scan is read only while `TEXT_IN_DOCUMENTS` *and*
+  `TEXT_IN_IMAGES` are on for the realm and this device. ⚠⚠ The switch is offered only by a build
+  that can act on it, which is Control on macOS. A switch on Android that does nothing would be the
+  claim `OfferedConsents` exists to refuse.
+- **CS5-D5 — The stamp says whether OCR could run.** The stamp is decided before the bytes are
+  read, so it cannot say "this one was a scan". Instead, a walk taken while OCR is allowed uses an
+  extractor with its own id (`pdfOcr-<engine>`). Switching OCR on makes every PDF stale once, and a
+  scan stamped "no text" under the text-layer reader is then read again with OCR. Switching it off
+  does the same in reverse. ⚠ Re-reading a text-layer PDF is the price of a toggle, paid once per
+  toggle.
+- **CS5-D6 — OCR'd text carries `source = ocr`, and withdrawal deletes it.** The index already
+  records a source per content. An explicit **off** for `TEXT_IN_IMAGES` makes the pass, and the
+  readiness check before it, forget every content whose text came from OCR. Its amount mentions go
+  too when the off is **realm-wide** (A48 rows are realm data; a device-only off asks only this
+  device to stop, as for `TEXT_IN_DOCUMENTS`). The documents are then read again from their text
+  layer, which for a scan is nothing. ⚠⚠ **The rows carry their own mark**: a mention or date read
+  out of pixels has a producer ending `+ocr` (`AmountMentionWriter.FROM_PIXELS`), and a realm-wide
+  off deletes every row with that mark, from any device, without asking any index. The index
+  cannot be the record: a device-only off, or a cleared document switch, forgets which contents
+  were scans long before a realm-wide off may come. ⚠ No reader filters on the producer, and none
+  may strip the mark.
+- **CS5-D7 — Two gates on the text, per document.** The walk only picks the OCR reader under
+  consent. The indexer separately refuses to store OCR text when `TEXT_IN_IMAGES` is not on at the
+  moment of writing, so a switch-off mid-pass takes effect at the next document. Such a document is
+  left unstamped.
+- **CS5-D8 — Precision over recall.** An OCR misread digit is a wrong amount, said with
+  confidence. Vision's low-confidence pieces are dropped (§18.3 measures where), and the amount
+  rules stay as strict on OCR text as on any other text.
+- **CS5-D9 — A Vision failure is "not now", never "failed".** An engine error says nothing about
+  the document. It leaves the document unstamped, so a machine where Vision is broken retries on
+  every pass rather than marking every scan unreadable for good. A page the renderer cannot draw
+  is different: it is a page with no text, as one with no area is, and the rest of the document,
+  its text layer included, is still read and stamped.
+- **CS5-D10 — A PDF with a text layer has its amounts read from that layer alone.** A document
+  with typed pages and scanned pages is indexed whole on a Mac that reads scans, but its mentions
+  and date come from the typed pages only, unmarked. Otherwise a device that reads scans and one
+  that does not would find different amounts in the same content, and each pass would replace the
+  other's rows realm-wide, for ever. A document with no text layer anywhere has its mentions from
+  OCR, marked; a device without OCR finds it blank and writes nothing, so never replaces them. The
+  cost: an amount on the scanned page of a mixed document is searchable but not counted.
+- **CS5-D11 — "Read from pixels" means the engine added text.** A scan the engine finds nothing on
+  is no text under either reader, not OCR text.
+
+### 18.2 Budgets
+
+OCR is far slower than the text layer: about a second a page. A document gets 60 seconds instead
+of 20 once OCR is in play, and at most 30 pages are read by OCR. Past either cap, the document is
+indexed up to that point and marked truncated, as §12 does. The 30-page OCR cap is about
+battery, not safety: the pass runs while idle and charging, and a 300-page scanned book is not
+what a receipt search is for.
+
+### 18.3 Measured on real scans (2026-12-04)
+
+The maintainer's own downloads hold 113 PDFs; 14 of them have no text layer. Nothing about their
+content is recorded here, only counts.
+
+- ⚠⚠ **8 of the 14 first read as blank pages**, and the cause was not OCR. A scanner's layered PDF
+  (MRC) is a JPEG background with the text as a second image, masked with **JBIG2**. PDFBox has no
+  JBIG2 decoder of its own: without Apache's `jbig2-imageio` ImageIO plugin it skips the mask and
+  draws the text layer as nothing, silently, with a `MissingImageReaderException` only in its own
+  log. The plugin is now a runtime dependency of `:file-service-proxy`'s JVM half, and
+  `PdfOcrTest.theJbig2ReaderIsOnTheRuntimeClasspath` pins it. ⚠ The same omission blanked those
+  scans' **thumbnails**, which render through the same PDFBox in the same module. ⚠ Only new
+  thumbnails gain from the plugin: one already made blank is kept, because nothing about the
+  thumbnail's input changed. The Drive desktop viewer (`:drive-shared-ui`) still lacks the plugin
+  (§18.6).
+- With the plugin, **all 14 read**: 0.2 to 2.2 seconds a document on Apple silicon, far inside the
+  60-second budget. A date was found in 10. 24 amounts were found, 2 of them totals, because these
+  scans are mostly letters and contracts, not receipts.
+- **Vision's confidence is rarely low on a clean scan**: 2 pieces of about 2,000 fell below 0.5,
+  and none below `OcrLayout.MIN_CONFIDENCE` (0.3). The threshold costs nothing on these documents.
+  It is for photographed receipts, which this slice does not read.
+- **Misreads.** Of 115 money-like numbers in the OCR text, 3 held a letter that looks like a digit
+  (`O`, `l`, `S`); none of them became an amount, because the amount rules want exactly two decimals
+  and a currency or a price column. The total line that was found reads exactly as printed.
+
+### 18.4 As built
+
+| Piece | Where |
+|---|---|
+| `PageOcr`, `OcrPiece`, `OcrLayout` (CS5-D3) | `:file-service-proxy` `commonMain/PageOcr.kt` |
+| `TextExtraction.Text.kind`, honoured by `readAndExtract` | `TextExtractor.kt` |
+| Per-page fallback, render cap, OCR caps, engine failure → `NotNow` | `PdfBoxTextExtractor` (`ocr = …`) |
+| A mixed PDF's mention text is its text layer (CS5-D10) | `TextExtraction.Text.mentionText` → `DocumentText.Extracted.mentionText` / `mentionsFromPixels` |
+| Rows read from pixels marked; deleted by the mark (CS5-D6) | `AmountMentionWriter.FROM_PIXELS`, `Session.deleteFromPixels` |
+| Vision over FFM, revision 3, accurate, de/en/fr | `:macos-helpers` `MacTextVision`; adapter `VisionPageOcr` |
+| OCR set chosen per walk, re-asked per read (CS5-D5/D7) | `controlDocumentSource(ocrExtractors, ocrAllowed)` |
+| Bound on macOS only, behind FFM and Vision | `PlatformProxyModule` `PLATFORM_OCR_TEXT_EXTRACTORS`; `ProxyModule.ocrTextExtractors()` |
+| Kept only under `TEXT_IN_IMAGES`; deleted on its explicit off (CS5-D6/D7) | `DocumentIndexer.forgetWithdrawnOcrText`, the per-document gate |
+| Hidden from search the moment it is off | `FilesContainingImplementation` (`showOcr`) |
+| The readiness check deletes under the pass's lock, or leaves it to the pass | `DocumentIndexer.readiness` (`single.tryLock()`) |
+| The Models count is read again on either switch | `documentIndexingStates` |
+| The index names and forgets OCR contents | `TextIndex.contentIdsFrom` / `forgetContents` (in-memory and FTS5, `secure_delete`) |
+| The switch, on a Mac only, a document feature | `controlModelsCapabilities`, `DocumentIndexSource.readsTextInImages`, `ModelsScreen` copy |
+
+⚠ **No schema or wire change.** `FileTextMatch.Sources.OCR` existed already, and the extractor stamp
+is a free-form token, so House Rule 9 is not touched. No asset changes either: OCR text is A47
+(the device-local index) and its amounts A48, both under their existing rules (threat model note
+of the same date).
+
+⚠ **A realm-wide off leaves amounts readable until a pass or a readiness check runs on any device
+with the document index.** The search hides OCR text at once; Mia's spend question can still count
+a scan's amount until then. The rows are found by their `+ocr` mark, so any such device deletes
+them, not only the Mac that read them.
+
+### 18.5 What the tests pin
+
+- `OcrLayoutTest`: line grouping by running centre and the taller piece's height, the column gap
+  and its bound, the confidence floor, blank and flat pieces dropped.
+- `PdfOcrTest`: text-layer pages never reach the engine; a scanned page in page order; the
+  letter-or-digit rule; the stamp id; engine failure is `NotNow`; the OCR page cap and budget; the
+  200-DPI render and the long-edge cap; zero-area pages; the JBIG2 reader; a mixed PDF's mention
+  text is its text layer; a scan the engine reads nothing on is not OCR text. ⚠ A page that fails
+  to render is not pinned: no small PDF found makes PDFBox throw there.
+- `MacTextVisionTest`, `VisionScannedPdfTest` (JDK 25, macOS): the real engine over a drawn page and
+  a scanned PDF, the price column read as one line, and the desktop graph binding the Vision reader.
+- `DocumentPassOcrTest`, `FilesContainingOperationTest`, `Fts5TextIndexTest`: both switches; a
+  switch-off mid-pass; device-only off deletes text and keeps mentions; realm-wide off deletes the
+  marked rows from a device whose index never held the scan, and after a device-only off; rows that
+  cannot be tombstoned are tried again; a mixed PDF's unmarked amounts survive a realm-wide off;
+  the readiness check leaves a running pass alone; a switch never set deletes nothing; the search hides OCR hits; FTS5 forgets OCR text from the file.
+- `ContentSearchSeamsTest`: the whole cycle through the real source with a fake engine, a
+  switch-off between walk and read leaving the scan unread while a text file is still read, and
+  the mention text and mark of a scan and of a mixed PDF.
+- `DocumentIndexingStatesTest`: the count is read again when scans are switched off.
+- `ContentSearchWiringTest`, `ModelsSnapshotTest`, `ModelsScreenTextTest`: the binding is guarded
+  and absent off macOS, the switch is offered only where scans are read, and its copy.
+
+### 18.6 What is still not true
+
+- **Photographed receipts are not read.** An image file goes through the photo pass, not the
+  document pass, and gets no text. That is the next CS-5 slice, and where the confidence floor
+  will matter.
+- **No OCR on Android, Linux, Windows or iOS** (CS5-D1). The switch is not offered there.
+- **The Drive desktop viewer** renders a layered scan without its text: `:drive-shared-ui` has
+  PDFBox but not `jbig2-imageio`.
+- **Vision is pinned to revision 3**, which macOS 13 brought. The desktop apps need macOS 14
+  (`tenshu.macosDeploymentTarget`), so every Mac they run on has it; a later revision is a new
+  stamp and reads every scan again.
+- **One page that never finishes is not interrupted**, as in §12: PDFBox renders a page whole.

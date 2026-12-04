@@ -92,6 +92,10 @@ kotlin {
                 // renders a PDF's first page via PDFBox — same dep + version the
                 // drive-shared-ui desktop PDF viewer uses.
                 implementation(libs.pdfbox)
+                // ⚠⚠ A scanner's layered PDF keeps its TEXT as a JBIG2-masked layer over a JPEG
+                // background; without this ImageIO plugin PDFBox draws that layer as nothing, so OCR
+                // sees a blank page and the thumbnail shows no text (`drive-content-search.md` §18).
+                runtimeOnly(libs.jbig2.imageio)
                 // HEIC (and other ImageIO-only formats) at thumbnail-generation
                 // time: `ImageIO.read` has no HEIF plugin, so a HEIC uploaded from
                 // a Mac would otherwise get no thumbnail at all. Compose-free

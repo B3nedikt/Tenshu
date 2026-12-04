@@ -190,6 +190,10 @@ kotlin {
                 // proxy's face adapters and the shared Vision types they implement.
                 implementation(project(":control-shared-proxy"))
                 implementation(project(":inference-service-proxy"))
+                // `VisionScannedPdfTest`: a scanned PDF through PDFBox and Vision, on this JDK 25 for the
+                // same reason (`drive-content-search.md` §18).
+                implementation(project(":file-service-proxy"))
+                implementation(libs.pdfbox)
             }
         }
     }

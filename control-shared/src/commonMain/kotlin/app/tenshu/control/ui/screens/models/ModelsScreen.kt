@@ -480,6 +480,8 @@ internal fun thisDeviceSupportingText(consent: CapabilityConsent): String = when
     consent.realm && consent.device -> "On. Indexes while this device is idle and charging."
     consent.capability == InferenceCapability.TEXT_IN_DOCUMENTS ->
         "Uses this device's battery and storage to index documents here."
+    consent.capability == InferenceCapability.TEXT_IN_IMAGES ->
+        "Uses this device's battery to read scanned documents here."
     else -> "Uses this device's battery and storage to index photos here."
 }
 
@@ -501,13 +503,14 @@ internal fun consentHeadline(capability: InferenceCapability): String = when (ca
     InferenceCapability.FACE_CLUSTERING -> "Group photos by people"
     InferenceCapability.PET_RECOGNITION -> "Recognise your pets"
     InferenceCapability.TEXT_IN_DOCUMENTS -> "Search inside documents"
+    InferenceCapability.TEXT_IN_IMAGES -> "Read scanned documents"
     else -> capability.id
 }
 
 internal fun consentIcon(capability: InferenceCapability): ImageVector = when (capability) {
     InferenceCapability.FACE_CLUSTERING -> Icons.Default.Face
     InferenceCapability.PET_RECOGNITION -> Icons.Default.Pets
-    InferenceCapability.TEXT_IN_DOCUMENTS -> Icons.Default.Description
+    InferenceCapability.TEXT_IN_DOCUMENTS, InferenceCapability.TEXT_IN_IMAGES -> Icons.Default.Description
     else -> Icons.Default.ImageSearch
 }
 
@@ -540,6 +543,14 @@ internal fun featureDescription(capability: InferenceCapability): String = when 
         "Find files in Drive by the words in them: text files, and PDFs on a computer. Each device " +
             "you allow reads the documents stored on it and keeps the index there; it never leaves " +
             "that device. Nothing is downloaded. Turning this off deletes the index."
+    // CS-5a (`drive-content-search.md` §18): offered only on a Mac. ⚠ The amounts found sync, as for
+    // every document (A48), so the copy says so rather than "never leaves".
+    InferenceCapability.TEXT_IN_IMAGES ->
+        "Read the text of scanned PDFs, so Drive and Mia can find them by their words. Each Mac you " +
+            "allow reads the scans stored on it with the Mac's own text recognition and keeps the text " +
+            "in its document index. Amounts found in them sync to your devices, as for other " +
+            "documents. Needs Search inside documents. Nothing is downloaded. Turning this off " +
+            "deletes the text read from scans."
     else -> ""
 }
 
@@ -671,9 +682,12 @@ internal fun documentRowState(state: ModelsUiState): DocumentIndexingState? {
     return documents.takeIf { on || it.indexing }
 }
 
-/** Whether a capability is one of the photo pass's halves — everything but documents. */
+/**
+ * Whether a capability is one of the photo pass's halves — everything but documents. ⚠ Text in
+ * images is the document pass's here: it reads scanned PDFs (`drive-content-search.md` CS5-D4).
+ */
 internal val InferenceCapability.indexesPhotos: Boolean
-    get() = this != InferenceCapability.TEXT_IN_DOCUMENTS
+    get() = this != InferenceCapability.TEXT_IN_DOCUMENTS && this != InferenceCapability.TEXT_IN_IMAGES
 
 /** [indexBarFraction]'s rules, for the document pass: no bar while it waits or walks (`total = 0`). */
 internal fun documentBarFraction(documents: DocumentIndexingState): Float? = when {

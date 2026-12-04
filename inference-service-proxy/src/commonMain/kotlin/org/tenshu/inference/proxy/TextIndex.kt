@@ -138,6 +138,19 @@ interface TextIndex {
     suspend fun unlinkedContentIds(): List<String>
 
     /**
+     * The contents whose text came from [source] (`FileTextMatch.Sources`) — what withdrawing
+     * `TEXT_IN_IMAGES` deletes when it is [TextHit.source]`= ocr` (`drive-content-search.md` CS5-D6).
+     * A content stamped without text has no source.
+     */
+    suspend fun contentIdsFrom(source: String): List<String>
+
+    /**
+     * Drops [contentIds]' text and stamps and **keeps their links**, so the next pass finds each one
+     * unstamped and reads it again. ⚠⚠ Gone from the store, as [forgetUnlinked]'s.
+     */
+    suspend fun forgetContents(contentIds: Collection<String>): Int
+
+    /**
      * Drops everything and makes the index [TextIndexState.Ready] for this build — what a pass
      * does on finding it [TextIndexState.OutOfStep]. ⚠ Not a migration: text indexed under another
      * tokenizer is re-derived, never converted.
@@ -317,6 +330,12 @@ class InMemoryTextIndex : TextIndex {
         dead.forEach { contents.remove(it) }
         dead.size
     }
+
+    override suspend fun contentIdsFrom(source: String): List<String> =
+        lock.withLock { contents.filterValues { it.source == source }.keys.sorted() }
+
+    override suspend fun forgetContents(contentIds: Collection<String>): Int =
+        lock.withLock { contentIds.toSet().count { contents.remove(it) != null } }
 
     override suspend fun rebuild() = lock.withLock { drop() }
 

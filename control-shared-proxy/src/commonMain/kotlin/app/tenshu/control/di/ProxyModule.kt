@@ -91,6 +91,7 @@ import org.tenshu.place.client.placeServiceClientModule
 import org.tenshu.inference.client.inferenceServiceClientModule
 import org.tenshu.file.proxy.TextExtractor
 import org.tenshu.file.proxy.TextExtractors
+import org.tenshu.inference.proxy.hasInferenceConsent
 import org.tenshu.inference.proxy.ContentSearchComponents
 import org.tenshu.inference.proxy.DefaultEmbeddingStore
 import org.tenshu.inference.proxy.AmountMentionWriter
@@ -302,6 +303,20 @@ const val TEXT_INDEX_FILE_NAME = "text-index.db"
  */
 fun org.koin.core.scope.Scope.contentSearchIfIndexedHere(): ContentSearchComponents? =
     getOrNull<TextIndex>()?.let { ContentSearchComponents(index = it, liveDocuments = get()) }
+
+/**
+ * The extractors the document walk uses while `TEXT_IN_IMAGES` is on (`drive-content-search.md`
+ * CS5-D4/D5): every format's, with each one the platform binds under [PLATFORM_OCR_TEXT_EXTRACTORS]
+ * in place of its plain twin. `null` — no scan is ever read — where the platform binds none, or
+ * there is no text index to put the text in.
+ */
+fun org.koin.core.scope.Scope.ocrTextExtractors(): TextExtractors? {
+    if (getOrNull<TextIndex>() == null) return null
+    val ocr = getOrNull<List<TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)).orEmpty()
+    if (ocr.isEmpty()) return null
+    // ⚠ Ahead of the plain set: the first extractor that claims a name reads it.
+    return TextExtractors(ocr + get<TextExtractors>().all)
+}
 
 /** The pass slot the image runner and the document pass share (`drive-content-search.md` §14). */
 fun org.koin.core.scope.Scope.passSlot(): PassExclusion =
@@ -601,11 +616,18 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
     // ⚠⚠ The document counterpart of the media source above, composed HERE for the same reason:
     // the walk and the extractors are `:file-service-proxy`'s, the pass is `:inference-service-proxy`'s,
     // and no service-proxy depends on another. `ContentSearchWiringTest` builds this one.
+    // ⚠ With OCR where the platform binds an engine (CS5-D4, macOS): the walk then reads scans while
+    // `TEXT_IN_IMAGES` is on for the realm and this device.
     single<DocumentSource> {
+        val syncManager = get<SyncManager>()
         controlDocumentSource(
             files = get<FileDatabase>(),
             extractors = get(),
             liveDocuments = get(),
+            ocrExtractors = ocrTextExtractors(),
+            ocrAllowed = { context ->
+                context.hasInferenceConsent(org.tenshu.inference.InferenceCapability.TEXT_IN_IMAGES, syncManager.currentDeviceId)
+            },
         )
     }
 
@@ -664,6 +686,7 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
             runner = get(),
             progress = get(named(DOCUMENT_INDEX_PROGRESS)),
             indexedHere = getOrNull<TextIndex>() != null,
+            readsTextInImages = ocrTextExtractors() != null,
         )
     }
 

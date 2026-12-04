@@ -313,7 +313,9 @@ data class OtherDeviceConsent(
  * - `CONTENT_TAGGING` — the production vocabulary is empty and no registered backend tags, so the
  *   pass would emit nothing (§27; calibration is what adds it).
  * - `QUERY_PLANNING` — no backend implements `classifyIntent`.
- * - `TEXT_IN_IMAGES`, `SPEECH_TO_TEXT` — no backend at all.
+ * - `SPEECH_TO_TEXT` — no backend at all.
+ * - `TEXT_IN_IMAGES` — offered only where the document pass reads scans, by
+ *   [controlModelsCapabilities] (`drive-content-search.md` CS5-D4).
  * ⭐ `TEXT_IN_DOCUMENTS` (`drive-content-search.md` §15): the pass is scheduled on Android and
  * desktop and Drive's search reads it. ⚠ It needs no model, so no download asks for it: the
  * feature screen's switch is the only way on.
@@ -331,6 +333,18 @@ internal val OfferedConsents: List<InferenceCapability> =
         InferenceCapability.PET_RECOGNITION,
         InferenceCapability.TEXT_IN_DOCUMENTS,
     )
+
+/**
+ * [ControlModelsCapabilities], with `TEXT_IN_IMAGES` after the document switch where the document
+ * pass can read scans (`drive-content-search.md` CS5-D4) — Control on macOS. ⚠⚠ Nowhere else: there
+ * the switch would change nothing, which is what [OfferedConsents] refuses.
+ */
+internal fun controlModelsCapabilities(documentIndex: DocumentIndexSource?): ModelsCapabilities =
+    if (documentIndex?.indexedHere == true && documentIndex.readsTextInImages) {
+        ControlModelsCapabilities.copy(features = OfferedConsents + InferenceCapability.TEXT_IN_IMAGES)
+    } else {
+        ControlModelsCapabilities
+    }
 
 /**
  * Control on Android and desktop. ⚠ No cancel and no cellular choice: the in-process downloader
@@ -599,10 +613,10 @@ class ClientModelsRepository(
     private val documentIndex: DocumentIndexSource? = null,
     /** ⚠ The process's, not a screen's: a download goes on, and is followed, with no screen open. */
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    private val consentHalf: ClientModelsConsents = ClientModelsConsents(client, devices, ControlModelsCapabilities.features),
+    private val consentHalf: ClientModelsConsents = ClientModelsConsents(client, devices, controlModelsCapabilities(documentIndex).features),
 ) : ModelsRepository, ModelsConsents by consentHalf {
 
-    override val capabilities: ModelsCapabilities = ControlModelsCapabilities
+    override val capabilities: ModelsCapabilities = controlModelsCapabilities(documentIndex)
 
     override fun lastCoverage(): Flow<IndexCoverage?> = coverage?.coverage ?: flowOf(null)
 
@@ -829,7 +843,7 @@ internal fun pausedOver(
  * index holds and what the last pass could not reach.
  *
  * ⚠⚠ The index is read again whenever a pass starts or ends, a pass reports, or the document
- * consent changes — a withdrawal deletes the index, and a screen still saying "12 documents can be
+ * or scan consent changes — a withdrawal deletes the index, and a screen still saying "12 documents can be
  * searched" over a deleted index would be the lie this section exists to stop.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -838,8 +852,13 @@ internal fun documentIndexingStates(
     consents: Flow<List<CapabilityConsent>>,
 ): Flow<DocumentIndexingState> {
     val documentConsent = consents
-        .map { all -> all.firstOrNull { it.capability == InferenceCapability.TEXT_IN_DOCUMENTS }?.let { it.realm && it.device } }
-        .onStart { emit(null) }
+        // ⚠ Scans too: switching them off deletes their text, and the count with it.
+        .map { all ->
+            listOf(InferenceCapability.TEXT_IN_DOCUMENTS, InferenceCapability.TEXT_IN_IMAGES).map { capability ->
+                all.firstOrNull { it.capability == capability }?.let { it.realm && it.device }
+            }
+        }
+        .onStart { emit(emptyList()) }
         .distinctUntilChanged()
     val running = source.progress.map { it != null }.distinctUntilChanged()
     val reread = combine(running, source.lastPass, documentConsent) { _, last, _ -> last }

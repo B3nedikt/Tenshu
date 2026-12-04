@@ -168,6 +168,9 @@ internal class FilesContainingImplementation(
             )
         }
 
+        // ⚠⚠ Text read out of pixels is shown only while `TEXT_IN_IMAGES` is on (CS5-D6): a switch-off
+        // hides it at once, before the pass that deletes it has run.
+        val showOcr = executionContext.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, deviceId)
         val out = ArrayList<FileTextMatch>(limit)
         var offset = 0
         // ⚠ Asked best-first a page at a time and stopped once the cap is full, so a hit whose
@@ -182,6 +185,7 @@ internal class FilesContainingImplementation(
                 // carries another `contentId`; quoting the old text for it would show words the
                 // file no longer holds — or, after a delete and a re-create, never held.
                 if (live[path] != hit.contentId) continue
+                if (hit.source == FileTextMatch.Sources.OCR && !showOcr) continue
                 out += FileTextMatch.create(
                     context = executionContext.context,
                     filePath = path,

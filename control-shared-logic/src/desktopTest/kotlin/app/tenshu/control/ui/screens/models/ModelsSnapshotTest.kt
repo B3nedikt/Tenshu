@@ -218,4 +218,28 @@ class ModelsSnapshotTest {
         assertTrue(InferenceCapability.FACE_CLUSTERING in OfferedConsents)
         assertEquals(OfferedConsents, ModelsUiState(ControlModelsCapabilities).consents.map { it.capability })
     }
+
+    /**
+     * ⚠⚠ `drive-content-search.md` CS5-D4: text in images is offered exactly where the document pass
+     * reads scans (Control on macOS), and nowhere a switch would change nothing.
+     */
+    @Test
+    fun textInImages_isOfferedOnlyWhereScansAreRead() {
+        fun source(indexed: Boolean, scans: Boolean) = object : app.tenshu.control.inference.DocumentIndexSource {
+            override val indexedHere = indexed
+            override val readsTextInImages = scans
+            override val progress = kotlinx.coroutines.flow.MutableStateFlow<app.tenshu.control.inference.IndexPassPosition?>(null)
+            override val lastPass = kotlinx.coroutines.flow.MutableStateFlow<app.tenshu.control.inference.LastDocumentPass?>(null)
+            override suspend fun standing(): app.tenshu.control.inference.DocumentIndexStanding? = null
+        }
+        val text = InferenceCapability.TEXT_IN_IMAGES
+        assertFalse(text in OfferedConsents)
+        assertFalse(text in ControlModelsCapabilities.features)
+        assertEquals(OfferedConsents + text, controlModelsCapabilities(source(indexed = true, scans = true)).features)
+        assertEquals(ControlModelsCapabilities, controlModelsCapabilities(source(indexed = true, scans = false)))
+        assertEquals(ControlModelsCapabilities, controlModelsCapabilities(source(indexed = false, scans = true)))
+        assertEquals(ControlModelsCapabilities, controlModelsCapabilities(null))
+        // Everything else about the screen is Control's as it was.
+        assertEquals(ControlModelsCapabilities.copy(features = OfferedConsents + text), controlModelsCapabilities(source(indexed = true, scans = true)))
+    }
 }
