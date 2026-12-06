@@ -8,7 +8,7 @@ package org.tenshu.sync.proxy
  * instead of constructing a fresh `SyncProcessor` (whose default
  * `TombstoneRegistry` re-registers itself as a `DataObserver` on every
  * call — accumulating observers across calls and racing with in-flight
- * `observerRegistry` iterations in `ExecutionContext.saveData`).
+ * `ObserverRegistry` dispatches in `ExecutionContext.saveData`).
  *
  * Same shape as [org.tenshu.sync.common.TombstoneEmitterHolder] — the
  * Koin singleton for `OnDemandResolutionImpl` is constructed before

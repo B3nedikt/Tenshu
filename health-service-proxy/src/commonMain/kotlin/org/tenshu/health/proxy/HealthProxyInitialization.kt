@@ -10,6 +10,7 @@ import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.Projection
 import org.tenshu.core.common.proxy.WriteOrigin
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.entity.DataId
@@ -56,24 +57,42 @@ fun ExecutionContext.initHealthService(
 ) {
     installRelationMaintainer()
 
+    // The two rollups are store-wide, one copy per proxy (`core-session-proxy-context.md` SC1a):
+    // each reads through the proxy caller and writes the store directly, so it belongs to no
+    // session, and a sample or workout saved through any session, or by ingest, reaches it once.
+    val store = proxy
+
     // The import-run retention cap (`fit-data-sources-restructure.md` D8). A run log is the one
     // health relation that grows on a *schedule* rather than with the user's data, so it is the
     // one that needs a ceiling.
-    addDataObserver(ImportRunRetentionObserver(this, tombstoneEmitterHolder))
+    // Store-wide too (SC1b): a run saved through any session or the proxy caller is capped once. It
+    // trims through the proxy caller; the trim reaches peers through the tombstone emitter, and a
+    // run references no content, so no session's `SyncObserver` needs to see the delete.
+    store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is ImportRunRetentionObserver },
+        create = { ImportRunRetentionObserver(store.caller, tombstoneEmitterHolder) },
+    )
 
     // The latest-per-metric rollup (fit-read-scaling.md Ph3/4): maintained on every
     // HealthSample save — local writes AND sync-arriving rows both pass through the
     // observer — plus a one-shot derive for stores that already held samples before
     // the rollup shipped.
-    val latestSampleMaintainer = LatestSampleMaintainer(this)
-    addDataObserver(latestSampleMaintainer)
+    val latestSampleMaintainer = store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.RELATION_MAINTENANCE,
+        present = { it is LatestSampleMaintainer },
+        create = { LatestSampleMaintainer(store.caller) },
+    ) as LatestSampleMaintainer
     latestSampleMaintainer.backfillIfEmpty()
 
     // The per-activity workout rollup (fit-read-scaling.md Ph3/4). Same shape as the
     // latest-per-metric rollup above, and the same reason: counting by grouping the whole
     // workout history is the read that stopped completing after a full history import.
-    val workoutActivityRollupMaintainer = WorkoutActivityRollupMaintainer(this)
-    addDataObserver(workoutActivityRollupMaintainer)
+    val workoutActivityRollupMaintainer = store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.RELATION_MAINTENANCE,
+        present = { it is WorkoutActivityRollupMaintainer },
+        create = { WorkoutActivityRollupMaintainer(store.caller) },
+    ) as WorkoutActivityRollupMaintainer
     workoutActivityRollupMaintainer.deriveIfStale()
 }
 

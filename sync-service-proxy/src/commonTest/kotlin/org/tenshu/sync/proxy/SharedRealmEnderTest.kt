@@ -90,8 +90,8 @@ class SharedRealmEnderTest {
         val deletions = mutableListOf<Pair<String, WriteOrigin>>()
 
         init {
-            context.addDataObserver(SharedRealmEndObserver(context, registry))
-            context.addDataObserver(object : DataObserver {
+            context.proxy.observerRegistry.add(SharedRealmEndObserver(context, registry))
+            context.proxy.observerRegistry.add(object : DataObserver {
                 override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
                 override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
                     (dataId as? DataId.StringDataId)?.let { deletions += it.type.get() to origin }

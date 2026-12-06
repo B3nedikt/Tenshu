@@ -15,7 +15,7 @@
 //   - No em dash in the copy (the maintainer's rule for public text).
 //
 // English is the source; German and French are translations nobody has read yet (`reviewed: false`).
-import { NEEDS_CONTROL, PLATFORMS, PLATFORM_COPY, everyDeviceLine, platformOffer, type AppPlatform, type PlatformApp } from './platforms.ts'
+import { NEEDS_CONTROL, PLATFORMS, PLATFORM_COPY, everyDeviceLine, platformOffer, type AppPlatform, type PlatformApp, type Releases } from './platforms.ts'
 import { PRICING_NEUTRAL_URL } from './pricing.ts'
 
 export interface ParityRow {
@@ -1753,7 +1753,7 @@ export const BUTTON_PRIMARY = `${BUTTON} bg-primary text-on-primary hover:opacit
 const BUTTON_SOON = `${BUTTON} border border-dashed border-line text-text-3`
 const SWITCH_LINK =
   'flex min-h-10 w-full items-center justify-center rounded-md px-1.5 text-sm font-medium text-text-2 hover:bg-surface-2 aria-[current=page]:bg-primary aria-[current=page]:text-on-primary sm:px-3'
-/** One line down to a 375px phone: the five share the row, each as wide as its name needs. */
+/** One line down to a 375px phone: the six share the row, each as wide as its name needs. */
 const SWITCH_LIST = 'flex w-full gap-0.5 rounded-lg border border-line bg-surface p-1 sm:inline-flex sm:w-auto sm:gap-1'
 
 /** The switch's links; [selected] is marked current. Each is the platform's own page, so it works without JavaScript. */
@@ -1766,9 +1766,9 @@ function platformLinks(set: AppPageSet, lang: string, selected: AppPlatform | nu
 }
 
 /** What a platform's panel offers: its one action, and what to know before taking it. */
-function platformPanel(set: AppPageSet, lang: string, platform: AppPlatform, shown: boolean): string {
+function platformPanel(set: AppPageSet, lang: string, platform: AppPlatform, shown: boolean, releases: Releases): string {
   const copy = PLATFORM_COPY[lang]!
-  const offer = platformOffer(set.app, platform)
+  const offer = platformOffer(set.app, platform, releases)
   const action = offer.href
     ? `<a class="${BUTTON_PRIMARY}" href="${escape(offer.href)}"${offer.href.startsWith('https:') ? ' rel="noopener"' : ''}>${escape(copy.get[offer.channel])}</a>`
     : `<span class="${BUTTON_SOON}">${escape(copy.soon[offer.channel])}</span>`
@@ -1792,12 +1792,12 @@ function platformPanel(set: AppPageSet, lang: string, platform: AppPlatform, sho
  * whose inline script (appPageHtml, after the carousel) selects the visitor's own system before the
  * first paint.
  */
-function platformBlock(set: AppPageSet, lang: string, platform: AppPlatform | null): string {
+function platformBlock(set: AppPageSet, lang: string, platform: AppPlatform | null, releases: Releases): string {
   const selected = platform ?? DEFAULT_PLATFORM
   return [
     `<div class="app-hero__fill mt-8" data-platforms${platform ? '' : ' data-platform-auto'}>`,
     `<nav aria-label="${escape(PLATFORM_COPY[lang]!.switchLabel)}"><ul class="${SWITCH_LIST}">${platformLinks(set, lang, selected)}</ul></nav>`,
-    ...PLATFORMS.map((p) => platformPanel(set, lang, p, p === selected)),
+    ...PLATFORMS.map((p) => platformPanel(set, lang, p, p === selected, releases)),
     '</div>',
   ].join('')
 }
@@ -1863,6 +1863,7 @@ export function appPageHtml(
   hero: { readonly carousel: string; readonly icon: { readonly light: string; readonly dark: string } | null; readonly frameNote: string },
   platform: AppPlatform | null,
   platformScript: string,
+  releases: Releases,
 ): string {
   const link = 'text-primary underline underline-offset-4'
   const card = 'rounded-2xl border border-line bg-surface p-6 sm:p-8'
@@ -1894,7 +1895,7 @@ export function appPageHtml(
     `<h1 id="app-heading" class="min-w-0 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">${escape(page.heading[0])}<br>${escape(page.heading[1])}</h1>`,
     '</div>',
     `<p class="app-hero__fill mt-6 text-lg text-text-2">${escape(page.lede)}</p>`,
-    platformBlock(set, lang, platform),
+    platformBlock(set, lang, platform, releases),
     '</div>',
     `<div class="app-hero__shots">${hero.carousel}</div>`,
     platform ? '' : `<script>${platformScript}</script>`,
@@ -1906,7 +1907,7 @@ export function appPageHtml(
     ...page.parity.map(
       (row) =>
         `<li class="flex gap-3 rounded-xl border border-line bg-surface p-5">${ICONS[row.status].replace('{label}', escape(row.status === 'yes' ? page.availableLabel : row.status === 'soon' ? page.notYetLabel : page.notPartLabel))}` +
-        `<div><p class="font-semibold text-text">${escape(row.title)}</p><p class="mt-1 text-sm text-text-2">${escape(row.availability ? everyDeviceLine(set.app, lang) : row.detail)}</p></div></li>`,
+        `<div><p class="font-semibold text-text">${escape(row.title)}</p><p class="mt-1 text-sm text-text-2">${escape(row.availability ? everyDeviceLine(set.app, lang, releases) : row.detail)}</p></div></li>`,
     ),
     '</ul>',
     '</section>',

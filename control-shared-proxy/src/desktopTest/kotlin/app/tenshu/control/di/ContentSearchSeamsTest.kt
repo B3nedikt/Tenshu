@@ -703,7 +703,9 @@ class ContentSearchSeamsTest {
             bytes,
             plain,
             fileLiveDocuments,
-            ocrExtractors = TextExtractors(listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = engine)) + plain.all),
+            ocrExtractors = TextExtractors(
+                listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = engine), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(engine)) + plain.all,
+            ),
             ocrAllowed = allowed,
         )
     }
@@ -780,5 +782,37 @@ class ContentSearchSeamsTest {
         assertTrue("45,90" in mixed.text, mixed.text)
         assertFalse(mixed.mentionsFromPixels)
         assertTrue("12.00" in mixed.mentionText && "45,90" !in mixed.mentionText, mixed.mentionText)
+    }
+
+    /** A small PNG: what the engine is handed is the fake's business; this is only something to decode. */
+    private fun photoPng(): ByteArray =
+        java.io.ByteArrayOutputStream().also {
+            javax.imageio.ImageIO.write(java.awt.image.BufferedImage(200, 100, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", it)
+        }.toByteArray()
+
+    /**
+     * ⚠⚠ CS-5b through the real seam: an image is a document only while text in images is on, and
+     * its amounts then need a total (CS5-D13).
+     */
+    @Test
+    fun anImageIsWalkedOnlyWhileTextInImagesIsOn_andItsAmountsNeedATotal() = runTest {
+        val device = Device(this)
+        device.seed()
+        device.upload("receipt.jpg", photoPng())
+        val source = device.ocrSource()
+
+        assertEquals(emptyList(), source.walk(device.control).documents.map { it.filePath })
+
+        device.write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
+        device.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = thisDevice)
+        val photo = source.walk(device.control).documents.single()
+        assertEquals("/docs/receipt.jpg", photo.filePath)
+        val read = assertIs<DocumentText.Extracted>(photo.text())
+        assertEquals(FileTextMatch.Sources.OCR, read.source)
+        assertTrue(read.mentionsNeedATotal && read.mentionsFromPixels, "$read")
+
+        val pass = device.indexer.index(device.control, source.walk(device.control))
+        assertEquals(1, pass.indexed, pass.summaryLine())
+        assertEquals("/docs/receipt.jpg", device.search("marmalade").single().filePath.get())
     }
 }

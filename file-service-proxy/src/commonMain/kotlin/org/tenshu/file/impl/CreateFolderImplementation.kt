@@ -89,7 +89,7 @@ internal class CreateFolderImplementation(
         // this one observer-triggering save. The previous explicit
         // `addDataToArray` was a workaround for the case where observers
         // didn't fire on `ProxyGateway`-wrapped contexts; that's fixed at
-        // the `ExecutionContext` layer (shared `observerRegistry`), so the
+        // the `ExecutionContext` layer (the proxy's one registry), so the
         // workaround now produces duplicate entries.
         executionContext.saveData(folderEntity)
 

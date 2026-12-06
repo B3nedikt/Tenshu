@@ -82,9 +82,9 @@ class SelfEchoRedundancySystemTest {
             pair(system, host, joiner)
 
             val probe = FileSaveProbe()
-            host.executionContext.addDataObserver(probe)
+            host.executionContext.proxy.observerRegistry.add(probe)
             val joinerProbe = FileSaveProbe()
-            joiner.executionContext.addDataObserver(joinerProbe)
+            joiner.executionContext.proxy.observerRegistry.add(joinerProbe)
 
             // The host's own write. Its echo comes back from the relay, but is refused, so it cannot be
             // waited for: the joiner writes `peer.txt` only once it holds `own.txt`, which places the

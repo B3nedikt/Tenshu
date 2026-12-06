@@ -8,6 +8,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.tenshu.core.common.proxy.Session
 import org.tenshu.core.common.util.bestEffort
 import org.tenshu.sync.BackgroundTask
 
@@ -45,6 +46,12 @@ class TaskRegistry(
         var leaseExpiresAtMs: Long,
         /** A constituent call arrived marked user-started ([markUserInitiated]). Sticky. */
         var userInitiated: Boolean = false,
+        /**
+         * The session that registered the task last, whose part of the sync observer holds its lane
+         * (`core-session-proxy-context.md` SC-D4: lanes are keyed by session and lane id). `null`
+         * for a task no app registered.
+         */
+        var session: Session? = null,
     )
 
     private val mutex = Mutex()
@@ -81,7 +88,12 @@ class TaskRegistry(
         }
     }
 
-    suspend fun register(taskId: String, specType: String): TaskRow =
+    /**
+     * Registers [taskId] for [session], the session whose operations stage into its lane. A re-register
+     * (the app restarted and its task is registered again) records the new session: `RegisterTask`
+     * opens the lane on that session's part, so that is where the sweep must close it.
+     */
+    suspend fun register(taskId: String, specType: String, session: Session? = null): TaskRow =
         mutex.withLock {
             rows.getOrPut(taskId) {
                 TaskRow(
@@ -89,8 +101,10 @@ class TaskRegistry(
                     specType = specType,
                     state = BackgroundTask.States.RUNNING,
                     leaseExpiresAtMs = nowMs() + leaseMs,
+                    session = session,
                 )
             }.also {
+                it.session = session
                 it.leaseExpiresAtMs = nowMs() + leaseMs
                 refreshActiveCount()
             }
@@ -121,26 +135,29 @@ class TaskRegistry(
      * and return their ids — the caller closes each task's sync lane
      * (auto-checkpointing its staged deltas).
      */
-    suspend fun sweepExpired(now: Long = nowMs()): List<String> = mutex.withLock {
+    suspend fun sweepExpired(now: Long = nowMs()): List<String> = sweepExpiredRows(now).map { it.taskId }
+
+    /** [sweepExpired], returning the rows, so the caller knows each task's [TaskRow.session]. */
+    suspend fun sweepExpiredRows(now: Long = nowMs()): List<TaskRow> = mutex.withLock {
         val expired = rows.values.filter {
             it.state == BackgroundTask.States.RUNNING && it.leaseExpiresAtMs <= now
         }
         expired.forEach { it.state = BackgroundTask.States.FAILED }
         if (expired.isNotEmpty()) refreshActiveCount()
-        expired.map { it.taskId }
+        expired
     }
 
     /**
      * Self-contained sweep ticker (no `SyncScheduler` coupling): checks every
-     * [leaseMs]/2 and hands expired task ids to [onExpired] (production:
-     * `SessionSyncObservers.closeLane`). Started by `initSyncService`.
+     * [leaseMs]/2 and hands each expired task's id and registering session to [onExpired]
+     * (production: `SyncObserver.closeLaneOf`). Started by `initSyncService`.
      */
-    fun startLeaseSweep(scope: CoroutineScope, onExpired: suspend (String) -> Unit) {
+    fun startLeaseSweep(scope: CoroutineScope, onExpired: suspend (taskId: String, session: Session?) -> Unit) {
         scope.launch {
             while (isActive) {
                 delay(leaseMs / 2)
-                sweepExpired().forEach { taskId ->
-                    bestEffort("TaskRegistry -> expiring a lease") { onExpired(taskId) }
+                sweepExpiredRows().forEach { row ->
+                    bestEffort("TaskRegistry -> expiring a lease") { onExpired(row.taskId, row.session) }
                 }
             }
         }

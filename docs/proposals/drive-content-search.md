@@ -1,15 +1,16 @@
 # Drive content search — finding a file by what is in it
 
 **Status:** v0.4 — **CS-0 and CS-1 built (2026-12-01), on Android and desktop; of CS-2, the
-desktop PDF reader only (§12). ⭐ The document pass is scheduled on Android and desktop (§14);
+PDF readers on desktop (§12), on Android 15 and later (§20) and on iOS (§21, Drive's own index; search and the switch in Drive, §22). ⭐ The document pass is scheduled on Android and desktop (§14);
 ⭐ **Search inside documents is live on Android and desktop (§15):** Control offers the switch and
 Drive's search shows documents that contain the query.** ⭐ **CS-5a (§18): on macOS, scanned PDFs are
-read with Vision under `TEXT_IN_IMAGES`.**
+read with Vision under `TEXT_IN_IMAGES`; CS-5b (§19): images too, and a photographed receipt's
+amounts count.**
 CS-0 (as-built §11): Drive's search shows pictures that look like the query, from the index Photos
 already built. CS-1 (as-built §10): the device-local text pipeline. ⚠⚠ **The text pipeline works
 and no device runs it**: the document pass has no production call site (§10.5) and no screen
-offers the switch, so on a shipped build `filesContaining` refuses. ⚠ iOS has no index and answers
-`noIndex` (§10.7). Decisions CS-D1…CS-D10 are still recommendations awaiting the maintainer — CS-1
+offers the switch, so on a shipped build `filesContaining` refuses. ⚠ On iOS only Drive's graph has
+an index (§21); every other app's answers `noIndex`. Decisions CS-D1…CS-D10 are still recommendations awaiting the maintainer — CS-1
 implements D1, D2, D3, D7 and D8 as written, and D6 (synced text) not at all; §8 lists what is
 still unverified. Written after reading the as-built Photos index
 ([`inference-service.md`](inference-service.md) §16, §26, §32, §34).
@@ -112,7 +113,7 @@ throw that ends it. A file that fails is stamped so it is not retried every twel
 |---|---|---|
 | Desktop (JVM: macOS, and Linux/Windows when they ship) | Apache PDFBox `PDFTextStripper` | Already a dependency for PDF rendering. Pure JVM, so Linux costs nothing extra |
 | iOS | PDFKit (`PDFPage.string`) | Already linked for the PDF viewer |
-| Android, API 35+ | `PdfRenderer.Page.getTextContents()` | Framework API, no bytes added |
+| Android, API 35+ | `PdfRenderer.Page.getTextContents()` | Framework API, no bytes added. ✅ Built, §20 |
 | Android, API 30–34 | `PdfRendererPreV` | ⚠ Needs SDK extension 13; availability of the text call there is **unverified** (§8) |
 | Android, API 24–29 | none | Served by synced text (CS-D6), or PdfBox-Android if §8's spike justifies it |
 
@@ -239,10 +240,10 @@ Amend [`threat-model.md`](../sync/threat-model.md) in the slice that creates eac
 |---|---|---|
 | **CS-0** ✅ *built, §11* | Drive search merges `photosLike` hits; unavailable reasons as a hint | The three-section result UI, with zero new indexing |
 | **CS-1** ✅ *built, §10 — ⚠ the pass is not scheduled* | `TEXT_IN_DOCUMENTS`, plain-text extractor, the local index, the op, the pass | The whole pipeline, with a fake extractor first — the IN-4b method |
-| **CS-2** ◐ *desktop reader built, §12* | PDF text layer on desktop, iOS and Android 35+; Mia's plan and grant | Real documents; the first measured throughput and text sizes |
+| **CS-2** ◐ *desktop and Android 15+ readers built, §12, §20* | PDF text layer on desktop, iOS and Android 35+; Mia's plan and grant | Real documents; the first measured throughput and text sizes |
 | **CS-3** | The synced text derivative + threat-model amendment | A phone searches a PDF it never downloaded |
 | **CS-4** | OOXML / ODF extraction | Office documents, one `commonMain` implementation |
-| **CS-5** ◐ *scanned PDFs on macOS built, §18* | OCR: iOS and macOS first, then a model for the rest | `TEXT_IN_IMAGES` finally has a backend |
+| **CS-5** ◐ *scanned PDFs and images on macOS built, §18–§19* | OCR: iOS and macOS first, then a model for the rest | `TEXT_IN_IMAGES` finally has a backend |
 
 CS-1 before CS-3 on purpose: device-local first makes the pipeline observable before a wire
 artifact exists. ⚠ CS-3 adds a derivative to `File`; run `SchemaShapeBaselineEnforcementTest` and
@@ -296,7 +297,7 @@ the `OssLicences*` tests in `:control-desktop` are the gate that must end up agr
 ## 8. Unverified, and owed before the slice that depends on it
 
 - **CS-2:** does `PdfRendererPreV.Page.getTextContents()` exist on API 30–34 with SDK extension
-  13, and how many devices carry that extension?
+  13, and how many devices carry that extension? ⚠ Still untried after §20, which binds API 35+ only.
 - ~~**CS-1:** is `androidx.sqlite:sqlite-bundled` built with FTS5, and with the `trigram` tokenizer?~~
   **Yes, on the desktop JVM** (§10.1). ⚠ Still unverified: the same question **on an Android
   device** (the AAR's `.so` files, indicated but not run), and for **iOS's vendored amalgamation**.
@@ -564,6 +565,10 @@ line, one empty step and a baseline regeneration then.
 entry reshapes nothing. It was inserted second, not first: `entries.first()` is read by a test.
 
 ### 10.7 iOS: no index, and the op says so
+
+> ⚠ **Superseded by §21 (2026-12-05):** Drive's graph now binds an index; every other iOS app's
+> still answers `noIndex` as below. The reset named in the second paragraph no longer exists: §21.3
+> says what clears the index instead.
 
 No iOS graph binds a `TextIndex`. The op is registered there like everywhere and answers
 **`noIndex`** — *"This device has no full-text index"* — on every call that asks for something;
@@ -952,8 +957,8 @@ resulting set for a `.pdf`.
 ### 12.4 What is still not true
 
 - ⚠⚠ **Still no device runs the pass** (§10.5), so this reads no user's PDF yet.
-- ⚠⚠ **Desktop only.** iOS (PDFKit) and Android (the framework text call on API 35+, unverified
-  below that — §8) have no PDF reader; on those platforms a PDF is not a document at all.
+- ⚠⚠ **Not every platform.** Android 15 and later reads PDFs since §20; iOS (PDFKit) has
+  none, and neither has Android before 15, so on those a PDF is not a document at all.
 - ⚠ **No real-world PDF has been through it.** Every test document is PDFBox's own output. Text a
   real producer encodes badly (a missing `ToUnicode` map), right-to-left and CJK text, and
   two-column layouts under `sortByPosition` are unmeasured — and so are throughput and extracted
@@ -1098,7 +1103,7 @@ user battery for nothing, and a search with no switch would only ever say "switc
   feature screen's ordinary device list. Its description says what the other switches say — where
   the work and the index are, that the index never leaves the device — plus that nothing is
   downloaded, since this feature has no model. ⚠ It names what this build reads: text files, and
-  PDFs on a computer.
+  PDFs on a computer or on Android 15 and later (§20).
 - **Drive's search shows "Documents that mention this"**, under names and pictures, each row with
   the passage as its subline (CS-D10). `DocumentTextSource` is `PictureSearchSource`'s twin — a seam
   with no default, `NotBuiltHere` on iOS — over `filesContaining`, with the rows from
@@ -1562,9 +1567,7 @@ them, not only the Mac that read them.
 
 ### 18.6 What is still not true
 
-- **Photographed receipts are not read.** An image file goes through the photo pass, not the
-  document pass, and gets no text. That is the next CS-5 slice, and where the confidence floor
-  will matter.
+- ~~Photographed receipts are not read.~~ Read since CS-5b (§19).
 - **No OCR on Android, Linux, Windows or iOS** (CS5-D1). The switch is not offered there.
 - **The Drive desktop viewer** renders a layered scan without its text: `:drive-shared-ui` has
   PDFBox but not `jbig2-imageio`.
@@ -1572,3 +1575,432 @@ them, not only the Mac that read them.
   (`tenshu.macosDeploymentTarget`), so every Mac they run on has it; a later revision is a new
   stamp and reads every scan again.
 - **One page that never finishes is not interrupted**, as in §12: PDFBox renders a page whole.
+
+## 19. CS-5b — Text in images, and photographed receipts (2026-12-04)
+
+The same switch, `TEXT_IN_IMAGES`, now reads images as well as scans: a photographed receipt, a
+screenshot, a photo of a letter. Their text is searchable in Drive and Mia, and a receipt's total
+counts in Mia's spend question. macOS only, as CS-5a (CS5-D1).
+
+### 19.1 Decisions
+
+- **CS5-D12 — A photo's lines are levelled before they are read.** A receipt is rarely
+  photographed straight, and Vision's boxes are axis-aligned: at 2° the price at the right end of
+  a 700-pixel line sits 24 pixels below its words, past `OcrLayout`'s same-line tolerance, and
+  the item and its price became two lines. Vision's own corner points cannot say how far the page
+  is turned: on a drawn receipt at 2° (a slope of 0.035) its words reported slopes from −0.004 to
+  0.021. So `OcrLayout` searches for the tilt. It tries slopes up to ±0.1 (about 6°) in steps of
+  0.002 and keeps the one that gives the fewest lines, the flattest on a tie. ⚠ A tilt is kept
+  only when it joins at least **two** lines more than level does (`MIN_JOINS`). One join is what
+  a wrong tilt also makes, of a heading on the left and a date lower down on the right. Scanned
+  PDF pages are levelled the same way.
+- **CS5-D13 — Every image's text is searchable; only a receipt's amounts count.** An image's
+  amounts are written only when the rules find a **total** among them
+  (`TextExtraction.Text.mentionsNeedATotal`, honoured in `AmountMentionWriter.replace`). A price
+  on a shop sign in a holiday photo, or in a screenshot of a web shop, is not money spent. When an
+  image read again no longer has a total, the rows an earlier read wrote are forgotten, not left.
+  Rows that are written carry the `+ocr` mark, so the realm-wide off of CS5-D6 deletes them too.
+- **CS5-D14 — Images go through the document pass, not the photo pass.** `ImageOcrTextExtractor`
+  joins the OCR extractor set beside the PDF reader. Consent per walk and per read (CS5-D5/D7),
+  the stamp, the `source = ocr` index rows, the withdrawal (CS5-D6), the search filter and the
+  mention marks are then all the ones already built. ⚠⚠ **No plain extractor claims an image**,
+  so a walk without the switch does not list images at all. Their index links then stay: the
+  reconcile's second proof (`stillLive`) finds the files alive, and nothing is forgotten. The cost
+  is one liveness read per such link on each complete pass while the switch is off. ⚠⚠ **So
+  `TextIndex.forgetContents` empties a content's row and never drops it.** Nothing outside OCR
+  reads an image again to put the row back, and the reconcile finds an orphan only by its row. A
+  receipt switched off on one device and then deleted would otherwise keep its synced amounts in
+  the realm for good.
+- **CS5-D15 — Bounded before it is decoded.** Images are parsed from files the user did not
+  author, in the proxy. A file over 32 MiB is refused, and so is an image whose header declares
+  more than 60 megapixels, before any decode. HEIC has no ImageIO reader to ask, so macOS decodes
+  it in its own process and the decoded size is checked after. The engine reads the image grey on
+  white (a transparent PNG's dark text would otherwise be black on black), with its long edge at
+  most 3000 pixels, never enlarged. ⚠ ImageIO reads through an in-memory stream, here and in
+  `JvmImageDecoder`: its default caches a stream to a temporary file, and these are decrypted bytes.
+- **CS5-D16 — The layout is part of every OCR stamp.** `OcrLayout.VERSION` (2: levelling) is in
+  both OCR readers' ids, so a change to how pieces become lines reads every document read from
+  pixels again. Scans read under CS-5a's unlevelled layout are read once more.
+
+### 19.2 Measured
+
+- **Cost, on 52 images in a Downloads folder (2026-12-04):** a decode took 5 to 330 ms (the 6560 ×
+  3696 camera photos were the slowest), and Vision 15 to 330 ms, most under 80. Most of them had no
+  text at all: 42 of 52 gave Vision nothing. A one-time read of a 10,000-photo library is then
+  roughly 30 to 60 minutes of idle charging time, and nothing after: each image is stamped.
+- **None of those 52 was a receipt**, so precision on real receipts is **not measured** (§19.5).
+  The receipt evidence is a drawn slip in `VisionScannedPdfTest`. Vision read it whole at every
+  tilt from −5° to 5° once levelled. Unlevelled, its item and price lines split from 2°. At one
+  geometry, Vision did not return a price at all, which levelling cannot fix.
+
+### 19.3 As built
+
+| Piece | Where |
+|---|---|
+| The image reader, its bounds, engine failure → `NotNow` | `:file-service-proxy` `jvmMain/ImageOcrTextExtractor` |
+| Levelling (CS5-D12) | `OcrLayout.skewOf`, `MAX_SKEW`, `SKEW_STEP`, `MIN_JOINS` |
+| The layout in the stamp (CS5-D16) | `OcrLayout.VERSION` in `ImageOcrTextExtractor.id`, `PdfBoxTextExtractor.id` |
+| A forgotten content keeps an empty row (CS5-D14) | `TextIndex.forgetContents`, in-memory and FTS5 |
+| Receipts only count (CS5-D13) | `TextExtraction.Text.mentionsNeedATotal` → `IndexText` → `DocumentText.Extracted` → `AmountMentionWriter.replace(onlyWithATotal)` |
+| Bound on macOS beside the PDF reader | `PlatformProxyModule` `PLATFORM_OCR_TEXT_EXTRACTORS` |
+| The switch's copy: "Read text in scans and images" | `ModelsScreen`, `ModelFeatureScreen` |
+
+⚠ No schema or wire change, and no new asset: as CS-5a.
+
+### 19.4 What the tests pin
+
+- `ImageOcrTest`: the formats, OCR text that needs a total, no text is not OCR text, the grey
+  long-edge cap and no enlarging, engine failure `NotNow`, a refused file, too many pixels refused
+  before the decode and after it, a transparent image read on white, the stamp and its layout.
+- `OcrLayoutTest`: a tilted page levelled either way, a tilt past the bound left alone, a single
+  join not taken for a tilt, a level page kept level.
+- `DocumentPassOcrTest`: a receipt's amounts written and marked, a holiday photo's not but its
+  text searchable, a photo that stops reading as a receipt losing its rows, a receipt switched off
+  on this device and then deleted having its rows forgotten (`Fts5TextIndexTest` pins the kept row).
+- `ContentSearchSeamsTest`: an image is walked only while the switch is on, through the real
+  source, and its amounts then need a total.
+- `VisionScannedPdfTest` (JDK 25, macOS): a drawn receipt photo, 2° askew, read by Vision with its
+  total found; the desktop graph binds the image reader and the walk's set hands it a `.HEIC`.
+
+### 19.5 What is still not true
+
+- **Not measured on real receipt photos.** The 0.3 confidence floor and `MIN_JOINS` are set from
+  scans and a drawn slip. A folder of real receipts is the measurement that should come first if
+  totals turn up wrong or missing.
+- **A receipt photographed at more than about 6°** is not levelled; nor is a crumpled one, whose
+  lines curve.
+- **A photo without a total word** (a card terminal slip that prints only the amount) counts
+  nothing. Its text is still searchable.
+- **No OCR off macOS** (CS5-D1).
+- **A HEIC that macOS fails to decode is stamped unreadable**, a timeout included:
+  `MacImageDecoder` answers `null` for both. And a decode helper that hangs holds the pass, as it
+  already could for a thumbnail.
+- **The post-decode pixel check guards nothing in production today.** The HEIC helper already
+  caps its output at 4096 pixels. And the bound is loose: a 59-megapixel JPEG decodes to about
+  240 MB, twice that if EXIF turns it. An image that cannot fit is `NotNow` on every pass.
+- **A device that reads less wins.** A read that finds no total forgets the content's rows
+  realm-wide, even if another Mac's read found one. A re-read that comes back blank writes
+  nothing, so it leaves earlier rows.
+- **Two columns offset by about half a line** may be levelled into joined lines. Not seen on a
+  real page.
+- **The in-memory ImageIO stream is not pinned by a test.**
+
+
+---
+
+## 20. CS-2b: a PDF's text layer on Android 15 and later (2026-12-04)
+
+A phone now reads the PDFs stored on it, under the same switch as the desktop (`TEXT_IN_DOCUMENTS`).
+Their words are searchable in Drive and Mia, and their amounts count in Mia's spend question, as a
+desktop's do. iOS was the next slice (§21).
+
+### 20.1 Decisions
+
+- **CS2-D1 — The framework's engine, and nothing bundled.** `AndroidPdfTextExtractor` calls
+  `PdfRenderer.Page.getTextContents()`, which Android's own PDF engine answers (CS-D4). It adds no
+  bytes to the app and no parser we ship. ⚠ It is bound only where `isAvailable` (API 35): below it
+  the call does not exist and a PDF is not a document on that phone. `PdfRendererPreV` (API 30–34,
+  SDK extension 13) is **untried** (§8).
+- **CS2-D2 — The bytes never touch the disk.** `PdfRenderer` takes a file descriptor and the bytes
+  are decrypted content, so they go into an anonymous in-memory file (`Os.memfd_create`), never a
+  file in the cache directory, where a crash would leave them. The device test pins that nothing is
+  written to the cache, files or code-cache directories.
+- **CS2-D3 — The desktop's caps and verdicts.** 32 MiB of file (refused past it, never a prefix),
+  500 pages, a megabyte of characters, 20 seconds checked between pages, as §12.1. Out of time before
+  the first page and out of memory are `NotNow`; a document that needs a password and bytes that
+  are not a PDF are failures, reported by exception class only. ⚠ A failure to make the in-memory
+  file (no memory for the copy, no descriptor left) is the device's, not the file's: `NotNow`, or
+  every PDF of that pass would be stamped unreadable for good. ⚠ As on desktop, a page that never
+  finishes is not interrupted.
+- **CS2-D4 — The page's line breaks and characters, normalised.** `PdfPageText.normalise`
+  (`commonMain`) turns the engine's `\r\n` and lone `\r` into `\n`, a tab into a space, and drops
+  other control characters, so the index and the amount rules get the line breaks they expect.
+  ⚠ It does not make the readers agree: PDFBox's text does not go through it, and the spacing
+  differs anyway (§20.2). CS2-D6 is what makes that harmless.
+- **CS2-D5 — Its own stamp.** The extractor id is `androidPdfText`, not PDFBox's: each device's
+  index is its own (A47), and a change to either reader re-reads only that reader's documents.
+- **CS2-D6 — A mention's key counts letters and digits, never characters.** `AmountMention.position`
+  is the number of letters and digits before the amount (`AmountMentionWriter.keyPositions`,
+  `AmountRules.VERSION` 4). ⚠⚠ Keyed by character offset, a phone's and a desktop's rows for one
+  PDF differed. Each pass reads the realm's rows once, at its start, and a `replace` deletes only
+  rows it saw, so two devices that read a new invoice before either synced the other's rows each
+  kept a set, and both stamped the document current: a sum then counted every amount twice, for
+  good. Both readers give the same letters and digits (§20.2), so an amount both find now has one
+  key, whichever device wrote it last. An amount only one reader finds is one row either way.
+
+### 20.2 Measured
+
+- **111 PDFs from a Downloads folder (2026-12-04), Android 17 emulator against desktop PDFBox.**
+  All 111 read as text on Android. Their amount sets were identical in 93 and differed in 18: 435
+  amounts against the desktop's 445. Totals were 22 against 22, the same total in each document.
+  The document date matched in 102 of 111. A read took 2 ms at the median, 9 ms at p90, and 168 ms
+  at most.
+- **The difference is whitespace only.** Letters and digits were identical in every document.
+  Android's engine gives no double spaces, so a column gap is one space, and it puts a price on its
+  own line more often. ⚠ It gives **no positions** (`PdfPageTextContent` has text and no bounds), so
+  the desktop's lines cannot be rebuilt from geometry here.
+- **Mentions are counted once (CS2-D6).** A phone's read and a desktop's of one PDF find the same
+  amounts at the same letter-and-digit positions, so they write the same keys; the last writer's
+  line and role stand. Each device then holds its own stamp and does not read the document again.
+  ⚠ The amounts only the desktop finds (10 of 445 on the sample) stay in the realm when the phone
+  read last and had seen them, and go when it read last after syncing them: the phone's `replace`
+  deletes what it does not find.
+
+### 20.3 As built
+
+| Piece | Where |
+|---|---|
+| The reader, its caps, the in-memory descriptor | `:file-service-proxy` `androidMain/AndroidPdfTextExtractor` |
+| The page normaliser (CS2-D4) | `:file-service-proxy` `commonMain/PdfPageText` |
+| Bound on API 35+ | `PlatformProxyModule` (Android) `PLATFORM_TEXT_EXTRACTORS` |
+| The copy: "PDFs on a computer or on Android 15 and later"; the everywhere off names the amounts | `ModelsScreen`, `ModelFeatureScreen` |
+
+⚠ No schema or wire change, and no new asset. A new parser of untrusted bytes runs in Control's
+process on Android: the framework's PDF engine (threat-model note of 2026-12-04).
+
+### 20.4 What the tests pin
+
+- `AndroidPdfTextExtractorTest` (device, `connectedAndroidDeviceTest`, API 35+): page text in order
+  with `\n` only; the page cap, the character cap and the time budget each cutting and marking, and
+  `NotNow` before the first page; not a PDF, a password (RC4-128) and a file past the byte cap
+  failing; nothing left in the app's cache, files or code-cache directories (⚠ it shows nothing
+  was left behind, not that nothing was ever on disk); PDFs only. ⚠ Run by hand on API 37 only:
+  no gate runs it, and API 35 and 36 have not been exercised.
+- `PdfPageTextTest`: the line breaks, the tab, the control characters.
+- `DocumentPassMentionsTest`: a desktop's and a phone's layout of one receipt write keys the one
+  contains, never two sets; `keyPositions` counts letters and digits whatever the order.
+- `ContentSearchWiringTest`: the Android module binds the reader behind its API guard, in that order.
+  ⚠ The test reads the module's source, which is not a Gradle input of the test task: a mutant run
+  needs `--rerun`, or the test is skipped as up to date and the mutant looks alive.
+- `ModelsScreenTextTest`: the copy names Android 15 and the synced amounts.
+
+### 20.5 What is still not true
+
+- **Android 14 and earlier read no PDF.** `PdfRendererPreV` is untried.
+- **Lines differ from the desktop's.** Without positions a two-column page is not split into
+  columns, and a phone may find a few amounts fewer (10 of 445 on the sample). A total was never
+  lost on the sample.
+- **No real phone, and only Android 17.** Every Android number is from an API 37 emulator; API 35
+  and 36, and a vendor's build of the engine, are unmeasured. The `NotNow` for a failed in-memory
+  file has no test: nothing here makes `memfd_create` fail.
+- **A 32 MiB PDF is held twice**, as the byte array and as the in-memory file, plus the engine's
+  own structures. As on desktop, only the byte cap and the caught `OutOfMemoryError` bound it.
+- **No OCR on Android** (CS5-D1): a scan is stamped with no text.
+- **iOS** has its index and reader since §21.
+
+---
+
+## 21. As built — iOS: Drive's own index and PDFKit (2026-12-05)
+
+On an iPhone the document pass now reads PDFs with PDFKit into an FTS5 index in Drive's private
+container, and `filesContaining` answers from it in Drive's graph. Drive's search shows the hits
+and Drive's Settings holds the switch since §22.
+
+### 21.1 Decisions
+
+- **CS3-D1 — One index implementation over a SQL seam.** `Fts5TextIndex` (`ftsMain`) talks to an
+  `IndexSqlDriver` (`IndexSql.kt`): androidx's bundled SQLite on Android and desktop
+  (`AndroidxIndexSql`), the vendored `tenshusqlite` cinterop on iOS (`IosIndexSql`). The schema,
+  the queries, the generation rule and the tests are one copy; `Fts5TextIndexTest` (`ftsTest`) runs
+  on the JVM and on the simulator.
+- **CS3-D2 — FTS5 is compiled into the vendored SQLite.** `scripts/build-sqlite-apple.sh` adds
+  `-DSQLITE_ENABLE_FTS5`. ⚠ The build's fixed-build gate (`SqliteLibrary.requireFixedBuild`) checks
+  the version and source id only, so the flag changes nothing it checks; the index tests on the
+  simulator are what show the trigram tokenizer is there. ⚠ Only `iosArm64` and
+  `iosSimulatorArm64` link the vendored build: `iosX64` binds no index and answers `noIndex`.
+- **CS3-D3 — Drive owns the index.** On route 1 every app runs its own proxy graph, and an index
+  is a file one app holds. Drive's search is what reads it, so `ownedTextIndexModule` binds it and
+  only `DriveLocalRuntime` installs that module, as Photos alone installs the media stores
+  (`OwnedInferenceStores`). Its root is `<Application Support>/drive-private`, Drive's own
+  container, never the App Group; the index is `inference/text-index.db` under it.
+- **CS3-D4 — Its own realm custody.** The index is the words of one realm's documents, and no
+  route-1 reset reaches Drive's container (§21.3). An `InferenceStoreCustody` holds the index alone
+  (the image stores are `Unowned…`): its stamp names the realm by owner and the shared store's
+  epoch, and a pass or a search that finds another realm clears the index first. It is the graph's
+  `InferenceStoreGate`, which `DocumentIndexer` asks at a pass's start and `filesContaining` per
+  query. ⚠ The directory is excluded from backup through `OwnedInferenceStores.openDatabase`; if
+  the exclusion fails, the gate stays shut and no index file is made. ⚠⚠ So the pass's readiness
+  check asks the gate before any step that touches the index (the withdrawals of
+  `TEXT_IN_DOCUMENTS` and `TEXT_IN_IMAGES`): opening the index is what creates its file. Where the
+  gate is `Unstamped` (Android, desktop) nothing changes.
+- **CS3-D5 — The pass runs while Drive is in front, and nothing wakes Drive for it.** Drive's
+  runtime asks for a pass at each foreground of its graph and each time UIKit says Drive became
+  active (the one that comes at a cold launch), through the same `DocumentPassRunner.start` a press
+  of *Index now* uses. ⚠⚠ Never at assembly: the app is not active yet, so the runner refuses, and an
+  ask left running from one assembly reached into that graph after the next was installed (it broke
+  `DriveLocalRuntimeTest`, which assembles one runtime per test). ⚠⚠ At most one pass that
+  **started** per 30 minutes (`PassThrottle`, `OwnedTextIndex.MIN_INTERVAL_MS`): a refusal or a
+  failure spends nothing. A clock set back ends the interval. The per-document bar is `ForegroundIndexingConditions` over
+  `IosIndexingSignals`, with Drive's foreground from UIKit's notifications (`DriveForeground`,
+  `false` until told) and battery monitoring switched on by the bar itself (with it off, iOS reports
+  no level and "battery not low" would never hold). The scheduled bar is never met: there is no
+  background task for documents. ⚠ The pass also writes the realm's `AmountMention` rows (A48), as
+  on every other platform.
+- **CS3-D6 — PDFKit is the reader.** `IosPdfTextExtractor` (`iosPdfText`, version 1) reads each
+  page's `string` in its own autorelease pool, through `PdfPageText.normalise`, with the desktop's
+  caps (CS2-D3). ⚠ Kotlin/Native's `PDFDocument(data=)` throws a `NullPointerException` when PDFKit
+  returns nil for bytes that are not a PDF; it is caught and reported as a failure. A locked
+  document is a failure ("needs a password").
+
+### 21.2 As built
+
+| Piece | Where |
+|---|---|
+| The SQL seam and its two drivers | `:inference-service-proxy` `ftsMain/IndexSql`, `ftsAndroidxMain/AndroidxIndexSql`, `iosSqliteMain/IosIndexSql` |
+| FTS5 in the vendored build | `scripts/build-sqlite-apple.sh` |
+| The reader | `:file-service-proxy` `iosMain/IosPdfTextExtractor` |
+| The module, the custody, the pass start, the sign-out | `:control-shared-proxy` `iosMain/OwnedTextIndex.kt` |
+| Search and the pass resolved from the graph | `PlatformProxyModule` (iOS), the inference factory call |
+| Installed in Drive, started at foreground, cleared at sign-out | `tenshu-sdk-ios-drive` `DriveLocalRuntime` |
+
+⚠ No schema or wire change and no service version moved: the op and its result exist on every
+platform. A new copy of asset A47 is at rest on iOS, and a new parser of untrusted bytes runs in
+Drive's process (threat-model note of 2026-12-05).
+
+### 21.3 How the index leaves
+
+- **A realm change:** the custody's stamp. A Control reset on route 1
+  (`ControlSurface.wipeDeviceState`, `ControlSharedReplica.wipeThenPurgeCustody`) never reaches
+  Drive's container and never calls `onLocalStoreWiped`; it changes the shared store's epoch, and
+  the next pass or search in Drive clears the index before reading it.
+- **A wipe in Drive's own graph:** `onLocalStoreWiped` passes `textIndex = getOrNull<TextIndex>()`
+  to `wipeDerivedInferenceState`, which binds it only in Drive.
+- **A graph stop** (a rebuild, a fence): Drive's runtime stops the running pass
+  (`OwnedTextIndex.stopPass`; it runs in the runner's scope, not the runtime's) and the index's
+  connection is closed with its graph.
+- **A sign-out:** `DriveLocalRuntime.deprovision` calls `OwnedTextIndex.relinquish`. With a graph,
+  the custody's own clear within the budget; without one, or past the budget, the index file and its
+  sidecars are erased by path with the stamp (`InferenceStoreCustody.eraseAtRest`).
+
+### 21.4 What the tests pin
+
+- `Fts5TextIndexTest` (JVM and iOS simulator, 24 tests): the index over each driver.
+- `IosPdfTextExtractorTest` (simulator, in `:inference-service-proxy` because `-proxy` iOS tests are
+  off elsewhere): text in page order, the caps cutting and marking, not a PDF, a password, PDFs only.
+- `DriveOwnedTextIndexTest` (simulator): the root is under `drive-private` and not the App Group;
+  the module reads PDFs; a new epoch and a new owner each clear the index before a search; no realm
+  opens nothing; a refused backup exclusion opens nothing and makes no file; a sign-out erases the
+  index with and without a graph; `PassThrottle` lets a refusal and a failure spend nothing, a
+  start spend the interval, and a clock set back end it.
+- `DocumentIndexerTest.aClosedGate_keepsWithdrawalsOffTheIndex`: readiness and the pass leave the
+  index untouched behind a closed gate, and reach it behind an open one.
+- `PhotosOwnedInferenceStoresTest`: Drive's graph binds the index, its custody as the gate and its
+  bar, and still no image store, backend, model runtime or face piece.
+- `ContentSearchWiringTest`: only `OwnedTextIndex.kt` binds a `TextIndex` on iOS, an FTS5 one; its
+  custody is handed the index and is the gate; the no-graph sign-out erases by path; the iOS factory
+  resolves search and the pass from the graph; Drive's runtime installs the module and clears it at
+  sign-out, and Photos' does not.
+
+### 21.5 What is still not true
+
+- ~~Nobody sees it on the phone~~: closed by §22. Mia's graph on iOS still has no index and
+  answers `noIndex`.
+- **No pass in the background.** A library is indexed only while Drive is open; a pass cut short is
+  stamped as it goes, and the next foreground continues.
+- **No real iPhone.** Every iOS number here is from the simulator; PDFKit on a device and its
+  memory on a large PDF are unmeasured. The PDF caps bound the bytes, not PDFKit's own structures.
+- **No OCR on iOS** (CS5-D1): a scan is stamped with no text.
+
+---
+
+## 22. As built — iOS: document hits in Drive's search, and the switch in Drive's Settings (2026-12-05)
+
+A query in Drive's iOS search now lists the documents whose words contain it, each row's second line
+the passage, under *Documents that mention this*. Drive's Settings has a *Search inside documents*
+screen: the realm switch, this device's own answer, what the index holds, and *Index now*.
+
+### 22.1 Decisions
+
+- **CS3-D7 — The iPhone's switch is in Drive, not in Control.** On iOS the index is in Drive's
+  container and the pass runs in Drive's process (§21, CS3-D3). Control's graph on iOS has no index:
+  its *Index now* would start nothing and its status would describe nothing. The consent rows
+  themselves are realm and device settings in the shared replica, so whichever app writes them, every
+  graph reads the same answer. ⚠ The search bar's switched-off line therefore names *Drive's
+  Settings* on iOS, where Android and desktop name Control's.
+- **CS3-D8 — Control's `ModelsViewModel` drives the screen, over a repository of the one feature.**
+  The two switches' write order is a safety property (realm first on, this device first off;
+  `ModelsViewModel.setRealmConsent`), and that view model is where it is kept and tested.
+  `DocumentSearchRepository` offers `TEXT_IN_DOCUMENTS` alone (`DocumentSearchCapabilities`: no
+  models, no photo section, no other devices) and is built with `forTheModelsScreen = false`, the
+  feature screen's mode. A second view model for one screen would be the copy that drifts.
+- **CS3-D9 — Only the route-1 runtime hands search a document source.** Route 1 runs the whole proxy
+  graph in Drive's process, so its client reaches the inference service. ⚠⚠ The EPC client does not
+  register that service and a search through it would throw at `getService`, so
+  `DriveReadSurface.installRealClient` and `installFakes` put back `DocumentTextSource.NotBuiltHere`
+  and no Settings row. Picture hits stay `NotBuiltHere` on iOS: the vectors are Photos' (PIO-D10).
+- **CS3-D10 — The pause is offered here as *Resume*.** `IndexingPaused` is the device's one pause and
+  stops the document pass too; the only screen that sets it on iOS is Photos' Models screen, which a
+  build without on-device AI does not have. A paused phone could otherwise never index documents.
+
+### 22.2 As built
+
+| Piece | Where |
+|---|---|
+| The repository and its capabilities | `:control-shared-logic` `ui/screens/models/DocumentSearchRepository.kt` |
+| The source and the Settings factory, installed per graph | `DriveLocalRuntime.installLocked` → `DriveReadSurface.installDocumentSearch` |
+| The search bar over the installed source; the line under the results | `DriveSearchSurface.search()`, `documentLine` |
+| The screen's state for Swift | `DriveDocumentSearchBinding`, `documentSearchSettings` |
+| The rows, the section and the line | `drive-ios` `FilesView.swift` |
+| The screen | `drive-ios` `DocumentSearchSettingsView.swift`, behind `SettingsView` |
+| Drive's declared permission | `BundledAppManifestSource`: `startDocumentIndexPass`, *"Index documents on this device"* |
+
+⚠ No schema, wire or service-version change, and no threat-model change: the op, the consent rows and
+the index all existed (§21's note covers the index's copy on iOS).
+
+### 22.3 What the tests pin
+
+- `DocumentSearchRepositoryTest` (JVM): the screen offers the one switch and no model or photo
+  section; the switch writes realm then device on, device then realm off; the status is the
+  process's index and absent with none; *Index now* is the document pass and says its answer; the
+  pause is the device's.
+- `DriveDocumentSearchTest` (simulator): the bar asks the installed source and shows the passage;
+  the fakes ask nothing and offer no Settings row; the line under the results is the shared bar's
+  rule; the status line's order; no status while off unless a pass runs; each press's answer.
+- `DocumentIndexerTest.aClosedGate_keepsTheStatusOffTheIndex`: the screen's status asks the realm
+  custody first, so another realm's count is never shown and a gate shut by a failed backup exclusion
+  makes no index file. ⚠ Until this screen, `indexStatus` was reached only behind an unstamped gate.
+- `DocumentTextSearchIntegrationTest.theSearchRunsInItsWorkContext_notTheCallers`: the search leaves
+  the caller's context (the main thread on iOS, where the client is in-process).
+- `ContentSearchWiringTest`: the route-1 install hands search a `TenshuDocumentTextSearch` and
+  Settings a `DocumentSearchRepository.over` this graph's client; the EPC and fakes installs put
+  back `NotBuiltHere`.
+
+### 22.4 What is still not true
+
+- ~~An open Settings screen outlives a graph rebuild~~: closed by §22.5. ⚠ The search bar's
+  **name** search still reads the repository Files was built over, as Files' own listing does: after
+  a rebuild both read the stopped graph until Files is built again. That gap is Files-wide, not this
+  feature's.
+- **No pass in the background** (§21.5), so a large library is indexed over several visits to Drive.
+- **No real iPhone, and no UI test.** Pressed by hand on a simulator (2026-12-05, iOS 27.2, a
+  synthetic fixture of two PDFs and a text file): both switches, *Index now* to "3 documents can be
+  searched", passage hits, the turn-off confirmation and the off line under an empty search. A
+  document whose name already matches is listed once, by name (`aDocumentAlreadyShownByName_isNotRepeated`).
+- The off line says "off for this device" also when the realm switch is what is off. True, but it
+  does not say which switch.
+- Turning the realm switch off from the iPhone asks first, as Control does, but clears only this
+  device's answer and the realm's: other devices' stored yes stays, as Control's realm switch leaves
+  it, and those devices stop because the realm says no.
+
+### 22.5 As built — a rebuilt graph reaches the open screen and the search bar (2026-12-06)
+
+The shared store's host rebuilds Drive's graph after a fence or a not-ready open
+(`DriveLocalRuntime.rebuildGraph`), and `installLocked` installs a new document source and Settings
+factory over the new client. Both consumers had read them once.
+
+- **The search bar asks the installed source at each search** (`DriveSearchSurface.search`), not the
+  one it was built over: the bar lives as long as Files. A teardown's `NotBuiltHere` is therefore
+  also seen at the next search.
+- **The Settings screen rebuilds its binding**, as Photos' Models screen does on `modelsInstalls`.
+  `DriveReadSurface.installDocumentSearch` counts every install
+  (`DriveSettingsSurface.documentSearchInstalls`); a binding carries the count it was built at
+  (`DriveDocumentSearchBinding.install`); `DocumentSearchModel` closes its binding and builds another
+  when they differ. ⚠ The count is read before the factory and written after it, so a race builds
+  once too often and never once too few. After a teardown the rebuilt binding is `nil` and the screen
+  says it isn't available.
+- Tests (simulator, `DriveDocumentSearchTest`):
+  `theSearchBarAsksTheSourceInstalledAtEachSearch_notTheOneItWasBuiltOver`,
+  `aSettingsBindingNamesItsInstall_andEveryInstallMovesTheCount`,
+  `anInstallDuringABuild_leavesTheBindingBehindTheCount`. Mutants killed: the source read once, the
+  count not moved, the binding not stamped, the count read after the factory. ⚠ The Swift rebuild itself has no test; it
+  compiles (`ios-smoke.sh --build-only drive`), and a rebuild was not provoked on a simulator.

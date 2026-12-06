@@ -145,6 +145,15 @@ class BundledAppManifestSource : AppManifestSource {
                     gesture = GestureRequirement.RequiresUserGesture,
                     humanLabel = "Find documents by the words in them",
                 ),
+                // *Index now* in Drive's Settings on iOS (`drive-content-search.md` §22), where
+                // Drive's own graph holds the index and runs the pass. Dispatched on iOS only.
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/startDocumentIndexPass",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Index documents on this device",
+                ),
             ),
         )
 

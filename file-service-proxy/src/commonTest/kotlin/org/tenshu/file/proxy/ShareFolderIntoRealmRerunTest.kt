@@ -195,7 +195,7 @@ class ShareFolderIntoRealmRerunTest {
             val proxy = createFileProxy(backgroundScope, deviceId = "device-A")
             val fs = fileSystem(proxy)
             tree(fs)
-            val saves = RowSaves(proxy).also(proxy.executionContext::addDataObserver)
+            val saves = RowSaves(proxy).also { proxy.executionContext.proxy.observerRegistry.add(it) }
 
             saves.failAt = savedBeforeTheStop
             val stopped = fs.shareFolderIntoRealm("/shared", realm)
@@ -349,7 +349,7 @@ class ShareFolderIntoRealmRerunTest {
         tree(fs)
         assertTrue(fs.shareFolderIntoRealm("/shared", realm) is TResult.Success)
         val first = rows(proxy)
-        val saves = RowSaves(proxy).also(proxy.executionContext::addDataObserver)
+        val saves = RowSaves(proxy).also { proxy.executionContext.proxy.observerRegistry.add(it) }
 
         consumerGone = false
         assertTrue(fs.shareFolderIntoRealm("/shared", realm) is TResult.Success)

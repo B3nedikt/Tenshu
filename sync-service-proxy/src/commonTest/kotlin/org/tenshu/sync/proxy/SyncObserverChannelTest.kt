@@ -49,7 +49,7 @@ class SyncObserverChannelTest {
         syncManager.initialize("mock phrase")
 
         val observer = SyncObserver(proxy.executionContext, syncManager, crypto)
-        proxy.executionContext.addDataObserver(observer)
+        proxy.executionContext.proxy.observerRegistry.add(observer)
 
         val pendingRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
@@ -102,7 +102,7 @@ class SyncObserverChannelTest {
         )
 
         val observer = SyncObserver(proxy.executionContext, syncManager, crypto)
-        proxy.executionContext.addDataObserver(observer)
+        proxy.executionContext.proxy.observerRegistry.add(observer)
 
         val pendingRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(

@@ -86,7 +86,6 @@ class SliceResurrectionTest {
     )
 
     init {
-        ctx.addDataObserver(liveRegistry)
         ctx.initFileService()
         // A joiner part-way through C2's backward walk — the only state a slice is applied in.
         syncManager.backfillCursor = 400

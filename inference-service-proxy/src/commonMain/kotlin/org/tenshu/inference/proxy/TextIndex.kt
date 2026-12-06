@@ -147,6 +147,11 @@ interface TextIndex {
     /**
      * Drops [contentIds]' text and stamps and **keeps their links**, so the next pass finds each one
      * unstamped and reads it again. ⚠⚠ Gone from the store, as [forgetUnlinked]'s.
+     *
+     * ⚠⚠ **The content row stays, empty.** An image's link outlives its text, because no reader
+     * outside OCR walks images (CS5-D14); [unlinkedContentIds] finds a content only by its row, so
+     * a dropped row would hide the content from the reconcile when its file is deleted, and its
+     * synced mentions would never be forgotten.
      */
     suspend fun forgetContents(contentIds: Collection<String>): Int
 
@@ -231,7 +236,7 @@ class TextIndexWriteFailed(message: String, cause: Throwable? = null) : IllegalS
  */
 class InMemoryTextIndex : TextIndex {
 
-    private class Content(val extractor: ExtractorStamp, val text: String?, val source: String, val truncated: Boolean)
+    private class Content(val extractor: ExtractorStamp?, val text: String?, val source: String, val truncated: Boolean)
 
     private val lock = Mutex()
     private val contents = LinkedHashMap<String, Content>()
@@ -335,7 +340,13 @@ class InMemoryTextIndex : TextIndex {
         lock.withLock { contents.filterValues { it.source == source }.keys.sorted() }
 
     override suspend fun forgetContents(contentIds: Collection<String>): Int =
-        lock.withLock { contentIds.toSet().count { contents.remove(it) != null } }
+        lock.withLock {
+            contentIds.toSet().count { id ->
+                val present = id in contents
+                if (present) contents[id] = Content(extractor = null, text = null, source = "", truncated = false)
+                present
+            }
+        }
 
     override suspend fun rebuild() = lock.withLock { drop() }
 

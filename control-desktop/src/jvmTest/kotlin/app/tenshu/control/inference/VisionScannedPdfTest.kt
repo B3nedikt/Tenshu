@@ -9,6 +9,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory
 import org.tenshu.file.proxy.TextExtraction
 import org.tenshu.file.proxy.TextKind
+import org.tenshu.file.proxy.jvm.ImageOcrTextExtractor
 import org.tenshu.file.proxy.jvm.PdfBoxTextExtractor
 import org.tenshu.file.proxy.jvm.VisionPageOcr
 import java.awt.Color
@@ -70,6 +71,42 @@ class VisionScannedPdfTest {
         assertTrue(read.text.indexOf("RECHNUNG") < read.text.indexOf("Gesamtbetrag"), read.text)
     }
 
+    /**
+     * A photographed receipt (CS-5b, §19): a phone's photo of a till slip, a few degrees askew, read
+     * by Vision into lines in which the amount rules find the total.
+     */
+    @Test
+    fun aPhotographedReceipt_isReadByVision_andItsTotalFound() {
+        if (!VisionPageOcr.isAvailable) return
+        val photo = BufferedImage(1500, 2000, BufferedImage.TYPE_INT_RGB)
+        photo.createGraphics().apply {
+            color = Color(120, 110, 100)
+            fillRect(0, 0, photo.width, photo.height)
+            rotate(Math.toRadians(2.0), 750.0, 1000.0)
+            color = Color(245, 243, 236)
+            fillRect(300, 200, 900, 1500)
+            color = Color(30, 30, 30)
+            font = Font(Font.MONOSPACED, Font.PLAIN, 34)
+            drawString("CAFE AM MARKT", 450, 320)
+            drawString("Cappuccino", 340, 520)
+            drawString("3,80", 1020, 520)
+            drawString("Croissant", 340, 580)
+            drawString("2,40", 1020, 580)
+            drawString("Wasser", 340, 640)
+            drawString("1,90", 1020, 640)
+            drawString("SUMME EUR", 340, 760)
+            drawString("8,10", 1020, 760)
+            dispose()
+        }
+        val jpeg = ByteArrayOutputStream().also { javax.imageio.ImageIO.write(photo, "jpg", it) }.toByteArray()
+
+        val read = assertIs<TextExtraction.Text>(ImageOcrTextExtractor(VisionPageOcr).extract(jpeg, cutShort = false))
+        assertEquals(TextKind.OCR, read.kind)
+        assertTrue(read.mentionsNeedATotal)
+        val total = org.tenshu.inference.proxy.AmountRules.find(read.text).singleOrNull { it.role == org.tenshu.inference.AmountMention.Roles.TOTAL }
+        assertEquals(810L, total?.minor, read.text)
+    }
+
     /** The production desktop binding, on the JDK the app ships with: on a Mac it holds the Vision reader. */
     @Test
     fun theDesktopGraphBindsTheVisionReaderOnAMac() {
@@ -86,13 +123,16 @@ class VisionScannedPdfTest {
             )
         }.koin
         try {
-            val vision = "pdfOcr-vision${app.tenshu.macos.MacTextVision.REVISION}"
+            val layout = "+layout${org.tenshu.file.proxy.OcrLayout.VERSION}"
+            val vision = "pdfOcr-vision${app.tenshu.macos.MacTextVision.REVISION}$layout"
+            val images = "imageOcr-vision${app.tenshu.macos.MacTextVision.REVISION}$layout"
             val bound = koin.get<List<org.tenshu.file.proxy.TextExtractor>>(org.koin.core.qualifier.named(app.tenshu.control.di.PLATFORM_OCR_TEXT_EXTRACTORS))
-            assertEquals(listOf(vision), bound.map { it.id })
+            assertEquals(listOf(vision, images), bound.map { it.id })
             // ⚠⚠ The set the walk uses: the OCR reader must come first, or the plain one claims every PDF.
             val set = assertNotNull(koin.get<OcrSet>().extractors)
             assertEquals(vision, set.forName("Scan.PDF")?.id)
             assertEquals("plainText", set.forName("notes.txt")?.id)
+            assertEquals(images, set.forName("IMG_0042.HEIC")?.id)
         } finally {
             koin.close()
             root.deleteRecursively()

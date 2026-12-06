@@ -33,14 +33,14 @@ class InitTimelineServiceInferenceSwitchTest {
     fun theDefaultInstallsPlaceRoleInference() = runTest {
         val context = proxy(this).executionContext
         context.initTimelineService(SemanticMergerRegistry())
-        assertTrue(context.observerRegistry.any { it is PlaceRoleInferencePass })
+        assertTrue(context.proxy.observerRegistry.any { it is PlaceRoleInferencePass })
     }
 
     @Test
     fun switchedOffItInstallsNoInferenceButKeepsMomentReconciliation() = runTest {
         val context = proxy(this).executionContext
         context.initTimelineService(SemanticMergerRegistry(), inferPlaceRoles = false)
-        assertFalse(context.observerRegistry.any { it is PlaceRoleInferencePass })
-        assertTrue(context.observerRegistry.any { it is MomentReconciliationPass })
+        assertFalse(context.proxy.observerRegistry.any { it is PlaceRoleInferencePass })
+        assertTrue(context.proxy.observerRegistry.any { it is MomentReconciliationPass })
     }
 }

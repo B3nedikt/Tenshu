@@ -481,7 +481,7 @@ internal fun thisDeviceSupportingText(consent: CapabilityConsent): String = when
     consent.capability == InferenceCapability.TEXT_IN_DOCUMENTS ->
         "Uses this device's battery and storage to index documents here."
     consent.capability == InferenceCapability.TEXT_IN_IMAGES ->
-        "Uses this device's battery to read scanned documents here."
+        "Uses this device's battery to read scans and images here."
     else -> "Uses this device's battery and storage to index photos here."
 }
 
@@ -503,7 +503,7 @@ internal fun consentHeadline(capability: InferenceCapability): String = when (ca
     InferenceCapability.FACE_CLUSTERING -> "Group photos by people"
     InferenceCapability.PET_RECOGNITION -> "Recognise your pets"
     InferenceCapability.TEXT_IN_DOCUMENTS -> "Search inside documents"
-    InferenceCapability.TEXT_IN_IMAGES -> "Read scanned documents"
+    InferenceCapability.TEXT_IN_IMAGES -> "Read text in scans and images"
     else -> capability.id
 }
 
@@ -538,19 +538,24 @@ internal fun featureDescription(capability: InferenceCapability): String = when 
             "device you allow and never leaves it. Only the names you type sync to your devices. " +
             "Turning this off deletes the pet data and keeps the names."
     // ⚠ No model, nothing downloaded; the cost is said all the same, and what switching off removes.
-    // ⚠ "Text files" and "PDFs on a computer" are what this build reads (§12) — not "documents" at large.
+    // ⚠ Text files, and PDFs on a computer or Android 15+, are what this build reads (§12, §20) — not
+    // "documents" at large. ⚠⚠ The index stays on the device; the amounts found in it sync (A48).
     InferenceCapability.TEXT_IN_DOCUMENTS ->
-        "Find files in Drive by the words in them: text files, and PDFs on a computer. Each device " +
-            "you allow reads the documents stored on it and keeps the index there; it never leaves " +
-            "that device. Nothing is downloaded. Turning this off deletes the index."
-    // CS-5a (`drive-content-search.md` §18): offered only on a Mac. ⚠ The amounts found sync, as for
-    // every document (A48), so the copy says so rather than "never leaves".
+        "Find files in Drive by the words in them: text files, and PDFs on a computer or on Android " +
+            "15 and later. Each device you allow reads the documents stored on it and keeps the index " +
+            "there; the index never leaves that device. Amounts found in documents sync to your " +
+            "devices, so Mia can add them up. Nothing is downloaded. Turning this off deletes the index."
+    // CS-5a/5b (`drive-content-search.md` §18, §19): offered only on a Mac. ⚠ The amounts found sync,
+    // as for every document (A48), so the copy says so rather than "never leaves"; and only a
+    // receipt's amounts count among an image's (CS5-D13).
     InferenceCapability.TEXT_IN_IMAGES ->
-        "Read the text of scanned PDFs, so Drive and Mia can find them by their words. Each Mac you " +
-            "allow reads the scans stored on it with the Mac's own text recognition and keeps the text " +
-            "in its document index. Amounts found in them sync to your devices, as for other " +
-            "documents. Needs Search inside documents. Nothing is downloaded. Turning this off " +
-            "deletes the text read from scans."
+        "Read the text of scanned PDFs and of images, such as photographed receipts and screenshots, " +
+            "so Drive and Mia can find them by their words. Each Mac you allow reads the ones stored " +
+            "on it with the Mac's own text recognition and keeps the text in its document index. " +
+            "Amounts found in scans, and in images that show a total, such as receipts, sync to your " +
+            "devices, as for other documents. Needs " +
+            "Search inside documents. Nothing is downloaded. Turning this off deletes the text read " +
+            "from scans and images."
     else -> ""
 }
 

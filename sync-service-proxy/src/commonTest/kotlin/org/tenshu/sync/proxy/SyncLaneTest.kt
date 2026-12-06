@@ -89,7 +89,7 @@ class SyncLaneTest {
             tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
         observer.consumerError = { what, e -> swallowed += "$what: $e" }
-        testProxy.executionContext.observerRegistry.add(observer)
+        testProxy.executionContext.proxy.observerRegistry.add(observer)
         store.journalHash = arrayRef(SyncService.Collections.PENDING_LANE_DELTAS, SyncDelta.ID).arrayId.getDataIdHash()
     }
 

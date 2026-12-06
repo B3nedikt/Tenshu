@@ -121,7 +121,6 @@ class OwnDeviceRowSelfHealTest {
     fun revokedDevice_doesNotResurrectItself() {
         // Model a revocation: the row exists, then is deleted with the tombstone registry
         // observing — exactly the path `RevokeDevice`/`SyncProcessor.processDeleteBlock` drive.
-        testProxy.executionContext.addDataObserver(tombstoneRegistry)
         testProxy.executionContext.saveData(
             Device.create(
                 context = testProxy.tContext,

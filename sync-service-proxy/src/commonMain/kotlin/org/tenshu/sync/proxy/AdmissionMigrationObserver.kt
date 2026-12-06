@@ -1,5 +1,7 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
@@ -50,14 +52,22 @@ import org.tenshu.sync.common.encodeAdmissionCertChain
  * owner that unlocks *after* the announcement synced still gets a fresh save
  * event to react to within one session of both being online. Every step is
  * idempotent; a lost write self-heals on the next round.
+ *
+ * One copy per sync engine, on the proxy's store-wide registry (`core-session-proxy-context.md`
+ * SC1b), so its guards are reached from every session's saving threads and ingest's at once. They
+ * are guarded by [guardLock], and only around the guard itself: a lock held across a save here
+ * would wait on the store's lock while an ingest transaction holding that lock waits on this one.
  */
 class AdmissionMigrationObserver(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
 ) : DataObserver {
 
-    /** Once-per-session guard for the self-announce (re-arms next process start). */
+    /** Guards [announcedThisSession] and [mintedThisSession]; never held across a save. */
+    private val guardLock = reentrantLock()
+
+    /** Once-per-engine guard for the self-announce (re-arms next process start). */
     private var announcedThisSession = false
 
     /** Once-per-(device, chain) guard so the owner doesn't re-mint on every echo. */
@@ -82,7 +92,7 @@ class AdmissionMigrationObserver(
     // ---- duty 1: self-announce (non-A1 device needing a cert or a re-root) ----
 
     private fun maybeSelfAnnounce() {
-        if (announcedThisSession) return
+        if (guardLock.withLock { announcedThisSession }) return
         if (!syncManager.isEnabled()) return
         val ownDeviceId = syncManager.currentDeviceId
         // A1-holders admit with the master key and need no A33; a depth-1 chain is
@@ -94,19 +104,26 @@ class AdmissionMigrationObserver(
             syncManager.getRecoveryPhrase() != null ||
             syncManager.getAdmissionCertChain().size == 1
         ) {
-            announcedThisSession = true
+            guardLock.withLock { announcedThisSession = true }
             return
         }
 
-        val keyPair = syncManager.getAdmissionKeyPair() ?: run {
-            // Pre-P3 joiner: mint locally, persist the private half in own custody
-            // (empty chain = "awaiting grant"; still a non-admitter until it lands).
-            val fresh = cryptoManager.generateAdmissionKeyPair()
-            syncManager.installAdmissionMaterial(fresh, syncManager.getAdmissionCertChain())
-            fresh
+        // Claimed before the key is minted: of two threads that got this far, one mints and announces.
+        if (guardLock.withLock { announcedThisSession.also { announcedThisSession = true } }) return
+        val keyPair = try {
+            syncManager.getAdmissionKeyPair() ?: run {
+                // Pre-P3 joiner: mint locally, persist the private half in own custody
+                // (empty chain = "awaiting grant"; still a non-admitter until it lands).
+                val fresh = cryptoManager.generateAdmissionKeyPair()
+                syncManager.installAdmissionMaterial(fresh, syncManager.getAdmissionCertChain())
+                fresh
+            }
+        } catch (e: Throwable) {
+            // No key, so nothing announced: the next save tries again.
+            guardLock.withLock { announcedThisSession = false }
+            throw e
         }
 
-        announcedThisSession = true
         val signature = cryptoManager.signEd25519(
             syncManager.getDeviceSigningKeyPair().privateKey,
             admissionKeyAnnouncementMessage(ownDeviceId, keyPair.publicKey),
@@ -135,7 +152,7 @@ class AdmissionMigrationObserver(
     private fun maybeMint(deviceId: String) {
         val master = syncManager.currentMasterKeyPair ?: return
         val ownerId = syncManager.currentOwnerId ?: return
-        if (deviceId in mintedThisSession) return
+        if (guardLock.withLock { deviceId in mintedThisSession }) return
 
         val announcement = readAnnouncement(deviceId) ?: return
         val announcedKey = announcement.publicKey.get()
@@ -165,7 +182,7 @@ class AdmissionMigrationObserver(
             val existingLeaf = runCatching { decodeAdmissionCertChain(existing.certChain.get()) }
                 .getOrNull()?.firstOrNull()
             if (existingLeaf?.deviceA33PublicKey?.contentEquals(announcedKey) == true) {
-                mintedThisSession.add(deviceId)
+                guardLock.withLock { mintedThisSession.add(deviceId) }
                 return
             }
         }
@@ -181,7 +198,8 @@ class AdmissionMigrationObserver(
                 AdmissionCapabilityCert.message(ownerId, announcedKey, deviceId, epoch),
             ),
         )
-        mintedThisSession.add(deviceId)
+        // Claimed before the save: of two threads that got this far, one mints.
+        if (!guardLock.withLock { mintedThisSession.add(deviceId) }) return
         executionContext.saveData(
             AdmissionCertGrant.create(
                 context = executionContext.context,

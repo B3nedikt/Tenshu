@@ -176,6 +176,7 @@ kotlin {
         getByName("androidMain") {
             kotlin.srcDir("src/onnxMain/kotlin")
             kotlin.srcDir("src/ftsMain/kotlin")
+            kotlin.srcDir("src/ftsAndroidxMain/kotlin")
             dependencies {
                 implementation(libs.androidx.sqlite.bundled)
                 implementation(libs.onnxRuntimeAndroid)
@@ -187,6 +188,7 @@ kotlin {
         getByName("jvmMain") {
             kotlin.srcDir("src/onnxMain/kotlin")
             kotlin.srcDir("src/ftsMain/kotlin")
+            kotlin.srcDir("src/ftsAndroidxMain/kotlin")
             dependencies {
                 implementation(libs.androidx.sqlite.bundled)
                 implementation(libs.onnxRuntime)
@@ -199,6 +201,9 @@ kotlin {
         // shipped one above and answered "is a candidate good enough and fast enough" before any
         // native runtime was in the graph at all.
         getByName("jvmTest") {
+            // The text index's tests, shared with `iosSqliteTest` (`drive-content-search.md` §21).
+            kotlin.srcDir("src/ftsTest/kotlin")
+            kotlin.srcDir("src/ftsJvmTest/kotlin")
             // ⚠⚠ **One file, two compilations — not a copy.** `HarnessMath` is the arithmetic both
             // the desktop harness and IN-3m's device run depend on, and it is `src/harnessShared`
             // rather than a shared *source set* because it must stay TEST-scoped: §15.2 rules out
@@ -240,6 +245,25 @@ kotlin {
                 implementation(libs.testCoreKtx)
             }
         }
+        // ⚠⚠ The text index on iOS (`drive-content-search.md` §21): `src/ftsMain` again, over the
+        // vendored SQLite `:core-common` links (its `iosSqliteMain`, built with FTS5). Only the two
+        // targets that have that SQLite: `iosX64` binds no index and answers `noIndex`.
+        // ⚠ Never `androidx.sqlite` here: a second SQLite in an iOS link is a duplicate-symbol link.
+        val iosSqliteMain = create("iosSqliteMain") {
+            dependsOn(getByName("iosMain"))
+            kotlin.srcDir("src/ftsMain/kotlin")
+        }
+        getByName("iosArm64Main").dependsOn(iosSqliteMain)
+        getByName("iosSimulatorArm64Main").dependsOn(iosSqliteMain)
+        val iosSqliteTest = create("iosSqliteTest") {
+            dependsOn(getByName("iosTest"))
+            kotlin.srcDir("src/ftsTest/kotlin")
+        }
+        // ⚠ The PDFKit reader (`:file-service-proxy`'s `IosPdfTextExtractor`) is tested here: the
+        // root build runs no other `-proxy` module's iOS tests (`drive-content-search.md` §21).
+        getByName("iosTest").dependencies { implementation(project(":file-service-proxy")) }
+        getByName("iosArm64Test").dependsOn(iosSqliteTest)
+        getByName("iosSimulatorArm64Test").dependsOn(iosSqliteTest)
         getByName("commonTest") {
             dependencies {
                 implementation(libs.kotlin.test)

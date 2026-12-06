@@ -1,14 +1,10 @@
 package org.tenshu.inference.proxy.fts
 
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.sqlite.execSQL
 import kotlinx.coroutines.test.runTest
 import org.tenshu.inference.proxy.ExtractorStamp
 import org.tenshu.inference.proxy.TextIndexOutOfStep
 import org.tenshu.inference.proxy.TextIndexState
 import org.tenshu.inference.proxy.TextIndexWriteFailed
-import java.io.File
-import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -18,7 +14,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The durable text index against the **real** FTS5 the JVM and Android ship (`sqlite-bundled`).
+ * The durable text index against the **real** FTS5 each platform ships: `sqlite-bundled` on the
+ * JVM, the vendored amalgamation on the iOS simulator (`drive-content-search.md` §21). One file,
+ * compiled into both test sets; [IndexTestFiles] is all that differs.
  *
  * ⚠ What a query does here is FTS5's behaviour, not ours, so these cases are the record of it: a
  * change of tokenizer, of SQLite version or of the query construction that alters any of them is
@@ -29,7 +27,12 @@ class Fts5TextIndexTest {
     private val plain = ExtractorStamp("plainText", 1)
     private val max = 160
 
-    private fun path(): String = createTempDirectory("text-index").resolve("text-index.db").toString()
+    private fun path(): String = IndexTestFiles.newDirectory() + "/text-index.db"
+
+    private fun onDisk(file: String, needle: String): Boolean = IndexTestFiles.bytes(file).contains(needle.encodeToByteArray())
+
+    private fun ByteArray.contains(needle: ByteArray): Boolean =
+        (0..size - needle.size).any { start -> needle.indices.all { this[start + it] == needle[it] } }
 
     private suspend fun Fts5TextIndex.add(contentId: String, text: String, filePath: String = "/$contentId.txt") {
         val generation = generation()
@@ -190,7 +193,7 @@ class Fts5TextIndexTest {
         assertEquals(listOf("kept"), index.find("remarkable"))
         index.close()
         assertFalse(
-            "zanzibar" in File(file).readBytes().toString(Charsets.ISO_8859_1),
+            onDisk(file, "zanzibar"),
             "the forgotten text is still in the database file",
         )
     }
@@ -210,16 +213,15 @@ class Fts5TextIndexTest {
         val term = "鱻龘鬱"
         index.add("gone", term)
         index.add("kept", "nothing remarkable")
-        fun onDisk() = File(file).readBytes().toString(Charsets.ISO_8859_1)
-        val needle = term.toByteArray(Charsets.UTF_8).toString(Charsets.ISO_8859_1)
+        fun present() = onDisk(file, term)
         index.close()
-        assertTrue(needle in onDisk(), "precondition: the term is on disk while the document is indexed")
+        assertTrue(present(), "precondition: the term is on disk while the document is indexed")
 
         index.forgetPaths(listOf("/gone.txt"))
         index.forgetUnlinked()
         index.close()
 
-        assertFalse(needle in onDisk(), "the forgotten document's index term is still in the database file")
+        assertFalse(present(), "the forgotten document's index term is still in the database file")
     }
 
     /**
@@ -245,9 +247,12 @@ class Fts5TextIndexTest {
         assertNull(index.stampOf("scan"))
         assertEquals(listOf("/scan.pdf"), index.pathsOf("scan"))
         assertEquals(listOf("typed"), index.find("remarkable"))
+        // ⚠⚠ The row stays, empty: once its last link goes, the reconcile must still find it.
+        assertEquals(1, index.forgetPaths(listOf("/scan.pdf")))
+        assertTrue("scan" in index.unlinkedContentIds(), "${index.unlinkedContentIds()}")
+        assertEquals(1, index.indexedCount(), "the emptied row holds no text")
         index.close()
-        val needle = term.toByteArray(Charsets.UTF_8).toString(Charsets.ISO_8859_1)
-        assertFalse(needle in File(file).readBytes().toString(Charsets.ISO_8859_1), "the OCR text is still in the database file")
+        assertFalse(onDisk(file, term), "the OCR text is still in the database file")
     }
 
     @Test
@@ -277,7 +282,7 @@ class Fts5TextIndexTest {
 
         index.clear()
 
-        assertFalse(File(file).exists(), "the database file survived a clear")
+        assertFalse(IndexTestFiles.exists(file), "the database file survived a clear")
         assertEquals(0, Fts5TextIndex(file).indexedCount())
         assertEquals(0, index.indexedCount(), "the cleared instance is usable, and empty")
         assertEquals(emptyList(), index.find("zanzibar"))
@@ -367,10 +372,7 @@ class Fts5TextIndexTest {
             add("a", "apricots")
             close()
         }
-        BundledSQLiteDriver().open(file).apply {
-            execSQL("UPDATE meta SET value = '999' WHERE key = 'format'")
-            close()
-        }
+        platformIndexSqlDriver.open(file).use { it.exec("UPDATE meta SET value = '999' WHERE key = 'format'") }
 
         assertIs<TextIndexState.OutOfStep>(Fts5TextIndex(file).state())
     }
@@ -379,7 +381,7 @@ class Fts5TextIndexTest {
     @Test
     fun aFileThatIsNotADatabaseIsOutOfStepAndARebuildReplacesIt() = runTest {
         val file = path()
-        File(file).writeBytes(ByteArray(4096) { 0x5A })
+        IndexTestFiles.write(file, ByteArray(4096) { 0x5A })
         val index = Fts5TextIndex(file)
 
         assertIs<TextIndexState.OutOfStep>(index.state())
@@ -409,10 +411,10 @@ class Fts5TextIndexTest {
     fun nothingIsOpenedUntilTheIndexIsUsed() = runTest {
         val file = path()
         val index = Fts5TextIndex(file)
-        assertFalse(File(file).exists(), "constructing the index touched the disk")
+        assertFalse(IndexTestFiles.exists(file), "constructing the index touched the disk")
 
         index.add("a", "apricots")
-        assertTrue(File(file).exists())
+        assertTrue(IndexTestFiles.exists(file))
     }
 
     /**
@@ -421,16 +423,16 @@ class Fts5TextIndexTest {
      */
     @Test
     fun anIndexThatCannotBeOpenedForNow_isUnavailable_andUsableAgainOnceItCan() = runTest {
-        val dir = createTempDirectory("text-index")
-        val blocker = dir.resolve("not-a-directory").toFile().apply { writeText("x") }
+        val blocker = IndexTestFiles.newDirectory() + "/not-a-directory"
+        IndexTestFiles.write(blocker, "x".encodeToByteArray())
         // The parent "directory" is a file, so the database cannot be created or opened there.
-        val index = Fts5TextIndex(blocker.resolve("text-index.db").path)
+        val index = Fts5TextIndex("$blocker/text-index.db")
 
         assertIs<TextIndexState.Unavailable>(index.state())
         assertFailsWith<TextIndexWriteFailed> { index.put(index.generation(), "a", plain, "apricots", "textLayer", false) }
 
         // The obstacle goes away; nothing was latched, so the same instance works.
-        blocker.delete()
+        IndexTestFiles.delete(blocker)
         assertIs<TextIndexState.Ready>(index.state())
         assertTrue(index.put(index.generation(), "a", plain, "apricots", "textLayer", false))
     }
@@ -439,7 +441,7 @@ class Fts5TextIndexTest {
     @Test
     fun aFileThatIsNotADatabase_isOutOfStep() = runTest {
         val file = path()
-        java.io.File(file).apply { parentFile.mkdirs(); writeText("this is not an sqlite file, at some length, at all ".repeat(40)) }
+        IndexTestFiles.write(file, "this is not an sqlite file, at some length, at all ".repeat(40).encodeToByteArray())
 
         assertIs<TextIndexState.OutOfStep>(Fts5TextIndex(file).state())
     }

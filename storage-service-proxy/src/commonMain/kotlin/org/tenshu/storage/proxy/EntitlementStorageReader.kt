@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -66,6 +67,18 @@ private const val USAGE_FIRST_RETRIES = 5
  * `:control-shared` because it depends on the commerce-side `PublisherClient` /
  * `EntitlementMintClient`; on the web the entitlement arrives purely via sync,
  * so the reader alone is enough.
+ *
+ * **One reader per proxy and [provider]**, store-wide (`core-session-proxy-context.md` SC1b): the
+ * first call for a provider installs the observer on the proxy's registry, seeds the figures and
+ * starts the owner backstop on [scope]; a later call for the same provider, from another session,
+ * installs nothing. So an entitlement saved through any session, the proxy caller or ingest
+ * re-derives the figures once, and one backstop polls. Production passes the proxy's scope: the
+ * backstop no longer ends with the session that installed it. ⚠ It is a fire-and-forget loop: if it
+ * ever died, an owner transition would not re-derive the figures until a save or a restart.
+ *
+ * ⚠ The derivation state below is plain fields, read and written by the saving threads of every
+ * session and by the backstop. A race costs one redundant derivation or fetch, or a figure one poll
+ * stale; it was already reached from one app's several request threads and its backstop.
  */
 fun ExecutionContext.initEntitlementStorageReader(
     provider: EntitlementStorageProvider,
@@ -295,7 +308,9 @@ fun ExecutionContext.initEntitlementStorageReader(
         kickUsageRefresh()
     }
 
-    addDataObserver(object : DataObserver {
+    val reader = object : EntitlementFiguresReader {
+        override val provider: EntitlementStorageProvider = provider
+
         override fun onDataSaved(data: Data, origin: WriteOrigin) {
             // Re-derive on an entitlement change, OR the first time the owner becomes
             // known after a locked-start seed (figures were derived against a null owner
@@ -312,7 +327,14 @@ fun ExecutionContext.initEntitlementStorageReader(
                 refreshFigures(clearRecordOnMiss = true)
             }
         }
-    })
+    }
+    val installed = proxy.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is EntitlementFiguresReader && it.provider === provider },
+        create = { reader },
+    )
+    // Another session's call already installed this provider's reader, its seed and its backstop.
+    if (installed !== reader) return
     refreshFigures()
 
     // Owner-transition backstop (see [scope]): poll the session scope and re-derive whenever the
@@ -357,6 +379,11 @@ fun ExecutionContext.initEntitlementStorageReader(
             }
         }
     }
+}
+
+/** The store-wide observer [initEntitlementStorageReader] installs, one per proxy and [provider]. */
+internal interface EntitlementFiguresReader : DataObserver {
+    val provider: EntitlementStorageProvider
 }
 
 private fun Data.isEntitlement(): Boolean = when (this) {

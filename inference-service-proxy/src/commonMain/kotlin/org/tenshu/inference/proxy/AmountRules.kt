@@ -52,7 +52,9 @@ object AmountRules {
     // 2: a minus before the currency sign, legal-footer amounts, more total words, no zero total,
     //    and the kind of document (`core-chain-aggregates.md` §4.5) — measured on real invoices.
     // 3: language packs (§4.7) — French — and a plain-space grouped number never read in part.
-    const val VERSION = 3
+    // 4: rows keyed by letters and digits before the amount, not by character offset
+    //    (`AmountMentionWriter.keyPositions`), so every device re-keys its rows once.
+    const val VERSION = 4
 
     /** [AmountMention.producedBy]. */
     const val PRODUCER = "$ID/$VERSION"

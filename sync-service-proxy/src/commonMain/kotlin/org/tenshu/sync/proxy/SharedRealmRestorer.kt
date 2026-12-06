@@ -35,11 +35,11 @@ import org.tenshu.sync.common.SyncManager
  *
  */
 internal class SharedRealmRestorer(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     private val syncManager: SyncManager,
     private val realmRegistry: RealmRegistry,
-    private val joinObserver: SharedRealmJoinObserver,
-    private val selfBindObserver: MemberSelfBindObserver?,
+    internal val joinObserver: SharedRealmJoinObserver,
+    internal val selfBindObserver: MemberSelfBindObserver?,
 ) {
     /** A tick, a read and startup can all ask at once, and each realm must be joined only once. */
     private val lock = reentrantLock()

@@ -1,4 +1,5 @@
 import SwiftUI
+import TenshuSdk
 
 // Settings (proposal §11.6): connection status + an *Open Control* link. There is
 // deliberately **no in-Drive unpair** — Drive rides Control's identity (§11.5) and
@@ -33,6 +34,15 @@ struct SettingsView: View {
                     SyncPreferencesView()
                 } label: {
                     Label("Sync Preferences", systemImage: "arrow.triangle.2.circlepath")
+                }
+                // `drive-content-search.md` §22: only where Drive's own runtime holds the index.
+                // ⚠ The search bar's switched-off line names this row: renaming it makes that line wrong.
+                if DriveSettingsSurface.shared.documentSearchOffered() {
+                    NavigationLink {
+                        DocumentSearchSettingsView()
+                    } label: {
+                        Label("Search inside documents", systemImage: "doc.text.magnifyingglass")
+                    }
                 }
             }
 

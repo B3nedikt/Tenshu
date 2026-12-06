@@ -2,6 +2,7 @@
 
 package app.tenshu.sdk.internal
 
+import org.tenshu.core.common.proxy.DataObserver
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.await
@@ -51,9 +52,8 @@ class NoBackgroundWorkInATabTest {
     @Test
     fun theBrowserRuntimeInstallsExactlyTheAllowedObservers() = GlobalScope.promise {
         JsRuntime.awaitReady()
-        // `ObserverRegistry` exposes no listing, only `any`: a predicate that never matches visits all.
         val installed = buildList {
-            JsRuntime.executionContext.observerRegistry.any { add(it::class.simpleName ?: ANONYMOUS); false }
+            installedObservers().forEach { add(it::class.simpleName ?: ANONYMOUS) }
         }.sorted()
         assertEquals(ALLOWED.keys.sorted(), installed.distinct(), "an observer was added to (or left) the browser runtime")
     }
@@ -61,7 +61,7 @@ class NoBackgroundWorkInATabTest {
     @Test
     fun theBrowserRuntimeInstallsNoPlaceOrHealthBackgroundWork() = GlobalScope.promise {
         JsRuntime.awaitReady()
-        val observers = JsRuntime.executionContext.observerRegistry
+        val observers = installedObservers()
         assertFalse(observers.any { it is PlaceReconciler }, "a tab must not run the automatic place merge")
         // The health observers are private to `:health-service-proxy`, so they are named.
         listOf("WorkoutActivityRollupMaintainer", "LatestSampleMaintainer", "ImportRunRetentionObserver").forEach { name ->
@@ -85,7 +85,7 @@ class NoBackgroundWorkInATabTest {
     fun fitWritesAndReadsDeriveNoRollupInATab() = GlobalScope.promise {
         JsRuntime.awaitReady()
         val before = buildList {
-            JsRuntime.executionContext.observerRegistry.any { add(it::class.simpleName ?: ANONYMOUS); false }
+            installedObservers().forEach { add(it::class.simpleName ?: ANONYMOUS) }
         }.sorted()
         val start = 9_000_000_000_000L + (0..1_000_000).random() * 60_000L
         // A summary-only TCX (no trackpoints, so no streams): the save that feeds the workout rollup
@@ -109,7 +109,7 @@ class NoBackgroundWorkInATabTest {
         assertEquals(0, latest, "a tab must not derive LatestSample rows")
         assertEquals(0, rollups, "a tab must not derive WorkoutActivityRollup rows")
         val after = buildList {
-            JsRuntime.executionContext.observerRegistry.any { add(it::class.simpleName ?: ANONYMOUS); false }
+            installedObservers().forEach { add(it::class.simpleName ?: ANONYMOUS) }
         }.sorted()
         assertEquals(before, after, "a Fit call installed an observer")
     }
@@ -127,7 +127,7 @@ class NoBackgroundWorkInATabTest {
         // otherwise they stop at "no such device" and never reach the path this test is about.
         val seeded = MiaWithheldFixture.seed()
         val before = buildList {
-            JsRuntime.executionContext.observerRegistry.any { add(it::class.simpleName ?: ANONYMOUS); false }
+            installedObservers().forEach { add(it::class.simpleName ?: ANONYMOUS) }
         }.sorted()
         for (utterance in listOf(
             "what is on my calendar tomorrow", "workouts last week", "where was that café blue bottle",
@@ -143,7 +143,7 @@ class NoBackgroundWorkInATabTest {
         }
         assertTrue(notWithheld.isEmpty(), "write-shaped utterances are withheld, not unresolved: $notWithheld")
         val after = buildList {
-            JsRuntime.executionContext.observerRegistry.any { add(it::class.simpleName ?: ANONYMOUS); false }
+            installedObservers().forEach { add(it::class.simpleName ?: ANONYMOUS) }
         }.sorted()
         assertEquals(before, after, "asking Mia installed an observer")
         assertTrue(SyncedServicePlugins.none { it.id == "mia" }, "mia is its own plugin, not a sync-only entry")
@@ -181,19 +181,22 @@ class NoBackgroundWorkInATabTest {
             assertTrue(ids.indexOf(plugin.id) < ids.indexOf("sync"), "${plugin.id} sorts before sync: $ids")
         }
         val before = buildList {
-            JsRuntime.executionContext.observerRegistry.any { add(it::class.simpleName ?: ANONYMOUS); false }
+            installedObservers().forEach { add(it::class.simpleName ?: ANONYMOUS) }
         }.sorted()
         assertEquals(true, Home.devices().await().ok)
         assertEquals(true, Home.hubStorage().await().ok)
         assertEquals(true, Home.automations().await().ok)
         assertEquals(true, Home.activityPage(null, 5).await().ok)
         val after = buildList {
-            JsRuntime.executionContext.observerRegistry.any { add(it::class.simpleName ?: ANONYMOUS); false }
+            installedObservers().forEach { add(it::class.simpleName ?: ANONYMOUS) }
         }.sorted()
         assertEquals(before, after, "a Home read installed an observer")
     }
 
     private companion object {
+        /** Every observer a save in the tab reaches: the proxy's store-wide ones. */
+        fun installedObservers(): List<DataObserver> = JsRuntime.executionContext.proxy.observerRegistry.snapshot()
+
         /** An observer object with no class name — exactly one, see [ALLOWED]. */
         const val ANONYMOUS = "<anonymous>"
 

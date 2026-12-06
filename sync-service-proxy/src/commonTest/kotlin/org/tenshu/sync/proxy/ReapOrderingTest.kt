@@ -73,6 +73,15 @@ class ReapOrderingTest {
         localEventHlc = { syncManager.hlcManager.tick() },
     )
 
+    /**
+     * A restart's registry: the old one leaves the proxy's registry first, as a real restart has
+     * none, or every save and delete would reach both.
+     */
+    private fun restartedRegistry(): TombstoneRegistry {
+        testProxy.executionContext.proxy.observerRegistry.remove(registry)
+        return newRegistry()
+    }
+
     private fun newProcessor(registry: TombstoneRegistry) = SyncProcessor(
         wireIdResolver = WireIdResolver(syncManager),
         executionContext = testProxy.executionContext,
@@ -91,7 +100,6 @@ class ReapOrderingTest {
 
     private val holder = TombstoneEmitterHolder()
     private var registry = newRegistry().also {
-        testProxy.executionContext.addDataObserver(it)
         holder.emitter = emitterFor(it)
         testProxy.executionContext.initFileService(tombstoneEmitterHolder = holder)
     }
@@ -190,7 +198,7 @@ class ReapOrderingTest {
         reapAtT()
 
         // ---- "Restart": a fresh registry and processor over the same store; in-memory markers gone.
-        registry = newRegistry()
+        registry = restartedRegistry()
         processor = newProcessor(registry)
 
         ingestFile(OLD, atMillis = 400L)
@@ -246,7 +254,7 @@ class ReapOrderingTest {
         ingestFolderTombstone(atMillis = T)
         ingestFile(OLD, atMillis = 100L)
 
-        registry = newRegistry()
+        registry = restartedRegistry()
         processor = newProcessor(registry)
         ingestFile(OLD, atMillis = 300L)
 

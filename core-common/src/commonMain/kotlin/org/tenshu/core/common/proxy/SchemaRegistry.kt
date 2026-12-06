@@ -140,7 +140,12 @@ class SchemaRegistry(
 
     /**
      * Moves on every [registerConfig], so a cache built over this registry (e.g.
-     * `ContentDeclarationsCache`) can tell it has gone stale without re-walking it.
+     * `ContentDeclarationsCache`, `ProxyContext.relationRegistry`) can tell it has gone stale
+     * without re-walking it.
+     *
+     * ⚠ A plain field: another thread may read an older value for a while. A cache keyed on it can
+     * then answer from before the newest module, or store a fresh build under an older number,
+     * until a read sees the new value and rebuilds; it is never wrong for good.
      */
     var generation: Int = 0
         private set

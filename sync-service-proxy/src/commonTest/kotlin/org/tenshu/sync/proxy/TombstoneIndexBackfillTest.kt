@@ -94,6 +94,9 @@ class TombstoneIndexBackfillTest {
         private val processorHolder = SyncProcessorHolder()
         private val observers = mutableMapOf<String, SyncObserver>()
 
+        /** What [sessionTheRegistryDoesNotObserve] put in the registry's place, once it has. */
+        private var hiding: TombstoneRegistryHiddenFrom? = null
+
         /** The session that builds the runtime; its context is the one ingest and the walk use. */
         val control: ExecutionContext = session("control")
         val components: SyncProxyComponents get() = requireNotNull(runtime.engine).components
@@ -115,14 +118,20 @@ class TombstoneIndexBackfillTest {
             }
 
         /**
-         * A later session whose saves the registry does not observe: every other observer stays, so
-         * the row is emitted and stamped exactly as it was, and only the index entry is missing.
+         * A later session whose saves the registry does not observe, as on a store an older build
+         * wrote, when the registry observed only some sessions: every other observer stays, so the
+         * row is emitted and stamped exactly as it was, and only the index entry is missing.
+         *
+         * The registry is store-wide now, so no session can miss it by itself: the fixture puts a
+         * [TombstoneRegistryHiddenFrom] in its place, and a delete through this session goes inside
+         * [unobserved].
          */
-        fun sessionTheRegistryDoesNotObserve(clientId: String): ExecutionContext = session(clientId).also { context ->
-            val others = context.observerRegistry.snapshot().filterNot { it === registry }
-            context.observerRegistry.clear()
-            others.forEach(context.observerRegistry::add)
+        fun sessionTheRegistryDoesNotObserve(clientId: String): ExecutionContext = session(clientId).also { hidden ->
+            hiding = TombstoneRegistryHiddenFrom.install(proxy.clientRegistry.proxy, registry) { hidden.session }
         }
+
+        /** Runs [block] with its deletes hidden from the registry, as a delete through the hidden session was. */
+        fun <T> unobserved(block: () -> T): T = requireNotNull(hiding) { "no session is hidden" }.unobserved(block)
 
         suspend fun save(context: ExecutionContext, clientId: String, path: String) {
             context.saveData(File.create(proxy.tContext, path))
@@ -290,7 +299,7 @@ class TombstoneIndexBackfillTest {
         val mail = fixture.sessionTheRegistryDoesNotObserve("mail")
         fixture.save(mail, "mail", "/gone-before-the-pass-looks")
         // Deleted through the unobserved session, as the row was saved: the registry hears of neither.
-        fixture.store.afterNextScan = { mail.deleteData(fixture.fileId("/gone-before-the-pass-looks")) }
+        fixture.store.afterNextScan = { fixture.unobserved { mail.deleteData(fixture.fileId("/gone-before-the-pass-looks")) } }
 
         val backfill = fixture.backfill()
         val passes = buildList {

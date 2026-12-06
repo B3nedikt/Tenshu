@@ -2,6 +2,7 @@ package org.tenshu.timeline.proxy
 
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.timeline.Moment
 import org.tenshu.core.timeline.TimelineService
@@ -51,18 +52,33 @@ fun ExecutionContext.initTimelineService(
     // P4e-2 (§10.3): cross-source moment reconciliation graduates from a per-read recompute in each
     // app to a persisted decision here — bounded to the recent window, idempotent, and visible to
     // every client rather than only the ones that run the pass.
-    if (!observerRegistry.any { it is MomentReconciliationPass }) {
-        addDataObserver(MomentReconciliationPass(this))
-    }
+    // Store-wide, one copy per proxy (`core-session-proxy-context.md` SC1b): a moment saved through
+    // any session, the proxy caller or ingest arms it once. Its coalesced run launches on the proxy
+    // scope and writes through the proxy caller; its writes are DERIVED, which no `SyncObserver`
+    // emits, so it needs no session's.
+    val store = proxy
+    store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is MomentReconciliationPass },
+        create = { MomentReconciliationPass(store.caller) },
+    )
 
     // place-roles.md PR-2: Home / Work inferred from a bounded window of recent visits, written as
     // `roleSource = inferred` rows for the UI to offer for confirmation. Runs once here as well as on
     // the save path, so a device that already holds history reaches a verdict without waiting for the
     // next 20 visits — the same "repair rows written before this pass existed" reason
     // `initPlaceService` runs `reconcileAll()` eagerly.
-    if (inferPlaceRoles && !observerRegistry.any { it is PlaceRoleInferencePass }) {
-        val roles = PlaceRoleInferencePass(this)
-        addDataObserver(roles)
-        roles.inferNow()
+    // Store-wide, one copy per proxy (`core-session-proxy-context.md` SC2b): a visit saved through any
+    // session, the proxy caller or ingest counts once. Its coalesced run launches on the proxy scope and
+    // its inferred roles are USER saves through the proxy caller, which the engine's `SyncObserver` (on
+    // the proxy registry) emits. The call that installs it runs the eager pass.
+    if (inferPlaceRoles) {
+        var built: PlaceRoleInferencePass? = null
+        val installed = store.observerRegistry.addIfAbsent(
+            phase = ObserverPhase.POLICY,
+            present = { it is PlaceRoleInferencePass },
+            create = { PlaceRoleInferencePass(store.caller).also { built = it } },
+        )
+        if (installed === built) (installed as PlaceRoleInferencePass).inferNow()
     }
 }

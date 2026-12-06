@@ -100,6 +100,39 @@
         }
       }
     },
+    "%lld documents aren't stored on this device, so their words can't be searched." : {
+      "comment" : "Documents only on other devices",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dokumente sind nicht auf diesem Gerät gespeichert, daher sind ihre Wörter nicht durchsuchbar."
+          }
+        }
+      }
+    },
+    "%lld documents can be searched." : {
+      "comment" : "Document index status: n documents",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dokumente sind durchsuchbar."
+          }
+        }
+      }
+    },
+    "%lld documents can't be read on this device." : {
+      "comment" : "Documents that cannot be read here",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dokumente können auf diesem Gerät nicht gelesen werden."
+          }
+        }
+      }
+    },
     "%lld items" : {
       "comment" : "Folder row: child count (subfolders included)",
       "localizations" : {
@@ -107,6 +140,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Elemente"
+          }
+        }
+      }
+    },
+    "%lld of %lld documents" : {
+      "comment" : "Document index status: progress",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld Dokumenten"
           }
         }
       }
@@ -140,6 +184,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Album ausgewählt."
+          }
+        }
+      }
+    },
+    "1 document can be searched." : {
+      "comment" : "Document index status: one document",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Dokument ist durchsuchbar."
+          }
+        }
+      }
+    },
+    "1 document can't be read on this device." : {
+      "comment" : "One document cannot be read here",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Dokument kann auf diesem Gerät nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "1 document isn't stored on this device, so its words can't be searched." : {
+      "comment" : "One document is only on other devices",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Dokument ist nicht auf diesem Gerät gespeichert, daher sind seine Wörter nicht durchsuchbar."
           }
         }
       }
@@ -518,6 +595,17 @@
         }
       }
     },
+    "Can't read this device's document index right now." : {
+      "comment" : "Document index status: the index cannot be read",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Dokumentindex dieses Geräts kann gerade nicht gelesen werden."
+          }
+        }
+      }
+    },
     "Cancel" : {
       "comment" : "Button",
       "localizations" : {
@@ -826,6 +914,17 @@
         }
       }
     },
+    "Documents that mention this" : {
+      "comment" : "Search results: documents whose text contains the query",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokumente, in denen das vorkommt"
+          }
+        }
+      }
+    },
     "Done" : {
       "comment" : "Button",
       "localizations" : {
@@ -892,6 +991,17 @@
         }
       }
     },
+    "Every device deletes its document index. Your documents stay in Drive." : {
+      "comment" : "What switching document search off does",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Gerät löscht seinen Dokumentindex. Deine Dokumente bleiben in Drive."
+          }
+        }
+      }
+    },
     "Everything in your library, including new photos as you take them." : {
       "comment" : "Backup scope: All Photos subtitle",
       "localizations" : {
@@ -954,6 +1064,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Offline verfügbare Dateien zählen hier nicht mit. Überschreitet der Cache das Limit, entfernt Tenshu die Dateien, die du am längsten nicht geöffnet hast – sie bleiben in deinem Konto und werden beim Öffnen erneut heruntergeladen."
+          }
+        }
+      }
+    },
+    "Find files in Drive by the words in them: text files and PDFs. Each device you allow reads the documents stored on it and keeps the index there; the index never leaves that device. Amounts found in documents sync to your devices, so Mia can add them up. Nothing is downloaded. Turning this off deletes the index." : {
+      "comment" : "What searching inside documents does and costs",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finde Dateien in Drive anhand der Wörter darin: Textdateien und PDFs. Jedes Gerät, das du zulässt, liest die darauf gespeicherten Dokumente und behält den Index dort; der Index verlässt dieses Gerät nie. In Dokumenten gefundene Beträge werden mit deinen Geräten synchronisiert, damit Mia sie zusammenrechnen kann. Es wird nichts heruntergeladen. Beim Ausschalten wird der Index gelöscht."
           }
         }
       }
@@ -1042,6 +1163,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Symbole"
+          }
+        }
+      }
+    },
+    "Index" : {
+      "comment" : "Section header: the document index",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Index"
+          }
+        }
+      }
+    },
+    "Index now" : {
+      "comment" : "Starts a document pass now",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt indexieren"
+          }
+        }
+      }
+    },
+    "Index on this device" : {
+      "comment" : "This device's own switch for document search",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät indexieren"
+          }
+        }
+      }
+    },
+    "Indexing documents didn't start. Try again." : {
+      "comment" : "Index now failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Indexierung der Dokumente wurde nicht gestartet. Versuche es noch einmal."
+          }
+        }
+      }
+    },
+    "Indexing is paused on this device." : {
+      "comment" : "Index now refused: paused",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Indexierung ist auf diesem Gerät pausiert."
           }
         }
       }
@@ -1218,6 +1394,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird geladen…"
+          }
+        }
+      }
+    },
+    "Looking for documents…" : {
+      "comment" : "Document index status: the pass is walking the library",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche nach Dokumenten…"
           }
         }
       }
@@ -1420,6 +1607,17 @@
         }
       }
     },
+    "No documents can be searched: this device found none it can read." : {
+      "comment" : "Document index status: nothing readable",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Dokumente durchsuchbar: Dieses Gerät hat keine gefunden, die es lesen kann."
+          }
+        }
+      }
+    },
     "No existing contacts yet." : {
       "comment" : "Empty state",
       "localizations" : {
@@ -1497,6 +1695,17 @@
         }
       }
     },
+    "Not indexed yet. Drive indexes while it's open." : {
+      "comment" : "Document index status: no complete pass yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht indexiert. Drive indexiert, während es geöffnet ist."
+          }
+        }
+      }
+    },
     "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices." : {
       "comment" : "Sync strip (ios-storage RealmStorageBanner)",
       "localizations" : {
@@ -1504,6 +1713,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Nothing has been indexed on this device yet. Drive reads text files and PDFs while it's open." : {
+      "comment" : "Search: nothing indexed yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät wurde noch nichts indexiert. Drive liest Textdateien und PDFs, während es geöffnet ist."
           }
         }
       }
@@ -1624,6 +1844,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modelle auf dem Gerät"
+          }
+        }
+      }
+    },
+    "On. Drive indexes while it's open, not in the background, and not in Low Power Mode, while the device is too warm or while its battery is low." : {
+      "comment" : "This device indexes documents",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An. Drive indexiert, während es geöffnet ist, nicht im Hintergrund und nicht im Stromsparmodus, bei zu warmem Gerät oder niedrigem Akkustand."
           }
         }
       }
@@ -1778,6 +2009,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eigentümer"
+          }
+        }
+      }
+    },
+    "Paused on this device. The pause stops photos and documents alike." : {
+      "comment" : "Document index status: paused",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät pausiert. Die Pause gilt für Fotos und Dokumente."
           }
         }
       }
@@ -1991,6 +2233,17 @@
         }
       }
     },
+    "Resume indexing" : {
+      "comment" : "Ends the device's indexing pause",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indexierung fortsetzen"
+          }
+        }
+      }
+    },
     "Revoke" : {
       "comment" : "Button: revoke a link/share",
       "localizations" : {
@@ -2075,6 +2328,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dateien durchsuchen"
+          }
+        }
+      }
+    },
+    "Search inside documents" : {
+      "comment" : "Settings row, screen title and switch",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Dokumenten suchen"
+          }
+        }
+      }
+    },
+    "Searching inside documents didn't work this time." : {
+      "comment" : "Search inside documents failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten hat dieses Mal nicht funktioniert."
+          }
+        }
+      }
+    },
+    "Searching inside documents is off for this device." : {
+      "comment" : "Index now refused: switched off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten ist auf diesem Gerät ausgeschaltet."
+          }
+        }
+      }
+    },
+    "Searching inside documents is off for this device. Turn it on in Drive's Settings, under Search inside documents." : {
+      "comment" : "Search: the document search is switched off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten ist auf diesem Gerät ausgeschaltet. Aktiviere sie in den Einstellungen von Drive unter „In Dokumenten suchen“."
+          }
+        }
+      }
+    },
+    "Searching inside documents isn't available on this device right now." : {
+      "comment" : "Search inside documents is refused for an unnamed reason",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten ist auf diesem Gerät gerade nicht verfügbar."
           }
         }
       }
@@ -2332,6 +2640,17 @@
         }
       }
     },
+    "Still allowed here. If it's turned back on from another device, this one starts indexing again." : {
+      "comment" : "This device still allows document search while it is off for the realm",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier weiterhin erlaubt. Wird es auf einem anderen Gerät wieder eingeschaltet, indexiert dieses Gerät wieder."
+          }
+        }
+      }
+    },
     "Stop sharing" : {
       "comment" : "Button: end a share for everyone",
       "localizations" : {
@@ -2497,6 +2816,17 @@
         }
       }
     },
+    "The switch couldn't be saved. Try again." : {
+      "comment" : "A consent switch could not be written",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einstellung konnte nicht gespeichert werden. Versuche es noch einmal."
+          }
+        }
+      }
+    },
     "Their name" : {
       "comment" : "Text field placeholder: contact's name",
       "localizations" : {
@@ -2570,6 +2900,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diese Person kann dann nichts mehr aus diesem Ordner abrufen. Tenshu entfernt seine Kopie, sobald ihre App das nächste Mal eine Verbindung herstellt, aber gespeicherte Dateien kann sie behalten haben."
+          }
+        }
+      }
+    },
+    "This device isn't ready to index right now. It may be in Low Power Mode, too warm or low on battery." : {
+      "comment" : "Index now refused: the phone is not ready",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät kann gerade nicht indexieren. Möglicherweise ist der Stromsparmodus an, das Gerät zu warm oder der Akku fast leer."
+          }
+        }
+      }
+    },
+    "This device's own answer can be saved once it has finished joining your devices." : {
+      "comment" : "The device has no id yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einstellung dieses Geräts kann gespeichert werden, sobald es fertig zu deinen Geräten hinzugefügt wurde."
           }
         }
       }
@@ -2717,6 +3069,28 @@
         }
       }
     },
+    "Turn off" : {
+      "comment" : "Confirms switching a feature off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausschalten"
+          }
+        }
+      }
+    },
+    "Turn off searching inside documents?" : {
+      "comment" : "Confirmation before switching document search off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche in Dokumenten ausschalten?"
+          }
+        }
+      }
+    },
     "Undo" : {
       "comment" : "Button: undo stop sharing",
       "localizations" : {
@@ -2779,6 +3153,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird hochgeladen…"
+          }
+        }
+      }
+    },
+    "Uses this device's battery and storage to index documents here." : {
+      "comment" : "What this device's switch costs",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutzt Akku und Speicher dieses Geräts, um Dokumente hier zu indexieren."
           }
         }
       }

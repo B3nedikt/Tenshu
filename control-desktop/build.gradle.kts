@@ -212,7 +212,7 @@ kotlin {
 // would only reach the Gradle daemon, never the forked app — hence a `-P` the build forwards
 // explicitly.
 val qrImpl: String? = (project.findProperty("tenshu.qr.impl") as String?)?.takeIf { it.isNotBlank() }
-val desktopMarketingVersion = "1.0.5"
+val desktopMarketingVersion = "1.0.6"
 
 // Windows MSIX (desktop-windows-port.md §5.2, D1): `:control-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID

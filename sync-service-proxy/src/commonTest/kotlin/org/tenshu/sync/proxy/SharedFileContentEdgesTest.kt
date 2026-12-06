@@ -62,7 +62,7 @@ class SharedFileContentEdgesTest {
             cryptoManager = crypto,
             tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
-        proxy.executionContext.observerRegistry.add(observer)
+        proxy.executionContext.proxy.observerRegistry.add(observer)
     }
 
     private fun row(fileId: String, contentId: String, parent: String = "root", isFolder: Boolean = false) =

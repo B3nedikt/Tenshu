@@ -13,6 +13,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.common.util.sha256
@@ -66,7 +67,12 @@ import org.tenshu.sync.common.derivedSharedFileId
  * ⚠ Owner devices only (they hold [OwnedRealmMaster]); the relay refuses a member's writes anyway (§4.4).
  */
 class ShareReconciler internal constructor(
-    private val executionContext: ExecutionContext,
+    /**
+     * What the passes read and write through: the proxy caller in production (SC-Q1). ⚠ Its writes
+     * must reach the engine's `SyncObserver`, which is on this context's proxy registry, the one this
+     * observer registers itself on.
+     */
+    internal val executionContext: ExecutionContext,
     private val realmRegistry: RealmRegistry,
     private val files: SharedRealmFiles,
     private val publications: SharePublications,
@@ -127,7 +133,12 @@ class ShareReconciler internal constructor(
     var beforeWrite: ((realmId: String, fileId: String) -> Unit)? = null
 
     init {
-        executionContext.addDataObserver(this)
+        // ⚠⚠ Store-wide, on the proxy's registry: it skips a realm it believes unchanged, and only a
+        // save or delete it observes says otherwise. Seeing one session, it never learned that the
+        // owner changed a shared folder from an app, and the members waited for an ingest or a
+        // restart. On the proxy every save reaches it, for as long as the engine's [scope] runs.
+        // Sync core: after relation maintenance, before feature policy.
+        executionContext.proxy.addStoreWideObserver(this, ObserverPhase.SYNC_CORE, scope)
     }
 
     /** Whether the last pass over [realmId] found its shared folder gone, and so wrote nothing (§3.5). */

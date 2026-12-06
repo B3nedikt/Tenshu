@@ -234,7 +234,6 @@ class ContainerGateCostBenchmarkTest {
         )
 
         init {
-            testProxy.executionContext.addDataObserver(registry)
             val holder = TombstoneEmitterHolder().apply {
                 emitter = object : TombstoneEmitter {
                     override val reapOrdering: SubtreeReapOrdering = registry

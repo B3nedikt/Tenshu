@@ -60,8 +60,12 @@ libtool_bin="$(xcrun -f libtool)"
 # (androidx.sqlite:sqlite-bundled 2.7.1, read from its compile-option strings); every one the store
 # depends on is also set per connection, so a difference would be caught there.
 #
-# Left out because the store uses none of it: FTS3/4/5, R-tree, STAT4, the math functions,
-# NORMALIZE, COLUMN_METADATA. Extension loading is omitted outright.
+# Left out because nothing uses it: FTS3/4, R-tree, STAT4, the math functions, NORMALIZE,
+# COLUMN_METADATA. Extension loading is omitted outright.
+#
+# ⚠ FTS5 is IN, for the document text index, not the store (docs/proposals/drive-content-search.md
+# §21): `Fts5TextIndex` opens a database of its own with an FTS5 table and the trigram tokenizer.
+# The store never creates a virtual table, so the option only adds code it does not call.
 #
 # ⚠ Left IN, unlike androidx: the progress callback (no SQLITE_OMIT_PROGRESS_CALLBACK), a second
 # route to the hold watchdog beside sqlite3_interrupt.
@@ -89,6 +93,7 @@ readonly SQLITE_DEFINES=(
     -DSQLITE_SYSTEM_MALLOC
     -DSQLITE_DEFAULT_MEMSTATUS=0
     -DSQLITE_OMIT_SHARED_CACHE
+    -DSQLITE_ENABLE_FTS5
     -DSQLITE_OMIT_DEPRECATED
     -DSQLITE_OMIT_LOAD_EXTENSION
     -DHAVE_ISNAN=1

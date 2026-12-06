@@ -1,6 +1,11 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.collection.list.toList
@@ -27,6 +32,7 @@ import org.tenshu.sync.SyncService
 import org.tenshu.sync.common.BlockPayloadEnvelope
 import org.tenshu.sync.common.EnvelopeAuth
 import org.tenshu.sync.common.FirstPullMarker
+import org.tenshu.sync.common.SyncBlockEmitter
 import org.tenshu.sync.common.SyncMetadata
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.Test
@@ -95,7 +101,11 @@ class StrandApplyTest {
         ).apply { initialize(PHRASE) }
         private val runtime = SyncEngineHolder().also { it.strandApplyEnabled = strandApplyEnabled }
         private val processorHolder = SyncProcessorHolder()
-        val observers = mutableMapOf<String, SyncObserver>()
+        /** Each session's own emitter: its part of the engine's [SyncObserver], or the engine's part for the builder. */
+        val observers = mutableMapOf<String, SyncBlockEmitter>()
+
+        /** What [sessionTheRegistryDoesNotObserve] put in the registry's place, once it has. */
+        private var hiding: TombstoneRegistryHiddenFrom? = null
 
         /** The session that builds the runtime; its context is the one ingest and the pass use. */
         val control: ExecutionContext = session("control")
@@ -117,18 +127,24 @@ class StrandApplyTest {
                     objectStore = store,
                     startBackgroundLoops = false,
                     platformScheduler = NoOpPlatformScheduler,
-                ).syncObserver
+                ).sessionEmitter
             }
 
         /**
-         * A later session whose saves the registry does not observe: every other observer stays, so
-         * the row is emitted and stamped exactly as it was, and only the index entry is missing.
+         * A later session whose saves the registry does not observe, as on a store an older build
+         * wrote, when the registry observed only some sessions: every other observer stays, so the
+         * row is emitted and stamped exactly as it was, and only the index entry is missing.
+         *
+         * The registry is store-wide now, so no session can miss it by itself: the fixture puts a
+         * [TombstoneRegistryHiddenFrom] in its place, and a delete through this session goes inside
+         * [unobserved].
          */
-        fun sessionTheRegistryDoesNotObserve(clientId: String): ExecutionContext = session(clientId).also { context ->
-            val others = context.observerRegistry.snapshot().filterNot { it === registry }
-            context.observerRegistry.clear()
-            others.forEach(context.observerRegistry::add)
+        fun sessionTheRegistryDoesNotObserve(clientId: String): ExecutionContext = session(clientId).also { hidden ->
+            hiding = TombstoneRegistryHiddenFrom.install(proxy.clientRegistry.proxy, registry) { hidden.session }
         }
+
+        /** Runs [block] with its deletes hidden from the registry, as a delete through the hidden session was. */
+        fun <T> unobserved(block: () -> T): T = requireNotNull(hiding) { "no session is hidden" }.unobserved(block)
 
         suspend fun save(context: ExecutionContext, clientId: String, path: String) {
             context.saveData(File.create(proxy.tContext, path))
@@ -172,7 +188,7 @@ class StrandApplyTest {
             syncManager = syncManager,
             tombstoneRegistry = registry,
             wireIds = WireIdResolver(syncManager) { components.realmRegistry },
-            sessions = components.realmRegistry.sessionObservers,
+            syncObserver = components.syncObserver,
             objectStore = store,
             historyPulled = { historyPulled },
             eligibleTypes = eligibleTypes,
@@ -389,7 +405,7 @@ class StrandApplyTest {
 
         assertTrue(!fixture.registry.trackSavesInFlight, "saves are still marked after the walk ended")
         val later = File.create(fixture.proxy.tContext, "/saved-after-the-walk")
-        drive.observerRegistry.prepareSave(later, WriteOrigin.USER, null)
+        drive.proxy.observerRegistry.prepareSave(later, WriteOrigin.USER, null)
         assertTrue(!fixture.registry.saveInFlight(fixture.fileId("/saved-after-the-walk")), "a save was marked with nothing left to read the mark")
     }
 
@@ -402,10 +418,10 @@ class StrandApplyTest {
         val edit = File.create(fixture.proxy.tContext, "/being-saved")
 
         // `ExecutionContext.saveData`, step by step, with a pass where another thread could run one.
-        val prepared = drive.observerRegistry.prepareSave(edit, WriteOrigin.USER, null)
+        val prepared = drive.proxy.observerRegistry.prepareSave(edit, WriteOrigin.USER, null)
         fixture.proxy.database.saveData(edit)
         val passes = fixture.walk()
-        drive.observerRegistry.onDataSaved(edit, WriteOrigin.USER, prepared)
+        drive.proxy.observerRegistry.onDataSaved(edit, WriteOrigin.USER, prepared)
 
         assertNotNull(fixture.row("/being-saved"), "a row was deleted between its write and the record of it")
         assertEquals(1, fixture.kept(passes, StrandDecision.Reason.QUEUED))
@@ -421,7 +437,7 @@ class StrandApplyTest {
         val drive = fixture.session("drive")
         fixture.strand(mail, "/stranded")
 
-        repeat(4_200) { drive.observerRegistry.prepareSave(File.create(fixture.proxy.tContext, "/never-written-$it"), WriteOrigin.USER, null) }
+        repeat(4_200) { drive.proxy.observerRegistry.prepareSave(File.create(fixture.proxy.tContext, "/never-written-$it"), WriteOrigin.USER, null) }
         assertTrue(fixture.registry.savesInFlightUnknown, "the fixture must overflow the registry's marks")
 
         assertNull(fixture.strandApply().runOnce(), "a pass ran without knowing which saves are under way")
@@ -453,14 +469,20 @@ class StrandApplyTest {
         val mail = fixture.sessionTheRegistryDoesNotObserve("mail")
         fixture.strand(mail, "/stranded")
         val ended = fixture.session("ended")
+        // The session is cancelled and its Job held open: its part still listed, nobody consuming.
+        val release = CompletableDeferred<Unit>()
+        ended.sessionScope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { release.await() } }
         ended.sessionScope.cancel()
         testScheduler.runCurrent()
-        // The session ended after the pass had read the list: still listed, nobody consuming.
-        fixture.components.realmRegistry.sessionObservers.add(fixture.observers.getValue("ended"), ended.sessionScope)
+        assertTrue(
+            fixture.components.syncObserver.sessionParts().any { it === fixture.observers.getValue("ended") },
+            "the fixture no longer keeps the ended session's part listed",
+        )
 
         assertNull(fixture.strandApply().runOnce(), "a pass ran without every session's answer")
         assertNull(fixture.store.loadStrandApplyCursor())
         assertNotNull(fixture.row("/stranded"))
+        release.complete(Unit)
     }
 
     /** ⚠⚠ Default-deny: a type that is not listed is neither deleted nor indexed, whatever the test says. */
@@ -682,7 +704,7 @@ class StrandApplyTest {
         fixture.strand(mail, "/deleted-after-the-scan")
         fixture.store.afterNextScan = {
             fixture.control.saveData(File.create(fixture.proxy.tContext, "/saved-after-the-scan"))
-            mail.deleteData(fixture.fileId("/deleted-after-the-scan"))
+            fixture.unobserved { mail.deleteData(fixture.fileId("/deleted-after-the-scan")) }
         }
 
         val passes = fixture.walk()
@@ -831,3 +853,5 @@ class StrandApplyTest {
     }
 
 }
+
+/** The registries `ExecutionContext.saveData` spans, in its order: the proxy's, then the session's own. */

@@ -7,7 +7,12 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
@@ -110,7 +115,7 @@ class SessionEmittersTest {
          */
         suspend fun warmUp(session: ExecutionContext, components: SyncProxyComponents): Int {
             session.saveData(file("/warm-up"))
-            components.syncObserver.awaitEmitIdle()
+            components.sessionEmitter.awaitEmitIdle()
             return pendingBlocks()
         }
 
@@ -184,7 +189,7 @@ class SessionEmittersTest {
     /**
      * ⚠⚠ A session's emit consumer ends with the session and its channel does not, so a barrier or
      * a lane event sent afterwards is never reached. Nothing may wait for one: not through the
-     * holders, not on that session's own observer.
+     * holders, not on that session's own part.
      */
     @Test
     fun nothingWaitsOnASessionThatHasEnded() = runTest {
@@ -201,12 +206,12 @@ class SessionEmittersTest {
         assertNotNull(withTimeoutOrNull(60_000) { emitter.openSyncLane("task") }, "opening a lane through the holder never returned")
         assertNotNull(withTimeoutOrNull(60_000) { emitter.closeSyncLane("task") }, "closing a lane through the holder never returned")
         assertNotNull(
-            withTimeoutOrNull(60_000) { photosComponents.syncObserver.awaitEmitIdle() },
-            "an ended session's own observer never answered",
+            withTimeoutOrNull(60_000) { photosComponents.sessionEmitter.awaitEmitIdle() },
+            "an ended session's own part never answered",
         )
         assertNotNull(
-            withTimeoutOrNull(60_000) { photosComponents.syncObserver.openSyncLane("task") },
-            "an ended session's own observer never opened a lane",
+            withTimeoutOrNull(60_000) { photosComponents.sessionEmitter.openSyncLane("task") },
+            "an ended session's own part never opened a lane",
         )
         assertNotNull(
             withTimeoutOrNull(60_000) { fixture.blocks.awaitEmitIdle(photos) },
@@ -221,32 +226,48 @@ class SessionEmittersTest {
     }
 
     /**
-     * ⚠⚠ A wait that returns is not a wait that sealed. An ended session's wait says its consumer
-     * is gone, on its own observer, through the holder for an operation still running on it, and
-     * for a lane it can no longer seal; a live session's says sealed.
+     * ⚠⚠ A wait that returns is not a wait that sealed. While a session is cancelled and its Job
+     * still open, its part says its consumer is gone: on the part, through the holder for an
+     * operation still running on it, and for a lane it can no longer seal. A live session's says
+     * sealed.
+     *
+     * Once the Job completes, the engine's part has adopted what the part left, and a later save on
+     * the ended session goes to the engine's part too (`core-session-proxy-context.md` SC-Q3): an
+     * operation still running on it waits there, and that wait is a seal.
      */
     @Test
     fun aWaitOnASessionThatHasEndedSaysItsConsumerIsGone() = runTest {
         val fixture = Fixture(this)
-        fixture.session("control")
+        val (_, control) = fixture.session("control")
         val (drive, driveComponents) = fixture.session("drive")
         val (photos, photosComponents) = fixture.session("photos")
         val emitter = assertNotNull(fixture.blocks.emitter)
-        photosComponents.syncObserver.openSyncLane("task")
+        photosComponents.sessionEmitter.openSyncLane("task")
 
+        val release = CompletableDeferred<Unit>()
+        photos.sessionScope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { release.await() } }
         photos.sessionScope.cancel()
         runCurrent()
 
-        assertEquals(EmitWaitResult.ConsumerGone, photosComponents.syncObserver.awaitEmitIdleResult())
-        assertEquals(EmitWaitResult.ConsumerGone, photosComponents.syncObserver.closeSyncLaneResult("task"))
+        assertEquals(EmitWaitResult.ConsumerGone, photosComponents.sessionEmitter.awaitEmitIdleResult())
+        assertEquals(EmitWaitResult.ConsumerGone, photosComponents.sessionEmitter.closeSyncLaneResult("task"))
         assertEquals(EmitWaitResult.ConsumerGone, fixture.blocks.awaitEmitIdleResult(photos))
 
         drive.saveData(fixture.file("/saved-after-photos-left"))
-        assertEquals(EmitWaitResult.Sealed, driveComponents.syncObserver.awaitEmitIdleResult())
+        assertEquals(EmitWaitResult.Sealed, driveComponents.sessionEmitter.awaitEmitIdleResult())
         assertEquals(EmitWaitResult.Sealed, fixture.blocks.awaitEmitIdleResult(drive))
         // The holder's emitter asks the sessions that can still answer, so one that left does not spoil it.
         assertEquals(EmitWaitResult.Sealed, emitter.awaitEmitIdleResult())
         assertEquals(EmitWaitResult.Sealed, emitter.closeSyncLaneResult("no-such-lane"))
+
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(EmitWaitResult.ConsumerGone, photosComponents.sessionEmitter.awaitEmitIdleResult(), "the ended part answered")
+        assertSame(control.syncObserver.enginePart, control.syncObserver.emitterFor(photos.session))
+        val before = fixture.pendingBlocks()
+        photos.saveData(fixture.file("/saved-on-the-ended-session"))
+        assertEquals(EmitWaitResult.Sealed, fixture.blocks.awaitEmitIdleResult(photos))
+        assertTrue(fixture.pendingBlocks() > before, "a wait on the ended session returned before the engine's part sealed its save")
     }
 
     /** The runtime's own observer is always asked through the holder: with its consumer gone, nothing is known sealed. */
@@ -277,7 +298,7 @@ class SessionEmittersTest {
         val before = fixture.warmUp(drive, driveComponents)
         fixture.register(drive, "task") { null }
         drive.saveData(fixture.file("/staged"), syncLaneId = "task")
-        driveComponents.syncObserver.awaitEmitIdle()
+        driveComponents.sessionEmitter.awaitEmitIdle()
 
         drive.sessionScope.cancel()
         runCurrent()
@@ -337,7 +358,7 @@ class SessionEmittersTest {
         emitter.openSyncLane("task")
         drive.saveData(fixture.file("/batched-1"), syncLaneId = "task")
         drive.saveData(fixture.file("/batched-2"), syncLaneId = "task")
-        driveComponents.syncObserver.awaitEmitIdle()
+        driveComponents.sessionEmitter.awaitEmitIdle()
         assertEquals(before, fixture.pendingBlocks(), "a save in an open lane sealed its own block: the lane is on another session")
 
         emitter.closeSyncLane("task")
@@ -355,7 +376,7 @@ class SessionEmittersTest {
 
         fixture.register(drive, "task") { null }
         drive.saveData(fixture.file("/batched"), syncLaneId = "task")
-        driveComponents.syncObserver.awaitEmitIdle()
+        driveComponents.sessionEmitter.awaitEmitIdle()
 
         assertEquals(before, fixture.pendingBlocks(), "the task's lane is not open on the session that registered it")
     }
@@ -396,13 +417,13 @@ class SessionEmittersTest {
 
         fixture.register(drive, "task") { null }
         drive.saveData(fixture.file("/staged-then-abandoned"), syncLaneId = "task")
-        driveComponents.syncObserver.awaitEmitIdle()
+        driveComponents.sessionEmitter.awaitEmitIdle()
         assertEquals(before, fixture.pendingBlocks(), "the fixture's save did not stage")
 
         fixture.now += Fixture.LEASE_MS * 2
         advanceTimeBy(Fixture.LEASE_MS)
         runCurrent()
-        driveComponents.syncObserver.awaitEmitIdle()
+        driveComponents.sessionEmitter.awaitEmitIdle()
 
         assertEquals(before + 1, fixture.pendingBlocks(), "the expired task's staged save was never sealed")
     }

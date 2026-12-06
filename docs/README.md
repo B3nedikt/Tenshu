@@ -93,6 +93,7 @@ Always-relevant guidance for writing platform-shaped code.
 - [`proposals/desktop-macos-distribution.md`](proposals/desktop-macos-distribution.md) — getting the macOS apps to users: Developer ID + notarization first, one suite `.pkg`, lockstep updates; the Mac App Store assessed and deferred. ⚠ Every Mach-O must be re-signed by our team, including dylibs inside jars.
 - [`proposals/desktop-windows-port.md`](proposals/desktop-windows-port.md) — Control on Windows: DPAPI key store, peer gate, tray, autostart, toasts/reminders; the Microsoft Store (MSIX) first, which also serves `winget --source msstore`, and a SignPath-signed per-machine MSI later. ⚠⚠ The transport is AF_UNIX, not named pipes. ⚠⚠ A per-user install cannot be protected by any certificate — the gate pins package identity or signer + `%ProgramFiles%`, never a signer alone.
 - [`proposals/desktop-linux-port.md`](proposals/desktop-linux-port.md) — **Platform layer built, nothing packaged for release** (peer gate, key store, tray, indexing probe). Linux: Ubuntu LTS x86-64 first, our own signed APT repository first, one `.deb` per app with an exact-version dependency on Control for lockstep; Snap, Flatpak and Flathub later. ⚠⚠ The Linux peer gate is the weakest of the three: it stops an impostor binary, not a same-user process borrowing a genuine launcher. ⚠ Only root-owned installs; an AppImage or user-local install cannot hold the gate.
+- [`proposals/desktop-linux-file-manager.md`](proposals/desktop-linux-file-manager.md) — **Design only.** Drive in Nautilus and the other Linux file managers: a FUSE mount served by the resident Control, online-only files read through the content stream into a private cache, Explorer's write decisions (D-X3-1 to 3) unchanged. ⚠⚠ `getattr`/`readdir` must never hydrate, and thumbnails go into the freedesktop cache from stored classes, never by reading the file.
 
 *Deploy & operate*
 
@@ -401,7 +402,8 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   `*PropertyRelation`. Graduated the `core-value-property.md` +
   `core-property-relation-unification.md` proposals.
 - [`proposals/core-session-proxy-context.md`](proposals/core-session-proxy-context.md) —
-  Proposed, design only. Splits `ExecutionContext` into a per-app `SessionContext` and one
+  SC0 built (the objects, the install point, the proxy caller); SC1 to SC4 proposed. Splits
+  `ExecutionContext` into a per-app `SessionContext` and one
   `ProxyContext` per proxy graph, with the observer registry on the proxy so a save reaches each
   store-wide observer once; replaces the sync track's system session. Phases SC0 to SC4.
 - [`proposals/core-sql-persistence.md`](proposals/core-sql-persistence.md) —

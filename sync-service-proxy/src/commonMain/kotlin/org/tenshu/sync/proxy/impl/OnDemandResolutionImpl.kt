@@ -48,7 +48,7 @@ import org.tenshu.sync.proxy.VerifiedCopyTarget
  * itself as a `DataObserver`. Stream emissions go through the same
  * materialiser, so resolution fires inside stream `onUpdate` coroutines —
  * concurrent with the `saveData` that triggered the stream — and that
- * `addDataObserver` would mutate `observerRegistry` mid-iteration →
+ * registration would mutate the observer registry mid-iteration →
  * `ConcurrentModificationException`.
  *
  * Bandwidth note: fetching all entity blocks costs N blocks per fetch

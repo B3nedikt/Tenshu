@@ -222,6 +222,25 @@ class RelationMaintainerTest {
         assertEquals(listOf("a"), namesIn(flatRef()))
     }
 
+    /**
+     * The store-wide copy is installed before any session exists, and a schema module can register
+     * after it (the JS runtime's late plugins). A relation that module declares must be maintained
+     * from then on: the copy reads the proxy's per-generation registry on every save, not the
+     * registry it was built with.
+     */
+    @Test
+    fun aRelationRegisteredAfterInstall_isMaintained() {
+        val schemas = createSyntheticTestRegistry()
+        val late = TestProxy(schemaRegistry = schemas)
+        val session = late.executionContext
+        assertTrue(late.clientRegistry.proxy.observerRegistry.any { it is RelationMaintainer }, "installed at mint")
+
+        schemas.registerConfig(tModule { registerService(RelationTestService.Schema) })
+        session.saveData(itemIn(late, "late", 1))
+
+        assertEquals(listOf("late"), namesIn(flatRef(), late))
+    }
+
     // --- entity-scoped relations -----------------------------------------
     //
     // These are not service relations, so `ServiceSchema.relationSchemas` cannot
@@ -276,7 +295,7 @@ class RelationMaintainerTest {
 
     private fun entityScopedProxy(): TestProxy {
         val proxy = TestProxy(schemaRegistry = createRelationTestRegistry())
-        proxy.executionContext.addDataObserver(
+        proxy.executionContext.proxy.observerRegistry.add(
             RelationMaintainer(
                 proxy.executionContext,
                 RelationRegistry(

@@ -326,6 +326,16 @@ val platformProxyModule = module {
         }
     }
 
+    // CS-2 (`drive-content-search.md` §20): PDFs, on Android 15 and later, read with the framework's
+    // own PDF engine. ⚠ Empty before 15: the call does not exist there.
+    single<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_TEXT_EXTRACTORS)) {
+        if (org.tenshu.file.proxy.AndroidPdfTextExtractor.isAvailable) {
+            listOf(org.tenshu.file.proxy.AndroidPdfTextExtractor())
+        } else {
+            emptyList()
+        }
+    }
+
     single { org.tenshu.file.proxy.RootFolderSeed() }
     single<SyncManager> {
         SyncManagerImpl(
@@ -950,16 +960,17 @@ val platformProxyModule = module {
                 // IN-D6a: a photograph that arrives — uploaded here or synced in — arms a debounced
                 // battery-not-low WorkManager job that indexes a small batch through the same runner.
                 // ⚠ The 12 h idle+charging job above keeps the backlog.
+                // Store-wide, once per proxy: the scheduler is built on the proxy and runs on its scope.
                 val arrivalsContext = androidContext()
-                installNewArrivalsIndexing(
+                installNewArrivalsIndexing {
                     app.tenshu.control.inference.ThrottledArrivalScheduler(
-                        scope = sessionScope,
+                        scope = scope,
                         queue = get<org.tenshu.inference.proxy.ArrivalQueue>(),
                         job = { app.tenshu.control.indexing.NewArrivalsIndexWorker.jobState(arrivalsContext) },
                     ) {
                         app.tenshu.control.indexing.NewArrivalsIndexWorker.enqueue(arrivalsContext)
-                    },
-                )
+                    }
+                }
                 initIdentityService()
                 initNotificationService(tombstoneEmitterHolder = emitterHolder)
                 initTimelineService(mergerRegistry)
@@ -1021,7 +1032,8 @@ val platformProxyModule = module {
                     provider = get<EntitlementStorageProvider>(),
                     isRelease = get<BuildVariant>().isRelease,
                     ownerId = { syncManager.currentOwnerId },
-                    scope = sessionScope,
+                    // The proxy's: one reader per proxy, its backstop outliving every session.
+                    scope = proxy.scope,
                     now = { System.currentTimeMillis() },
                     // Feed the record-credential fallback the current signed record.
                     recordCredentialProvider = get<EntitlementRecordCredentialProvider>(),

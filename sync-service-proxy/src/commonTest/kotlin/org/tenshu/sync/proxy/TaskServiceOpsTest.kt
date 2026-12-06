@@ -63,7 +63,7 @@ class TaskServiceOpsTest {
             cryptoManager = crypto,
             tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
-        testProxy.executionContext.observerRegistry.add(observer)
+        testProxy.executionContext.proxy.observerRegistry.add(observer)
         registry = TaskRegistry(nowMs = { now }, leaseMs = 10_000L)
     }
 

@@ -31,15 +31,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * What a client session leaves on its own [SyncObserver] when it ends, and who seals it
- * (`sync-runtime-process-owner.md` §3.4, §6 test 5).
+ * What a client session leaves on its own part of the engine's [SyncObserver] when it ends, and who
+ * seals it (`sync-runtime-process-owner.md` §3.4, §6 test 5; `core-session-proxy-context.md` SC-D4).
  *
- * A client's observer holds two kinds of work the runtime's never sees: the deltas staged in its
+ * A client's part holds two kinds of work the engine's part never sees: the deltas staged in its
  * task lanes since their last checkpoint (durable in the lane journal, but sealed only by a
  * checkpoint, a close or a journal replay) and the saves it held while the realm was locked (in
- * memory only). The session's end cancels that observer's emit consumer, so neither is sealed by
+ * memory only). The session's end cancels that part's emit consumer, so neither is sealed by
  * it. On a process-lifetime runtime the next journal replay is the next unlock or restart, which
- * can be days away; a held save has no replay at all once its observer is gone.
+ * can be days away; a held save has no replay at all once its part is gone.
  */
 class EndedSessionLeftoversTest {
 
@@ -69,6 +69,10 @@ class EndedSessionLeftoversTest {
                 platformScheduler = NoOpPlatformScheduler,
             )
         }
+
+        /** [components]' own part of the one observer: the session's emitter, as a part. */
+        fun partOf(components: SyncProxyComponents): SyncObserver.SessionEmitter =
+            components.sessionEmitter as SyncObserver.SessionEmitter
 
         private fun count(type: String, relationId: String): Int = proxy.database.getArrayData(
             ArrayDatabaseReference(
@@ -111,10 +115,10 @@ class EndedSessionLeftoversTest {
         control.scheduler.tickOnce()
         control.syncObserver.awaitEmitIdle()
 
-        driveComponents.syncObserver.openSyncLane("task")
+        driveComponents.sessionEmitter.openSyncLane("task")
         drive.saveData(fixture.file("/staged-1"), WriteOrigin.USER, syncLaneId = "task")
         drive.saveData(fixture.file("/staged-2"), WriteOrigin.USER, syncLaneId = "task")
-        driveComponents.syncObserver.awaitEmitIdle()
+        driveComponents.sessionEmitter.awaitEmitIdle()
         assertEquals(2, fixture.laneJournal(), "staged in the lane, journalled")
         val before = fixture.pendingBlocks()
 
@@ -139,12 +143,12 @@ class EndedSessionLeftoversTest {
         control.scheduler.tickOnce()
         control.syncObserver.awaitEmitIdle()
 
-        driveComponents.syncObserver.openSyncLane("task")
+        driveComponents.sessionEmitter.openSyncLane("task")
         drive.saveData(fixture.file("/staged"), WriteOrigin.USER, syncLaneId = "task")
-        driveComponents.syncObserver.awaitEmitIdle()
+        driveComponents.sessionEmitter.awaitEmitIdle()
         fixture.syncManager.lock()
         control.scheduler.tickOnce()
-        driveComponents.syncObserver.checkpointSyncLane("task")
+        driveComponents.sessionEmitter.checkpointSyncLane("task")
         assertEquals(1, fixture.laneJournal(), "no realm to seal in: kept")
         fixture.proxy.clientRegistry.unregisterClient("drive")
         testScheduler.runCurrent()
@@ -203,9 +207,9 @@ class EndedSessionLeftoversTest {
         control.scheduler.tickOnce()
         control.syncObserver.awaitEmitIdle()
 
-        photosComponents.syncObserver.openSyncLane("import")
+        photosComponents.sessionEmitter.openSyncLane("import")
         photos.saveData(fixture.file("/importing"), WriteOrigin.USER, syncLaneId = "import")
-        photosComponents.syncObserver.awaitEmitIdle()
+        photosComponents.sessionEmitter.awaitEmitIdle()
         val before = fixture.pendingBlocks()
 
         fixture.proxy.clientRegistry.unregisterClient("drive")
@@ -276,7 +280,7 @@ class EndedSessionLeftoversTest {
         assertEquals(1, fixture.blocksFor("/in-flight-2"), "the save queued behind it was lost")
     }
 
-    /** An observer whose own consumer is gone takes nothing over, so a live one still can. */
+    /** An observer whose engine part's consumer is gone takes nothing over, so a live one still can. */
     @Test
     fun anObserverWhoseConsumerIsGone_refusesTheLeftovers() = runTest {
         val fixture = Fixture(this)
@@ -286,8 +290,9 @@ class EndedSessionLeftoversTest {
         fun observerOnItsOwnScope() = CoroutineScope(Job() + StandardTestDispatcher(testScheduler)).let { scope ->
             scope to SyncObserver(control, fixture.syncManager, crypto, coroutineScope = scope)
         }
-        val (endedScope, ended) = observerOnItsOwnScope()
-        control.addDataObserver(ended)
+        val (endedScope, endedObserver) = observerOnItsOwnScope()
+        control.proxy.observerRegistry.add(endedObserver)
+        val ended = endedObserver.enginePart
         testScheduler.runCurrent()
         fixture.syncManager.lock()
         control.saveData(fixture.file("/held"))
@@ -319,12 +324,11 @@ class EndedSessionLeftoversTest {
 
         fixture.proxy.clientRegistry.unregisterClient("drive")
         fixture.syncManager.initialize("mock phrase")
-        val sessions = control.realmRegistry.sessionObservers
-        assertTrue(!driveComponents.syncObserver.consumerFinished, "the fixture no longer catches the consumer before it stops")
-        assertTrue(!sessions.sealHeldSaves(first = control.syncObserver), "the edge was taken while a cancelled session's consumer still ran")
+        assertTrue(!fixture.partOf(driveComponents).consumerFinished, "the fixture no longer catches the consumer before it stops")
+        assertTrue(!control.syncObserver.sealHeldSaves(), "the edge was taken while a cancelled session's consumer still ran")
 
         testScheduler.runCurrent()
-        assertTrue(sessions.sealHeldSaves(first = control.syncObserver))
+        assertTrue(control.syncObserver.sealHeldSaves())
         control.syncObserver.awaitEmitIdle()
         assertEquals(1, fixture.blocksFor("/held"))
     }
@@ -340,8 +344,9 @@ class EndedSessionLeftoversTest {
         val (control, _) = fixture.session("control")
         val crypto = fixture.proxy.tContext.syncCryptoManager()
         val endedScope = CoroutineScope(Job() + StandardTestDispatcher(testScheduler))
-        val ended = SyncObserver(control, fixture.syncManager, crypto, coroutineScope = endedScope)
-        control.addDataObserver(ended)
+        val endedObserver = SyncObserver(control, fixture.syncManager, crypto, coroutineScope = endedScope)
+        control.proxy.observerRegistry.add(endedObserver)
+        val ended = endedObserver.enginePart
         testScheduler.runCurrent()
         fixture.syncManager.lock()
         control.saveData(fixture.file("/held"))

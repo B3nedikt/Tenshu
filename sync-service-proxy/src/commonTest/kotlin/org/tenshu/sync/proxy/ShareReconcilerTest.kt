@@ -176,7 +176,7 @@ class ShareReconcilerTest {
 
         init {
             // A save here stands for one this device made: its emit stamps the version. `ingest` stands for one it pulled.
-            ctx.addDataObserver(object : DataObserver {
+            ctx.proxy.observerRegistry.add(object : DataObserver {
                 override fun onDataSaved(data: Data, origin: WriteOrigin) {
                     val entity = data as? Entity<*> ?: return
                     when (entity.type.get()) {

@@ -74,7 +74,6 @@ class RootFolderTombstoneRefusedTest {
         localEventHlc = { syncManager.hlcManager.tick() },
     )
     private val holder = TombstoneEmitterHolder().also { holder ->
-        testProxy.executionContext.addDataObserver(registry)
         holder.emitter = object : TombstoneEmitter {
             override val reapOrdering: SubtreeReapOrdering = registry
             override fun emit(targetEntityIdHash: String, targetEntityType: String, revokedDeviceId: String?): String? = null

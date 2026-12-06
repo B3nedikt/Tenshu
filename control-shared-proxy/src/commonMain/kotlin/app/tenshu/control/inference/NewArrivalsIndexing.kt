@@ -10,6 +10,8 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
+import org.tenshu.core.common.proxy.ProxyContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -62,9 +64,34 @@ fun interface ArrivalIndexScheduler {
     fun arrived(filePath: String)
 }
 
-/** Registers [NewArrivalsObserver] on this session. Control's platform init calls it. */
-fun ExecutionContext.installNewArrivalsIndexing(scheduler: ArrivalIndexScheduler) {
-    addDataObserver(NewArrivalsObserver(this, scheduler))
+/**
+ * Installs [NewArrivalsObserver] once per proxy, store-wide (`core-session-proxy-context.md` SC1b):
+ * a photograph saved through any session, the proxy caller or ingest is noticed once. Control's
+ * platform init calls it.
+ *
+ * [scheduler] is built on the proxy, once, by the installed copy at its first arrival: a scheduler
+ * starts a loop, and the proxy's [ProxyContext.scope] is where it runs, so it no longer dies with
+ * the session that installed it. ⚠ That loop is a fire-and-forget collector: if it ever died, no
+ * arrival would be batched until the process restarts. A batch that needs a context reads through
+ * [ProxyContext.caller].
+ */
+fun ExecutionContext.installNewArrivalsIndexing(scheduler: ProxyContext.() -> ArrivalIndexScheduler) {
+    val store = proxy
+    store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is NewArrivalsObserver },
+        create = { NewArrivalsObserver(store.caller, LazyArrivalScheduler { store.scheduler() }) },
+    )
+}
+
+/**
+ * Builds [build]'s scheduler at the first arrival. Building it starts its loop, so an idempotent
+ * install that builds an observer and throws it away must not have built one.
+ */
+private class LazyArrivalScheduler(build: () -> ArrivalIndexScheduler) : ArrivalIndexScheduler {
+    private val scheduler by lazy(build)
+
+    override fun arrived(filePath: String) = scheduler.arrived(filePath)
 }
 
 /**

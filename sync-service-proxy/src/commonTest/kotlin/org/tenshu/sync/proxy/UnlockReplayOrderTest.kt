@@ -147,7 +147,7 @@ class UnlockReplayOrderTest {
             control.first.saveData(File.create(proxy.tContext, "/warm-up-control"))
             app.first.saveData(File.create(proxy.tContext, "/warm-up-app"))
             control.second.syncObserver.awaitEmitIdle()
-            app.second.syncObserver.awaitEmitIdle()
+            app.second.sessionEmitter.awaitEmitIdle()
             syncManager.lock()
             control.second.scheduler.tickOnce()
         }
@@ -325,7 +325,7 @@ class UnlockReplayOrderTest {
         assertTrue(ticksBeforeTheBytesWent <= 2, "the edge took $ticksBeforeTheBytesWent ticks: each one waited behind newer saves")
         assertTrue(fixture.rows(atFirstPut) > rowsBefore, "the content went out before its row was in the outbound queue")
         assertEquals(1, fixture.manifests(), "the held content was not published exactly once")
-        assertEquals(0, control.second.realmRegistry.sessionObservers.heldSealCount, "a consumed edge left a barrier behind")
+        assertEquals(0, control.second.syncObserver.heldSealCount, "a consumed edge left a barrier behind")
     }
 
     /**
@@ -346,7 +346,7 @@ class UnlockReplayOrderTest {
         gate.close()
         fixture.unlock()
         control.second.scheduler.tickOnce()
-        assertEquals(2, control.second.realmRegistry.sessionObservers.heldSealCount, "the unconsumed edge keeps one barrier per observer")
+        assertEquals(2, control.second.syncObserver.heldSealCount, "the unconsumed edge keeps one barrier per part")
 
         // Locked and unlocked again between two ticks, so no tick saw the realm locked.
         fixture.syncManager.lock()
@@ -362,7 +362,7 @@ class UnlockReplayOrderTest {
         control.second.scheduler.tickOnce()
         val atFirstPut = assertNotNull(fixture.store.queuedAtPut.firstOrNull(), "the held content was never emitted")
         assertEquals(rowsBefore + 2, fixture.rows(atFirstPut), "the content went out before its row was in the outbound queue")
-        assertEquals(0, control.second.realmRegistry.sessionObservers.heldSealCount)
+        assertEquals(0, control.second.syncObserver.heldSealCount)
     }
 
     /** A tick that sees the realm locked drops the pending barriers: the next edge starts with none. */
@@ -379,17 +379,17 @@ class UnlockReplayOrderTest {
         gate.close()
         fixture.unlock()
         control.second.scheduler.tickOnce()
-        assertEquals(2, control.second.realmRegistry.sessionObservers.heldSealCount, "the unconsumed edge keeps one barrier per observer")
+        assertEquals(2, control.second.syncObserver.heldSealCount, "the unconsumed edge keeps one barrier per part")
 
         fixture.syncManager.lock()
         control.second.scheduler.tickOnce()
-        assertEquals(0, control.second.realmRegistry.sessionObservers.heldSealCount, "a barrier outlived the lock that ended its edge")
+        assertEquals(0, control.second.syncObserver.heldSealCount, "a barrier outlived the lock that ended its edge")
 
         gate.open()
         fixture.unlock()
         control.second.scheduler.tickOnce()
         assertEquals(1, fixture.manifests(), "the held content was not published exactly once after the second unlock")
-        assertEquals(0, control.second.realmRegistry.sessionObservers.heldSealCount)
+        assertEquals(0, control.second.syncObserver.heldSealCount)
     }
 
     /** A session that ends between two ticks takes its pending barrier with it. */
@@ -411,11 +411,11 @@ class UnlockReplayOrderTest {
         drive.first.sessionScope.cancel()
         gate.open()
         testScheduler.runCurrent()
-        assertEquals(1, control.second.realmRegistry.sessionObservers.heldSealCount, "only the runtime's own barrier is left once the session ended")
+        assertEquals(1, control.second.syncObserver.heldSealCount, "only the engine part's barrier is left once the session ended")
 
         control.second.scheduler.tickOnce()
         assertEquals(1, fixture.manifests(), "the edge stayed unconsumed for a session that is gone")
-        assertEquals(0, control.second.realmRegistry.sessionObservers.heldSealCount)
+        assertEquals(0, control.second.syncObserver.heldSealCount)
     }
 
     /**
@@ -494,10 +494,13 @@ class UnlockReplayOrderTest {
         fixture.warmUpAndLock(control, drive)
         val rowsBefore = fixture.rows(fixture.pending())
         drive.first.saveData(File.create(fixture.proxy.tContext, "/made-while-locked"))
+        val drivePart = drive.second.sessionEmitter as SyncObserver.SessionEmitter
 
-        drive.second.syncObserver.reemitPendingLockedWork()
+        drivePart.replayHeldSaves()
+        drivePart.awaitEmitIdle()
         fixture.unlock()
-        drive.second.syncObserver.reemitPendingLockedWork()
+        drivePart.replayHeldSaves()
+        drivePart.awaitEmitIdle()
 
         assertEquals(rowsBefore + 1, fixture.rows(fixture.pending()), "a save replayed under a locked realm was dropped")
     }
@@ -533,7 +536,7 @@ class UnlockReplayOrderTest {
         }
 
         private companion object {
-            const val LAG_MS = SessionSyncObservers.SEAL_HELD_SAVES_BOUND_MS * 3 / 2
+            const val LAG_MS = SyncObserver.SEAL_HELD_SAVES_BOUND_MS * 3 / 2
         }
     }
 

@@ -2,6 +2,7 @@ package org.tenshu.sdk.ios
 
 import app.tenshu.drive.data.ContactsRepository
 import app.tenshu.drive.data.DisplayPreferences
+import app.tenshu.drive.data.DocumentTextSource
 import app.tenshu.drive.data.FileModel
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.drive.data.MembershipRepository
@@ -19,7 +20,10 @@ import app.tenshu.drive.ui.selection.SelectionViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import org.tenshu.core.common.transport.TaskTransport
 import org.tenshu.core.paging.TenshuPagingPresenter
 import kotlin.coroutines.CoroutineContext
@@ -51,6 +55,8 @@ object DriveReadSurface {
     private var installedOfflinePreferences: OfflinePreferences = NoopOfflinePreferences
     private var installedSyncRulesPreferences: SyncRulesPreferences = NoopSyncRulesPreferences
     private var installedDisplayPreferences: DisplayPreferences = NoopDisplayPreferences
+    private var installedDocumentSearch: DocumentTextSource = DocumentTextSource.NotBuiltHere
+    private var installedDocumentSettings: (() -> DriveDocumentSearchBinding)? = null
 
     /**
      * Install the [FilesRepository] subsequently-[create]d surfaces bind. Production installs a real
@@ -110,6 +116,36 @@ object DriveReadSurface {
     internal fun installedDisplayPreferences(): DisplayPreferences = installedDisplayPreferences
 
     /**
+     * Search inside documents (`drive-content-search.md` §22): where the search bar asks, and how
+     * Settings builds its *Search inside documents* screen.
+     *
+     * ⚠⚠ Only the route-1 runtime installs these: its graph is in this process and holds the index
+     * (§21). Every other install ([installRealClient], [installFakes]) puts back
+     * [DocumentTextSource.NotBuiltHere] and no screen — the EPC client registers no inference
+     * service, and a search through it would throw at `getService`.
+     */
+    internal fun installDocumentSearch(source: DocumentTextSource, settings: (() -> DriveDocumentSearchBinding)?) {
+        installedDocumentSearch = source
+        installedDocumentSettings = settings
+        // ⚠ After the writes: a binding reads the count first ([DriveSettingsSurface.documentSearch]).
+        documentSearchInstallCount.update { it + 1 }
+    }
+
+    private val documentSearchInstallCount = MutableStateFlow(0)
+
+    /**
+     * Counts every [installDocumentSearch]: a graph rebuilt by the shared store's host, a teardown,
+     * any install. ⚠⚠ A *Search inside documents* screen open across one holds a view model over
+     * the stopped graph's client; it compares this with [DriveDocumentSearchBinding.install] and
+     * builds its binding again when they differ.
+     */
+    internal val documentSearchInstalls: StateFlow<Int> get() = documentSearchInstallCount
+
+    internal fun installedDocumentSearch(): DocumentTextSource = installedDocumentSearch
+
+    internal fun installedDocumentSettings(): (() -> DriveDocumentSearchBinding)? = installedDocumentSettings
+
+    /**
      * Production path: assemble the real client over the established EPC [channel] and install **all
      * three** repositories (files + contacts + membership) from the one assembly — a single call swaps
      * the entire app (files + sharing) off the fakes. The live data round-trip needs a Control serving
@@ -125,6 +161,7 @@ object DriveReadSurface {
             TenshuSyncRulesPreferences(client.tenshuClient),
             app.tenshu.drive.data.TenshuDisplayPreferences(client.tenshuClient),
         )
+        installDocumentSearch(DocumentTextSource.NotBuiltHere, settings = null)
     }
 
     /**
@@ -149,6 +186,7 @@ object DriveReadSurface {
         installedOfflinePreferences = NoopOfflinePreferences
         installedSyncRulesPreferences = NoopSyncRulesPreferences
         installedDisplayPreferences = NoopDisplayPreferences
+        installDocumentSearch(DocumentTextSource.NotBuiltHere, settings = null)
     }
 
     /**

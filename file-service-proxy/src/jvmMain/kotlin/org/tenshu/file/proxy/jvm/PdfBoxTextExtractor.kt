@@ -53,7 +53,7 @@ class PdfBoxTextExtractor(
 ) : TextExtractor {
 
     /** ⚠ Another id with [ocr], and the engine's in it: see the class note. */
-    override val id: String = if (ocr == null) "pdfTextLayer" else "pdfOcr-${ocr.id}"
+    override val id: String = if (ocr == null) "pdfTextLayer" else "pdfOcr-${ocr.id}+layout${OcrLayout.VERSION}"
 
     /**
      * ⚠ Bump when what this extracts from the same bytes changes: the stamp is what makes a pass

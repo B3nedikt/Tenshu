@@ -81,13 +81,14 @@ class PhotoPluginTest {
         )
         try {
             PhotoPlugin.initialize(fresh, JsRuntime)
-            val observers = buildList { fresh.observerRegistry.any { add(it); false } }
+            // Store-wide: the maintainer goes on the context's proxy, the one registry there is.
+            val observers = fresh.proxy.observerRegistry.snapshot()
             assertEquals(1, observers.size, "exactly one observer; got ${observers.map { it::class.simpleName }}")
             assertTrue(observers.single() is RelationMaintainer, "and it is the relation maintainer")
             assertTrue(session.children.none(), "no job launched on the session scope")
 
             PhotoPlugin.initialize(fresh, JsRuntime)
-            assertEquals(1, buildList { fresh.observerRegistry.any { add(it); false } }.size, "idempotent")
+            assertEquals(1, fresh.proxy.observerRegistry.snapshot().size, "idempotent")
         } finally {
             session.cancel()
         }

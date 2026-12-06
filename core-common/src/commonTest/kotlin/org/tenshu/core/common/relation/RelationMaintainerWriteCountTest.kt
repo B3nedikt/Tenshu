@@ -162,7 +162,7 @@ class RelationMaintainerWriteCountTest {
         }
         val withMaintainerOnly = readsForOneSave()
 
-        proxy.executionContext.addDataObserver(object : SaveOutcomeAwareDataObserver {
+        proxy.executionContext.proxy.observerRegistry.add(object : SaveOutcomeAwareDataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin, redundant: Boolean) = Unit
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
         })

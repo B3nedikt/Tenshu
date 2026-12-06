@@ -712,8 +712,11 @@ AmountMention {
 }
 ```
 
-- **The key** is `(contentId, position in the text, producedBy)`. A re-extraction by the same
-  extractor version yields the same keys; one that yields fewer rows deletes the rest of its own
+- **The key** is `(contentId, position in the text, producedBy)`. ⚠⚠ The position counts the
+  letters and digits before the amount, never characters (rules v4, `drive-content-search.md`
+  §20.1 CS2-D6): two readers of one PDF differ in whitespace, and two devices reading it before
+  either synced the other's rows would otherwise each keep a set, summed twice. A re-extraction by
+  the same extractor version yields the same keys; one that yields fewer rows deletes the rest of its own
   `producedBy`, so nothing stale is summed. ⚠⚠ A **new** producer's rows sit beside the old
   one's, so the writer also deletes every earlier producer's rows for that content (§4.2).
 - ⚠ **One document, two contents.** A content id is minted per upload: a copy shares it (so a

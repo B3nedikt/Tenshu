@@ -19,7 +19,7 @@ class ReminderRearmObserverTest {
     fun aHostThatAsksPlansOnceAtStart_withoutAnyCalendarChange() = runTest {
         var plans = 0
         val scope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.Job())
-        ReminderRearmObserver(scope = scope, planOnStart = true) { plans++ }
+        ReminderRearmObserver(scope = scope, planOnStart = true) { plans++ }.start()
         advanceUntilIdle()
         assertEquals(1, plans)
         scope.cancel()
@@ -30,7 +30,7 @@ class ReminderRearmObserverTest {
     fun byDefaultNothingIsPlannedUntilTheCalendarChanges() = runTest {
         var plans = 0
         val scope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.Job())
-        ReminderRearmObserver(scope = scope) { plans++ }
+        ReminderRearmObserver(scope = scope) { plans++ }.start()
         advanceUntilIdle()
         assertEquals(0, plans)
         scope.cancel()

@@ -90,6 +90,33 @@ class DocumentPassMentionsTest {
         assertTrue(proxy.mentions().keys.all { it.startsWith("c1/${AmountRules.PRODUCER}/") })
     }
 
+    /**
+     * ⚠⚠ One document read by two devices before either has the other's rows: a desktop and a
+     * phone lay out the same PDF with different whitespace (`drive-content-search.md` §20.2). An
+     * amount both find has one key, so the realm holds each amount once, never two sets to be
+     * summed. (The phone's single spaces hide the item lines from the rules: it finds the total only.)
+     */
+    @Test
+    fun twoReadersOfOneDocument_differingInWhitespace_writeTheSameKeys() = runTest {
+        val desktop = "Rechnung  Nr 7\r\nMARMELADE    2,49\nBROT\t1,99 A\n\nSUMME EUR  4,48\n"
+        val phone = "Rechnung Nr 7\nMARMELADE 2,49\nBROT 1,99 A\nSUMME EUR 4,48"
+        val keys = listOf(desktop, phone).map { text ->
+            val proxy = proxy()
+            AmountMentionWriter().session(proxy.executionContext).replace("c1", text)
+            proxy.mentions().keys
+        }
+        assertEquals(3, keys[0].size, "${keys[0]}")
+        assertEquals(1, keys[1].size, "${keys[1]}")
+        assertTrue(keys[0].containsAll(keys[1]), "$keys")
+    }
+
+    @Test
+    fun keyPositions_countLettersAndDigits_inAnyOrder() {
+        val text = "ab 1,00\n  cd 2,00"
+        val found = listOf(text.indexOf("2,00"), text.indexOf("1,00")).map { FoundAmount(it, "", 100, null, null) }
+        assertEquals(listOf(7, 2), AmountMentionWriter.keyPositions(text, found).toList())
+    }
+
     /** ⚠⚠ A library indexed before mentions existed gets them — read once more, and only once. */
     @Test
     fun anIndexBuiltWithoutMentions_isReadOnceMore_andThenNotAgain() = runTest {

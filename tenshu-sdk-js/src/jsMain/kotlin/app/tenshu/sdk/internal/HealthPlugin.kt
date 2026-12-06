@@ -6,6 +6,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -64,9 +65,13 @@ internal object HealthPlugin : JsRuntimePlugin {
 
     override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
         executionContext.installRelationMaintainer()
-        if (!executionContext.observerRegistry.any { it === WorkoutChanges }) {
-            executionContext.addDataObserver(WorkoutChanges)
-        }
+        // Store-wide, once per proxy (`core-session-proxy-context.md` SC1b): a workout saved through
+        // any session, the proxy caller or ingest moves the counter once.
+        executionContext.proxy.observerRegistry.addIfAbsent(
+            phase = ObserverPhase.POLICY,
+            present = { it === WorkoutChanges },
+            create = { WorkoutChanges },
+        )
     }
 }
 

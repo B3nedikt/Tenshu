@@ -558,8 +558,13 @@ inlines the stand-ins to nothing there. What holds them to MediaPipe is their si
 against `RemoteLoggingClient`'s bytecode in 0.10.35, and a debug Stripe-rail run of the test
 (`:control:connectedDebugAndroidTest` with the rail property; passed the same day).
 ⚠ Its detector half did not run in that pass (no model pushed), so no face task has been created
-on this build (`tech-debt.md`). ⚠⚠ The public `fdroid-release` branch predates this change: a recipe must name a
-commit cut after it, and the equality measurements above were taken on the older commit.
+on this build (`tech-debt.md`). **Re-cut 2026-12-06:** the public `fdroid-release` branch is now
+`f8131df85bd27af24eb14a8f21aa642c9dd804e2`, which has this change. All ten apps built from it on
+the Mac (Stripe rail, throwaway key) pass the APK scanner with 0 problems. The same day all ten were
+built from it on the Debian runner (workflow *Android reproducible build*, runs 47655562052 to
+47655588305): each equals the Mac build apart from the signature (`android-apk-compare.py`), and
+`apksigcopier compare` passes for all ten pairs and refuses a wrong pair. ⚠ The unsigned
+F-Droid-style builds (Home, Control) were measured on the older commit `46e5581b` only.
 
 ⚠⚠ **Not done:**
 - **No recipe was built by F-Droid**, on its server or in its build container. Debian's JDK 17
@@ -570,8 +575,7 @@ commit cut after it, and the equality measurements above were taken on the older
   commit signed with the side-channel key, at an address that carries the version. The release
   bucket names files by their SHA-256, which F-Droid's `%c`/`%v` template cannot express; where
   these ten files live is not decided.
-- **Listing texts, icons and screenshots.** F-Droid reads them from the source repository
-  (`fastlane/metadata/android/…` per app). The public repository has none in that layout.
+- **Listing images in fdroiddata, and four English screenshot sets.** See *The F-Droid listing*.
 - **Anti-features.** The recipes declare none. The apps sync through the relay at tenshu.app and
   sell storage over Stripe; whether that is `NonFreeNet` or `TetheredNet` is for the merge request.
 - ⚠ Play Billing is on no Stripe-rail classpath, but its coordinate is in
@@ -581,6 +585,61 @@ Tests: `python3 scripts/test_fdroid_metadata.py` (the constants against the buil
 the refusals). ⚠ They do not run F-Droid's tools. Those are a `pip install fdroidserver` away:
 `fdroid lint` and `fdroid rewritemeta` inside a directory holding `metadata/` and fdroiddata's
 `config/categories.yml`.
+
+#### The F-Droid listing
+
+F-Droid has no listing form. It reads name, summary and description from the app's source at the
+commit it builds, or from fdroiddata's own `metadata/<application id>/<locale>/` (and, failing
+both, the recipe's own fields and the APK's label). A separate repository or a bucket is not read.
+
+```bash
+scripts/fdroid-release-branch.sh <release>   # in the public clone: writes and commits the texts
+scripts/play-listing-assets.py control drive maps timeline calendar contacts fit photos home mia
+scripts/fdroid-listing.py images --from build/store/play --out ~/src/fdroiddata/metadata
+```
+
+**Texts are on the `fdroid-release` branch only**, per app, at
+`<module>/src/main/play/listings/<locale>/` (`title.txt`, `short-description.txt`,
+`full-description.txt`; `en-US` and `de-DE`). F-Droid reads them at the commit it builds, which is
+always that branch's, so `fdroid-release-branch.sh` runs `scripts/fdroid-listing.py write` at the
+cut and commits the 60 files next to the R8 line. Master ignores those folders (`.gitignore`), so
+no file has to be kept in step with the Play copy. ⚠ A copy the generator refuses would stop the cut
+of a tag that can no longer be fixed, so the pre-commit hook runs `fdroid-listing.py validate` on
+every commit touching `store/`. ⚠⚠ Not
+`fastlane/metadata/android/`: fdroidserver reads that at the repository root only, so ten apps
+would share one listing. The per-module place it does read is the layout of the Triple-T publishing
+plugin (`copy_triple_t_store_metadata`, found through the recipe's `subdir`); we do not use that
+plugin, only its folder names. The files are generated from the Play copy (`store/<app>/play/`,
+`docs/how-to/store-listings.md` §8) with one sentence changed, the one that says where to get
+Tenshu Control, so the Play checks and `claims.md` cover them. Edit the Play copy, never these.
+⚠ A text change reaches F-Droid with the next `fdroid-release` cut, not before. ⚠ A base older
+than `scripts/fdroid-listing.py` gets no listing; the cut says so.
+
+**Images are not in this repository.** The captures live in R2 and the icons are generated, and
+the assembled set for all ten apps is 33 MB. `images` copies icon, feature graphic and phone
+screenshots into an fdroiddata clone, in the layout F-Droid reads there; they go in with the merge
+request.
+
+**Checked 2026-12-06 with fdroidserver 2.4.6's own functions** (`copy_triple_t_store_metadata`,
+`insert_localized_app_metadata`, `ingest_screenshots_from_repo_dir`) over this tree and the ten
+recipes: name, summary and description are read for all ten apps in both locales, and icon,
+feature graphic and screenshots are indexed from the `images` output. The cut itself was run in a
+throwaway repository made from this tree: one commit, `gradle.properties` plus the 60 files.
+⚠ No APK was built from a commit that has the files; nothing packages `src/main/play`, so the
+equal-builds check at the next cut is where that shows.
+
+⚠⚠ **Not done:**
+- **No English screenshots for Calendar, Contacts, Fit and Maps, none at all for Calendar and
+  Maps, and no feature graphic for Maps and Photos.** Their captures are local folders that were
+  never published (`store/<app>/play/listing.json`), so a fresh clone assembles nothing for them.
+- Nothing was sent to fdroiddata, and F-Droid's reviewers may prefer images in the source
+  repository.
+- ⚠ The copy says what the Play build does. That every sentence holds for the build without Play
+  Billing was not re-read app by app; the only sentence changed is the store one.
+
+Tests: `python3 scripts/test_fdroid_listing.py` (also in web CI). ⚠ They do not run F-Droid's
+tools. ⚠ fdroidserver's
+master was read for the same folder rule on 2026-12-06, not run.
 
 ### Publishing a direct release
 

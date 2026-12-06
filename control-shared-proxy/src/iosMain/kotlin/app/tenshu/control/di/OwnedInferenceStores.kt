@@ -105,29 +105,7 @@ fun ownedInferenceStoresModule(
             // Pets: keyed by path like the face templates, so they leave with the realm too.
             pets = get(named(PET_TEMPLATE_STORE)),
             readRealm = {
-                // ⚠⚠ Both halves, or no answer (`ios-face-grouping.md` §2.2 item 8, threat model
-                // A40). The owner alone cannot see a reset that keeps it; the store's epoch moves
-                // at every wipe and migration. ⚠⚠ An epoch that cannot be read is CannotTell:
-                // neither "the same one" (this asker is refused) nor "another one" (no running pass
-                // is stopped, nothing is cleared). A read refused for a moment — a sibling's -wal
-                // reset, a deferred admission, protected data — must not stop indexing.
-                val owner: String? = deviceRealmOwner()
-                if (owner == null) {
-                    RealmReading.None
-                } else {
-                    // ⚠ A seam's `null` is its answer, never a cue to read the graph's store instead.
-                    // ⚠ A closed graph's store cannot be resolved: that too is "cannot tell".
-                    val epoch: Long? = if (storeEpoch != null) {
-                        storeEpoch()
-                    } else {
-                        runCatching { get<ObjectStore>() }.getOrNull()?.let(OwnedInferenceStores::replicaEpochOf)
-                    }
-                    if (epoch == null) {
-                        RealmReading.CannotTell(owner, "the shared store's epoch could not be read")
-                    } else {
-                        RealmReading.Of(InferenceRealm(ownerId = owner, storeEpoch = epoch.toString()))
-                    }
-                }
+                OwnedInferenceStores.realmReading(deviceRealmOwner, storeEpoch) { runCatching { get<ObjectStore>() }.getOrNull() }
             },
             runtimeServes = { realm -> get<SyncManager>().residentOwnerId == realm.ownerId },
             // ⚠ In the custody, not beside it: the gate a query or a pass reaches first must not
@@ -152,11 +130,35 @@ object OwnedInferenceStores {
      * Group. ⚠ Not `inference`: the stores' logical paths already begin with it, and the logs
      * would land at `inference/inference/…`.
      */
-    fun privateRoot(): String = autoreleasepool {
+    fun privateRoot(directory: String = ROOT_DIRECTORY): String = autoreleasepool {
         val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true)
             .firstOrNull() as? String
             ?: error("No Application Support directory in this container.")
-        "$support/$ROOT_DIRECTORY"
+        "$support/$directory"
+    }
+
+    /**
+     * The realm the stores belong to now: the device's owner and the shared store's epoch.
+     *
+     * ⚠⚠ Both halves, or no answer (`ios-face-grouping.md` §2.2 item 8, threat model A40). The
+     * owner alone cannot see a reset that keeps it; the store's epoch moves at every wipe and
+     * migration. ⚠⚠ An epoch that cannot be read is CannotTell: neither "the same one" (this asker
+     * is refused) nor "another one" (no running pass is stopped, nothing is cleared). A read refused
+     * for a moment — a sibling's -wal reset, a deferred admission, protected data — must not stop
+     * indexing.
+     *
+     * @param storeEpoch a test's seam. ⚠ Its `null` is its answer, never a cue to read [store].
+     * @param store this graph's store, or `null` when a closed graph's cannot be resolved: that too
+     *   is "cannot tell".
+     */
+    fun realmReading(deviceRealmOwner: () -> String?, storeEpoch: (() -> Long?)?, store: () -> ObjectStore?): RealmReading {
+        val owner: String = deviceRealmOwner() ?: return RealmReading.None
+        val epoch: Long? = if (storeEpoch != null) storeEpoch() else store()?.let(::replicaEpochOf)
+        return if (epoch == null) {
+            RealmReading.CannotTell(owner, "the shared store's epoch could not be read")
+        } else {
+            RealmReading.Of(InferenceRealm(ownerId = owner, storeEpoch = epoch.toString()))
+        }
     }
 
     /**
@@ -486,7 +488,7 @@ object OwnedInferenceStores {
     /** The first segment of every logical path the inference stores use under the root. */
     private const val LOGICAL_PREFIX = "inference"
     private const val ROOT_DIRECTORY = "photos-private"
-    private const val RELINQUISH_BUDGET_MS = 2_000L
+    internal const val RELINQUISH_BUDGET_MS = 2_000L
 }
 
 /**

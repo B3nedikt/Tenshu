@@ -352,7 +352,7 @@ class SyncProcessorMergeOlderBlockTest {
             localEventHlc = { syncManager.hlcManager.tick() },
         )
         val observer = SyncObserver(testProxy.executionContext, syncManager, crypto, tombstones)
-        testProxy.executionContext.addDataObserver(observer)
+        testProxy.executionContext.proxy.observerRegistry.add(observer)
         val harness = Harness(
             testProxy = testProxy,
             processor = SyncProcessor(
@@ -370,7 +370,7 @@ class SyncProcessorMergeOlderBlockTest {
             observer = observer,
             epochMerger = epochMerger,
         )
-        testProxy.executionContext.addDataObserver(object : DataObserver {
+        testProxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 val isEpoch = data is RealmSchemaEpoch || (data is Entity<*> && data.type.get() == RealmSchemaEpoch.ID)
                 if (isEpoch && origin == WriteOrigin.SYNC_INGEST) harness.epochIngestWrites++

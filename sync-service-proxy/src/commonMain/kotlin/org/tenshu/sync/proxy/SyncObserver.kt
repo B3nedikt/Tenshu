@@ -19,6 +19,15 @@ import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.LaneAwareDataObserver
+import org.tenshu.core.common.proxy.Session
+import org.tenshu.sync.common.PerSessionSyncBlockEmitter
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.core.common.proxy.externalPropertyWriter
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.WriteOrigin
@@ -176,7 +185,10 @@ class SyncObserver(
     /** Per-realm hold after an entitlement refusal of a content `PUT`. On by default, as above. */
     private val contentEntitlementHold: ContentEntitlementHold = ContentEntitlementHold(nowMs = monotonicMs()),
 
-) : LaneAwareDataObserver, TombstoneEmitter, SyncBlockEmitter, FileContentSyncEmitter {
+) : LaneAwareDataObserver, TombstoneEmitter, PerSessionSyncBlockEmitter, FileContentSyncEmitter {
+
+    /** The proxy whose registry this observer is on: the one its engine's building session is on. */
+    internal val engineProxy: org.tenshu.core.common.proxy.ProxyContext get() = executionContext.proxy
 
     // Facet A (ADR 0015): outbound block generation is
     // decoupled from the saveData thread. onDataSaved only enqueues; a single
@@ -205,25 +217,6 @@ class SyncObserver(
         data class CheckpointLane(val laneId: String, val ack: CompletableDeferred<Unit>) : EmitEvent
         data class CloseLane(val laneId: String, val ack: CompletableDeferred<Unit>) : EmitEvent
         data class ReplayLaneJournal(val ack: CompletableDeferred<Unit>) : EmitEvent
-    }
-
-    // UNLIMITED (§A.2): the producer (onDataSaved) is non-suspend so it can't
-    // apply backpressure; saves are bounded per operation. Revisit with a depth
-    // gauge if a bulk-import path materialises.
-    private val emitChannel = Channel<EmitEvent>(Channel.UNLIMITED, onUndeliveredElement = ::undelivered)
-
-    /**
-     * Saves the emit channel dropped undelivered: handed to a consumer that was cancelled before it
-     * ran. They are this observer's leftovers ([handOverSavesTo]). Filled from whichever thread
-     * the drop happens on, so a channel of its own.
-     */
-    private val undeliveredSaves = Channel<EmitEvent.Saved>(Channel.UNLIMITED)
-
-    private fun undelivered(event: EmitEvent) {
-        when (event) {
-            is EmitEvent.Saved -> undeliveredSaves.trySend(event)
-            else -> event.completeAck()
-        }
     }
 
     /** Completes whatever a waiter on [this] waits for. A no-op for [EmitEvent.Saved]. */
@@ -263,10 +256,10 @@ class SyncObserver(
     // Locked-window hold (re-emit on enable). A Syncable save or file-content emit that lands
     // while the realm is locked/initialising (`!syncManager.isEnabled()`, no keys yet) must not be
     // dropped — the entity would stay local and NEVER re-emit, stranded forever (e.g. a file
-    // uploaded during the seconds-long autoload window at process start). So we hold the work here and replay it through the normal path once the realm becomes enabled
+    // uploaded during the seconds-long autoload window at process start). So we hold the work and replay it through the normal path once the realm becomes enabled
     // ([reemitPendingLockedWork], driven by the scheduler's enable edge). UNLIMITED + trySend keeps
     // the producers non-suspend; the queues stay small (saves-while-locked are rare).
-    private val pendingSaves = Channel<HeldSave>(Channel.UNLIMITED)
+    // A held save is its session's ([SessionEmitter.pendingSaves]); held content is the engine's.
 
     /** A save held while the realm is locked. */
     private class HeldSave(val data: Data, val cleared: Set<String>)
@@ -423,16 +416,6 @@ class SyncObserver(
         var spilled = false
     }
 
-    private val lanes = mutableMapOf<String, Lane>()
-
-    /** The emit consumer; set once, in `init`. */
-    private lateinit var consumer: kotlinx.coroutines.Job
-
-    /**
-     * Whether the emit consumer has stopped for good: nothing it was handed will be sealed by it
-     * any more, and its lanes are no longer being written.
-     */
-    internal val consumerFinished: Boolean get() = consumer.isCompleted
 
     private val laneJournalRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
@@ -444,14 +427,70 @@ class SyncObserver(
         elementSchemaId = SyncDelta.ID
     )
 
-    init {
-        // Consumer on the session's owned scope (ADR 0014 cancels+joins it on
-        // teardown). Correct for every producer — including detached L2 tasks,
-        // which ClientRegistry.deferredTeardown keeps the session alive for. In
-        // the §A.6 service-tier/headless case SyncObserver would be one-per-proxy
-        // and the headless drain would call awaitEmitIdle to drain-and-join
-        // before releasing its wakelock.
-        consumer = coroutineScope.launch {
+
+    // ---- The per-session part (`core-session-proxy-context.md` SC-D4) ----
+    //
+    // One observer per engine, registered once on the proxy's store-wide registry. What is genuinely
+    // a session's (§3 of that doc) lives in a [SessionEmitter] per live [Session]: its emit queue and
+    // the consumer launched on that session's own scope, its held saves, its open task lanes. Every
+    // other piece of state (held content, the storage-refusal and plane-backoff flags, the content
+    // counters the scheduler reads) is the observer's, single, and belongs to the engine.
+
+    /**
+     * One session's part of this observer: its emit queue and consumer, its held saves, its task
+     * lanes (SC-Q2 settled the name: it is the emitter a session's operations wait on and open lanes
+     * on, the one `sessionSyncBlockEmitters` returns). [session] `null` is the engine's own part, whose
+     * consumer runs on the engine's scope; it takes every save no live part claims.
+     *
+     * ⚠⚠ Keyed by the [Session], never by the saving context: an operation saves through a
+     * per-request context, a new object per request, so a part per context would be a queue per request.
+     *
+     * A part ends in two steps (§3): it stops answering as soon as its [scope] is cancelled (a save
+     * from its session is then kept behind what the part has, or follows it to the engine's part once
+     * the consumer has stopped, [takeSave]); once the scope's Job has completed, what it left is
+     * adopted by the live engine's part ([adoptLeftoversOf]).
+     */
+    inner class SessionEmitter internal constructor(
+        /** The session whose saves this part seals; `null` for the engine's own part. */
+        val session: Session?,
+        /** The scope its consumer runs on: the session's own, or the engine's for the engine's part. */
+        internal val scope: CoroutineScope,
+    ) : SyncBlockEmitter by this@SyncObserver {
+
+        // UNLIMITED (§A.2): the producer (onDataSaved) is non-suspend so it can't
+        // apply backpressure; saves are bounded per operation. Revisit with a depth
+        // gauge if a bulk-import path materialises.
+        private val emitChannel = Channel<EmitEvent>(Channel.UNLIMITED, onUndeliveredElement = ::undelivered)
+
+        /**
+         * Saves the emit channel dropped undelivered: handed to a consumer that was cancelled before it
+         * ran. They are this part's leftovers ([handOverSavesTo]). Filled from whichever thread
+         * the drop happens on, so a channel of its own.
+         */
+        private val undeliveredSaves = Channel<EmitEvent.Saved>(Channel.UNLIMITED)
+
+        private fun undelivered(event: EmitEvent) {
+            when (event) {
+                is EmitEvent.Saved -> undeliveredSaves.trySend(event)
+                else -> event.completeAck()
+            }
+        }
+
+        /** Saves made while the realm was locked, held for the unlock edge ([replayHeldSaves]). */
+        private val pendingSaves = Channel<HeldSave>(Channel.UNLIMITED)
+
+        /** This part's open task lanes. Consumer-thread confined; see the lane section below. */
+        private val lanes = mutableMapOf<String, Lane>()
+
+        /** Whether [scope] still runs: a part that does not stops answering waits and taking saves. */
+        val answering: Boolean get() = scope.isActive
+
+        /**
+         * The emit consumer. On [scope] (ADR 0014 cancels and joins a session's scope on teardown),
+         * so it stops with the session it seals for. Correct for every producer, detached L2 tasks
+         * included, which `ClientRegistry.deferredTeardown` keeps the session alive for.
+         */
+        private val consumer: Job = scope.launch {
             for (event in emitChannel) {
                 when (event) {
                     is EmitEvent.Saved ->
@@ -475,7 +514,7 @@ class SyncObserver(
                             // Realm epoch bump (§7.2) — AFTER the data's own
                             // blocks, and in its own catch, so a bump failure can
                             // never cost the write its block. Re-enters this
-                            // channel when it does write (the epoch row is
+                            // observer when it does write (the epoch row is
                             // Syncable); the writer excludes its own type, so
                             // there is no loop.
                             try {
@@ -536,8 +575,809 @@ class SyncObserver(
                 }
             }
         }
+
+        /**
+         * Whether the emit consumer has stopped for good: nothing it was handed will be sealed by it
+         * any more, and its lanes are no longer being written.
+         */
+        internal val consumerFinished: Boolean get() = consumer.isCompleted
+
+        /**
+         * Guards [handedOver] and every way a save enters or leaves this part once its session may
+         * have ended: [take], [takeAfterEnd] and [handOverSavesTo]. So a save is either here before
+         * the hand-over, and goes with it in order, or finds it done and goes to the engine's part
+         * after it; and two hand-overs (the Job's completion handler, the unlock edge under the tick
+         * lock) never interleave their saves.
+         */
+        private val handOverLock = reentrantLock()
+
+        /** Whether [handOverSavesTo] has run: this part takes no save any more. Under [handOverLock]. */
+        private var handedOver = false
+
+        /** Whether this part's saves have gone to another part, so that part is where its session's are now. */
+        internal val handedOverSaves: Boolean get() = handOverLock.withLock { handedOver }
+
+        /**
+         * A save that reached this part: held while the realm is locked, else queued for sealing.
+         * `false`, taking nothing, once this part has handed its saves over: the caller gives it to the
+         * part that took them.
+         */
+        internal fun take(data: Data, syncLaneId: String?, cleared: Set<String>): Boolean = handOverLock.withLock {
+            if (handedOver) return false
+            // Locked/initialising (no keys): hold for re-emit on enable rather than dropping — a save
+            // dropped here never re-emits and the entity is stranded local forever. The lane tag is
+            // deliberately NOT preserved across the hold: a replayed save emits per-save (correct,
+            // just unbatched) — the lane's own lease/close semantics belong to the live task.
+            if (!syncManager.isEnabled()) {
+                pendingSaves.trySend(HeldSave(data, cleared))
+                return true
+            }
+            // Non-blocking handoff — no serialize/encrypt/HLC on the saveData thread.
+            emitChannel.trySend(EmitEvent.Saved(data, syncLaneId, cleared))
+            true
+        }
+
+        /**
+         * A save from this part's session after its scope was cancelled, while the part is still
+         * listed: kept behind everything this part already has, to go with its leftovers in save
+         * order (SC-Q3). Held, whatever the realm: no consumer will run here again. `false` once this
+         * part has handed its saves over.
+         */
+        internal fun takeAfterEnd(data: Data, cleared: Set<String>): Boolean = handOverLock.withLock {
+            if (handedOver) return false
+            pendingSaves.trySend(HeldSave(data, cleared))
+            true
+        }
+
+        /**
+         * Suspends until every [EmitEvent.Saved] enqueued on this part before this call has been
+         * processed (block generated + queued to `pendingBlocks`). Sends a [EmitEvent.Barrier]
+         * and awaits it: the channel is FIFO and single-consumer, so the barrier completes only after
+         * all prior saves.
+         */
+        override suspend fun awaitEmitIdle() {
+            awaitEmitIdleResult()
+        }
+
+        /** [awaitEmitIdle], saying whether the consumer reached the barrier or was gone. */
+        override suspend fun awaitEmitIdleResult(): EmitWaitResult {
+            val signal = CompletableDeferred<Unit>()
+            emitChannel.send(EmitEvent.Barrier(signal))
+            return awaitConsumer(signal)
+        }
+
+        /**
+         * Puts a barrier at the back of the emit queue and returns without waiting for it.
+         *
+         * ⚠ [awaitEmitIdleResult] is this plus one wait, and a caller that gives up on that wait and asks
+         * again queues a NEW barrier behind whatever was saved meanwhile. A caller that must make
+         * progress across bounded waits keeps the handle and waits on it again.
+         */
+        internal fun placeEmitBarrier(): EmitBarrier {
+            val signal = CompletableDeferred<Unit>()
+            emitChannel.trySend(EmitEvent.Barrier(signal))
+            return EmitBarrier(signal)
+        }
+
+        /** Waits for [barrier], saying whether the consumer reached it or was gone. Cancelling the wait leaves the barrier queued. */
+        internal suspend fun awaitEmitBarrier(barrier: EmitBarrier): EmitWaitResult = awaitConsumer(barrier.signal)
+
+        /**
+         * Waits for the emit consumer to reach [ack], or for the consumer to end, and says which.
+         *
+         * ⚠⚠ The consumer dies with its session and the channel outlives it, so an event sent after
+         * that is never reached. A session that has ended emits nothing more: there is nothing left to
+         * wait for, and the caller returns at once rather than never.
+         *
+         * ⚠⚠ Returning is not "sealed". [EmitWaitResult.Sealed] only while the consumer's scope is still
+         * active once the ack is in: a consumer cancelled inside an event acks it on its way out, and
+         * that must not read as sealed. A scope that ended just after an honest ack reads as gone too,
+         * which costs the caller a retry and nothing else.
+         */
+        private suspend fun awaitConsumer(ack: CompletableDeferred<Unit>): EmitWaitResult {
+            // The consumer, not the scope's Job: a session's Job can stay open, cancelled, for as long
+            // as an uncancellable child runs, and the consumer is gone from the cancel on.
+            val ended = consumer.invokeOnCompletion { ack.complete(Unit) }
+            try {
+                ack.await()
+            } finally {
+                ended.dispose()
+            }
+            return if (consumer.isActive && scope.isActive) EmitWaitResult.Sealed else EmitWaitResult.ConsumerGone
+        }
+
+        /** Opens (or re-opens, no-op) a sync lane — the gate: staging requires an opened lane. */
+        override suspend fun openSyncLane(laneId: String) {
+            laneEvent { EmitEvent.OpenLane(laneId, it) }
+        }
+
+        /** Seals the lane's staged deltas into one `DeltaBatchPayload` block now (no-op when empty). */
+        override suspend fun checkpointSyncLane(laneId: String) {
+            laneEvent { EmitEvent.CheckpointLane(laneId, it) }
+        }
+
+        /** Final checkpoint + lane teardown. */
+        override suspend fun closeSyncLane(laneId: String) {
+            closeSyncLaneResult(laneId)
+        }
+
+        /** [closeSyncLane], saying whether the consumer was there to seal the lane. Gone: its deltas stay in the journal. */
+        override suspend fun closeSyncLaneResult(laneId: String): EmitWaitResult = laneEvent { EmitEvent.CloseLane(laneId, it) }
+
+        /** The D6 replay ([SyncObserver.replaySyncLaneJournal]) on this part's consumer. */
+        suspend fun replaySyncLaneJournal() {
+            laneEvent { EmitEvent.ReplayLaneJournal(it) }
+        }
+
+        private suspend fun laneEvent(event: (CompletableDeferred<Unit>) -> EmitEvent): EmitWaitResult {
+            val ack = CompletableDeferred<Unit>()
+            emitChannel.send(event(ack))
+            return awaitConsumer(ack)
+        }
+
+        /** Queues a journal replay without waiting for it. */
+        internal fun queueJournalReplay() {
+            emitChannel.trySend(EmitEvent.ReplayLaneJournal(CompletableDeferred()))
+        }
+
+        /**
+         * Hands every save held while locked to the emit consumer, and returns how many. Returns at
+         * once: the consumer seals them in its own time, and [awaitEmitIdle] is the wait for that.
+         *
+         * ⚠ Only while enabled. A save handed over under a locked realm finds no realm to seal in and is
+         * dropped as not queued, where one left here is replayed on the next enable edge. A lock landing
+         * after the handoff still costs the save its block; the row reaches peers at its next save.
+         */
+        internal fun replayHeldSaves(): Int {
+            var handed = 0
+            while (syncManager.isEnabled()) {
+                val held = pendingSaves.tryReceive().getOrNull() ?: break
+                emitChannel.trySend(EmitEvent.Saved(held.data, cleared = held.cleared))
+                handed++
+            }
+            return handed
+        }
+
+        /** Whether this part has lane deltas journalled since their last checkpoint, or a lane that spilled. */
+        internal val leftLaneDeltas: Boolean get() = lanes.values.any { it.spilled || it.journaled.isNotEmpty() }
+
+        /**
+         * Hands every save this part was given and will not seal to [target], in the order this
+         * part would have sealed them, and returns how many: the ones its channel dropped
+         * undelivered, the ones still queued on it, then the ones it held during a lock. Each goes to
+         * [target] as [target]'s own save ([adoptSave]); a lane tag is dropped, so it is sealed alone.
+         *
+         * ⚠⚠ Only once [consumerFinished]. Before that the consumer may still be sealing what is
+         * queued, and a queued save taken from under it would be sealed out of order.
+         */
+        internal fun handOverSavesTo(target: SessionEmitter): Int = handOverLock.withLock {
+            check(consumerFinished) { "handOverSavesTo: this part's emit consumer is still running" }
+            handedOver = true
+            var handed = 0
+            while (true) {
+                val save = undeliveredSaves.tryReceive().getOrNull() ?: break
+                target.adoptSave(save.data, save.cleared)
+                handed++
+            }
+            while (true) {
+                when (val event = emitChannel.tryReceive().getOrNull() ?: break) {
+                    is EmitEvent.Saved -> {
+                        target.adoptSave(event.data, event.cleared)
+                        handed++
+                    }
+                    else -> event.completeAck()
+                }
+            }
+            while (true) {
+                val held = pendingSaves.tryReceive().getOrNull() ?: break
+                target.adoptSave(held.data, held.cleared)
+                handed++
+            }
+            handed
+        }
+
+        /**
+         * Another part's save, taken as this one's: sealed now while the realm is enabled, held for
+         * the unlock edge while it is not.
+         *
+         * ⚠ The realm can come back between the check and the hold, after the edge has taken this
+         * part's held saves; the save would then wait for the next lock and unlock. So the hold is
+         * followed by a second look, which hands it on if the realm is enabled by then.
+         */
+        private fun adoptSave(data: Data, cleared: Set<String>) {
+            if (syncManager.isEnabled()) {
+                emitChannel.trySend(EmitEvent.Saved(data, cleared = cleared))
+                return
+            }
+            pendingSaves.trySend(HeldSave(data, cleared))
+            if (syncManager.isEnabled()) replayHeldSaves()
+        }
+
+        /** Consumer-thread only. Mirrors [processSavedData]'s fan-out, staging instead of emitting. */
+        private fun stageIntoLane(laneId: String, data: Data): EmitHandoff {
+            // The explicit-open gate: a save tagged with an UNOPENED lane id
+            // keeps the ordinary per-save path. Load-bearing: ProxyGateway threads
+            // EVERY cancellable call's taskId as requestSyncLaneId, so an ordinary
+            // L2 background op (AwaitPairing, folder-upload Bg variants) reaches
+            // here with an id no one registered — without the gate its saves would
+            // stage into a never-closing lane and strand until journal replay.
+            // ⚠⚠ The lane is this part's: a lane another session opened is unopened here, so its
+            // id staged by this session's save takes the ordinary path.
+            // ⚠⚠ The fallback's answer is this save's answer, false included.
+            val lane = lanes[laneId] ?: return processSavedData(data)
+            var handoff: EmitHandoff = EmitHandoff.Queued
+            val type = if (data is Entity<*>) data.type.get() else data.id
+            val schema = executionContext.schemaProvider.getSchema(type) ?: data.schema
+            val entityId = executionContext.getDataId(data)
+            if (schema.hasTrait(Syncable.ID)) {
+                handoff = handoff and stageDelta(lane, data, entityId, propertyId = null)
+            }
+            if (data is Entity<*>) {
+                data.properties.forEach { (ref, value) ->
+                    val propertyId = ref.get()
+                    val propSchema = executionContext.schemaProvider.getSchema(propertyId)
+                    if (propSchema?.hasTrait(Syncable.ID) == true) {
+                        handoff = handoff and stageDelta(lane, value, entityId, propertyId)
+                    }
+                }
+            }
+            return handoff
+        }
+
+        private fun stageDelta(
+            lane: Lane,
+            value: Data,
+            targetEntityId: DataId?,
+            propertyId: String?,
+        ): EmitHandoff {
+            val targetHash = targetEntityId?.let { wireIds.of(it) }
+            // Fallbacks (see section comment): shared-realm entities and
+            // DataId-less values keep the ordinary per-save path.
+            // ⚠⚠ A key naming an unregistered shared realm is never a personal delta (finding 8): the block path refuses it.
+            val isPersonal = realmRegistry == null || (
+                !realmRegistry.isUnroutable(targetEntityId) &&
+                    realmRegistry.realmForDataId(targetEntityId)?.let { realmRegistry.isPersonal(it) } != false
+                )
+            if (!isPersonal || targetHash == null) {
+                return generateSyncBlock(value, targetEntityId, propertyId)
+            }
+
+            val hlc = syncManager.hlcManager.tick()
+            // ⚠⚠ The delta's HLC is what an ingest compares against, echo included ([TombstoneRegistry.recordEmittedWrite]).
+            if (propertyId == null) tombstoneRegistry?.recordEmittedWrite(value, hlc)
+            val delta = SyncDelta.create(
+                context = executionContext.context,
+                hlc = hlc,
+                value = value,
+                targetEntityIdHash = targetHash,
+                propertyId = propertyId,
+                deltaId = generateId(),
+            )
+            val encodedSize = BinarySerializer().serialize(delta).size
+
+            // Durable journal first (D6): the delta is recoverable before it is
+            // only in lane memory. Superseded copies stay journaled until the
+            // checkpoint removes them (coalescing happens in `staged`).
+            // ⚠⚠ This row IS the save's durable handoff. `addToArray` throws when it
+            // cannot write, and the checkpoint and the replay remove it only once its batch is queued
+            // (see [sealBatch]).
+            executionContext.database.addToArray(laneJournalRef, delta)
+            // ⚠⚠ A spilled lane holds nothing in memory; the journal row is the handoff ([Lane.spilled]).
+            if (lane.spilled) return EmitHandoff.Queued
+            lane.journaled += delta
+
+            val key = "$targetHash|${propertyId ?: ""}"
+            lane.stagedBytes += encodedSize - (lane.stagedSizes.put(key, encodedSize) ?: 0)
+            lane.staged[key] = delta
+
+            if (lane.staged.size >= LANE_DELTA_CAP ||
+                lane.stagedBytes >= LANE_BYTES_CAP ||
+                lane.journaled.size >= LANE_JOURNAL_CAP
+            ) {
+                checkpointLane(lane)
+            }
+            return EmitHandoff.Queued
+        }
+
+        /** Consumer-thread only: seal `lane`'s staged deltas into one batch block. */
+        private fun checkpointLane(lane: Lane) {
+            if (lane.spilled) {
+                // Spilled: nothing in memory to seal. Once a realm is back the whole journal, this
+                // lane's spilled rows included, is sealed by the D6 replay; until then, silence.
+                if (syncManager.currentRealmContext() != null) replayLaneJournalOnConsumer()
+                return
+            }
+            if (lane.staged.isEmpty() && lane.journaled.isEmpty()) return
+            if (lane.staged.isNotEmpty()) {
+                // ⚠⚠ No realm to seal in, and the journal is the only durable copy of these deltas
+                // (their saves' records were released on it): the journal is kept for the D6 replay.
+                // ⚠⚠ And the lane spills, so its memory stops growing.
+                val sealed = sealBatch(lane.staged.values.toList())
+                if (sealed is EmitHandoff.NotQueued) {
+                    spill(lane, sealed.why)
+                    return
+                }
+            }
+            lane.journaled.forEach { delta ->
+                executionContext.getDataId(delta)?.let {
+                    executionContext.database.removeFromArray(laneJournalRef, it)
+                }
+            }
+            lane.staged.clear()
+            lane.stagedSizes.clear()
+            lane.stagedBytes = 0
+            lane.journaled.clear()
+        }
+
+        /**
+         * Consumer-thread only ([Lane.spilled]): [lane]'s memory dropped, its journal rows kept on disk, and
+         * every later save of it journalled alone. Logged here, once per lane.
+         */
+        private fun spill(lane: Lane, why: String) {
+            laneLog("SyncObserver -> lane ${lane.id}: a checkpoint was not sealed ($why); from now on its deltas go to the durable journal alone, for the replay")
+            lane.staged.clear()
+            lane.stagedSizes.clear()
+            lane.stagedBytes = 0
+            lane.journaled.clear()
+            lane.spilled = true
+        }
+
+        /** How many deltas [laneId]'s memory holds (staged + journaled), or null when it is not open. A test seam; consumer state, read once idle. */
+        internal fun laneMemoryOf(laneId: String): Int? = lanes[laneId]?.let { it.staged.size + it.journaled.size }
+
+        /** Consumer-thread only: the D6 replay — seal whatever the durable journal still holds. */
+        internal fun replayLaneJournalOnConsumer() {
+            if (!syncManager.isEnabled()) return
+            val lingering = executionContext.database.getArrayData(laneJournalRef)
+                ?.toList()
+                ?.filterIsInstance<SyncDelta>()
+                .orEmpty()
+            if (lingering.isEmpty()) {
+                // Another part's replay sealed the journal first (the engine's runs first at the unlock
+                // edge): a lane this part spilled has nothing left to seal, so it batches again.
+                lanes.filterValues { it.spilled }.keys.forEach { lanes[it] = Lane(it) }
+                return
+            }
+
+            // Any in-memory lane state is a subset of the journal (stage journals
+            // first) — the replayed seal supersedes it, so drop it to avoid a
+            // double emit. (A double emit would be harmless anyway: receivers skip
+            // equal-HLC deltas via SyncMetadata.)
+            // ⚠ Only the STATE goes. Every open lane stays open, fresh and
+            // un-spilled, so a task mid-way keeps batching instead of falling back to one block per save
+            // for the rest of its life (the explicit-open gate treats a missing lane as unopened).
+            val open = lanes.keys.toList()
+            lanes.clear()
+            open.forEach { lanes[it] = Lane(it) }
+
+            // Coalesce last-wins by the same key the live path uses, then seal in
+            // cap-sized batches (a crashed bulk task may exceed one block's caps).
+            val coalesced = LinkedHashMap<String, SyncDelta>()
+            lingering.forEach { delta ->
+                val key = "${delta.targetEntityIdHash?.get() ?: ""}|${delta.propertyId?.get() ?: ""}"
+                coalesced[key] = delta
+            }
+            // ⚠⚠ All-or-nothing on the journal — a chunk sealed before the realm went is
+            // sealed again at the next replay (receivers skip equal-HLC deltas), never dropped.
+            val sealed = coalesced.values.chunked(LANE_DELTA_CAP)
+                .fold<List<SyncDelta>, EmitHandoff>(EmitHandoff.Queued) { acc, chunk -> acc and sealBatch(chunk) }
+            if (sealed is EmitHandoff.NotQueued) {
+                println("SyncObserver -> the lane journal replay was not sealed (${sealed.why}); it stays for the next replay")
+                return
+            }
+            lingering.forEach { delta ->
+                executionContext.getDataId(delta)?.let {
+                    executionContext.database.removeFromArray(laneJournalRef, it)
+                }
+            }
+        }
+
+        override fun toString(): String = "SessionEmitter(${session ?: "engine"})"
     }
 
+    /**
+     * A barrier already in a part's emit queue, to be waited for with [SessionEmitter.awaitEmitBarrier],
+     * any number of times. Everything handed to the consumer before it was placed is sealed once it is [reached].
+     */
+    internal class EmitBarrier(internal val signal: CompletableDeferred<Unit>) {
+        /** The consumer got to it, or ended. Never goes back to `false`. */
+        val reached: Boolean get() = signal.isCompleted
+    }
+
+    /** The engine's own part: saves no app made, and every save no live part claims. On the engine's scope. */
+    internal val enginePart: SessionEmitter = SessionEmitter(session = null, scope = coroutineScope)
+
+    /** Guards [parts] and [heldSeals]. Never held across a suspension or a save. */
+    private val partsLock = reentrantLock()
+
+    /** The part of each session attached and not yet ended ([attachSession]), in attach order. */
+    private val parts = LinkedHashMap<Session, SessionEmitter>()
+
+    /**
+     * Where an ended part's leftovers go: the engine's part of the observer of the engine alive when
+     * the part ends. Read then, not when the part was attached: the engine it started with may have
+     * died and been rebuilt by then. Set by `initSyncService` from its engine holder; this observer
+     * otherwise.
+     */
+    internal var leftoversTarget: () -> SyncObserver? = { this }
+
+    /**
+     * Gives [session] a part of its own, its consumer on [scope] (the session's), and returns it; the
+     * part already attached when there is one. A session whose [scope] has already been cancelled
+     * gets none, and its saves go to the engine's part.
+     *
+     * When [scope]'s Job completes, the part goes and its leftovers are adopted
+     * ([adoptLeftoversOf]); until then a cancelled part is listed but does not answer.
+     */
+    fun attachSession(session: Session, scope: CoroutineScope): SyncBlockEmitter {
+        // A scope with no Job never completes: its part would never be unlisted, nor its leftovers adopted.
+        val job = requireNotNull(scope.coroutineContext[Job]) { "a session's part needs a scope with a Job, to end with it" }
+        if (!scope.isActive) return enginePart
+        val part = partsLock.withLock {
+            parts[session]?.let { return it }
+            SessionEmitter(session, scope).also { parts[session] = it }
+        }
+        job.invokeOnCompletion { partEnded(part) }
+        return part
+    }
+
+    /** Runs between [partEnded]'s two steps, the hand-over and the unlisting. A test seam: a save made here races the part's end. */
+    internal var betweenPartEndSteps: (SessionEmitter) -> Unit = {}
+
+    /** [part]'s session has ended for good: it is unlisted and the live engine adopts what it left. */
+    private fun partEnded(part: SessionEmitter) {
+        // ⚠⚠ Hand over first, then unlist. A save of this session made meanwhile finds the part, and
+        // so follows its leftovers (`takeSave`); one that found it gone would go to the engine's part
+        // ahead of them, and an older save sealed later wins at every peer.
+        val clientId = part.session?.clientId
+        val left = runCatching { leftoversTarget()?.adoptLeftoversOf(part) }
+            .onFailure { println("SyncObserver -> could not hand an ended session's leftovers to the engine: $it") }
+            .getOrNull()
+        betweenPartEndSteps(part)
+        partsLock.withLock {
+            if (parts[part.session] === part) parts.remove(part.session)
+            heldSeals.removeAll { it.part === part }
+        }
+        when {
+            left == null ->
+                println("SyncObserver -> session '$clientId' ended and no live sync engine took over what it left unsealed")
+            left.lanes || left.saves > 0 -> println(
+                "SyncObserver -> session '$clientId' ended with " +
+                    "${if (left.lanes) "staged lane deltas" else "no staged lane deltas"} and " +
+                    "${left.saves} unsealed save(s); the engine's part seals them"
+            )
+        }
+    }
+
+    /** Every part attached and not yet ended, cancelled ones included; the engine's is not among them. */
+    internal fun sessionParts(): List<SessionEmitter> = partsLock.withLock { parts.values.toList() }
+
+    /** The attached part of [session], answering or not, or `null`. */
+    internal fun partOf(session: Session?): SessionEmitter? =
+        session?.let { partsLock.withLock { parts[it] } }
+
+    /**
+     * Gives a save from [source] to the part that seals it in [source]'s save order: [source]'s own
+     * while it answers; the engine's for a write no app made and for a session with no part.
+     *
+     * A session whose scope has ended (SC-Q3) is sealed by the engine's part, but never ahead of
+     * what its own part still has: the HLC ticks when a block is sealed, so a newer save sealed
+     * first would lose to the older one at every peer. While the part's consumer may still be
+     * stopping, the save is kept on the part, behind its leftovers; once the consumer has stopped,
+     * the leftovers are handed over first and the save follows them.
+     */
+    private fun takeSave(source: Session?, data: Data, syncLaneId: String?, cleared: Set<String>) {
+        val part = partOf(source)
+        if (part != null) {
+            if (part.answering) {
+                if (part.take(data, syncLaneId, cleared)) return
+            } else {
+                if (part.consumerFinished) part.handOverSavesTo(enginePart)
+                if (part.takeAfterEnd(data, cleared)) return
+            }
+        }
+        // A save rerouted from a part loses its lane tag, as a handed-over save does.
+        enginePart.take(data, syncLaneId.takeIf { part == null }, cleared)
+    }
+
+    /**
+     * The emitter an operation of [session] waits on and opens its task lanes on: its own part,
+     * answering or not, so a wait on a session that has ended says so ([EmitWaitResult.ConsumerGone]);
+     * the engine's part for a session with none, for no session, and once the part has handed its
+     * saves over (they are the engine part's to seal, and so is the session's next one).
+     */
+    override fun emitterFor(session: Session?): SyncBlockEmitter =
+        partOf(session)?.takeUnless { it.handedOverSaves } ?: enginePart
+
+    /**
+     * Takes over what [ended], a session's part, left unsealed when its session ended, so that this
+     * observer's engine part seals it. Returns at once; the seal is the engine part's consumer's, in
+     * its own time. Returns `null`, taking nothing, when the engine part's consumer is gone: what it
+     * was handed would be sealed by nobody.
+     *
+     * - **Its lanes.** Deltas staged since their lane's last checkpoint are in the lane journal, which
+     *   is one array in the store and records no session or lane, so they are sealed by a replay of
+     *   the whole journal on the engine part. Only when [ended] left some: the replay also seals what
+     *   other sessions' open lanes staged, which their own checkpoint seals again (a receiver skips
+     *   the equal-HLC copy). While the realm is locked the replay is a no-op and the unlock edge's
+     *   own replay seals them.
+     * - **Its saves** ([SessionEmitter.handOverSavesTo]).
+     *
+     * ⚠⚠ Only once [ended]'s emit consumer has finished: its lanes are that coroutine's state.
+     * ⚠ Not adopted: content. Content is held by the observer, not by a part.
+     */
+    internal fun adoptLeftoversOf(ended: SessionEmitter): EndedSessionLeftovers? {
+        if (!enginePart.answering) return null
+        val lanes = ended.leftLaneDeltas
+        if (lanes) enginePart.queueJournalReplay()
+        return EndedSessionLeftovers(lanes, ended.handOverSavesTo(enginePart))
+    }
+
+    /** What [adoptLeftoversOf] took over. */
+    internal data class EndedSessionLeftovers(val lanes: Boolean, val saves: Int)
+
+    /** The barrier placed behind the saves [part] held at the unlock edge now being taken. */
+    private class HeldSeal(val part: SessionEmitter, val barrier: EmitBarrier)
+
+    /**
+     * One entry per part the unlock edge in progress has handed its held saves over for. Empty
+     * outside an edge: [sealHeldSaves] clears it when it answers `true`, [discardHeldSeals] on a
+     * lock, and an entry goes with its part. Guarded by [partsLock].
+     */
+    private val heldSeals = ArrayList<HeldSeal>()
+
+    /** How many barriers the unlock edge in progress is keeping. */
+    internal val heldSealCount: Int get() = partsLock.withLock { heldSeals.size }
+
+    /** The realm locked: the edge the kept barriers belong to is over, and the next one places its own. */
+    fun discardHeldSeals() = partsLock.withLock { heldSeals.clear() }
+
+    /**
+     * Hands the saves each answering part held while the realm was locked to that part's emit
+     * consumer, and waits for every one of them to be sealed, for at most [boundMs] in all. The
+     * engine's part goes first and is awaited directly, its consumer being on the engine's scope like
+     * this caller.
+     *
+     * Returns `true` when every consumer that is still there has sealed. A part cancelled before
+     * the call is not asked: its saves are handed to the engine's part instead
+     * ([SessionEmitter.handOverSavesTo]). One cancelled during the wait is not waited for; what it
+     * still holds is adopted when its Job completes.
+     *
+     * ⚠⚠ `false` when [boundMs] ran out on a consumer that is alive and has not answered, or a
+     * cancelled part's consumer has not stopped yet. The caller is the scheduler's enable edge,
+     * under its tick lock: it must not publish held content yet (a row is in the outbound queue
+     * before its bytes go), and it asks again on its next tick. Nothing is lost and nothing is
+     * sealed twice: a held save is handed over exactly once, here, and stays with the consumer it
+     * was handed to, which seals it whenever it gets its turn.
+     *
+     * ⚠⚠ Progress is kept across calls. The barrier that says "this part's held saves are
+     * sealed" is placed ONCE, right behind them, and every later call of the same edge waits on that
+     * one ([heldSealFor]). A call that queued its own would put it behind everything saved since, and
+     * a session that keeps saving with a consumer slower than the bound (a bulk import, a photo
+     * backup) would never satisfy the edge. Once a barrier is reached its part is done for this
+     * edge, whatever newer work is queued behind it.
+     *
+     * ⚠⚠ Each other wait is a job on the part's OWN scope, joined from here. A session can be
+     * cancelled while it is being waited for: its consumer is gone at once, while its Job may stay
+     * incomplete for as long as a child runs uncancellably. A job on the session's scope is cancelled
+     * with the session, so the join returns then, and returns at once for a scope that is already
+     * cancelled. ⚠ Unconfined, so that ending the wait needs no turn of the session's dispatcher.
+     */
+    suspend fun sealHeldSaves(boundMs: Long = SEAL_HELD_SAVES_BOUND_MS): Boolean {
+        // A part cancelled and still listed (its Job held open by an uncancellable child) answers
+        // nothing, and what it holds is adopted only when the Job completes. Its saves go to the
+        // engine's part now, ahead of that part's barrier, so this edge seals them before any held
+        // content goes. ⚠ Not before its consumer has stopped: until then the consumer may still
+        // be sealing what is queued, so the edge waits for the next tick.
+        for (part in sessionParts()) {
+            if (part.answering) continue
+            if (!part.consumerFinished) return false
+            part.handOverSavesTo(enginePart)
+        }
+        val others = sessionParts().filter { it.answering }
+        // A part that stopped answering since the last call is not waited for any more.
+        partsLock.withLock { heldSeals.removeAll { seal -> seal.part !== enginePart && others.none { it === seal.part } } }
+        val engineBarrier = heldSealFor(enginePart)
+        val barriers = others.map { it to heldSealFor(it) }
+        val waits = mutableListOf<Job>()
+        try {
+            val sealed = withTimeoutOrNull(boundMs) {
+                if (!engineBarrier.reached) enginePart.awaitEmitBarrier(engineBarrier)
+                barriers.forEach { (part, barrier) ->
+                    if (barrier.reached) return@forEach
+                    waits += part.scope.launch(Dispatchers.Unconfined) { part.awaitEmitBarrier(barrier) }
+                    waits.last().join()
+                }
+                true
+            } ?: false
+            if (sealed) discardHeldSeals()
+            return sealed
+        } finally {
+            // A wait the bound cut short would otherwise stay parked on its session for that session's
+            // life. ⚠ Only the wait: its barrier stays queued, for the next call to wait on.
+            waits.forEach { if (!it.isCompleted) it.cancel() }
+        }
+    }
+
+    /**
+     * Hands [part]'s held saves to its consumer and returns the barrier behind them: the one
+     * this edge already placed, or a new one.
+     *
+     * ⚠⚠ A new one whenever a save was handed over just now, even with a barrier kept. Saves are only
+     * held under a lock, so that is a second lock since the kept barrier was placed, one no tick saw
+     * (a tick that sees it calls [discardHeldSeals]). The kept barrier is AHEAD of those saves and
+     * says nothing about them.
+     */
+    private fun heldSealFor(part: SessionEmitter): EmitBarrier = partsLock.withLock {
+        val handed = part.replayHeldSaves()
+        val kept = heldSeals.firstOrNull { it.part === part }
+        if (kept != null && handed == 0) return kept.barrier
+        heldSeals.remove(kept)
+        HeldSeal(part, part.placeEmitBarrier()).also { heldSeals += it }.barrier
+    }
+
+    /**
+     * Whether every listed part's emit consumer, the engine's included and cancelled ones too, has
+     * handled everything queued before this call, within [boundMs]. `StrandApply`'s condition 4.
+     *
+     * ⚠⚠ Each wait runs on its part's own scope and is never awaited directly: this is called
+     * under the scheduler's tick lock, and a part that ended while still listed has no consumer
+     * to answer. On its own scope the wait ends with the session, and reads here as "not idle".
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal suspend fun everyPartIsIdle(boundMs: Long): Boolean {
+        val waits = (listOf(enginePart) + sessionParts()).map { part ->
+            part.scope.async {
+                runCatchingCancellable { part.awaitEmitIdleResult() }.getOrNull() == EmitWaitResult.Sealed
+            }
+        }
+        withTimeoutOrNull(boundMs) { waits.forEach { it.join() } }
+        val idle = waits.all { it.isCompleted && !it.isCancelled && it.getCompleted() }
+        waits.forEach { if (!it.isCompleted) it.cancel() }
+        return idle
+    }
+
+    /**
+     * Closes [laneId] where it was opened (the lease sweep of `TaskRegistry`): on every part asked if
+     * [anySessionEmitter] opened it, else on [session]'s part while that part answers, or on the
+     * engine's part for a session with none. A part that does not answer is left alone: its lanes are
+     * adopted when its session's Job completes.
+     */
+    internal suspend fun closeLaneOf(session: Session?, laneId: String): EmitWaitResult {
+        if (partsLock.withLock { laneId in fannedOutLanes }) return anySessionEmitter.closeSyncLaneResult(laneId)
+        val part = partOf(session) ?: enginePart
+        if (!part.answering) return EmitWaitResult.ConsumerGone
+        return part.closeSyncLaneResult(laneId)
+    }
+
+    /**
+     * The emitter for a caller that cannot name its session (the process-wide holder, and through it
+     * every operation factory and sweep): blocks are emitted through this observer, and a wait or a
+     * lane event goes to the engine's part and every answering session's, because the session whose
+     * saves the caller means is not known and one of them is it.
+     *
+     * ⚠ A caller that does know its session asks its part alone (`sessionSyncBlockEmitters`): this
+     * covers the others' backlog too.
+     */
+    /** Lane ids [anySessionEmitter] opened on every part it asked and has not closed. Under [partsLock]. */
+    private val fannedOutLanes = HashSet<String>()
+
+    val anySessionEmitter: SyncBlockEmitter = object : SyncBlockEmitter by this@SyncObserver {
+        override suspend fun awaitEmitIdle() {
+            awaitEmitIdleResult()
+        }
+
+        /** Sealed only when every part asked says so: one that went away during the wait leaves the answer open. */
+        override suspend fun awaitEmitIdleResult(): EmitWaitResult = everyPartResult { it.awaitEmitIdleResult() }
+
+        override suspend fun openSyncLane(laneId: String) {
+            partsLock.withLock { fannedOutLanes += laneId }
+            askedParts().forEach { it.openSyncLane(laneId) }
+        }
+
+        override suspend fun checkpointSyncLane(laneId: String) = askedParts().forEach { it.checkpointSyncLane(laneId) }
+
+        override suspend fun closeSyncLane(laneId: String) {
+            closeSyncLaneResult(laneId)
+        }
+
+        override suspend fun closeSyncLaneResult(laneId: String): EmitWaitResult {
+            partsLock.withLock { fannedOutLanes -= laneId }
+            return everyPartResult { it.closeSyncLaneResult(laneId) }
+        }
+
+        private suspend inline fun everyPartResult(event: (SessionEmitter) -> EmitWaitResult): EmitWaitResult =
+            EmitWaitResult.of(askedParts().map { event(it) })
+
+        private fun askedParts(): List<SessionEmitter> = listOf(enginePart) + sessionParts().filter { it.answering }
+    }
+
+    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?, source: Session?) {
+        val cleared = (prepared as? ClearedContents)?.ids.orEmpty()
+        onSaved(data, origin, syncLaneId, cleared, source)
+    }
+
+    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?) =
+        onSaved(data, origin, syncLaneId, emptySet(), source = null)
+
+    private fun onSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, cleared: Set<String>, source: Session?) {
+        // Skip block generation when the save came from ingesting a peer's
+        // SyncBlock — without this guard the observer would echo every received
+        // block back out, producing an infinite round-trip at network speed.
+        // (Checked first: an ingest save can only happen while enabled anyway.)
+        // ⚠⚠ DERIVED joins SYNC_INGEST here. Both mean "this save carries no new information
+        // for peers": an ingest echo would duplicate a block, a derived echo would broadcast one
+        // device's local recomputation as if it were news — see [WriteOrigin.DERIVED] for the
+        // measured incident.
+        if (origin == WriteOrigin.SYNC_INGEST || origin == WriteOrigin.DERIVED) return
+        // ⚠ SC-Q4: a session's saves stay in its save order on its own part; nothing orders one
+        // session's against another's, as before.
+        takeSave(source, data, syncLaneId, cleared)
+    }
+
+    /**
+     * The engine part's emit-idle wait. Used by tests that inspect `pendingBlocks` right after a
+     * save with no session. ⚠ The headless background drain does **not** call this — if it adopts
+     * drain-and-join before releasing its wakelock (§A.6), this is the seam.
+     */
+    override suspend fun awaitEmitIdle() = enginePart.awaitEmitIdle()
+
+    /** [awaitEmitIdle], saying whether the engine part's consumer reached the barrier or was gone. */
+    override suspend fun awaitEmitIdleResult(): EmitWaitResult = enginePart.awaitEmitIdleResult()
+
+    /** A barrier on the engine's part; see [SessionEmitter.placeEmitBarrier]. */
+    internal fun placeEmitBarrier(): EmitBarrier = enginePart.placeEmitBarrier()
+
+    /** Waits on a barrier of the engine's part. */
+    internal suspend fun awaitEmitBarrier(barrier: EmitBarrier): EmitWaitResult = enginePart.awaitEmitBarrier(barrier)
+
+    /** Whether the engine part's consumer has stopped for good. */
+    internal val consumerFinished: Boolean get() = enginePart.consumerFinished
+
+    /** The engine part's held saves, handed to its consumer; see [SessionEmitter.replayHeldSaves]. */
+    fun replayHeldSaves(): Int = enginePart.replayHeldSaves()
+
+    /** [SessionEmitter.laneMemoryOf] of the engine's part. A test seam. */
+    internal fun laneMemoryOf(laneId: String): Int? = enginePart.laneMemoryOf(laneId)
+
+    /**
+     * Replay every Syncable save / file-content emit that was held because it landed while the
+     * realm was locked (`!syncManager.isEnabled()`), through the normal emit path with keys
+     * available. Idempotent and cheap when the hold queues are empty (the common case).
+     *
+     * The order is the producer's own, entity before bytes: the held saves are handed to the emit
+     * consumer and sealed before any held content goes to the content plane.
+     *
+     * ⚠⚠ The engine part's saves only. The scheduler's enable edge seals every part's
+     * ([sealHeldSaves]) before [replayHeldContent].
+     */
+    suspend fun reemitPendingLockedWork() {
+        replayHeldSaves()
+        awaitEmitIdle()
+        replayHeldContent()
+    }
+
+    /** Opens (or re-opens, no-op) a sync lane on the engine's part. */
+    override suspend fun openSyncLane(laneId: String) = enginePart.openSyncLane(laneId)
+
+    /** Seals the engine part's lane now (no-op when empty). */
+    override suspend fun checkpointSyncLane(laneId: String) = enginePart.checkpointSyncLane(laneId)
+
+    /** Final checkpoint + lane teardown, on the engine's part. */
+    override suspend fun closeSyncLane(laneId: String) = enginePart.closeSyncLane(laneId)
+
+    /** [closeSyncLane], saying whether the engine part's consumer was there to seal the lane. */
+    override suspend fun closeSyncLaneResult(laneId: String): EmitWaitResult = enginePart.closeSyncLaneResult(laneId)
+
+    /**
+     * Seals every delta lingering in the durable lane journal (§10.3 D6) — a
+     * prior session crashed (or lost keys) between checkpoints. Called from
+     * `initSyncService` and from the locked→enabled edge
+     * ([reemitPendingLockedWork]); idempotent and cheap when the journal is
+     * empty. Cross-lane: all lingering deltas seal together (batch composition
+     * is policy, not correctness — receivers merge per delta). On the engine's part.
+     */
+    suspend fun replaySyncLaneJournal() = enginePart.replaySyncLaneJournal()
     /**
      * ⭐ The content declarations (`content-plane-cr2-b3-wire-spec.md`), rebuilt only when a module registers (null without a
      * [SchemaRegistry], i.e. a wiring that cannot name content-bearing types at all).
@@ -558,7 +1398,7 @@ class SyncObserver(
      * ⚠ "Cannot say" ([ContentDeclarations.edgesOf] answering null) refuses too: standalone is always
      * correct, merely unbatched.
      */
-    override fun admitsToLane(data: Data, origin: WriteOrigin, syncLaneId: String): Boolean {
+    override fun admitsToLane(data: Data, origin: WriteOrigin, syncLaneId: String, source: Session?): Boolean {
         if (origin == WriteOrigin.SYNC_INGEST || origin == WriteOrigin.DERIVED) return true
         // ⚠ A shared file that pushes an edge needs a holder, which only a standalone block has (§4.2).
         SharedFileContentEdges.of(executionContext, data)?.let { return it.isEmpty() }
@@ -605,7 +1445,7 @@ class SyncObserver(
      * ⚠ Null (nothing to carry) for an ingest or derived save, a type naming no content, a new row, or
      * a save that keeps every id. "Cannot say" for either side is also null: ordering is lost, not edges.
      */
-    override fun prepareSave(data: Data, origin: WriteOrigin): Any? {
+    override fun prepareSave(data: Data, origin: WriteOrigin, source: Session?): Any? {
         if (origin == WriteOrigin.SYNC_INGEST || origin == WriteOrigin.DERIVED) return null
         return prepareCleared(data)
     }
@@ -628,222 +1468,10 @@ class SyncObserver(
     /** [prepareSave]'s token. */
     private class ClearedContents(val ids: Set<String>)
 
-    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?) {
-        val cleared = (prepared as? ClearedContents)?.ids.orEmpty()
-        onSaved(data, origin, syncLaneId, cleared)
-    }
-
-    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?) =
-        onSaved(data, origin, syncLaneId, emptySet())
-
-    private fun onSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, cleared: Set<String>) {
-        // Skip block generation when the save came from ingesting a peer's
-        // SyncBlock — without this guard the observer would echo every received
-        // block back out, producing an infinite round-trip at network speed.
-        // (Checked first: an ingest save can only happen while enabled anyway.)
-        // ⚠⚠ DERIVED joins SYNC_INGEST here. Both mean "this save carries no new information
-        // for peers": an ingest echo would duplicate a block, a derived echo would broadcast one
-        // device's local recomputation as if it were news — see [WriteOrigin.DERIVED] for the
-        // measured incident.
-        if (origin == WriteOrigin.SYNC_INGEST || origin == WriteOrigin.DERIVED) return
-        // Locked/initialising (no keys): hold for re-emit on enable rather than dropping — a save
-        // dropped here never re-emits and the entity is stranded local forever. The lane tag is
-        // deliberately NOT preserved across the hold: a replayed save emits per-save (correct,
-        // just unbatched) — the lane's own lease/close semantics belong to the live task.
-        if (!syncManager.isEnabled()) {
-            pendingSaves.trySend(HeldSave(data, cleared))
-            return
-        }
-        // Non-blocking handoff — no serialize/encrypt/HLC on the saveData thread.
-        emitChannel.trySend(EmitEvent.Saved(data, syncLaneId, cleared))
-    }
-
-    /**
-     * Suspends until every [EmitEvent.Saved] enqueued before this call has been
-     * processed (block generated + queued to `pendingBlocks`). Sends a [Barrier]
-     * and awaits it: the channel is FIFO and single-consumer, so the barrier
-     * completes only after all prior saves. Used by tests that inspect
-     * `pendingBlocks` right after `saveData`. ⚠ The headless background drain does **not**
-     * call this — if it adopts drain-and-join before releasing its wakelock (§A.6), this is
-     * the seam.
-     */
-    override suspend fun awaitEmitIdle() {
-        awaitEmitIdleResult()
-    }
-
-    /** [awaitEmitIdle], saying whether the consumer reached the barrier or was gone. */
-    override suspend fun awaitEmitIdleResult(): EmitWaitResult {
-        val signal = CompletableDeferred<Unit>()
-        emitChannel.send(EmitEvent.Barrier(signal))
-        return awaitConsumer(signal)
-    }
-
-    /**
-     * A barrier already in the emit queue, to be waited for with [awaitEmitBarrier], any number of
-     * times. Everything handed to the consumer before it was placed is sealed once it is [reached].
-     */
-    internal class EmitBarrier(internal val signal: CompletableDeferred<Unit>) {
-        /** The consumer got to it, or ended. Never goes back to `false`. */
-        val reached: Boolean get() = signal.isCompleted
-    }
-
-    /**
-     * Puts a barrier at the back of the emit queue and returns without waiting for it.
-     *
-     * ⚠ [awaitEmitIdleResult] is this plus one wait, and a caller that gives up on that wait and asks
-     * again queues a NEW barrier behind whatever was saved meanwhile. A caller that must make
-     * progress across bounded waits keeps the handle and waits on it again.
-     */
-    internal fun placeEmitBarrier(): EmitBarrier {
-        val signal = CompletableDeferred<Unit>()
-        emitChannel.trySend(EmitEvent.Barrier(signal))
-        return EmitBarrier(signal)
-    }
-
-    /** Waits for [barrier], saying whether the consumer reached it or was gone. Cancelling the wait leaves the barrier queued. */
-    internal suspend fun awaitEmitBarrier(barrier: EmitBarrier): EmitWaitResult = awaitConsumer(barrier.signal)
-
-    /**
-     * Waits for the emit consumer to reach [ack], or for the consumer's scope to end, and says which.
-     *
-     * ⚠⚠ The consumer dies with its session and the channel outlives it, so an event sent after
-     * that is never reached. A session that has ended emits nothing more: there is nothing left to
-     * wait for, and the caller returns at once rather than never.
-     *
-     * ⚠⚠ Returning is not "sealed". [EmitWaitResult.Sealed] only while the consumer's scope is still
-     * active once the ack is in: a consumer cancelled inside an event acks it on its way out, and
-     * that must not read as sealed. A scope that ended just after an honest ack reads as gone too,
-     * which costs the caller a retry and nothing else.
-     */
-    private suspend fun awaitConsumer(ack: CompletableDeferred<Unit>): EmitWaitResult {
-        val consumer = coroutineScope.coroutineContext[kotlinx.coroutines.Job]
-        val ended = consumer?.invokeOnCompletion { ack.complete(Unit) }
-        try {
-            ack.await()
-        } finally {
-            ended?.dispose()
-        }
-        return if (consumer == null || consumer.isActive) EmitWaitResult.Sealed else EmitWaitResult.ConsumerGone
-    }
-
-    /**
-     * Replay every Syncable save / file-content emit that was held because it landed while the
-     * realm was locked (`!syncManager.isEnabled()`), through the normal emit path with keys
-     * available. Idempotent and cheap when the hold queues are empty (the common case).
-     *
-     * The order is the producer's own, entity before bytes: the held saves are handed to the emit
-     * consumer and sealed before any held content goes to the content plane.
-     *
-     * ⚠⚠ This is the replay of ONE observer. A process with a session per app holds an app's row on
-     * that app's observer and its content on the runtime's, so the scheduler's enable edge runs the
-     * phases itself, across sessions ([SessionSyncObservers.sealHeldSaves]).
-     */
-    suspend fun reemitPendingLockedWork() {
-        replayHeldSaves()
-        awaitEmitIdle()
-        replayHeldContent()
-    }
-
-    /**
-     * Takes over what [ended], a client session's observer, left unsealed when its session ended,
-     * so that this observer (the runtime's) seals it. Returns at once; the seal is this observer's
-     * consumer's, in its own time. Returns `null`, taking nothing, when this observer's own consumer
-     * is gone: what it was handed would be sealed by nobody.
-     *
-     * - **Its lanes.** Deltas staged since their lane's last checkpoint are in the lane journal, which
-     *   is one array in the store and records no session or lane, so they are sealed by a replay of
-     *   the whole journal on this observer. Only when [ended] left some: the replay also seals what
-     *   other sessions' open lanes staged, which their own checkpoint seals again (a receiver skips
-     *   the equal-HLC copy). While the realm is locked the replay is a no-op and the unlock edge's
-     *   own replay seals them.
-     * - **Its saves** ([handOverSavesTo]).
-     *
-     * ⚠⚠ Only once [ended]'s emit consumer has finished: its lanes are that coroutine's state.
-     * ⚠ Not adopted: content it held. Content is held on the runtime's observer, the one every
-     * content producer emits through (`SyncProxyComponents.fileContentEmitter`).
-     */
-    internal fun adoptLeftoversOf(ended: SyncObserver): EndedSessionLeftovers? {
-        if (!coroutineScope.isActive) return null
-        val lanes = ended.lanes.values.any { it.spilled || it.journaled.isNotEmpty() }
-        if (lanes) emitChannel.trySend(EmitEvent.ReplayLaneJournal(CompletableDeferred()))
-        return EndedSessionLeftovers(lanes, ended.handOverSavesTo(this))
-    }
-
-    /**
-     * Hands every save this observer was given and will not seal to [target], in the order this
-     * observer would have sealed them, and returns how many: the ones its channel dropped
-     * undelivered, the ones still queued on it, then the ones it held during a lock. Each goes to
-     * [target] as [target]'s own save ([adoptSave]); a lane tag is dropped, so it is sealed alone.
-     *
-     * ⚠⚠ Only once [consumerFinished]. Before that the consumer may still be sealing what is
-     * queued, and a queued save taken from under it would be sealed out of order.
-     */
-    internal fun handOverSavesTo(target: SyncObserver): Int {
-        check(consumerFinished) { "handOverSavesTo: this observer's emit consumer is still running" }
-        var handed = 0
-        while (true) {
-            val save = undeliveredSaves.tryReceive().getOrNull() ?: break
-            target.adoptSave(save.data, save.cleared)
-            handed++
-        }
-        while (true) {
-            when (val event = emitChannel.tryReceive().getOrNull() ?: break) {
-                is EmitEvent.Saved -> {
-                    target.adoptSave(event.data, event.cleared)
-                    handed++
-                }
-                else -> event.completeAck()
-            }
-        }
-        while (true) {
-            val held = pendingSaves.tryReceive().getOrNull() ?: break
-            target.adoptSave(held.data, held.cleared)
-            handed++
-        }
-        return handed
-    }
-
-    /**
-     * Another observer's save, taken as this one's: sealed now while the realm is enabled, held for
-     * the unlock edge while it is not.
-     *
-     * ⚠ The realm can come back between the check and the hold, after the edge has taken this
-     * observer's held saves; the save would then wait for the next lock and unlock. So the hold is
-     * followed by a second look, which hands it on if the realm is enabled by then.
-     */
-    private fun adoptSave(data: Data, cleared: Set<String>) {
-        if (syncManager.isEnabled()) {
-            emitChannel.trySend(EmitEvent.Saved(data, cleared = cleared))
-            return
-        }
-        pendingSaves.trySend(HeldSave(data, cleared))
-        if (syncManager.isEnabled()) replayHeldSaves()
-    }
-
-    /** What [adoptLeftoversOf] took over. */
-    internal data class EndedSessionLeftovers(val lanes: Boolean, val saves: Int)
-
-    /**
-     * Hands every save held while locked to the emit consumer, and returns how many. Returns at
-     * once: the consumer seals them in its own time, and [awaitEmitIdle] is the wait for that.
-     *
-     * ⚠ Only while enabled. A save handed over under a locked realm finds no realm to seal in and is
-     * dropped as not queued, where one left here is replayed on the next enable edge. A lock landing
-     * after the handoff still costs the save its block; the row reaches peers at its next save.
-     */
-    fun replayHeldSaves(): Int {
-        var handed = 0
-        while (syncManager.isEnabled()) {
-            val held = pendingSaves.tryReceive().getOrNull() ?: break
-            emitChannel.trySend(EmitEvent.Saved(held.data, cleared = held.cleared))
-            handed++
-        }
-        return handed
-    }
-
     /**
      * Emits every content held while locked, then seals the lane journal held over from a locked
-     * window. Suspends for the uploads. ⚠ The caller has sealed the held saves first: a row is in
+     * window on the engine's part, and has each other answering part replay it too, on that part's
+     * own scope. Suspends for the uploads. ⚠ The caller has sealed the held saves first: a row is in
      * the outbound queue before its bytes go.
      *
      * ⚠⚠ Only while enabled, checked before each item. An emit under a locked realm parks itself
@@ -867,6 +1495,16 @@ class SyncObserver(
         // Lane journal deltas held over from a locked window (keys vanished between
         // checkpoints) seal with the keys back. Idempotent no-op when empty.
         replaySyncLaneJournal()
+        // Each session's part replays the journal on its own consumer too, which also resets the
+        // in-memory state of its open lanes (sealed by the replay). ⚠⚠ Launched on the part's OWN
+        // scope, never awaited here: this runs under the scheduler's tick lock, and a wait on a
+        // session's consumer must end with that session.
+        sessionParts().filter { it.answering }.forEach { part ->
+            part.scope.launch {
+                runCatchingCancellable { part.replaySyncLaneJournal() }
+                    .onFailure { println("SyncObserver -> a session's locked-window journal replay failed: $it") }
+            }
+        }
     }
 
     // ---- Metered content gate: durable deferral journal (sync-metered-plane-split.md §4) ----
@@ -1646,7 +2284,16 @@ class SyncObserver(
     //  - Saves that land while locked lose their lane tag (see onDataSaved).
 
     /** Checkpoint when a lane holds this many coalesced deltas (§10.5 D5). */
-    private companion object LaneCaps {
+    internal companion object LaneCaps {
+        /**
+         * How long the unlock edge may hold the tick lock for consumers to seal their held saves
+         * ([sealHeldSaves]). The strand pass asks the same question under the same lock with the same
+         * bound (`StrandApply.EMIT_IDLE_TIMEOUT_MS`). Short on purpose: running out loses nothing, it
+         * only moves the held content to a later tick, while every tick of a process with one
+         * wedged session pays the whole bound.
+         */
+        const val SEAL_HELD_SAVES_BOUND_MS: Long = 1_000
+
         /** [resolveAndDeclareSettled]: re-dos before giving up on a content another emit keeps replacing. */
         const val MAX_SETTLE_ATTEMPTS = 5
 
@@ -1660,168 +2307,9 @@ class SyncObserver(
         const val LANE_JOURNAL_CAP = 2_000
     }
 
-    /** Opens (or re-opens, no-op) a sync lane — the gate: staging requires an opened lane. */
-    override suspend fun openSyncLane(laneId: String) {
-        laneEvent { EmitEvent.OpenLane(laneId, it) }
-    }
 
-    /** Seals the lane's staged deltas into one `DeltaBatchPayload` block now (no-op when empty). */
-    override suspend fun checkpointSyncLane(laneId: String) {
-        laneEvent { EmitEvent.CheckpointLane(laneId, it) }
-    }
 
-    /** Final checkpoint + lane teardown. */
-    override suspend fun closeSyncLane(laneId: String) {
-        closeSyncLaneResult(laneId)
-    }
 
-    /** [closeSyncLane], saying whether the consumer was there to seal the lane. Gone: its deltas stay in the journal. */
-    override suspend fun closeSyncLaneResult(laneId: String): EmitWaitResult = laneEvent { EmitEvent.CloseLane(laneId, it) }
-
-    /**
-     * Seals every delta lingering in the durable lane journal (§10.3 D6) — a
-     * prior session crashed (or lost keys) between checkpoints. Called from
-     * `initSyncService` and from the locked→enabled edge
-     * ([reemitPendingLockedWork]); idempotent and cheap when the journal is
-     * empty. Cross-lane: all lingering deltas seal together (batch composition
-     * is policy, not correctness — receivers merge per delta).
-     */
-    suspend fun replaySyncLaneJournal() {
-        laneEvent { EmitEvent.ReplayLaneJournal(it) }
-    }
-
-    private suspend fun laneEvent(event: (CompletableDeferred<Unit>) -> EmitEvent): EmitWaitResult {
-        val ack = CompletableDeferred<Unit>()
-        emitChannel.send(event(ack))
-        return awaitConsumer(ack)
-    }
-
-    /** Consumer-thread only. Mirrors [processSavedData]'s fan-out, staging instead of emitting. */
-    private fun stageIntoLane(laneId: String, data: Data): EmitHandoff {
-        // The explicit-open gate: a save tagged with an UNOPENED lane id
-        // keeps the ordinary per-save path. Load-bearing: ProxyGateway threads
-        // EVERY cancellable call's taskId as requestSyncLaneId, so an ordinary
-        // L2 background op (AwaitPairing, folder-upload Bg variants) reaches
-        // here with an id no one registered — without the gate its saves would
-        // stage into a never-closing lane and strand until journal replay.
-        // ⚠⚠ The fallback's answer is this save's answer, false included.
-        val lane = lanes[laneId] ?: return processSavedData(data)
-        var handoff: EmitHandoff = EmitHandoff.Queued
-        val type = if (data is Entity<*>) data.type.get() else data.id
-        val schema = executionContext.schemaProvider.getSchema(type) ?: data.schema
-        val entityId = executionContext.getDataId(data)
-        if (schema.hasTrait(Syncable.ID)) {
-            handoff = handoff and stageDelta(lane, data, entityId, propertyId = null)
-        }
-        if (data is Entity<*>) {
-            data.properties.forEach { (ref, value) ->
-                val propertyId = ref.get()
-                val propSchema = executionContext.schemaProvider.getSchema(propertyId)
-                if (propSchema?.hasTrait(Syncable.ID) == true) {
-                    handoff = handoff and stageDelta(lane, value, entityId, propertyId)
-                }
-            }
-        }
-        return handoff
-    }
-
-    private fun stageDelta(
-        lane: Lane,
-        value: Data,
-        targetEntityId: DataId?,
-        propertyId: String?,
-    ): EmitHandoff {
-        val targetHash = targetEntityId?.let { wireIds.of(it) }
-        // Fallbacks (see section comment): shared-realm entities and
-        // DataId-less values keep the ordinary per-save path.
-        // ⚠⚠ A key naming an unregistered shared realm is never a personal delta (finding 8): the block path refuses it.
-        val isPersonal = realmRegistry == null || (
-            !realmRegistry.isUnroutable(targetEntityId) &&
-                realmRegistry.realmForDataId(targetEntityId)?.let { realmRegistry.isPersonal(it) } != false
-            )
-        if (!isPersonal || targetHash == null) {
-            return generateSyncBlock(value, targetEntityId, propertyId)
-        }
-
-        val hlc = syncManager.hlcManager.tick()
-        // ⚠⚠ The delta's HLC is what an ingest compares against, echo included ([TombstoneRegistry.recordEmittedWrite]).
-        if (propertyId == null) tombstoneRegistry?.recordEmittedWrite(value, hlc)
-        val delta = SyncDelta.create(
-            context = executionContext.context,
-            hlc = hlc,
-            value = value,
-            targetEntityIdHash = targetHash,
-            propertyId = propertyId,
-            deltaId = generateId(),
-        )
-        val encodedSize = BinarySerializer().serialize(delta).size
-
-        // Durable journal first (D6): the delta is recoverable before it is
-        // only in lane memory. Superseded copies stay journaled until the
-        // checkpoint removes them (coalescing happens in `staged`).
-        // ⚠⚠ This row IS the save's durable handoff. `addToArray` throws when it
-        // cannot write, and the checkpoint and the replay remove it only once its batch is queued
-        // (see [sealBatch]).
-        executionContext.database.addToArray(laneJournalRef, delta)
-        // ⚠⚠ A spilled lane holds nothing in memory; the journal row is the handoff ([Lane.spilled]).
-        if (lane.spilled) return EmitHandoff.Queued
-        lane.journaled += delta
-
-        val key = "$targetHash|${propertyId ?: ""}"
-        lane.stagedBytes += encodedSize - (lane.stagedSizes.put(key, encodedSize) ?: 0)
-        lane.staged[key] = delta
-
-        if (lane.staged.size >= LANE_DELTA_CAP ||
-            lane.stagedBytes >= LANE_BYTES_CAP ||
-            lane.journaled.size >= LANE_JOURNAL_CAP
-        ) {
-            checkpointLane(lane)
-        }
-        return EmitHandoff.Queued
-    }
-
-    /** Consumer-thread only: seal `lane`'s staged deltas into one batch block. */
-    private fun checkpointLane(lane: Lane) {
-        if (lane.spilled) {
-            // Spilled: nothing in memory to seal. Once a realm is back the whole journal, this
-            // lane's spilled rows included, is sealed by the D6 replay; until then, silence.
-            if (syncManager.currentRealmContext() != null) replayLaneJournalOnConsumer()
-            return
-        }
-        if (lane.staged.isEmpty() && lane.journaled.isEmpty()) return
-        if (lane.staged.isNotEmpty()) {
-            // ⚠⚠ No realm to seal in, and the journal is the only durable copy of these deltas
-            // (their saves' records were released on it): the journal is kept for the D6 replay.
-            // ⚠⚠ And the lane spills, so its memory stops growing.
-            val sealed = sealBatch(lane.staged.values.toList())
-            if (sealed is EmitHandoff.NotQueued) {
-                spill(lane, sealed.why)
-                return
-            }
-        }
-        lane.journaled.forEach { delta ->
-            executionContext.getDataId(delta)?.let {
-                executionContext.database.removeFromArray(laneJournalRef, it)
-            }
-        }
-        lane.staged.clear()
-        lane.stagedSizes.clear()
-        lane.stagedBytes = 0
-        lane.journaled.clear()
-    }
-
-    /**
-     * Consumer-thread only ([Lane.spilled]): [lane]'s memory dropped, its journal rows kept on disk, and
-     * every later save of it journalled alone. Logged here, once per lane.
-     */
-    private fun spill(lane: Lane, why: String) {
-        laneLog("SyncObserver -> lane ${lane.id}: a checkpoint was not sealed ($why); from now on its deltas go to the durable journal alone, for the replay")
-        lane.staged.clear()
-        lane.stagedSizes.clear()
-        lane.stagedBytes = 0
-        lane.journaled.clear()
-        lane.spilled = true
-    }
 
     /**
      * Where the emit consumer reports an exception it swallowed: a save, checkpoint, close or replay
@@ -1837,50 +2325,7 @@ class SyncObserver(
     /** Where [spill] logs. A test seam. */
     internal var laneLog: (String) -> Unit = ::println
 
-    /** How many deltas [laneId]'s memory holds (staged + journaled), or null when it is not open. A test seam; consumer state, read once idle. */
-    internal fun laneMemoryOf(laneId: String): Int? = lanes[laneId]?.let { it.staged.size + it.journaled.size }
 
-    /** Consumer-thread only: the D6 replay — seal whatever the durable journal still holds. */
-    private fun replayLaneJournalOnConsumer() {
-        if (!syncManager.isEnabled()) return
-        val lingering = executionContext.database.getArrayData(laneJournalRef)
-            ?.toList()
-            ?.filterIsInstance<SyncDelta>()
-            ?: return
-        if (lingering.isEmpty()) return
-
-        // Any in-memory lane state is a subset of the journal (stage journals
-        // first) — the replayed seal supersedes it, so drop it to avoid a
-        // double emit. (A double emit would be harmless anyway: receivers skip
-        // equal-HLC deltas via SyncMetadata.)
-        // ⚠ Only the STATE goes. Every open lane stays open, fresh and
-        // un-spilled, so a task mid-way keeps batching instead of falling back to one block per save
-        // for the rest of its life (the explicit-open gate treats a missing lane as unopened).
-        val open = lanes.keys.toList()
-        lanes.clear()
-        open.forEach { lanes[it] = Lane(it) }
-
-        // Coalesce last-wins by the same key the live path uses, then seal in
-        // cap-sized batches (a crashed bulk task may exceed one block's caps).
-        val coalesced = LinkedHashMap<String, SyncDelta>()
-        lingering.forEach { delta ->
-            val key = "${delta.targetEntityIdHash?.get() ?: ""}|${delta.propertyId?.get() ?: ""}"
-            coalesced[key] = delta
-        }
-        // ⚠⚠ All-or-nothing on the journal — a chunk sealed before the realm went is
-        // sealed again at the next replay (receivers skip equal-HLC deltas), never dropped.
-        val sealed = coalesced.values.chunked(LANE_DELTA_CAP)
-            .fold<List<SyncDelta>, EmitHandoff>(EmitHandoff.Queued) { acc, chunk -> acc and sealBatch(chunk) }
-        if (sealed is EmitHandoff.NotQueued) {
-            println("SyncObserver -> the lane journal replay was not sealed (${sealed.why}); it stays for the next replay")
-            return
-        }
-        lingering.forEach { delta ->
-            executionContext.getDataId(delta)?.let {
-                executionContext.database.removeFromArray(laneJournalRef, it)
-            }
-        }
-    }
 
     /** Consumer-thread only: encrypt + enqueue one `DeltaBatchPayload` block (personal realm, D2 null hash). */
     private fun sealBatch(deltas: List<SyncDelta>): EmitHandoff {

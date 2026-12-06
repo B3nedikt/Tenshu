@@ -416,7 +416,8 @@ fun systemTestPlatformModule(
                 recordSink = { signed -> get<EntitlementRecordCredentialProvider>().update(signed) },
                 // The owner-transition backstop: a joiner's entitlement arrives by sync *after* the
                 // realm is adopted, and on an otherwise idle device no incidental save would trip
-                // the observer. Production passes the session scope here for the same reason.
+                // the observer. Production passes the proxy's scope here for the same reason (one
+                // reader per proxy and provider, `core-session-proxy-context.md` SC1b).
                 scope = get(named("clientScope")),
             )
             // 100ms scheduler poll matches `RevokeDevicePropagationTest`'s test

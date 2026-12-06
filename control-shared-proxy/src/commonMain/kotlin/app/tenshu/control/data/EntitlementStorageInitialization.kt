@@ -105,9 +105,11 @@ fun ExecutionContext.initEntitlementStorage(
  * The **reader** half of [initEntitlementStorage]: the trust set, then the observer and seed that
  * derive [provider]'s figures from the stored entitlement.
  *
- * ⚠⚠ Per context. The observer sees only saves made through the context it is registered on, and
- * an entitlement that syncs in is saved through the context that ingests. A context without this
- * half leaves the figures, and so the storage gate, where they were.
+ * One reader per proxy and [provider], store-wide (`core-session-proxy-context.md` SC1b): a later
+ * session's call installs nothing, and an entitlement saved through any session or by ingest reaches
+ * the one reader. Pass the proxy's scope as [scope], so its backstop outlives every session.
+ * ⚠ The unverified-record error recorder is the installing context's (the system session on Control's
+ * hosts), until the proxy carries one of its own: the unverified report reads it.
  */
 fun ExecutionContext.initEntitlementStorageReading(
     provider: EntitlementStorageProvider,

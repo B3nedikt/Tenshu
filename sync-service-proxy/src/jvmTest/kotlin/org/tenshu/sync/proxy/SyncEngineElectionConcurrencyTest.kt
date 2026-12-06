@@ -66,10 +66,11 @@ class SyncEngineElectionConcurrencyTest {
                     built.map { it.scheduler }.distinct().size,
                     "round $round: $SESSIONS sessions arriving together must elect ONE scheduler",
                 )
+                assertEquals(1, built.map { it.syncObserver }.distinct().size, "round $round: the engine has one observer")
                 assertEquals(
                     SESSIONS,
-                    built.map { it.syncObserver }.distinct().size,
-                    "round $round: each session still gets its own observer",
+                    built.map { it.sessionEmitter }.distinct().size,
+                    "round $round: each session still gets its own part of it",
                 )
             } finally {
                 pool.shutdownNow()

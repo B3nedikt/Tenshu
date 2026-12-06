@@ -1,5 +1,6 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.sync.common.sessionSyncBlockEmitters
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 import org.tenshu.core.common.util.runCatchingCancellable
@@ -1977,13 +1978,21 @@ class SharedRealmGrantManager(
     /**
      * Waits until every save this session has made is sealed into an outbound block (`SyncBlockEmitter.awaitEmitIdle`).
      * Blocks are sealed when the emitter reaches them, under the realm's key *at that moment*.
-     * ⚠⚠ This session's own emitters, found on this [executionContext]'s observers: the saves went through them,
-     * and the process-wide holder's emitter would wait for every other app's queue as well. ⚠ Bounded: a wedged
+     * ⚠⚠ This session's own emitters (`sessionSyncBlockEmitters`: its part of the engine's observer, which is on the
+     * proxy's registry), plus each engine's part for the proxy caller: the share reconciler and the policy observers
+     * write through the caller, so their writes sit on the engine's part, and one left there is sealed under the new
+     * key. Other apps' parts are not waited on. ⚠ Bounded: a wedged
      * consumer must not hold a removal. On a timeout it goes ahead, with a WARN. Returns whether it drained.
      * ⚠ A consumer that is gone drained nothing, and reads as not drained.
      */
-    private suspend fun drainOwnEmitters(): Boolean {
-        val emitters = executionContext.observerRegistry.ofType<org.tenshu.sync.common.SyncBlockEmitter>()
+    internal suspend fun drainOwnEmitters(): Boolean {
+        val enginesParts = executionContext.proxy.observerRegistry.ofType<org.tenshu.sync.common.SyncBlockEmitter>()
+            .filterIsInstance<org.tenshu.sync.common.PerSessionSyncBlockEmitter>()
+            .map { it.emitterFor(null) }
+        val emitters = mutableListOf<org.tenshu.sync.common.SyncBlockEmitter>()
+        for (emitter in executionContext.sessionSyncBlockEmitters() + enginesParts) {
+            if (emitters.none { it === emitter }) emitters += emitter
+        }
         val drained = withTimeoutOrNull(EMIT_DRAIN_TIMEOUT) {
             org.tenshu.sync.common.EmitWaitResult.of(emitters.map { it.awaitEmitIdleResult() })
         }

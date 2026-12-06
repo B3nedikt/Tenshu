@@ -831,7 +831,7 @@ class MirrorSyncTest {
         val w = world(createCalendarProxy(backgroundScope), snapshot(event("a")))
         val mirror = w.start()
         val saved = mutableListOf<String>()
-        w.proxy.executionContext.addDataObserver(object : DataObserver {
+        w.proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 (data as? Composite)?.schema?.id?.get()?.takeIf { it.startsWith("tenshu/calendar/") }?.let { saved += it }
             }

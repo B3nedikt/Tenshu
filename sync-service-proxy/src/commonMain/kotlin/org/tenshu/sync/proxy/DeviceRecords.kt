@@ -224,7 +224,7 @@ internal class DeviceRecords(
  * last-writer-wins.
  */
 internal class DeviceRecordObserver(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     private val records: DeviceRecords,
 ) : DataObserver {
 

@@ -3,6 +3,7 @@ package org.tenshu.file.proxy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Reads the text out of one rendered page (`drive-content-search.md` CS-5a, §18): the engine half of
@@ -38,6 +39,7 @@ class OcrPiece(
 ) {
     val right: Double get() = left + width
     val centerY: Double get() = top + height / 2
+    val centerX: Double get() = left + width / 2
 }
 
 /**
@@ -49,6 +51,12 @@ class OcrPiece(
  * stays whole.
  */
 object OcrLayout {
+
+    /**
+     * ⚠ Part of every OCR reader's stamp: bump it when the same pieces would give other lines, so
+     * every document read from pixels is read again. 2: tilted pages levelled (CS5-D12).
+     */
+    const val VERSION: Int = 2
 
     /** Two spaces: what the amount rules read as a price column, as in a text layer. */
     const val COLUMN_GAP: String = "  "
@@ -72,20 +80,66 @@ object OcrLayout {
      */
     const val SAME_LINE_HEIGHTS: Double = 0.5
 
+    /**
+     * The steepest tilt levelled, as a fall per pixel: about 6°. ⚠ A photo of a receipt is rarely
+     * held straight, but past this the slope found is more likely two lines joined by mistake.
+     */
+    const val MAX_SKEW: Double = 0.1
+
+    /**
+     * A tilt is kept only when it joins at least this many lines more than level does. ⚠ One join is
+     * what a wrong tilt makes too, of a heading on the left and a date further down on the right.
+     */
+    const val MIN_JOINS: Int = 2
+
+    /** The tilts tried, this far apart: a 3000-pixel line drifts 6 pixels between two of them. */
+    const val SKEW_STEP: Double = 0.002
+
     fun text(pieces: List<OcrPiece>): String {
         val kept = pieces.filter { it.confidence >= MIN_CONFIDENCE && it.text.isNotBlank() && it.height > 0 }
-        val lines = ArrayList<MutableList<OcrPiece>>()
-        for (piece in kept.sortedBy { it.centerY }) {
-            val line = lines.lastOrNull()
-            if (line != null && sameLine(line, piece)) line += piece else lines += mutableListOf(piece)
-        }
-        return lines.joinToString("\n") { line -> join(line.sortedBy { it.left }) }
+        return lines(kept, skewOf(kept)).joinToString("\n") { line -> join(line.sortedBy { it.left }) }
     }
 
-    private fun sameLine(line: List<OcrPiece>, piece: OcrPiece): Boolean {
-        val centre = line.sumOf { it.centerY } / line.size
+    /**
+     * ⚠⚠ The page's tilt (CS5-D12), found by trying each and keeping the one that makes the fewest
+     * lines, the flattest of those on a tie, and only when that is [MIN_JOINS] fewer than level. A tilted page splits
+     * every row that has a price at its far end, so the true tilt is the one that joins them back.
+     * The engine's own boxes cannot say: Vision's are axis-aligned, and the corners it gives a short
+     * word were measured wrong by more than the tilt itself.
+     */
+    private fun skewOf(pieces: List<OcrPiece>): Double {
+        if (pieces.size < 2) return 0.0
+        val steps = (MAX_SKEW / SKEW_STEP).roundToInt()
+        val level = lines(pieces, 0.0).size
+        var best = 0.0
+        var fewest = level - MIN_JOINS + 1
+        for (step in 1..steps) {
+            for (skew in listOf(step * SKEW_STEP, -step * SKEW_STEP)) {
+                val count = lines(pieces, skew).size
+                if (count < fewest) {
+                    fewest = count
+                    best = skew
+                }
+            }
+        }
+        return best
+    }
+
+    /** [pieces] grouped into lines once each centre is moved back by [skew] at its x. */
+    private fun lines(pieces: List<OcrPiece>, skew: Double): List<List<OcrPiece>> {
+        val level = { piece: OcrPiece -> piece.centerY - skew * piece.centerX }
+        val lines = ArrayList<MutableList<OcrPiece>>()
+        for (piece in pieces.sortedBy(level)) {
+            val line = lines.lastOrNull()
+            if (line != null && sameLine(line, piece, level)) line += piece else lines += mutableListOf(piece)
+        }
+        return lines
+    }
+
+    private fun sameLine(line: List<OcrPiece>, piece: OcrPiece, level: (OcrPiece) -> Double): Boolean {
+        val centre = line.sumOf(level) / line.size
         val tallest = max(line.maxOf { it.height }, piece.height)
-        return abs(piece.centerY - centre) < SAME_LINE_HEIGHTS * tallest
+        return abs(level(piece) - centre) < SAME_LINE_HEIGHTS * tallest
     }
 
     private fun join(line: List<OcrPiece>): String = buildString {

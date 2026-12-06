@@ -3,6 +3,9 @@ package org.tenshu.sync.proxy
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.LaneAwareDataObserver
+import org.tenshu.core.common.proxy.Session
+import org.tenshu.core.common.proxy.ObserverPhase
+import kotlinx.coroutines.CoroutineScope
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.compare
@@ -75,7 +78,13 @@ class TombstoneRegistry(
      * order and on `syncManager.isEnabled()` (a disabled emitter never ticks), neither of which
      * a data-loss guard should rest on.
      */
-    private val localEventHlc: (() -> HybridLogicalClock)? = null
+    private val localEventHlc: (() -> HybridLogicalClock)? = null,
+    /**
+     * How long this registry observes: it is on the proxy's store-wide registry until this scope's
+     * Job completes. `initSyncService` passes the sync engine's scope, so an engine that dies takes
+     * its registry off with it and a rebuilt one's never sits beside it.
+     */
+    lifetime: CoroutineScope = executionContext.sessionScope,
 ) : LaneAwareDataObserver, SubtreeReapOrdering {
 
     private val tombstones = mutableMapOf<String, HybridLogicalClock>()
@@ -103,11 +112,13 @@ class TombstoneRegistry(
      * the "now" marker in [localTombstones]: that is a per-device point, while the durable
      * [ReapWatermark] holds the one point every device shares (§10.12 Q4, revised).
      *
-     * ⚠⚠ **Not consumed by the first delete notification.** A delete can reach this observer more than
-     * once (measured in `ReapOrderingTest`: every delete arrived twice), and a set consumed on the
-     * first left the second to stamp the very marker this exists to suppress. An entry leaves only
-     * when the entity is saved again ([onDataSaved]): a recreate, whose later local delete is an
-     * ordinary one. Bounded by the entities reaped in this process.
+     * ⚠⚠ **Not consumed by the first delete notification.** Were the registry ever reached twice by
+     * one delete, a set consumed on the first would leave the second to stamp the very marker this
+     * exists to suppress. `ReapOrderingTest` once saw every delete arrive twice; that was the test
+     * registering the registry a second time, which `ObserverRegistry.add` now refuses, but the
+     * guard does not depend on it. An entry leaves only when the entity is saved again
+     * ([onDataSaved]): a recreate, whose later local delete is an ordinary one. Bounded by the
+     * entities reaped in this process.
      */
     private val reapsInFlight = mutableSetOf<String>()
 
@@ -130,17 +141,6 @@ class TombstoneRegistry(
     // already pays.
     /** Whether [typeCounts] has been loaded from its durable [TombstoneTypeCounts] row. */
     private var countsLoaded: Boolean = false
-
-    /**
-     * ⚠⚠ **No store reads here.** This constructor runs inside `initSyncService`, which mints the
-     * IPC session — so anything it does blocks every client's first read. Tombstones are point
-     * lookups ([PersistedTombstone]) and the type counts load on first use ([ensureCountsLoaded]).
-     */
-    init {
-        executionContext.database.transaction {
-            executionContext.addDataObserver(this)
-        }
-    }
 
     /**
      * Rows whose save has been announced ([prepareSave]) and not yet recorded ([onDataSaved]), by
@@ -176,7 +176,7 @@ class TombstoneRegistry(
         executionContext.database.transaction { dataId.getDataIdHash() in savesInFlight }
 
     /** Called on the saving thread before the row is written, for every origin: marks the row in flight. */
-    override fun prepareSave(data: Data, origin: WriteOrigin): Any? {
+    override fun prepareSave(data: Data, origin: WriteOrigin, source: Session?): Any? {
         if (!trackSavesInFlight) return null
         val dataId = executionContext.getDataId(data) ?: return null
         if (dataId.type.get() in SIDECAR_TYPES) return null
@@ -196,7 +196,7 @@ class TombstoneRegistry(
     private class InFlight(val hash: Long)
 
     /** Records the save and clears its mark in ONE transaction: see [savesInFlight]. */
-    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?) {
+    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?, source: Session?) {
         executionContext.database.transaction {
             recordSave(data, origin)
             val hash = (prepared as? InFlight)?.hash ?: return@transaction
@@ -738,5 +738,25 @@ class TombstoneRegistry(
             PersistedTombstone.ID,
             TombstoneTypeCounts.ID,
         )
+    }
+
+    /**
+     * ⚠⚠ **No store reads here.** This constructor runs inside `initSyncService`, which mints the
+     * IPC session — so anything it does blocks every client's first read. Tombstones are point
+     * lookups ([PersistedTombstone]) and the type counts load on first use ([ensureCountsLoaded]).
+     */
+    init {
+        // ⚠⚠ LAST in the class, after every field: from this line on a save through any session, on
+        // any thread, dispatches here, and a field not yet initialised would throw out of dispatch
+        // after the row was written (`TombstoneRegistryConstructionTest`).
+        // ⚠⚠ Store-wide, on the proxy's registry, never on a session's: the index is filled from
+        // saves, and a row saved through a session it did not observe would never be indexed, so
+        // a peer's tombstone for it would resolve to nothing and delete nothing, silently
+        // (`TombstoneForALaterSessionsRowTest`). On the proxy every save reaches it, whichever
+        // context made it, ingest and the proxy caller included. Sync core: after relation
+        // maintenance, before feature policy (`core-session-proxy-context.md` §2).
+        executionContext.database.transaction {
+            executionContext.proxy.addStoreWideObserver(this, ObserverPhase.SYNC_CORE, lifetime)
+        }
     }
 }

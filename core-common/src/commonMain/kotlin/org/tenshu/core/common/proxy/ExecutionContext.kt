@@ -50,15 +50,23 @@ import org.tenshu.core.trait.isBackground
  * - Reactive streaming of list updates to [ClientConnection].
  */
 class ExecutionContext(
-    val context: TContext,
-    val database: Database,
-    val traitResolver: TraitResolver,
-    val implementationFactory: OperationImplementationFactory,
+    /**
+     * What this context shares with every other context of its proxy graph (`core-session-proxy-context.md`
+     * SC-D1): the store, the base [TContext], the resolvers and runners. One per [ClientRegistry]
+     * ([ClientRegistry.proxy]); a context built outside a registry has a private one. The members
+     * below that moved there ([context], [database], [traitResolver], [implementationFactory],
+     * [pureOperationRunner], [materializer], [schemaProvider], [relationRegistry]) are forwarded.
+     */
+    val proxy: ProxyContext,
     val clientConnection: ClientConnection,
-    val pureOperationRunner: PureOperationRunner,
-    val materializer: CallstackMaterializer,
     val sessionScope: CoroutineScope,
-    val referenceResolver: ReferenceResolver = ReferenceResolverImpl(context, database, materializer),
+    /**
+     * The app session this context serves, shared by [withEvaluationScope] with every per-request
+     * context of it, so it is the key for per-session state (see [Session]). `null` for the proxy
+     * caller ([ProxyContext.caller]) and for a context built outside a registry without a client id.
+     */
+    val session: Session? = null,
+    val referenceResolver: ReferenceResolver = ReferenceResolverImpl(proxy.context, proxy.database, proxy.materializer),
     /**
      * Owns per-stream listener state — which `ArrayDatabaseReference`s have
      * listeners, which stream IDs are subscribed to which references, and what
@@ -69,26 +77,9 @@ class ExecutionContext(
      */
     val streamRegistry: StreamRegistry = StreamRegistry(),
     /**
-     * Owns the per-session set of [DataObserver]s and the snapshot-then-iterate
-     * dispatch on [saveData] / [deleteData]. Shared by [withEvaluationScope] for
-     * the same reason as [streamRegistry]: observer registration happens on the
-     * session context (via `initialization`), but observer fires happen on
-     * per-request contexts when `ProxyGateway`-routed operations (cross-process
-     * IPC: Drive → Control via Binder, or anything entering through
-     * `gateway.call`) call `executionContext.saveData(...)`.
-     *
-     * Without this share, the wrapped per-request context would have an empty
-     * observer set, so `SyncObserver` would never emit a block,
-     * `RelationMaintainer` / `ParentFilesRelationMaintainer` /
-     * `NotificationRelationMaintainer` would never maintain their relations,
-     * and the IPC-invoked write would effectively vanish from anyone but the
-     * local DB.
-     */
-    val observerRegistry: ObserverRegistry = ObserverRegistry(),
-    /**
      * Per-session schema-announce state (`core-schema-evolution.md` §6.4),
      * written by `AnnounceSessionImplementation`. Shared by
-     * [withEvaluationScope] like [streamRegistry]/[observerRegistry]: the
+     * [withEvaluationScope] like [streamRegistry]: the
      * announce op executes on a per-request context, but the admitted vector
      * is a property of the session.
      */
@@ -98,7 +89,8 @@ class ExecutionContext(
      * client stated: the calling package on Android (`Binder.getCallingUid()` →
      * `PackageManager`), the peer's code-signing identifier on desktop, the proxy's own
      * package for the in-process client, [ClientRegistry.SYSTEM_CLIENT_ID] for the system
-     * session. `null` only for a context minted outside [ClientRegistry] (tests, in-process
+     * session and for the proxy caller ([ProxyContext.caller], told apart by its `null`
+     * [session]). `null` only for a context minted outside [ClientRegistry] (tests, in-process
      * fixtures).
      *
      * Carried on the context so a proxy-side implementation can scope per-client state to
@@ -166,6 +158,72 @@ class ExecutionContext(
 ) : TContext {
 
     /**
+     * A context built outside a [ClientRegistry] (test fixtures): the same parameters as ever, over
+     * a [ProxyContext] of its own whose scope is [sessionScope], the only lifetime such a context
+     * has. It gets a [Session] when it is given a [clientId].
+     */
+    constructor(
+        context: TContext,
+        database: Database,
+        traitResolver: TraitResolver,
+        implementationFactory: OperationImplementationFactory,
+        clientConnection: ClientConnection,
+        pureOperationRunner: PureOperationRunner,
+        materializer: CallstackMaterializer,
+        sessionScope: CoroutineScope,
+        referenceResolver: ReferenceResolver = ReferenceResolverImpl(context, database, materializer),
+        streamRegistry: StreamRegistry = StreamRegistry(),
+        sessionAnnouncement: SessionAnnouncement = SessionAnnouncement(),
+        clientId: String? = null,
+        evaluationScope: CoroutineScope? = null,
+        runBackgroundInRequestScope: Boolean = false,
+        requestSyncLaneId: String? = null,
+        requestCancellation: RequestCancellation? = null,
+        errorEventRecorder: ErrorEventRecorder? = null,
+        initialization: ExecutionContext.() -> Unit = {},
+        hostMintsSystemSession: Boolean = false,
+    ) : this(
+        proxy = ProxyContext(
+            context = context,
+            database = database,
+            traitResolver = traitResolver,
+            implementationFactory = implementationFactory,
+            pureOperationRunner = pureOperationRunner,
+            materializer = materializer,
+            scope = sessionScope,
+            errorEventRecorder = errorEventRecorder,
+            ownedByOneContext = true,
+        ),
+        clientConnection = clientConnection,
+        sessionScope = sessionScope,
+        session = clientId?.let(::Session),
+        referenceResolver = referenceResolver,
+        streamRegistry = streamRegistry,
+        sessionAnnouncement = sessionAnnouncement,
+        clientId = clientId,
+        evaluationScope = evaluationScope,
+        runBackgroundInRequestScope = runBackgroundInRequestScope,
+        requestSyncLaneId = requestSyncLaneId,
+        requestCancellation = requestCancellation,
+        errorEventRecorder = errorEventRecorder,
+        initialization = initialization,
+        hostMintsSystemSession = hostMintsSystemSession,
+    )
+
+    init {
+        require(session == null || session.clientId == clientId) {
+            "A context's session belongs to '${session?.clientId}', but the context to '$clientId'"
+        }
+    }
+
+    val context: TContext get() = proxy.context
+    val database: Database get() = proxy.database
+    val traitResolver: TraitResolver get() = proxy.traitResolver
+    val implementationFactory: OperationImplementationFactory get() = proxy.implementationFactory
+    val pureOperationRunner: PureOperationRunner get() = proxy.pureOperationRunner
+    val materializer: CallstackMaterializer get() = proxy.materializer
+
+    /**
      * Whether this context is the one that carries the process's own work: what must exist once
      * per process and outlive every app's session (the sync engine, the holders an OS-woken
      * worker reads, schedule registrations).
@@ -177,7 +235,7 @@ class ExecutionContext(
     val ownsProcessWork: Boolean
         get() = !hostMintsSystemSession || clientId == ClientRegistry.SYSTEM_CLIENT_ID
 
-    val schemaProvider get() = context.schemaProvider()
+    val schemaProvider get() = proxy.schemaProvider
 
     /**
      * Every declared relation's [RelationSpec][org.tenshu.core.common.relation.RelationSpec],
@@ -189,11 +247,10 @@ class ExecutionContext(
      * [relationReference][org.tenshu.core.common.relation.relationReference]
      * rather than hand-building the reference.
      *
-     * Lazy because the module graph is fully registered only after construction.
+     * One per schema generation, on the [proxy]: a module registered later is seen.
      */
-    val relationRegistry: org.tenshu.core.common.relation.RelationRegistry by lazy {
-        org.tenshu.core.common.relation.RelationRegistry.from(schemaProvider)
-    }
+    val relationRegistry: org.tenshu.core.common.relation.RelationRegistry
+        get() = proxy.relationRegistry
 
     override val components: Map<String, TComponent> by lazy {
         val base = context.components
@@ -239,7 +296,8 @@ class ExecutionContext(
 
     fun destroy() {
         streamRegistry.clear()
-        observerRegistry.clear()
+        // A proxy built for this context alone goes with it; a registry's proxy outlives its sessions.
+        if (proxy.ownedByOneContext) proxy.observerRegistry.clear()
         clientConnection.destroy()
     }
 
@@ -265,10 +323,6 @@ class ExecutionContext(
     suspend fun quiesce() {
         sessionScope.coroutineContext[Job]?.cancelAndJoin()
         destroy()
-    }
-
-    fun addDataObserver(observer: DataObserver) {
-        observerRegistry.add(observer)
     }
 
     suspend fun setDatabaseListener(
@@ -307,14 +361,11 @@ class ExecutionContext(
         requestCancellation: RequestCancellation? = null,
     ): ExecutionContext {
         return ExecutionContext(
-            context = context,
-            database = database,
-            traitResolver = traitResolver,
-            implementationFactory = implementationFactory,
+            // One proxy per graph and one handle per session: a per-request context shares both.
+            proxy = proxy,
             clientConnection = clientConnection,
-            pureOperationRunner = pureOperationRunner,
-            materializer = materializer,
             sessionScope = sessionScope,
+            session = session,
             // Share the resolver so its `collectingReferences` scope (set up by
             // `setDatabaseListener` on the parent session) is observable from
             // per-request contexts evaluating the same stream.
@@ -323,11 +374,6 @@ class ExecutionContext(
             // crosses request boundaries, so the per-stream maps cannot live on a
             // per-request context.
             streamRegistry = streamRegistry,
-            // Share observers — see the `observerRegistry` doc on the constructor.
-            // Required so cross-process IPC routed through `ProxyGateway.call`
-            // (which wraps the session via this method) still fires the
-            // observers `initialization` registered on the session context.
-            observerRegistry = observerRegistry,
             // Share the announce state — the announce op executes on a
             // per-request context but records session-scoped state (§6.4).
             sessionAnnouncement = sessionAnnouncement,
@@ -678,23 +724,34 @@ class ExecutionContext(
         // unreadable once it lands (CR-2 §10.12 Q7).
         // ⭐ CR-2 B4 (§2.3): and, in the same breath, what each lane-aware observer needs of the row
         // being replaced (the content a save clears), carried to the dispatch as a token.
-        val prepared = observerRegistry.prepareSave(toSave, origin, syncLaneId ?: requestSyncLaneId)
+        // On the proxy's registry, the only one: a save through any context reaches each observer once
+        // (`core-session-proxy-context.md` SC-D2).
+        val prepared = observers.prepareSave(
+            toSave,
+            origin,
+            syncLaneId ?: requestSyncLaneId,
+            // SC-D3: the session, never this context, which is a new object per request.
+            source = session,
+        )
         // The store comparison is paid only when a SaveOutcomeAwareDataObserver would act on it for
         // this type (`core-deterministic-invalidation.md` §8); otherwise this is the plain save.
-        val redundant = if (observerRegistry.wantsSaveOutcome(toSave)) {
+        val redundant = if (observers.wantsSaveOutcome(toSave)) {
             !database.saveDataReportingChange(toSave)
         } else {
             database.saveData(toSave)
             false
         }
-        observerRegistry.onDataSaved(toSave, origin, prepared, redundant)
+        observers.onDataSaved(toSave, origin, prepared, redundant)
     }
 
-    private val storedContentReferences: org.tenshu.core.common.content.StoredContentReferences? by lazy {
-        (schemaProvider as? SchemaRegistry)?.let {
-            org.tenshu.core.common.content.StoredContentReferences(it, database, context)
-        }
-    }
+    /**
+     * What a save, delete or drain through this context dispatches: the proxy's store-wide registry.
+     * A context has no registry of its own, so whoever saves, each observer is reached once.
+     */
+    private val observers: ObserverRegistry get() = proxy.observerRegistry
+
+    private val storedContentReferences: org.tenshu.core.common.content.StoredContentReferences?
+        get() = proxy.storedContentReferences
 
     /**
      * The row removal and the observer fanout are ONE transaction — deliberately unlike
@@ -721,9 +778,10 @@ class ExecutionContext(
     fun deleteData(dataId: DataId, origin: WriteOrigin = WriteOrigin.USER) {
         database.transaction {
             // ⭐ CR-2 B4 (§2.3): the row is still readable here and nowhere after.
-            observerRegistry.beforeDataDeleted(dataId, origin)
+            // All inside this one transaction.
+            observers.beforeDataDeleted(dataId, origin)
             database.deleteData(dataId)
-            observerRegistry.onDataDeleted(dataId, origin)
+            observers.onDataDeleted(dataId, origin)
         }
     }
 
@@ -744,7 +802,7 @@ class ExecutionContext(
         origin: WriteOrigin = WriteOrigin.USER,
         sliceRows: Int = DELETE_CASCADE_SLICE_ROWS,
     ) {
-        observerRegistry.ofType<StagedDeleteCascade>().forEach { cascade ->
+        stagedDeleteCascades().forEach { cascade ->
             while (database.transaction { cascade.drainAhead(dataId, origin, sliceRows) } >= sliceRows) Unit
         }
     }
@@ -760,11 +818,13 @@ class ExecutionContext(
      */
     fun drainDeleteCascadeSlice(dataId: DataId, origin: WriteOrigin, maxRows: Int): Int {
         var used = 0
-        for (cascade in observerRegistry.ofType<StagedDeleteCascade>()) {
+        for (cascade in stagedDeleteCascades()) {
             if (used >= maxRows) break
             used += cascade.drainAhead(dataId, origin, maxRows - used)
         }
         return used
     }
 
+    /** Every [StagedDeleteCascade] a delete through this context would run, on the proxy's registry. */
+    private fun stagedDeleteCascades(): List<StagedDeleteCascade> = observers.ofType<StagedDeleteCascade>()
 }

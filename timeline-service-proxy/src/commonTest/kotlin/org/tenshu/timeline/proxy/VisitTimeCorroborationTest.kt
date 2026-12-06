@@ -5,7 +5,6 @@ import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.impl.UnixInstantDto
-import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.place.LabelSource
 import org.tenshu.core.place.Place
 import org.tenshu.core.place.PlaceClustering
@@ -156,8 +155,13 @@ class VisitTimeCorroborationTest {
             // ⚠ Drop the passes: `MomentReconciliationPass` would fold same-cell captures into one
             // another and `PlaceReconciler` would write merges, both of which would make the fixtures
             // depend on what the *other* passes did rather than on the intervals under test.
-            it.executionContext.observerRegistry.clear()
-            it.executionContext.installRelationMaintainer()
+            val store = it.executionContext.proxy.observerRegistry
+            store.snapshot()
+                .filter { observer ->
+                    observer is MomentReconciliationPass || observer is PlaceRoleInferencePass ||
+                        observer is org.tenshu.place.proxy.PlaceReconciler
+                }
+                .forEach(store::remove)
         }
     }
 

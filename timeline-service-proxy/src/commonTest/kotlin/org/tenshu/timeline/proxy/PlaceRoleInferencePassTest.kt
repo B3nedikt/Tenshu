@@ -9,7 +9,6 @@ import org.tenshu.core.TString
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.impl.UnixInstantDto
-import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.place.Place
 import org.tenshu.core.place.PlaceRole
@@ -214,8 +213,10 @@ class PlaceRoleInferencePassTest {
             if (!withPass) {
                 // ⚠ Drop the observers so a test's explicit `inferNow()` is the ONLY actor —
                 // otherwise every `saveData` has already run the pass at production settings.
-                it.executionContext.observerRegistry.clear()
-                it.executionContext.installRelationMaintainer()
+                val store = it.executionContext.proxy.observerRegistry
+                store.snapshot()
+                    .filter { observer -> observer is PlaceRoleInferencePass || observer is org.tenshu.place.proxy.PlaceReconciler }
+                    .forEach(store::remove)
             }
         }
     }

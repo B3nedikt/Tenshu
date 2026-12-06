@@ -1,5 +1,5 @@
 // Where each app can be had: the one table behind the app pages' platform switch
-// (store-screenshot-stories.md §5a). A page shows Mac | Android | iOS | Windows | Web, and below the
+// (store-screenshot-stories.md §5a). A page shows Mac | Android | iOS | Windows | Linux | Web, and below the
 // switch that platform's way to get the app. Everything the pages say about availability, including
 // the "Every device" row, is derived from here, so it cannot drift per app and language again.
 //
@@ -8,21 +8,31 @@
 //   - ⚠ Windows goes through the Microsoft Store (desktop-windows-port.md D7). An app turns available
 //     by setting `published: true` on its MICROSOFT_STORE row AFTER its listing is live. Control and
 //     Drive go first; the others follow in one go once the review process has proven itself.
+//   - ⚠ Linux follows the committed `store/linux-release.json` ([Releases], read at build time): an app
+//     is available there exactly when the release lists its package, and the button opens its download
+//     page (linuxDownload.ts), which gives the APT commands. No Control note: the package depends on
+//     `tenshu-control`, so apt installs it alongside.
 //   - ⚠ `limited` is the web: every note in WEB_NOTES states what the browser version really lacks.
 //     Re-check a note when that app's web version gains the feature.
 //
 // English is the source; German and French are translations nobody has read yet.
 // No em dash in the copy (the maintainer's rule for public text).
+import { linuxAppReleased, linuxDownloadNeutralUrl, type LinuxRelease } from './linuxDownload.ts'
 import { macosDownloadNeutralUrl } from './macosDownload.ts'
 
 /** The switch's platforms, in the order it shows them. */
-export const PLATFORMS = ['macos', 'android', 'ios', 'windows', 'web'] as const
+export const PLATFORMS = ['macos', 'android', 'ios', 'windows', 'linux', 'web'] as const
 export type AppPlatform = (typeof PLATFORMS)[number]
 
 export const PLATFORM_APPS = ['control', 'drive', 'photos', 'calendar', 'contacts', 'fit'] as const
 export type PlatformApp = (typeof PLATFORM_APPS)[number]
 
-export type OfferChannel = 'macDownload' | 'googlePlay' | 'appStore' | 'microsoftStore' | 'browser'
+export type OfferChannel = 'macDownload' | 'googlePlay' | 'appStore' | 'microsoftStore' | 'linuxDownload' | 'browser'
+
+/** The release manifests the build read (generate.ts): what decides a platform that ships per release. */
+export interface Releases {
+  readonly linux: LinuxRelease | null
+}
 
 export interface PlatformOffer {
   readonly platform: AppPlatform
@@ -56,7 +66,7 @@ const WEB_ROUTE: Record<PlatformApp, string> = {
   fit: '/fit',
 }
 
-export function platformOffer(app: PlatformApp, platform: AppPlatform): PlatformOffer {
+export function platformOffer(app: PlatformApp, platform: AppPlatform, releases: Releases): PlatformOffer {
   switch (platform) {
     case 'macos':
       return { platform, channel: 'macDownload', status: 'available', href: macosDownloadNeutralUrl(app) }
@@ -70,12 +80,19 @@ export function platformOffer(app: PlatformApp, platform: AppPlatform): Platform
         ? { platform, channel: 'microsoftStore', status: 'available', href: `https://apps.microsoft.com/detail/${storeId}` }
         : { platform, channel: 'microsoftStore', status: 'soon', href: null }
     }
+    case 'linux':
+      return linuxAppReleased(releases.linux, app)
+        ? { platform, channel: 'linuxDownload', status: 'available', href: linuxDownloadNeutralUrl(app) }
+        : { platform, channel: 'linuxDownload', status: 'soon', href: null }
     case 'web':
       return { platform, channel: 'browser', status: 'limited', href: WEB_ROUTE[app] }
   }
 }
 
-/** An app needs Control beside it on these platforms. ⚠ Not iOS: the first-party apps carry their runtime there. */
+/**
+ * An app needs Control beside it on these platforms. ⚠ Not iOS: the first-party apps carry their runtime
+ * there. Not Linux either: every package depends on `tenshu-control`, so apt installs it with the app.
+ */
 export const NEEDS_CONTROL: ReadonlySet<AppPlatform> = new Set(['macos', 'android', 'windows'])
 
 export interface PlatformCopy {
@@ -97,18 +114,19 @@ export interface PlatformCopy {
   /** The row when nothing is left to come. */
   readonly everyDeviceAll: string
   /** The names in that row's sentence. */
-  readonly listNames: Record<'macos' | 'android' | 'iphone' | 'ipad' | 'windows' | 'web', string>
+  readonly listNames: Record<'macos' | 'android' | 'iphone' | 'ipad' | 'windows' | 'linux' | 'web', string>
 }
 
 export const PLATFORM_COPY: Record<string, PlatformCopy> = {
   en: {
     switchLabel: 'Choose your platform',
-    names: { macos: 'Mac', android: 'Android', ios: 'iOS', windows: 'Windows', web: 'Web' },
+    names: { macos: 'Mac', android: 'Android', ios: 'iOS', windows: 'Windows', linux: 'Linux', web: 'Web' },
     get: {
       macDownload: 'Download for Mac',
       googlePlay: 'Get it on Google Play',
       appStore: 'Download on the App Store',
       microsoftStore: 'Get it from Microsoft',
+      linuxDownload: 'Install on Linux',
       browser: 'Open in your browser',
     },
     soon: {
@@ -116,6 +134,7 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
       googlePlay: 'Coming soon to Google Play',
       appStore: 'Coming soon to the App Store',
       microsoftStore: 'Coming soon to the Microsoft Store',
+      linuxDownload: 'Coming soon for Linux',
       browser: 'Coming soon to the web',
     },
     needsControl: 'Install {control} first: it holds your account and connects your apps.',
@@ -131,16 +150,17 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
     },
     everyDevice: 'On {today} today. {soon} coming soon.',
     everyDeviceAll: 'On {today}.',
-    listNames: { macos: 'Mac', android: 'Android', iphone: 'iPhone', ipad: 'iPad', windows: 'Windows', web: 'the web' },
+    listNames: { macos: 'Mac', android: 'Android', iphone: 'iPhone', ipad: 'iPad', windows: 'Windows', linux: 'Linux', web: 'the web' },
   },
   de: {
     switchLabel: 'Plattform wählen',
-    names: { macos: 'Mac', android: 'Android', ios: 'iOS', windows: 'Windows', web: 'Web' },
+    names: { macos: 'Mac', android: 'Android', ios: 'iOS', windows: 'Windows', linux: 'Linux', web: 'Web' },
     get: {
       macDownload: 'Für Mac herunterladen',
       googlePlay: 'Jetzt bei Google Play',
       appStore: 'Im App Store laden',
       microsoftStore: 'Bei Microsoft herunterladen',
+      linuxDownload: 'Unter Linux installieren',
       browser: 'Im Browser öffnen',
     },
     soon: {
@@ -148,6 +168,7 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
       googlePlay: 'Bald bei Google Play',
       appStore: 'Bald im App Store',
       microsoftStore: 'Bald im Microsoft Store',
+      linuxDownload: 'Bald für Linux',
       browser: 'Bald im Web',
     },
     needsControl: 'Installiere zuerst {control}: Es verwaltet dein Konto und verbindet deine Apps.',
@@ -163,16 +184,17 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
     },
     everyDevice: 'Heute auf {today}. {soon} folgen bald.',
     everyDeviceAll: 'Auf {today}.',
-    listNames: { macos: 'Mac', android: 'Android', iphone: 'iPhone', ipad: 'iPad', windows: 'Windows', web: 'im Web' },
+    listNames: { macos: 'Mac', android: 'Android', iphone: 'iPhone', ipad: 'iPad', windows: 'Windows', linux: 'Linux', web: 'im Web' },
   },
   fr: {
     switchLabel: 'Choisissez votre plateforme',
-    names: { macos: 'Mac', android: 'Android', ios: 'iOS', windows: 'Windows', web: 'Web' },
+    names: { macos: 'Mac', android: 'Android', ios: 'iOS', windows: 'Windows', linux: 'Linux', web: 'Web' },
     get: {
       macDownload: 'Télécharger pour Mac',
       googlePlay: 'Disponible sur Google Play',
       appStore: 'Télécharger dans l’App Store',
       microsoftStore: 'Obtenir sur Microsoft',
+      linuxDownload: 'Installer sous Linux',
       browser: 'Ouvrir dans le navigateur',
     },
     soon: {
@@ -180,6 +202,7 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
       googlePlay: 'Bientôt sur Google Play',
       appStore: 'Bientôt dans l’App Store',
       microsoftStore: 'Bientôt sur le Microsoft Store',
+      linuxDownload: 'Bientôt sur Linux',
       browser: 'Bientôt sur le web',
     },
     needsControl: 'Installez d’abord {control} : il gère votre compte et relie vos apps.',
@@ -195,16 +218,16 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
     },
     everyDevice: 'Aujourd’hui sur {today}. {soon} arrivent bientôt.',
     everyDeviceAll: 'Sur {today}.',
-    listNames: { macos: 'Mac', android: 'Android', iphone: 'iPhone', ipad: 'iPad', windows: 'Windows', web: 'le web' },
+    listNames: { macos: 'Mac', android: 'Android', iphone: 'iPhone', ipad: 'iPad', windows: 'Windows', linux: 'Linux', web: 'le web' },
   },
 }
 
 /** The "Every device" row's sentence, from the table. */
-export function everyDeviceLine(app: PlatformApp, lang: string): string {
+export function everyDeviceLine(app: PlatformApp, lang: string, releases: Releases): string {
   const copy = PLATFORM_COPY[lang]!
   const list = new Intl.ListFormat(lang, { style: 'long', type: 'conjunction' })
   const named = (status: (s: PlatformOffer['status']) => boolean) =>
-    PLATFORMS.filter((p) => status(platformOffer(app, p).status)).flatMap((p) =>
+    PLATFORMS.filter((p) => status(platformOffer(app, p, releases).status)).flatMap((p) =>
       p === 'ios' ? [copy.listNames.iphone, copy.listNames.ipad] : [copy.listNames[p]],
     )
   const today = list.format(named((s) => s !== 'soon'))

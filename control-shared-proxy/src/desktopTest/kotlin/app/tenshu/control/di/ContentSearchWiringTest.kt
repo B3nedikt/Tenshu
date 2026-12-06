@@ -168,6 +168,9 @@ class ContentSearchWiringTest {
         val binding = Regex("""named\(PLATFORM_OCR_TEXT_EXTRACTORS\)\)\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(desktop)?.groupValues?.get(1)
         assertTrue(binding != null && "isAvailable" in binding && "PdfBoxTextExtractor(ocr = " in binding, "the desktop binds no guarded OCR reader")
         assertFalse("PLATFORM_OCR_TEXT_EXTRACTORS" in module("android"), "Android has no engine (IN-D2) and must bind none")
+        // §20: Android reads PDFs, behind the release that has the call.
+        val android = Regex("""named\(PLATFORM_TEXT_EXTRACTORS\)\)\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(module("android"))?.groupValues?.get(1)
+        assertTrue(android != null && Regex("""^\s*if \((org\.tenshu\.file\.proxy\.)?AndroidPdfTextExtractor\.isAvailable\)\s*\{\s*listOf\((org\.tenshu\.file\.proxy\.)?AndroidPdfTextExtractor\(\)\)""").containsMatchIn(android), "Android binds no guarded PDF reader")
 
         val koin = koinApplication { modules(buildProxyModule(), buildPlatformProxyModule()) }.koin
         try {
@@ -254,28 +257,82 @@ class ContentSearchWiringTest {
     }
 
     /**
-     * ⚠⚠ iOS has NO index, and says so: nothing binds one (no implementation has been compiled or
-     * run there — the vendored SQLite's FTS5 is unverified), the op therefore answers `NO_INDEX`,
-     * and the wipe resolves whatever a later slice binds.
+     * ⚠⚠ iOS has ONE index and it is **Drive's** (`drive-content-search.md` §21): on route 1 each
+     * app runs its own graph, so the index is bound only by `ownedTextIndexModule`, which Drive's
+     * runtime alone installs, behind its own realm custody. The shared module binds none, and its
+     * factory resolves search and the pass from whatever the graph binds, so every other app
+     * answers `noIndex`.
      */
     @Test
-    fun `ios binds no text index and its realm wipe would still take one`() {
+    fun `ios binds the text index only in drive's graph, behind a custody that clears it`() {
         val text = module("ios")
         val owned = file("src/iosMain/kotlin/app/tenshu/control/di/OwnedInferenceStores.kt").readText()
+        val drive = file("src/iosMain/kotlin/app/tenshu/control/di/OwnedTextIndex.kt").readText()
+        val driveRuntime = file("../tenshu-sdk-ios-drive/src/iosMain/kotlin/org/tenshu/sdk/ios/DriveLocalRuntime.kt")
+        val photosRuntime = file("../tenshu-sdk-ios-photos/src/iosMain/kotlin/org/tenshu/sdk/ios/PhotosLocalRuntime.kt")
         val factory = calls(text, "inferenceServiceProxyImplementationFactory(").singleOrNull()
         val wipe = calls(text, "wipeDerivedInferenceState(").singleOrNull()
+        val custody = calls(drive, "InferenceStoreCustody(").firstOrNull { "files =" in it }
+        // Up to the blank line that ends it: its signature and its body.
+        val relinquish = Regex("""fun relinquish\((.*?)\n\n""", RegexOption.DOT_MATCHES_ALL).find(drive)?.value
+        val boundIndex = Regex("""single<[\w.]*TextIndex>""")
 
-        assertTrue(factory != null && wipe != null, "the iOS scan is stale")
+        assertTrue(factory != null && wipe != null && custody != null && relinquish != null, "the iOS scan is stale")
+        assertTrue(driveRuntime.isFile && photosRuntime.isFile, "the iOS runtime paths are stale")
         assertFalse(
-            Regex("""single<[\w.]*TextIndex>""").containsMatchIn(text) || Regex("""single<[\w.]*TextIndex>""").containsMatchIn(owned),
-            "an iOS graph binds a TextIndex: the realm custody in OwnedInferenceStores must be handed it " +
-                "(`textIndex =`), `eraseAtRest` its file, and this test and drive-content-search.md §10.7 updated",
+            boundIndex.containsMatchIn(text) || boundIndex.containsMatchIn(owned),
+            "the shared iOS module or Photos' stores bind a TextIndex: every app's graph would hold one",
         )
-        assertFalse("contentSearch" in factory, "iOS passes `contentSearch` with no index bound")
+        assertTrue(Regex("""single<TextIndex>\s*\{\s*Fts5TextIndex\(""").containsMatchIn(drive), "Drive's graph binds no FTS5 index")
+        assertTrue(Regex("""textIndex\s*=\s*get\(\)""").containsMatchIn(custody), "Drive's custody is not handed the index it must clear")
+        assertTrue(
+            Regex("""single<InferenceStoreGate>\s*\{\s*get<InferenceStoreCustody>\(\)""").containsMatchIn(drive),
+            "Drive's custody is not the gate search and the pass ask",
+        )
+        assertTrue("eraseAtRest(" in relinquish && "INDEX_PATH" in relinquish, "a sign-out without a graph leaves the index")
+        assertTrue(
+            Regex("""contentSearch\s*=\s*contentSearchIfIndexedHere\(\)""").containsMatchIn(factory) &&
+                Regex("""documentPass\s*=\s*documentPassIfIndexedHere\(\)""").containsMatchIn(factory),
+            "the iOS factory does not resolve search and the pass from the graph",
+        )
         assertTrue(
             Regex("""textIndex\s*=\s*getOrNull<org\.tenshu\.inference\.proxy\.TextIndex>\(\)""").containsMatchIn(wipe),
             "the iOS realm wipe must pass `textIndex = getOrNull<…TextIndex>()`",
         )
+        assertTrue("ownedTextIndexModule(" in driveRuntime.readText(), "Drive's runtime does not install its index")
+        assertTrue("OwnedTextIndex.relinquish(" in driveRuntime.readText(), "Drive's sign-out does not take its index")
+        assertFalse("ownedTextIndexModule" in photosRuntime.readText(), "Photos' graph would hold a second index")
+        // ⚠ What no simulator test reaches: UIKit's activation, a real battery, a graph stop.
+        assertTrue(
+            Regex("""IosIndexingSignals\.observe\(\)\s*\n\s*ForegroundIndexingConditions""").containsMatchIn(drive),
+            "Drive's bar reads the battery with monitoring off: \"battery not low\" never holds",
+        )
+        assertTrue("DriveForeground.onActive = { indexDocuments() }" in driveRuntime.readText(), "nothing starts a pass at a cold launch")
+        assertTrue(
+            Regex("""onCurrentGraphStop \{[^}]*OwnedTextIndex\.stopPass\(""").containsMatchIn(driveRuntime.readText()),
+            "a stopped graph's pass keeps walking",
+        )
+    }
+
+    /**
+     * §22: Drive's iOS search asks the index of the graph that holds it, and only the route-1
+     * install hands it a source. ⚠⚠ The EPC client registers no inference service, so a source over
+     * it would throw at `getService`: that install, and the fakes', must put back `NotBuiltHere`.
+     */
+    @Test
+    fun `ios drive search asks for documents only over its route-1 graph`() {
+        val runtime = file("../tenshu-sdk-ios-drive/src/iosMain/kotlin/org/tenshu/sdk/ios/DriveLocalRuntime.kt").readText()
+        val surface = file("../tenshu-sdk-ios-drive/src/iosMain/kotlin/org/tenshu/sdk/ios/DriveReadSurface.kt").readText()
+        val install = calls(runtime, "DriveReadSurface.installDocumentSearch(").singleOrNull()
+        val realClient = Regex("""fun installRealClient\((.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(surface)?.value
+        val fakes = Regex("""fun installFakes\((.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(surface)?.value
+
+        assertTrue(install != null && realClient != null && fakes != null, "the iOS Drive scan is stale")
+        assertTrue("TenshuDocumentTextSearch(" in install, "the route-1 install hands search no document source")
+        assertTrue("DocumentSearchRepository.over(" in install, "Settings' switch is not over this graph's client")
+        val reset = Regex("""installDocumentSearch\(DocumentTextSource\.NotBuiltHere,\s*settings = null\)""")
+        assertTrue(reset.containsMatchIn(realClient), "the EPC install keeps a source its client cannot serve")
+        assertTrue(reset.containsMatchIn(fakes), "the fakes keep a source over a graph that is gone")
     }
 
     /** Every `name(…)` call in [text], each up to its closing `)` at the call's own depth. */

@@ -101,4 +101,23 @@ class DocumentTextSearchIntegrationTest {
 
         assertEquals(DocumentTextResult.Failed, TenshuDocumentTextSearch(appKoin.get(), unreadable).search("marmalade", 10))
     }
+
+    /** ⚠⚠ The search leaves the caller's context: on iOS that is the main thread, and the client is in-process. */
+    @Test
+    fun theSearchRunsInItsWorkContext_notTheCallers() = runBlocking {
+        filesRepository.uploadFile("mock://scan.txt", "/", "scan-17.txt")
+        switchOn()
+        indexed("/scan-17.txt", "the marmalade order")
+        var readIn: String? = null
+        val recording = object : FilesRepository by filesRepository {
+            override suspend fun filesAt(paths: List<String>): List<FileModel>? {
+                readIn = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.CoroutineName]?.name
+                return filesRepository.filesAt(paths)
+            }
+        }
+        val search = TenshuDocumentTextSearch(appKoin.get(), recording, work = kotlinx.coroutines.CoroutineName("document-search"))
+
+        assertIs<DocumentTextResult.Found>(search.search("marmalade", 10))
+        assertEquals("document-search", readIn)
+    }
 }

@@ -678,7 +678,7 @@ class DerivedDataOfDeletedPhotosTest {
         assertNotNull(label(INDEX_MARKER_LABEL), "precondition: its marker")
 
         val deleted = mutableListOf<DataId>()
-        proxy.executionContext.addDataObserver(object : DataObserver {
+        proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
                 deleted += dataId

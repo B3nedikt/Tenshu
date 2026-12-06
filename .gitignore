@@ -68,3 +68,7 @@ vendor/bundle/
 # The hosted web apps, staged for the apex image by deploy/build-apex-image.sh.
 web/.apps-dist/
 /dist/linux/
+
+# F-Droid listings: generated, and committed on the `fdroid-release` branch only
+# (scripts/fdroid-release-branch.sh adds them by force).
+/*/src/main/play/

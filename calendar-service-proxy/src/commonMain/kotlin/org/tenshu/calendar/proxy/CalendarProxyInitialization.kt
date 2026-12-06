@@ -6,6 +6,7 @@ import org.tenshu.calendar.proxy.impl.ReminderActionHandler
 import org.tenshu.calendar.proxy.impl.ReminderRearmObserver
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.common.relation.installRelationMaintainer
@@ -35,7 +36,8 @@ fun ExecutionContext.initCalendarService(
     /** ⚠ Only used to date a snooze; unused when [actionHandler] is null. */
     nowEpochMs: () -> Long = { 0L },
     /**
-     * Plan reminders once at session start, not only on the first calendar change. ⚠ Only for a host whose
+     * Plan reminders once when the proxy's one re-arm observer is installed, not only on the first
+     * calendar change. ⚠ Only for a host whose
      * presenter hands the plan to the OS rather than posting (desktop); see `ReminderRearmObserver`.
      */
     planRemindersOnStart: Boolean = false,
@@ -47,17 +49,29 @@ fun ExecutionContext.initCalendarService(
     // what makes rows *visible*; arming is the part that needs to reach the
     // `Schedule` op.
     implementationFactory?.let { factory ->
-        addDataObserver(
-            ReminderRearmObserver(scope = sessionScope, planOnStart = planRemindersOnStart) {
-                (factory(DeliverDueReminders.ID) as? SyncOperationImplementation)?.execute<Data?>(
-                    executionContext = this,
-                    operationContext = null,
-                    implementationFactory = factory,
-                    caller = null,
-                    params = null,
-                )
-            }
+        // Store-wide, one copy per proxy (`core-session-proxy-context.md` SC1b): a calendar change
+        // through any session, the proxy caller or ingest re-plans once. Its debounce loop runs on
+        // the proxy scope, and the plan runs on the proxy caller: it writes the schedule's own
+        // relation directly, which no `SyncObserver` emits. ⚠ That loop is a fire-and-forget
+        // collector, so if it ever died, no calendar change would re-plan until the process restarts.
+        val store = proxy
+        var built: ReminderRearmObserver? = null
+        val installed = store.observerRegistry.addIfAbsent(
+            phase = ObserverPhase.POLICY,
+            present = { it is ReminderRearmObserver },
+            create = {
+                ReminderRearmObserver(scope = store.scope, planOnStart = planRemindersOnStart) {
+                    (factory(DeliverDueReminders.ID) as? SyncOperationImplementation)?.execute<Data?>(
+                        executionContext = store.caller,
+                        operationContext = null,
+                        implementationFactory = factory,
+                        caller = null,
+                        params = null,
+                    )
+                }.also { built = it }
+            },
         )
+        if (installed === built) (installed as ReminderRearmObserver).start()
 
         actionHandler?.handler = ReminderActionHandler(
             executionContext = this,

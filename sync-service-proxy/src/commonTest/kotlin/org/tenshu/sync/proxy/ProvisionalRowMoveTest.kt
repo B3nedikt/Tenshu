@@ -119,7 +119,6 @@ class ProvisionalRowMoveTest {
     }
 
     init {
-        testProxy.executionContext.addDataObserver(registry)
         testProxy.executionContext.initFileService(tombstoneEmitterHolder = TombstoneEmitterHolder().also { it.emitter = emitter })
     }
 
