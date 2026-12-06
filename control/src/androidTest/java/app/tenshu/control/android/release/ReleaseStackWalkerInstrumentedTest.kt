@@ -4,7 +4,9 @@ import android.graphics.BitmapFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.proto.MediaPipeLoggingProto
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.logging.RemoteLoggingClient
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import java.io.File
@@ -35,6 +37,18 @@ class ReleaseStackWalkerInstrumentedTest {
         // Throws ExceptionInInitializerError ("no caller found on the stack for: …FluentLogger")
         // when Flogger's caller finder has been inlined.
         Class.forName("com.google.mediapipe.framework.Graph", true, target.classLoader)
+    }
+
+    /**
+     * Every MediaPipe task builds this client and logs through it, and a build for outside Play
+     * swaps Google's transport runtime for `src/noTelemetry`. A MediaPipe bump that calls a method
+     * those stand-ins lack throws NoSuchMethodError here, not on the first face scan of a shipped
+     * Control. On the Play rail it runs the real runtime with no upload backend registered.
+     * ⚠ Run it on a DEBUG build of the Stripe rail for that: R8 inlines the stand-ins to nothing.
+     */
+    @Test
+    fun mediaPipeUsageLoggingDoesNotThrow() {
+        RemoteLoggingClient(target).logEvent(MediaPipeLoggingProto.MediaPipeLogExtension.getDefaultInstance())
     }
 
     /**

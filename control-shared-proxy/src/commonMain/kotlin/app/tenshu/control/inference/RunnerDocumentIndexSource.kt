@@ -16,6 +16,7 @@ class RunnerDocumentIndexSource(
     runner: DocumentPassRunner,
     progress: IndexProgressHolder,
     override val indexedHere: Boolean,
+    override val readsTextInImages: Boolean = false,
 ) : DocumentIndexSource {
 
     override val progress: Flow<IndexPassPosition?> =

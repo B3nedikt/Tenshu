@@ -33,6 +33,7 @@ import org.tenshu.file.test.createFileTestRegistry
 import org.tenshu.inference.ContentSearchUnavailable
 import org.tenshu.inference.FileTextMatch
 import org.tenshu.inference.InferenceCapability
+import org.tenshu.inference.proxy.hasInferenceConsent
 import org.tenshu.inference.InferenceService
 import org.tenshu.inference.client.inferenceServiceClientModule
 import org.tenshu.inference.common.inferenceServiceCommonModule
@@ -59,8 +60,10 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import org.tenshu.inference.proxy.DocumentText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -674,5 +677,108 @@ class ContentSearchSeamsTest {
         val second = device.indexer.index(device.control, source.walk(device.control))
         assertEquals(1, second.indexed, second.summaryLine())
         assertEquals(listOf("/docs/statement.pdf"), device.search("2024-113").map { it.filePath.get() })
+    }
+    // ── CS-5a: a scan's pages, read by an engine (`drive-content-search.md` §18) ────────────────
+
+    /** A one-page PDF with nothing on its page: a scan, as far as its text layer goes. */
+    private fun blankPdf(): ByteArray =
+        org.apache.pdfbox.pdmodel.PDDocument().use { document ->
+            document.addPage(org.apache.pdfbox.pdmodel.PDPage())
+            java.io.ByteArrayOutputStream().also(document::save).toByteArray()
+        }
+
+    /** An engine that reads every page as the same receipt line. ⚠ The real one is Vision, on a Mac only. */
+    private val engine = object : org.tenshu.file.proxy.PageOcr {
+        override val id = "fake1"
+        override fun read(width: Int, height: Int, argb: IntArray) =
+            listOf(org.tenshu.file.proxy.OcrPiece("Gesamtbetrag marmalade 45,90 EUR", 1f, 10.0, 10.0, 600.0, 30.0))
+    }
+
+    /** The desktop source as `ProxyModule` builds it where an engine is bound. */
+    private fun Device.ocrSource(allowed: suspend (ExecutionContext) -> Boolean = { context ->
+        context.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, thisDevice)
+    }): DocumentSource {
+        val plain = TextExtractors(TextExtractors.Default.all + org.tenshu.file.proxy.jvm.PdfBoxTextExtractor())
+        return controlDocumentSource(
+            bytes,
+            plain,
+            fileLiveDocuments,
+            ocrExtractors = TextExtractors(listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = engine)) + plain.all),
+            ocrAllowed = allowed,
+        )
+    }
+
+    /**
+     * ⚠⚠ The whole of CS5-D5/D6 through the real seam: a scan stamped "no text" is read once text in
+     * images is switched on, found as OCR text, and hidden then deleted when it is switched off.
+     */
+    @Test
+    fun aScanIsReadOnceTextInImagesIsOn_andItsTextGoesWhenItIsOff() = runTest {
+        val device = Device(this)
+        device.seed("notes.txt" to "plain marmalade notes")
+        device.upload("scan.pdf", blankPdf())
+        val source = device.ocrSource()
+
+        val off = device.indexer.index(device.control, source.walk(device.control))
+        assertEquals(1, off.empty, off.summaryLine())
+        assertEquals(listOf("/docs/notes.txt"), device.search("marmalade").map { it.filePath.get() })
+
+        device.write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
+        device.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = thisDevice)
+        val on = device.indexer.index(device.control, source.walk(device.control))
+        assertEquals(1, on.indexed, on.summaryLine())
+        assertEquals(1, on.alreadyCurrent, "the text file reads the same either way: ${on.summaryLine()}")
+        val scan = device.search("Gesamtbetrag").single()
+        assertEquals("/docs/scan.pdf", scan.filePath.get())
+        assertEquals(FileTextMatch.Sources.OCR, scan.source.get())
+
+        device.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, false, deviceId = thisDevice)
+        assertEquals(emptyList(), device.search("Gesamtbetrag"), "hidden at once")
+        val after = device.indexer.index(device.control, source.walk(device.control))
+        assertEquals(1, after.empty, after.summaryLine())
+        assertEquals(0, device.index.contentIdsFrom(FileTextMatch.Sources.OCR).size)
+    }
+
+    /** ⚠⚠ CS5-D7: switched off between the walk and the read, a scan is left unread — never read from pixels. */
+    @Test
+    fun switchedOffAfterTheWalk_noDocumentIsReadFromPixels_butATextFileStillIs() = runTest {
+        val device = Device(this)
+        device.seed("notes.txt" to "plain marmalade notes")
+        device.upload("scan.pdf", blankPdf())
+        var walking = true
+        val source = device.ocrSource(allowed = { walking })
+
+        val walk = source.walk(device.control)
+        walking = false
+        val pass = device.indexer.index(device.control, walk)
+
+        assertEquals(1, pass.readFailed, pass.summaryLine())
+        assertEquals(1, pass.indexed, pass.summaryLine())
+        assertEquals(0, device.index.contentIdsFrom(FileTextMatch.Sources.OCR).size)
+    }
+
+    /**
+     * ⚠⚠ CS5-D10 through the real seam: a scan's amounts are marked as read from pixels, and a PDF
+     * with a text layer has its amounts from that layer alone, unmarked, as a device without OCR reads it.
+     */
+    @Test
+    fun aScansMentionsComeFromPixels_aMixedPdfsFromItsTextLayerAlone() = runTest {
+        val device = Device(this)
+        device.seed()
+        device.upload("scan.pdf", blankPdf())
+        device.upload("mixed.pdf", pdfSaying("Total due 12.00 EUR", ""))
+        device.write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
+        device.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = thisDevice)
+
+        val read = device.ocrSource().walk(device.control).documents.associate { it.filePath to it.text() }
+
+        val scan = assertIs<DocumentText.Extracted>(read.getValue("/docs/scan.pdf"))
+        assertTrue(scan.mentionsFromPixels)
+        assertTrue("45,90" in scan.mentionText, scan.mentionText)
+        val mixed = assertIs<DocumentText.Extracted>(read.getValue("/docs/mixed.pdf"))
+        assertEquals(FileTextMatch.Sources.OCR, mixed.source)
+        assertTrue("45,90" in mixed.text, mixed.text)
+        assertFalse(mixed.mentionsFromPixels)
+        assertTrue("12.00" in mixed.mentionText && "45,90" !in mixed.mentionText, mixed.mentionText)
     }
 }

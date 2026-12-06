@@ -227,7 +227,7 @@ object MacFaceVision {
     }
 
     /** An sRGB `CGImage` of exactly [argb]; the caller releases it. */
-    private fun cgImageOf(width: Int, height: Int, argb: IntArray): MemorySegment? {
+    internal fun cgImageOf(width: Int, height: Int, argb: IntArray): MemorySegment? {
         val context = rgbxContext(width, height) ?: return null
         try {
             val data = call(coreGraphics, "CGBitmapContextGetData", ptr, ptr).invokeWithArguments(context) as MemorySegment
@@ -278,7 +278,7 @@ object MacFaceVision {
         ObjC.sendVoid(dictionary, "setObject:forKey:", value, key)
     }
 
-    private fun cfRelease(obj: MemorySegment) {
+    internal fun cfRelease(obj: MemorySegment) {
         if (!ObjC.isNull(obj)) call(coreFoundation, "CFRelease", null, ptr).invokeWithArguments(obj)
     }
 
@@ -292,7 +292,7 @@ object MacFaceVision {
     private val f64 = ValueLayout.JAVA_DOUBLE
 
     private val CG_SIZE: MemoryLayout = MemoryLayout.structLayout(f64.withName("width"), f64.withName("height"))
-    private val CG_RECT: MemoryLayout = MemoryLayout.structLayout(
+    internal val CG_RECT: MemoryLayout = MemoryLayout.structLayout(
         f64.withName("x"), f64.withName("y"), f64.withName("width"), f64.withName("height"),
     )
 
@@ -311,9 +311,9 @@ object MacFaceVision {
             ObjC.linkerOrNull()?.downcallHandle(address, descriptor) ?: throw IllegalStateException("no native linker")
         }
 
-    private fun msgSend(descriptor: FunctionDescriptor): MethodHandle =
+    internal fun msgSend(descriptor: FunctionDescriptor): MethodHandle =
         ObjC.msgSend(descriptor) ?: throw IllegalStateException("objc_msgSend is not reachable")
 
-    private fun msgSendStruct(descriptor: FunctionDescriptor): MethodHandle =
+    internal fun msgSendStruct(descriptor: FunctionDescriptor): MethodHandle =
         ObjC.msgSendReturningStruct(descriptor) ?: throw IllegalStateException("no struct-return objc_msgSend on this architecture")
 }

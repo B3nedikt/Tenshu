@@ -103,6 +103,33 @@ class FilesContainingOperationTest {
         assertEquals("c2", hit.contentId.get())
     }
 
+    /**
+     * ⚠⚠ `drive-content-search.md` CS5-D6: text read out of pixels is shown only while text in images
+     * is on — a switch-off hides it at once, before the pass that deletes it has run.
+     */
+    @Test
+    fun aScansText_isFoundOnlyWhileTextInImagesIsOn() = runTest {
+        val index = InMemoryTextIndex()
+        val library = FakeLibrary().apply {
+            put("/scan.pdf", "c1", DocumentText.Extracted("Gesamtbetrag marmalade 45,90", FileTextMatch.Sources.OCR))
+            put("/typed.txt", "c2", "marmalade")
+        }
+        val proxy = proxy(ContentSearchComponents(index, library.live)).apply {
+            consentToDocumentText()
+            write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
+            write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = CONTENT_SEARCH_DEVICE)
+        }
+        DocumentIndexer(index, { CONTENT_SEARCH_DEVICE }).index(proxy.executionContext, library.completeWalk())
+        val service = service(proxy)
+
+        val both = service.filesContaining("marmalade", 10).matches()
+        assertEquals(setOf("/scan.pdf", "/typed.txt"), both.map { it.filePath.get() }.toSet())
+        assertEquals(FileTextMatch.Sources.OCR, both.single { it.filePath.get() == "/scan.pdf" }.source.get())
+
+        proxy.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
+        assertEquals(listOf("/typed.txt"), service.filesContaining("marmalade", 10).matches().map { it.filePath.get() })
+    }
+
     @Test
     fun theBetterMatchComesFirst() = runTest {
         // ⚠ The stronger match is seeded LAST, so insertion order cannot pass for a ranking.

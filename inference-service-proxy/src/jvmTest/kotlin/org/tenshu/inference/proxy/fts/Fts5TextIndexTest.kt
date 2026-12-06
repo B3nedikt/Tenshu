@@ -222,6 +222,34 @@ class Fts5TextIndexTest {
         assertFalse(needle in onDisk(), "the forgotten document's index term is still in the database file")
     }
 
+    /**
+     * `drive-content-search.md` CS5-D6: the text read from scans is named by its source and goes when
+     * text in images is switched off — from the file, as a forgotten document's does — while its
+     * links stay, so the next pass reads the document again.
+     */
+    @Test
+    fun ocrTextIsNamedBySource_andForgottenFromTheFile_keepingItsLinks() = runTest {
+        val file = path()
+        val index = Fts5TextIndex(file)
+        val term = "鱻龘鬱"
+        val generation = index.generation()
+        assertTrue(index.put(generation, "scan", plain, term, "ocr", truncated = false))
+        assertTrue(index.link(generation, "/scan.pdf", "scan"))
+        index.add("typed", "nothing remarkable")
+        assertTrue(index.markWithoutText(generation, "blank", plain))
+
+        assertEquals(listOf("scan"), index.contentIdsFrom("ocr"))
+        assertEquals(1, index.forgetContents(listOf("scan", "scan", "absent")))
+
+        assertEquals(emptyList(), index.contentIdsFrom("ocr"))
+        assertNull(index.stampOf("scan"))
+        assertEquals(listOf("/scan.pdf"), index.pathsOf("scan"))
+        assertEquals(listOf("typed"), index.find("remarkable"))
+        index.close()
+        val needle = term.toByteArray(Charsets.UTF_8).toString(Charsets.ISO_8859_1)
+        assertFalse(needle in File(file).readBytes().toString(Charsets.ISO_8859_1), "the OCR text is still in the database file")
+    }
+
     @Test
     fun whatIsStoredSurvivesAReopen() = runTest {
         val file = path()

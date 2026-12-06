@@ -32,6 +32,13 @@ interface DocumentIndexSource {
     val indexedHere: Boolean
 
     /**
+     * Whether the document pass here can read the text of a scan (`drive-content-search.md` CS5-D4):
+     * Control on macOS. ⚠⚠ What offers the `TEXT_IN_IMAGES` switch at all — a switch elsewhere
+     * would change nothing.
+     */
+    val readsTextInImages: Boolean get() = false
+
+    /**
      * The running document pass, or `null` when none is. ⚠ `total = 0` while it waits for the slot
      * the photo pass holds, or walks the library. Never completes.
      */

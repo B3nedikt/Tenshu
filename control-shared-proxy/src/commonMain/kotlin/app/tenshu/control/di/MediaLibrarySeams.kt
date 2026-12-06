@@ -151,25 +151,40 @@ val fileLiveDocuments: LiveDocuments =
  *
  * ⚠ [DocumentWalk.complete] only when the walk read the whole tree, and then always with
  * [liveDocuments] as the second proof per absent path. Anything less reconciles nothing.
+ *
+ * ⚠⚠ **OCR is chosen per walk** (`drive-content-search.md` CS5-D5): [ocrExtractors] read the walk's
+ * documents only while [ocrAllowed] answers yes, and their ids differ from [extractors]', so every
+ * stamp says which set read it. ⚠ Asked again before each OCR read (CS5-D7): a switch-off mid-walk
+ * leaves the document unread, never read from pixels without consent.
  */
 fun controlDocumentSource(
     files: FileDatabase,
     extractors: TextExtractors,
     liveDocuments: LiveDocuments,
+    /** The extractors with OCR, or `null` where this build cannot read scans. */
+    ocrExtractors: TextExtractors? = null,
+    /** Whether `TEXT_IN_IMAGES` is on for this realm and this device, asked per walk and per read. */
+    ocrAllowed: suspend (ExecutionContext) -> Boolean = { false },
     /** Whether the bytes just read are still the walk's content. A seam for a test; production is [confirmsContent]. */
     confirm: suspend (ExecutionContext, FileDatabase, String, String) -> Boolean =
         { context, store, path, contentId -> context.confirmsContent(store, path, contentId) },
 ): DocumentSource = DocumentSource { executionContext ->
-    val library = executionContext.walkDocumentLibrary { name -> extractors.forName(name) != null }
+    val readsPixels = ocrExtractors != null && ocrAllowed(executionContext)
+    val set = if (readsPixels) ocrExtractors!! else extractors
+    val library = executionContext.walkDocumentLibrary { name -> set.forName(name) != null }
     val documents = library.files.mapNotNull { file ->
         // ⚠ Asked again per file rather than carried out of the walk: the walk's predicate and
         // this lookup are the same function, so they cannot disagree.
-        val extractor = extractors.forName(file.path.substringAfterLast('/')) ?: return@mapNotNull null
+        val extractor = set.forName(file.path.substringAfterLast('/')) ?: return@mapNotNull null
         IndexableDocument(
             filePath = file.path,
             contentId = file.contentId,
             extractor = ExtractorStamp(extractor.id, extractor.version),
-            text = {
+            text = text@{
+                // ⚠ Only a reader the plain set does not have: a text file reads the same either way.
+                if (readsPixels && extractors.all.none { it.id == extractor.id } && !ocrAllowed(executionContext)) {
+                    return@text DocumentText.ReadFailed("text in images was switched off during the walk")
+                }
                 // ⚠ The file as it stood when it was read: an A-B-A — bytes that change and change
                 // back between the read and the hash — would otherwise pass the hash with text
                 // from the bytes in between. Asked again after the hash, below.
@@ -199,7 +214,13 @@ fun controlDocumentSource(
                 }
                 when {
                     moved -> DocumentText.ReadFailed("the file changed, or could not be confirmed, while it was being read")
-                    read is IndexText.Extracted -> DocumentText.Extracted(read.text, read.kind.asSource(), read.truncated)
+                    read is IndexText.Extracted -> DocumentText.Extracted(
+                        text = read.text,
+                        source = read.kind.asSource(),
+                        truncated = read.truncated,
+                        mentionText = read.mentionText ?: read.text,
+                        mentionsFromPixels = read.kind == TextKind.OCR && read.mentionText == null,
+                    )
                     read is IndexText.Failed -> DocumentText.Failed(read.reason)
                     read is IndexText.ReadFailed -> DocumentText.ReadFailed(read.reason)
                     else -> DocumentText.NotOnDevice
@@ -218,3 +239,10 @@ private fun TextKind.asSource(): String = when (this) {
 
 /** The Koin name a platform module binds its own [org.tenshu.file.proxy.TextExtractor]s under. */
 const val PLATFORM_TEXT_EXTRACTORS: String = "platformTextExtractors"
+
+/**
+ * The Koin name a platform module binds its extractors that can also read scans under (CS5-D4):
+ * each replaces the one of [PLATFORM_TEXT_EXTRACTORS] for the same format. ⚠ Bound only where the
+ * engine runs (macOS); absent everywhere else.
+ */
+const val PLATFORM_OCR_TEXT_EXTRACTORS: String = "platformOcrTextExtractors"

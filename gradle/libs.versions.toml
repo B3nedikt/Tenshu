@@ -85,6 +85,8 @@ bouncycastle = "1.86"
 # §4). The JVM has no built-in PDF renderer; Android uses android.graphics.pdf
 # instead, so this dep is confined to drive-shared-ui's desktopMain source set.
 pdfbox = "3.0.8"
+# The JBIG2 ImageIO plugin PDFBox renders a scanner's text masks with (`drive-content-search.md` §18).
+jbig2-imageio = "3.0.5"
 
 # ONNX Runtime SHIPS: `:inference-service-proxy` runs the embedding models on it in
 # Android Control (`onnxRuntimeAndroid`, androidMain) and desktop Control (`onnxRuntime`, jvmMain).
@@ -106,7 +108,12 @@ onnxRuntime = "1.22.0"
 # this one — check that artifact's alignment on a bump.
 # ⚠ 1.x is a runtime swap, not a bump: it adds `com.google.ai.edge.litertlm:litertlm-android` (the
 # LiteRT-LM engine, ~21 MB) and moves the natives there. It needs a face-pipeline re-measurement.
+# ⚠ On a bump, read `RemoteLoggingClient` again: `control/src/noTelemetry` supplies exactly the
+# datatransport types and methods 0.10.35 calls, and a new call is a NoSuchMethodError outside Play.
 mediapipeTasksVision = "0.10.35"
+# The API half of Google's datatransport, as MediaPipe 0.10.35 asks for it. Compile-only, for the
+# stand-ins in `control/src/noTelemetry`: the copy that ships is whichever MediaPipe resolves.
+datatransportApi = "3.0.0"
 # AboutLibraries — the open-source licence notices every app ships (`docs/oss-licences.md`). The plugin
 # (root build) writes each app's dependency + licence JSON at build time; `:ui-core` parses it itself.
 # ⚠ Not `aboutlibraries-core`: 15.2.0's JVM classes are Java 21 bytecode and the shared modules run
@@ -129,6 +136,7 @@ navigationevent-compose = { module = "androidx.navigationevent:navigationevent-c
 
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+jbig2-imageio = { module = "org.apache.pdfbox:jbig2-imageio", version.ref = "jbig2-imageio" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
 garmin-fit = { module = "com.garmin:fit", version.ref = "garmin-fit" }
 health-connect-client = { module = "androidx.health.connect:connect-client", version.ref = "health-connect" }
@@ -231,6 +239,7 @@ onnxRuntimeAndroid = { module = "com.microsoft.onnxruntime:onnxruntime-android",
 # ⚠ Face detection + the 478-point mesh, from which IN-6's five alignment points are read
 # (`FaceMesh`). Android only — see the version comment.
 mediapipeTasksVision = { module = "com.google.mediapipe:tasks-vision", version.ref = "mediapipeTasksVision" }
+datatransportApi = { module = "com.google.android.datatransport:transport-api", version.ref = "datatransportApi" }
 ktorClientContentNegotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 ktorSerializationJson = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
 

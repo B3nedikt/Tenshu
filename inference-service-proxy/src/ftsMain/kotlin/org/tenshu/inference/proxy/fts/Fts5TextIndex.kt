@@ -284,6 +284,35 @@ class Fts5TextIndex(
         } ?: 0
     }
 
+    override suspend fun contentIdsFrom(source: String): List<String> = read { db ->
+        db.prepare("SELECT content_id FROM content WHERE source = ? ORDER BY content_id").use { statement ->
+            statement.bindText(1, source)
+            buildList { while (statement.step()) add(statement.getText(0)) }
+        }
+    }
+
+    override suspend fun forgetContents(contentIds: Collection<String>): Int = locked {
+        val db = usable() ?: return@locked 0
+        mutate(db) {
+            var removed = 0
+            // ⚠ The text first, by the row the second statement is about to drop.
+            db.prepare("DELETE FROM body WHERE rowid IN (SELECT id FROM content WHERE content_id = ?)").use { body ->
+                db.prepare("DELETE FROM content WHERE content_id = ?").use { content ->
+                    contentIds.toSet().forEach { id ->
+                        body.reset()
+                        body.bindText(1, id)
+                        body.step()
+                        content.reset()
+                        content.bindText(1, id)
+                        content.step()
+                        removed += changes(db)
+                    }
+                }
+            }
+            removed
+        } ?: 0
+    }
+
     override suspend fun rebuild() = locked {
         drop()
         val opened = open()

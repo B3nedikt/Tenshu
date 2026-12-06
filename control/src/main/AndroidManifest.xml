@@ -74,7 +74,9 @@
         android:theme="@style/Theme.Drive">
 
         <!--
-          ⚠⚠ No Google telemetry upload, on any billing rail. Two libraries log to Google through
+          ⚠⚠ No Google telemetry upload, on any billing rail. A build for outside Play does not
+          carry the runtime at all (build.gradle.kts, "No telemetry library"), so there this removal
+          finds nothing to remove; what follows is the Play rail. Two libraries log to Google through
           `com.google.android.datatransport` (CCT backend, firebaselogging.googleapis.com):
           MediaPipe Tasks (face grouping, `COREML_ON_DEVICE_SOLUTIONS`: every TaskRunner builds
           a TasksStatsProtoLogger, with no option to turn it off) and the Play Billing Library

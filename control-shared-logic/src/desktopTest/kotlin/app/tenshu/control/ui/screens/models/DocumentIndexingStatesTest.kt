@@ -74,4 +74,21 @@ class DocumentIndexingStatesTest {
         assertEquals(DocumentIndexingState(searchable = 0, passCompleted = false), seen.last())
         job.cancel()
     }
+
+    /** ⚠ Switching scans off deletes their text: the count is read again then too. */
+    @Test
+    fun aScanConsentChange_readsTheIndexAgain() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { standing = DocumentIndexStanding(searchable = 3, passCompleted = true) }
+        val scans = { on: Boolean -> consent(true) + CapabilityConsent(InferenceCapability.TEXT_IN_IMAGES, realm = true, device = on) }
+        val consents = MutableStateFlow(scans(true))
+        val seen = mutableListOf<DocumentIndexingState>()
+        val job = launch { documentIndexingStates(source, consents).collect { seen += it } }
+        assertEquals(3, seen.last().searchable)
+
+        source.standing = DocumentIndexStanding(searchable = 2, passCompleted = true)
+        consents.value = scans(false)
+
+        assertEquals(2, seen.last().searchable)
+        job.cancel()
+    }
 }
