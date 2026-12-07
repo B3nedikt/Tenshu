@@ -63,7 +63,7 @@ class ReregisterDeviceImplementationTest {
     }
 
     private suspend fun run() = impl.execute<Data>(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         operationContext = null,
         implementationFactory = OperationImplementationFactory { null },
         caller = null,
@@ -102,7 +102,7 @@ class ReregisterDeviceImplementationTest {
         assertEquals(syncManager.hlcManager.deviceId, stamp.deviceId)
         // §5b R6b: the A1 re-admission record, at the very stamp the relay was sent.
         val readmission = testProxy.database
-            .getArrayData(testProxy.executionContext.relationReference(org.tenshu.identity.IdentityService.Relations.DEVICE_RECORDS))
+            .getArrayData(testProxy.sessionContext.relationReference(org.tenshu.identity.IdentityService.Relations.DEVICE_RECORDS))
             ?.toList().orEmpty().filterIsInstance<org.tenshu.identity.DeviceRecord>().single()
         assertEquals(org.tenshu.identity.DeviceRecord.Kind.READMISSION, readmission.kind.get())
         assertEquals(syncManager.currentDeviceId, readmission.deviceId.get())

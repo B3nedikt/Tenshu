@@ -2,25 +2,25 @@ package org.tenshu.mail.proxy.impl
 
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailMessageValues
 import org.tenshu.mail.values
 
-internal fun ExecutionContext.mailMessageDataId(messageId: String): DataId =
+internal fun SessionContext.mailMessageDataId(messageId: String): DataId =
     DataId.StringDataId.create(context = context, type = MailMessage.ID, keyValue = messageId)
 
 /** One message by id, or `null`. */
-internal fun ExecutionContext.mailMessageById(messageId: String): MailMessage? =
+internal fun SessionContext.mailMessageById(messageId: String): MailMessage? =
     database.getData(mailMessageDataId(messageId)) as? MailMessage
 
 /** One message by id, or a typed `gone` failure naming [paramId]. */
-internal fun ExecutionContext.requireMailMessage(messageId: String, paramId: String): MailMessage =
+internal fun SessionContext.requireMailMessage(messageId: String, paramId: String): MailMessage =
     mailMessageById(messageId) ?: throw invalid(paramId, InvalidParameter.Reasons.GONE)
 
 /** A typed failure. ⚠ Never a sentence: the app writes the copy (`docs/agent.md`, Errors). */
-internal fun ExecutionContext.invalid(paramId: String, reason: String): TenshuException =
+internal fun SessionContext.invalid(paramId: String, reason: String): TenshuException =
     TenshuException(InvalidParameter.create(context, name = paramId, reason = reason))
 
 /**
@@ -41,7 +41,7 @@ internal fun MailMessageValues.latestStateStamp(): Long =
     maxOf(folderChangedAtEpochMs, readChangedAtEpochMs, snoozeChangedAtEpochMs, categoryChangedAtEpochMs)
 
 /** [existing] moved to [folder]; only the folder register changes. */
-internal fun ExecutionContext.withFolder(existing: MailMessage, folder: String, nowEpochMs: Long): MailMessage {
+internal fun SessionContext.withFolder(existing: MailMessage, folder: String, nowEpochMs: Long): MailMessage {
     val values = existing.values()
     return MailMessage.create(
         context,
@@ -50,7 +50,7 @@ internal fun ExecutionContext.withFolder(existing: MailMessage, folder: String, 
 }
 
 /** [existing] marked [read] or unread; only the read register changes. */
-internal fun ExecutionContext.withRead(existing: MailMessage, read: Boolean, nowEpochMs: Long): MailMessage {
+internal fun SessionContext.withRead(existing: MailMessage, read: Boolean, nowEpochMs: Long): MailMessage {
     val values = existing.values()
     return MailMessage.create(
         context,

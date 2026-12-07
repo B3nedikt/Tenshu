@@ -13,7 +13,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.common.inferenceServiceCommonModule
@@ -259,7 +259,7 @@ class ForegroundArrivalsTest {
         assertEquals(2, front.notAsked, "the log's end was not marked for when consent comes")
 
         val library = Library(names(3))
-        val unconsented = Graph(library, queued(), context = proxy(emptyList()).executionContext)
+        val unconsented = Graph(library, queued(), context = proxy(emptyList()).sessionContext)
         unconsented.follow()
         advanceUntilIdle()
         assertEquals(0, unconsented.looks, "a graph with no consent read the log")
@@ -357,7 +357,7 @@ class ForegroundArrivalsTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -390,12 +390,12 @@ class ForegroundArrivalsTest {
             if (name in missing) null else name.encodeToByteArray()
         }
 
-        override suspend fun media(executionContext: ExecutionContext): List<IndexableMedia> {
+        override suspend fun media(sessionContext: SessionContext): List<IndexableMedia> {
             walks++
             return names.mapIndexed(::item)
         }
 
-        override suspend fun mediaAt(executionContext: ExecutionContext, paths: Collection<String>): List<IndexableMedia> {
+        override suspend fun mediaAt(sessionContext: SessionContext, paths: Collection<String>): List<IndexableMedia> {
             askedAt += paths
             val index = names.withIndex().associate { (i, name) -> "/photos/$name" to i }
             return paths.mapNotNull { path -> index[path]?.let { item(it, names[it]) } }
@@ -406,7 +406,7 @@ class ForegroundArrivalsTest {
     private inner class Graph(
         val library: Library,
         val scope: CoroutineScope,
-        val context: ExecutionContext = proxy().executionContext,
+        val context: SessionContext = proxy().sessionContext,
         backends: List<InferenceBackend> = listOf(FakeInferenceBackend(capabilities = setOf(search))),
         withFaces: Boolean = false,
     ) {
@@ -521,7 +521,7 @@ class ForegroundArrivalsTest {
     @Test
     fun noConsentOrNoModelMeansNoPassAndNoWalk() = runTest {
         val noConsent = Library(names(3))
-        val unconsented = Graph(noConsent, queued(), context = proxy(emptyList()).executionContext)
+        val unconsented = Graph(noConsent, queued(), context = proxy(emptyList()).sessionContext)
         unconsented.follow()
         advanceUntilIdle()
         assertEquals(1, unconsented.arrivals.batchesStarted)
@@ -717,7 +717,7 @@ class ForegroundArrivalsTest {
         val graph = Graph(
             Library(listOf("anna.jpg")),
             queued(),
-            context = proxy.executionContext,
+            context = proxy.sessionContext,
             backends = listOf(FakeInferenceBackend(capabilities = setOf(faces))),
             withFaces = true,
         )
@@ -741,7 +741,7 @@ class ForegroundArrivalsTest {
         val graph = Graph(
             library,
             queued(),
-            context = proxy(listOf(faces)).executionContext,
+            context = proxy(listOf(faces)).sessionContext,
             backends = listOf(FakeInferenceBackend(capabilities = setOf(faces))),
             withFaces = true,
         )

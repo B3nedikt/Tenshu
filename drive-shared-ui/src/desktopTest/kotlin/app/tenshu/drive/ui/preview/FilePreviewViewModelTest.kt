@@ -21,11 +21,22 @@ import app.tenshu.drive.ui.screens.preview.FilePreviewSupport
 import app.tenshu.drive.ui.screens.preview.FilePreviewViewModel
 import app.tenshu.drive.ui.screens.preview.FileRole
 import app.tenshu.drive.ui.screens.preview.FileSource
+import app.tenshu.drive.data.RemoteFetchProgress
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import app.tenshu.drive.ui.screens.preview.SLOW_LOAD_MS
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.tenshu.viewmodel.test.OwnedViewModels
@@ -692,6 +703,204 @@ class FilePreviewViewModelTest {
         assertEquals("hello", vm.uiState.value.text)
         assertNull(vm.uiState.value.error)
         assertEquals(FilePreviewResult.OPEN_FAILED, vm.uiState.value.result)
+    }
+
+    /** ⚠⚠ A load that throws ends on the error message: a spinner left up for good reads as a download that never ends. */
+    @Test
+    fun aLoadThatThrows_endsOnTheErrorMessage_notOnASpinner() = vmTest { vms ->
+        val vm = personal(vms, "/photos/beach.jpg", FakeFilesRepository(beforeRemoteFile = { throw IllegalStateException("the read failed") }))
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertEquals(ErrorCopyKey.UNEXPECTED, vm.uiState.value.error)
+        assertNull(vm.uiState.value.localPath)
+    }
+
+    /** A shared file that throws while loading ends unavailable, with the shared file's own sentence, not a generic one. */
+    @Test
+    fun aSharedLoadThatThrows_endsUnavailable_withTheSharedFilesOwnSentence() = vmTest { vms ->
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val repository = FakeFilesRepository(sharedFileStream = { throw IllegalStateException("the stream could not open") })
+        val vm = vms.own(
+            FilePreviewViewModel(FileSource.Shared("realm", "file", "beach.jpg"), repository, MemoryStore(), FilePreviewSupport(), dispatcher)
+        )
+        advanceUntilIdle()
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertNull(vm.uiState.value.error, "the shared file's unavailability has its own sentence")
+    }
+
+    /** A cancellation from inside the load, while the screen is still here, is a failure, not the screen going away. */
+    @Test
+    fun aCancellationFromInsideTheLoad_endsOnTheErrorMessage() = vmTest { vms ->
+        val repo = FakeFilesRepository(beforeRemoteFile = { throw kotlinx.coroutines.CancellationException("an inner call was cancelled") })
+        val vm = personal(vms, "/photos/beach.jpg", repo)
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertEquals(ErrorCopyKey.UNEXPECTED, vm.uiState.value.error)
+    }
+
+    /** A picture still downloading after a moment says so; it is not left as a bare spinner. */
+    @Test
+    fun aLoadStillRunningAfterAMoment_saysItIsDownloading() = vmTest { vms ->
+        val repo = FakeFilesRepository(remoteFileBytes = bytes(10), beforeRemoteFile = { delay(10_000) })
+        val vm = personal(vms, "/photos/beach.jpg", repo)
+
+        advanceTimeBy(SLOW_LOAD_MS - 1)
+        runCurrent()
+        assertFalse(vm.uiState.value.slow, "not before the moment has passed")
+
+        advanceTimeBy(2)
+        runCurrent()
+        assertTrue(vm.uiState.value.slow)
+        assertEquals(FilePreviewPhase.LOADING, vm.uiState.value.phase)
+
+        advanceUntilIdle()
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+    }
+
+    // --- a personal file's fetch progress (drive-content-preview.md §2.2) ------------------------------------------
+
+    /** Control's report of the read drives the screen's figures while `getRemoteFile` runs. */
+    @Test
+    fun whileThePictureDownloads_itsProgressShows() = vmTest { vms ->
+        val ticks = MutableSharedFlow<RemoteFetchProgress>()
+        val done = CompletableDeferred<Unit>()
+        val repo = FakeFilesRepository(
+            remoteFileBytes = bytes(10),
+            beforeRemoteFile = { done.await() },
+            remoteFetchProgress = ticks,
+        )
+        val vm = personal(vms, "/photos/beach.jpg", repo)
+        runCurrent()
+
+        ticks.emit(RemoteFetchProgress(writtenBytes = 0L, totalBytes = null))
+        runCurrent()
+        assertEquals(0L, vm.uiState.value.totalBytes, "no size yet: still the spinner")
+
+        ticks.emit(RemoteFetchProgress(writtenBytes = 12_400_000L, totalBytes = 38_000_000L))
+        runCurrent()
+        assertEquals(12_400_000L, vm.uiState.value.bytesRead)
+        assertEquals(38_000_000L, vm.uiState.value.totalBytes)
+        assertEquals(FilePreviewPhase.LOADING, vm.uiState.value.phase)
+
+        done.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+        assertEquals(38_000_000L, vm.uiState.value.totalBytes, "the copy that follows does not restart the figures")
+        assertEquals(0, ticks.subscriptionCount.value, "the watch stops when the read returns")
+    }
+
+    /** ⚠ Watching starts before the read, or a fast first chunk is reported before anyone listens. */
+    @Test
+    fun theWatchStartsBeforeTheRead() = vmTest { vms ->
+        val repo = FakeFilesRepository(remoteFileBytes = bytes(10), remoteFetchProgress = MutableSharedFlow())
+        personal(vms, "/photos/beach.jpg", repo)
+        advanceUntilIdle()
+
+        assertEquals(listOf("watch /photos/beach.jpg", "read /photos/beach.jpg"), repo.fetchEvents)
+    }
+
+    /**
+     * ⚠⚠ Ending the watch asks Control to end its stream. A connection slow to answer that must not stand between the
+     * bytes and the picture.
+     */
+    @Test
+    fun aWatchSlowToEnd_doesNotDelayThePicture() = vmTest { vms ->
+        val repo = FakeFilesRepository(
+            remoteFileBytes = bytes(10),
+            remoteFetchProgress = flow {
+                try {
+                    emit(RemoteFetchProgress(writtenBytes = 5L, totalBytes = 10L))
+                    awaitCancellation()
+                } finally {
+                    // Ending the stream: a reply a minute late.
+                    withContext(NonCancellable) { delay(60_000) }
+                }
+            },
+        )
+        val vm = personal(vms, "/photos/beach.jpg", repo)
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+        assertNotNull(vm.uiState.value.localPath)
+    }
+
+    /**
+     * ⚠ A text file reads only a prefix of its stream and reports no bytes read, so a slow one shows the spinner and
+     * the sentence with no size: a size would read "0 B of 38 MB" for the whole wait. Personal and shared alike.
+     */
+    @Test
+    fun aSlowTextStream_showsNoFigures() = vmTest { vms ->
+        val content = "line\n".repeat(100).encodeToByteArray()
+        fun slowText() = StreamingContentHandle(
+            handle = "slow-text",
+            totalSize = 38_000_000L,
+            readRangeFn = { _, offset, length ->
+                delay(10_000)
+                content.copyOfRange(offset.toInt(), minOf(content.size.toLong(), offset + length).toInt())
+            },
+            closeFn = {},
+        )
+        val viewers = listOf(
+            personal(vms, "/notes/log.txt", FakeFilesRepository(streamingResult = RepositoryResult.Success(slowText()))),
+            vms.own(
+                FilePreviewViewModel(
+                    FileSource.Shared("realm", "file", "notes.txt"),
+                    FakeFilesRepository(sharedFileStream = ::slowText),
+                    MemoryStore(),
+                    FilePreviewSupport(),
+                    StandardTestDispatcher(testScheduler),
+                    kotlinx.coroutines.flow.emptyFlow(),
+                ),
+            ),
+        )
+
+        advanceTimeBy(SLOW_LOAD_MS + 1)
+        runCurrent()
+        for (vm in viewers) {
+            assertEquals(FilePreviewPhase.LOADING, vm.uiState.value.phase)
+            assertTrue(vm.uiState.value.slow)
+            assertEquals(0L, vm.uiState.value.totalBytes, "no size, so no figures under the spinner")
+        }
+    }
+
+    /** Nothing to report (the bytes were here, or an older Control): the spinner and the sentence, as before. */
+    @Test
+    fun noProgressReported_leavesTheSpinnerAndTheSentence() = vmTest { vms ->
+        val repo = FakeFilesRepository(remoteFileBytes = bytes(10), beforeRemoteFile = { delay(10_000) })
+        val vm = personal(vms, "/photos/beach.jpg", repo)
+
+        advanceTimeBy(SLOW_LOAD_MS + 1)
+        runCurrent()
+        assertTrue(vm.uiState.value.slow)
+        assertEquals(0L, vm.uiState.value.totalBytes)
+        assertEquals(0L, vm.uiState.value.bytesRead)
+    }
+
+    /** A report that fails is only a missing report: the picture still opens. */
+    @Test
+    fun aFailingProgressReport_neverFailsTheLoad() = vmTest { vms ->
+        val repo = FakeFilesRepository(
+            remoteFileBytes = bytes(10),
+            remoteFetchProgress = flow { throw IllegalStateException("Control went away") },
+        )
+        val vm = personal(vms, "/photos/beach.jpg", repo)
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+    }
+
+    /** A picture already on the device opens before the moment, and never shows the message. */
+    @Test
+    fun aFastLoad_neverSaysItIsDownloading() = vmTest { vms ->
+        val vm = personal(vms, "/photos/beach.jpg", FakeFilesRepository(remoteFileBytes = bytes(10)))
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+        assertFalse(vm.uiState.value.slow)
     }
 
     /** As before: handing a streamed video over would read all of it into memory. */

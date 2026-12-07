@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -18,21 +18,21 @@ internal class GetPendingAcceptancesImplementation : AsyncOperationImplementatio
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        val rows = executionContext
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.OUTBOUND_ACCEPTANCES))
+        val rows = sessionContext
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.OUTBOUND_ACCEPTANCES))
             ?.toList().orEmpty()
             .filterIsInstance<OutboundAcceptance>()
             // ⚠ The realm and the flag only: the mailbox address and the sealed bytes stay in the proxy — an app
             // holding the address could write into that mailbox slot.
             .map {
                 OutboundAcceptance.create(
-                    executionContext.context, it.realmId.get(), address = "", sealedAcceptance = ByteArray(0),
+                    sessionContext.context, it.realmId.get(), address = "", sealedAcceptance = ByteArray(0),
                     needsAccount = it.needsAccount.get(),
                 )
             }

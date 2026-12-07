@@ -34,8 +34,8 @@ import kotlin.test.assertTrue
 class ProxyObserverRegistryTest {
 
     private val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry())
-    private val sessionA = proxy.clientRegistry.getExecutionContext("app.a")
-    private val sessionB = proxy.clientRegistry.getExecutionContext("app.b")
+    private val sessionA = proxy.clientRegistry.getSessionContext("app.a")
+    private val sessionB = proxy.clientRegistry.getSessionContext("app.b")
     private val store = proxy.clientRegistry.proxy
 
     private fun item(name: String, value: Long = 1): SyntheticTestData =
@@ -284,7 +284,7 @@ class ProxyObserverRegistryTest {
     @Test
     fun aContextBuiltOutsideARegistry_hasAPrivateProxy_thatItsDestroyDisposes() {
         val context = proxy.clientRegistry.let { registry ->
-            ExecutionContext(
+            SessionContext(
                 context = registry.baseContext,
                 database = registry.proxy.database,
                 traitResolver = registry.traitResolver,

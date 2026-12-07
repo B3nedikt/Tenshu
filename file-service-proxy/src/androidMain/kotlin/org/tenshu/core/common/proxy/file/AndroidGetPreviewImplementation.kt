@@ -16,7 +16,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.common.client.InMemoryByteArrayDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.NoOpPreviewCache
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.PreviewCache
@@ -48,7 +48,7 @@ internal class AndroidGetPreviewImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -79,7 +79,7 @@ internal class AndroidGetPreviewImplementation(
         val quality: Int? = (params?.get(GetPreview.Params.QUALITY) as? TInteger)?.get()?.toInt()
 
         return getPreview(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             file = file,
             generateFresh = generateFresh,
             preferOriginal = preferOriginal,
@@ -91,7 +91,7 @@ internal class AndroidGetPreviewImplementation(
     }
 
     private fun getPreview(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         file: Composite,
         generateFresh: Boolean,
         preferOriginal: Boolean,
@@ -137,11 +137,11 @@ internal class AndroidGetPreviewImplementation(
         // `renderThumbnail`) must always compute fresh, or a class could be minted from an older
         // class and the ladder would quietly re-encode itself downhill.
         if (!generateFresh && requestedMaxEdge > LIST_THUMBNAIL_PX) {
-            coveringStoredThumbnail(executionContext, file, requestedMaxEdge, allowStretch = !preferOriginal)?.let { return it }
+            coveringStoredThumbnail(sessionContext, file, requestedMaxEdge, allowStretch = !preferOriginal)?.let { return it }
         }
 
         if (!generateFresh && requestedMaxEdge <= LIST_THUMBNAIL_PX) {
-            storedThumbnail(executionContext, file, requestedMaxEdge)?.let { return it }
+            storedThumbnail(sessionContext, file, requestedMaxEdge)?.let { return it }
             // No stored class and no compute path that could succeed (not an
             // image/video/PDF): skip the full-byte read, show the category icon.
             if (!isVideo && !isPdf && fileCategoryForName(fileName) != FileCategory.Image) {
@@ -159,13 +159,13 @@ internal class AndroidGetPreviewImplementation(
         // (drive-synced-thumbnails.md §10.1 / §10.2). `null` (→ category icon) when
         // neither bytes nor a stored thumbnail are present (non-image / pre-feature
         // file).
-        val bytes = executionContext.execute<TByteArray?>(
+        val bytes = sessionContext.execute<TByteArray?>(
             operationId = GetData.ID,
             caller = file
         )?.get()
 
         if (bytes == null || bytes.isEmpty()) {
-            return storedFallback(executionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
         }
 
         // Cache lookup keyed by content + dimensions (+ format and quality, since encoded bytes
@@ -195,10 +195,10 @@ internal class AndroidGetPreviewImplementation(
         // than crashing the best-effort thumbnail render.
         val originalBitmap = when {
             isVideo -> extractVideoPoster(bytes)
-                ?: return storedFallback(executionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+                ?: return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
 
             isPdf -> renderPdfFirstPage(bytes, maxEdge = maxOf(width, height))
-                ?: return storedFallback(executionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+                ?: return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
 
             else -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 ?: error("Could not decode bitmap")
@@ -278,11 +278,11 @@ internal class AndroidGetPreviewImplementation(
      * content's classes as the new content's (`GenerateFreshNeverServesStoredClassesTest`).
      */
     private fun storedFallback(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         file: Composite,
         generateFresh: Boolean,
         requestedMaxEdge: Int,
-    ): TByteArray? = if (generateFresh) null else storedThumbnail(executionContext, file, requestedMaxEdge)
+    ): TByteArray? = if (generateFresh) null else storedThumbnail(sessionContext, file, requestedMaxEdge)
 
     /**
      * Resolve the best stored thumbnail **class** for this byte-less file at the
@@ -299,15 +299,15 @@ internal class AndroidGetPreviewImplementation(
      * Stored value properties are **not** inline on the entity composite the caller
      * hands us (they materialise via `select`/`relations`, not `entity.get` —
      * drive-synced-thumbnails.md §9), so we resolve each via
-     * [ExecutionContext.resolveProperty], the same read path `SelectImplementation`
+     * [SessionContext.resolveProperty], the same read path `SelectImplementation`
      * drives for a projected `relations(...)`.
      */
     private fun storedThumbnail(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         file: Composite,
         requestedMaxEdge: Int,
     ): TByteArray? = StoredThumbnailLadder.best(requestedMaxEdge) { property ->
-        resolveStoredClass(executionContext, file, property)
+        resolveStoredClass(sessionContext, file, property)
     }
 
     /**
@@ -331,12 +331,12 @@ internal class AndroidGetPreviewImplementation(
      * cannot cover reaches the tolerance.
      */
     private fun coveringStoredThumbnail(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         file: Composite,
         requestedMaxEdge: Int,
         allowStretch: Boolean,
     ): TByteArray? = StoredThumbnailLadder.covering(requestedMaxEdge, allowStretch = allowStretch) { property ->
-        resolveStoredClass(executionContext, file, property)
+        resolveStoredClass(sessionContext, file, property)
     }
 
     /**
@@ -345,7 +345,7 @@ internal class AndroidGetPreviewImplementation(
      * A proxy-side resolver cannot fetch an OnDemand property; see [SyncStrategy.OnDemand].
      */
     private fun resolveStoredClass(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         file: Composite,
         property: org.tenshu.core.relation.Property.Dynamic<TByteArray>,
     ): TByteArray? {
@@ -358,7 +358,7 @@ internal class AndroidGetPreviewImplementation(
         // resolved a class on this path before.
         return runCatching {
             val relation = property.selector() as org.tenshu.core.relation.DynamicPropertyRelation
-            val resolved = executionContext.resolveDynamicProperty(file, relation.reference, relation.params)
+            val resolved = sessionContext.resolveDynamicProperty(file, relation.reference, relation.params)
             property.decode(resolved)
         }.getOrNull()
     }

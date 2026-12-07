@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.collection.list.toTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -25,7 +25,7 @@ internal class GetPendingPairingRequestsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : org.tenshu.core.Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -35,7 +35,7 @@ internal class GetPendingPairingRequestsImplementation(
         // empty result instead of polling the relay under a placeholder owner (which 401s
         // and would surface as a spurious "can't reach the relay" on the host).
         val ownerId = syncManager.currentOwnerId
-            ?: return emptyList<PairingRequest>().toTList(executionContext.context) as T
+            ?: return emptyList<PairingRequest>().toTList(sessionContext.context) as T
         val activeContext = syncManager.activePairingContext
 
         // Do NOT swallow a failed poll. A relay error here — most importantly a
@@ -57,7 +57,7 @@ internal class GetPendingPairingRequestsImplementation(
                 if (TenshuException(error).isRelayUnauthorized()) {
                     throw TenshuException(
                         GenericError.create(
-                            executionContext.context,
+                            sessionContext.context,
                             "${GetPendingPairingRequests.ERROR_DEVICE_UNRECOGNIZED}: the relay does not " +
                                 "recognise this device — it must be paired again. " +
                                 "(${error.messageOrNull().orEmpty()})",
@@ -72,7 +72,7 @@ internal class GetPendingPairingRequestsImplementation(
         // answering (the context is read above, before the round-trip). Either way there is no
         // live context whose key a SAS could be derived from or whose pins approve would read.
         if (activeContext == null || syncManager.activePairingContext !== activeContext) {
-            return emptyList<PairingRequest>().toTList(executionContext.context) as T
+            return emptyList<PairingRequest>().toTList(sessionContext.context) as T
         }
 
         // F7: the relay holds only the secret's hash, so that is what this session matches on.
@@ -177,7 +177,7 @@ internal class GetPendingPairingRequestsImplementation(
             }
             if (!served.add(deviceId)) return@mapNotNull null
             PairingRequest.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = pin.deviceId,
                 deviceName = pin.deviceName,
                 publicKey = pin.publicKey,
@@ -187,6 +187,6 @@ internal class GetPendingPairingRequestsImplementation(
             )
         }
 
-        return enriched.toTList(executionContext.context) as T
+        return enriched.toTList(sessionContext.context) as T
     }
 }

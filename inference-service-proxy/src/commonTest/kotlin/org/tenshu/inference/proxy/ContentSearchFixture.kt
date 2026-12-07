@@ -1,7 +1,7 @@
 package org.tenshu.inference.proxy
 
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.inference.FileTextMatch
 import org.tenshu.inference.InferenceCapability
@@ -15,7 +15,7 @@ internal const val CONTENT_SEARCH_DEVICE = "device-a"
 internal val PLAIN_TEXT = ExtractorStamp("plainText", 1)
 
 internal fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-    executionContext.saveData(
+    sessionContext.saveData(
         if (deviceId == null) {
             Entity.create<RealmSetting>(
                 context = tContext,
@@ -78,7 +78,7 @@ internal class FakeLibrary {
         }
     }
 
-    val live = LiveDocuments { _: ExecutionContext, paths: List<String> ->
+    val live = LiveDocuments { _: SessionContext, paths: List<String> ->
         paths.mapNotNull { path -> files[path]?.let { path to it } }.toMap()
     }
 

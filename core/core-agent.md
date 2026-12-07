@@ -128,7 +128,7 @@ The platform distinguishes between **Entities** and **Data Snapshots (DTOs)**:
 a plain DTO in one context and as `Entity<File>` in another:
 
 * **Heuristic**: whether items in a list are loaded as entities is driven by the schema's return
-  type. `ExecutionContext` sets `isEntity = true` if and only if the item type defined in the
+  type. `SessionContext` sets `isEntity = true` if and only if the item type defined in the
   schema is a subtype of `Entity.ID`.
 * **The `Select` Gateway**: the `select` operation is the explicit gateway to entities. Its
   schema declares a return type of `TList<Entity<Data>>`.

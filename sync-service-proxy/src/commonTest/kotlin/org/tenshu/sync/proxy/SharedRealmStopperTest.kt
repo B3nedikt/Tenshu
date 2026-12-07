@@ -76,9 +76,9 @@ class SharedRealmStopperTest {
         val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = scope).apply {
             schemaRegistry.registerConfig(syncServiceCommonModule)
             schemaRegistry.registerConfig(identityServiceCommonModule)
-            executionContext.installRelationMaintainer()
+            sessionContext.installRelationMaintainer()
         }
-        val context get() = proxy.executionContext
+        val context get() = proxy.sessionContext
         val crypto: SyncCryptoManager = proxy.tContext.syncCryptoManager()
         val manager = SyncManagerImpl(crypto, InMemorySecureStorageDelegate(), proxy.tContext).apply {
             initialize("personal phrase placeholder words go here now")
@@ -91,7 +91,7 @@ class SharedRealmStopperTest {
         val relay = LyingRelay(MockSyncRelay(proxy.tContext, simulateLatency = false))
         var locallyDeleted = 0
         val stopper = SharedRealmStopper(
-            executionContext = context,
+            sessionContext = context,
             cryptoManager = crypto,
             realmRegistry = registry,
             relay = relay,

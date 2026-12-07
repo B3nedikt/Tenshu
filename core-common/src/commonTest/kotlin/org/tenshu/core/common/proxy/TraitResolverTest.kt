@@ -64,7 +64,7 @@ class TraitResolverTest {
             )
         }
 
-        val trait = testProxy.executionContext
+        val trait = testProxy.sessionContext
             .traitResolver
             .getTrait<Trait>(typeId = "test/type", traitId = Trait.ID)
 
@@ -94,7 +94,7 @@ class TraitResolverTest {
             })
         }
 
-        val trait = testProxy.executionContext
+        val trait = testProxy.sessionContext
             .traitResolver
             .getTrait<DataIdProvider<Data>>(typeId = Entity.ID, traitId = DataIdProvider.ID)
 

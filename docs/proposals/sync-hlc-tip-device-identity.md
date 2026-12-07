@@ -434,7 +434,8 @@ While reading the live process: the Control **desktop** proxy is running **two a
 `SyncScheduler`s** (two `SyncProcessor`s, two `RealmRegistry`s, two `HlcDivergenceTracker`s, both
 jobs in an active state, both trackers holding identical current floors) against **one**
 `SyncManagerImpl` and **one** `RestSyncRelay`. `ClientRegistry.clients.size == 2` and
-`systemSession == null` — `mintSystemSession = false` is deliberate and documented
+`systemSession == null` (the system session has since been removed: `core-session-proxy-context.md`
+§15) — `mintSystemSession = false` is deliberate and documented
 (`control-shared-proxy/…/di/ProxyModule.kt:319-332`), but that comment asserts *"the scheduler
 itself is deduped by `SyncRuntimeHolder`"*, and on this instance it plainly is not.
 

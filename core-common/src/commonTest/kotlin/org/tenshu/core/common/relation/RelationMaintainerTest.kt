@@ -17,7 +17,7 @@ import org.tenshu.core.common.module.service as registerService
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.trait
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.StringDataIdProviderImpl
 import org.tenshu.core.core.TContext
@@ -65,7 +65,7 @@ class RelationMaintainerTest {
     @BeforeTest
     fun setup() {
         testProxy = TestProxy(schemaRegistry = createRelationTestRegistry())
-        testProxy.executionContext.installRelationMaintainer()
+        testProxy.sessionContext.installRelationMaintainer()
     }
 
     // --- subtype matching ------------------------------------------------
@@ -75,14 +75,14 @@ class RelationMaintainerTest {
         // A bare `type == elementTypeId` comparison — what several of the
         // hand-written maintainers do — would drop this row on the floor, even
         // though the store keys it under the SAME identity root.
-        testProxy.executionContext.saveData(child("sub-1", 1))
+        testProxy.sessionContext.saveData(child("sub-1", 1))
 
         assertEquals(listOf("sub-1"), namesIn(flatRef()))
     }
 
     @Test
     fun unrelatedType_isIgnored() {
-        testProxy.executionContext.saveData(unrelated("other"))
+        testProxy.sessionContext.saveData(unrelated("other"))
 
         assertEquals(emptyList(), namesIn(flatRef()))
     }
@@ -91,9 +91,9 @@ class RelationMaintainerTest {
 
     @Test
     fun aReSavedMemberKeepsItsSlot() {
-        testProxy.executionContext.saveData(item("a", 1))
-        testProxy.executionContext.saveData(item("b", 2))
-        testProxy.executionContext.saveData(item("a", 3))
+        testProxy.sessionContext.saveData(item("a", 1))
+        testProxy.sessionContext.saveData(item("b", 2))
+        testProxy.sessionContext.saveData(item("a", 3))
 
         // ⚠ THE R2b BEHAVIOUR CHANGE, in one assertion. Until R2b this relation
         // was `MembershipOrder.MostRecentLast` and the same input produced
@@ -105,10 +105,10 @@ class RelationMaintainerTest {
 
     @Test
     fun convergesToOneEntryEvenFromAPollutedArray() {
-        repeat(2) { testProxy.executionContext.database.addToArray(flatRef(), item("a", 1)) }
+        repeat(2) { testProxy.sessionContext.database.addToArray(flatRef(), item("a", 1)) }
         assertEquals(listOf("a", "a"), namesIn(flatRef()), "array should be polluted by setup")
 
-        testProxy.executionContext.saveData(item("a", 2))
+        testProxy.sessionContext.saveData(item("a", 2))
 
         assertEquals(listOf("a"), namesIn(flatRef()), "convergence to exactly-one is preserved")
     }
@@ -117,13 +117,13 @@ class RelationMaintainerTest {
 
     @Test
     fun onDataDeleted_removesTheMemberFromEveryDeclaredRelation() {
-        testProxy.executionContext.saveData(item("a", 1))
-        testProxy.executionContext.saveData(item("b", 2))
+        testProxy.sessionContext.saveData(item("a", 1))
+        testProxy.sessionContext.saveData(item("b", 2))
         assertEquals(listOf("a", "b"), namesIn(flatRef()))
         assertEquals(listOf("a", "b"), namesIn(secondRef()))
         assertEquals(listOf("a", "b"), namesIn(ref(OP_ONLY_RELATION)))
 
-        testProxy.executionContext.deleteData(idOf("a"))
+        testProxy.sessionContext.deleteData(idOf("a"))
 
         assertEquals(listOf("b"), namesIn(flatRef()))
         assertEquals(listOf("b"), namesIn(secondRef()))
@@ -134,7 +134,7 @@ class RelationMaintainerTest {
 
     @Test
     fun chainReadableFalse_registersNoChainReferenceButIsStillMaintained() {
-        testProxy.executionContext.saveData(item("a", 1))
+        testProxy.sessionContext.saveData(item("a", 1))
 
         assertEquals(
             listOf("a"),
@@ -157,7 +157,7 @@ class RelationMaintainerTest {
         // Opt-in maintenance. R1 needed it for coexistence with the then-unmigrated
         // modules; after R2 it is what keeps a declared-but-not-membership relation
         // (`HealthService.LATEST_SAMPLES`, a rollup) out of the mechanism.
-        testProxy.executionContext.saveData(item("a", 1))
+        testProxy.sessionContext.saveData(item("a", 1))
 
         assertEquals(emptyList(), namesIn(ref(UNMAINTAINED_RELATION)))
         assertNotNull(
@@ -214,10 +214,10 @@ class RelationMaintainerTest {
     fun installIsIdempotent_soOneObserverServesEveryMigratedService() {
         // Every migrated `init<X>Service()` calls it; a second call must not add
         // a second observer (which would double every add/remove).
-        testProxy.executionContext.installRelationMaintainer()
-        testProxy.executionContext.installRelationMaintainer()
+        testProxy.sessionContext.installRelationMaintainer()
+        testProxy.sessionContext.installRelationMaintainer()
 
-        testProxy.executionContext.saveData(item("a", 1))
+        testProxy.sessionContext.saveData(item("a", 1))
 
         assertEquals(listOf("a"), namesIn(flatRef()))
     }
@@ -232,7 +232,7 @@ class RelationMaintainerTest {
     fun aRelationRegisteredAfterInstall_isMaintained() {
         val schemas = createSyntheticTestRegistry()
         val late = TestProxy(schemaRegistry = schemas)
-        val session = late.executionContext
+        val session = late.sessionContext
         assertTrue(late.clientRegistry.proxy.observerRegistry.any { it is RelationMaintainer }, "installed at mint")
 
         schemas.registerConfig(tModule { registerService(RelationTestService.Schema) })
@@ -253,11 +253,11 @@ class RelationMaintainerTest {
     fun entityFieldScope_routesMembersToTheirParentsArray() {
         val proxy = entityScopedProxy()
 
-        proxy.executionContext.saveData(itemIn(proxy, "p/one", 1))
-        proxy.executionContext.saveData(itemIn(proxy, "p/two", 2))
-        proxy.executionContext.saveData(itemIn(proxy, "q/three", 3))
+        proxy.sessionContext.saveData(itemIn(proxy, "p/one", 1))
+        proxy.sessionContext.saveData(itemIn(proxy, "p/two", 2))
+        proxy.sessionContext.saveData(itemIn(proxy, "q/three", 3))
         // No parent → `parentOf` returns null → the relation skips it.
-        proxy.executionContext.saveData(itemIn(proxy, "rootless", 4))
+        proxy.sessionContext.saveData(itemIn(proxy, "rootless", 4))
 
         assertEquals(listOf("p/one", "p/two"), namesIn(fieldRef(proxy, "p"), proxy))
         assertEquals(listOf("q/three"), namesIn(fieldRef(proxy, "q"), proxy))
@@ -267,8 +267,8 @@ class RelationMaintainerTest {
     fun entityPropertyScope_routesMembersToTheirParentsArray() {
         val proxy = entityScopedProxy()
 
-        proxy.executionContext.saveData(itemIn(proxy, "p/one", 1))
-        proxy.executionContext.saveData(itemIn(proxy, "q/two", 2))
+        proxy.sessionContext.saveData(itemIn(proxy, "p/one", 1))
+        proxy.sessionContext.saveData(itemIn(proxy, "q/two", 2))
 
         assertEquals(listOf("p/one"), namesIn(propertyRef(proxy, "p"), proxy))
         assertEquals(listOf("q/two"), namesIn(propertyRef(proxy, "q"), proxy))
@@ -277,13 +277,13 @@ class RelationMaintainerTest {
     @Test
     fun entityScopes_removeOnDelete() {
         val proxy = entityScopedProxy()
-        proxy.executionContext.saveData(itemIn(proxy, "p/one", 1))
+        proxy.sessionContext.saveData(itemIn(proxy, "p/one", 1))
         assertEquals(listOf("p/one"), namesIn(fieldRef(proxy, "p"), proxy))
         assertEquals(listOf("p/one"), namesIn(propertyRef(proxy, "p"), proxy))
 
         // The delete path feeds `parentOf` the element's own DataId, not a row —
         // the §9.2 gap §10.1 records.
-        proxy.executionContext.deleteData(
+        proxy.sessionContext.deleteData(
             DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, "p/one")
         )
 
@@ -295,9 +295,9 @@ class RelationMaintainerTest {
 
     private fun entityScopedProxy(): TestProxy {
         val proxy = TestProxy(schemaRegistry = createRelationTestRegistry())
-        proxy.executionContext.proxy.observerRegistry.add(
+        proxy.sessionContext.proxy.observerRegistry.add(
             RelationMaintainer(
-                proxy.executionContext,
+                proxy.sessionContext,
                 RelationRegistry(
                     listOf(
                         RelationSpec(
@@ -378,7 +378,7 @@ class RelationMaintainerTest {
         reference: ArrayDatabaseReference,
         proxy: TestProxy = testProxy,
     ): List<String> =
-        proxy.executionContext.database.getArrayData(reference)
+        proxy.sessionContext.database.getArrayData(reference)
             ?.map { nameOf(it) }
             ?.toList()
             ?: emptyList()
@@ -479,7 +479,7 @@ private interface UnrelatedData : Composite {
  * `ParentFilesRelationMaintainer`'s path split. Handles both shapes the lambda
  * is fed: the saved row, and — on the delete path — the element's own `DataId`.
  */
-private val parentOfName: (ExecutionContext, Data) -> DataId.EntityDataId? = { ctx, element ->
+private val parentOfName: (SessionContext, Data) -> DataId.EntityDataId? = { ctx, element ->
     val name = when (element) {
         is DataId.StringDataId -> element.keyValue.get()
         is Entity<*> -> element.getFieldValue<TString>(SyntheticTestData.Companion.Field.NAME).get()

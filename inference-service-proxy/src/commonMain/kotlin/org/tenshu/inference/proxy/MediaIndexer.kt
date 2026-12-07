@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.update
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.get
@@ -406,14 +406,14 @@ class MediaIndexer(
      * never "no consent found", which is absence (IN-D3). What lets a holder of arrived paths drop
      * them: the user asked for none of this.
      */
-    suspend fun everyHalfWithdrawn(executionContext: ExecutionContext): Boolean =
-        MEDIA_INDEX_CAPABILITIES.all { executionContext.inferenceConsentWithdrawn(it, deviceId()) } &&
+    suspend fun everyHalfWithdrawn(sessionContext: SessionContext): Boolean =
+        MEDIA_INDEX_CAPABILITIES.all { sessionContext.inferenceConsentWithdrawn(it, deviceId()) } &&
             // ⚠ Pets count only where they could run AND are switched on: a user who never chose pets
             // asked for none of it, so their never-set switch must not keep a queue alive.
-            !(petsRunHere() && executionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId()))
+            !(petsRunHere() && sessionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId()))
 
-    suspend fun anyHalfMayRun(executionContext: ExecutionContext): Boolean {
-        if (executionContext.isIndexingPaused(deviceId())) return false
+    suspend fun anyHalfMayRun(sessionContext: SessionContext): Boolean {
+        if (sessionContext.isIndexingPaused(deviceId())) return false
         return MEDIA_INDEX_CAPABILITIES.any { capability ->
             val stored = when (capability) {
                 InferenceCapability.SEMANTIC_IMAGE_SEARCH -> embeddings != null
@@ -421,8 +421,8 @@ class MediaIndexer(
                 else -> true
             }
             stored && registry.backendFor(capability) != null &&
-                executionContext.hasInferenceConsent(capability, deviceId())
-        } || (petsRunHere() && executionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId()))
+                sessionContext.hasInferenceConsent(capability, deviceId())
+        } || (petsRunHere() && sessionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId()))
     }
 
     /**
@@ -434,7 +434,7 @@ class MediaIndexer(
      * and the non-runner path (a proxy that wires no runner) has only this one.
      */
     suspend fun index(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         media: List<IndexableMedia>,
         capability: InferenceCapability = InferenceCapability.CONTENT_TAGGING,
         /**
@@ -478,8 +478,8 @@ class MediaIndexer(
          */
         onPath: ((String, PathOutcome) -> Unit)? = null,
     ): IndexPassResult = try {
-        val reconciled = wholeLibrary?.let { reconcile(executionContext, media, it) } ?: Reconciled(0, 0, 0)
-        indexPass(executionContext, media, capability, bar, batchCap, onPath).copy(
+        val reconciled = wholeLibrary?.let { reconcile(sessionContext, media, it) } ?: Reconciled(0, 0, 0)
+        indexPass(sessionContext, media, capability, bar, batchCap, onPath).copy(
             staleFacesRemoved = reconciled.faces,
             staleVectorsRemoved = reconciled.vectors,
             stalePetsRemoved = reconciled.pets,
@@ -540,20 +540,20 @@ class MediaIndexer(
      * every answer meanwhile.
      */
     private suspend fun reconcile(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         media: List<IndexableMedia>,
         wholeLibrary: WholeLibrary,
     ): Reconciled {
         val walked = media.mapTo(HashSet(media.size)) { it.filePath }
         val faceRows = faces?.let { store ->
-            dropTheDead("faces", executionContext, walked, wholeLibrary, store::remembered, store::forget)
+            dropTheDead("faces", sessionContext, walked, wholeLibrary, store::remembered, store::forget)
         } ?: 0
         if (faceRows > 0) faceStoreChanged()
         val vectorRows = embeddings?.let { store ->
-            dropTheDead("embeddings", executionContext, walked, wholeLibrary, store::remembered, store::forget)
+            dropTheDead("embeddings", sessionContext, walked, wholeLibrary, store::remembered, store::forget)
         } ?: 0
         val petRows = pets?.let { store ->
-            dropTheDead("pets", executionContext, walked, wholeLibrary, store::remembered, store::forget)
+            dropTheDead("pets", sessionContext, walked, wholeLibrary, store::remembered, store::forget)
         } ?: 0
         if (petRows > 0) petStoreChanged()
         return Reconciled(faceRows, vectorRows, petRows)
@@ -561,7 +561,7 @@ class MediaIndexer(
 
     private suspend fun dropTheDead(
         store: String,
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         walked: Set<String>,
         wholeLibrary: WholeLibrary,
         remembered: suspend () -> Set<String>,
@@ -569,7 +569,7 @@ class MediaIndexer(
     ): Int = try {
         val absent = remembered().filter { it !in walked }
         val spared =
-            if (absent.isEmpty()) emptySet() else wholeLibrary.stillLive.liveAmong(executionContext, absent)
+            if (absent.isEmpty()) emptySet() else wholeLibrary.stillLive.liveAmong(sessionContext, absent)
         // ⚠ Called even with nothing to drop: it is also the store's retry for bytes an earlier pass
         // removed from every read but could not overwrite.
         val removal = forget(absent.filter { it !in spared })
@@ -593,17 +593,17 @@ class MediaIndexer(
      * templates are deleted.
      */
     /** ⚠ Answers whether it deleted the templates — what People draws changes then ([IndexPassResult.facesCleared]). */
-    suspend fun deleteTemplatesOnWithdrawal(executionContext: ExecutionContext): Boolean {
+    suspend fun deleteTemplatesOnWithdrawal(sessionContext: SessionContext): Boolean {
         // ⚠ Pets ride the same call so every caller of this one deletes them too; the answer stays the
         // face half's, which is what People's refresh reads.
-        deletePetTemplatesOnWithdrawal(executionContext)
-        return deleteFaceTemplatesOnWithdrawal(executionContext)
+        deletePetTemplatesOnWithdrawal(sessionContext)
+        return deleteFaceTemplatesOnWithdrawal(sessionContext)
     }
 
     /** [deleteTemplatesOnWithdrawal]'s face half alone — what a face write re-checks after it lands. */
-    private suspend fun deleteFaceTemplatesOnWithdrawal(executionContext: ExecutionContext): Boolean {
+    private suspend fun deleteFaceTemplatesOnWithdrawal(sessionContext: SessionContext): Boolean {
         if (faces != null &&
-            executionContext.inferenceConsentWithdrawn(InferenceCapability.FACE_CLUSTERING, deviceId()) &&
+            sessionContext.inferenceConsentWithdrawn(InferenceCapability.FACE_CLUSTERING, deviceId()) &&
             faces.provenance() != null
         ) {
             faces.clear()
@@ -617,9 +617,9 @@ class MediaIndexer(
      * [deleteTemplatesOnWithdrawal] for `pets.log`: ⚠⚠ an EXPLICIT `PET_RECOGNITION` switch-off deletes
      * the pet templates — and only them; face consent never reaches this store (`photos-pets.md` §4).
      */
-    suspend fun deletePetTemplatesOnWithdrawal(executionContext: ExecutionContext): Boolean {
+    suspend fun deletePetTemplatesOnWithdrawal(sessionContext: SessionContext): Boolean {
         if (pets != null &&
-            executionContext.inferenceConsentWithdrawn(InferenceCapability.PET_RECOGNITION, deviceId()) &&
+            sessionContext.inferenceConsentWithdrawn(InferenceCapability.PET_RECOGNITION, deviceId()) &&
             pets.provenance() != null
         ) {
             pets.clear()
@@ -630,7 +630,7 @@ class MediaIndexer(
     }
 
     private suspend fun indexPass(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         media: List<IndexableMedia>,
         capability: InferenceCapability,
         bar: PassBar,
@@ -647,8 +647,8 @@ class MediaIndexer(
         // Only an EXPLICIT withdrawal deletes — see `inferenceConsentWithdrawn`: a read that merely
         // finds nothing is not a switch-off.
         var petsCleared = pets != null && pets.provenance() != null &&
-            executionContext.inferenceConsentWithdrawn(InferenceCapability.PET_RECOGNITION, deviceId())
-        var facesCleared = deleteTemplatesOnWithdrawal(executionContext)
+            sessionContext.inferenceConsentWithdrawn(InferenceCapability.PET_RECOGNITION, deviceId())
+        var facesCleared = deleteTemplatesOnWithdrawal(sessionContext)
         // ⚠⚠ A backend PER HALF, never "the" backend. The pinned ONNX backend supports search and not
         // tagging, so a pass that asked only for a tagging backend found none and skipped every photo
         // on every real device — while the fake, which supports everything, kept every test green.
@@ -695,7 +695,7 @@ class MediaIndexer(
                 when {
                     embeddings == null -> "off(noStore)"
                     embedder == null -> "off(noBackend)"
-                    !executionContext.hasInferenceConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH, deviceId()) -> "off(noConsent)"
+                    !sessionContext.hasInferenceConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH, deviceId()) -> "off(noConsent)"
                     // ⚠ A log line must not change a pass: a store out of step re-reads its log
                     // in `size()` and can throw, where the pass itself would only defer.
                     else -> runCatching { embeddings?.size() }.fold({ "on(vectors=$it)" }, { "on(size unread: $it)" })
@@ -793,7 +793,7 @@ class MediaIndexer(
             // comment: `break` stops at the current image, `continue` would walk the whole library.
             // Consent below skips instead, because a revocation still has to let the loop finish
             // counting what it refused.
-            if (executionContext.isIndexingPaused(deviceId())) {
+            if (sessionContext.isIndexingPaused(deviceId())) {
                 paused = true
                 break
             }
@@ -808,13 +808,13 @@ class MediaIndexer(
             // ⚠⚠ Per file, and per capability. A revocation must stop the pass, not wait for the next
             // one — and each switch gates only its own half (IN-D3): a user who agreed to search and
             // not to labels gets an index and no labels, never nothing.
-            val mayTag = tagger != null && executionContext.hasInferenceConsent(capability, deviceId())
+            val mayTag = tagger != null && sessionContext.hasInferenceConsent(capability, deviceId())
             val mayEmbed = embedder != null &&
-                executionContext.hasInferenceConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH, deviceId())
+                sessionContext.hasInferenceConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH, deviceId())
             // ⚠ Its own consent, re-read per file like the others: `FACE_CLUSTERING` is a separate
             // switch (IN-D3) and a user may have exactly one of the three on.
             val faceConsent = faces != null &&
-                executionContext.hasInferenceConsent(InferenceCapability.FACE_CLUSTERING, deviceId())
+                sessionContext.hasInferenceConsent(InferenceCapability.FACE_CLUSTERING, deviceId())
             // ⚠⚠ **A withdrawal mid-pass deletes too**. The pass-start clear has
             // already run by now, so without this a switch-off during a long pass would stop new
             // templates and leave every one made so far on disk until the next pass or People read.
@@ -823,7 +823,7 @@ class MediaIndexer(
             // this photo's faces and deletes NOTHING; only an explicit switch-off deletes — a single
             // empty read must never be able to destroy the whole face store.
             if (faces != null && !faceConsent && faces.provenance() != null &&
-                executionContext.inferenceConsentWithdrawn(InferenceCapability.FACE_CLUSTERING, deviceId())
+                sessionContext.inferenceConsentWithdrawn(InferenceCapability.FACE_CLUSTERING, deviceId())
             ) {
                 faces.clear()
                 faceStoreChanged()
@@ -833,9 +833,9 @@ class MediaIndexer(
             // ⚠ Pets: their own switch, re-read per file, and the same mid-pass deletion on an
             // EXPLICIT withdrawal only — never on a read that found nothing.
             val petConsent = pets != null &&
-                executionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId())
+                sessionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId())
             if (pets != null && !petConsent && pets.provenance() != null &&
-                executionContext.inferenceConsentWithdrawn(InferenceCapability.PET_RECOGNITION, deviceId())
+                sessionContext.inferenceConsentWithdrawn(InferenceCapability.PET_RECOGNITION, deviceId())
             ) {
                 pets.clear()
                 petStoreChanged()
@@ -856,7 +856,7 @@ class MediaIndexer(
             }
 
             val needsTags = mayTag && stamp != null &&
-                !executionContext.isCurrent(item.filePath, capability, stamp)
+                !sessionContext.isCurrent(item.filePath, capability, stamp)
             // ⚠⚠ Judged by the device-local store, never by the marker below. The marker is a
             // `MediaLabel` row and SYNCS; a vector does not. Reading the marker here made a second
             // device — or this one after a reinstall, or a user who enabled search after labels —
@@ -1031,7 +1031,7 @@ class MediaIndexer(
                             faceStoreChanged()
                             faceRecordsWritten++
                             facesEmbedded += stored.size
-                            if (deleteFaceTemplatesOnWithdrawal(executionContext)) facesCleared = true
+                            if (deleteFaceTemplatesOnWithdrawal(sessionContext)) facesCleared = true
                         } else {
                             // ⚠ A refused write is the store's stamp or width disagreeing, which will
                             // disagree for every later photograph too — latch, do not re-ask per file.
@@ -1050,7 +1050,7 @@ class MediaIndexer(
                         if (faces.put(item.filePath, emptyList(), faceStamp)) {
                             faceStoreChanged()
                             faceRecordsWritten++
-                            if (deleteFaceTemplatesOnWithdrawal(executionContext)) facesCleared = true
+                            if (deleteFaceTemplatesOnWithdrawal(sessionContext)) facesCleared = true
                         } else {
                             facesRejected++
                             faceSinkRefuses = true
@@ -1085,7 +1085,7 @@ class MediaIndexer(
                             petStoreChanged()
                             petRecordsWritten++
                             petsEmbedded += found.pets.size
-                            if (deletePetTemplatesOnWithdrawal(executionContext)) petsCleared = true
+                            if (deletePetTemplatesOnWithdrawal(sessionContext)) petsCleared = true
                         } else {
                             petsRejected++
                             petSinkRefuses = true
@@ -1096,7 +1096,7 @@ class MediaIndexer(
                         if (pets.put(item.filePath, emptyList(), petStamp)) {
                             petStoreChanged()
                             petRecordsWritten++
-                            if (deletePetTemplatesOnWithdrawal(executionContext)) petsCleared = true
+                            if (deletePetTemplatesOnWithdrawal(sessionContext)) petsCleared = true
                         } else {
                             petsRejected++
                             petSinkRefuses = true
@@ -1117,7 +1117,7 @@ class MediaIndexer(
             // ⚠⚠ The marker is written even when the model found nothing, and that is the point:
             // otherwise a photo the model has no opinion about is re-read on every single pass,
             // forever. "It ran" and "it found something" are different facts.
-            executionContext.markIndexed(item.filePath, capability, stamp)
+            sessionContext.markIndexed(item.filePath, capability, stamp)
 
             // ⚠ The model is asked about the vocabulary's terms; the vocabulary's RULE then decides
             // which of the answers is worth writing. Asking and selecting are separate steps because
@@ -1127,11 +1127,11 @@ class MediaIndexer(
                 // §7.7: counted per image, so the rate is "on how many photographs did this fire",
                 // never "how many rows did it write".
                 firing[tag.label] = (firing[tag.label] ?: 0) + 1
-                executionContext.saveData(
+                sessionContext.saveData(
                     Entity.create<MediaLabel>(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         composite = MediaLabel.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             filePath = item.filePath,
                             capability = capability,
                             label = tag.label,
@@ -1241,7 +1241,7 @@ enum class PassBar {
 internal const val EMBED_FAILURE_STREAK_LIMIT = 3
 
 /** Records that [filePath] was visited by [stamp] — see the call site for why absence matters. */
-internal fun ExecutionContext.markIndexed(
+internal fun SessionContext.markIndexed(
     filePath: String,
     capability: InferenceCapability,
     stamp: ModelProvenance,
@@ -1270,7 +1270,7 @@ internal fun ExecutionContext.markIndexed(
  * ⚠ Judged on the pass's **marker** row, so a photo the model had no opinion about still counts as
  * indexed. Judging on "has any label" would re-read every unremarkable photo on every pass, forever.
  */
-internal fun ExecutionContext.isCurrent(
+internal fun SessionContext.isCurrent(
     filePath: String,
     capability: InferenceCapability,
     stamp: ModelProvenance,

@@ -44,7 +44,7 @@ import kotlin.test.assertTrue
 class ContactHandshakeRoundTripTest {
 
     private fun environmentFor(harness: ContactTestHarness): TenshuEnvironment {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -87,7 +87,7 @@ class ContactHandshakeRoundTripTest {
         // carrying the responder's (quarantined) claim pair so any inviter
         // device can render the completion prompt.
         inviter.pickup.checkOnce()
-        val inviterRows = ContactInviteLocalStore(inviter.proxy.executionContext)
+        val inviterRows = ContactInviteLocalStore(inviter.proxy.sessionContext)
         val redeemedRow = inviterRows.get(inviteId)
         assertEquals(ContactInvite.Status.REDEEMED, redeemedRow?.status)
         assertEquals("Bob", redeemedRow?.claimedName)
@@ -102,7 +102,7 @@ class ContactHandshakeRoundTripTest {
         val fingerprint = inviterService.completeContactHandshake(
             inviteId = inviteId,
             decision = CompleteContactHandshake.Decision.ACCEPT,
-            shownFingerprint = ContactInviteLocalStore(inviter.proxy.executionContext).get(inviteId)?.claimedFingerprint.orEmpty(),
+            shownFingerprint = ContactInviteLocalStore(inviter.proxy.sessionContext).get(inviteId)?.claimedFingerprint.orEmpty(),
             newPersonName = "Bobby",
             selfAssertedName = "Alice",
         ).expect("completeContactHandshake").get()
@@ -166,7 +166,7 @@ class ContactHandshakeRoundTripTest {
 
         // The pickup burns the invite and posts the sealed auto-reject.
         inviter.pickup.checkOnce()
-        val rows = ContactInviteLocalStore(inviter.proxy.executionContext)
+        val rows = ContactInviteLocalStore(inviter.proxy.sessionContext)
         assertEquals(
             ContactInvite.Status.COMPROMISED,
             rows.get(real.inviteIdHex)?.status,
@@ -229,7 +229,7 @@ class ContactHandshakeRoundTripTest {
 
         // Pre-existing aggregate the user links the new key to.
         val existing = Person.create(inviter.proxy.tContext, personId = "person-existing", displayName = "Bob from work")
-        inviter.proxy.executionContext.saveData(existing)
+        inviter.proxy.sessionContext.saveData(existing)
 
         val link = inviterService.createContactInvite().expect("create").get()
         val inviteId = InviteLinkPayload.parse(link).inviteIdHex
@@ -239,7 +239,7 @@ class ContactHandshakeRoundTripTest {
         val fingerprint = inviterService.completeContactHandshake(
             inviteId = inviteId,
             decision = CompleteContactHandshake.Decision.ACCEPT,
-            shownFingerprint = ContactInviteLocalStore(inviter.proxy.executionContext).get(inviteId)?.claimedFingerprint.orEmpty(),
+            shownFingerprint = ContactInviteLocalStore(inviter.proxy.sessionContext).get(inviteId)?.claimedFingerprint.orEmpty(),
             personId = "person-existing",
         ).expect("complete").get()
 

@@ -4,7 +4,7 @@ import org.koin.core.KoinApplication
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.Database
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.ProxyGateway
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
@@ -43,8 +43,8 @@ class TestClient internal constructor(
     val proxyGateway: ProxyGateway get() = koinApp.koin.get()
     val clientRegistry: ClientRegistry get() = koinApp.koin.get()
 
-    val executionContext: ExecutionContext
-        get() = clientRegistry.getExecutionContext(deviceId)
+    val sessionContext: SessionContext
+        get() = clientRegistry.getSessionContext(deviceId)
 
     /**
      * This device's live [SyncScheduler] — the same instance the polling loop ticks, reached
@@ -58,12 +58,12 @@ class TestClient internal constructor(
      * past that line. See `ConcurrentMoveVsDeleteSystemTest`, which closes two push gates and must
      * know both are in force before it writes anything.
      *
-     * Touching [executionContext] first is load-bearing: the holder is populated by
+     * Touching [sessionContext] first is load-bearing: the holder is populated by
      * `platformProxyInitialization`, which runs when this device's context is built.
      */
     val syncScheduler: SyncScheduler
         get() {
-            executionContext
+            sessionContext
             return requireNotNull(koinApp.koin.get<SyncSchedulerHolder>().scheduler) {
                 "no SyncScheduler for '$deviceId' — platformProxyInitialization has not run"
             }

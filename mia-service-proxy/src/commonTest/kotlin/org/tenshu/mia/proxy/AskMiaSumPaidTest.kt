@@ -47,7 +47,7 @@ class AskMiaSumPaidTest {
     private fun proxy(scope: kotlinx.coroutines.CoroutineScope) = createMiaProxy(scope, contentSearch = components)
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 RealmSetting.create(tContext, preference.id, preference.adapter.toData(value, tContext))
             } else {
@@ -65,14 +65,14 @@ class AskMiaSumPaidTest {
     private suspend fun TestProxy.documents(vararg documents: Pair<String, String>) {
         fileService().defaultFileSystem.createFolder("/docs")
         val generation = index.generation()
-        val mentions = AmountMentionWriter().session(executionContext)
+        val mentions = AmountMentionWriter().session(sessionContext)
         documents.forEach { (name, text) ->
             assertTrue(
                 fileService().defaultFileSystem.uploadFile("/docs", name, text.encodeToByteArray()) is TResult.Success,
                 "seeding /docs/$name should succeed",
             )
             val path = "/docs/$name"
-            val contentId = executionContext.liveContentIdsAt(listOf(path))[path] ?: error("no content id for $path")
+            val contentId = sessionContext.liveContentIdsAt(listOf(path))[path] ?: error("no content id for $path")
             index.put(generation, contentId, extractor, text, FileTextMatch.Sources.TEXT_LAYER, truncated = false)
             index.link(generation, path, contentId)
             mentions.replace(contentId, text)
@@ -421,7 +421,7 @@ class AskMiaSumPaidTest {
         val proxy = proxy(backgroundScope).apply {
             consentToDocumentText()
             documents("rewe.txt" to rewe)
-            executionContext.saveData(RealmSetting.create(tContext, MiaSource.DOCUMENT_TEXT.preference.id, false.toTBoolean(tContext)))
+            sessionContext.saveData(RealmSetting.create(tContext, MiaSource.DOCUMENT_TEXT.preference.id, false.toTBoolean(tContext)))
         }
 
         val answer = proxy.ask("how much did I pay for marmelade")

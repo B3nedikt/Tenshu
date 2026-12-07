@@ -47,7 +47,7 @@ class AskMiaCalendarTest {
     private fun MiaAnswer.titles(): List<String> = hitList().map { it.title.get() }
 
     private fun TestProxy.seedCalendar(id: String = "cal-1") {
-        executionContext.saveData(
+        sessionContext.saveData(
             Calendar.create(context = tContext, calendarId = id, name = "Personal", colorArgb = 0)
         )
     }
@@ -60,7 +60,7 @@ class AskMiaCalendarTest {
         recurrenceRule: String = "",
         allDay: Boolean = false,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Event.create(
                 context = tContext,
                 eventId = eventId,
@@ -142,7 +142,7 @@ class AskMiaCalendarTest {
         )
         // ⚠ The second chain. Without it the answer would be confidently wrong about the time —
         // which is why the override read is not optional decoration.
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             EventOverride.create(
                 context = proxy.tContext,
                 eventId = "standup",
@@ -210,7 +210,7 @@ class AskMiaCalendarTest {
         val proxy = createMiaProxy(backgroundScope)
         proxy.seedCalendar()
         proxy.seedEvent("e1", "Dentist", "2026-07-16T09:00", "2026-07-16T09:30")
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             RealmSetting.create(
                 context = proxy.tContext,
                 preferenceId = MiaSource.CALENDAR.preference.id,

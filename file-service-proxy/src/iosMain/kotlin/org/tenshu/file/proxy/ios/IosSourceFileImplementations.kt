@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -37,7 +37,7 @@ internal class IosUploadSourceFileImplementation(
 ) : AsyncOperationImplementation {
 
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -55,7 +55,7 @@ internal class IosUploadSourceFileImplementation(
         val result = UploadFileImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
         ).uploadFile(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
             data = reader.readBytes(uri.get()),
@@ -82,7 +82,7 @@ internal class IosReplaceSourceFileImplementation(
 ) : AsyncOperationImplementation {
 
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -95,7 +95,7 @@ internal class IosReplaceSourceFileImplementation(
         val result = UploadFileImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
         ).uploadFile(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
             data = reader.readBytes(uri.get()),

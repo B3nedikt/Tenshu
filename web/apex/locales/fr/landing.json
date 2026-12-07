@@ -347,7 +347,7 @@
       "apple": "Un abonnement souscrit sur l'App Store d'Apple ne peut être résilié que par vous, dans les réglages de votre identifiant Apple. La suppression de votre compte ne le résilie pas.",
       "data": "Vos données synchronisées sur les serveurs de Tenshu sont chiffrées de bout en bout : Tenshu ne peut pas les lire. Lorsque vous supprimez votre compte, leur suppression définitive est programmée à l'issue d'un délai de grâce de 30 jours ; une fois supprimées, elles ne peuvent plus être récupérées, pas même par Tenshu. Si vous vous reconnectez avec le même appareil dans ces 30 jours, vos fichiers sont conservés.",
       "kept": "Conservés : vos factures et la preuve que vous avez accepté les conditions. La loi nous oblige à les garder pendant une durée fixe (environ 10 ans), ils ne sont donc pas supprimés. Ils ne contiennent plus votre adresse e-mail.",
-      "devices": "Non concerné : tout ce qui se trouve sur vos propres appareils, comme les fichiers téléchargés ou disponibles hors ligne. Désinstaller les applications le supprime.",
+      "devices": "Non concerné : tout ce qui se trouve sur vos propres appareils, comme les fichiers téléchargés ou disponibles hors ligne. Sur un téléphone ou une tablette, désinstaller les applications le supprime. Sur un ordinateur, la désinstallation laisse en place les dossiers de Tenshu (son dossier de données et, sous Windows, le dossier « Tenshu Drive » avec vos téléchargements) ; supprimez-les vous-même.",
       "permanent": "La suppression de votre compte est définitive et irréversible."
     },
     "email": {

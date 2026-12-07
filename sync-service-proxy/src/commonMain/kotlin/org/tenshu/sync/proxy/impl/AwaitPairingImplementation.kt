@@ -7,7 +7,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -42,7 +42,7 @@ internal class AwaitPairingImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -65,7 +65,7 @@ internal class AwaitPairingImplementation(
             var consecutiveFailures = 0
             while (attempts < MAX_ATTEMPTS) {
                 val completed = try {
-                    completion.tryComplete(executionContext, pairingSecret, otherDevicePublicKey)
+                    completion.tryComplete(sessionContext, pairingSecret, otherDevicePublicKey)
                 } catch (e: TenshuException) {
                     // ⚠ Terminal, not a blip: a removed identity is refused on every retry.
                     if (e.error is PairingThisDeviceRemovedError) throw e
@@ -77,7 +77,7 @@ internal class AwaitPairingImplementation(
                 }
                 consecutiveFailures = 0
                 if (completed) {
-                    return true.toTBoolean(executionContext.context) as T
+                    return true.toTBoolean(sessionContext.context) as T
                 }
                 pacePoll()
                 attempts++
@@ -85,7 +85,7 @@ internal class AwaitPairingImplementation(
 
             // Budget exhausted — same "timed out" signal the wizard already
             // maps from a `false` GetPairingStatus result.
-            return false.toTBoolean(executionContext.context) as T
+            return false.toTBoolean(sessionContext.context) as T
         } catch (e: CancellationException) {
             // Handle cancelled (UI back-out, or a wire cancel from Drive):
             // burn the in-proxy ephemeral handshake (asset A8). Equivalent to

@@ -199,7 +199,7 @@ internal class LoginRo(
 
 * **Pure vs. Proxy**:
     * Use `PureOperationImplementation` for side-effect-free logic (metadata, calculations).
-    * Use `ProxyOperationImplementation` for logic requiring `ExecutionContext` (Database, Streams).
+    * Use `ProxyOperationImplementation` for logic requiring `SessionContext` (Database, Streams).
 
 ```kotlin
 internal class LoginImplementation(
@@ -207,7 +207,7 @@ internal class LoginImplementation(
 ) : ProxyOperationImplementation {
 
     override fun <T : Data> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,

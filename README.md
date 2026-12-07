@@ -109,9 +109,9 @@ Gradle modules; the tables below are the orientation map, not the full list — 
 | Module             | Purpose                                                                    |
 |--------------------|----------------------------------------------------------------------------|
 | `:core`            | Root interfaces (`Data`, `Composite`, `Service`), schema DSL, type system. |
-| `:core-common`     | DTO base classes, binary serialization & parsing, crypto backends.         |
+| `:core-common`     | DTO base classes, binary serialization & parsing, crypto backends, and the proxy runtime (`SessionContext`, task execution). |
 | `:core-client`     | Client-side request objects (ROs), reactive streams, the chain DSL.       |
-| `:core-proxy`      | Proxy-side execution context, task execution, dependency management.       |
+| `:core-proxy`      | An empty module: the proxy runtime lives in `:core-common` (`proxy/`).      |
 | `:core-paging`     | Paging primitives shared by the client and UI layers.                      |
 | `:core-aidl`       | Android Binder interface definitions.                                      |
 | `:core-test-utils` | Shared test infrastructure.                                                |

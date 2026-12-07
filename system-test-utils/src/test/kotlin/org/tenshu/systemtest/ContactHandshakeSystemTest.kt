@@ -158,14 +158,14 @@ class ContactHandshakeSystemTest {
     ): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = client.executionContext.context,
+                context = client.sessionContext.context,
                 type = TList.ID,
                 relationId = relationId,
             ),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return client.executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return client.sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.stringField(fieldId: String): String? = when (this) {

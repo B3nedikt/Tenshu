@@ -1,7 +1,7 @@
 package org.tenshu.core.common.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.core.TContext
 
@@ -65,13 +65,13 @@ interface PureOperationImplementation : OperationImplementation {
 }
 
 /**
- * Interface for logic that requires the full ExecutionContext (Proxy side).
+ * Interface for logic that requires the full SessionContext (Proxy side).
  * This is the synchronous version, used by default.
  */
 interface SyncOperationImplementation : OperationImplementation {
 
     fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext? = null,
         implementationFactory: OperationImplementationFactory,
         caller: Any? = null,
@@ -85,7 +85,7 @@ interface SyncOperationImplementation : OperationImplementation {
 interface AsyncOperationImplementation : OperationImplementation {
 
     suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext? = null,
         implementationFactory: OperationImplementationFactory,
         caller: Any? = null,

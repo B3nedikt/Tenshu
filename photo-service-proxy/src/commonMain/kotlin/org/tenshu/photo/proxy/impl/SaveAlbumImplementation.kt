@@ -2,7 +2,7 @@ package org.tenshu.photo.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -25,7 +25,7 @@ internal class SaveAlbumImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -35,12 +35,12 @@ internal class SaveAlbumImplementation(
         val name: TString = params.read(SaveAlbum.Params.NAME)
         val coverContentId: TString = params.read(SaveAlbum.Params.COVER_CONTENT_ID)
 
-        val existing = executionContext.allAlbums()
+        val existing = sessionContext.allAlbums()
             .firstOrNull { it.albumId.get() == albumId.get() }
 
-        executionContext.saveData(
+        sessionContext.saveData(
             Album.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 albumId = albumId.get(),
                 name = name.get(),
                 createdAtMs = existing?.createdAt?.get() ?: nowEpochMs(),

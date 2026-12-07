@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncService
@@ -49,7 +49,7 @@ import org.tenshu.sync.common.SyncRelay
  * in the queue for the scheduler to retry on its next tick.
  */
 internal suspend fun flushPendingBlocks(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     syncRelay: SyncRelay,
     /**
      * ⭐ B3 wire spec §11: tags the edges for the wire. This queue is the personal realm's, so a
@@ -64,7 +64,7 @@ internal suspend fun flushPendingBlocks(
 ) {
     val pendingBlocksRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SyncBlock.ID,
             relationId = SyncService.Collections.PENDING_BLOCKS
         ),
@@ -72,7 +72,7 @@ internal suspend fun flushPendingBlocks(
         elementSchemaId = SyncBlock.ID
     )
 
-    val pending = executionContext.database.getArrayData(pendingBlocksRef) ?: return
+    val pending = sessionContext.database.getArrayData(pendingBlocksRef) ?: return
     val queued = pending.toList().map { it as SyncBlock }.map { it to it.blockId.get() }
     val dropped = mutableSetOf<String>()
     for ((block, blockId) in queued) {
@@ -82,17 +82,17 @@ internal suspend fun flushPendingBlocks(
             // CR-2 B3d: the same edges `PushBlock` would send — the emit fixed them from the payload —
             // and CR-2 B4: the revive a refused earlier attempt persisted.
             // ⚠ No realm to tag under: left queued for the scheduler, like any failed push.
-            val edges = propertyTags.wireEdges(block, PendingBlockEdgeStore(executionContext).edgesOf(blockId)) ?: break
+            val edges = propertyTags.wireEdges(block, PendingBlockEdgeStore(sessionContext).edgesOf(blockId)) ?: break
             val outcome = syncRelay.pushEdged(
                 block,
                 edges,
-                PendingBlockReviveStore(executionContext).reviveOf(blockId),
+                PendingBlockReviveStore(sessionContext).reviveOf(blockId),
             )
             if (outcome is PushOutcome.Accepted) {
-                val blockDataId = executionContext.getDataId(block) ?: break
-                executionContext.database.removeFromArray(pendingBlocksRef, blockDataId)
-                PendingBlockEdgeStore(executionContext).delete(blockId)
-                PendingBlockReviveStore(executionContext).delete(blockId)
+                val blockDataId = sessionContext.getDataId(block) ?: break
+                sessionContext.database.removeFromArray(pendingBlocksRef, blockDataId)
+                PendingBlockEdgeStore(sessionContext).delete(blockId)
+                PendingBlockReviveStore(sessionContext).delete(blockId)
                 break
             }
             if (outcome !is PushOutcome.Refused || freedContentResolver == null) break

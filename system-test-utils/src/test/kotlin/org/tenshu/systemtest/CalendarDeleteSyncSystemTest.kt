@@ -249,8 +249,8 @@ class CalendarDeleteSyncSystemTest {
     private lateinit var system: TestSystem
 
     private fun rowOn(client: TestClient, type: String, key: String) =
-        client.executionContext.database.getData(
-            DataId.StringDataId.create(context = client.executionContext.context, type = type, keyValue = key)
+        client.sessionContext.database.getData(
+            DataId.StringDataId.create(context = client.sessionContext.context, type = type, keyValue = key)
         )
 
     /** The precondition: the peer holds every row, so its absence later is the delete's doing. */

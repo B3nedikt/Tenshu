@@ -9,7 +9,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.reference.EntityListReferenceDto
 import org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -31,7 +31,7 @@ internal class DeleteCalendarImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,19 +39,19 @@ internal class DeleteCalendarImplementation(
     ): T {
         val calendarId: TString = params.read(DeleteCalendar.Params.CALENDAR_ID)
 
-        executionContext
+        sessionContext
             .allEvents()
             .filter { it.calendarId.get() == calendarId.get() }
-            .forEach { deleteEventCascade(executionContext, it.eventId.get(), tombstoneEmitter) }
+            .forEach { deleteEventCascade(sessionContext, it.eventId.get(), tombstoneEmitter) }
 
         // ⚠ And any mirror filling it (CX-1b): a mirror left pointing at a deleted calendar would
         // re-create it on the bound device's next refresh — the calendar the user just deleted,
         // back again, with no way to tell why.
-        executionContext.allMirrors()
+        sessionContext.allMirrors()
             .filter { it.calendarId.get() == calendarId.get() }
-            .forEach { executionContext.deleteMirrorRow(it.mirrorId.get(), tombstoneEmitter) }
+            .forEach { sessionContext.deleteMirrorRow(it.mirrorId.get(), tombstoneEmitter) }
 
-        executionContext.deleteRow(Calendar.ID, calendarId.get(), tombstoneEmitter)
+        sessionContext.deleteRow(Calendar.ID, calendarId.get(), tombstoneEmitter)
         return null as T
     }
 }
@@ -64,7 +64,7 @@ internal class DeleteCalendarImplementation(
  * carries its calendar as an id rather than a reference. If this ever matters
  * it wants an index, not a different traversal.
  */
-internal fun ExecutionContext.allEvents(): List<Event> {
+internal fun SessionContext.allEvents(): List<Event> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.EVENTS),

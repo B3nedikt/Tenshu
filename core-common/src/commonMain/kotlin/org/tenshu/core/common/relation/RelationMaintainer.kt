@@ -3,7 +3,7 @@ package org.tenshu.core.common.relation
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.ProxyContext
 import org.tenshu.core.common.proxy.SaveOutcomeAwareDataObserver
@@ -45,7 +45,7 @@ import org.tenshu.core.entity.getDataIdHash
  */
 @OptIn(ExperimentalAtomicApi::class)
 class RelationMaintainer(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /**
      * The relations to maintain, asked on every save and delete. The store-wide copy
      * ([installRelationMaintainer]) reads [ProxyContext.relationRegistry], which is rebuilt when a
@@ -56,8 +56,8 @@ class RelationMaintainer(
 ) : SaveOutcomeAwareDataObserver {
 
     /** Maintains exactly [registry]'s relations, whatever is registered later. */
-    constructor(executionContext: ExecutionContext, registry: RelationRegistry) :
-        this(executionContext, { registry })
+    constructor(sessionContext: SessionContext, registry: RelationRegistry) :
+        this(sessionContext, { registry })
 
     private class Resolved(val registry: RelationRegistry, val specs: Map<String, List<RelationSpec>>)
 
@@ -94,14 +94,14 @@ class RelationMaintainer(
         // including the identity-root type resolution — no per-relation key
         // reader, and no chance of the maintainer keying a row differently from
         // the store that wrote it.
-        val elementId = executionContext.getDataId(data) ?: return
+        val elementId = sessionContext.getDataId(data) ?: return
 
         for (spec in specs) {
             val reference = referenceFor(spec, data) ?: continue
             // Atomic probe-then-repair: two `Dispatchers.Default` workers saving
             // the same entity concurrently could otherwise interleave
             // probe/probe/add/add and leave duplicates in the relation.
-            executionContext.database.transaction {
+            sessionContext.database.transaction {
                 when (memberCount(reference, elementId)) {
                     // Steady state — already a member, exactly once. Nothing to
                     // write: the row itself was saved by the `saveData` that got
@@ -111,7 +111,7 @@ class RelationMaintainer(
                     // `Database.notifyArrayMemberUpdated`) — and one that changed
                     // nothing is not.
                     1 -> if (!redundant) {
-                        executionContext.database.notifyArrayMemberUpdated(
+                        sessionContext.database.notifyArrayMemberUpdated(
                             reference,
                             data,
                             origin,
@@ -122,14 +122,14 @@ class RelationMaintainer(
                     // pair the pre-R2b code did unconditionally — `removeFromArray`
                     // on an absent id rewrites the whole row to produce the row it
                     // just read.
-                    0 -> executionContext.database.addToArray(reference, data)
+                    0 -> sessionContext.database.addToArray(reference, data)
 
                     // Duplicated: historical pollution from the era when two
                     // writers maintained one relation. Rebuild, so convergence to
                     // exactly-one is preserved.
                     else -> {
-                        executionContext.database.removeFromArray(reference, elementId)
-                        executionContext.database.addToArray(reference, data)
+                        sessionContext.database.removeFromArray(reference, elementId)
+                        sessionContext.database.addToArray(reference, data)
                     }
                 }
             }
@@ -146,7 +146,7 @@ class RelationMaintainer(
 
         for (spec in specs) {
             val reference = referenceFor(spec, dataId) ?: continue
-            executionContext.database.removeFromArray(reference, dataId)
+            sessionContext.database.removeFromArray(reference, dataId)
         }
     }
 
@@ -158,13 +158,13 @@ class RelationMaintainer(
     private fun referenceFor(spec: RelationSpec, element: Data): ArrayDatabaseReference? {
         val parent = when (val scope = spec.scope) {
             is RelationScope.Service -> null
-            is RelationScope.EntityField -> scope.parentOf(executionContext, element)
+            is RelationScope.EntityField -> scope.parentOf(sessionContext, element)
                 ?: return null
 
-            is RelationScope.EntityProperty -> scope.parentOf(executionContext, element)
+            is RelationScope.EntityProperty -> scope.parentOf(sessionContext, element)
                 ?: return null
         }
-        return registryOf().referenceFor(spec, executionContext.context, parent)
+        return registryOf().referenceFor(spec, sessionContext.context, parent)
     }
 
     /**
@@ -174,17 +174,17 @@ class RelationMaintainer(
      */
     private fun memberCount(reference: ArrayDatabaseReference, elementId: DataId): Int {
         val hash = elementId.getDataIdHash()
-        executionContext.database.getArrayMemberHashes(reference)
+        sessionContext.database.getArrayMemberHashes(reference)
             ?.let { hashes -> return hashes.count { it == hash } }
-        return executionContext.database.getArrayData(reference)
-            ?.count { executionContext.getDataId(it)?.getDataIdHash() == hash }
+        return sessionContext.database.getArrayData(reference)
+            ?.count { sessionContext.getDataId(it)?.getDataIdHash() == hash }
             ?: 0
     }
 
     private fun specsFor(typeId: String): List<RelationSpec> {
         val registry = registryOf()
         resolved.load()?.takeIf { it.registry === registry }?.specs?.get(typeId)?.let { return it }
-        val schema = executionContext.schemaProvider.getSchema(typeId)
+        val schema = sessionContext.schemaProvider.getSchema(typeId)
         val matches = if (schema == null) {
             emptyList()
         } else {
@@ -205,7 +205,7 @@ class RelationMaintainer(
  * every migrated `init<X>Service()` still calls this and finds that copy, so a save through any
  * session, through the proxy caller, or by ingest reaches exactly one maintainer.
  */
-fun ExecutionContext.installRelationMaintainer() {
+fun SessionContext.installRelationMaintainer() {
     proxy.installRelationMaintainer()
 }
 
@@ -238,7 +238,7 @@ fun ProxyContext.installRelationMaintainer() {
  * "the relation is empty", which is indistinguishable from the truth at the call
  * site and silently wrong.
  */
-fun ExecutionContext.relationReference(relationId: String): ArrayDatabaseReference {
+fun SessionContext.relationReference(relationId: String): ArrayDatabaseReference {
     val spec = relationRegistry.serviceRelationSpec(relationId)
         ?: error(
             "No relation declared for '$relationId'. A service relation is declared on its " +

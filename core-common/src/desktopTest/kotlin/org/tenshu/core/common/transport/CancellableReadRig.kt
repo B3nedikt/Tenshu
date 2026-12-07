@@ -23,7 +23,7 @@ import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.parser.BinarySerializer
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -41,7 +41,7 @@ import kotlin.concurrent.thread
  * Shared fixture for the cancellable-read tests (`core-background-processing.md` §6.2.1).
  *
  * ⚠⚠ The slow read is **synchronous**, the way a real read is: `slow-walk` is a
- * [SyncOperationImplementation] that walks its caller through [ExecutionContext.resolveList] — the
+ * [SyncOperationImplementation] that walks its caller through [SessionContext.resolveList] — the
  * same row seam `GetAll`, a filter and the ordered-window fusion read through — and `slow-step` is a
  * sync op chained step after step. Neither suspends. A suspending stand-in (an `await()` on a
  * deferred) would be stopped by the request job's cancellation alone and pass against a fix whose
@@ -74,14 +74,14 @@ internal class CancellableReadRig(
 
     private inner class SlowWalk : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             try {
-                for (row in executionContext.resolveList(caller)!!) {
+                for (row in sessionContext.resolveList(caller)!!) {
                     walked.incrementAndGet()
                     walking.complete(Unit)
                     Thread.sleep(rowMs)
@@ -97,14 +97,14 @@ internal class CancellableReadRig(
     /** Reads [storedArray] through the real row seam — the store's eager, locked materialisation. */
     private inner class StoredRead : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             walking.complete(Unit)
-            executionContext.getArrayData(storedArray!!)!!.count()
+            sessionContext.getArrayData(storedArray!!)!!.count()
             @Suppress("UNCHECKED_CAST")
             return null as T
         }
@@ -112,7 +112,7 @@ internal class CancellableReadRig(
 
     private inner class SlowStep : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

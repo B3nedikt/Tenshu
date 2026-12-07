@@ -113,10 +113,10 @@ class RoutineDeviceEventSystemTest {
             host.start()
 
             val hubContext = runtime.koin.get<ClientRegistry>()
-                .getExecutionContext(HubRuntime.PACKAGE_NAME)
+                .getSessionContext(HubRuntime.PACKAGE_NAME)
             eventHost = RoutineEventHost(
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-                executionContext = hubContext,
+                sessionContext = hubContext,
                 implementationFactory = hubContext.implementationFactory,
                 source = events,
                 nowEpochMs = { System.currentTimeMillis() },
@@ -181,7 +181,7 @@ class RoutineDeviceEventSystemTest {
 
     private fun hubHasRoutine(runtime: HubRuntime): Boolean = runCatching {
         val context = runtime.koin.get<ClientRegistry>()
-            .getExecutionContext(HubRuntime.PACKAGE_NAME)
+            .getSessionContext(HubRuntime.PACKAGE_NAME)
         context.database.getArrayData(
             org.tenshu.core.common.proxy.ArrayDatabaseReference(
                 arrayId = org.tenshu.core.entity.DataId.RelationDataId.create(

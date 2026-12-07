@@ -205,8 +205,7 @@ does — but it does not fix the roster.
   today's pile and G4 prevents loss; future leaks stay open until §11 or a recurring B0-style run.
 - ⭐ **Inside P3 the work parallelises** (`content-plane-cr2-quorumless.md` §12.5). B0's operations, B1,
   B2 and the independent items can run side by side, and B3 splits into a relay half and a client half
-  once its wire spec is agreed. **Against the other tracks** (A, B and C in `README.md`) all of this
-  runs in parallel: none of them touches the content plane.
+  once its wire spec is agreed.
 
 ⚠ **The standing risk on this track is design outpacing code.** §10 was evaluated and rejected, §11
 is its successor, and the last phase to ship (CR-5) was only verified on hardware on 2026-09-10.

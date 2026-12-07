@@ -407,6 +407,7 @@ body > footer {
 /* The Mac and Web sets' window fills the hero's right column (appPages.ts). */
 @media (min-width: 64rem) {
   .app-hero .hub-stage [data-hub-set="mac"] .hub-device,
+  .app-hero .hub-stage [data-hub-set="linux"] .hub-device,
   .app-hero .hub-stage [data-hub-set="web"] .hub-device {
     width: 100%;
   }

@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.ContentTransferStatus
 import org.tenshu.sync.ContentUploadProgress
@@ -30,7 +30,7 @@ import org.tenshu.sync.SyncService
  * (`isSyncing`, `lastSyncedAtMillis`), whereas a deferred queue is static for as long as the user
  * is away from Wi-Fi.
  */
-fun ExecutionContext.initContentTransferStatus(
+fun SessionContext.initContentTransferStatus(
     scope: CoroutineScope,
     holder: SyncHealthHolder,
 ) {
@@ -95,7 +95,7 @@ private data class ContentTransferFigures(
  * ⚠ Writes on **change only**. A pass publishes many updates — `SyncScheduler` already throttles to
  * one per 500 ms — and each write is a store transaction that wakes every observing client.
  */
-fun ExecutionContext.initContentUploadProgress(
+fun SessionContext.initContentUploadProgress(
     scope: CoroutineScope,
     holder: SyncHealthHolder,
 ) {

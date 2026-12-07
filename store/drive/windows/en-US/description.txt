@@ -13,8 +13,8 @@ WHAT YOU CAN DO
 
 HOW DRIVE KEEPS YOUR FILES PRIVATE
 - Your files are encrypted on your PC before they are uploaded. Tenshu's servers store only encrypted data, and they don't have the keys to read it.
-- File and folder names are encrypted too, except the name of a file you share by link (see below). The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
-- A share link carries its own key, in the part of the link after #k=. Your browser never sends that part to our server, so the server can deliver the file but cannot open it. When you share a file by link, the server stores that file's name, type and size with it.
+- File and folder names are encrypted too. The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
+- A share link carries its own key, in the part of the link after #k=. Your browser never sends that part to our server, so the server can deliver the file but cannot open it. When you share a file by link, the server can tell the file's size, but not its name or type.
 - Without a storage plan, nothing leaves your PC. Your files only go to Tenshu's servers, encrypted, once you pick a storage plan in Tenshu Control.
 
 REQUIREMENTS

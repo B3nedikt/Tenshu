@@ -4,7 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.storage.StorageService
 import org.tenshu.storage.StorageStatus
@@ -23,7 +23,7 @@ import org.tenshu.storage.StorageStatus
  * so the collection runs on [scope]. `StorageStatus` is a local derivation, not a
  * synced primitive — the row never leaves this device's DB.
  */
-fun ExecutionContext.initStorageService(
+fun SessionContext.initStorageService(
     scope: CoroutineScope,
     provider: StorageProvider,
     capacityHolder: StorageCapacityHolder? = null,

@@ -56,7 +56,7 @@ class RestB3WireTest {
 
     private val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry().apply { registerConfig(syncServiceCommonModule) })
     private val context = proxy.tContext
-    private val parser = BinaryParser(proxy.executionContext.schemaProvider, context.dataFactory())
+    private val parser = BinaryParser(proxy.sessionContext.schemaProvider, context.dataFactory())
     private val seen = mutableListOf<HttpRequestData>()
 
     private fun client(status: HttpStatusCode = HttpStatusCode.OK) = HttpClient(

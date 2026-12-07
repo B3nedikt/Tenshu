@@ -218,4 +218,7 @@
     <string name="timeline_place_not_found">Place not found</string>
     <string name="timeline_moment_not_found">Moment not found</string>
     <string name="timeline_trip_not_found">Trip not found</string>
+    <!-- The desktop shell's File menu (timeline-desktop Main.kt), installed on macOS only. -->
+    <string name="timeline_desktop_menu_file">File</string>
+    <string name="timeline_desktop_menu_import">Import Google Timeline…</string>
 </resources>

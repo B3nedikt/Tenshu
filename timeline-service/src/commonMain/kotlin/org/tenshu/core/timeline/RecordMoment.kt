@@ -15,7 +15,7 @@ import org.tenshu.core.trait.TerminalOperation
 
 /**
  * Records (upserts) a [Moment]. Idempotent by [Moment.momentId]. Persists via
- * `ExecutionContext.saveData` on the proxy side → syncs eagerly to every paired device.
+ * `SessionContext.saveData` on the proxy side → syncs eagerly to every paired device.
  * House Rule #3: non-suspend op method returning a `RequestObject`; the async gap is crossed
  * only in this DSL extension via `asTaskInteractor`.
  */

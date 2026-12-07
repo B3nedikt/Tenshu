@@ -9,8 +9,8 @@ import kotlin.test.assertTrue
 /**
  * Which of the shared store's throws a caller that set something up over it may try again after
  * ([RetryableStoreRefusal]) and which is for good ([StoreHandleFenced]). `ClientRegistry` decides
- * by these two types what a failed system session initialisation means
- * (`sync-runtime-process-owner.md`, "As built (P2c)"): a refusal it does not recognise is final
+ * by these two types what a failed attempt at the proxy's initialisation means
+ * (`core-session-proxy-context.md` §14): a refusal it does not recognise is final
  * for the process, and after an admission deferred at a background launch nothing would rebuild.
  */
 class StoreRefusalKindsTest {

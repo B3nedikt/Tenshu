@@ -37,7 +37,7 @@ class EntitlementReaderOwnerChangeTest {
 
         // An entitlement for owner-x is already in the DB (minted/synced last session) —
         // saved before the reader exists, so its observer never sees this write.
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = "owner-x",
@@ -51,7 +51,7 @@ class EntitlementReaderOwnerChangeTest {
 
         // Locked start: the owner is not yet known when the reader seeds.
         var owner: String? = null
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { now },
@@ -65,7 +65,7 @@ class EntitlementReaderOwnerChangeTest {
         // the old observer (entitlement-only) would have ignored it — must re-derive the
         // figures from the already-persisted entitlement.
         owner = "owner-x"
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             SyntheticTestData.Factory.create(proxy.tContext, "post-unlock", 1L),
         )
 
@@ -90,7 +90,7 @@ class EntitlementReaderOwnerChangeTest {
         val provider = EntitlementStorageProvider()
         val now = 5_000L
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = "owner-x",
@@ -103,7 +103,7 @@ class EntitlementReaderOwnerChangeTest {
         )
 
         var owner: String? = null
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { now },
@@ -148,7 +148,7 @@ class EntitlementReaderOwnerChangeTest {
         val provider = EntitlementStorageProvider()
         val now = 5_000L
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = "owner-x",
@@ -163,7 +163,7 @@ class EntitlementReaderOwnerChangeTest {
         // Start UNLOCKED — so the one-shot startup backstop is never armed. This is the real-world
         // shape: the user already unlocked once, and the process keeps running.
         var owner: String? = "owner-x"
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { now },

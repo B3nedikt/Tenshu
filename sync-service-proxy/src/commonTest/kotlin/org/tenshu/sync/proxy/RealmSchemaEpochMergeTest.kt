@@ -49,7 +49,7 @@ class RealmSchemaEpochMergeTest {
         )
 
     private fun merge(a: RealmSchemaEpoch, b: RealmSchemaEpoch): RealmSchemaEpoch =
-        merger.merge(testProxy.executionContext, a, b) as RealmSchemaEpoch
+        merger.merge(testProxy.sessionContext, a, b) as RealmSchemaEpoch
 
     @Test
     fun disjointBumps_union_inBothOrders() {
@@ -138,7 +138,7 @@ class RealmSchemaEpochMergeTest {
         )
         syncManager.initialize("mock phrase")
 
-        proxy.executionContext.initSyncService(syncManager, crypto, registry, platformScheduler = NoOpPlatformScheduler)
+        proxy.sessionContext.initSyncService(syncManager, crypto, registry, platformScheduler = NoOpPlatformScheduler)
 
         assertEquals(
             RealmSchemaEpoch.ID,

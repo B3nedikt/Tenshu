@@ -39,13 +39,13 @@ interface ExternalPropertyWriter : TComponent {
 
     /**
      * Write [value] for the [propertyId] slot of the entity identified
-     * by [targetEntityId]. [executionContext] gives access to the
+     * by [targetEntityId]. [sessionContext] gives access to the
      * local database for any entity-level lookup the writer needs
      * (e.g. resolving a `File`'s path before writing bytes to
      * `FileDatabase`).
      */
     fun write(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
         value: Data
@@ -75,7 +75,7 @@ interface ExternalPropertyWriter : TComponent {
      * for such a property then stays a clean no-op).
      */
     fun resolveExternalPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? = null
@@ -97,7 +97,7 @@ interface ExternalPropertyWriter : TComponent {
      * entity-id-keyed manifest, so mixed populations resolve correctly.
      */
     fun resolveContentId(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? = null
@@ -110,7 +110,7 @@ interface ExternalPropertyWriter : TComponent {
      * was computed once at upload (`file-content-addressing.md` §8.4 one-hash-pass).
      */
     fun resolveContentHash(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? = null
@@ -127,7 +127,7 @@ interface ExternalPropertyWriter : TComponent {
      * dropped (a writer that skips [write]'s invalidation) must answer `null` here.
      */
     fun verifiedCopyRecordPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? = null

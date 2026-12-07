@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.sync.FileSyncPreferences
@@ -27,7 +27,7 @@ import org.tenshu.preference.Setting
  * immediately when set; the keeper covers content arriving later under a
  * `KEEP_OFFLINE` folder rule.
  */
-internal fun ExecutionContext.readFileSyncRuleSet(deviceId: String): SyncRuleSet {
+internal fun SessionContext.readFileSyncRuleSet(deviceId: String): SyncRuleSet {
     // defaultPolicy is stored as the SyncPolicy constant itself (no codec); the
     // overrides value is a PathSyncOverrideSet composite the adapter unwraps.
     val defaultPolicy = readDeviceSettingValue(deviceId, FileSyncPreferences.DefaultPolicy.id)
@@ -49,14 +49,14 @@ internal fun ExecutionContext.readFileSyncRuleSet(deviceId: String): SyncRuleSet
  * some other adapter decodes to `null` and falls back, which for the ceiling means
  * "unlimited": visibly inert rather than a coerced zero that would disable it.
  */
-internal fun ExecutionContext.readLongDeviceSetting(
+internal fun SessionContext.readLongDeviceSetting(
     deviceId: String,
     preferenceId: String,
     fallback: Long,
 ): Long = LongAdapter.fromData(readDeviceSettingValue(deviceId, preferenceId)) ?: fallback
 
 /** The stored polymorphic `value` of the `(deviceId, preferenceId)` row, or null. */
-private fun ExecutionContext.readDeviceSettingValue(deviceId: String, preferenceId: String): Data? {
+private fun SessionContext.readDeviceSettingValue(deviceId: String, preferenceId: String): Data? {
     val dataId = DataId.StringDataId.create(
         context = context,
         type = DeviceSetting.ID,

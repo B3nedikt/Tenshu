@@ -339,7 +339,7 @@ class SyncCatchUpSchedulerTest {
         val f = CatchUpFixture.create(this)
         f.syncManager.realmRelayRegistered = true
         f.forward += Answer.Page(blocks = listOf(f.realBlock()), nextCursor = 10)
-        f.proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
+        f.proxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 if (origin == WriteOrigin.SYNC_INGEST) throw IllegalStateException("scripted: apply fails")
             }
@@ -564,7 +564,7 @@ class SyncCatchUpSchedulerTest {
         val f = caughtUp()
         f.forward += Answer.Page(blocks = listOf(f.realBlock()), nextCursor = 1_001)
         val duringApply = mutableListOf<Boolean?>()
-        f.proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
+        f.proxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 if (origin == WriteOrigin.SYNC_INGEST) duringApply += f.row()
             }

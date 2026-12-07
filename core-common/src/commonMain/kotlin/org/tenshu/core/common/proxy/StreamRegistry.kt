@@ -44,15 +44,15 @@ import org.tenshu.core.schema.isSubtypeOf
  *
  * Part of the decomposition in
  * `docs/adr/0008-execution-context-decomposition.md`: each session's
- * [ExecutionContext] holds a `StreamRegistry` instance, and
- * [ExecutionContext.withEvaluationScope] shares it with per-request derived
+ * [SessionContext] holds a `StreamRegistry` instance, and
+ * [SessionContext.withEvaluationScope] shares it with per-request derived
  * contexts (mirroring the `referenceResolver` propagation).
  *
- * `setDatabaseListener` takes [ExecutionContext] as a parameter because its
+ * `setDatabaseListener` takes [SessionContext] as a parameter because its
  * inner `onUpdate` closure recurses into [evaluateCallstack] (which requires
- * a context), reads through [ExecutionContext.getArrayData] /
- * [ExecutionContext.getDataId], and writes back to
- * [ExecutionContext.clientConnection]. Passing the context as a parameter is
+ * a context), reads through [SessionContext.getArrayData] /
+ * [SessionContext.getDataId], and writes back to
+ * [SessionContext.clientConnection]. Passing the context as a parameter is
  * the same shape resolveProperty uses (ADR 0008) and keeps the registry
  * itself stateless with respect to the context.
  *
@@ -195,14 +195,14 @@ class StreamRegistry {
     val activeStreamCount: StateFlow<Int> = _activeStreamCount.asStateFlow()
 
     suspend fun setDatabaseListener(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         reference: ArrayDatabaseReference,
         executionStack: List<Data>,
         signalOnly: Boolean = false,
     ): Data? {
         // A fresh subscription under this id: nothing the transport held for an earlier one applies.
-        executionContext.clientConnection.forgetStream(streamId)
+        sessionContext.clientConnection.forgetStream(streamId)
         val registration = Any()
 
         // Serialises concurrent listener fires for this stream — without it, two
@@ -218,7 +218,7 @@ class StreamRegistry {
         // Evaluates the stream's chain once, recording every array it reads into [into].
         val evaluate: (into: MutableSet<ArrayDatabaseReference>) -> Data? = { into ->
             into.add(reference)
-            executionContext.referenceResolver.collectingReferences(into = into) {
+            sessionContext.referenceResolver.collectingReferences(into = into) {
                 // Evaluate the deferred stack against the *reference*
                 // (not a pre-materialised list) so a leading
                 // `drop`/`take` prefix hits the window fusion in
@@ -233,26 +233,26 @@ class StreamRegistry {
                 // TenshuException on typed failure. The callers' catch blocks
                 // wrap it into a StreamElement.End error.
                 val value = evaluateCallstack(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     contextData = reference.copy(executionStack = emptyList()),
                     callstack = executionStack,
                     allowDeferring = false
                 )
 
                 if (value is ArrayDatabaseReference) {
-                    executionContext.getArrayData(value)
+                    sessionContext.getArrayData(value)
                         ?.toList()
-                        ?.toTList(executionContext.context)
+                        ?.toTList(sessionContext.context)
                 } else if (value is TList<*>) {
                     value
                 } else {
-                    listOfNotNull<Data>(value).toTList(executionContext.context)
+                    listOfNotNull<Data>(value).toTList(sessionContext.context)
                 }
             }
         }
 
         if (signalOnly) {
-            return setSignalListener(executionContext, streamId, reference, registration, updateMutex, executionStack, evaluate)
+            return setSignalListener(sessionContext, streamId, reference, registration, updateMutex, executionStack, evaluate)
         }
 
         val onUpdate: suspend (Boolean) -> Unit = onUpdate@{ isInitial ->
@@ -268,7 +268,7 @@ class StreamRegistry {
 
                 if (processedDataResult != null) {
                     if (processedDataResult.schema.isSubtypeOf("tenshu/core/error")) {
-                        executionContext.clientConnection.send(endElement(executionContext, streamId, processedDataResult))
+                        sessionContext.clientConnection.send(endElement(sessionContext, streamId, processedDataResult))
                         return@onUpdate
                     }
 
@@ -283,7 +283,7 @@ class StreamRegistry {
                         ?: listOf(processedDataResult)
                     val newItems = rawItems.map { item ->
                         materialisePendingOnDemandProperties(
-                            executionContext,
+                            sessionContext,
                             item as? Data
                         ) ?: item
                     }
@@ -296,27 +296,27 @@ class StreamRegistry {
                     // bookkeeping. A stream ended since the check above must not re-register refs
                     // (a listener nobody would ever remove) — so the check is repeated in here.
                     val oldItems = guarded {
-                        if (!reconcileRefsLocked(executionContext, streamId, registration, allCurrentRefs)) {
+                        if (!reconcileRefsLocked(sessionContext, streamId, registration, allCurrentRefs)) {
                             return@onUpdate
                         }
                         if (isInitial) emptyList() else streamIdToItems[streamId] ?: emptyList()
                     }
 
                     if (isInitial) {
-                        executionContext.clientConnection.send(
+                        sessionContext.clientConnection.send(
                             StreamElementValueDto(
                                 streamId,
-                                executionContext.context.dataFactory().createList<Data>(newItems)
+                                sessionContext.context.dataFactory().createList<Data>(newItems)
                             )
                         )
                     } else {
-                        emitChanges(executionContext, streamId, oldItems, newItems)
+                        emitChanges(sessionContext, streamId, oldItems, newItems)
                     }
                     guarded { if (isLive(streamId, registration)) streamIdToItems[streamId] = newItems }
 
                     // Deferred markers that survived materialisation get a
                     // background resolution + per-row patch.
-                    scheduleDeferredResolutions(executionContext, streamId, newItems)
+                    scheduleDeferredResolutions(sessionContext, streamId, newItems)
                 }
             } catch (e: Throwable) {
                 // If anything fails in the background update, we stop the stream.
@@ -327,7 +327,7 @@ class StreamRegistry {
                 val typedError = typedErrorOf(e)
                 // An ended stream's failure has no subscription left to end — and would end the next.
                 if (isLive(streamId, registration)) {
-                    executionContext.clientConnection.send(endElement(executionContext, streamId, typedError))
+                    sessionContext.clientConnection.send(endElement(sessionContext, streamId, typedError))
                 }
             } finally {
                 updateMutex.unlock()
@@ -342,7 +342,7 @@ class StreamRegistry {
             if (!isLive(streamId, registration)) return@guarded false
             streamIdToRef[streamId] = reference
             streamIdToUpdateCallback[streamId] = onUpdate
-            registerRefForStream(executionContext, streamId, reference)
+            registerRefForStream(sessionContext, streamId, reference)
             _activeStreamCount.update { it + 1 }
             true
         }
@@ -379,7 +379,7 @@ class StreamRegistry {
      * re-reads after it).
      */
     private suspend fun setSignalListener(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         reference: ArrayDatabaseReference,
         registration: Any,
@@ -388,7 +388,7 @@ class StreamRegistry {
         evaluate: (MutableSet<ArrayDatabaseReference>) -> Data?,
     ): Data? {
         val pump = SignalPump(
-            executionContext, streamId, reference.arrayId, registration, updateMutex, evaluate,
+            sessionContext, streamId, reference.arrayId, registration, updateMutex, evaluate,
             viewDependsOnOtherRows = executionStack.any { it.id !in ROW_INDEPENDENT_OPS },
         )
         // Same install contract as the full path (see there).
@@ -397,7 +397,7 @@ class StreamRegistry {
             streamIdToRef[streamId] = reference
             streamIdToPump[streamId] = pump
             pumpsDirty = true
-            registerRefForStream(executionContext, streamId, reference)
+            registerRefForStream(sessionContext, streamId, reference)
             _activeStreamCount.update { it + 1 }
             true
         }
@@ -422,7 +422,7 @@ class StreamRegistry {
      * into the next round.
      */
     private inner class SignalPump(
-        private val executionContext: ExecutionContext,
+        private val sessionContext: SessionContext,
         private val streamId: Long,
         private val rootArrayId: DataId,
         private val registration: Any,
@@ -449,7 +449,7 @@ class StreamRegistry {
             while (true) {
                 val old = pending.load()
                 if (pending.compareAndSet(old, old.withSignal(added, rediscover = viewDependsOnOtherRows))) {
-                    if (!old.running) executionContext.sessionScope.launch { drain() }
+                    if (!old.running) sessionContext.sessionScope.launch { drain() }
                     return
                 }
             }
@@ -468,7 +468,7 @@ class StreamRegistry {
                     val rediscover = taken.rediscover || taken.added.any { mayOpenArrays(it) }
                     if (rediscover && !discover()) return@withLock false
                     if (!isLive(streamId, registration)) return@withLock false
-                    executionContext.clientConnection.send(signalElement())
+                    sessionContext.clientConnection.send(signalElement())
                     true
                 }
                 // Ended (or failed and sent its End): nothing further belongs to this subscription.
@@ -495,12 +495,12 @@ class StreamRegistry {
                     true
                 }
                 result.schema.isSubtypeOf("tenshu/core/error") -> {
-                    executionContext.clientConnection.send(endElement(executionContext, streamId, result))
+                    sessionContext.clientConnection.send(endElement(sessionContext, streamId, result))
                     false
                 }
                 else -> {
                     val all = captured + findDatabaseReferences(result).filterIsInstance<ArrayDatabaseReference>()
-                    val reconciled = guarded { reconcileRefsLocked(executionContext, streamId, registration, all) }
+                    val reconciled = guarded { reconcileRefsLocked(sessionContext, streamId, registration, all) }
                     if (reconciled) shape.store(StreamShape.of(result, all))
                     reconciled
                 }
@@ -509,7 +509,7 @@ class StreamRegistry {
             // As on the full path: a failed evaluation ends the stream.
             e.printStackTrace()
             if (isLive(streamId, registration)) {
-                executionContext.clientConnection.send(endElement(executionContext, streamId, typedErrorOf(e)))
+                sessionContext.clientConnection.send(endElement(sessionContext, streamId, typedErrorOf(e)))
             }
             false
         }
@@ -533,7 +533,7 @@ class StreamRegistry {
             if (seen.followsRelations) return true
             val typeId = typeIdOf(added) ?: return true
             if (typeId !in seen.rowTypes) return true
-            if (hasNestedListFields(typeId, executionContext)) return true
+            if (hasNestedListFields(typeId, sessionContext)) return true
             return findDatabaseReferences(added).isNotEmpty()
         }
 
@@ -594,7 +594,7 @@ class StreamRegistry {
      * would ever remove. ⚠ Under [state] only.
      */
     private fun reconcileRefsLocked(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         registration: Any,
         refs: Set<ArrayDatabaseReference>,
@@ -603,8 +603,8 @@ class StreamRegistry {
         val currentStreamRefs = streamIdToNestedRefs.getOrPut(streamId) { mutableSetOf() }
         val addedRefs = refs - currentStreamRefs
         val removedRefs = currentStreamRefs - refs
-        addedRefs.forEach { registerRefForStream(executionContext, streamId, it) }
-        removedRefs.forEach { unregisterRefForStream(executionContext, streamId, it) }
+        addedRefs.forEach { registerRefForStream(sessionContext, streamId, it) }
+        removedRefs.forEach { unregisterRefForStream(sessionContext, streamId, it) }
         return true
     }
 
@@ -616,15 +616,15 @@ class StreamRegistry {
         else -> InternalErrorDto(internalDetail = e.message)
     }
 
-    private fun endElement(executionContext: ExecutionContext, streamId: Long, error: Data): Data =
-        executionContext.context.dataFactory().createComposite<StreamElement<*>>(
+    private fun endElement(sessionContext: SessionContext, streamId: Long, error: Data): Data =
+        sessionContext.context.dataFactory().createComposite<StreamElement<*>>(
             type = StreamElement.End.ID,
             // Explicit `<Data?>` is load-bearing: without it Kotlin's vararg inference picks the
             // second arg's concrete type for the array element (e.g. `TError[]`), and the
             // `TIntegerDto` returned by `createValue` then fails to store into that typed array at
             // runtime (`java.lang.ArrayStoreException`).
             fields = listOf<Data?>(
-                executionContext.context.dataFactory().createValue("tenshu/core/number/integer", streamId),
+                sessionContext.context.dataFactory().createValue("tenshu/core/number/integer", streamId),
                 error
             )
         )
@@ -646,8 +646,8 @@ class StreamRegistry {
         job.invokeOnCompletion { guarded { if (streamIdToOwnedJob[streamId] === job) streamIdToOwnedJob.remove(streamId) } }
     }
 
-    fun removeDatabaseListener(executionContext: ExecutionContext, streamId: Long) {
-        executionContext.clientConnection.forgetStream(streamId)
+    fun removeDatabaseListener(sessionContext: SessionContext, streamId: Long) {
+        sessionContext.clientConnection.forgetStream(streamId)
         var jobs: List<Job> = emptyList()
         val owned: Job? = guarded { streamIdToOwnedJob.remove(streamId) }
         owned?.cancel()
@@ -657,7 +657,7 @@ class StreamRegistry {
             streamIdToUpdateCallback.remove(streamId)
             if (streamIdToPump.remove(streamId) != null) pumpsDirty = true
             val refs = streamIdToNestedRefs[streamId]?.toList() ?: emptyList()
-            refs.forEach { unregisterRefForStream(executionContext, streamId, it) }
+            refs.forEach { unregisterRefForStream(sessionContext, streamId, it) }
             streamIdToNestedRefs.remove(streamId)
             streamIdToItems.remove(streamId)
             jobs = dropDeferredResolutions(streamId)
@@ -706,7 +706,7 @@ class StreamRegistry {
      * optimisation.
      */
     private fun scheduleDeferredResolutions(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         items: List<Data>,
     ) {
@@ -716,10 +716,10 @@ class StreamRegistry {
                 val marker = value as? PendingDeferredProperty ?: return@entry
                 val key = patchKey(streamId, marker)
                 if (!guarded { inFlightPatchKeys.add(key) }) return@entry
-                val job = executionContext.sessionScope.launch {
+                val job = sessionContext.sessionScope.launch {
                     try {
                         deferredSemaphore.withPermit {
-                            resolveAndPatch(executionContext, streamId, keyRef.get(), marker)
+                            resolveAndPatch(sessionContext, streamId, keyRef.get(), marker)
                         }
                     } finally {
                         guarded { inFlightPatchKeys.remove(key) }
@@ -745,17 +745,17 @@ class StreamRegistry {
      * marker for this property, all under the stream's mutex.
      */
     private suspend fun resolveAndPatch(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         propertyKey: String,
         marker: PendingDeferredProperty,
     ) {
         val resolved: Data? = try {
-            val parentData = executionContext.database.getData(marker.entityId)
-            val typeRef = executionContext.context.schemaProvider()
+            val parentData = sessionContext.database.getData(marker.entityId)
+            val typeRef = sessionContext.context.schemaProvider()
                 .getReference(marker.propertyId.get()) as? DynamicPropertyTypeReference
             if (parentData == null || typeRef == null) null
-            else executionContext.resolveDynamicProperty(
+            else sessionContext.resolveDynamicProperty(
                 data = parentData,
                 propertyReference = typeRef,
                 params = marker.params
@@ -772,7 +772,7 @@ class StreamRegistry {
             val items = guarded { streamIdToItems[streamId] } ?: return
             val targetHash = marker.entityId.getDataIdHash()
             val index = items.indexOfFirst { row ->
-                executionContext.getDataId(row)?.getDataIdHash() == targetHash
+                sessionContext.getDataId(row)?.getDataIdHash() == targetHash
             }
             if (index == -1) return // row removed meanwhile — nothing to patch
 
@@ -788,7 +788,7 @@ class StreamRegistry {
             } else {
                 mergedProperties.remove(propertyKey)
             }
-            val merged = executionContext.context.dataFactory().createEntity<Composite>(
+            val merged = sessionContext.context.dataFactory().createEntity<Composite>(
                 type = row.type.get(),
                 fields = row.fields.mapKeys { it.key.get() },
                 relations = mergedProperties
@@ -796,7 +796,7 @@ class StreamRegistry {
 
             // Write back FIRST so the next diff doesn't re-emit the patched row.
             guarded { streamIdToItems[streamId] = items.toMutableList().also { it[index] = merged } }
-            executionContext.clientConnection.send(StreamElementValueDto(streamId, merged))
+            sessionContext.clientConnection.send(StreamElementValueDto(streamId, merged))
         }
     }
 
@@ -833,26 +833,26 @@ class StreamRegistry {
      *    implementations are not all `hashCode`-consistent enough to put in a set.
      */
     private fun emitChanges(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         oldItems: List<Data>,
         newItems: List<Data>,
     ) {
         val oldByHash = HashMap<Long, Data>(oldItems.size)
         val oldIds = oldItems.map { old ->
-            executionContext.getDataId(old)?.also { id ->
+            sessionContext.getDataId(old)?.also { id ->
                 val hash = id.getDataIdHash()
                 if (hash !in oldByHash) oldByHash[hash] = old
             }
         }
-        val newIds = newItems.map { executionContext.getDataId(it) }
+        val newIds = newItems.map { sessionContext.getDataId(it) }
         val newHashes = HashSet<Long>(newItems.size)
         newIds.forEach { id -> if (id != null) newHashes.add(id.getDataIdHash()) }
 
         // Removed: an old row with an identity that no new row carries.
         oldIds.forEach { oldId ->
             if (oldId != null && oldId.getDataIdHash() !in newHashes) {
-                executionContext.clientConnection.send(StreamElementRemovedDto(streamId, oldId))
+                sessionContext.clientConnection.send(StreamElementRemovedDto(streamId, oldId))
             }
         }
 
@@ -865,14 +865,14 @@ class StreamRegistry {
                 oldItems.find { it == newItem }
             }
             if (oldItem == null || oldItem != newItem) {
-                executionContext.clientConnection.send(StreamElementValueDto(streamId, newItem))
+                sessionContext.clientConnection.send(StreamElementValueDto(streamId, newItem))
             }
         }
     }
 
     /** ⚠ Under [state] only — see the class KDoc. */
     private fun registerRefForStream(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         ref: ArrayDatabaseReference,
     ) {
@@ -884,10 +884,10 @@ class StreamRegistry {
         if (count == 0) {
             // Keep this session's handle so [unregisterRefForStream] removes exactly this
             // registration (multiple sessions may listen on the same array over the shared DB).
-            refToListenerHandle[hash] = executionContext.database.setArrayListener(
+            refToListenerHandle[hash] = sessionContext.database.setArrayListener(
                 reference = ref,
-                onAdded = { added, _ -> triggerUpdate(executionContext, hash, added) },
-                onRemoved = { _, _ -> triggerUpdate(executionContext, hash, added = null) }
+                onAdded = { added, _ -> triggerUpdate(sessionContext, hash, added) },
+                onRemoved = { _, _ -> triggerUpdate(sessionContext, hash, added = null) }
             )
         }
         refToStreamListeners.getOrPut(hash) { mutableSetOf() }.add(streamId)
@@ -898,7 +898,7 @@ class StreamRegistry {
 
     /** ⚠ Under [state] only — see the class KDoc. */
     private fun unregisterRefForStream(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         streamId: Long,
         ref: ArrayDatabaseReference,
     ) {
@@ -912,7 +912,7 @@ class StreamRegistry {
             refToStreamCount[hash] = newCount
             if (newCount == 0) {
                 refToListenerHandle.remove(hash)?.let {
-                    executionContext.database.removeArrayListener(it)
+                    sessionContext.database.removeArrayListener(it)
                 }
             }
         }
@@ -934,7 +934,7 @@ class StreamRegistry {
      * A signal-only stream instead marks its [SignalPump] (lock-free), which launches at most one
      * drain per burst. [added] is the row an add wrote, `null` for a removal.
      */
-    private fun triggerUpdate(executionContext: ExecutionContext, hash: Long, added: Data?) {
+    private fun triggerUpdate(sessionContext: SessionContext, hash: Long, added: Data?) {
         val streamsToUpdate = listenersByArray.load()[hash] ?: return
         val pumps = pumpsByStream.load()
         streamsToUpdate.forEach { streamId: Long ->
@@ -943,7 +943,7 @@ class StreamRegistry {
                 pump.request(added)
                 return@forEach
             }
-            executionContext.sessionScope.launch {
+            sessionContext.sessionScope.launch {
                 guarded { streamIdToUpdateCallback[streamId] }?.invoke(false)
             }
         }

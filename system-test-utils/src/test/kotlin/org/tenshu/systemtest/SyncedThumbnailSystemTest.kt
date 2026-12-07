@@ -5,7 +5,7 @@ import app.tenshu.timeline.data.TimelineProjectionRepository
 import kotlinx.coroutines.runBlocking
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -248,7 +248,7 @@ class SyncedThumbnailSystemTest {
         // The entity propagates first (File is Syncable(Eager)).
         system.syncUntil("the host's File row for the photo reached the joiner") {
             val dataId = DataId.StringDataId.create(type = File.ID, keyValue = path)
-            joiner.executionContext.database.getData(dataId) != null
+            joiner.sessionContext.database.getData(dataId) != null
         }
 
         return HostWithPhoto(host, joiner, path)
@@ -346,7 +346,7 @@ class SyncedThumbnailSystemTest {
                 .uploadFile("/", "second.png", pngBytes(width = 2600, height = 1950))
                 .valueOrFail("host uploadFile($second)")
             system.syncUntil("the host's second File row reached the joiner") {
-                joiner.executionContext.database
+                joiner.sessionContext.database
                     .getData(DataId.StringDataId.create(type = File.ID, keyValue = second)) != null
             }
             val secondReads = TenshuPhotosRepository(joiner.tenshuClient, reachability = null /* test: no reachability engine */)
@@ -496,7 +496,7 @@ class SyncedThumbnailSystemTest {
     /** A host `GetPreview` that renders every size but the hero rung's, as a pre-T-1 upload did. */
     private class NeverRendersTheHeroSize(private val delegate: SyncOperationImplementation) : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -506,7 +506,7 @@ class SyncedThumbnailSystemTest {
             val edge = (params?.get(GetPreview.Params.WIDTH) as? TInteger)?.get()?.toInt()
             @Suppress("UNCHECKED_CAST")
             if (mint && edge == GetStoredThumbnail.XLARGE_PX) return null as T
-            return delegate.execute(executionContext, operationContext, implementationFactory, caller, params)
+            return delegate.execute(sessionContext, operationContext, implementationFactory, caller, params)
         }
     }
 

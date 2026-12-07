@@ -85,8 +85,8 @@ class DuplicatesBoundedReadTest {
                     ?: fileServiceProxyImplementationFactory(id, p.fileDatabase)
             },
         ).also {
-            it.executionContext.initPhotoService()
-            it.executionContext.initFileService()
+            it.sessionContext.initPhotoService()
+            it.sessionContext.initFileService()
         }
         replies = ReplySizes.measure(proxy)
         val client = DefaultTenshuClient(
@@ -158,7 +158,7 @@ class DuplicatesBoundedReadTest {
         )
         assertEquals(
             0,
-            proxy.executionContext.streamRegistry.activeStreamCount.value,
+            proxy.sessionContext.streamRegistry.activeStreamCount.value,
             "Duplicates subscribed a whole-realm stream",
         )
     }

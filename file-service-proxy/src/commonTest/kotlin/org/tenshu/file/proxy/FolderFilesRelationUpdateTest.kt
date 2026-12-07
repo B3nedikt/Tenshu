@@ -43,7 +43,7 @@ class FolderFilesRelationUpdateTest {
     @Test
     fun aReSavedFileKeepsItsSlotInTheFolder() = runTest {
         val proxy = createFileProxy(backgroundScope)
-        val ec = proxy.executionContext
+        val ec = proxy.sessionContext
 
         createFolder(proxy, "/W")
         createFolder(proxy, "/W/a")
@@ -66,7 +66,7 @@ class FolderFilesRelationUpdateTest {
     @Test
     fun aReSavedFileNowTellsOpenListings() = runTest {
         val proxy = createFileProxy(backgroundScope)
-        val ec = proxy.executionContext
+        val ec = proxy.sessionContext
 
         createFolder(proxy, "/W")
         ec.saveData(sizedFile(proxy, "/W/f.txt", size = 1))
@@ -97,7 +97,7 @@ class FolderFilesRelationUpdateTest {
     @Test
     fun aByteIdenticalReSaveTellsNobody() = runTest {
         val proxy = createFileProxy(backgroundScope)
-        val ec = proxy.executionContext
+        val ec = proxy.sessionContext
 
         createFolder(proxy, "/W")
         ec.saveData(sizedFile(proxy, "/W/f.txt", size = 1))
@@ -117,7 +117,7 @@ class FolderFilesRelationUpdateTest {
     // --- fixtures ---------------------------------------------------------
 
     private suspend fun createFolder(proxy: org.tenshu.core.common.TestProxy, path: String) {
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString(proxy.tContext)),
@@ -148,7 +148,7 @@ class FolderFilesRelationUpdateTest {
         )
 
     private fun pathsIn(proxy: org.tenshu.core.common.TestProxy, folderPath: String): List<String> =
-        proxy.executionContext.database.getArrayData(filesRef(proxy, folderPath))
+        proxy.sessionContext.database.getArrayData(filesRef(proxy, folderPath))
             ?.map { (it as Entity<*>).getFieldValue<TString>(File.Field.PATH).get() }
             ?.toList()
             ?: emptyList()

@@ -32,14 +32,14 @@ class PreferenceConstantValueRoundTripTest {
             schemaRegistry = createFileTestRegistry().apply {
                 registerConfig(preferenceServiceCommonModule)
             }
-        ).apply { executionContext.initFileService() }
+        ).apply { sessionContext.initFileService() }
 
     @Test
     fun constantRoundTripsThroughDeviceSettingValue() {
         val proxy = proxy()
         val ctx = proxy.tContext
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<DeviceSetting>(
                 context = ctx,
                 composite = DeviceSetting.create(
@@ -51,7 +51,7 @@ class PreferenceConstantValueRoundTripTest {
             )
         )
 
-        val stored = proxy.executionContext.database.getData(
+        val stored = proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = ctx,
                 type = DeviceSetting.ID,

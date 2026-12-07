@@ -17,7 +17,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -100,11 +100,11 @@ class ContentEntitlementRefusalDrainTest {
         }
 
         fun observer(gateOpen: Boolean = true) = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = TombstoneRegistry(
-                proxy.executionContext,
+                proxy.sessionContext,
                 wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             ),
             contentBlobStore = personal,
@@ -115,10 +115,10 @@ class ContentEntitlementRefusalDrainTest {
         )
 
         fun scheduler(scope: CoroutineScope, observer: SyncObserver, relay: SyncRelay? = null) = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             syncProcessor = SyncProcessor(
-                executionContext = proxy.executionContext,
+                sessionContext = proxy.sessionContext,
                 syncManager = syncManager,
                 cryptoManager = crypto,
                 wireIdResolver = WireIdResolver(syncManager),
@@ -147,7 +147,7 @@ class ContentEntitlementRefusalDrainTest {
             response: (org.tenshu.core.core.TContext) -> Data,
         ) = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -155,7 +155,7 @@ class ContentEntitlementRefusalDrainTest {
             ): T {
                 check(relayUp()) { "relay unreachable" }
                 @Suppress("UNCHECKED_CAST")
-                return response(executionContext.context) as T
+                return response(sessionContext.context) as T
             }
         }
 
@@ -180,7 +180,7 @@ class ContentEntitlementRefusalDrainTest {
 
         suspend fun journalFiles(count: Int) = journal((0 until count).map { "photo-$it" })
 
-        fun journalSize(): Int = proxy.executionContext.database.getArrayData(
+        fun journalSize(): Int = proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext,

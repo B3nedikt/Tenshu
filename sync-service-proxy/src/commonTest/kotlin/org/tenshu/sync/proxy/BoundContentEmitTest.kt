@@ -9,7 +9,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.util.wholeFileHashOf
@@ -50,10 +50,10 @@ class BoundContentEmitTest {
         var contentHash: String? = null
         var path: String? = null
         override fun supports(propertyId: String): Boolean = true
-        override fun write(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
-        override fun resolveExternalPath(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) = path
-        override fun resolveContentId(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) = contentId
-        override fun resolveContentHash(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) = contentHash
+        override fun write(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
+        override fun resolveExternalPath(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) = path
+        override fun resolveContentId(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) = contentId
+        override fun resolveContentHash(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) = contentHash
     }
 
     private class Harness(
@@ -82,7 +82,7 @@ class BoundContentEmitTest {
         }
 
         fun journal(): List<PendingContentEmit> =
-            proxy.executionContext.database.getArrayData(
+            proxy.sessionContext.database.getArrayData(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
                         context = proxy.tContext,
@@ -110,10 +110,10 @@ class BoundContentEmitTest {
         val sink = InMemoryContentBlobStore(proxy.tContext)
         lateinit var harness: Harness
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = proxy.tContext.syncCryptoManager(),
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = sink,
             fileDatabase = files,
             contentGate = SyncGate { harness.gateOpen },

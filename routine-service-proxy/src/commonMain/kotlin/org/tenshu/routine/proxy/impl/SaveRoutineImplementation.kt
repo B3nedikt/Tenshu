@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -38,7 +38,7 @@ internal class SaveRoutineImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -52,7 +52,7 @@ internal class SaveRoutineImplementation(
         val homeLatE5: TInteger = params.read(SaveRoutine.Params.HOME_LAT_E5)
         val homeLonE5: TInteger = params.read(SaveRoutine.Params.HOME_LON_E5)
 
-        val context = executionContext.context
+        val context = sessionContext.context
 
         if (name.get().isBlank()) {
             throw TenshuException(GenericError.create(context, "A routine needs a name"))
@@ -72,7 +72,7 @@ internal class SaveRoutineImplementation(
             )
         }
 
-        val existing = executionContext.database.getData(
+        val existing = sessionContext.database.getData(
             DataId.StringDataId.create(context = context, type = Routine.ID, keyValue = routineId.get())
         ) as? Routine
 
@@ -97,7 +97,7 @@ internal class SaveRoutineImplementation(
             extras = existing?.extras,
         )
 
-        executionContext.saveData(saved)
+        sessionContext.saveData(saved)
 
         return null as T
     }

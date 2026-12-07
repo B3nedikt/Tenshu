@@ -10,7 +10,7 @@ import kotlin.test.assertNotNull
  * `Database` can't be constructed, every SystemTest fails for the same reason
  * and the failure mode is opaque.
  *
- * `executionContext` resolution forces `platformProxyInitialization` to run,
+ * `sessionContext` resolution forces `platformProxyInitialization` to run,
  * which hits initFileService / initIdentityService / initSyncService.
  */
 class TestClientGraphResolutionTest {
@@ -24,7 +24,7 @@ class TestClientGraphResolutionTest {
             assertNotNull(device.database)
             assertNotNull(device.proxyGateway)
             assertNotNull(device.syncManager)
-            assertNotNull(device.executionContext)
+            assertNotNull(device.sessionContext)
         } finally {
             system.shutdown()
         }

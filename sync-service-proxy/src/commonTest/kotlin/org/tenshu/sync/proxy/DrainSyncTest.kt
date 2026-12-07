@@ -46,7 +46,7 @@ class DrainSyncTest {
             },
         ).apply { schemaRegistry.registerConfig(syncServiceCommonModule) }
 
-        proxy.executionContext.executeAsync<Data>(operationId = DrainSync.ID, caller = null)
+        proxy.sessionContext.executeAsync<Data>(operationId = DrainSync.ID, caller = null)
 
         assertEquals(1, drained[0], "dispatching DrainSync.ID must run the drain once")
     }

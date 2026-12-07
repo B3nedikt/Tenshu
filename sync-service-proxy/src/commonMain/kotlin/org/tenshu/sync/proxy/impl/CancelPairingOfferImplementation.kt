@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -17,7 +17,7 @@ internal class CancelPairingOfferImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -25,6 +25,6 @@ internal class CancelPairingOfferImplementation(
     ): T {
         val hash = (params?.get(CancelPairingOffer.Params.PAIRING_SECRET_HASH) as TString).get()
         syncManager.clearOfferSession(hash)
-        return true.toTBoolean(executionContext.context) as T
+        return true.toTBoolean(sessionContext.context) as T
     }
 }

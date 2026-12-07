@@ -6,7 +6,7 @@ import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.isActive
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 
 /**
  * Process-wide handle to the **one** sync engine, so a second client session reuses it instead of
@@ -15,7 +15,7 @@ import org.tenshu.core.common.proxy.ExecutionContext
  *
  * ## What was wrong
  *
- * `ClientRegistry` mints one `ExecutionContext` per **client app** and runs the platform
+ * `ClientRegistry` mints one `SessionContext` per **client app** and runs the platform
  * initialisation on each, so `initSyncService` ran once per connected app: seven first-party apps
  * meant seven `SyncScheduler`s polling, draining and pulling in one Control process, seven
  * `SyncHealthHolder`s publishing into the *same* single-row status relations, and — since the
@@ -37,9 +37,9 @@ import org.tenshu.core.common.proxy.ExecutionContext
 class SyncEngineHolder {
 
     /**
-     * The one runtime, or `null` until the context that owns the process's work builds it. Set by
-     * `initSyncService` and read by every later session. Set again only to replace a dead one that
-     * a system session built ([checkMayBuild]).
+     * The one runtime, or `null` until the proxy's initialisation builds it on the proxy caller.
+     * Set by `initSyncService`. Set again only to replace a dead one the proxy caller built
+     * ([checkMayBuild]).
      */
     var engine: SyncEngine? = null
 
@@ -57,37 +57,26 @@ class SyncEngineHolder {
      * Throws unless [context] may build this holder's runtime. Call under [electing], with no live
      * runtime published.
      *
-     * - The context must own the process's work (`ExecutionContext.ownsProcessWork`): on a host that
-     *   mints a system session, that session alone. `ClientRegistry.systemContext` initialises it
-     *   before any client's hook can get here, so an app's session reaching the build means that
-     *   ordering broke, or the system session's own initialisation threw before this call.
-     * - A runtime already published, and dead, is replaced only if a system session built it. Its
-     *   context is torn down while the graph lives in one case: its initialisation was refused by
-     *   the store for now, and the next request mints it again (`ClientRegistry.systemContext`). No
-     *   client session is minted while there is no system session, so nothing outlived that
-     *   runtime holding its registries. ⚠⚠ Reached on iOS Control: not dead code.
-     * - A dead runtime an app's session built is never replaced. That session ended while the graph
-     *   lives, so other sessions may hold that runtime's tombstone registry and session list, and
-     *   the strand pass of a new runtime could ask neither of them about a save under way. No
-     *   production host reaches it: a route-1 graph has one session, which ends with the graph and
-     *   its holder. ⚠ That includes iOS Control after a fence, whose client contexts own the
-     *   process's work: if the store served again, against its contract, and the client that built
-     *   the runtime then ended, the next client is refused here and its session stays published
-     *   with no sync observer. The fence being for good is what keeps that unreachable.
+     * - No runtime published: any context may build. In production that is the proxy caller, inside
+     *   the proxy's initialisation (`core-session-proxy-context.md` SC-D6); no host's session hook
+     *   builds one.
+     * - A runtime already published, and dead, is replaced only if the proxy caller built it
+     *   ([ClientRegistry.SYSTEM_CLIENT_ID]). It is dead while the graph lives in one case: an attempt
+     *   at the proxy's initialisation built it and then failed (the store refused it for now), so the
+     *   attempt's scope was cancelled and the next attempt builds again. No session is minted before
+     *   an attempt succeeds, so nothing outlived that runtime holding its registries.
+     *   ⚠⚠ Reached on iOS Control: not dead code.
+     * - A dead runtime an app's session built (a test wiring, or a host that calls `initSyncService`
+     *   from a session) is never replaced. That session ended while the graph lives, so other sessions
+     *   may hold that runtime's tombstone registry and session list, and the strand pass of a new
+     *   runtime could ask neither of them about a save under way.
      */
-    fun checkMayBuild(context: ExecutionContext) {
-        val published = engine
-        check(context.ownsProcessWork) {
-            "initSyncService: the sync engine of this process belongs to the proxy's system session, and " +
-                "session '${context.clientId}' reached the build with " +
-                (if (published == null) "no runtime published" else "the published runtime dead") +
-                ". Refusing to build one on an app's session."
-        }
-        if (published == null) return
+    fun checkMayBuild(context: SessionContext) {
+        val published = engine ?: return
         check(published.builderClientId == ClientRegistry.SYSTEM_CLIENT_ID) {
             "initSyncService: the sync engine built on session '${published.builderClientId}' is dead, and " +
-                "session '${context.clientId}' reached the build. A runtime is replaced only after the system " +
-                "session that built it was torn down; refusing to replace one an app's session built."
+                "session '${context.clientId}' reached the build. A runtime is replaced only when the proxy " +
+                "caller built it; refusing to replace one an app's session built."
         }
         println("SyncProxy -> the sync engine built on session '${published.builderClientId}' is dead; rebuilding it on session '${context.clientId}'")
     }
@@ -102,10 +91,10 @@ class SyncEngineHolder {
      * tick (a forced "Upload over cellular" read *Waiting for Wi-Fi* for the whole upload), each with
      * its own emit-key table. `SyncEngineElectionConcurrencyTest` pins it.
      *
-     * On a host that mints a system session the registry's mint lock already serialises the build
-     * (`ClientRegistry.systemContext`), and every client's hook reads [engine] after it. This lock
-     * is what a host without one has: its sessions' hooks run concurrently, and it is also what
-     * makes [engine] as published visible to them.
+     * The registry's attempt lock already serialises the build in production (it runs once, in the
+     * proxy's initialisation). This lock is what a caller outside that has (tests, a wiring that
+     * builds from sessions, whose hooks run concurrently), and it is also what makes [engine] as
+     * published visible to them.
      *
      * Safe to block on: the build takes no lock of its own before the database's, and nothing that
      * holds the database lock mints a session. ⚠ Reentrant so that a nested election on the same
@@ -139,16 +128,15 @@ class SyncEngine(
      */
     private val scope: CoroutineScope,
     /**
-     * `ExecutionContext.clientId` of the context the runtime was built on, whose observers its
-     * ingest writes fire: `ClientRegistry.SYSTEM_CLIENT_ID` on a host that mints a system
-     * session, otherwise the app whose session initialised first. `null` for a context minted
-     * outside a registry.
+     * `SessionContext.clientId` of the context the runtime was built on:
+     * `ClientRegistry.SYSTEM_CLIENT_ID` for the proxy caller, which is every host's. `null` for a
+     * context minted outside a registry.
      */
     val builderClientId: String? = null,
 ) {
     /**
      * Whether this runtime is still running. A dead one is never handed to a session: its scheduler
-     * no longer ticks. Only a system session minted again replaces it ([SyncEngineHolder.checkMayBuild]).
+     * no longer ticks. Only the proxy's next attempt replaces it ([SyncEngineHolder.checkMayBuild]).
      */
     fun isAlive(): Boolean = scope.isActive
 }

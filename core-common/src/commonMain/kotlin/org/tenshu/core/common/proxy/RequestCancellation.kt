@@ -14,7 +14,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * window fusion are plain loops over a row `Sequence`, so a cancelled `Job` let the walk run to the
  * last row and the reply still be serialised — measured on a device as a cancelled feed page whose
  * answer arrived 1.9–8.2 s after its caller had gone (`photos-app.md` §37). [checkpoint] is called
- * per row (the [ExecutionContext] row seams) and per chain step (`evaluateCallstack`), so the walk
+ * per row (the [SessionContext] row seams) and per chain step (`evaluateCallstack`), so the walk
  * stops within one row of the cancel.
  *
  * Tripped by one of two things, never by the request merely ending:
@@ -25,7 +25,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * - [observed] being cancelled — the in-process case, where the job *is* the caller's
  *   (`LocalTaskExecutor.executeAsyncCancellableRead`): there is no other party to cancel it.
  *
- * ⚠⚠ [disarm] is what makes it safe to hang off a per-request [ExecutionContext]. That context can
+ * ⚠⚠ [disarm] is what makes it safe to hang off a per-request [SessionContext]. That context can
  * outlive its request — a stream subscribed through it re-evaluates on it at every later store
  * change — and an armed checkpoint there would throw into a listener long after the read it
  * belonged to had finished. Every owner disarms in `finally`.

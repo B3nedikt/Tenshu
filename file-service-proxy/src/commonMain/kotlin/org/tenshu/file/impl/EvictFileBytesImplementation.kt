@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -47,7 +47,7 @@ internal class EvictFileBytesImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -60,14 +60,14 @@ internal class EvictFileBytesImplementation(
         // empty file, or one whose path no longer sizes), which is precisely the row this spares.
         // Same call as the sweep's guard in [OfflineKeeperImplementation]; keep the two in step.
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = path.get(),
         )
         if (syncBlockEmitterHolder?.fileContentEmitter?.hasQueuedContentFor(dataId, File.FileDataProperty.id) == true) {
             throw TenshuException(
                 ContentPinnedError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "${path.get()} has not finished uploading — the relay has never seen " +
                         "these bytes, so evicting them would destroy the only copy",
                 )

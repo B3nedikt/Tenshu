@@ -119,7 +119,7 @@ class EvaluateCallstackWindowFusionTest {
         val ref = populateArray(names = (0 until 10).map { "item$it" })
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(dropOp(3), takeOp(4)),
             allowDeferring = false,
@@ -135,7 +135,7 @@ class EvaluateCallstackWindowFusionTest {
         val ref = populateArray(names = listOf("a", "b", "c"))
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(dropOp(5), takeOp(4)),
             allowDeferring = false,
@@ -149,7 +149,7 @@ class EvaluateCallstackWindowFusionTest {
         val ref = populateArray(names = listOf("a", "b", "c", "d", "e"))
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(dropOp(3), takeOp(4)),
             allowDeferring = false,
@@ -163,7 +163,7 @@ class EvaluateCallstackWindowFusionTest {
         val ref = populateArray(names = listOf("a", "b", "c"))
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(dropOp(1), takeOp(1)),
             allowDeferring = true,
@@ -188,7 +188,7 @@ class EvaluateCallstackWindowFusionTest {
         val identityOpSchema = operationSchema(id = "test/identity")
         testProxy.additionalImplementations["test/identity"] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -204,7 +204,7 @@ class EvaluateCallstackWindowFusionTest {
         })
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 OperationDto(params = emptyMap(), schema = identityOpSchema),
@@ -224,9 +224,9 @@ class EvaluateCallstackWindowFusionTest {
         val ref = populateArray(names = listOf("a", "b", "c"))
         val collected = mutableSetOf<ArrayDatabaseReference>()
 
-        testProxy.executionContext.referenceResolver.collectingReferences(collected) {
+        testProxy.sessionContext.referenceResolver.collectingReferences(collected) {
             evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = ref,
                 callstack = listOf(dropOp(1), takeOp(1)),
                 allowDeferring = false,
@@ -252,7 +252,7 @@ class EvaluateCallstackWindowFusionTest {
         val ref = populateArray(names = (0 until 7).map { "item$it" })
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 OperationDto(
@@ -274,7 +274,7 @@ class EvaluateCallstackWindowFusionTest {
         }
         val list = items.toTList(testProxy.tContext)
 
-        val result = testProxy.executionContext.execute<Data>(
+        val result = testProxy.sessionContext.execute<Data>(
             operationId = org.tenshu.core.collection.list.Count.ID,
             caller = list,
             params = emptyMap(),
@@ -300,7 +300,7 @@ class EvaluateCallstackWindowFusionTest {
         onExecute: () -> Unit,
     ) = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -308,7 +308,7 @@ class EvaluateCallstackWindowFusionTest {
         ): T {
             onExecute()
             return delegate.execute(
-                executionContext, operationContext, implementationFactory, caller, params,
+                sessionContext, operationContext, implementationFactory, caller, params,
             )
         }
     }

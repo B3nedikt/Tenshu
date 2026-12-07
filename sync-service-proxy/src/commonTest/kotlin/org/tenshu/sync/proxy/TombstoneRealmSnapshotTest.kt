@@ -58,7 +58,7 @@ class TombstoneRealmSnapshotTest {
         )
 
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = stampingRealm,
             cryptoManager = crypto,
             wireIdResolver = WireIdResolver(namingRealm),
@@ -89,7 +89,7 @@ class TombstoneRealmSnapshotTest {
     }
 
     private fun TestProxy.queuedTombstones(): List<DeleteBlock> =
-        executionContext.database.getArrayData(
+        sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = tContext,

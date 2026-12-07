@@ -5,7 +5,7 @@ import org.tenshu.core.GenericError
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -46,13 +46,13 @@ internal class ApprovePairingOfferImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        val ctx = executionContext.context
+        val ctx = sessionContext.context
         val hash = (params?.get(ApprovePairingOffer.Params.PAIRING_SECRET_HASH) as TString).get()
         val session = syncManager.getResponderSession(hash) ?: throw TenshuException(
             PairingFailedError.create(ctx, PairingFailure.NoPendingOffer),
@@ -127,7 +127,7 @@ internal class ApprovePairingOfferImplementation(
                 .reregisterThisDevice(
                     admitted.masterKeyPair,
                     // §5b R6b: an A1 re-registration records its re-admission, at the relay's stamp.
-                    onReadmitted = org.tenshu.sync.proxy.DeviceRecords(executionContext, syncManager, cryptoManager)
+                    onReadmitted = org.tenshu.sync.proxy.DeviceRecords(sessionContext, syncManager, cryptoManager)
                         .readmitSelf(admitted.masterKeyPair),
                 )
             result = postResponse()
@@ -171,11 +171,11 @@ internal class ApprovePairingOfferImplementation(
             // cannot resolve the target's own AdmissionKeyAnnouncement).
             admissionPublicKey = admitted.admissionPublicKey,
         )
-        executionContext.saveData(offererDevice)
+        sessionContext.saveData(offererDevice)
 
         // Flush pending blocks so the offerer's first /sync/changes pull sees this + any
         // undrained genesis Device block (same timing rationale as ApprovePairingRequest).
-        flushPendingBlocks(executionContext, relay, ContentPropertyTagger(syncManager), freedContentResolver())
+        flushPendingBlocks(sessionContext, relay, ContentPropertyTagger(syncManager), freedContentResolver())
 
         syncManager.clearResponderSession(hash)
         return true.toTBoolean(ctx) as T

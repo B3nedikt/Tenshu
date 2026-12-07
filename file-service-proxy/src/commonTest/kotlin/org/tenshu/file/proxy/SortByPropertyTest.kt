@@ -44,7 +44,7 @@ class SortByPropertyTest {
             file("/c", 200L),
         ).toTList(ctx)
 
-        val result = proxy.executionContext.execute<Data>(
+        val result = proxy.sessionContext.execute<Data>(
             operationId = SortBy.ID,
             caller = caller,
             params = mapOf(
@@ -72,7 +72,7 @@ class SortByPropertyTest {
             set(File.Size, 0L)
         }
 
-        val result = proxy.executionContext.execute<Data>(
+        val result = proxy.sessionContext.execute<Data>(
             operationId = SortBy.ID,
             caller = listOf(withoutKey, withKey).toTList(ctx),
             params = mapOf(
@@ -106,7 +106,7 @@ class SortByPropertyTest {
             file("/c", size = 5L, lastModified = 200L),
         ).toTList(ctx)
 
-        val result = proxy.executionContext.execute<Data>(
+        val result = proxy.sessionContext.execute<Data>(
             operationId = SortBy.ID,
             caller = caller,
             params = mapOf(

@@ -41,7 +41,7 @@ class StartMediaIndexPassTest {
     /** A source whose bytes never arrive, so a started pass stays visibly in flight. */
     private class GatedSource(private val gate: CompletableDeferred<Unit>) : MediaSource {
         var reads = 0
-        override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
+        override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
             listOf(
                 IndexableMedia("/photos/a.jpg") {
                     reads++
@@ -93,7 +93,7 @@ class StartMediaIndexPassTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -123,7 +123,7 @@ class StartMediaIndexPassTest {
     }
 
     private suspend fun start(proxy: TestProxy) {
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = StartMediaIndexPass.ID,
             caller = null,
         )

@@ -46,7 +46,7 @@ class AskMiaActionOfferTest {
 
     /** One realm in which all three actions resolve: a device, a routine, a writable calendar. */
     private fun TestProxy.seedEverythingAnActionNeeds() {
-        executionContext.saveData(
+        sessionContext.saveData(
             HomeDevice.create(
                 context = tContext,
                 deviceId = "d1",
@@ -57,7 +57,7 @@ class AskMiaActionOfferTest {
                 joinedAtEpochMs = 1L,
             )
         )
-        executionContext.saveData(
+        sessionContext.saveData(
             Routine.create(
                 context = tContext,
                 routineId = "r1",
@@ -71,10 +71,10 @@ class AskMiaActionOfferTest {
                 programVersion = 1L,
             )
         )
-        executionContext.saveData(
+        sessionContext.saveData(
             Calendar.create(context = tContext, calendarId = "cal-1", name = "Personal", colorArgb = 0)
         )
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = CalendarPreferences.DefaultCalendarId.id,

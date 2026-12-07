@@ -118,7 +118,7 @@ class MomentSliceRowMaxSharedReplicaTest {
         val store = sqliteStore() // on the test's thread: `installAtLaunch` is main-only
         assertTrue(bytes.size > ReplicaLimits().rowMaxBytes, "the slice must be over ROW_MAX: ${bytes.size}")
         val proxy = createTimelineProxy(objectStore = store, lock = store.databaseLock)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val created = MomentSliceSnapshotProducer().applySlice(
             ctx,
@@ -142,7 +142,7 @@ class MomentSliceRowMaxSharedReplicaTest {
         // slice's bytes inlined into one row, is refused at this size.
         val store = sqliteStore()
         val proxy = createTimelineProxy(objectStore = store, lock = store.databaseLock)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         assertFailsWith<RowTooLarge> {
             ctx.saveData(
                 Moment.create(

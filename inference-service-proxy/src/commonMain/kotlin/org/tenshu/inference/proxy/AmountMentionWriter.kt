@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.money.Amount
@@ -42,9 +42,9 @@ class AmountMentionWriter(
     val stampSuffix: String get() = "+${AmountRules.ID}${AmountRules.VERSION}+${DocumentDates.ID}${DocumentDates.VERSION}"
 
     /** One pass's view of the mention rows, read once and kept current as it writes. */
-    fun session(executionContext: ExecutionContext): Session = Session(executionContext)
+    fun session(sessionContext: SessionContext): Session = Session(sessionContext)
 
-    inner class Session internal constructor(private val executionContext: ExecutionContext) {
+    inner class Session internal constructor(private val sessionContext: SessionContext) {
 
         /** contentId → the keys of its rows. ⚠ Read on first use, never per document: see the class note. */
         private val byContent: MutableMap<String, MutableSet<String>> by lazy { readAll() }
@@ -64,7 +64,7 @@ class AmountMentionWriter(
          *   counted in [Outcome.kept].
          */
         fun replace(contentId: String, text: String, fromPixels: Boolean = false, onlyWithATotal: Boolean = false): Outcome {
-            val context = executionContext.context
+            val context = sessionContext.context
             val found = AmountRules.find(text)
             if (onlyWithATotal && found.none { it.role == AmountMention.Roles.TOTAL }) return forget(listOf(contentId))
             val written = HashSet<String>()
@@ -82,7 +82,7 @@ class AmountMentionWriter(
                     role = amount.role,
                     producedBy = if (fromPixels) AmountRules.PRODUCER + FROM_PIXELS else AmountRules.PRODUCER,
                 )
-                executionContext.saveData(Entity.create<AmountMention>(context = context, composite = row))
+                sessionContext.saveData(Entity.create<AmountMention>(context = context, composite = row))
                 written += row.mentionKey.get()
             }
             val stale = byContent[contentId].orEmpty() - written
@@ -90,7 +90,7 @@ class AmountMentionWriter(
             byContent[contentId] = (written + kept).toMutableSet()
             // The document's date (§4.6), one row per content, keyed by it: a re-read overwrites it.
             // ⚠ Written even when no date was found, so an earlier reader's date does not outlive it.
-            executionContext.saveData(
+            sessionContext.saveData(
                 Entity.create<DocumentFacts>(
                     context = context,
                     composite = DocumentFacts.create(context, contentId, DocumentDates.find(text), if (fromPixels) FACTS_PRODUCER + FROM_PIXELS else FACTS_PRODUCER),
@@ -157,9 +157,9 @@ class AmountMentionWriter(
             return mentions to facts
         }
 
-        private fun rows(relation: String, schema: String) = executionContext.getArrayData(
+        private fun rows(relation: String, schema: String) = sessionContext.getArrayData(
             ArrayDatabaseReference(
-                arrayId = DataId.RelationDataId.create(context = executionContext.context, type = TList.ID, relationId = relation),
+                arrayId = DataId.RelationDataId.create(context = sessionContext.context, type = TList.ID, relationId = relation),
                 isEntity = true,
                 elementSchemaId = schema,
             ),
@@ -169,7 +169,7 @@ class AmountMentionWriter(
         private fun delete(keys: Set<String>, type: String): Set<String> {
             if (keys.isEmpty()) return emptySet()
             val ids = keys.associateWith { key ->
-                DataId.StringDataId.create(context = executionContext.context, type = type, keyValue = key)
+                DataId.StringDataId.create(context = sessionContext.context, type = type, keyValue = key)
             }
             val emitter = tombstoneEmitter()
             if (emitter != null) {
@@ -179,14 +179,14 @@ class AmountMentionWriter(
                     return keys
                 }
             }
-            ids.values.forEach { executionContext.deleteData(it) }
+            ids.values.forEach { sessionContext.deleteData(it) }
             return emptySet()
         }
 
         private fun readAll(): MutableMap<String, MutableSet<String>> {
             val ref = ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     relationId = InferenceService.Relations.AMOUNT_MENTIONS,
                 ),
@@ -194,7 +194,7 @@ class AmountMentionWriter(
                 elementSchemaId = AmountMention.ID,
             )
             val out = HashMap<String, MutableSet<String>>()
-            executionContext.getArrayData(ref)?.toList().orEmpty().forEach { row ->
+            sessionContext.getArrayData(ref)?.toList().orEmpty().forEach { row ->
                 val contentId = row.text(AmountMention.Fields.CONTENT_ID) ?: return@forEach
                 val key = row.text(AmountMention.Fields.MENTION_KEY) ?: return@forEach
                 out.getOrPut(contentId) { HashSet() } += key
@@ -205,14 +205,14 @@ class AmountMentionWriter(
         private fun readFacts(): MutableSet<String> {
             val ref = ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     relationId = InferenceService.Relations.DOCUMENT_FACTS,
                 ),
                 isEntity = true,
                 elementSchemaId = DocumentFacts.ID,
             )
-            return executionContext.getArrayData(ref)?.toList().orEmpty()
+            return sessionContext.getArrayData(ref)?.toList().orEmpty()
                 .mapNotNullTo(HashSet()) { it.text(DocumentFacts.Fields.CONTENT_ID) }
         }
     }

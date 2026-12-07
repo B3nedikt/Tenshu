@@ -11,7 +11,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.common.impl.NotFoundErrorDto
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -35,7 +35,7 @@ import org.tenshu.sync.common.TombstoneEmitter
  * `SyncObserver.onDataDeleted` is deliberately a **no-op** — tombstones are emitted
  * *explicitly* by operation implementations so that a cascade delete inside one
  * operation does not produce one tombstone per child. A bulk delete written as a bare
- * loop over `ExecutionContext.deleteData` therefore deletes on **this device only**:
+ * loop over `SessionContext.deleteData` therefore deletes on **this device only**:
  * every peer keeps its rows, and the next pull carries them straight back. The user
  * watches their data reappear. So each top-level row deleted here emits **exactly one**
  * tombstone, and the cascade maintainers reached through `deleteData`'s observer fanout
@@ -51,7 +51,7 @@ import org.tenshu.sync.common.TombstoneEmitter
  * separate causes, all fixed here:
  *
  *  - **It ran on the caller's thread.** A [SyncOperationImplementation] is
- *    invoked inline by `ExecutionContext.execute`, and nothing in the
+ *    invoked inline by `SessionContext.execute`, and nothing in the
  *    in-process path (Control's own UI → `viewModelScope` → `LocalTaskExecutor`)
  *    hops dispatcher — so a multi-minute loop ran on the main thread despite the
  *    op declaring `IoOperation`. Async, like `DeleteFileImplementation`.
@@ -113,7 +113,7 @@ internal class DeleteRealmDataImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -123,7 +123,7 @@ internal class DeleteRealmDataImplementation(
         val createdBefore: Long? =
             (params?.get(DeleteRealmData.Params.CREATED_BEFORE) as? TInteger)?.get()
 
-        val provider = executionContext.schemaProvider
+        val provider = sessionContext.schemaProvider
 
         // Reject rather than no-op (§4.1): a typo'd or non-realm-data id that quietly
         // deleted zero rows reads to the user as "the reset didn't work", and the
@@ -159,17 +159,17 @@ internal class DeleteRealmDataImplementation(
         // store). The binding is a lookup KEY, handed back to the ordinary resolver so
         // the array reference is built exactly once, in one place.
         for (binding in provider.serviceDataArraysHolding(typeId)) {
-            val arrayRef = executionContext
+            val arrayRef = sessionContext
                 .resolveServiceData(binding.service, binding.ref) as? ArrayDatabaseReference
                 ?: continue
 
             // Materialised up front: the delete mutates the array being read.
-            val rows = executionContext.getArrayData(arrayRef)?.toList() ?: continue
+            val rows = sessionContext.getArrayData(arrayRef)?.toList() ?: continue
 
             val doomed = rows.mapNotNull { row ->
-                val dataId = executionContext.getDataId(row) ?: return@mapNotNull null
+                val dataId = sessionContext.getDataId(row) ?: return@mapNotNull null
                 if (createdBefore != null &&
-                    !isBeforeCutoff(executionContext, row, dataId, createdBefore)
+                    !isBeforeCutoff(sessionContext, row, dataId, createdBefore)
                 ) return@mapNotNull null
                 Doomed(dataId = dataId, typeId = rowTypeId(row))
             }
@@ -212,7 +212,7 @@ internal class DeleteRealmDataImplementation(
                     // skipping it would make a local-only user's reset silently do nothing.
                     if (tombstoneEmitter != null && emitted == null) return@withContext false
 
-                    executionContext.database.removeAllFromArray(arrayRef, chunk.map { it.dataId })
+                    sessionContext.database.removeAllFromArray(arrayRef, chunk.map { it.dataId })
 
                     // ⚠ Paced, not flat out. Each `deleteData` takes the one
                     // `DatabaseImpl` lock, and that lock is not fair: a background
@@ -223,7 +223,7 @@ internal class DeleteRealmDataImplementation(
                     // plus a real gap between chunks, gives the waiter windows in
                     // which this coroutine holds nothing at all.
                     chunk.chunked(PACE_EVERY).forEach { slice ->
-                        slice.forEach { executionContext.deleteData(it.dataId) }
+                        slice.forEach { sessionContext.deleteData(it.dataId) }
                         yield()
                     }
                     true
@@ -241,7 +241,7 @@ internal class DeleteRealmDataImplementation(
             }
         }
 
-        return deleted.toTInteger(executionContext.context) as T
+        return deleted.toTInteger(sessionContext.context) as T
     }
 
     /**
@@ -257,15 +257,15 @@ internal class DeleteRealmDataImplementation(
      * its parent's binding (`resolveValueRequirement` walks the parent chain).
      */
     private fun isBeforeCutoff(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         row: Data,
         dataId: DataId,
         cutoff: Long,
     ): Boolean {
-        val property = executionContext.schemaProvider
+        val property = sessionContext.schemaProvider
             .resolveValueRequirement(rowTypeId(row), RealmData.CREATED_AT)
             ?: return false
-        val entity = executionContext.database.getData(dataId, asEntity = true) as? Entity<*>
+        val entity = sessionContext.database.getData(dataId, asEntity = true) as? Entity<*>
             ?: return false
         val createdAt = (entity.getProperty<Data>(property.id) as? TInteger)?.get()
             ?: return false

@@ -103,7 +103,7 @@ class ValueToDynamicPropertyMigrationTest {
             context = oldProxy.tContext,
             schemaProvider = oldRegistry,
             dataFactory = oldRegistry,
-            traitResolver = oldProxy.executionContext.traitResolver,
+            traitResolver = oldProxy.sessionContext.traitResolver,
         )
 
         // v2: the same id is an on-demand dynamic property.
@@ -119,7 +119,7 @@ class ValueToDynamicPropertyMigrationTest {
             context = newProxy.tContext,
             schemaProvider = newRegistry,
             dataFactory = newRegistry,
-            traitResolver = newProxy.executionContext.traitResolver,
+            traitResolver = newProxy.sessionContext.traitResolver,
         )
     }
 
@@ -135,7 +135,7 @@ class ValueToDynamicPropertyMigrationTest {
 
         val entries = mutableMapOf<Long, ObjectStore.DbEntry>()
         oldMapper.serialize(entity) { entries[it.dataIdHash] = it }
-        val rootHash = oldProxy.executionContext.getDataId(entity)!!.getDataIdHash()
+        val rootHash = oldProxy.sessionContext.getDataId(entity)!!.getDataIdHash()
 
         // Read by the new build. Taking the composite arm throws
         // `ClassCastException: ByteArrayValue cannot be cast to LongValue` (an integer value here,
@@ -182,7 +182,7 @@ class ValueToDynamicPropertyMigrationTest {
 
         val entries = mutableMapOf<Long, ObjectStore.DbEntry>()
         oldMapper.serialize(entity) { entries[it.dataIdHash] = it }
-        val rootHash = oldProxy.executionContext.getDataId(entity)!!.getDataIdHash()
+        val rootHash = oldProxy.sessionContext.getDataId(entity)!!.getDataIdHash()
 
         val requestedHashes = mutableListOf<Long>()
         runCatching {
@@ -229,7 +229,7 @@ class ValueToDynamicPropertyMigrationTest {
             composite = SyntheticTestData.Factory.create(oldProxy.tContext, "bystander", 99L),
         )
         oldMapper.serialize(bystander) { entries[it.dataIdHash] = it }
-        val bystanderHash = oldProxy.executionContext.getDataId(bystander)!!.getDataIdHash()
+        val bystanderHash = oldProxy.sessionContext.getDataId(bystander)!!.getDataIdHash()
 
         // The victim: written by the old build with the property holding a plain number that
         // happens to equal that row's hash. ⚠ Contrived only in how the collision is *arranged* —
@@ -242,7 +242,7 @@ class ValueToDynamicPropertyMigrationTest {
             set(longAsValueProperty, bystanderHash)
         }
         oldMapper.serialize(victim) { entries[it.dataIdHash] = it }
-        val victimHash = oldProxy.executionContext.getDataId(victim)!!.getDataIdHash()
+        val victimHash = oldProxy.sessionContext.getDataId(victim)!!.getDataIdHash()
 
         // Read by the new build, where the same id is a dynamic property. No throw, no log, no
         // null — the property resolves, to the wrong row.

@@ -30,7 +30,7 @@ import kotlin.test.assertSame
  * On Android, `ProxyService.onDestroy` quiesces every session whenever the
  * last Binder client unbinds — while Control's UI process lives on. The old
  * `by lazy` executor in `ProxyModule` pinned the first session's
- * `ExecutionContext` forever, so every op after the teardown died against the
+ * `SessionContext` forever, so every op after the teardown died against the
  * cancelled sessionScope. This test drives exactly that sequence against
  * [SessionAwareLocalTaskExecutor]: op → service teardown → op, and requires
  * the second op to succeed on a freshly minted session. A *final* shutdown
@@ -51,7 +51,7 @@ class SessionAwareLocalTaskExecutorTest {
                     object : AsyncOperationImplementation {
                         @Suppress("UNCHECKED_CAST")
                         override suspend fun <T : Data?> execute(
-                            executionContext: ExecutionContext,
+                            sessionContext: SessionContext,
                             operationContext: OperationContext?,
                             implementationFactory: OperationImplementationFactory,
                             caller: Any?,
@@ -78,9 +78,9 @@ class SessionAwareLocalTaskExecutorTest {
     fun opsSucceedAcrossAFullProxyTeardown() = runTest {
         var runs = 0
         val proxy = testProxy(onRun = { runs++ })
-        val adopted = mutableListOf<ExecutionContext>()
+        val adopted = mutableListOf<SessionContext>()
         val executor = SessionAwareLocalTaskExecutor(
-            sessionProvider = { proxy.clientRegistry.getExecutionContext("local-client") },
+            sessionProvider = { proxy.clientRegistry.getSessionContext("local-client") },
             onSessionAdopted = { adopted.add(it) },
         )
 
@@ -104,9 +104,9 @@ class SessionAwareLocalTaskExecutorTest {
     fun finalShutdown_failsContained_withoutResurrectingASession() = runTest {
         var runs = 0
         val proxy = testProxy(onRun = { runs++ })
-        val adopted = mutableListOf<ExecutionContext>()
+        val adopted = mutableListOf<SessionContext>()
         val executor = SessionAwareLocalTaskExecutor(
-            sessionProvider = { proxy.clientRegistry.getExecutionContext("local-client") },
+            sessionProvider = { proxy.clientRegistry.getSessionContext("local-client") },
             onSessionAdopted = { adopted.add(it) },
         )
 
@@ -127,9 +127,9 @@ class SessionAwareLocalTaskExecutorTest {
     @Test
     fun liveSessionIsReused_noSpuriousRebuilds() = runTest {
         val proxy = testProxy()
-        val adopted = mutableListOf<ExecutionContext>()
+        val adopted = mutableListOf<SessionContext>()
         val executor = SessionAwareLocalTaskExecutor(
-            sessionProvider = { proxy.clientRegistry.getExecutionContext("local-client") },
+            sessionProvider = { proxy.clientRegistry.getSessionContext("local-client") },
             onSessionAdopted = { adopted.add(it) },
         )
 
@@ -140,7 +140,7 @@ class SessionAwareLocalTaskExecutorTest {
         assertEquals(1, adopted.size, "a live session must be reused, not re-adopted")
         assertSame(
             adopted.single(),
-            proxy.clientRegistry.getExecutionContext("local-client"),
+            proxy.clientRegistry.getSessionContext("local-client"),
             "the adopted session is the registry's session"
         )
     }
@@ -162,7 +162,7 @@ class SessionAwareLocalTaskExecutorTest {
             sessionProvider = {
                 lookups++
                 if (refuse) throw IllegalStateException("wrapped", NotNow())
-                proxy.clientRegistry.getExecutionContext("local-client")
+                proxy.clientRegistry.getSessionContext("local-client")
             },
             failureContext = proxy.tContext,
         )

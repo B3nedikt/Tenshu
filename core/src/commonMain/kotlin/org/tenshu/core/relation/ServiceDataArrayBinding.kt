@@ -10,7 +10,7 @@ import org.tenshu.core.reference.ServiceTypeReference
  * ([SchemaProvider.serviceDataArraysHolding][org.tenshu.core.core.SchemaProvider.serviceDataArraysHolding]).
  *
  * Why a key and not a resolved array reference: [service] + [ref] are exactly what
- * `ExecutionContext.resolveServiceData(service, ref)` already takes, so a consumer
+ * `SessionContext.resolveServiceData(service, ref)` already takes, so a consumer
  * hands the pair straight back to the existing resolver and gets the very same
  * `ArrayDatabaseReference` an ordinary chain read would. Re-deriving the reference
  * (relation id off `to`, element type off `type.params`, `isEntity` off the element

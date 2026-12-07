@@ -23,7 +23,7 @@ class RecordHealthSampleUnitTest {
     @Test
     fun recordHealthSampleRoundTrips() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val sample = HealthSample.create(
             context = context,
@@ -70,7 +70,7 @@ class RecordHealthSampleUnitTest {
     @Test
     fun distinctTimesOfSameMetricRetainAsSeparateRows() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // §12 B2: readings of the same metric at *different* instants accrue as separate rows (the
         // time-series the Body/Vitals detail charts) — they no longer fold to one latest.
@@ -110,7 +110,7 @@ class RecordHealthSampleUnitTest {
     @Test
     fun reRecordingSameMetricAndInstantFoldsToOne() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // A re-import of the *same* reading (identical metric + instant → identical sampleId) folds
         // to one row, the newer value winning — idempotent re-import.

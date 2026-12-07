@@ -284,6 +284,11 @@ class ContentSearchWiringTest {
             "the shared iOS module or Photos' stores bind a TextIndex: every app's graph would hold one",
         )
         assertTrue(Regex("""single<TextIndex>\s*\{\s*Fts5TextIndex\(""").containsMatchIn(drive), "Drive's graph binds no FTS5 index")
+        assertTrue(
+            Regex("""named\(PLATFORM_OCR_TEXT_EXTRACTORS\)\)\s*\{[^}]*IosPdfTextExtractor\(ocr = ocr\), IosImageOcrTextExtractor\(ocr\)""").containsMatchIn(drive) &&
+                "pageOcr: () -> IosPageOcr? = { VisionTextRecognition.takeIf { it.isAvailable } }" in drive,
+            "Drive's graph reads no scans or images with Vision (§23)",
+        )
         assertTrue(Regex("""textIndex\s*=\s*get\(\)""").containsMatchIn(custody), "Drive's custody is not handed the index it must clear")
         assertTrue(
             Regex("""single<InferenceStoreGate>\s*\{\s*get<InferenceStoreCustody>\(\)""").containsMatchIn(drive),

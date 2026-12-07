@@ -190,14 +190,14 @@ class AggregateOperationTest {
     }
 
     private fun sum(caller: Any, key: TList<Data>): Long =
-        (testProxy.executionContext.execute<Data>(
+        (testProxy.sessionContext.execute<Data>(
             operationId = SumOf.ID,
             caller = caller,
             params = mapOf(SumOf.Params.SELECTOR to key),
         ) as TInteger).get()
 
     private fun extremumResult(caller: Any, key: TList<Data>, max: Boolean): Data =
-        testProxy.executionContext.execute(
+        testProxy.sessionContext.execute(
             operationId = ExtremumOf.ID,
             caller = caller,
             params = mapOf(

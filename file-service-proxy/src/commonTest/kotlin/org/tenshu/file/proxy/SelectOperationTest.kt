@@ -16,7 +16,7 @@ import org.tenshu.core.common.impl.reference.FieldReferenceDto
 import org.tenshu.core.common.impl.reference.PropertyTypeReferenceDto
 import org.tenshu.core.common.module.dynamicPropertyRelation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -85,7 +85,7 @@ class SelectOperationTest {
             ),
         )
 
-        val result = testProxy.executionContext.execute<TList<Entity<File>>>(
+        val result = testProxy.sessionContext.execute<TList<Entity<File>>>(
             operationId = Select.ID,
             caller = caller,
             params = mapOf(
@@ -137,7 +137,7 @@ class SelectOperationTest {
             ),
         )
 
-        val result = testProxy.executionContext.execute<TList<Entity<File>>>(
+        val result = testProxy.sessionContext.execute<TList<Entity<File>>>(
             operationId = Select.ID,
             caller = caller,
             params = mapOf(
@@ -193,7 +193,7 @@ class SelectOperationTest {
             ),
         )
 
-        val result = testProxy.executionContext.execute<TList<Entity<File>>>(
+        val result = testProxy.sessionContext.execute<TList<Entity<File>>>(
             operationId = Select.ID,
             caller = caller,
             params = mapOf(
@@ -233,7 +233,7 @@ class SelectOperationTest {
             ),
         )
 
-        val result = testProxy.executionContext.execute<TList<Entity<File>>>(
+        val result = testProxy.sessionContext.execute<TList<Entity<File>>>(
             operationId = Select.ID,
             caller = caller,
             params = mapOf(
@@ -265,7 +265,7 @@ class SelectOperationTest {
         testProxy.additionalImplementations[GetPreview.ID] = object : SyncOperationImplementation {
 
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -309,7 +309,7 @@ class SelectOperationTest {
             ),
         )
 
-        val result = testProxy.executionContext.execute<TList<Entity<File>>>(
+        val result = testProxy.sessionContext.execute<TList<Entity<File>>>(
             operationId = Select.ID,
             caller = caller,
             params = mapOf(

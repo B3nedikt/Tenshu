@@ -12,7 +12,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.relation.relationReference
@@ -84,7 +84,7 @@ internal class MemberRecordAssessment(
  * Every step is idempotent, and [EndedShare] is the journal, so a crash resumes at the next tick.
  */
 internal class SharedRealmEnder(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val realmRegistry: RealmRegistry,
@@ -295,12 +295,12 @@ internal class SharedRealmEnder(
 
     /** Whether this device holds [realmId] as a member: a membership with the member role, and no realm master. */
     private fun isMemberRealm(realmId: String): Boolean {
-        val membership = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        val membership = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? SharedRealmMembership ?: return false
         if (membership.role.get() != SharedRealmMembership.Role.MEMBER) return false
-        return executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
+        return sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
         ) == null
     }
 
@@ -326,12 +326,12 @@ internal class SharedRealmEnder(
 
     /** Whether this user queued a leave notice under exactly [key] (on any of their devices; the row syncs). */
     private fun leftUnder(realmId: String, key: ByteArray): Boolean =
-        (executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.OutboundLeave.ID, realmId),
+        (sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.OutboundLeave.ID, realmId),
         ) as? org.tenshu.identity.OutboundLeave)?.memberAuthorityPublicKey?.get()?.contentEquals(key) == true
 
     /** A membership or member key tombstone from another of this user's devices: this one follows. */
-    fun onPersonalRowDeleted(session: ExecutionContext, dataId: DataId, origin: WriteOrigin) {
+    fun onPersonalRowDeleted(session: SessionContext, dataId: DataId, origin: WriteOrigin) {
         if (origin != WriteOrigin.SYNC_INGEST || realmRegistry.isForgetting) return
         val id = dataId as? DataId.StringDataId ?: return
         if (id.type.get() != SharedRealmMembership.ID && id.type.get() != MemberAuthorityKey.ID) return
@@ -406,7 +406,7 @@ internal class SharedRealmEnder(
             else -> null
         }?.takeIf { it > 0L } ?: return null
         // Kept, so the question is asked once. ⚠ Only onto the same journal: a new invitation may have replaced it.
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val current = journal(realmId) ?: return@transaction
             if (!current.endedAuthority.get().contentEquals(ended)) return@transaction
             writeJournal(
@@ -429,7 +429,7 @@ internal class SharedRealmEnder(
      * crash between accepting the new invitation and saving it must not lift that guard.
      */
     private fun markSuperseded(realmId: String) {
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val row = journal(realmId) ?: return@transaction
             if (row.cleanedUp.get() && row.dismissed.get()) return@transaction
             writeJournal(
@@ -486,7 +486,7 @@ internal class SharedRealmEnder(
         // ⚠⚠ Checked again in the same transaction as the deletes and the "done" record: a new invitation's key can
         // arrive by ingest during the walk above. These rows are keyed by realm id alone, so deleting them would
         // delete it, and a "done" record written after it arrived would mark the restored share ended.
-        val stillEnded = executionContext.database.transaction {
+        val stillEnded = sessionContext.database.transaction {
             val now = authority(realmId)?.publicKey?.get()
             if (now != null && !now.contentEquals(ended)) {
                 markSuperseded(realmId)
@@ -512,18 +512,18 @@ internal class SharedRealmEnder(
     private fun dropOutboundQueue(realmId: String) {
         val queue = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncBlock.ID,
                 relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, realmId),
             ),
             isEntity = false,
             elementSchemaId = SyncBlock.ID,
         )
-        executionContext.database.getArrayData(queue)?.toList().orEmpty().filterIsInstance<SyncBlock>().forEach { block ->
-            val dataId = executionContext.getDataId(block) ?: return@forEach
-            executionContext.database.transaction {
-                executionContext.database.removeFromArray(queue, dataId)
-                executionContext.deleteRetiredBlock(block)
+        sessionContext.database.getArrayData(queue)?.toList().orEmpty().filterIsInstance<SyncBlock>().forEach { block ->
+            val dataId = sessionContext.getDataId(block) ?: return@forEach
+            sessionContext.database.transaction {
+                sessionContext.database.removeFromArray(queue, dataId)
+                sessionContext.deleteRetiredBlock(block)
             }
         }
     }
@@ -539,9 +539,9 @@ internal class SharedRealmEnder(
                 val fileId = child.textField(SharedFile.Field.FILE_ID) ?: return@forEach
                 if (!visited.add(fileId)) return@forEach
                 walk(fileId)
-                executionContext.deleteData(
+                sessionContext.deleteData(
                     DataId.StringDataId.create(
-                        executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId),
+                        sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId),
                     ),
                     WriteOrigin.SYNC_INGEST,
                 )
@@ -558,9 +558,9 @@ internal class SharedRealmEnder(
         rows<Member>(IdentityService.Relations.MEMBERS)
             .filter { it.realmId.get() == realmId }
             .forEach { member ->
-                executionContext.deleteData(
+                sessionContext.deleteData(
                     DataId.StringDataId.create(
-                        executionContext.context, Member.ID, Member.compositeKey(realmId, member.memberId.get()),
+                        sessionContext.context, Member.ID, Member.compositeKey(realmId, member.memberId.get()),
                     ),
                     WriteOrigin.SYNC_INGEST,
                 )
@@ -568,7 +568,7 @@ internal class SharedRealmEnder(
         rows<MembershipRecord>(IdentityService.Relations.MEMBERSHIP_RECORDS)
             .filter { it.realmId.get() == realmId }
             .forEach { record ->
-                executionContext.getDataId(record)?.let { executionContext.deleteData(it, WriteOrigin.SYNC_INGEST) }
+                sessionContext.getDataId(record)?.let { sessionContext.deleteData(it, WriteOrigin.SYNC_INGEST) }
             }
     }
 
@@ -578,14 +578,14 @@ internal class SharedRealmEnder(
      */
     private fun deletePersonalRows(realmId: String, origin: WriteOrigin) {
         fun delete(type: String, key: String) {
-            val id = DataId.StringDataId.create(executionContext.context, type, key)
-            if (executionContext.database.getData(id) != null) executionContext.deleteData(id, origin)
+            val id = DataId.StringDataId.create(sessionContext.context, type, key)
+            if (sessionContext.database.getData(id) != null) sessionContext.deleteData(id, origin)
         }
         delete(SharedRealmMembership.ID, realmId)
         rows<RetainedRealmKey>(IdentityService.Relations.RETAINED_REALM_KEYS)
             .filter { it.sharedRealmId.get() == realmId }
             .forEach { retained ->
-                executionContext.getDataId(retained)?.let { id ->
+                sessionContext.getDataId(retained)?.let { id ->
                     (id as? DataId.StringDataId)?.let { delete(RetainedRealmKey.ID, it.keyValue.get()) }
                 }
             }
@@ -605,17 +605,17 @@ internal class SharedRealmEnder(
     private fun children(realmId: String, parentFileId: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityPropertyDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 parentEntity = DataId.StringDataId.create(
-                    executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parentFileId),
+                    sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parentFileId),
                 ),
                 propertyId = SharedFile.CHILDREN_RELATION_ID,
             ),
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        return executionContext.getArrayData(ref)?.toList().orEmpty()
+        return sessionContext.getArrayData(ref)?.toList().orEmpty()
     }
 
     private fun Data.textField(fieldId: String): String? = runCatching {
@@ -627,7 +627,7 @@ internal class SharedRealmEnder(
     }.getOrNull()
 
     private inline fun <reified T> rows(relationId: String): List<T> = runCatching {
-        executionContext.database.getArrayData(executionContext.relationReference(relationId))
+        sessionContext.database.getArrayData(sessionContext.relationReference(relationId))
             ?.toList().orEmpty().filterIsInstance<T>()
     }.getOrDefault(emptyList())
 
@@ -635,13 +635,13 @@ internal class SharedRealmEnder(
         rows<EndedShare>(IdentityService.Relations.ENDED_SHARES).filterNot { it.cleanedUp.get() }
 
     private fun journalId(realmId: String) =
-        DataId.StringDataId.create(executionContext.context, EndedShare.ID, realmId)
+        DataId.StringDataId.create(sessionContext.context, EndedShare.ID, realmId)
 
     private fun journal(realmId: String): EndedShare? =
-        runCatching { executionContext.database.getData(journalId(realmId)) as? EndedShare }.getOrNull()
+        runCatching { sessionContext.database.getData(journalId(realmId)) as? EndedShare }.getOrNull()
 
-    private fun authority(realmId: String): MemberAuthorityKey? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+    private fun authority(realmId: String): MemberAuthorityKey? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, MemberAuthorityKey.ID, realmId),
     ) as? MemberAuthorityKey
 
     private fun writeJournal(
@@ -654,7 +654,7 @@ internal class SharedRealmEnder(
         endedAt: Long = nowMs(),
         revokedAt: Long = 0L,
         dismissed: Boolean = false,
-        into: ExecutionContext = executionContext,
+        into: SessionContext = sessionContext,
     ) {
         into.saveData(
             EndedShare.create(
@@ -688,7 +688,7 @@ internal class SharedRealmEnder(
  * engine's `SyncObserver` is on the same registry, so it sees the journal row.
  */
 internal class SharedRealmEndObserver(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val realmRegistry: RealmRegistry,
 ) : DataObserver {
     override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
@@ -696,7 +696,7 @@ internal class SharedRealmEndObserver(
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
 
     override fun beforeDataDeleted(dataId: DataId, origin: WriteOrigin) {
-        realmRegistry.sharedRealmEnder?.onPersonalRowDeleted(executionContext, dataId, origin)
+        realmRegistry.sharedRealmEnder?.onPersonalRowDeleted(sessionContext, dataId, origin)
     }
 }
 

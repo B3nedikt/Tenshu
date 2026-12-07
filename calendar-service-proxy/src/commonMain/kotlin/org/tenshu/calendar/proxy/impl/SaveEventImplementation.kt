@@ -8,7 +8,7 @@ import org.tenshu.core.GenericError
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -26,7 +26,7 @@ internal class SaveEventImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -38,14 +38,14 @@ internal class SaveEventImplementation : SyncOperationImplementation {
         val allDay: TBoolean = params.read(SaveEvent.Params.ALL_DAY)
 
         val calendarId = params.optional(SaveEvent.Params.CALENDAR_ID)
-            ?: CalendarDefaults.defaultCalendarId(executionContext).ifBlank {
+            ?: CalendarDefaults.defaultCalendarId(sessionContext).ifBlank {
                 // ⚠ Fails loudly rather than guessing. Picking "the first
                 // calendar" would depend on store iteration order, so the same
                 // utterance could file events differently on two devices with
                 // nothing to show the user why. CA-2 seeds this preference.
                 throw TenshuException(
                     GenericError.create(
-                        executionContext.context,
+                        sessionContext.context,
                         "No calendar given and no default set " +
                             "(${CalendarPreferences.DefaultCalendarId.id})",
                     )
@@ -56,18 +56,18 @@ internal class SaveEventImplementation : SyncOperationImplementation {
             ?: CalendarDefaults.impliedEnd(
                 startLocal = startLocal.get(),
                 allDay = allDay.get(),
-                durationMinutes = CalendarDefaults.defaultDurationMinutes(executionContext),
+                durationMinutes = CalendarDefaults.defaultDurationMinutes(sessionContext),
             )
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Unparseable start: ${startLocal.get()}",
                 )
             )
 
-        executionContext.saveData(
+        sessionContext.saveData(
             Event.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 eventId = eventId.get(),
                 calendarId = calendarId,
                 title = title.get(),

@@ -16,7 +16,7 @@ import kotlinx.serialization.json.Json
 import org.tenshu.core.TResult
 import org.tenshu.core.common.entitlement.RealmAllowanceProof
 import org.tenshu.core.common.entitlement.StorageTiers
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.core.messageOrNull
 import org.tenshu.core.entity.DataId
@@ -155,7 +155,7 @@ class SharedRealmEntitlements(
     private val nowMs: () -> Long,
 ) {
     @Volatile
-    private var executionContext: ExecutionContext? = null
+    private var sessionContext: SessionContext? = null
 
     /**
      * ⚠⚠ One per realm, so a slow commerce call or a share past the limit never holds up another realm.
@@ -176,8 +176,8 @@ class SharedRealmEntitlements(
         issuancesGuard.withLock { issuances.getOrPut(realmId) { RealmIssuance() } }
 
     /** Set once by the platform's proxy init hook, before any realm write can run. */
-    fun bind(executionContext: ExecutionContext) {
-        this.executionContext = executionContext
+    fun bind(sessionContext: SessionContext) {
+        this.sessionContext = sessionContext
     }
 
     /** The `X-Entitlement-Proof` for a write into [realm], obtaining or renewing it when due. */
@@ -341,13 +341,13 @@ class SharedRealmEntitlements(
         nowMs() > record.validFrom + (record.validUntil - record.validFrom) / 2
 
     private fun storedRecord(realmId: String): EntitlementSignature.SignedEntitlement? {
-        val ctx = executionContext ?: return null
+        val ctx = sessionContext ?: return null
         val id = DataId.StringDataId.create(context = ctx.context, type = Entitlement.ID, keyValue = realmId)
         return ctx.database.getData(id)?.let(EntitlementSignature::fieldsOf)
     }
 
     private fun ownedMaster(realmId: String): SyncCryptoManager.KeyPair? {
-        val ctx = executionContext ?: return null
+        val ctx = sessionContext ?: return null
         // ⚠⚠ A realm this account stopped sharing renews nothing through its hold: a renewal would reserve allowance
         // for a realm that is about to be erased, and after a release commerce refuses it anyway (§8.2).
         val stop = ctx.database.getData(
@@ -360,7 +360,7 @@ class SharedRealmEntitlements(
     }
 
     private fun save(record: EntitlementSignature.SignedEntitlement) {
-        val ctx = executionContext ?: return
+        val ctx = sessionContext ?: return
         ctx.saveData(
             Entitlement.create(
                 context = ctx.context,

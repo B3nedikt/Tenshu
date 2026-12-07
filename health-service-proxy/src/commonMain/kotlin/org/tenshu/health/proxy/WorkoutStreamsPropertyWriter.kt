@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.common.content.contentEdgeOf
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.SchemaRegistry
@@ -40,22 +40,22 @@ class WorkoutStreamsPropertyWriter(
     override fun supports(propertyId: String): Boolean = propertyId == Workout.Streams.id
 
     override fun write(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
         value: Data,
     ) {
         val bytes = value as? TByteArray ?: return
-        val path = resolveExternalPath(executionContext, targetEntityId, propertyId) ?: return
+        val path = resolveExternalPath(sessionContext, targetEntityId, propertyId) ?: return
         fileDatabase.writeByteArray(filePath = path, bytes = bytes)
     }
 
     override fun resolveExternalPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
     ): String? {
-        val workout = executionContext.database.getData(targetEntityId) as? Workout ?: return null
+        val workout = sessionContext.database.getData(targetEntityId) as? Workout ?: return null
         val workoutId = runCatching { workout.getField<TString>(Workout.Fields.WORKOUT_ID).get() }.getOrNull()
             ?: return null
         return workoutStreamsPath(workoutId)
@@ -71,7 +71,7 @@ class WorkoutStreamsPropertyWriter(
      * branch, which resolves correctly.
      */
     override fun resolveContentId(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
     ): String? {
@@ -80,13 +80,13 @@ class WorkoutStreamsPropertyWriter(
         // `ContentReferencing.CONTENT_ID`, `PrimaryContent` on `Workout.Streams`), the same
         // declarations the backfill walk and B3's block builder use. ⚠ Still the stored
         // row, because this port takes a `DataId`; B3d builds edges from the payload instead.
-        val registry = executionContext.schemaProvider as? SchemaRegistry
-        val row = executionContext.database.getData(targetEntityId, asEntity = true) ?: return null
+        val registry = sessionContext.schemaProvider as? SchemaRegistry
+        val row = sessionContext.database.getData(targetEntityId, asEntity = true) ?: return null
         // ⚠ The one-property path: building every declaration per call is a relation walk per row.
         registry?.let { contentEdgeOf(it, row, propertyId) }?.let { return it.contentId }
         println("WorkoutStreamsPropertyWriter -> no content declaration answered for $propertyId; reading Workout.ContentId directly")
         return (
-            executionContext.resolveProperty(row, propertyRef(Workout.ContentId.id)) as? TString
+            sessionContext.resolveProperty(row, propertyRef(Workout.ContentId.id)) as? TString
             )?.get()?.takeIf { it.isNotBlank() }
     }
 }

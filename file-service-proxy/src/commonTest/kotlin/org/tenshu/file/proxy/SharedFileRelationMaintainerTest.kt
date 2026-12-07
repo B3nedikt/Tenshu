@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
  * `SharedFile.CHILDREN_RELATION_ID`), the structure a shared-realm `FileSystem.list`
  * walks (the read path lands in Phase 3c).
  *
- * Rows are saved directly via `executionContext.saveData` (the `ShareFolderIntoRealm`
+ * Rows are saved directly via `sessionContext.saveData` (the `ShareFolderIntoRealm`
  * op that produces them is covered by `ShareFolderIntoRealmOperationTest`). Mirrors
  * `FileHistoryRelationTest`'s maintainer-direct shape.
  */
@@ -47,7 +47,7 @@ class SharedFileRelationMaintainerTest {
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        return proxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        return proxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun place(
@@ -56,7 +56,7 @@ class SharedFileRelationMaintainerTest {
         parentFileId: String = SharedFile.ROOT_PARENT,
         name: String,
     ) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = proxy.tContext,
                 composite = SharedFile.create(
@@ -147,7 +147,7 @@ class SharedFileRelationMaintainerTest {
 
         assertEquals(listOf("x"), children(proxy, "docs").fileIds())
         assertTrue(
-            proxy.executionContext.getArrayData(otherRef)?.toList().isNullOrEmpty(),
+            proxy.sessionContext.getArrayData(otherRef)?.toList().isNullOrEmpty(),
             "a same-named parent in another realm has its own (empty) children array",
         )
     }

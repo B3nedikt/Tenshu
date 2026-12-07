@@ -24,7 +24,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.Session
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
@@ -61,8 +61,8 @@ class SyncObserverSessionPartsTest {
         val control: SyncProxyComponents = session("control").second
         val observer: SyncObserver get() = control.syncObserver
 
-        fun session(clientId: String): Pair<ExecutionContext, SyncProxyComponents> {
-            val context = proxy.clientRegistry.getExecutionContext(clientId)
+        fun session(clientId: String): Pair<SessionContext, SyncProxyComponents> {
+            val context = proxy.clientRegistry.getSessionContext(clientId)
             return context to context.initSyncService(
                 syncManager,
                 crypto,

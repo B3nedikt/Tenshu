@@ -138,4 +138,6 @@
     <string name="timeline_place_not_found">Ort nicht gefunden</string>
     <string name="timeline_moment_not_found">Moment nicht gefunden</string>
     <string name="timeline_trip_not_found">Reise nicht gefunden</string>
+    <string name="timeline_desktop_menu_file">Datei</string>
+    <string name="timeline_desktop_menu_import">Google Timeline importieren…</string>
 </resources>

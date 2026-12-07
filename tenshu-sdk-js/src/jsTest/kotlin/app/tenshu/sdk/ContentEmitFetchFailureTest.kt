@@ -61,7 +61,7 @@ class ContentEmitFetchFailureTest : SdkRuntimeTest() {
 
     /** The emit keys in the content journal, the drain's work list. */
     private fun pendingContentEmits(): Set<String> {
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = ec.context,

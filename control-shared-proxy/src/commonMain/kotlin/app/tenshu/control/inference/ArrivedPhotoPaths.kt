@@ -3,7 +3,7 @@ package app.tenshu.control.inference
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.entity.Entity
@@ -67,19 +67,19 @@ class ArrivedPhotoPaths(
      * With no cursor yet, marks the log's end as the cursor — reading its member hashes only, never a
      * row — so the first [read] after consent offers what arrived from now on. ⚠ No-op with a cursor.
      */
-    fun markEndIfUnmarked(executionContext: ExecutionContext) {
+    fun markEndIfUnmarked(sessionContext: SessionContext) {
         if (cursor.read() != null) return
-        val log = executionContext.relationReference(FileService.Relations.MODIFICATIONS)
+        val log = sessionContext.relationReference(FileService.Relations.MODIFICATIONS)
         // ⚠ An empty log is a cursor too — "from its start" — or the first upload is what the first look seeds past.
         // ⚠ A log never written to answers no hashes at all: the same start.
-        cursor.write(endOf(executionContext.getArrayMemberHashes(log).orEmpty()))
+        cursor.write(endOf(sessionContext.getArrayMemberHashes(log).orEmpty()))
     }
 
     /** ⚠ Store reads and a small file write: never on the main thread. */
-    fun read(executionContext: ExecutionContext): Look {
-        val log = executionContext.relationReference(FileService.Relations.MODIFICATIONS)
+    fun read(sessionContext: SessionContext): Look {
+        val log = sessionContext.relationReference(FileService.Relations.MODIFICATIONS)
         // ⚠ A log never written to answers no hashes at all: an empty log.
-        val hashes: List<Long> = executionContext.getArrayMemberHashes(log).orEmpty()
+        val hashes: List<Long> = sessionContext.getArrayMemberHashes(log).orEmpty()
         val end: ArrivalsLogCursor.Position = endOf(hashes)
         val last: ArrivalsLogCursor.Position? = cursor.read()
         if (hashes.isEmpty()) {
@@ -115,10 +115,10 @@ class ArrivedPhotoPaths(
             return Look(emptyList(), missed = insertedAhead)
         }
         val from: Int = maxOf(at + 1, hashes.size - window)
-        val rows: List<Data> = executionContext.getArrayDataWindow(log, offset = from, limit = hashes.size - from)?.toList().orEmpty()
+        val rows: List<Data> = sessionContext.getArrayDataWindow(log, offset = from, limit = hashes.size - from)?.toList().orEmpty()
         val arrived = LinkedHashSet<String>()
         for (row in rows) {
-            if (!isArrival(executionContext, row)) continue
+            if (!isArrival(sessionContext, row)) continue
             val path: String = fieldOf(row, FileModification.Field.FILE_ID) ?: continue
             if (isArrivingImagePath(path)) {
                 arrived.remove(path)
@@ -132,9 +132,9 @@ class ArrivedPhotoPaths(
     private fun endOf(hashes: List<Long>) =
         ArrivalsLogCursor.Position(tail = hashes.takeLast(CURSOR_TAIL), index = hashes.lastIndex)
 
-    private fun isArrival(executionContext: ExecutionContext, row: Data): Boolean {
+    private fun isArrival(sessionContext: SessionContext, row: Data): Boolean {
         val typeId: String = (row as? Entity<*>)?.type?.get() ?: row.id
-        val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema ?: return false
+        val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema ?: return false
         return ARRIVING_KINDS.any { schema.isSubtypeOf(it) }
     }
 

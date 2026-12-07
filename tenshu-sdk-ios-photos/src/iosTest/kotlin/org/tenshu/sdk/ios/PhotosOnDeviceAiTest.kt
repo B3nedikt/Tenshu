@@ -1732,7 +1732,7 @@ class PhotosOnDeviceAiTest {
      * the realm's row and this device's. `null` leaves a row absent.
      */
     private fun PhotosLocalRuntime.Assembly.consentToSearch(realm: Boolean?, device: Boolean?) {
-        val context = koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        val context = koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
         val capability = InferenceCapability.SEMANTIC_IMAGE_SEARCH
         if (realm != null) {
             context.saveData(

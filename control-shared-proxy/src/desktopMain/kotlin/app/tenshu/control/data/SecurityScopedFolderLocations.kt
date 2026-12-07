@@ -1,6 +1,7 @@
 package app.tenshu.control.data
 
 import org.tenshu.core.ingest.TenshuDriveLocation
+import org.tenshu.core.ingest.containsOnThisMachine
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -18,13 +19,14 @@ object SecurityScopedFolderLocations {
     }
 
     /**
-     * Whether [path] is Tenshu Drive's own File Provider mount or inside it. Backing that up would
-     * upload the realm into itself. The path is also checked resolved, so a symlink cannot hide it.
+     * Whether [path] is Tenshu Drive's own folder (the macOS File Provider mount, or this machine's
+     * Windows sync root) or inside it. Backing that up would upload the realm into itself. The path
+     * is also checked resolved, so a symlink cannot hide it.
      */
     fun isOwnDriveLocation(path: String): Boolean {
-        if (TenshuDriveLocation.contains(path)) return true
+        if (TenshuDriveLocation.containsOnThisMachine(path)) return true
         val resolved = runCatching { resolveThroughLinks(Path.of(path).toAbsolutePath()) }.getOrNull() ?: return false
-        return TenshuDriveLocation.contains(resolved.toString())
+        return TenshuDriveLocation.containsOnThisMachine(resolved.toString())
     }
 
     /**

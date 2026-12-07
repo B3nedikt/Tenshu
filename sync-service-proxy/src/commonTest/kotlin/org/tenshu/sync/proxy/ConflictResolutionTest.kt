@@ -38,7 +38,7 @@ class ConflictResolutionTest {
 
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto
         )
@@ -90,7 +90,7 @@ class ConflictResolutionTest {
 
         processor.processSyncBlock(block)
 
-        val dataId = testProxy.executionContext.getDataId(initialData)!!
+        val dataId = testProxy.sessionContext.getDataId(initialData)!!
         val finalData = testProxy.database.getData(dataId) as SyntheticTestData
 
         assertEquals(

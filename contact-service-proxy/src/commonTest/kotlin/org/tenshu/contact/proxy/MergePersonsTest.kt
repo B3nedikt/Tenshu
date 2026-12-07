@@ -37,7 +37,7 @@ import kotlin.test.assertTrue
 class MergePersonsTest {
 
     private fun serviceFor(harness: ContactTestHarness): ContactService {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -67,7 +67,7 @@ class MergePersonsTest {
         verifiedAt: Long = 0L,
         source: String = TenshuIdentity.Source.INVITE_LINK,
     ) {
-        harness.proxy.executionContext.saveData(
+        harness.proxy.sessionContext.saveData(
             TenshuIdentity.create(
                 context = harness.proxy.tContext,
                 fingerprint = fingerprint,
@@ -91,7 +91,7 @@ class MergePersonsTest {
             .mapNotNull { it as? ContactSource }
 
     private fun rows(harness: ContactTestHarness, relationId: String, schemaId: String) =
-        harness.proxy.executionContext.database.getArrayData(
+        harness.proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = harness.proxy.tContext,
@@ -308,7 +308,7 @@ class MergePersonsTest {
         val service = serviceFor(harness)
         val keep = service.createPerson("Mira").expect("target").get()
         val fold = service.createPerson("Mira O").expect("source").get()
-        harness.proxy.executionContext.saveData(
+        harness.proxy.sessionContext.saveData(
             TenshuIdentity.create(
                 context = harness.proxy.tContext,
                 fingerprint = "seeded",

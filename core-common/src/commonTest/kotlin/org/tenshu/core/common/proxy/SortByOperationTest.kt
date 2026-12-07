@@ -32,7 +32,7 @@ import kotlin.test.assertEquals
 /**
  * Engine-level test for the `SortBy` operation — drives
  * [SortByImplementation] directly through
- * [ExecutionContext.execute] with a hand-assembled `caller` + `params`, in the
+ * [SessionContext.execute] with a hand-assembled `caller` + `params`, in the
  * style of [MaybeGetOperationTest]. The selector callstack is captured the same
  * way [org.tenshu.core.common.impl.array.SortByRo] captures it (the chain DSL is
  * the source of a real field-access callstack), then fed straight to the engine.
@@ -160,7 +160,7 @@ class SortByOperationTest {
     /**
      * Runs `SortBy` through the engine and returns the resulting elements' names
      * in order. Mirrors the `MaybeGetOperationTest` pattern: build `caller` +
-     * `params`, call `executionContext.execute(operationId = …)`, assert success.
+     * `params`, call `sessionContext.execute(operationId = …)`, assert success.
      */
     private fun execSortBy(
         items: List<Pair<String, Long>>,
@@ -172,7 +172,7 @@ class SortByOperationTest {
             .map { (name, value) -> SyntheticTestData.Factory.create(context, name, value) }
             .toTList(context)
 
-        val result = testProxy.executionContext.execute<Data>(
+        val result = testProxy.sessionContext.execute<Data>(
             operationId = SortBy.ID,
             caller = caller,
             params = mapOf(
@@ -230,7 +230,7 @@ class SortByOperationTest {
         ref: ArrayDatabaseReference,
         descending: Boolean,
     ): List<String> {
-        val result = testProxy.executionContext.execute<Data>(
+        val result = testProxy.sessionContext.execute<Data>(
             operationId = SortBy.ID,
             caller = ref,
             params = mapOf(

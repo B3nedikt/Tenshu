@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -25,7 +25,7 @@ internal class PushBlockImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,14 +39,14 @@ internal class PushBlockImplementation(
         // ⭐ CR-2 B4 (§2.2): and the revive a refused earlier attempt persisted, if any.
         val blockId = block.blockId.get()
         // ⚠ No realm to tag under ⇒ no honest name to send: fail, and the block stays queued.
-        val edges = propertyTags.wireEdges(block, PendingBlockEdgeStore(executionContext).edgesOf(blockId))
+        val edges = propertyTags.wireEdges(block, PendingBlockEdgeStore(sessionContext).edgesOf(blockId))
             ?: throw TenshuException(
-                GenericError.create(executionContext.context, "No realm key to tag block $blockId's content edges under")
+                GenericError.create(sessionContext.context, "No realm key to tag block $blockId's content edges under")
             )
         val outcome = relay.pushEdged(
             block,
             edges,
-            PendingBlockReviveStore(executionContext).reviveOf(blockId),
+            PendingBlockReviveStore(sessionContext).reviveOf(blockId),
         )
         return when (outcome) {
             PushOutcome.Accepted -> null as T

@@ -143,9 +143,9 @@ class SharedRealmBackgroundPollSystemTest {
             )
 
             // Straight into the store: the write another process made, which fires nothing here.
-            owner.executionContext.database.saveData(
+            owner.sessionContext.database.saveData(
                 SharedRealmMembership.create(
-                    context = owner.executionContext.context,
+                    context = owner.sessionContext.context,
                     sharedRealmId = realmId,
                     wrappedMasterKey = otherAppsKey,
                     role = SharedRealmMembership.Role.OWNER,
@@ -202,13 +202,13 @@ class SharedRealmBackgroundPollSystemTest {
     }
 
     private fun TestClient.memberRow(realmId: String, memberId: String): Data? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
         )
 
     private fun TestClient.wrappedRealmKey(realmId: String): ByteArray? {
-        val row = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        val row = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? Composite ?: return null
         return row.getField<TByteArray>(SharedRealmMembership.Fields.WRAPPED_MASTER_KEY).get()
     }
@@ -219,11 +219,11 @@ class SharedRealmBackgroundPollSystemTest {
 
     private fun TestClient.rows(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
-            arrayId = DataId.RelationDataId.create(executionContext.context, type = TList.ID, relationId = relationId),
+            arrayId = DataId.RelationDataId.create(sessionContext.context, type = TList.ID, relationId = relationId),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.text(fieldId: String): String? = when (this) {

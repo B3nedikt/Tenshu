@@ -9,7 +9,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuEnvironment
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
@@ -96,7 +96,7 @@ class MediaLibrarySeamsTest {
                     deviceId = thisDevice,
                     faceGrouping = FaceGroupingComponents(faces, calibrated, livePaths),
                 )
-        }.apply { executionContext.initFileService(fileDatabase = fileDatabase) }
+        }.apply { sessionContext.initFileService(fileDatabase = fileDatabase) }
 
         /** ⚠ The production source, over the proxy's own file bytes. */
         val source: MediaSource = controlMediaSource(proxy.fileDatabase, metered = null, livePaths = livePaths)
@@ -115,15 +115,15 @@ class MediaLibrarySeamsTest {
         )
 
         /** Control's session — where the scheduled pass and *Index now* run. */
-        val control: ExecutionContext = proxy.clientRegistry.getExecutionContext("app.tenshu.control")
+        val control: SessionContext = proxy.clientRegistry.getSessionContext("app.tenshu.control")
 
         /** Photos' session — where People and search are asked. */
-        private val photos: ExecutionContext = proxy.clientRegistry.getExecutionContext("app.tenshu.photos")
+        private val photos: SessionContext = proxy.clientRegistry.getSessionContext("app.tenshu.photos")
 
-        val files: FileService = environment(proxy.executionContext).getService(FileService.ID)
+        val files: FileService = environment(proxy.sessionContext).getService(FileService.ID)
         val inference: InferenceService = environment(photos).getService(InferenceService.ID)
 
-        private fun environment(session: ExecutionContext): TenshuEnvironment {
+        private fun environment(session: SessionContext): TenshuEnvironment {
             val executor = LocalTaskExecutor(session)
             return TenshuEnvironment(
                 taskExecutor = executor,
@@ -163,7 +163,7 @@ class MediaLibrarySeamsTest {
 
         private fun <T> write(preference: Preference<T>, value: T, deviceId: String? = null) {
             val tContext = proxy.tContext
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 if (deviceId == null) {
                     Entity.create<RealmSetting>(
                         context = tContext,

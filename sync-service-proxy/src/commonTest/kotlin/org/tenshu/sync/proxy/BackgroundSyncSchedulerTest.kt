@@ -12,7 +12,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -47,7 +47,7 @@ class BackgroundSyncSchedulerTest {
 
     private class RecordingOp(val counter: IntArray) : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -79,7 +79,7 @@ class BackgroundSyncSchedulerTest {
         }
 
     private suspend fun TestProxy.scheduledItems(): List<ScheduleItem> {
-        val result = executionContext.executeAsync<TList<Data>>(
+        val result = sessionContext.executeAsync<TList<Data>>(
             operationId = ListScheduled.ID,
             caller = null
         )
@@ -88,7 +88,7 @@ class BackgroundSyncSchedulerTest {
 
     // scope/constraints feed start() only; these tests drive reschedule() directly.
     private fun TestProxy.scheduler(opId: String) = BackgroundSyncScheduler(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         constraints = emptyFlow(),
         scope = CoroutineScope(Dispatchers.Default),
         opId = opId,
@@ -98,7 +98,7 @@ class BackgroundSyncSchedulerTest {
     @Test
     fun reschedulesSingleSyncDrainItemAsConstraintChanges() = runTest {
         val p = proxy(IntArray(1))
-        val ctx = p.executionContext.context
+        val ctx = p.sessionContext.context
         val scheduler = p.scheduler(headlessOp.id.get())
 
         scheduler.reschedule(ConstraintSpec.create(ctx, network = ConstraintSpec.NETWORK_UNMETERED))
@@ -128,13 +128,13 @@ class BackgroundSyncSchedulerTest {
     fun scheduledItemIsDispatchedByTheDrainLoop() = runTest {
         val counter = IntArray(1)
         val p = proxy(counter)
-        val ctx = p.executionContext.context
+        val ctx = p.sessionContext.context
 
         p.scheduler(headlessOp.id.get()).reschedule(ConstraintSpec.create(ctx))
         assertEquals(1, p.scheduledItems().size)
 
         val loop = ScheduleDrainLoop(
-            executionContext = p.executionContext,
+            sessionContext = p.sessionContext,
             coroutineScope = CoroutineScope(Dispatchers.Default),
             tickIntervalMs = 10,
             platformScheduler = NoOpPlatformScheduler,

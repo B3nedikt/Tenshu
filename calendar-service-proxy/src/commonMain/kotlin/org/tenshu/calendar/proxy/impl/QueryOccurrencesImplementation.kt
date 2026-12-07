@@ -9,7 +9,7 @@ import org.tenshu.calendar.common.recurrence.SeriesInput
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -32,7 +32,7 @@ internal class QueryOccurrencesImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -48,7 +48,7 @@ internal class QueryOccurrencesImplementation : AsyncOperationImplementation {
         if (from == null || to == null || to < from) return SimpleTList(emptyList<Data>()) as T
 
         val occurrences = OccurrenceResolver.resolve(
-            series = executionContext.allEvents().map { event ->
+            series = sessionContext.allEvents().map { event ->
                 SeriesInput(
                     eventId = event.eventId.get(),
                     calendarId = event.calendarId.get(),
@@ -63,7 +63,7 @@ internal class QueryOccurrencesImplementation : AsyncOperationImplementation {
                     exceptionDates = event.exceptionDates.get(),
                 )
             },
-            overrides = executionContext.allEventOverrides().map { override ->
+            overrides = sessionContext.allEventOverrides().map { override ->
                 OverrideInput(
                     eventId = override.eventId.get(),
                     recurrenceId = override.recurrenceId.get(),
@@ -85,7 +85,7 @@ internal class QueryOccurrencesImplementation : AsyncOperationImplementation {
         // under, and the one the series scan could never offer.
         val rows = occurrences.take(limit.toInt()).map { occurrence ->
             ResolvedEventOccurrence.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 eventId = occurrence.eventId,
                 calendarId = occurrence.calendarId,
                 recurrenceId = occurrence.recurrenceId,

@@ -47,7 +47,7 @@ class AskMiaDocumentTextTest {
     private val extractor = ExtractorStamp("test-plain", 1)
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 RealmSetting.create(tContext, preference.id, preference.adapter.toData(value, tContext))
             } else {
@@ -57,7 +57,7 @@ class AskMiaDocumentTextTest {
     }
 
     private fun TestProxy.grant(source: MiaSource, granted: Boolean) {
-        executionContext.saveData(RealmSetting.create(tContext, source.preference.id, granted.toTBoolean(tContext)))
+        sessionContext.saveData(RealmSetting.create(tContext, source.preference.id, granted.toTBoolean(tContext)))
     }
 
     /** CS-D7's two switches — Control's "Search inside documents", which is not Mia's grant. */
@@ -92,7 +92,7 @@ class AskMiaDocumentTextTest {
                 "seeding /docs/$name should succeed",
             )
             val path = "/docs/$name"
-            val contentId = executionContext.liveContentIdsAt(listOf(path))[path] ?: error("no content id for $path")
+            val contentId = sessionContext.liveContentIdsAt(listOf(path))[path] ?: error("no content id for $path")
             index.put(generation, contentId, extractor, text, FileTextMatch.Sources.TEXT_LAYER, truncated = false)
             index.link(generation, path, contentId)
         }

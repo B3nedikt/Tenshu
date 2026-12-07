@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.entity.DataId
 
 /**
- * Interface for observing data changes in an [ExecutionContext].
+ * Interface for observing data changes in an [SessionContext].
  */
 interface DataObserver {
 
@@ -24,7 +24,7 @@ interface DataObserver {
     fun onDataDeleted(dataId: DataId, origin: WriteOrigin)
 
     /**
-     * Called inside [ExecutionContext.deleteData]'s transaction, **before** the row goes — the delete's
+     * Called inside [SessionContext.deleteData]'s transaction, **before** the row goes — the delete's
      * twin of the pre-write lane decision saves have ([LaneAwareDataObserver.admitsToLane]).
      *
      * ⚠⚠ The only moment the row being removed is still readable. CR-2 B4 is the first user:
@@ -41,7 +41,7 @@ interface DataObserver {
  * A [DataObserver] that additionally receives the **sync-lane id** a save was
  * issued under (task-scoped sync lane,
  * `docs/proposals/core-background-processing.md` §10.3 D3). The lane id is
- * threaded from [ExecutionContext.saveData]'s `syncLaneId` parameter; ordinary
+ * threaded from [SessionContext.saveData]'s `syncLaneId` parameter; ordinary
  * observers never see it — [ObserverRegistry] dispatches the three-arg
  * overload only to implementors of this interface, so the 15+ existing
  * [DataObserver]s are untouched. `SyncObserver` is the intended (and v1 only)
@@ -89,7 +89,7 @@ interface LaneAwareDataObserver : DataObserver {
      * [onDataSaved] with the [prepared] token [prepareSave] returned for this save, and the [source]
      * session that made it (`core-session-proxy-context.md` SC-D3).
      *
-     * ⚠⚠ [source] is the [Session], never the saving [ExecutionContext]: an operation saves through a
+     * ⚠⚠ [source] is the [Session], never the saving [SessionContext]: an operation saves through a
      * per-request context, a new object per request, while the [Session] is shared by all of them.
      * `null` is a write no app made: the proxy caller, and the sync engine's own writes. A
      * context built outside a registry without a client id has no [Session] either.
@@ -107,7 +107,7 @@ interface LaneAwareDataObserver : DataObserver {
  * `docs/proposals/core-deterministic-invalidation.md` §8).
  *
  * Opt-in exactly like [LaneAwareDataObserver]: [ObserverRegistry] dispatches the three-arg overload
- * only to implementors, and [ExecutionContext.saveData] pays for the comparison only while at least
+ * only to implementors, and [SessionContext.saveData] pays for the comparison only while at least
  * one is registered. The intended consumer is the reactive-notification side of relation
  * maintenance, which has no reason to re-evaluate a listing over bytes that did not change.
  *

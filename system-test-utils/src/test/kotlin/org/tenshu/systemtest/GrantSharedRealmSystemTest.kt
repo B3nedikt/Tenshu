@@ -135,12 +135,12 @@ class GrantSharedRealmSystemTest {
             assertEquals(emptyList(), alice.invitationIds(realmId), "no invitation is left waiting")
 
             bob.tenshuClient.syncService.pollPendingGrants()
-            val stored = bob.executionContext.database.getData(
-                DataId.StringDataId.create(bob.executionContext.context, org.tenshu.identity.MemberAuthorityKey.ID, realmId),
+            val stored = bob.sessionContext.database.getData(
+                DataId.StringDataId.create(bob.sessionContext.context, org.tenshu.identity.MemberAuthorityKey.ID, realmId),
             ) as org.tenshu.identity.MemberAuthorityKey
             assertEquals(firstAuthorityHex, stored.publicKey.get().toHexString(), "the leftover grant changed nothing")
-            val stillHeld = bob.executionContext.database.getArrayData(
-                bob.executionContext.relationReference(org.tenshu.identity.IdentityService.Relations.PENDING_GRANTS),
+            val stillHeld = bob.sessionContext.database.getArrayData(
+                bob.sessionContext.relationReference(org.tenshu.identity.IdentityService.Relations.PENDING_GRANTS),
             )?.toList().orEmpty()
             assertEquals(emptyList(), stillHeld, "and it is dropped, so it cannot block this contact's next grant")
 
@@ -432,9 +432,9 @@ class GrantSharedRealmSystemTest {
     }
 
     private fun TestClient.memberRow(realmId: String, memberId: String): Data? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = Member.ID,
                 keyValue = Member.compositeKey(realmId, memberId),
             ),
@@ -466,14 +466,14 @@ class GrantSharedRealmSystemTest {
     private fun TestClient.readRelation(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = relationId,
             ),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.stringField(fieldId: String): String? = when (this) {
@@ -503,9 +503,9 @@ class GrantSharedRealmSystemTest {
         )
         val signature = org.tenshu.core.common.security.BouncyCastleEd25519Backend()
             .sign(org.tenshu.identity.EntitlementSignature.DEV_SEED, unsigned.message())
-        executionContext.saveData(
+        sessionContext.saveData(
             org.tenshu.identity.Entitlement.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 ownerId = unsigned.ownerId,
                 publisherId = unsigned.publisherId,
                 productId = unsigned.productId,

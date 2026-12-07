@@ -3,7 +3,7 @@ package org.tenshu.place.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.place.PlaceRole
 import org.tenshu.core.place.RoleSource
@@ -36,7 +36,7 @@ import org.tenshu.sync.common.SemanticMerger
 class PlaceRoleMerger : SemanticMerger {
     override val typeId: String = PlaceRole.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
         val existingIsUser = RoleSource.isUser(string(existing, PlaceRole.Fields.ROLE_SOURCE))
         val incomingIsUser = RoleSource.isUser(string(incoming, PlaceRole.Fields.ROLE_SOURCE))
 
@@ -55,9 +55,9 @@ class PlaceRoleMerger : SemanticMerger {
         }
 
         return Entity.create<PlaceRole>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = PlaceRole.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 // The key, so both sides carry the same value by definition — read it off the
                 // incoming row for consistency with the sibling mergers.
                 placeId = string(incoming, PlaceRole.Fields.PLACE_ID),

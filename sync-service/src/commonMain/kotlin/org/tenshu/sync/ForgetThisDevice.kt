@@ -36,7 +36,7 @@ import org.tenshu.core.trait.TerminalOperation
  *    is signed with the very A4 key step 3 deletes. A tombstone still queued when the key goes can
  *    never be pushed, and the wipe manufactures the orphaned `Device` row it was meant to prevent.
  * 2. **Purge the outbound queues** — anything staged to send is addressed to a realm this device is
- *    leaving. Between 1 and 3, because minting an `ExecutionContext` needs a session and the custody
+ *    leaving. Between 1 and 3, because minting an `SessionContext` needs a session and the custody
  *    keys are about to go.
  * 3. **Purge the custody bucket** — the identity itself.
  *

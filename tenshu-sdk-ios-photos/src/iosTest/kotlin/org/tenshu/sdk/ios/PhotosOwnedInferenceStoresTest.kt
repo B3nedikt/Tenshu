@@ -512,7 +512,7 @@ class PhotosOwnedInferenceStoresTest {
     }
 
     private fun PhotosLocalRuntime.Assembly.context() =
-        koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
 
     /** The explicit switch-off: the realm row for face clustering, written `false`. */
     private fun PhotosLocalRuntime.Assembly.withdrawFaceClustering() {
@@ -1011,7 +1011,7 @@ class PhotosOwnedInferenceStoresTest {
 
         deviceOwner = "owner-b"
         val runner = photos.koin.get<MediaIndexRunner>()
-        val context = photos.koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        val context = photos.koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
         assertTrue(runner.start(context, manual = true))
         eventually("the pass ended") { !runner.isRunning() }
 
@@ -1081,7 +1081,7 @@ class PhotosOwnedInferenceStoresTest {
         val before = text("$root/inference/runtime.fingerprint")
 
         val runner = relaunched.koin.get<MediaIndexRunner>()
-        val context = relaunched.koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        val context = relaunched.koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
         assertTrue(runner.start(context, manual = true))
         eventually("the pass ended") { !runner.isRunning() }
 

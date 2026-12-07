@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.common.util.toStamp
 import org.tenshu.core.entity.DataId
@@ -21,10 +21,10 @@ import org.tenshu.sync.common.SyncRelay
  * `SyncScheduler.drainDeviceAccessRevocations`, **before** the tombstone drain (route first, §5b), which
  * deletes an entry only on a terminal answer ([drain]).
  *
- * ⚠ Written through the `Database` API only, never `ExecutionContext.saveData`: no observer sees it and
+ * ⚠ Written through the `Database` API only, never `SessionContext.saveData`: no observer sees it and
  * nothing about it is ever synced. Stateless over the store, so every caller sees the same rows.
  */
-class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContext) {
+class DeviceAccessRevocationOutbox(private val sessionContext: SessionContext) {
 
     /**
      * One owed request, copied out of the row. ⚠ The stamp is a plain [HlcStamp]: a stored row is lazily
@@ -53,13 +53,13 @@ class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContex
         authoredAt: HybridLogicalClock,
         signature: ByteArray,
     ) {
-        val database = executionContext.database
+        val database = sessionContext.database
         database.transaction {
             database.removeFromArray(ref(), rowId(deviceId))
             database.addToArray(
                 ref(),
                 PendingDeviceAccessRevocation.create(
-                    executionContext.context, ownerId, deviceId, authority, authoredAt, signature,
+                    sessionContext.context, ownerId, deviceId, authority, authoredAt, signature,
                 ),
             )
         }
@@ -96,7 +96,7 @@ class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContex
     fun statuses(): List<PendingDeviceAccessRevocation> = rows()
 
     private fun rows(): List<PendingDeviceAccessRevocation> =
-        executionContext.database.getArrayData(ref())?.toList().orEmpty().filterIsInstance<PendingDeviceAccessRevocation>()
+        sessionContext.database.getArrayData(ref())?.toList().orEmpty().filterIsInstance<PendingDeviceAccessRevocation>()
 
     /** Kept for display, not resent: the same signed bytes would get the same answer. */
     private fun refused(entry: Entry, detail: String) {
@@ -112,7 +112,7 @@ class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContex
      * was sent — a later removal of the same device replaced it, and that one is owed afresh.
      */
     private fun mark(entry: Entry, state: String, detail: String) {
-        val database = executionContext.database
+        val database = sessionContext.database
         database.transaction {
             val now = pending().firstOrNull { it.deviceId == entry.deviceId } ?: return@transaction
             if (now.authoredAt != entry.authoredAt) return@transaction
@@ -121,7 +121,7 @@ class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContex
             // array, and the drain sends in enqueue order.
             database.saveData(
                 PendingDeviceAccessRevocation.create(
-                    executionContext.context, entry.ownerId, entry.deviceId, entry.authority,
+                    sessionContext.context, entry.ownerId, entry.deviceId, entry.authority,
                     existing.authoredAt,
                     entry.signature,
                     relayState = state,
@@ -137,7 +137,7 @@ class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContex
      * replaced it with one the relay has not seen yet, and that one must stay owed.
      */
     fun remove(settled: Entry) {
-        val database = executionContext.database
+        val database = sessionContext.database
         database.transaction {
             val now = pending().firstOrNull { it.deviceId == settled.deviceId } ?: return@transaction
             if (now.authoredAt != settled.authoredAt) return@transaction
@@ -146,7 +146,7 @@ class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContex
             database.removeFromArray(ref(), id)
             // ⚠⚠ The row too, and its owned HLC child, not just the membership: an orphaned row reads as
             // nothing owed and accumulates silently (`core-local-store-orphan-gc.md` G1).
-            if (row != null) executionContext.deleteRetiredBlock(row)
+            if (row != null) sessionContext.deleteRetiredBlock(row)
         }
     }
 
@@ -206,14 +206,14 @@ class DeviceAccessRevocationOutbox(private val executionContext: ExecutionContex
     }
 
     private fun rowId(deviceId: String): DataId = DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = PendingDeviceAccessRevocation.ID,
         keyValue = deviceId,
     )
 
     private fun ref() = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PendingDeviceAccessRevocation.ID,
             relationId = SyncService.Collections.PENDING_DEVICE_ACCESS_REVOCATIONS,
         ),

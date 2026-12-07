@@ -4,7 +4,7 @@
 // every page the content declares is generated, every privacy claim cites a source (§4.4),
 // and every cited source is a file in this repo — so a doc move cannot silently orphan a
 // public claim.
-import { IOS_STORY_DEVICE, MAC_STORY_DEVICE, MAC_STORY_PLATFORM, STORIES, STORY_DEVICE, WEB_STORY_DEVICE, WEB_STORY_PLATFORM } from './stories.ts'
+import { IOS_STORY_DEVICE, LINUX_STORY_DEVICE, MAC_STORY_DEVICE, MAC_STORY_PLATFORM, STORIES, STORY_DEVICE, WEB_STORY_DEVICE, WEB_STORY_PLATFORM } from './stories.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -639,7 +639,7 @@ describe('support pages', () => {
   // Mac page shows its Mac window captures, its iOS page its iPhone captures, every other platform its
   // Android story; the language page carries all of them, the default's selected. Control, with no
   // story, keeps its iPhone | Android switch.
-  it('a story app page shows the Mac story on Mac, the iPhone story on iOS and the Android story elsewhere', () => {
+  it('a story app page shows the Mac story on Mac, the Linux story on Linux, the iPhone story on iOS and the Android story elsewhere', () => {
     let macPages = 0
     let iosPages = 0
     for (const set of APP_PAGES) {
@@ -652,6 +652,9 @@ describe('support pages', () => {
         const iosKey = (l: string, screen: string, dark = false) => `ios/${IOS_STORY_DEVICE}/${l}/${dark ? 'dark/' : ''}${screen}`
         const iosOwn = (l: string, screen: string) => manifest.screens[iosKey(l, screen)] ?? manifest.screens[iosKey(l, screen, true)]
         const iosFrames = (story ?? []).filter((f) => iosOwn(lang, f.screen) ?? iosOwn('en', f.screen))
+        const linuxKey = (l: string, screen: string, dark = false) => `${MAC_STORY_PLATFORM}/${LINUX_STORY_DEVICE}/${l}/${dark ? 'dark/' : ''}${screen}`
+        const linuxOwn = (l: string, screen: string) => manifest.screens[linuxKey(l, screen)] ?? manifest.screens[linuxKey(l, screen, true)]
+        const linuxFrames = (story ?? []).filter((f) => linuxOwn(lang, f.screen) ?? linuxOwn('en', f.screen))
         const webKey = (l: string, screen: string, dark = false) => `${WEB_STORY_PLATFORM}/${WEB_STORY_DEVICE}/${l}/${dark ? 'dark/' : ''}${screen}`
         const webOwn = (l: string, screen: string) => manifest.screens[webKey(l, screen)] ?? manifest.screens[webKey(l, screen, true)]
         const webFrames = (story ?? []).filter((f) => webOwn(lang, f.screen) ?? webOwn('en', f.screen))
@@ -670,15 +673,15 @@ describe('support pages', () => {
             continue
           }
           expect(panel.querySelector('[data-hub-pick]'), where).toBeNull()
-          expect(platforms, where).toEqual(['android', ...(iosFrames.length ? ['ios'] : []), ...(macFrames.length ? ['mac'] : []), ...(webFrames.length ? ['web'] : [])])
-          if (!macFrames.length && !iosFrames.length && !webFrames.length) {
+          expect(platforms, where).toEqual(['android', ...(iosFrames.length ? ['ios'] : []), ...(macFrames.length ? ['mac'] : []), ...(linuxFrames.length ? ['linux'] : []), ...(webFrames.length ? ['web'] : [])])
+          if (!macFrames.length && !linuxFrames.length && !iosFrames.length && !webFrames.length) {
             expect(panel.hasAttribute('data-hub-set'), where).toBe(false)
             continue
           }
           // The language page's default platform is the Mac (appPages.ts DEFAULT_PLATFORM). A platform
           // with no story frames of its own shows the Android story (Control has no Mac set).
           const shown = platform ?? 'macos'
-          const expected = shown === 'macos' && macFrames.length ? 'mac' : shown === 'ios' && iosFrames.length ? 'ios' : shown === 'web' && webFrames.length ? 'web' : 'android'
+          const expected = shown === 'macos' && macFrames.length ? 'mac' : shown === 'linux' && linuxFrames.length ? 'linux' : shown === 'ios' && iosFrames.length ? 'ios' : shown === 'web' && webFrames.length ? 'web' : 'android'
           expect(panel.getAttribute('data-hub-set'), where).toBe(expected)
           if (platform === 'macos' && macFrames.length) macPages++
           if (platform === 'ios' && iosFrames.length) iosPages++
@@ -752,8 +755,8 @@ describe('support pages', () => {
     expect(run('Mozilla/5.0 (Linux; Android 15; Pixel 8)')).toBe('android')
     expect(run('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe('ios')
     expect(run('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('android')
-    // No Linux captures yet: the Android story, like Windows. ChromeOS gets the Web platform and its captures.
-    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toBe('android')
+    // Linux has its own window captures; ChromeOS gets the Web platform and its captures.
+    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux')
     expect(run('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)')).toBe('web')
   })
 
@@ -1129,6 +1132,35 @@ describe('screenshot manifests (§3.3)', () => {
         expect([...panel.querySelectorAll('[data-hub-viewer]')].map((v) => v.getAttribute('data-hub-platform')), file).toEqual(['android'])
         expect([...panel.querySelectorAll('[data-hub-caption]')].map((c) => c.textContent), file).toEqual(fit.map((f) => f.captions.en))
       }
+    })
+  })
+
+  it('the Linux page shows the Linux window captures; the Mac page keeps the Mac ones', async () => {
+    const photos = STORIES.photos!
+    const manifests = {
+      photos: {
+        version: 1,
+        base: BASE,
+        screens: {
+          ...Object.fromEntries(photos.map((f, i) => [`android/${STORY_DEVICE}/en/${f.screen}`, entry(String.fromCharCode(0x61 + i), 1080, 2400)])),
+          [`desktop/macoslanding/en/${photos[0]!.screen}`]: entry('9', 2560, 1600),
+          [`desktop/linuxlanding/en/${photos[0]!.screen}`]: entry('7', 2560, 1600),
+        },
+      },
+    }
+    await withStore(manifests, async (dir) => {
+      const built = await buildSupportSite({ chrome, storeDir: dir })
+      const doc = (file: string) => new JSDOM(built.files.find((f) => f.file === file)!.content).window.document
+      const linux = doc('apps/photos/en/linux/index.html').querySelector('[data-hub-panel]')!
+      expect(linux.getAttribute('data-hub-set')).toBe('linux')
+      const src = (panel: Element, platform: string) =>
+        [...panel.querySelectorAll(`[data-hub-platform="${platform}"] [data-hub-slide] img`)].map((i) => i.getAttribute('src'))
+      expect(src(linux, 'linux')).toEqual([`${BASE}${SHA('7')}.png`])
+      const mac = doc('apps/photos/en/macos/index.html').querySelector('[data-hub-panel]')!
+      expect(mac.getAttribute('data-hub-set')).toBe('mac')
+      expect(src(mac, 'mac')).toEqual([`${BASE}${SHA('9')}.png`])
+      // Windows has no story capture of its own: the Android story.
+      expect(doc('apps/photos/en/windows/index.html').querySelector('[data-hub-panel]')!.getAttribute('data-hub-set')).toBe('android')
     })
   })
 

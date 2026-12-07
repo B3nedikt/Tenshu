@@ -6,7 +6,7 @@ import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.ThumbnailPreferences
@@ -51,24 +51,24 @@ class WantedThumbnailClasses(
     private val declared = mutableSetOf<String>()
 
     /** The pull-path hook: records the class behind [propertyId], if it is a declarable thumbnail rung. */
-    suspend fun notePull(executionContext: ExecutionContext, propertyId: String) {
+    suspend fun notePull(sessionContext: SessionContext, propertyId: String) {
         val thumbnailClass = FileBytesPropertyWriter.thumbnailClassFor(propertyId) ?: return
-        declare(executionContext, thumbnailClass)
+        declare(sessionContext, thumbnailClass)
     }
 
     /**
      * Record that this device wants [thumbnailClass]. Idempotent; a class outside
      * [ThumbnailPreferences.DECLARABLE_CLASSES] (`LIST`, `LARGE`, or a typo) is ignored.
      */
-    suspend fun declare(executionContext: ExecutionContext, thumbnailClass: String) {
+    suspend fun declare(sessionContext: SessionContext, thumbnailClass: String) {
         if (thumbnailClass !in ThumbnailPreferences.DECLARABLE_CLASSES) return
         val device = deviceId() ?: return
         mutex.withLock {
             if (thumbnailClass in declared) return
             try {
-                val stored = executionContext.readWantedThumbnailClasses(device)
+                val stored = sessionContext.readWantedThumbnailClasses(device)
                 if (thumbnailClass !in stored) {
-                    executionContext.writeWantedThumbnailClasses(device, stored + thumbnailClass)
+                    sessionContext.writeWantedThumbnailClasses(device, stored + thumbnailClass)
                 }
                 declared += stored
                 declared += thumbnailClass
@@ -82,14 +82,14 @@ class WantedThumbnailClasses(
 }
 
 /** This device's own declared classes — the row's value, restricted to the declarable set. */
-fun ExecutionContext.readWantedThumbnailClasses(deviceId: String): Set<String> {
+fun SessionContext.readWantedThumbnailClasses(deviceId: String): Set<String> {
     val stored = StringListAdapter.fromData(readDeviceSettingData(deviceId, WANTED_CLASSES_ID))
         ?: return emptySet()
     return ThumbnailPreferences.declarable(stored)
 }
 
 /** Replace this device's declared classes. */
-suspend fun ExecutionContext.writeWantedThumbnailClasses(deviceId: String, classes: Set<String>) =
+suspend fun SessionContext.writeWantedThumbnailClasses(deviceId: String, classes: Set<String>) =
     writeDeviceSettingValue(
         deviceId = deviceId,
         preferenceId = WANTED_CLASSES_ID,
@@ -105,7 +105,7 @@ suspend fun ExecutionContext.writeWantedThumbnailClasses(deviceId: String, class
  * Returns `null` when the store cannot enumerate (the JS `IndexedDbObjectStore`), which is **not**
  * an empty set — the backfill must not latch its marker over a realm it could not read.
  */
-fun ExecutionContext.wantedThumbnailClassesInRealm(objectStore: ObjectStore): Set<String>? {
+fun SessionContext.wantedThumbnailClassesInRealm(objectStore: ObjectStore): Set<String>? {
     val pages = objectStore.pagesOfType(DeviceSetting.ID) ?: return null
     // ⚠ A plain set here; `declarable` imposes the stable order on the way out (and `sortedSetOf`
     // is JVM-only, so it would break the JS and K/N lanes from `commonMain`).

@@ -1,7 +1,7 @@
 package org.tenshu.identity.proxy
 
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.identity.Device
 import org.tenshu.identity.IdentityService
@@ -49,6 +49,6 @@ import org.tenshu.identity.IdentityService
  * structural half — one mechanism instead of thirty — and changes no wire, no
  * schema and no stored bytes.
  */
-fun ExecutionContext.initIdentityService() {
+fun SessionContext.initIdentityService() {
     installRelationMaintainer()
 }

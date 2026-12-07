@@ -59,12 +59,11 @@ class ProxyContextTest {
 
     @Test
     fun everyContextOfARegistry_sharesItsOneProxy() {
-        val registry = createRegistry(mintSystemSession = true)
-        val a = registry.getExecutionContext("app.a")
-        val b = registry.getExecutionContext("app.b")
-        val system = assertNotNull(registry.systemContext())
+        val registry = createRegistry()
+        val a = registry.getSessionContext("app.a")
+        val b = registry.getSessionContext("app.b")
 
-        for (context in listOf(a, b, system, registry.proxy.caller)) {
+        for (context in listOf(a, b, registry.proxy.caller)) {
             assertSame(registry.proxy, context.proxy, "${context.clientId}'s context")
         }
         val scope = CoroutineScope(Job())
@@ -79,7 +78,7 @@ class ProxyContextTest {
     @Test
     fun aContext_forwardsTheMembersThatMovedToItsProxy() {
         val registry = createRegistry()
-        val context = registry.getExecutionContext("app.a")
+        val context = registry.getSessionContext("app.a")
         val proxy = registry.proxy
 
         assertSame(registry.baseContext, context.context)
@@ -97,7 +96,7 @@ class ProxyContextTest {
     @Test
     fun aSessionsHandle_isOneObject_acrossEveryPerRequestContext() = runTest {
         val registry = createRegistry()
-        val context = registry.getExecutionContext("app.a")
+        val context = registry.getSessionContext("app.a")
         val session = assertNotNull(context.session)
         assertEquals("app.a", session.clientId)
 
@@ -106,7 +105,7 @@ class ProxyContextTest {
             val request = context.withEvaluationScope(scope, requestSyncLaneId = "lane")
             assertSame(session, request.session)
             assertSame(session, request.withEvaluationScope(scope).session)
-            assertSame(session, registry.getExecutionContext("app.a").session, "a cache hit is the same session")
+            assertSame(session, registry.getSessionContext("app.a").session, "a cache hit is the same session")
         } finally {
             scope.cancel()
         }
@@ -114,15 +113,13 @@ class ProxyContextTest {
 
     @Test
     fun eachSession_hasItsOwnHandle_andARebindMintsANewOne() {
-        val registry = createRegistry(mintSystemSession = true)
-        val a = registry.getExecutionContext("app.a", "pid-1")
-        val b = registry.getExecutionContext("app.b")
-        val system = assertNotNull(registry.systemContext())
+        val registry = createRegistry()
+        val a = registry.getSessionContext("app.a", "pid-1")
+        val b = registry.getSessionContext("app.b")
 
         assertNotSame(a.session, b.session)
-        assertEquals(ClientRegistry.SYSTEM_CLIENT_ID, system.session?.clientId, "the system session is a session")
 
-        val rebound = registry.getExecutionContext("app.a", "pid-2")
+        val rebound = registry.getSessionContext("app.a", "pid-2")
         assertNotSame(a.session, rebound.session, "a re-bind is a new session, under the same id")
         assertEquals("app.a", rebound.session?.clientId)
     }
@@ -153,7 +150,7 @@ class ProxyContextTest {
         val scope = CoroutineScope(Job())
         try {
             assertFailsWith<IllegalArgumentException> {
-                ExecutionContext(
+                SessionContext(
                     proxy = registry.proxy,
                     clientConnection = SystemClientConnection(),
                     sessionScope = scope,
@@ -172,9 +169,9 @@ class ProxyContextTest {
     fun relationRegistry_isCachedPerGeneration_andSeesAModuleRegisteredAfterFirstUse() {
         val schemaRegistry = createCoreTestRegistry()
         val registry = createRegistry(schemaRegistry = schemaRegistry)
-        val context = registry.getExecutionContext("app.a")
+        val context = registry.getSessionContext("app.a")
         val first = context.relationRegistry
-        assertSame(first, registry.getExecutionContext("app.b").relationRegistry, "one per generation, not per context")
+        assertSame(first, registry.getSessionContext("app.b").relationRegistry, "one per generation, not per context")
         assertNull(first.serviceRelationSpec(LATE_RELATION))
 
         schemaRegistry.registerConfig(
@@ -199,12 +196,12 @@ class ProxyContextTest {
     fun theProxyScope_outlivesEverySession_andEndsWithShutdown() = runTest {
         val service = CoroutineScope(SupervisorJob())
         try {
-            val registry = createRegistry(serviceScope = service, mintSystemSession = true)
-            val a = registry.getExecutionContext("app.a")
+            val registry = createRegistry(serviceScope = service)
+            val a = registry.getSessionContext("app.a")
             val work = registry.proxy.scope.launch { awaitCancellation() }
 
             registry.unregisterClient("app.a")
-            registry.getExecutionContext("app.b")
+            registry.getSessionContext("app.b")
             registry.quiesceSessionsAndJoin()
             assertFalse(a.sessionScope.isActive)
             assertTrue(registry.proxy.scope.isActive, "no session's end reaches the proxy scope")
@@ -230,7 +227,7 @@ class ProxyContextTest {
     @Test
     fun withoutAServiceScope_theRegistryOwnsTheProxyScope_andShutdownEndsIt() {
         val registry = createRegistry(serviceScope = null)
-        registry.getExecutionContext("app.a")
+        registry.getSessionContext("app.a")
         assertTrue(registry.proxy.scope.isActive)
         registry.shutdown()
         assertFalse(registry.proxy.scope.isActive)
@@ -238,8 +235,8 @@ class ProxyContextTest {
 
     @Test
     fun shutdownAndJoin_endsTheProxyScopeLast_andWaitsForIt() = runTest {
-        val registry = createRegistry(serviceScope = null, mintSystemSession = true)
-        val names = listOf("app.a", "system", "proxy")
+        val registry = createRegistry(serviceScope = null)
+        val names = listOf("app.a", "app.b", "proxy")
         val entered = names.associateWith { CompletableDeferred<Unit>() }
         val release = names.associateWith { CompletableDeferred<Unit>() }
         val ended = mutableListOf<String>()
@@ -257,8 +254,8 @@ class ProxyContextTest {
                 }
             }
         }
-        registry.getExecutionContext("app.a").sessionScope.unwindsWhenReleased("app.a")
-        assertNotNull(registry.systemContext()).sessionScope.unwindsWhenReleased("system")
+        registry.getSessionContext("app.a").sessionScope.unwindsWhenReleased("app.a")
+        registry.getSessionContext("app.b").sessionScope.unwindsWhenReleased("app.b")
         registry.proxy.scope.unwindsWhenReleased("proxy")
         val proxyJob = assertNotNull(registry.proxy.scope.coroutineContext[Job])
 
@@ -266,9 +263,9 @@ class ProxyContextTest {
         entered.getValue("app.a").await()
         assertTrue(proxyJob.isActive, "not cancelled while a session is still unwinding")
         release.getValue("app.a").complete(Unit)
-        entered.getValue("system").await()
-        assertTrue(proxyJob.isActive, "nor while the system session is")
-        release.getValue("system").complete(Unit)
+        entered.getValue("app.b").await()
+        assertTrue(proxyJob.isActive, "nor while the next one is")
+        release.getValue("app.b").complete(Unit)
         entered.getValue("proxy").await()
         assertFalse(teardown.isCompleted, "joined: shutdownAndJoin waits for the proxy's own work")
         release.getValue("proxy").complete(Unit)
@@ -285,7 +282,6 @@ class ProxyContextTest {
         val events = mutableListOf<String>()
         lateinit var registry: ClientRegistry
         registry = createRegistry(
-            mintSystemSession = true,
             connectionFactory = { clientId -> events += "connect $clientId"; silentConnection() },
             initialization = { events += "session $clientId" },
             proxyInitialization = {
@@ -296,14 +292,13 @@ class ProxyContextTest {
         )
         assertEquals(emptyList(), events, "not at construction")
 
-        registry.getExecutionContext("app.a")
-        registry.getExecutionContext("app.b")
-        registry.getExecutionContext("app.a", "another-pid")
+        registry.getSessionContext("app.a")
+        registry.getSessionContext("app.b")
+        registry.getSessionContext("app.a", "another-pid")
 
         assertEquals(
             listOf(
                 "proxy",
-                "session ${ClientRegistry.SYSTEM_CLIENT_ID}",
                 "connect app.a", "session app.a",
                 "connect app.b", "session app.b",
                 "connect app.a", "session app.a",
@@ -312,105 +307,139 @@ class ProxyContextTest {
         )
     }
 
+    /**
+     * A hook that reaches a session of its own registry on its own thread is a defect of the hook,
+     * not of the store, so it is final like any other failure that is not the store's.
+     */
     @Test
-    fun theInstallPoint_refusesToReachASession_andAThrowIsRetriedOnTheNextMint() {
+    fun theInstallPoint_refusesToReachASession_andThatFailureIsFinal() {
         var runs = 0
-        var reenter = true
         lateinit var registry: ClientRegistry
         registry = createRegistry(
             proxyInitialization = {
                 runs++
-                if (reenter) registry.getExecutionContext("from.the.hook")
+                registry.getSessionContext("from.the.hook")
             },
         )
 
-        assertFailsWith<IllegalStateException> { registry.getExecutionContext("app.a") }
+        val failure = assertFailsWith<IllegalStateException> { registry.getSessionContext("app.a") }
+        assertTrue(
+            generateSequence<Throwable>(failure) { it.cause }.any { it.message.orEmpty().contains("before any session exists") },
+            "the re-entry refusal is the cause: ${failure.message}",
+        )
         assertNull(registry.connectionFor("app.a"), "the mint that ran it published nothing")
         assertNull(registry.connectionFor("from.the.hook"))
 
-        reenter = false
-        registry.getExecutionContext("app.a")
-        registry.getExecutionContext("app.b")
-        assertEquals(2, runs, "the failed run is not remembered; the successful one is")
+        assertFailsWith<IllegalStateException> { registry.getSessionContext("app.b") }
+        assertEquals(1, runs, "never run again")
     }
 
-    @Test
-    fun aThrowingInstallPoint_isRunAgainByTheNextLookup_withASystemSession() =
-        aThrowingInstallPointIsRunAgain(mintSystemSession = true) { IllegalArgumentException("failed once") }
-
-    @Test
-    fun aThrowingInstallPoint_isRunAgainByTheNextLookup_withoutASystemSession() =
-        aThrowingInstallPointIsRunAgain(mintSystemSession = false) { IllegalArgumentException("failed once") }
-
-    /** A fence from the install point is not the system session's fence: it keeps its system session. */
-    @Test
-    fun aFencedStoreInTheInstallPoint_isNotTakenForTheSystemSessionsFence() =
-        aThrowingInstallPointIsRunAgain(mintSystemSession = true) {
-            IllegalStateException("the hook read the store", StoreHandleFenced("fenced"))
-        }
-
-    /** Nor is a refusal that may lift, so no stale-waiter rule of the system mint applies to it. */
-    @Test
-    fun aRetryableRefusalInTheInstallPoint_isNotTakenForTheSystemSessions() =
-        aThrowingInstallPointIsRunAgain(mintSystemSession = true) { NotNow() }
-
     /**
-     * ⚠ With a system session the first lookup reaches the install point on the way to the system
-     * mint, whose failure handling latches an ordinary throw for good and reads a store refusal as
-     * the system session's own. The install point's throw is neither: it reaches the caller as it
-     * was thrown, and the next lookup runs the install point again.
+     * A failure that is not the store's is final for the registry: the attempt is thrown away, this
+     * lookup and every later one throws, no session is built, and the hook never runs again.
      */
-    private fun aThrowingInstallPointIsRunAgain(mintSystemSession: Boolean, failure: () -> Throwable) {
+    @Test
+    fun aThrowingInstallPoint_isFinal() {
         var runs = 0
-        val thrown = failure()
+        val thrown = IllegalArgumentException("failed")
         val sessions = mutableListOf<String?>()
         val registry = createRegistry(
-            mintSystemSession = mintSystemSession,
             initialization = { sessions += clientId },
             proxyInitialization = {
                 runs++
-                if (runs == 1) throw thrown
+                throw thrown
             },
         )
 
-        assertSame(thrown, assertFails { registry.getExecutionContext("app.a") }, "its own throw, not a latched one")
+        val first = assertFailsWith<IllegalStateException> { registry.getSessionContext("app.a") }
+        assertSame(thrown, first.cause)
+        val later = assertFailsWith<IllegalStateException> { registry.getSessionContext("app.b") }
+        assertSame(thrown, later.cause, "the same failure, latched")
+        assertEquals(1, runs, "never run again")
         assertEquals(emptyList<String?>(), sessions, "no session was built")
         assertNull(registry.connectionFor("app.a"))
-
-        val context = registry.getExecutionContext("app.a")
-        assertEquals(2, runs, "run again, and once more only")
-        assertSame(registry.proxy, context.proxy)
-        val expected = listOfNotNull(ClientRegistry.SYSTEM_CLIENT_ID.takeIf { mintSystemSession }, "app.a")
-        assertEquals<List<String?>>(expected, sessions)
-        if (mintSystemSession) {
-            assertNotNull(registry.systemContext(), "the system session was minted after all")
-            assertTrue(context.hostMintsSystemSession, "and the registry still has one")
-        }
-        registry.getExecutionContext("app.b")
-        assertEquals(2, runs)
     }
 
+    /**
+     * A fenced store is for good, so the registry serves sessions without the proxy's work: the
+     * attempt is thrown away whole (what it launched ends, what it registered is gone), the fresh
+     * proxy has only its relation maintainer, and the hook never runs again.
+     */
     @Test
-    fun theInstallPoint_refusesToReachASession_withASystemSession_andIsRunAgain() {
+    fun aFencedStoreInTheInstallPoint_servesSessionsWithoutTheProxysWork() = runTest {
         var runs = 0
-        var reenter = true
-        lateinit var registry: ClientRegistry
-        registry = createRegistry(
-            mintSystemSession = true,
+        lateinit var attempt: ProxyContext
+        lateinit var launched: Job
+        val installed = object : DataObserver {
+            override fun onDataSaved(data: Data, origin: WriteOrigin) {}
+            override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {}
+        }
+        val registry = createRegistry(
             proxyInitialization = {
                 runs++
-                if (reenter) registry.getExecutionContext("from.the.hook")
+                attempt = this
+                launched = scope.launch { awaitCancellation() }
+                observerRegistry.add(installed, ObserverPhase.POLICY)
+                throw IllegalStateException("the hook read the store", StoreHandleFenced("fenced"))
             },
         )
 
-        val refusal = assertFailsWith<IllegalStateException> { registry.getExecutionContext("app.a") }
-        assertTrue(refusal.message.orEmpty().contains("before any session exists"), "the re-entry refusal: ${refusal.message}")
-        assertNull(registry.connectionFor("from.the.hook"))
+        val context = registry.getSessionContext("app.a")
+        registry.getSessionContext("app.b")
 
-        reenter = false
-        assertNotNull(registry.systemContext(), "not latched as the system session's failure")
-        registry.getExecutionContext("app.a")
+        assertEquals(1, runs, "never run again")
+        assertNotSame(attempt, registry.proxy, "the failed attempt's proxy was replaced")
+        assertSame(registry.proxy, context.proxy, "the sessions hold the published proxy")
+        assertTrue(launched.isCancelled, "what the attempt launched ended with it")
+        assertFalse(registry.proxy.observerRegistry.any { it === installed }, "what it registered is gone")
+        assertTrue(
+            registry.proxy.observerRegistry.any { it is org.tenshu.core.common.relation.RelationMaintainer },
+            "the fresh proxy keeps its relation maintainer",
+        )
+    }
+
+    /**
+     * A refusal that may lift is thrown to the caller as the store's own, the attempt is thrown
+     * away whole, and the next lookup tries again on a fresh proxy, where it succeeds.
+     */
+    @Test
+    fun aRetryableRefusalInTheInstallPoint_isThrown_andTheNextLookupTriesAgainOnAFreshProxy() = runTest {
+        var runs = 0
+        val refused = NotNow()
+        val attempts = mutableListOf<ProxyContext>()
+        val launched = mutableListOf<Job>()
+        val installed = mutableListOf<DataObserver>()
+        val registry = createRegistry(
+            proxyInitialization = {
+                runs++
+                attempts += this
+                launched += scope.launch { awaitCancellation() }
+                val observer = object : DataObserver {
+                    override fun onDataSaved(data: Data, origin: WriteOrigin) {}
+                    override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {}
+                }
+                installed += observer
+                observerRegistry.add(observer, ObserverPhase.POLICY)
+                if (runs == 1) throw refused
+            },
+        )
+
+        assertSame(refused, assertFails { registry.getSessionContext("app.a") }, "the store's own refusal")
+        assertNull(registry.connectionFor("app.a"), "no session was built")
+        assertTrue(launched[0].isCancelled, "what the failed attempt launched ended with it")
+
+        val context = registry.getSessionContext("app.a")
+        assertEquals(2, runs, "tried again, once")
+        assertNotSame(attempts[0], attempts[1], "on a fresh proxy")
+        assertSame(attempts[1], registry.proxy)
+        assertSame(registry.proxy, context.proxy)
+        assertFalse(registry.proxy.observerRegistry.any { it === installed[0] }, "nothing of the failed attempt")
+        assertTrue(registry.proxy.observerRegistry.any { it === installed[1] })
+        assertFalse(launched[1].isCancelled)
+
+        registry.getSessionContext("app.b")
         assertEquals(2, runs)
+        registry.shutdown()
     }
 
     private class NotNow : RuntimeException("the access was deferred"), RetryableStoreRefusal
@@ -418,32 +447,29 @@ class ProxyContextTest {
     // --- the proxy caller -------------------------------------------------------------------
 
     @Test
-    fun theProxyCaller_isNoAppsSession_andNotTheSystemSession() {
-        val registry = createRegistry(mintSystemSession = true)
+    fun theProxyCaller_isNoAppsSession() {
+        val registry = createRegistry()
         val sessionHookRuns = mutableListOf<String?>()
-        val withHook = createRegistry(mintSystemSession = true, initialization = { sessionHookRuns += clientId })
+        val withHook = createRegistry(initialization = { sessionHookRuns += clientId })
         val caller = registry.proxy.caller
-        val system = assertNotNull(registry.systemContext())
 
         assertSame(caller, registry.proxy.caller, "one per proxy")
         assertEquals(ClientRegistry.SYSTEM_CLIENT_ID, caller.clientId)
-        assertNull(caller.session, "the proxy caller has no session; tell it from the system session by this")
-        assertNotNull(system.session)
-        assertNotSame(system, caller)
+        assertNull(caller.session, "the proxy caller has no session")
         assertSame(registry.proxy.scope, caller.sessionScope)
         assertIs<SystemClientConnection>(caller.clientConnection)
         assertNull(registry.connectionFor(ClientRegistry.SYSTEM_CLIENT_ID), "not listed among clients")
 
         withHook.proxy.caller
-        assertEquals(emptyList<String?>(), sessionHookRuns, "no initialisation hook runs on it")
-        withHook.getExecutionContext("app.a")
-        assertEquals(listOf<String?>(ClientRegistry.SYSTEM_CLIENT_ID, "app.a"), sessionHookRuns)
+        assertEquals(emptyList<String?>(), sessionHookRuns, "no session hook runs on it")
+        withHook.getSessionContext("app.a")
+        assertEquals(listOf<String?>("app.a"), sessionHookRuns)
     }
 
     @Test
     fun anOperation_executesOnTheProxyCaller_whoseFailuresTheProcessWideRecorderRecords() = runTest {
         val recorded = mutableListOf<String>()
-        val seen = mutableListOf<ExecutionContext>()
+        val seen = mutableListOf<SessionContext>()
         var fail = false
         val schemaRegistry = createCoreTestRegistry().apply {
             registerConfig(tModule { operation(interfaceClass = Operation::class, protocolSchema = opSchema) })
@@ -477,7 +503,7 @@ class ProxyContextTest {
             },
         )
         val caller = registry.proxy.caller
-        registry.getExecutionContext("app.a")
+        registry.getSessionContext("app.a")
         registry.unregisterClient("app.a")
         val task = listOf<Data>(OperationDto(params = emptyMap(), schema = opSchema)).toTList(registry.baseContext)
         assertIs<TResult.Success<*>>(LocalTaskExecutor(caller).executeAsync(task), "an app's end is not the graph's")
@@ -494,17 +520,17 @@ class ProxyContextTest {
 
     private val opSchema = operation(id = OP_ID, traits = listOf(TerminalOperation.Schema))
 
-    private fun recordingImpl(seen: MutableList<ExecutionContext>, fail: () -> Boolean) =
+    private fun recordingImpl(seen: MutableList<SessionContext>, fail: () -> Boolean) =
         object : AsyncOperationImplementation {
             @Suppress("UNCHECKED_CAST")
             override suspend fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
                 params: Map<String, Data>?,
             ): T {
-                seen += executionContext
+                seen += sessionContext
                 if (fail()) throw TenshuException(InternalErrorDto(internalDetail = "refused"))
                 return null as T
             }
@@ -516,7 +542,7 @@ class ProxyContextTest {
         override fun destroy() {}
     }
 
-    private fun orphanContext(registry: ClientRegistry, scope: CoroutineScope, clientId: String?) = ExecutionContext(
+    private fun orphanContext(registry: ClientRegistry, scope: CoroutineScope, clientId: String?) = SessionContext(
         context = registry.baseContext,
         database = registry.proxy.database,
         traitResolver = registry.traitResolver,
@@ -531,11 +557,10 @@ class ProxyContextTest {
     private fun createRegistry(
         schemaRegistry: SchemaRegistry = createCoreTestRegistry(),
         serviceScope: CoroutineScope? = null,
-        mintSystemSession: Boolean = false,
         connectionFactory: (String) -> ClientConnection = { silentConnection() },
         implementationFactory: OperationImplementationFactory = OperationImplementationFactory { null },
         errorEventRecorder: ErrorEventRecorder? = null,
-        initialization: ExecutionContext.() -> Unit = {},
+        initialization: SessionContext.() -> Unit = {},
         proxyInitialization: ProxyContext.() -> Unit = {},
     ): ClientRegistry {
         val tContext = createTestContext(schemaRegistry)
@@ -566,7 +591,6 @@ class ProxyContextTest {
             serviceScope = serviceScope,
             errorEventRecorder = errorEventRecorder,
             initialization = initialization,
-            mintSystemSession = mintSystemSession,
             proxyInitialization = proxyInitialization,
         )
     }

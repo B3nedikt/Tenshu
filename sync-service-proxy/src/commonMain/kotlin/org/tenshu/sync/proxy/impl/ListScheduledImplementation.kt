@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.toTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -15,17 +15,17 @@ internal class ListScheduledImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
-        val items = executionContext.database
-            .getArrayData(scheduledItemsRef(executionContext))
+        val items = sessionContext.database
+            .getArrayData(scheduledItemsRef(sessionContext))
             ?.toList()
             .orEmpty()
 
-        return items.toTList(executionContext.context) as T
+        return items.toTList(sessionContext.context) as T
     }
 }

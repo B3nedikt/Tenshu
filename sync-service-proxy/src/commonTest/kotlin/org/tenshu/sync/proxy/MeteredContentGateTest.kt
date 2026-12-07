@@ -52,15 +52,15 @@ class MeteredContentGateTest {
     }
 
     /**
-     * A fresh observer over the **same** execution context. Constructing a second one is how the
+     * A fresh observer over the **same** session context. Constructing a second one is how the
      * durability claim is tested: the in-memory hold queue dies with the instance, the journal
      * does not.
      */
     private fun observer(gateOpen: Boolean): SyncObserver = SyncObserver(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = proxy.tContext.syncCryptoManager(),
-        tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+        tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         contentBlobStore = contentSink,
         fileDatabase = fileDatabase,
         contentGate = SyncGate { gateOpen },
@@ -91,7 +91,7 @@ class MeteredContentGateTest {
             isEntity = false,
             elementSchemaId = PendingContentEmit.ID,
         )
-        return proxy.executionContext.database.getArrayData(ref)
+        return proxy.sessionContext.database.getArrayData(ref)
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
             ?: emptyList()
@@ -121,7 +121,7 @@ class MeteredContentGateTest {
             ),
         )
         assertNull(
-            proxy.executionContext.database.getData(entryId),
+            proxy.sessionContext.database.getData(entryId),
             "a cleared intent must leave NO PendingContentEmit row behind",
         )
     }

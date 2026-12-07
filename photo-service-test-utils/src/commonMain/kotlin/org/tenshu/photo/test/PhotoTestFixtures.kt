@@ -36,7 +36,7 @@ fun createPhotoProxy(
     implementationFactoryOverride = { id, _ ->
         photoServiceProxyImplementationFactory(id = id, nowEpochMs = nowEpochMs)
     },
-).also { it.executionContext.initPhotoService() }
+).also { it.sessionContext.initPhotoService() }
 
 /** The `TenshuEnvironment` a test drives the SDK chain through. */
 fun environmentFor(proxy: TestProxy): TenshuEnvironment {
@@ -59,27 +59,27 @@ fun TestProxy.asTenshuClient(): TenshuClient = DefaultTenshuClient(environmentFo
  * write-path one, or the reverse.
  */
 fun TestProxy.albumRow(albumId: String): Album? =
-    executionContext.database.getData(
+    sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Album.ID,
             keyValue = albumId,
         )
     ) as? Album
 
 fun TestProxy.albumEntryRow(albumId: String, contentId: String): AlbumEntry? =
-    executionContext.database.getData(
+    sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = AlbumEntry.ID,
             keyValue = AlbumEntry.keyOf(albumId, contentId),
         )
     ) as? AlbumEntry
 
 fun TestProxy.photoFlagsRow(contentId: String): PhotoFlags? =
-    executionContext.database.getData(
+    sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PhotoFlags.ID,
             keyValue = contentId,
         )

@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 class ListPlacementsOperationTest {
 
     private fun env(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val tenshu = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

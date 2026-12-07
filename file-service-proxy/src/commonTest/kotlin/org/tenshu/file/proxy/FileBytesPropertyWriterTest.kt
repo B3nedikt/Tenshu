@@ -39,7 +39,7 @@ class FileBytesPropertyWriterTest {
         val proxy = createFileProxy()
         val writer = FileBytesPropertyWriter(proxy.fileDatabase)
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = proxy.tContext,
                 composite = SharedFile.create(
@@ -58,7 +58,7 @@ class FileBytesPropertyWriterTest {
         )
 
         val path = writer.resolveExternalPath(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             targetEntityId = sharedFileDataId,
             propertyId = SharedFile.DATA_PROPERTY_ID,
         )
@@ -73,7 +73,7 @@ class FileBytesPropertyWriterTest {
         val proxy = createFileProxy()
         val writer = FileBytesPropertyWriter(proxy.fileDatabase)
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<File>(
                 context = proxy.tContext,
                 composite = File.create(proxy.tContext, "/photos/a.jpg"),
@@ -86,7 +86,7 @@ class FileBytesPropertyWriterTest {
         )
 
         val path = writer.resolveExternalPath(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             targetEntityId = fileDataId,
             propertyId = File.Data.id,
         )
@@ -100,7 +100,7 @@ class FileBytesPropertyWriterTest {
 
         // A content-addressed SharedFile (3-2a): resolveContentId returns its contentId,
         // routing the manifest through the content plane.
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = proxy.tContext,
                 composite = SharedFile.create(
@@ -116,7 +116,7 @@ class FileBytesPropertyWriterTest {
         assertEquals(
             "content-xyz",
             writer.resolveContentId(
-                proxy.executionContext,
+                proxy.sessionContext,
                 DataId.StringDataId.create(
                     proxy.tContext, SharedFile.ID,
                     SharedFile.compositeKey("realm-owner-1", "file-addressed"),
@@ -127,7 +127,7 @@ class FileBytesPropertyWriterTest {
         )
 
         // A legacy / folder SharedFile (empty contentId): falls back to the mailbox path.
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = proxy.tContext,
                 composite = SharedFile.create(
@@ -141,7 +141,7 @@ class FileBytesPropertyWriterTest {
         )
         assertNull(
             writer.resolveContentId(
-                proxy.executionContext,
+                proxy.sessionContext,
                 DataId.StringDataId.create(
                     proxy.tContext, SharedFile.ID,
                     SharedFile.compositeKey("realm-owner-1", "file-legacy"),
@@ -162,7 +162,7 @@ class FileBytesPropertyWriterTest {
             keyValue = SharedFile.compositeKey("realm-owner-1", "never-saved"),
         )
         assertNull(
-            writer.resolveExternalPath(proxy.executionContext, missing, SharedFile.DATA_PROPERTY_ID),
+            writer.resolveExternalPath(proxy.sessionContext, missing, SharedFile.DATA_PROPERTY_ID),
             "an unsynced entity resolves to null (entity-before-bytes tolerance)",
         )
     }
@@ -173,16 +173,16 @@ class FileBytesPropertyWriterTest {
         val proxy = createFileProxy()
         val writer = FileBytesPropertyWriter(proxy.fileDatabase)
         val shared = saveSharedFile(proxy, "realm-1", "file-1")
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<File>(context = proxy.tContext, composite = File.create(proxy.tContext, "/photos/a.jpg")),
         )
         val personal = DataId.StringDataId.create(proxy.tContext, File.ID, "/photos/a.jpg")
 
         assertEquals(
             "/.shared/realm-1/file-1.tenshu-verified",
-            writer.verifiedCopyRecordPath(proxy.executionContext, shared, SharedFile.DATA_PROPERTY_ID),
+            writer.verifiedCopyRecordPath(proxy.sessionContext, shared, SharedFile.DATA_PROPERTY_ID),
         )
-        assertNull(writer.verifiedCopyRecordPath(proxy.executionContext, personal, File.Data.id), "a personal file")
+        assertNull(writer.verifiedCopyRecordPath(proxy.sessionContext, personal, File.Data.id), "a personal file")
     }
 
     /** ⚠⚠ Bytes written without the in-order gate must not stand under a record that vouched for others. */
@@ -194,7 +194,7 @@ class FileBytesPropertyWriterTest {
         proxy.fileDatabase.writeRawByteArray("/.shared/realm-1/file-1.tenshu-verified", byteArrayOf(1))
 
         writer.write(
-            proxy.executionContext,
+            proxy.sessionContext,
             shared,
             SharedFile.DATA_PROPERTY_ID,
             byteArrayOf(9, 9).toTByteArray(proxy.tContext),
@@ -205,7 +205,7 @@ class FileBytesPropertyWriterTest {
     }
 
     private fun saveSharedFile(proxy: org.tenshu.core.common.TestProxy, realmId: String, fileId: String): DataId {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = proxy.tContext,
                 composite = SharedFile.create(

@@ -412,7 +412,7 @@ class PhotosFaceBindingTest {
     // ─── the realm stamp and withdrawal, on the graph with a face backend ───────────────────────
 
     private fun PhotosLocalRuntime.Assembly.context() =
-        koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
 
     /** Face grouping's two switches as Settings writes them; `null` leaves a row absent. */
     private fun PhotosLocalRuntime.Assembly.consentToFaces(realm: Boolean?, device: Boolean?) {

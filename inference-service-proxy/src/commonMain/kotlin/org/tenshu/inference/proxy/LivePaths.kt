@@ -1,6 +1,6 @@
 package org.tenshu.inference.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 
 /**
  * Which stored paths still name a photograph the user has — the read-side half of removing the
@@ -24,7 +24,7 @@ import org.tenshu.core.common.proxy.ExecutionContext
 fun interface LivePaths {
 
     /** The subset of [paths] whose file exists in the realm and is not trashed. */
-    suspend fun live(executionContext: ExecutionContext, paths: List<String>): Set<String>
+    suspend fun live(sessionContext: SessionContext, paths: List<String>): Set<String>
 }
 
 /** The `path oneOf` chunk size `photos-app.md` §39 settled on for realm reads. */
@@ -32,10 +32,10 @@ internal const val LIVE_PATHS_CHUNK = 200
 
 /** [LivePaths.live] over any number of [paths], [LIVE_PATHS_CHUNK] at a time. */
 internal suspend fun LivePaths.liveAmong(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     paths: Collection<String>,
 ): Set<String> {
     val out = HashSet<String>()
-    paths.distinct().chunked(LIVE_PATHS_CHUNK).forEach { chunk -> out += live(executionContext, chunk) }
+    paths.distinct().chunked(LIVE_PATHS_CHUNK).forEach { chunk -> out += live(sessionContext, chunk) }
     return out
 }

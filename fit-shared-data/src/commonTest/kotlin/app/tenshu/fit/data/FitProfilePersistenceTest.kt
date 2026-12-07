@@ -393,8 +393,8 @@ class FitProfilePersistenceTest {
                     ?: preferenceServiceProxyImplementationFactory(id)
             },
         ).also {
-            it.executionContext.initHealthService()
-            it.executionContext.initPreferenceService()
+            it.sessionContext.initHealthService()
+            it.sessionContext.initPreferenceService()
         }
     }
 

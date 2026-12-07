@@ -97,7 +97,7 @@ class ApprovePairingRequestImplementationTest {
      */
     private suspend fun showRequestToUser() {
         GetPendingPairingRequestsImplementation(relay, syncManager, crypto).execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -115,7 +115,7 @@ class ApprovePairingRequestImplementationTest {
             publicKey = byteArrayOf(0x01),
             isAuthorized = false
         )
-        testProxy.executionContext.saveData(device)
+        testProxy.sessionContext.saveData(device)
         return DataId.StringDataId.create(testProxy.tContext, Device.ID, deviceId)
     }
 
@@ -132,7 +132,7 @@ class ApprovePairingRequestImplementationTest {
         val deviceDataId = seedUnauthorizedDevice(deviceId)
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -185,7 +185,7 @@ class ApprovePairingRequestImplementationTest {
         val beforeApproval = syncManager.hlcManager.current().toStamp()
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -215,7 +215,7 @@ class ApprovePairingRequestImplementationTest {
         // `TResult.Failure(error)` at the dispatch boundary.
         val ex = assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -235,7 +235,7 @@ class ApprovePairingRequestImplementationTest {
         syncManager.generatePairingContext()
         val ex = assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -268,7 +268,7 @@ class ApprovePairingRequestImplementationTest {
 
         val ex = assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -306,7 +306,7 @@ class ApprovePairingRequestImplementationTest {
         // Intentionally no seedUnauthorizedDevice() — Device A hasn't seen the entity yet.
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -344,7 +344,7 @@ class ApprovePairingRequestImplementationTest {
         relay.failResponseUntilReBootstrap = true
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -375,7 +375,7 @@ class ApprovePairingRequestImplementationTest {
         relay.realmExistsButDeviceForgotten = true
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -412,7 +412,7 @@ class ApprovePairingRequestImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -425,7 +425,7 @@ class ApprovePairingRequestImplementationTest {
 
     private suspend fun approve(deviceId: String) {
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -553,7 +553,7 @@ class ApprovePairingRequestImplementationTest {
         syncManager.setRealmEpochProvider { 2L }
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,

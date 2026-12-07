@@ -42,7 +42,7 @@ class ListDropTest {
 
         val caller = TListDto(files)
 
-        val result = testProxy.executionContext.execute<TList<File>>(
+        val result = testProxy.sessionContext.execute<TList<File>>(
             operationId = Drop.ID,
             caller = caller,
             params = mapOf(
@@ -67,7 +67,7 @@ class ListDropTest {
 
         val caller = TListDto(files)
 
-        val result = testProxy.executionContext.execute<TList<File>>(
+        val result = testProxy.sessionContext.execute<TList<File>>(
             operationId = Drop.ID,
             caller = caller,
             params = mapOf(
@@ -90,7 +90,7 @@ class ListDropTest {
 
         val caller = TListDto(files)
 
-        val result = testProxy.executionContext.execute<TList<File>>(
+        val result = testProxy.sessionContext.execute<TList<File>>(
             operationId = Drop.ID,
             caller = caller,
             params = mapOf(

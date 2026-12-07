@@ -10,7 +10,7 @@ import org.tenshu.core.common.schema.currentVersionFloors
 import org.tenshu.core.common.schema.currentVersionVector
 import org.tenshu.core.common.schema.proxyHostIdentity
 import org.tenshu.core.common.schema.toMap
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -46,7 +46,7 @@ internal class AnnounceSessionImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -56,8 +56,8 @@ internal class AnnounceSessionImplementation : SyncOperationImplementation {
         val current = params.read<VersionVector>(AnnounceSession.Params.CURRENT)
         val requires = params.read<VersionVector>(AnnounceSession.Params.REQUIRES)
 
-        val context = executionContext.context
-        val provider = executionContext.schemaProvider
+        val context = sessionContext.context
+        val provider = sessionContext.schemaProvider
         val proxyVector = provider.currentVersionVector(context)
         val wireFloors = provider.currentVersionFloors(context)
 
@@ -96,9 +96,9 @@ internal class AnnounceSessionImplementation : SyncOperationImplementation {
 
         val admitted = !updateProxy && !updateClient
         if (admitted) {
-            executionContext.sessionAnnouncement.announcedVector = current
-            executionContext.sessionAnnouncement.announcedRequirement = requires
-            executionContext.sessionAnnouncement.announcedAppId = appId.get()
+            sessionContext.sessionAnnouncement.announcedVector = current
+            sessionContext.sessionAnnouncement.announcedRequirement = requires
+            sessionContext.sessionAnnouncement.announcedAppId = appId.get()
         }
 
         val host = context.proxyHostIdentity()

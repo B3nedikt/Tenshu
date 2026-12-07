@@ -153,7 +153,7 @@ class TraverseChangesSignalTest {
     }
 
     private fun fileSystem(proxy: TestProxy): FileSystem {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

@@ -4,7 +4,7 @@ import org.tenshu.core.entity.DataId
 import org.tenshu.core.Data
 import org.tenshu.core.common.content.ContentDeclarations
 import org.tenshu.core.common.content.ContentEdge
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.db.DbEntryMapper
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -56,7 +56,7 @@ import org.tenshu.core.file.sync.DeclarableContent
  * the injected tree walk rather than concluding the realm has no content.
  */
 class SchemaDrivenContentWalk(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val objectStore: ObjectStore,
     /**
      * Materialises a stored row. ⚠ Needed because `getDataIdHash()` is **one-way** — a row's hash
@@ -87,13 +87,13 @@ class SchemaDrivenContentWalk(
 
         // ⚠ The walk does not ask the port, but a runtime with no port emits no content, so it does
         // not walk either.
-        executionContext.context.externalPropertyWriter()
+        sessionContext.context.externalPropertyWriter()
             ?: return fallbackOr("no ExternalPropertyWriter registered")
         // ⭐ A row's content references come from the schema's declaration, computed from the decoded
         // row itself — the same answer the block builder and the content emit give, so the walk
         // cannot disagree with either.
         val rowEdges: (Data) -> List<ContentEdge>? = edgesOf
-            ?: (executionContext.schemaProvider as? SchemaRegistry)?.let { ContentDeclarations.of(it)::edgesOf }
+            ?: (sessionContext.schemaProvider as? SchemaRegistry)?.let { ContentDeclarations.of(it)::edgesOf }
             ?: return fallbackOr("the schema registry is not reachable, so nothing could be asked")
 
         val entries = mutableListOf<DeclarableContent.Entry>()
@@ -141,7 +141,7 @@ class SchemaDrivenContentWalk(
                     }
                     // ⚠ A row whose type has no DataIdProvider has no key to name its holder, and is
                     // skipped rather than guessed at — the same call SchemaCompactor makes.
-                    val dataId = executionContext.getDataId(data)
+                    val dataId = sessionContext.getDataId(data)
                     if (dataId == null) {
                         unkeyed++
                         continue
@@ -240,7 +240,7 @@ class SchemaDrivenContentWalk(
      * ever hold content — the same source `PropertyKindBaseline` pins for the same reason.
      */
     private fun onDemandPropertiesByReceiver(): Map<String, List<String>>? =
-        executionContext.onDemandPropertiesByReceiver()
+        sessionContext.onDemandPropertiesByReceiver()
 
     companion object {
         /** One page's matches. Small: each match is decoded in full to compute its edges. */
@@ -257,10 +257,10 @@ class SchemaDrivenContentWalk(
 /**
  * Receiver type → the `Syncable(OnDemand)` properties registered on it, for the corpus walk.
  */
-internal fun ExecutionContext.onDemandPropertiesByReceiver(): Map<String, List<String>>? {
+internal fun SessionContext.onDemandPropertiesByReceiver(): Map<String, List<String>>? {
         // ⚠ `registeredRelations()` is a `SchemaRegistry` capability, not a `SchemaProvider` one.
         // In production the component IS the registry; null here says so rather than pretending.
-        // (`executionContext.schemaProvider as? SchemaRegistry` — the same idiom
+        // (`sessionContext.schemaProvider as? SchemaRegistry` — the same idiom
         // `SchemaCompactionMaintenance` uses.)
         val schemaRegistry = schemaProvider as? SchemaRegistry ?: return null
         // ⚠ One definition, in `:core-common`, shared with `ContentDeclarations`.

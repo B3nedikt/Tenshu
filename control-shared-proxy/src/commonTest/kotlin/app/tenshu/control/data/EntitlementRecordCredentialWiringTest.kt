@@ -27,7 +27,7 @@ import kotlin.test.assertNull
  *
  * These tests drive the *production* seam ([initEntitlementStorageReader] with the same
  * `recordSink` lambda `initEntitlementStorage` installs) against a real
- * `ExecutionContext` + store, so a regression here fails locally instead of on a phone.
+ * `SessionContext` + store, so a regression here fails locally instead of on a phone.
  */
 class EntitlementRecordCredentialWiringTest {
 
@@ -60,7 +60,7 @@ class EntitlementRecordCredentialWiringTest {
         proxy: TestProxy,
         credential: EntitlementRecordCredentialProvider,
         ownerId: () -> String?,
-    ) = proxy.executionContext.initEntitlementStorageReader(
+    ) = proxy.sessionContext.initEntitlementStorageReader(
         provider = EntitlementStorageProvider(),
         ownerId = ownerId,
         now = { now },
@@ -127,7 +127,7 @@ class EntitlementRecordCredentialWiringTest {
         // Nothing saved yet: no credential to present (the honest starting state).
         assertNull(credential.proofHeader(now), "no record yet ⇒ no proof")
 
-        proxy.executionContext.saveData(entitlement(proxy))
+        proxy.sessionContext.saveData(entitlement(proxy))
 
         // THE production expectation: a stored, in-window, owner-matching entitlement is
         // presentable as `X-Entitlement-Proof`. If this is null, every push 402s.
@@ -154,7 +154,7 @@ class EntitlementRecordCredentialWiringTest {
 
         // Saved while "locked": the row lands in the store, but the reader cannot resolve
         // an owner, so no credential is derived.
-        proxy.executionContext.saveData(entitlement(proxy))
+        proxy.sessionContext.saveData(entitlement(proxy))
         assertNull(
             credential.proofHeader(now),
             "owner unresolved ⇒ the reader cannot find the row ⇒ no proof (expected)",
@@ -162,7 +162,7 @@ class EntitlementRecordCredentialWiringTest {
 
         // Unlock: the owner appears. A subsequent save must re-derive and populate.
         currentOwner = owner
-        proxy.executionContext.saveData(entitlement(proxy))
+        proxy.sessionContext.saveData(entitlement(proxy))
         assertNotNull(
             credential.proofHeader(now),
             "once the owner resolves, the stored entitlement must become presentable — " +
@@ -176,7 +176,7 @@ class EntitlementRecordCredentialWiringTest {
         val credential = EntitlementRecordCredentialProvider()
         install(proxy, credential) { owner }
 
-        proxy.executionContext.saveData(entitlement(proxy, ownerId = "somebody-else"))
+        proxy.sessionContext.saveData(entitlement(proxy, ownerId = "somebody-else"))
 
         // The relay 402s a proof whose owner != the realm owner, so presenting one is
         // strictly worse than presenting none.
@@ -210,9 +210,9 @@ class EntitlementRecordCredentialWiringTest {
 
         // A record persisted by an EARLIER session: already in the store before the reader is
         // installed, so no save will ever fire for it again.
-        proxy.executionContext.saveData(entitlement(proxy))
+        proxy.sessionContext.saveData(entitlement(proxy))
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = EntitlementStorageProvider(),
             ownerId = { currentOwner },
             now = { now },
@@ -254,13 +254,13 @@ class EntitlementRecordCredentialWiringTest {
         var currentOwner: String? = owner
         install(proxy, credential) { currentOwner }
 
-        proxy.executionContext.saveData(entitlement(proxy))
+        proxy.sessionContext.saveData(entitlement(proxy))
         assertNotNull(credential.proofHeader(now), "precondition: a good credential is held")
 
         // The realm locks (or the owner is momentarily unresolved) and something triggers a
         // refresh — here an unrelated save, exactly as an ordinary write would.
         currentOwner = null
-        proxy.executionContext.saveData(entitlement(proxy, ownerId = "unrelated-owner"))
+        proxy.sessionContext.saveData(entitlement(proxy, ownerId = "unrelated-owner"))
 
         assertNotNull(
             credential.proofHeader(now),
@@ -282,10 +282,10 @@ class EntitlementRecordCredentialWiringTest {
         install(proxy, credential) { owner }
 
         val row = entitlement(proxy)
-        proxy.executionContext.saveData(row)
+        proxy.sessionContext.saveData(row)
         assertNotNull(credential.proofHeader(now), "precondition: a good credential is held")
 
-        proxy.executionContext.deleteData(
+        proxy.sessionContext.deleteData(
             org.tenshu.core.entity.DataId.StringDataId.create(
                 context = proxy.tContext,
                 type = Entitlement.ID,

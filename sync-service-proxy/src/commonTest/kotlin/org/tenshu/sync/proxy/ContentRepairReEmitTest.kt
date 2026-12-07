@@ -7,7 +7,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinaryParser
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.util.wholeFileHashOf
@@ -72,20 +72,20 @@ class ContentRepairReEmitTest {
     ) : ExternalPropertyWriter {
         override fun supports(propertyId: String): Boolean = true
         override fun write(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: DataId,
             propertyId: String,
             value: Data,
         ) = Unit
 
         override fun resolveContentId(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentId
 
         override fun resolveContentHash(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentHash
@@ -117,10 +117,10 @@ class ContentRepairReEmitTest {
         fileDatabase = InMemoryFileDatabase().apply { writeRawByteArray(path, bytes) }
         sink = InMemoryContentBlobStore(proxy.tContext)
         observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
             contentBlobStore = sink,
             fileDatabase = fileDatabase,
         )

@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.DeleteBlock
 import org.tenshu.sync.SyncService
@@ -20,7 +20,7 @@ import org.tenshu.sync.SyncService
  * the wipe manufactures exactly the orphaned `Device` row it was meant to prevent (`tech-debt.md`,
  * *"a `Device` row that outlives the identity it describes"*).
  */
-fun ExecutionContext.pendingTombstoneCount(): Int {
+fun SessionContext.pendingTombstoneCount(): Int {
     val ref = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
             context = context,

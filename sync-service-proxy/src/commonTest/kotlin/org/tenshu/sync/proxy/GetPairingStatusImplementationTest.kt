@@ -77,7 +77,7 @@ class GetPairingStatusImplementationTest {
         // relay.responses is empty → still polling
 
         val result = impl.execute<TBoolean>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -124,7 +124,7 @@ class GetPairingStatusImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<TBoolean>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -163,7 +163,7 @@ class GetPairingStatusImplementationTest {
         crypto.programDecryption(deliveredCiphertext, ByteArray(32) { 0xAA.toByte() } + ByteArray(32) { 0xBB.toByte() })
 
         val result = impl.execute<TBoolean>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -271,7 +271,7 @@ class GetPairingStatusImplementationTest {
         crypto.programDecryption(deliveredCiphertext, ByteArray(32) { 0xAA.toByte() } + ByteArray(32) { 0xBB.toByte() })
 
         impl.execute<TBoolean>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -316,7 +316,7 @@ class GetPairingStatusImplementationTest {
         crypto.programDecryption(deliveredCiphertext, ByteArray(32) { 0xAA.toByte() } + ByteArray(32) { 0xBB.toByte() })
 
         impl.execute<TBoolean>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -339,7 +339,7 @@ class GetPairingStatusImplementationTest {
         // No startHandshake() — polling without first calling InitiatePairing is a logic error.
         assertFailsWith<IllegalStateException> {
             impl.execute<TBoolean>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,

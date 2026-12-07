@@ -35,6 +35,6 @@ fun createTimelineProxy(
     }
     // Mirror production wiring: `initTimelineService` registers the DataObservers that
     // maintain `TimelineService.Relations.MOMENTS` / `.TRIPS` on every saved entity.
-    proxy.executionContext.initTimelineService(SemanticMergerRegistry())
+    proxy.sessionContext.initTimelineService(SemanticMergerRegistry())
     return proxy
 }

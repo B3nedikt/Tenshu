@@ -11,6 +11,14 @@ iPhone check of §14.9 before an iOS release, then the Android smoke gate and bo
 checks (§13.8), the launch cost on a phone with history (§14.5 item 1) and the rest of §14.8 and
 §15.5. Since P4 the code says `SyncEngine`, `SyncEngineHolder` and `SyncEngineLoops`; sections
 before §16 use the names as they then were
+
+⚠ **The system session is gone** (2026-12-06). [`core-session-proxy-context.md`](core-session-proxy-context.md)
+§15 replaced it with the proxy's caller: every host's process work, the engine's build among it,
+runs once per graph inside the proxy's initialisation, and each session attaches its part of the
+engine. `mintSystemSession`, `systemContext()`, `SessionInitParts` and `ownsProcessWork` no longer
+exist, and the tests this doc names for them were rewritten or deleted (that doc's §15 lists which).
+What follows is the record of how the track got there.
+
 **Date:** 2026-11-29
 **Tracks:** `drive-upload-progress.md` §13 (P7, built and off); `docs/tech-debt.md`, *"One sync
 runtime, one session per app: what is still done for one session only"*.

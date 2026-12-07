@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.FlowCollector
  * looks wrong. The rendering is deliberate and unchanged; the diagnosis is what was missing, so
  * the throwable is named before it is folded away. A whole class of iOS route-1 failures hid
  * behind this silence — every void async op threw `NullPointerException` (see
- * `ExecutionContext`'s `execute<Data?>` note), the writes never landed, and the reads that
+ * `SessionContext`'s `execute<Data?>` note), the writes never landed, and the reads that
  * followed were *correctly* empty, which reads exactly like a sync bug and is not one.
  *
  * ⚠ [CancellationException] is rethrown rather than folded: Flow's `catch` operator does **not**

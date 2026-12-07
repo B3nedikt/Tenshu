@@ -2,7 +2,7 @@ package org.tenshu.preference.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -19,7 +19,7 @@ import org.tenshu.preference.WriteSetting
  *
  * The composite is built via the relevant `Companion.create<V>(...)` factory
  * with `V = Data` (erased — the actual value type is whatever the caller
- * passed). `executionContext.saveData(entity)` fires both the relation
+ * passed). `sessionContext.saveData(entity)` fires both the relation
  * maintainer (see `PreferenceProxyInitialization`) and the regular sync
  * observer pipeline. Per `core-preference-service.md` §6.2.
  */
@@ -27,7 +27,7 @@ internal class WriteSettingImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,20 +39,20 @@ internal class WriteSettingImplementation : SyncOperationImplementation {
 
         val entity = if (deviceId != null) {
             DeviceSetting.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = deviceId.get(),
                 preferenceId = preferenceId.get(),
                 value = value,
             )
         } else {
             RealmSetting.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 preferenceId = preferenceId.get(),
                 value = value,
             )
         }
 
-        executionContext.saveData(entity)
+        sessionContext.saveData(entity)
 
         return null as T
     }

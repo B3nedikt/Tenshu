@@ -12,7 +12,7 @@ import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -86,7 +86,7 @@ internal class ShareFolderIntoRealmImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -100,10 +100,10 @@ internal class ShareFolderIntoRealmImplementation(
         // meaningful gate while usage is mock/zero), before minting any SharedFile.
         // Byte-precise folder enforcement lands with relay-reported usage (a size
         // pre-pass here). No-op when storage isn't wired/known.
-        storageCapacityHolder.ensureCapacity(executionContext, requiredBytes = 0L)
+        storageCapacityHolder.ensureCapacity(sessionContext, requiredBytes = 0L)
 
         val folderDataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = folderPath.get(),
         )
@@ -118,7 +118,7 @@ internal class ShareFolderIntoRealmImplementation(
         // way this fails is a file whose upload hasn't finished stamping it — a genuine
         // "not ready yet" the caller should retry. Runs before any SharedFile is minted so
         // a folder that can't be fully shared fails cleanly instead of half-sharing.
-        requireContentAddressed(executionContext, folderDataId)
+        requireContentAddressed(sessionContext, folderDataId)
 
         // The shared folder is represented in the realm by a single **wrapper root**
         // SharedFile at ROOT_PARENT, carrying the folder's name (`isFolder = true`);
@@ -131,13 +131,13 @@ internal class ShareFolderIntoRealmImplementation(
         //
         // Pass 1 — plan every SharedFile (the wrapper + the tree), saving none yet.
         val folderName = folderPath.get().substringAfterLast("/").ifEmpty { folderPath.get() }
-        val existing = ExistingRows(executionContext, realmId.get())
+        val existing = ExistingRows(sessionContext, realmId.get())
         val rootFileId = fileIdFor(
             existing, realmId.get(), SharedFile.ROOT_PARENT, folderName, isFolder = true, contentId = "",
         )
         val rows = mutableListOf(
             SharedFile.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 realmId = realmId.get(),
                 fileId = rootFileId,
                 parentFileId = SharedFile.ROOT_PARENT,
@@ -151,7 +151,7 @@ internal class ShareFolderIntoRealmImplementation(
         // Each leaf file contributes its personal `contentId` for the content re-share.
         val contentShares = mutableListOf<ContentShare>()
         placeChildren(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             parentFolderDataId = folderDataId,
             realmId = realmId.get(),
             parentFileId = rootFileId,
@@ -172,7 +172,7 @@ internal class ShareFolderIntoRealmImplementation(
                     // upload to finish" (`ShareFolderIntoRealm.Refusal.isContentNotUploaded`, SL-8's D1).
                     throw TenshuException(
                         org.tenshu.core.InvalidParameter.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             name = ShareFolderIntoRealm.Params.FOLDER_PATH,
                             reason = org.tenshu.core.InvalidParameter.Reasons.NOT_READY,
                         ),
@@ -186,7 +186,7 @@ internal class ShareFolderIntoRealmImplementation(
                     targetPropertyId = SharedFile.DATA_PROPERTY_ID,
                 ) ?: throw TenshuException(
                     GenericError.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         message = "Cannot share this folder: a file's content could not be copied " +
                             "into the shared folder. Nothing was shared. Try again.",
                     ),
@@ -197,7 +197,7 @@ internal class ShareFolderIntoRealmImplementation(
             if (!emitter.admitRealmRows(realmId.get(), copies)) {
                 throw TenshuException(
                     GenericError.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         message = "Cannot share this folder: the shared folder's storage did not confirm a file. " +
                             "Nothing was shared. Try again.",
                     ),
@@ -209,7 +209,7 @@ internal class ShareFolderIntoRealmImplementation(
         // ⚠ Every row is saved, one that already reads the same included: an earlier run may have saved it
         // without it ever being sealed (below), and only a save sends it.
         rows.forEach { row ->
-            executionContext.saveData(Entity.create<SharedFile>(context = executionContext.context, composite = row))
+            sessionContext.saveData(Entity.create<SharedFile>(context = sessionContext.context, composite = row))
         }
         if (fileContentEmitter != null && contentShares.isNotEmpty()) {
             // ⚠⚠ The rows are saved, and this call succeeds whatever the wait says. Failing here would
@@ -220,7 +220,7 @@ internal class ShareFolderIntoRealmImplementation(
             // pass adopts each row (none has a publication) and saves again only a file's row, and only
             // in a realm whose rows push content edges (an adopted row counts as unedged). A folder's
             // row, the wrapper's included, already matches and is not saved again: it goes at its next change.
-            if (syncBlockEmitterHolder.awaitEmitIdleResult(executionContext) == EmitWaitResult.ConsumerGone) {
+            if (syncBlockEmitterHolder.awaitEmitIdleResult(sessionContext) == EmitWaitResult.ConsumerGone) {
                 println("ShareFolderIntoRealm -> this session's emit consumer is gone; the share's rows are saved and were not sealed")
             }
         }
@@ -240,28 +240,28 @@ internal class ShareFolderIntoRealmImplementation(
      * the relay-backed content store (§3.4.1 3-2b).
      */
     private fun requireContentAddressed(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         folderDataId: DataId,
     ) {
         val paths = mutableListOf<String>()
-        collectFilePaths(executionContext, folderDataId, paths)
+        collectFilePaths(sessionContext, folderDataId, paths)
 
         val unaddressed = paths.filter { path ->
-            val entity = executionContext.database.getData(
+            val entity = sessionContext.database.getData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = File.ID,
                     keyValue = path,
                 ),
                 asEntity = true,
             )
-            entity == null || contentIdOf(executionContext, entity).isEmpty()
+            entity == null || contentIdOf(sessionContext, entity).isEmpty()
         }
 
         if (unaddressed.isNotEmpty()) {
             throw TenshuException(
                 NotFoundError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Cannot share this folder: ${unaddressed.size} file(s) have " +
                         "no shareable content yet (e.g. '${unaddressed.first()}'). Wait for " +
                         "upload to finish, then share the folder."
@@ -275,19 +275,19 @@ internal class ShareFolderIntoRealmImplementation(
      * excluded). Mirrors `OfflineKeeperImplementation.collectFilePaths`.
      */
     private fun collectFilePaths(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         out: MutableList<String>,
     ) {
-        val data = executionContext.database.getData(dataId, asEntity = true) ?: return
+        val data = sessionContext.database.getData(dataId, asEntity = true) ?: return
         if (data !is Entity<*>) return
-        val isFolder = executionContext.schemaProvider.getSchema(data.type.get())
+        val isFolder = sessionContext.schemaProvider.getSchema(data.type.get())
             ?.isSubtypeOf(Folder.ID) == true
         if (isFolder) {
             val filesField = data.getFieldValue<Data>(Folder.Fields.FILES)
-            val children = executionContext.resolveList(filesField) ?: emptySequence()
+            val children = sessionContext.resolveList(filesField) ?: emptySequence()
             children.forEach { child ->
-                executionContext.getDataId(child)?.let { collectFilePaths(executionContext, it, out) }
+                sessionContext.getDataId(child)?.let { collectFilePaths(sessionContext, it, out) }
             }
         } else {
             runCatching { data.optionalFieldValue<TString>(File.Field.PATH)?.get() }
@@ -301,7 +301,7 @@ internal class ShareFolderIntoRealmImplementation(
      * subfolders. Each file's `contentId` is appended to [contentShares] for the content pass.
      */
     private fun placeChildren(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         parentFolderDataId: DataId,
         realmId: String,
         parentFileId: String,
@@ -309,32 +309,32 @@ internal class ShareFolderIntoRealmImplementation(
         rows: MutableList<SharedFile>,
         contentShares: MutableList<ContentShare>,
     ) {
-        val folder = executionContext.database.getData(parentFolderDataId, asEntity = true)
-        if (!isFolder(executionContext, folder)) return
+        val folder = sessionContext.database.getData(parentFolderDataId, asEntity = true)
+        if (!isFolder(sessionContext, folder)) return
 
         @Suppress("UNCHECKED_CAST")
         val folderEntity = folder as Entity<Folder>
         val filesField = folderEntity.getFieldValue<Data>(Folder.Fields.FILES)
-        val children = executionContext.resolveList(filesField) ?: emptySequence()
+        val children = sessionContext.resolveList(filesField) ?: emptySequence()
 
         children.forEach { child ->
-            val childId = executionContext.getDataId(child) ?: return@forEach
+            val childId = sessionContext.getDataId(child) ?: return@forEach
             // Re-fetch the full entity so a subfolder's own FILES array resolves on recursion.
-            val childEntity = executionContext.database.getData(childId, asEntity = true) ?: return@forEach
+            val childEntity = sessionContext.database.getData(childId, asEntity = true) ?: return@forEach
             val childPath = pathOf(childEntity) ?: return@forEach
             val name = childPath.substringAfterLast("/").ifEmpty { childPath }
-            val childIsFolder = isFolder(executionContext, childEntity)
+            val childIsFolder = isFolder(sessionContext, childEntity)
 
             // Content-addressing Phase 3-2a (§3.4.1): carry the *personal* file's
             // stable `contentId` onto the SharedFile so its realm content manifest is
             // addressed on the content plane by that id (like a personal file), not by
             // the legacy entity-id mailbox block. Empty for a folder. This is also the
             // handle 3-2b re-wraps the CEK + copies the encrypted chunk blobs against.
-            val contentId = if (childIsFolder) "" else contentIdOf(executionContext, childEntity)
+            val contentId = if (childIsFolder) "" else contentIdOf(sessionContext, childEntity)
 
             val fileId = fileIdFor(existing, realmId, parentFileId, name, childIsFolder, contentId)
             rows += SharedFile.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 realmId = realmId,
                 fileId = fileId,
                 parentFileId = parentFileId,
@@ -344,7 +344,7 @@ internal class ShareFolderIntoRealmImplementation(
             )
 
             if (childIsFolder) {
-                placeChildren(executionContext, childId, realmId, fileId, existing, rows, contentShares)
+                placeChildren(sessionContext, childId, realmId, fileId, existing, rows, contentShares)
             } else {
                 // A file: schedule its content for cross-realm re-share by contentId. The
                 // guard (requireContentAddressed) already refused an empty contentId, so
@@ -379,7 +379,7 @@ internal class ShareFolderIntoRealmImplementation(
         }
 
     /** The realm's rows as this device holds them when the run starts. */
-    private class ExistingRows(private val executionContext: ExecutionContext, private val realmId: String) {
+    private class ExistingRows(private val sessionContext: SessionContext, private val realmId: String) {
 
         private class Row(val fileId: String, val parent: String, val name: String, val isFolder: Boolean)
 
@@ -408,7 +408,7 @@ internal class ShareFolderIntoRealmImplementation(
         private fun liveChildren(parentFileId: String): List<Row> {
             val array = ArrayDatabaseReference(
                 arrayId = DataId.EntityPropertyDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     parentEntity = idOf(parentFileId),
                     propertyId = SharedFile.CHILDREN_RELATION_ID,
@@ -416,7 +416,7 @@ internal class ShareFolderIntoRealmImplementation(
                 isEntity = false,
                 elementSchemaId = SharedFile.ID,
             )
-            return (executionContext.getArrayData(array)?.toList() ?: emptyList())
+            return (sessionContext.getArrayData(array)?.toList() ?: emptyList())
                 .mapNotNull { text(it, SharedFile.Field.FILE_ID) }
                 .distinct()
                 .mapNotNull(::row)
@@ -424,7 +424,7 @@ internal class ShareFolderIntoRealmImplementation(
         }
 
         private fun row(fileId: String): Row? {
-            val data = executionContext.database.getData(idOf(fileId), asEntity = true) ?: return null
+            val data = sessionContext.database.getData(idOf(fileId), asEntity = true) ?: return null
             return Row(
                 fileId = fileId,
                 parent = text(data, SharedFile.Field.PARENT_FILE_ID) ?: return null,
@@ -438,7 +438,7 @@ internal class ShareFolderIntoRealmImplementation(
         }
 
         private fun idOf(fileId: String): DataId.StringDataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SharedFile.ID,
             keyValue = SharedFile.compositeKey(realmId, fileId),
         )
@@ -453,9 +453,9 @@ internal class ShareFolderIntoRealmImplementation(
     /** A file to copy into the realm: its personal row, which routes the relay check, and its content. */
     private data class ContentShare(val fileId: DataId, val contentId: String)
 
-    private fun isFolder(executionContext: ExecutionContext, data: Data?): Boolean {
+    private fun isFolder(sessionContext: SessionContext, data: Data?): Boolean {
         if (data !is Entity<*>) return false
-        return executionContext.schemaProvider.getSchema(data.type.get())
+        return sessionContext.schemaProvider.getSchema(data.type.get())
             ?.isSubtypeOf(Folder.ID) == true
     }
 
@@ -471,8 +471,8 @@ internal class ShareFolderIntoRealmImplementation(
      * contentId) — the SharedFile then falls back to the legacy mailbox manifest,
      * byte-identical to pre-3-2a Mode-B.
      */
-    private fun contentIdOf(executionContext: ExecutionContext, entity: Data): String =
+    private fun contentIdOf(sessionContext: SessionContext, entity: Data): String =
         runCatching {
-            (executionContext.resolveProperty(entity, propertyRef(File.ContentId.id)) as? TString)?.get()
+            (sessionContext.resolveProperty(entity, propertyRef(File.ContentId.id)) as? TString)?.get()
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: ""
 }

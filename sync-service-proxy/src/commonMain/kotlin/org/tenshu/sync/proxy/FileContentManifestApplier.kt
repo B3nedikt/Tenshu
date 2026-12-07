@@ -1,7 +1,8 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.coroutines.currentCoroutineContext
 import org.tenshu.core.common.proxy.RefusedFilePathException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.externalPropertyWriter
@@ -116,7 +117,7 @@ class FileContentManifestApplier(
      * clean no-op / failed gate (no partial write performed).
      */
     suspend fun apply(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         manifest: FileContentManifestPayload,
         targetEntityHash: String,
         tombstoneRegistry: TombstoneRegistry
@@ -135,10 +136,10 @@ class FileContentManifestApplier(
         // clean no-op, the next resolve retries once it lands.
         val dataId = tombstoneRegistry.resolveDataId(targetEntityHash) ?: return false
         val propertyId = manifest.propertyId.get()
-        val writer = executionContext.context.externalPropertyWriter() ?: return false
+        val writer = sessionContext.context.externalPropertyWriter() ?: return false
         if (!writer.supports(propertyId)) return false
         val path = writer.resolveExternalPath(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             targetEntityId = dataId,
             propertyId = propertyId
         ) ?: return false
@@ -148,6 +149,11 @@ class FileContentManifestApplier(
         val chunkCount = manifest.chunkCount.get().toInt()
         val totalSize = manifest.totalSize.get()
         val expectedWholeFileHash = manifest.wholeFileHash.get()
+        // The resolve that asked for this property watches it; a manifest of another property applied by the same
+        // entity-keyed fetch (its thumbnails) reports nothing.
+        val progress = currentCoroutineContext()[ContentFetchProgressElement]
+            ?.takeIf { it.propertyId == propertyId }?.sink
+        progress?.total(totalSize)
 
         // The per-chunk fetch + cipherHash-gate + AEAD-decrypt is shared with the
         // streaming read path (D2b S1, drive-streaming-preview.md §3.5); this path
@@ -185,6 +191,7 @@ class FileContentManifestApplier(
                 }
                 fileDatabase.writeBytesRange(tempPath, offset, plain)
                 offset += plain.size
+                progress?.written(offset)
                 if (hasEnded()) {
                     fileDatabase.deleteFile(tempPath)
                     return false
@@ -209,9 +216,9 @@ class FileContentManifestApplier(
             // ⚠⚠ Through [VerifiedCopies.promote], which asks [hasEnded] around the move as this did, and drops
             // the path's verified-copy record before the bytes change. The record is rewritten only when these
             // bytes are the content the row names now (§3.6), so a stream never serves them as another content.
-            val recordPath = writer.verifiedCopyRecordPath(executionContext, dataId, propertyId)
+            val recordPath = writer.verifiedCopyRecordPath(sessionContext, dataId, propertyId)
             val record = recordPath?.let {
-                val rowContentId = writer.resolveContentId(executionContext, dataId, propertyId)
+                val rowContentId = writer.resolveContentId(sessionContext, dataId, propertyId)
                 if (rowContentId != null && rowContentId == manifest.fileId.get()) {
                     VerifiedCopyRecord(rowContentId, totalSize, expectedWholeFileHash, chunkDigests)
                 } else {
@@ -230,9 +237,9 @@ class FileContentManifestApplier(
         // Bump the per-property sync metadata so subsequent resolves
         // can short-circuit on HLC — keyed "entityHash/propertyId",
         // mirroring SyncProcessor.attachPropertyAndSave.
-        executionContext.saveData(
+        sessionContext.saveData(
             SyncMetadata.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 hlc = syncManager.hlcManager.tick(),
                 targetDataIdHash = "$targetEntityHash/$propertyId",
                 isConflicted = false

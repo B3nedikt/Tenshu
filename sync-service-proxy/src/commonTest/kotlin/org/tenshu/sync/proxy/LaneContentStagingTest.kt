@@ -53,12 +53,12 @@ class LaneContentStagingTest {
             storageDelegate = InMemorySecureStorageDelegate(),
         ).apply { initialize("mock phrase") }
         observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
-        proxy.executionContext.proxy.observerRegistry.add(observer)
+        proxy.sessionContext.proxy.observerRegistry.add(observer)
     }
 
     private fun file(path: String, contentId: String?): Entity<File> =
@@ -68,7 +68,7 @@ class LaneContentStagingTest {
 
     private fun <T> array(relationId: String, type: String): List<T> =
         @Suppress("UNCHECKED_CAST")
-        (proxy.executionContext.database.getArrayData(
+        (proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(context = proxy.tContext, type = type, relationId = relationId),
                 isEntity = false,
@@ -81,17 +81,17 @@ class LaneContentStagingTest {
 
     /** The standalone blocks that carry edges — the ones a content-bearing save produces. */
     private fun blocksWithEdges() = pendingBlocks().filter {
-        PendingBlockEdgeStore(proxy.executionContext).edgesOf(it.blockId.get()).isNotEmpty()
+        PendingBlockEdgeStore(proxy.sessionContext).edgesOf(it.blockId.get()).isNotEmpty()
     }
 
     @Test
     fun aSaveThatNamesContentIsNotStaged() = runTest {
         observer.openSyncLane("lane")
-        proxy.executionContext.saveData(file("/a.jpg", "cid-1"), WriteOrigin.USER, syncLaneId = "lane")
+        proxy.sessionContext.saveData(file("/a.jpg", "cid-1"), WriteOrigin.USER, syncLaneId = "lane")
         observer.awaitEmitIdle()
 
         assertTrue(journal().isEmpty(), "nothing of it may sit in the lane: ${journal().size} deltas")
-        val edges = PendingBlockEdgeStore(proxy.executionContext).edgesOf(blocksWithEdges().single().blockId.get())
+        val edges = PendingBlockEdgeStore(proxy.sessionContext).edgesOf(blocksWithEdges().single().blockId.get())
         assertTrue(edges.any { it.contentId == "cid-1" }, "standalone, with the content it names: $edges")
         observer.closeSyncLane("lane")
     }
@@ -99,18 +99,18 @@ class LaneContentStagingTest {
     @Test
     fun aSaveThatClearsContentTheStoredRowNamed_isNotStaged() = runTest {
         // The stored row names cid-1 (an ordinary, unlaned save) …
-        proxy.executionContext.saveData(file("/a.jpg", "cid-1"))
+        proxy.sessionContext.saveData(file("/a.jpg", "cid-1"))
         observer.awaitEmitIdle()
         val before = blocksWithEdges().size
 
         // … and the laned save replacing it names none.
         observer.openSyncLane("lane")
-        proxy.executionContext.saveData(file("/a.jpg", contentId = null), WriteOrigin.USER, syncLaneId = "lane")
+        proxy.sessionContext.saveData(file("/a.jpg", contentId = null), WriteOrigin.USER, syncLaneId = "lane")
         observer.awaitEmitIdle()
 
         assertTrue(journal().isEmpty(), "a clear must not hide inside a batch")
         val clear = blocksWithEdges().drop(before).single()
-        val edges = PendingBlockEdgeStore(proxy.executionContext).edgesOf(clear.blockId.get())
+        val edges = PendingBlockEdgeStore(proxy.sessionContext).edgesOf(clear.blockId.get())
         assertTrue(edges.isNotEmpty() && edges.all { it.contentId == null }, "the clear goes out as none: $edges")
         observer.closeSyncLane("lane")
     }
@@ -118,7 +118,7 @@ class LaneContentStagingTest {
     @Test
     fun aSaveNamingNoneOverARowNamingNone_isStagedAsBefore() = runTest {
         observer.openSyncLane("lane")
-        proxy.executionContext.saveData(file("/a.jpg", contentId = null), WriteOrigin.USER, syncLaneId = "lane")
+        proxy.sessionContext.saveData(file("/a.jpg", contentId = null), WriteOrigin.USER, syncLaneId = "lane")
         observer.awaitEmitIdle()
 
         assertTrue(journal().isNotEmpty(), "nothing a batch could hide, so the lane keeps it")
@@ -129,7 +129,7 @@ class LaneContentStagingTest {
     @Test
     fun aTypeThatReferencesNoContentIsStagedAsBefore() = runTest {
         observer.openSyncLane("lane")
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<SyntheticTestData>(
                 context = proxy.tContext,
                 composite = SyntheticTestData.Factory.create(proxy.tContext, "k", 1L),

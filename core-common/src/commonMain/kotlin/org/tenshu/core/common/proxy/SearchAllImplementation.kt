@@ -14,7 +14,7 @@ import org.tenshu.core.entity.Entity
 internal class SearchAllImplementation : SyncOperationImplementation {
 
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -24,15 +24,15 @@ internal class SearchAllImplementation : SyncOperationImplementation {
             ?.toList()
             ?: error("No predicate provided")
 
-        val array = executionContext.resolveList(caller)
+        val array = sessionContext.resolveList(caller)
             ?: error("SearchAll must be called on a list. Caller: $caller")
 
-        val allItems = recursivelyWalk(array.toList(), executionContext)
+        val allItems = recursivelyWalk(array.toList(), sessionContext)
         val accumulated = mutableListOf<Data>()
 
         for (element in allItems) {
             val elementWithContext = if (element is Entity<*>) {
-                val dataId = executionContext.getDataId(element)
+                val dataId = sessionContext.getDataId(element)
                 if (dataId != null) {
                     EntityDatabaseReference(element, dataId)
                 } else element
@@ -42,7 +42,7 @@ internal class SearchAllImplementation : SyncOperationImplementation {
             // evaluation now throws on typed failure; the wire catch at
             // `LocalTaskExecutor` wraps to `TResult.Failure`.
             val predicateResult = evaluateCallstack(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 contextData = elementWithContext as Composite,
                 callstack = predicateCallstack,
                 allowDeferring = false
@@ -54,6 +54,6 @@ internal class SearchAllImplementation : SyncOperationImplementation {
         }
 
         @Suppress("UNCHECKED_CAST")
-        return accumulated.toTList(executionContext.context) as T
+        return accumulated.toTList(sessionContext.context) as T
     }
 }

@@ -410,7 +410,7 @@ class ProcessingWakeTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -430,7 +430,7 @@ class ProcessingWakeTest {
         val gates: List<CompletableDeferred<Unit>> = names.map { CompletableDeferred() }
         val read = mutableListOf<String>()
 
-        override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
+        override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
             names.mapIndexed { i, name ->
                 IndexableMedia("/photos/$name") {
                     read += name
@@ -450,7 +450,7 @@ class ProcessingWakeTest {
         /** The wake's pass; Photos' own by default. */
         runPassOf: (Overnight) -> (suspend () -> PassOutcome) = { night -> { runWakePassOver(night.runner, night.context) } },
     ) {
-        val context = proxy().executionContext
+        val context = proxy().sessionContext
         val holder = IndexProgressHolder()
         lateinit var wake: ProcessingWake
         val conditions = ForegroundIndexingConditions(

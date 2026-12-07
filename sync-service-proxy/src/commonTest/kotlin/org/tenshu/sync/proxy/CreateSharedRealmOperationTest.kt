@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -68,7 +68,7 @@ class CreateSharedRealmOperationTest {
         syncManager.initialize(phrase)
         val personalOwner = syncManager.currentOwnerId!!
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Nothing here steps or waits on the loops, so they are never started — a loop that
@@ -84,7 +84,7 @@ class CreateSharedRealmOperationTest {
             realmRegistry = components.realmRegistry,
         )!!
 
-        val result = proxy.executionContext.executeAsync<Data>(
+        val result = proxy.sessionContext.executeAsync<Data>(
             operationId = CreateSharedRealm.ID,
             caller = null,
             params = emptyMap(),
@@ -102,27 +102,27 @@ class CreateSharedRealmOperationTest {
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             @Suppress("UNCHECKED_CAST")
-            return ChangesResponse.create(executionContext.context, emptyList(), emptyList(), 0L) as T
+            return ChangesResponse.create(sessionContext.context, emptyList(), emptyList(), 0L) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             @Suppress("UNCHECKED_CAST")
-            return TombstonesResponse.create(executionContext.context, emptyList(), 0L) as T
+            return TombstonesResponse.create(sessionContext.context, emptyList(), 0L) as T
         }
     }
 }

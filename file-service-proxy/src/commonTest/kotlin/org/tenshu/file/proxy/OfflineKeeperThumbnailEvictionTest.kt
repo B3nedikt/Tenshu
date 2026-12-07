@@ -172,7 +172,7 @@ class OfflineKeeperThumbnailEvictionTest {
             FileBytesPropertyWriter.thumbnailPath(contentId, GetStoredThumbnail.CLASS_XLARGE),
             ByteArray(300),
         )
-        proxy.executionContext.execute<org.tenshu.core.TByteArray?>(
+        proxy.sessionContext.execute<org.tenshu.core.TByteArray?>(
             operationId = GetStoredThumbnail.ID,
             caller = File.create(proxy.tContext, "/photo.jpg"),
             params = mapOf(GetStoredThumbnail.Params.THUMBNAIL_CLASS to GetStoredThumbnail.CLASS_XLARGE.toTString()),
@@ -216,7 +216,7 @@ class OfflineKeeperThumbnailEvictionTest {
 
     /** Uploads a file and seeds its stored classes: 300 bytes of hero rung, 50 each of the small ones. */
     private suspend fun TestProxy.uploadWithThumbnails(name: String, readStampMs: Long): String {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -242,17 +242,17 @@ class OfflineKeeperThumbnailEvictionTest {
 
     private fun TestProxy.contentIdOf(path: String): String {
         val dataId = DataId.StringDataId.create(context = tContext, type = File.ID, keyValue = path)
-        val row = assertNotNull(executionContext.database.getData(dataId), "the row for $path")
-        val contentId = (executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+        val row = assertNotNull(sessionContext.database.getData(dataId), "the row for $path")
+        val contentId = (sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
         return assertNotNull(contentId?.takeIf { it.isNotEmpty() }, "the content id of $path")
     }
 
     private suspend fun TestProxy.runKeeper() {
-        executionContext.executeAsync<Data>(operationId = OfflineKeeper.ID, caller = null, params = null)
+        sessionContext.executeAsync<Data>(operationId = OfflineKeeper.ID, caller = null, params = null)
     }
 
     private fun <T> TestProxy.writeSetting(preference: Preference<T>, value: T) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<DeviceSetting>(
                 context = tContext,
                 composite = DeviceSetting.create(

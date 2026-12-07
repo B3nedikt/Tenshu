@@ -2,7 +2,7 @@ package app.tenshu.sdk.internal
 
 import kotlinx.coroutines.CoroutineScope
 import org.tenshu.core.common.module.ModuleConfiguration
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.security.SyncCryptoManager
@@ -71,20 +71,21 @@ internal interface JsRuntimePlugin {
 
     /**
      * Per-plugin service initialization, run inside the runtime's
-     * `ClientRegistry.initialization` hook. [executionContext] is the
-     * registry-provided context (the receiver the legacy `initFileService()`
-     * etc. ran against); [runtime] exposes the cross-service resources sync
-     * init needs.
+     * `ClientRegistry.proxyInitialization`, once per graph
+     * (`core-session-proxy-context.md` SC-D6), or for a plugin registered late,
+     * when it is registered. [sessionContext] is the proxy caller (the
+     * receiver `initFileService()` etc. run against); [runtime] exposes the
+     * cross-service resources sync init needs.
      *
-     * Deviation from proposal §4.1's single-`ExecutionContext` signature: sync
+     * Deviation from proposal §4.1's single-`SessionContext` signature: sync
      * init needs `syncManager` / `cryptoManager` / `mergerRegistry` /
-     * `serviceScope`, which live on [RuntimeContext], not `ExecutionContext`.
+     * `serviceScope`, which live on [RuntimeContext], not `SessionContext`.
      * Collapsible to one arg once sync init is decomposed further. Non-suspend
-     * because `ClientRegistry.initialization` is a plain `ExecutionContext.() ->
-     * Unit` and the underlying `initFileService()` / `initSyncService(...)` etc.
+     * because `ClientRegistry.proxyInitialization` is a plain function and the
+     * underlying `initFileService()` / `initSyncService(...)` etc.
      * are synchronous.
      */
-    fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {}
+    fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {}
 
     /**
      * Plugin ids that must be ordered before this one. Empty for every Phase-1
@@ -113,6 +114,9 @@ internal interface RuntimeContext {
     val syncSchedulerHolder: SyncSchedulerHolder
     val mergerRegistry: SemanticMergerRegistry
     val serviceScope: CoroutineScope
+
+    /** The open streams across the runtime's sessions, which select the sync scheduler's fast poll. */
+    val clientStreamCount: kotlinx.coroutines.flow.StateFlow<Int>
 
     // Storage-service wiring (web-storage-status.md Bucket 1). The
     // [StorageProvider] feeds `StorageStatus`'s figures; the

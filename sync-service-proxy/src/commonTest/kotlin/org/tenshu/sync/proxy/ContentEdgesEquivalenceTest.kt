@@ -71,11 +71,11 @@ class ContentEdgesEquivalenceTest {
         },
     )
 
-    private fun TestProxy.registry() = executionContext.schemaProvider as SchemaRegistry
+    private fun TestProxy.registry() = sessionContext.schemaProvider as SchemaRegistry
 
     /** The stored row, read the way every caller holding only a `DataId` must hand it over. */
     private fun TestProxy.storedEdges(dataId: DataId): List<ContentEdge>? {
-        val row = assertNotNull(executionContext.database.getData(dataId, asEntity = true), "the row was saved")
+        val row = assertNotNull(sessionContext.database.getData(dataId, asEntity = true), "the row was saved")
         return ContentDeclarations.of(registry()).edgesOf(row)
     }
 
@@ -84,8 +84,8 @@ class ContentEdgesEquivalenceTest {
         val row = if (contentId == null) composite else Entity.create<File>(context = tContext, composite = composite) {
             set(File.ContentId, contentId)
         }
-        executionContext.saveData(row)
-        return assertNotNull(executionContext.getDataId(composite))
+        sessionContext.saveData(row)
+        return assertNotNull(sessionContext.getDataId(composite))
     }
 
     private fun TestProxy.saveWorkout(workoutId: String, contentId: String?): DataId {
@@ -101,8 +101,8 @@ class ContentEdgesEquivalenceTest {
         val row = if (contentId == null) composite else Entity.create<Workout>(context = tContext, composite = composite) {
             set(Workout.ContentId, contentId)
         }
-        executionContext.saveData(row)
-        return assertNotNull(executionContext.getDataId(composite))
+        sessionContext.saveData(row)
+        return assertNotNull(sessionContext.getDataId(composite))
     }
 
     @Test
@@ -155,7 +155,7 @@ class ContentEdgesEquivalenceTest {
         // is uploaded under and the edge a push names must be the same string.
         val port = FileBytesPropertyWriter(InMemoryFileDatabase())
         for (edge in edges) {
-            assertEquals(edge.contentId, port.resolveContentId(proxy.executionContext, dataId, edge.propertyId), edge.propertyId)
+            assertEquals(edge.contentId, port.resolveContentId(proxy.sessionContext, dataId, edge.propertyId), edge.propertyId)
         }
     }
 
@@ -168,7 +168,7 @@ class ContentEdgesEquivalenceTest {
         assertEquals(6, edges.size, "removals are explicit: every property answers, `none` included")
         assertTrue(edges.all { it.contentId == null }, "got $edges")
         val port = FileBytesPropertyWriter(InMemoryFileDatabase())
-        for (edge in edges) assertEquals(null, port.resolveContentId(proxy.executionContext, dataId, edge.propertyId))
+        for (edge in edges) assertEquals(null, port.resolveContentId(proxy.sessionContext, dataId, edge.propertyId))
     }
 
     @Test

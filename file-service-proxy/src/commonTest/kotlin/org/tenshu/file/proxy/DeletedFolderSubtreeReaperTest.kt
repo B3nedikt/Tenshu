@@ -36,9 +36,9 @@ class DeletedFolderSubtreeReaperTest {
             schemaRegistry = createFileTestRegistry(),
             coroutineScope = backgroundScope,
         ).apply {
-            executionContext.initFileService(fileDatabase = fileDatabase)
+            sessionContext.initFileService(fileDatabase = fileDatabase)
         }
-        val executionContext = testProxy.executionContext
+        val sessionContext = testProxy.sessionContext
 
         fun fileId(path: String): DataId = DataId.StringDataId.create(
             context = testProxy.tContext,
@@ -48,10 +48,10 @@ class DeletedFolderSubtreeReaperTest {
 
         // Parents before children: `FolderFilesMembership` adds each saved row to its
         // parent's array, which is the structure the reaper walks.
-        executionContext.saveData(Folder.create(testProxy.tContext, "/bucket", files = emptyList()))
-        executionContext.saveData(Folder.create(testProxy.tContext, "/bucket/sub", files = emptyList()))
-        executionContext.saveData(File.create(testProxy.tContext, "/bucket/photo.jpg"))
-        executionContext.saveData(File.create(testProxy.tContext, "/bucket/sub/nested.jpg"))
+        sessionContext.saveData(Folder.create(testProxy.tContext, "/bucket", files = emptyList()))
+        sessionContext.saveData(Folder.create(testProxy.tContext, "/bucket/sub", files = emptyList()))
+        sessionContext.saveData(File.create(testProxy.tContext, "/bucket/photo.jpg"))
+        sessionContext.saveData(File.create(testProxy.tContext, "/bucket/sub/nested.jpg"))
         testProxy.fileDatabase.writeRawByteArray("/bucket/photo.jpg", byteArrayOf(1, 2, 3))
         testProxy.fileDatabase.writeRawByteArray("/bucket/sub/nested.jpg", byteArrayOf(4, 5, 6))
 
@@ -59,7 +59,7 @@ class DeletedFolderSubtreeReaperTest {
         assertNotNull(testProxy.fileDatabase.readBytes("/bucket/photo.jpg"), "fixture")
 
         // Exactly what a peer does on ingest: delete the tombstoned row, nothing beneath it.
-        executionContext.deleteData(fileId("/bucket"), origin = WriteOrigin.SYNC_INGEST)
+        sessionContext.deleteData(fileId("/bucket"), origin = WriteOrigin.SYNC_INGEST)
 
         assertNull(
             testProxy.database.getData(fileId("/bucket/photo.jpg")),
@@ -126,9 +126,9 @@ class DeletedFolderSubtreeReaperTest {
             objectStore = store,
             coroutineScope = backgroundScope,
         ).apply {
-            executionContext.initFileService(fileDatabase = fileDatabase, objectStore = store)
+            sessionContext.initFileService(fileDatabase = fileDatabase, objectStore = store)
         }
-        val executionContext = testProxy.executionContext
+        val sessionContext = testProxy.sessionContext
 
         fun fileId(path: String): DataId = DataId.StringDataId.create(
             context = testProxy.tContext,
@@ -136,9 +136,9 @@ class DeletedFolderSubtreeReaperTest {
             keyValue = path,
         )
 
-        executionContext.saveData(Folder.create(testProxy.tContext, "/bucket", files = emptyList()))
-        executionContext.saveData(File.create(testProxy.tContext, "/bucket/photo.jpg"))
-        executionContext.saveData(File.create(testProxy.tContext, "/bucket/other.jpg"))
+        sessionContext.saveData(Folder.create(testProxy.tContext, "/bucket", files = emptyList()))
+        sessionContext.saveData(File.create(testProxy.tContext, "/bucket/photo.jpg"))
+        sessionContext.saveData(File.create(testProxy.tContext, "/bucket/other.jpg"))
 
         // This device has already finished its sweep — the state this branch matters in. Written
         // after `initFileService`, which spends the one-shot repair and would otherwise clear
@@ -153,7 +153,7 @@ class DeletedFolderSubtreeReaperTest {
             fieldRef = Folder.Fields.FILES,
         ).getDataIdHash()
 
-        executionContext.deleteData(fileId("/bucket"), origin = WriteOrigin.SYNC_INGEST)
+        sessionContext.deleteData(fileId("/bucket"), origin = WriteOrigin.SYNC_INGEST)
         store.failHash = null
 
         assertNull(

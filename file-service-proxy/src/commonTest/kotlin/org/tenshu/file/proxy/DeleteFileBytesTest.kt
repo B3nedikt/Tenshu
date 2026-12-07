@@ -31,7 +31,7 @@ class DeleteFileBytesTest {
     fun deletingAFile_removesItsBytes_leavingNoZeroByteGhost() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = "device-1")
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -41,7 +41,7 @@ class DeleteFileBytesTest {
             ),
         )
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to "/a.txt".toTString(proxy.tContext)),
@@ -57,17 +57,17 @@ class DeleteFileBytesTest {
     fun deletingAFolder_removesItsDescendantsBytes() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = "device-1")
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/parent".toTString(proxy.tContext)),
         )
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/parent/sub".toTString(proxy.tContext)),
         )
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -76,7 +76,7 @@ class DeleteFileBytesTest {
                 UploadFile.Params.DATA to ByteArray(64).toTByteArray(proxy.tContext),
             ),
         )
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -86,7 +86,7 @@ class DeleteFileBytesTest {
             ),
         )
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to "/parent".toTString(proxy.tContext)),

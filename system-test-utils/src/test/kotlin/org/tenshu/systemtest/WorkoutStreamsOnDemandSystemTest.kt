@@ -92,7 +92,7 @@ class WorkoutStreamsOnDemandSystemTest {
             val payload = ByteArray(48 * 1024) { (it % 251).toByte() }
 
             val workout = Workout.create(
-                context = host.executionContext.context,
+                context = host.sessionContext.context,
                 workoutId = workoutId,
                 activityType = "Running",
                 source = "Recorder",
@@ -111,7 +111,7 @@ class WorkoutStreamsOnDemandSystemTest {
 
             // The small entity converges eagerly…
             system.advanceUntil(timeout = 30.seconds) {
-                joiner.executionContext.database.getData(
+                joiner.sessionContext.database.getData(
                     org.tenshu.core.entity.DataId.StringDataId.create(
                         type = Workout.ID,
                         keyValue = workoutId

@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.id
 import org.tenshu.core.schema.CompositeSchema
@@ -75,7 +75,7 @@ import org.tenshu.sync.SyncBlock
  * If a stale-read failure ever appears somewhere new, this is the reason, and the fix is to read
  * at push time rather than to keep the row alive.
  */
-internal fun ExecutionContext.deleteRetiredBlock(block: Data) {
+internal fun SessionContext.deleteRetiredBlock(block: Data) {
     val dataId = getDataId(block) as? DataId.EntityDataId ?: return
     val composite = block as? Composite ?: return
     val typeId = block.id

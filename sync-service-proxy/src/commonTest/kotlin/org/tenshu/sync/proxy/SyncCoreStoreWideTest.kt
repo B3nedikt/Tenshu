@@ -13,7 +13,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LaneAwareDataObserver
 import org.tenshu.core.common.proxy.Session
 import org.tenshu.core.Data
@@ -68,23 +68,23 @@ class SyncCoreStoreWideTest {
         lateinit var engineComponents: SyncProxyComponents
 
         /** The session that builds the engine. */
-        val control: ExecutionContext = init("control")
+        val control: SessionContext = init("control")
 
         /** A later session, which reuses the engine. */
-        val drive: ExecutionContext = init("drive")
+        val drive: SessionContext = init("drive")
 
         val store get() = proxy.clientRegistry.proxy
 
-        private fun init(clientId: String): ExecutionContext = wire(proxy.clientRegistry.getExecutionContext(clientId))
+        private fun init(clientId: String): SessionContext = wire(proxy.clientRegistry.getSessionContext(clientId))
 
         /**
          * A session over the same store on ANOTHER proxy, sharing the one engine. No production host
          * does this today; its saves would not reach the engine's proxy registry.
          */
-        fun sessionOnAnotherProxy(clientId: String, scope: TestScope): ExecutionContext {
+        fun sessionOnAnotherProxy(clientId: String, scope: TestScope): SessionContext {
             val registry = proxy.clientRegistry
             return wire(
-                ExecutionContext(
+                SessionContext(
                     context = registry.baseContext,
                     database = proxy.database,
                     traitResolver = registry.traitResolver,
@@ -98,7 +98,7 @@ class SyncCoreStoreWideTest {
             )
         }
 
-        private fun wire(target: ExecutionContext): ExecutionContext =
+        private fun wire(target: SessionContext): SessionContext =
             target.also { context ->
                 val components = context.initSyncService(
                     syncManager,
@@ -253,13 +253,13 @@ class SyncCoreStoreWideTest {
         val caller = fixture.store.caller
         val onProxy = fixture.store.observerRegistry.snapshot()
         val writers = listOf(
-            onProxy.filterIsInstance<DeviceRecordObserver>().single().executionContext,
-            onProxy.filterIsInstance<MembershipRecordObserver>().single().executionContext,
-            onProxy.filterIsInstance<AdmissionMigrationObserver>().single().executionContext,
-            onProxy.filterIsInstance<SharedRealmEndObserver>().single().executionContext,
-            onProxy.filterIsInstance<SharedRealmJoinObserver>().single().executionContext,
-            onProxy.filterIsInstance<MemberSelfBindObserver>().single().executionContext,
-            assertNotNull(fixture.engineComponents.realmRegistry.restorer).executionContext,
+            onProxy.filterIsInstance<DeviceRecordObserver>().single().sessionContext,
+            onProxy.filterIsInstance<MembershipRecordObserver>().single().sessionContext,
+            onProxy.filterIsInstance<AdmissionMigrationObserver>().single().sessionContext,
+            onProxy.filterIsInstance<SharedRealmEndObserver>().single().sessionContext,
+            onProxy.filterIsInstance<SharedRealmJoinObserver>().single().sessionContext,
+            onProxy.filterIsInstance<MemberSelfBindObserver>().single().sessionContext,
+            assertNotNull(fixture.engineComponents.realmRegistry.restorer).sessionContext,
         )
         writers.forEachIndexed { i, writer -> assertSame(caller, writer, "writer $i is not the proxy caller") }
     }
@@ -273,7 +273,7 @@ class SyncCoreStoreWideTest {
     fun theShareReconcilerWritesThroughTheProxyCaller() = runTest {
         val fixture = Fixture(this)
         val reconciler = assertNotNull(fixture.engineComponents.realmRegistry.shareReconciler)
-        assertSame(fixture.store.caller, reconciler.executionContext)
+        assertSame(fixture.store.caller, reconciler.sessionContext)
     }
 
     /**

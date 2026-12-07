@@ -4,7 +4,7 @@ import org.tenshu.contact.ContactService
 import org.tenshu.contact.TenshuIdentity
 import org.tenshu.core.Composite
 import org.tenshu.core.TByteArray
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.relation.relationReference
 
@@ -39,19 +39,19 @@ class GrantContact(
  * `getOptionalField` (it throws through the mandatory accessor).
  */
 class GrantContactDirectory(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
 ) {
 
     // Derived from the relation's declared spec (§9.2 / D4). Lazy because this
     // class is constructed during proxy assembly, before the module graph the
     // spec lives in is necessarily complete.
     private val identitiesRef by lazy {
-        executionContext.relationReference(ContactService.Relations.TENSHU_IDENTITIES)
+        sessionContext.relationReference(ContactService.Relations.TENSHU_IDENTITIES)
     }
 
     /** Every keyring identity, mapped to a [GrantContact] (seed may be empty). */
     fun all(): List<GrantContact> =
-        (executionContext.database.getArrayData(identitiesRef)?.toList() ?: emptyList())
+        (sessionContext.database.getArrayData(identitiesRef)?.toList() ?: emptyList())
             .mapNotNull { it.toGrantContact() }
 
     /** The contact for [personId] that is grantable (has a seed), or null. */

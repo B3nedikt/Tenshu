@@ -807,7 +807,7 @@ stay in **Phase 4** of the roadmap.
   uploads) is the future hook for surfacing those operations from JS.
 
 What this enabled, in turn: `:tenshu-sdk-js` now `api`-depends on the four
-feature-service proxy modules, and the JS-side `ExecutionContext` / `SchemaRegistry`
+feature-service proxy modules, and the JS-side `SessionContext` / `SchemaRegistry`
 wiring landed (§12.12 slices 2–4). `FileSystem.list` and `Notifications.observe`
 dispatch real in-process operations against the bundled proxy modules — the §12.10
 stub paragraphs below describe the *original* contract; see §12.12 slice 4 for the
@@ -1241,20 +1241,20 @@ prove the assembly works and the time-system hookup was end-to-end.
 - **`Database`** via `DatabaseImpl(InMemoryObjectStore(), TenshuProtocolObjectDeserializer(...))`.
   In-memory only for now; an IndexedDB-backed `ObjectStore` is a follow-up slice
   (see "JS-platform impls" in `tech-debt.md`).
-- **`CallstackLinearizer`** + **`ClientRegistry`** + **default `ExecutionContext`**.
+- **`CallstackLinearizer`** + **`ClientRegistry`** + **default `SessionContext`**.
   The `ClientRegistry` is wired with `clientConnectionFactory = { _ -> LocalClientConnection() }`
-  (no remote connections yet) and an empty `initialization`. `JsRuntime.executionContext`
+  (no remote connections yet) and an empty `initialization`. `JsRuntime.sessionContext`
   resolves a single-tenant context for the `tenshu-js-sdk` client id.
 
 **Slice 3.** Wires the executor side, completing the in-process operation dispatch path:
 
-- **`LocalTaskExecutor`** over the slice-2 `ExecutionContext`, exposed as
+- **`LocalTaskExecutor`** over the slice-2 `SessionContext`, exposed as
   `JsRuntime.taskExecutor: AsyncTaskExecutor`. The bridging
   `LocalClientConnection.addListener { … defaultInteractorProvider.dispatchElement(it) }`
   is installed lazily inside the same getter — same shape `ProxyModule` uses to wire its
   `AsyncTaskExecutor`.
 - **`DefaultInteractorProvider`** with a `taskExecutorProvider = { taskExecutor }` lambda
-  to break the `TContext ↔ ExecutionContext ↔ TaskExecutor ↔ InteractorProvider` cycle.
+  to break the `TContext ↔ SessionContext ↔ TaskExecutor ↔ InteractorProvider` cycle.
   The provider is constructed eagerly (cheap — captures the lambda + a mutex) so it can
   be referenced from `tContext.components` without forcing the executor chain. Bound under
   `InteractorProvider.COMPONENT_ID`, satisfying the same key the production
@@ -1281,14 +1281,14 @@ prove the assembly works and the time-system hookup was end-to-end.
   underlying `StreamInteractor` (see `:core/.../collection/list/Stream.kt`).
 - **`TenshuSdk.runtimeStatus()`** now touches `JsRuntime.tenshuClient`, walking the
   deepest lazy chain end-to-end (schema parsing for all eight modules, trait resolution,
-  `ClientRegistry` assembly, `ExecutionContext.init()`, dispatcher listener install,
+  `ClientRegistry` assembly, `SessionContext.init()`, dispatcher listener install,
   `TenshuEnvironment` construction) before reporting `ready=true`.
 
 The runtime is feature-complete for in-process operation dispatch. Apps that consume
 `@tenshu/sdk` from JS can `await FileSystem.list("/")` or
 `Notifications.observe(setItems)` and the underlying execution is real — the canned data
 is gone. With an empty `InMemoryObjectStore` the lists are empty, but the dispatch path
-exercises every layer (`flow → StreamInteractor → DefaultInteractorProvider → LocalTaskExecutor → ExecutionContext.evaluateCallstack → Database`).
+exercises every layer (`flow → StreamInteractor → DefaultInteractorProvider → LocalTaskExecutor → SessionContext.evaluateCallstack → Database`).
 
 **Slice 5.** Demo seed + minor SDK addition:
 
@@ -1331,7 +1331,7 @@ left this incomplete):
 now round-trips:
 
 - **`ClientRegistry.initialization`** in `JsRuntime` now invokes
-  `ExecutionContext.initFileService()` (from `:file-service-proxy`), the same
+  `SessionContext.initFileService()` (from `:file-service-proxy`), the same
   hook production's `platformProxyInitialization` (PlatformProxyModule.kt) uses
   to create the root `/` `Folder` entity at boot. Without this, `addDataToArray`
   calls under `/` silently no-op'd because the parent didn't exist — the

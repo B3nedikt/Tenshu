@@ -46,7 +46,7 @@ class DanglingArrayMemberTest {
             proxy.database.addToArray(ref, SyntheticTestData.Factory.create(proxy.tContext, name, 1L))
         }
         val doomed = proxy.database.getArrayData(ref)!!.toList()[1]
-        proxy.database.deleteData(proxy.executionContext.getDataId(doomed)!!)
+        proxy.database.deleteData(proxy.sessionContext.getDataId(doomed)!!)
         return proxy to ref
     }
 

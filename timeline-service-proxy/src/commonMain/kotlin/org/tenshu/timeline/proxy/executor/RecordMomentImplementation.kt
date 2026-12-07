@@ -1,7 +1,7 @@
 package org.tenshu.timeline.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -13,7 +13,7 @@ internal class RecordMomentImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -21,9 +21,9 @@ internal class RecordMomentImplementation : SyncOperationImplementation {
     ): T {
         val moment: Moment = params.read(RecordMoment.Params.MOMENT)
 
-        // Persist via `ExecutionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
+        // Persist via `SessionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
         // and `MomentRelationMaintainer` (adds to `TimelineService.Relations.MOMENTS`).
-        executionContext.saveData(moment)
+        sessionContext.saveData(moment)
 
         return null as T
     }

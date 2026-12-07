@@ -7,10 +7,10 @@ import org.tenshu.core.schema.trait
 
 /**
  * Marker trait for operations that need only a [TContext] + params to execute, *not*
- * the full `ExecutionContext` (no Database, no streams, no downstream operation
+ * the full `SessionContext` (no Database, no streams, no downstream operation
  * dispatch). Used to dispatch via `PureOperationRunner` from low-level components
  * (`Database`, list utilities, schema introspection) that don't have an
- * `ExecutionContext`.
+ * `SessionContext`.
  *
  * **"Pure" here is *not* the FP "referentially transparent" reading.** A
  * `PureOperation` may use RNG (e.g. `Bip39.generateMnemonic()`), read the system

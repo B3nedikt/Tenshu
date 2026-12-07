@@ -71,7 +71,7 @@ class OutboundQueuePurgeTest {
             encryptedPayload = byteArrayOf(9, 9, 9),
             targetEntityIdHash = null,
         )
-        testProxy.executionContext.database.addToArray(blocksRef(relationId), block)
+        testProxy.sessionContext.database.addToArray(blocksRef(relationId), block)
         return block
     }
 
@@ -85,15 +85,15 @@ class OutboundQueuePurgeTest {
             targetEntityType = "tenshu/identity/device",
             revokedDeviceId = deviceId,
         )
-        testProxy.executionContext.database.addToArray(tombstonesRef(), tombstone)
+        testProxy.sessionContext.database.addToArray(tombstonesRef(), tombstone)
         return tombstone
     }
 
     private fun rowOf(data: org.tenshu.core.Data) =
-        testProxy.executionContext.getDataId(data)?.let { testProxy.database.getData(it) }
+        testProxy.sessionContext.getDataId(data)?.let { testProxy.database.getData(it) }
 
     private fun queueLength(ref: ArrayDatabaseReference) =
-        testProxy.executionContext.database.getArrayData(ref)?.toList()?.size ?: 0
+        testProxy.sessionContext.database.getArrayData(ref)?.toList()?.size ?: 0
 
     @Test
     fun purgeEmptiesEveryOutboundQueue_andDeletesTheRowsBehindThem() {
@@ -105,7 +105,7 @@ class OutboundQueuePurgeTest {
         assertEquals(1, queueLength(tombstonesRef()))
         assertNotNull(rowOf(pending), "precondition: queueing persisted a row")
 
-        val purged = testProxy.executionContext.purgeOutboundQueues()
+        val purged = testProxy.sessionContext.purgeOutboundQueues()
 
         assertEquals(3, purged, "every staged element is reported as purged")
         assertEquals(0, queueLength(blocksRef(SyncService.Collections.PENDING_BLOCKS)))
@@ -135,7 +135,7 @@ class OutboundQueuePurgeTest {
             isEntity = false,
             elementSchemaId = RekeyMigrationMarker.ID,
         )
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.database.addToArray(
             scoped,
             RekeyMigrationMarker.create(
                 context = testProxy.tContext,
@@ -151,7 +151,7 @@ class OutboundQueuePurgeTest {
         )
         assertEquals(1, queueLength(scoped), "precondition: a retry is staged for that realm")
 
-        testProxy.executionContext.purgeOutboundQueues(ownerId)
+        testProxy.sessionContext.purgeOutboundQueues(ownerId)
 
         assertEquals(
             0,
@@ -165,6 +165,6 @@ class OutboundQueuePurgeTest {
         // The common case on a reinstall: nothing was staged. It must not throw on the missing
         // arrays — a discard that fails here would strand the user on the fork it was meant to
         // resolve.
-        assertEquals(0, testProxy.executionContext.purgeOutboundQueues())
+        assertEquals(0, testProxy.sessionContext.purgeOutboundQueues())
     }
 }

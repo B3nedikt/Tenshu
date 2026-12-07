@@ -77,10 +77,10 @@ class MultiRealmFileContentEmitTest {
         )
 
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = personalSink,
             fileDatabase = fileDatabase,
             realmRegistry = registry,
@@ -148,7 +148,7 @@ class MultiRealmFileContentEmitTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID,
         )
-        return f.proxy.executionContext.getArrayData(ref)?.toList()?.filterIsInstance<SyncBlock>() ?: emptyList()
+        return f.proxy.sessionContext.getArrayData(ref)?.toList()?.filterIsInstance<SyncBlock>() ?: emptyList()
     }
 
     private fun decrypt(f: Fixture, block: SyncBlock, key: ByteArray): Data {

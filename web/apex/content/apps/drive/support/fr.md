@@ -149,9 +149,9 @@ restaurer.
 - **Les noms de fichiers et de dossiers sont chiffrés eux aussi.** Le serveur voit tout de même
   certains faits dont il a besoin pour synchroniser : la quantité de données que vous stockez, le
   nombre de vos appareils et le moment où ils se synchronisent. Il ne peut voir ni le nom de vos
-  fichiers ni leur contenu. Une exception : quand vous partagez un fichier par lien, le serveur
-  conserve le nom, le type et la taille de ce fichier avec lui, car la personne avec qui vous le
-  partagez les voit de toute façon. {source: docs/sync/threat-model.md | Modèle de menace, actif A6 (métadonnées), T-T-07 et T-S-02 (liens de partage)}
+  fichiers ni leur contenu. Quand vous partagez un fichier par lien, le serveur peut
+  connaître la taille du fichier, mais pas son nom ni son type : ceux-ci sont chiffrés avec la
+  clé propre au lien. {source: docs/sync/threat-model.md | Modèle de menace, actif A6 (métadonnées), T-T-07 et T-S-02 (liens de partage)}
 - **Un lien de partage contient sa propre clé.** La clé est la partie du lien qui suit `#k=`.
   Votre navigateur n’envoie jamais cette partie à notre serveur : le serveur peut donc livrer le
   fichier, mais pas l’ouvrir. Toute personne disposant du lien peut voir le fichier jusqu’à ce que
@@ -159,8 +159,8 @@ restaurer.
   {source: docs/file-sharing.md | Partage de fichiers : ce que voit le relais et ce que fait la révocation}
 - **Supprimer un lien de partage supprime ce que le serveur conserve pour lui.** Ouvrez
   **Shared**, puis **My shares**, et touchez **Revoke** sur le lien. Le lien cesse de fonctionner
-  immédiatement, et les serveurs de Tenshu suppriment le nom, le type et la taille du fichier ainsi
-  que sa copie chiffrée 30 jours plus tard. Un lien expiré est supprimé de la même façon. {source: docs/file-sharing.md | Partage de fichiers : ce que voit le relais et ce que fait la révocation}
+  immédiatement, et les serveurs de Tenshu suppriment l’entrée du lien ainsi
+  que la copie chiffrée du fichier 30 jours plus tard. Un lien expiré est supprimé de la même façon. {source: docs/file-sharing.md | Partage de fichiers : ce que voit le relais et ce que fait la révocation}
 - **Sans offre de stockage, rien ne quitte votre appareil.** Drive fonctionne sur un seul appareil
   sans compte. Vos fichiers ne partent vers les serveurs de Tenshu, chiffrés, qu’une fois la
   synchronisation activée.

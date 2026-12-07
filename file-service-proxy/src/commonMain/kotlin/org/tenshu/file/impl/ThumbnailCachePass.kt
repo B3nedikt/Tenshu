@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -69,7 +69,7 @@ class ThumbnailCachePolicy(
  * over this device's `MaxThumbnailBytes` (else [policy]'s default), coldest first. The web runtime
  * runs this alone; the offline keeper runs the same pass after its other two halves.
  */
-suspend fun ExecutionContext.evictThumbnailCache(
+suspend fun SessionContext.evictThumbnailCache(
     fileDatabase: FileDatabase,
     deviceId: String,
     syncBlockEmitterHolder: SyncBlockEmitterHolder?,
@@ -92,7 +92,7 @@ fun dropPulledThumbnail(fileDatabase: FileDatabase, contentId: String, thumbnail
     runCatching { fileDatabase.deleteFile(ThumbnailCacheSidecars.readStampPath(contentId, thumbnailClass)) }
 }
 
-internal suspend fun ExecutionContext.evictThumbnailCache(
+internal suspend fun SessionContext.evictThumbnailCache(
     fileDatabase: FileDatabase,
     deviceId: String,
     syncBlockEmitterHolder: SyncBlockEmitterHolder?,
@@ -100,7 +100,7 @@ internal suspend fun ExecutionContext.evictThumbnailCache(
     paths: List<String>,
     policy: ThumbnailCachePolicy,
 ) {
-    val executionContext = this
+    val sessionContext = this
     val maxThumbnailBytes = readLongDeviceSetting(
         deviceId = deviceId,
         preferenceId = FileSyncPreferences.MaxThumbnailBytes.id,
@@ -122,7 +122,7 @@ internal suspend fun ExecutionContext.evictThumbnailCache(
         // archive that exists to hold everything.
         if (ruleSet.effectivePolicy(path) == SyncPolicy.KEEP_OFFLINE) continue
         val dataId = DataId.StringDataId.create(context = context, type = File.ID, keyValue = path)
-        val contentId = contentIdOf(executionContext, dataId) ?: continue
+        val contentId = contentIdOf(sessionContext, dataId) ?: continue
         for (thumbnailClass in evictableClasses) {
             val blobPath = FileBytesPropertyWriter.thumbnailPath(contentId, thumbnailClass.id)
             val size = fileDatabase.fileSize(blobPath) ?: continue
@@ -186,9 +186,9 @@ internal suspend fun ExecutionContext.evictThumbnailCache(
 }
 
 /** The file row's `contentId` — the blob address's other half. */
-internal fun contentIdOf(executionContext: ExecutionContext, dataId: DataId): String? = runCatching {
-    val row = executionContext.database.getData(dataId) ?: return null
-    (executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)
+internal fun contentIdOf(sessionContext: SessionContext, dataId: DataId): String? = runCatching {
+    val row = sessionContext.database.getData(dataId) ?: return null
+    (sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)
         ?.get()
         ?.takeIf { it.isNotEmpty() }
 }.getOrNull()
@@ -199,19 +199,19 @@ internal fun contentIdOf(executionContext: ExecutionContext, dataId: DataId): St
  * a folder is a `File` subtype carrying a `Folder.Fields.FILES` array.
  */
 internal fun collectFilePaths(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     dataId: DataId,
     out: MutableList<String>,
 ) {
-    val data = executionContext.database.getData(dataId, asEntity = true) ?: return
+    val data = sessionContext.database.getData(dataId, asEntity = true) ?: return
     if (data !is Entity<*>) return
-    val isFolder = executionContext.schemaProvider.getSchema(data.type.get())
+    val isFolder = sessionContext.schemaProvider.getSchema(data.type.get())
         ?.isSubtypeOf(Folder.ID) == true
     if (isFolder) {
         val filesField = data.getFieldValue<Data>(Folder.Fields.FILES)
-        val children = executionContext.resolveList(filesField) ?: emptySequence()
+        val children = sessionContext.resolveList(filesField) ?: emptySequence()
         children.forEach { child ->
-            executionContext.getDataId(child)?.let { collectFilePaths(executionContext, it, out) }
+            sessionContext.getDataId(child)?.let { collectFilePaths(sessionContext, it, out) }
         }
     } else {
         runCatching { data.optionalFieldValue<TString>(File.Field.PATH)?.get() }

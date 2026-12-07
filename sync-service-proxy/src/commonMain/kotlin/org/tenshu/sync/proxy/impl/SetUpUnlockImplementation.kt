@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -17,7 +17,7 @@ internal class SetUpUnlockImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -27,6 +27,6 @@ internal class SetUpUnlockImplementation(
         // Empty array ⇒ passphrase-only (see SetUpUnlock wire-shape KDoc).
         val wrapKeyBytes = (params?.get(SetUpUnlock.Params.BIOMETRIC_WRAP_KEY) as TByteArray).get()
         val ok = syncManager.setUpUnlock(passphrase, wrapKeyBytes.takeIf { it.isNotEmpty() })
-        return ok.toTBoolean(executionContext.context) as T
+        return ok.toTBoolean(sessionContext.context) as T
     }
 }

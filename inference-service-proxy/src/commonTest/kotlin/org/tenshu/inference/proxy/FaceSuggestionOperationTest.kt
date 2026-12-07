@@ -77,7 +77,7 @@ class FaceSuggestionOperationTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -88,7 +88,7 @@ class FaceSuggestionOperationTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -119,7 +119,7 @@ class FaceSuggestionOperationTest {
 
     /** The stored row for this (path, name), or null when nothing was written. */
     private fun TestProxy.storedLabel(filePath: String, name: String): Any? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = tContext,
                 type = MediaLabel.ID,

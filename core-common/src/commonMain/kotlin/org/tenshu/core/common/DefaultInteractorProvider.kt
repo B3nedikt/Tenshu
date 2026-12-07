@@ -249,7 +249,7 @@ class DefaultInteractorProvider(
                 // readable here because TaskInteractor.execute() is suspend. When
                 // present, ride the Phase-L2 cancellable envelope with the TASK's
                 // id (zero new transport surface) so ProxyGateway can thread it
-                // to the request's ExecutionContext and the op's saves join the
+                // to the request's SessionContext and the op's saves join the
                 // task's sync lane. The op stays an ordinary one-shot IoOperation
                 // in every other respect; without the element, byte-identical to
                 // before.
@@ -307,7 +307,7 @@ class DefaultInteractorProvider(
                 // here — see getInteractor. It MUST run awaited/cancellable, so
                 // the executor must be one of the two cancellable kinds. A bare
                 // in-process AsyncTaskExecutor would fall to `executeAsync`,
-                // which for a background op takes ExecutionContext's legacy
+                // which for a background op takes SessionContext's legacy
                 // detached path (`sessionScope.launch` + immediate
                 // `Success(null)`) — `await()` then returns an instant bogus
                 // result and the real work runs fire-and-forget (the "pairing

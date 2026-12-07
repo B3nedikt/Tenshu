@@ -7,7 +7,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.Projection
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.ObserverPhase
@@ -52,7 +52,7 @@ import org.tenshu.sync.common.TombstoneEmitterHolder
  * rollup/aggregate (latest per `(metric, resting)`, newer-wins), not membership — §9.2's
  * "deliberate exclusions".
  */
-fun ExecutionContext.initHealthService(
+fun SessionContext.initHealthService(
     tombstoneEmitterHolder: TombstoneEmitterHolder? = null
 ) {
     installRelationMaintainer()
@@ -111,19 +111,19 @@ fun ExecutionContext.initHealthService(
  * ⚠ Only `USER`-origin saves trim. Peers drop the same rows via the propagated tombstone; each
  * re-trimming on ingest would double the tombstone traffic for no convergence benefit.
  *
- * The trim is `executionContext.deleteData(...)`, which fans out to every observer — including
+ * The trim is `sessionContext.deleteData(...)`, which fans out to every observer — including
  * the generic `RelationMaintainer`, which drops the row from `IMPORT_RUNS`. This observer never
  * touches the array itself; it only decides which rows die.
  */
 private class ImportRunRetentionObserver(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val tombstoneEmitterHolder: TombstoneEmitterHolder? = null,
 ) : DataObserver {
 
     // Read-only — the generic maintainer owns writing this array. Derived from the relation's
     // declared spec so the two cannot disagree about isEntity / elementSchemaId.
     private val importRunsRef: ArrayDatabaseReference by lazy {
-        executionContext.relationReference(HealthService.Relations.IMPORT_RUNS)
+        sessionContext.relationReference(HealthService.Relations.IMPORT_RUNS)
     }
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
@@ -146,7 +146,7 @@ private class ImportRunRetentionObserver(
      * could not restore it, because it converges on the tombstone.
      */
     private fun enforceRetention(kind: String, deviceId: String) {
-        val group = (executionContext.database.getArrayData(importRunsRef)?.toList() ?: return)
+        val group = (sessionContext.database.getArrayData(importRunsRef)?.toList() ?: return)
             .filter {
                 stringFieldOf(it, HealthImportRun.Fields.KIND) == kind &&
                     stringFieldOf(it, HealthImportRun.Fields.DEVICE_ID) == deviceId
@@ -158,11 +158,11 @@ private class ImportRunRetentionObserver(
             if (overBy <= 0) break
             val key = stringFieldOf(row, HealthImportRun.Fields.KEY) ?: continue
             val rowId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = HealthImportRun.ID,
                 keyValue = key
             )
-            executionContext.deleteData(rowId, origin = WriteOrigin.USER)
+            sessionContext.deleteData(rowId, origin = WriteOrigin.USER)
             // ⚠⚠ The id form — see EI-1; a locally-hashed target matches nothing on any peer.
             tombstoneEmitterHolder?.emitter?.emit(
                 targetEntityId = rowId,
@@ -174,7 +174,7 @@ private class ImportRunRetentionObserver(
 
     private fun Data.isImportRun(): Boolean {
         val typeId = (this as? Entity<*>)?.type?.get() ?: this.id
-        val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
+        val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
             ?: return false
         return schema.isSubtypeOf(HealthImportRun.ID)
     }
@@ -198,7 +198,7 @@ private class ImportRunRetentionObserver(
  * path. [initHealthService] runs it at proxy init; public (and idempotent) so tests can drive it
  * directly.
  */
-fun ExecutionContext.backfillWorkoutActivityRollups() {
+fun SessionContext.backfillWorkoutActivityRollups() {
     WorkoutActivityRollupMaintainer(this).deriveIfStale()
 }
 
@@ -208,7 +208,7 @@ fun ExecutionContext.backfillWorkoutActivityRollups() {
  * [initHealthService] runs it once at proxy init; public (and idempotent) so tests can drive
  * the pre-rollup-store path directly.
  */
-fun ExecutionContext.backfillLatestSamples() {
+fun SessionContext.backfillLatestSamples() {
     LatestSampleMaintainer(this).backfillIfEmpty()
 }
 
@@ -226,7 +226,7 @@ fun ExecutionContext.backfillLatestSamples() {
  * need the very scan this rollup removes).
  */
 private class LatestSampleMaintainer(
-    private val executionContext: ExecutionContext
+    private val sessionContext: SessionContext
 ) : DataObserver {
 
     // ⚠ Hand-built, and it has to be: LATEST_SAMPLES declares no `order`
@@ -235,7 +235,7 @@ private class LatestSampleMaintainer(
     // writer as well as its only reader, so there is nothing to drift from.
     private val latestSamplesRef: ArrayDatabaseReference = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = HealthService.Relations.LATEST_SAMPLES
         ),
@@ -247,7 +247,7 @@ private class LatestSampleMaintainer(
     // generic maintainer writes — so derive the reference from its spec rather
     // than restating `isEntity`/`elementSchemaId` here (D4).
     private val healthSamplesRef: ArrayDatabaseReference =
-        executionContext.relationReference(HealthService.Relations.HEALTH_SAMPLES)
+        sessionContext.relationReference(HealthService.Relations.HEALTH_SAMPLES)
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
         if (!data.isHealthSample()) return
@@ -267,10 +267,10 @@ private class LatestSampleMaintainer(
      * [onDataSaved] and build the rollup incrementally.
      */
     fun backfillIfEmpty() {
-        val existing = executionContext.database.getArrayMemberHashes(latestSamplesRef)
+        val existing = sessionContext.database.getArrayMemberHashes(latestSamplesRef)
         if (!existing.isNullOrEmpty()) return
 
-        val samples = executionContext.database.getArrayData(healthSamplesRef, null)
+        val samples = sessionContext.database.getArrayData(healthSamplesRef, null)
             ?: return
         val best = mutableMapOf<String, Reading>()
         samples.forEach { sample ->
@@ -285,11 +285,11 @@ private class LatestSampleMaintainer(
     private fun upsertIfNewer(reading: Reading) {
         val key = LatestSample.keyFor(reading.metric, reading.resting)
         val latestId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = LatestSample.ID,
             keyValue = key
         )
-        val storedTimeMs = executionContext.database.getData(latestId, asEntity = false)
+        val storedTimeMs = sessionContext.database.getData(latestId, asEntity = false)
             ?.let { stored ->
                 runCatching {
                     (stored as Composite).getField<UnixInstant>(LatestSample.Fields.TIME)
@@ -302,7 +302,7 @@ private class LatestSampleMaintainer(
 
     private fun write(reading: Reading) {
         val row = LatestSample.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             metric = reading.metric,
             value = reading.value,
             unit = reading.unit,
@@ -311,14 +311,14 @@ private class LatestSampleMaintainer(
             resting = reading.resting,
         )
         val latestId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = LatestSample.ID,
             keyValue = LatestSample.keyFor(reading.metric, reading.resting)
         )
-        executionContext.database.transaction {
-            executionContext.database.saveData(row)
-            executionContext.database.removeFromArray(latestSamplesRef, latestId)
-            executionContext.database.addToArray(latestSamplesRef, row)
+        sessionContext.database.transaction {
+            sessionContext.database.saveData(row)
+            sessionContext.database.removeFromArray(latestSamplesRef, latestId)
+            sessionContext.database.addToArray(latestSamplesRef, row)
         }
     }
 
@@ -357,7 +357,7 @@ private class LatestSampleMaintainer(
 
     private fun Data.isHealthSample(): Boolean {
         val typeId = (this as? Entity<*>)?.type?.get() ?: this.id
-        val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
+        val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
             ?: return false
         return schema.isSubtypeOf(HealthSample.ID)
     }
@@ -389,12 +389,12 @@ private class LatestSampleMaintainer(
  * dispatch, no sync emission): the rollup is locally derived on every device, never synced.
  */
 private class WorkoutActivityRollupMaintainer(
-    private val executionContext: ExecutionContext
+    private val sessionContext: SessionContext
 ) : DataObserver {
 
     private val rollupsRef: ArrayDatabaseReference = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = HealthService.Relations.WORKOUT_ACTIVITY_ROLLUPS
         ),
@@ -404,7 +404,7 @@ private class WorkoutActivityRollupMaintainer(
 
     private val workoutsRef: ArrayDatabaseReference = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = HealthService.Relations.WORKOUTS
         ),
@@ -426,12 +426,12 @@ private class WorkoutActivityRollupMaintainer(
         // in the store's write mailbox when the process was killed. One transaction makes the pair
         // all-or-nothing; "neither" is self-correcting, since a re-save then counts it exactly once.
         when (val attributed = attributionOf(workoutId)) {
-            null -> executionContext.database.transaction {
+            null -> sessionContext.database.transaction {
                 adjust(activityType, +1)
                 writeAttribution(workoutId, activityType)
             }
             activityType -> Unit // Re-save of a workout already counted — see the class KDoc.
-            else -> executionContext.database.transaction {
+            else -> sessionContext.database.transaction {
                 adjust(attributed, -1)
                 adjust(activityType, +1)
                 writeAttribution(workoutId, activityType)
@@ -444,9 +444,9 @@ private class WorkoutActivityRollupMaintainer(
         if (stringDataId.type.get() != Workout.ID) return
         val workoutId = stringDataId.keyValue.get()
         val attributed = attributionOf(workoutId) ?: return
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             adjust(attributed, -1)
-            executionContext.database.deleteData(attributionId(workoutId))
+            sessionContext.database.deleteData(attributionId(workoutId))
         }
     }
 
@@ -465,10 +465,10 @@ private class WorkoutActivityRollupMaintainer(
      */
     fun deriveIfStale() {
         val rollupsPresent =
-            !executionContext.database.getArrayMemberHashes(rollupsRef).isNullOrEmpty()
+            !sessionContext.database.getArrayMemberHashes(rollupsRef).isNullOrEmpty()
         if (rollupsPresent && storedGeneration() == WorkoutActivityRollup.ROLLUP_GENERATION) return
 
-        val workouts = executionContext.database.getArrayData(
+        val workouts = sessionContext.database.getArrayData(
             workoutsRef,
             Projection(
                 keepFields = setOf(Workout.Fields.WORKOUT_ID, Workout.Fields.ACTIVITY_TYPE),
@@ -485,7 +485,7 @@ private class WorkoutActivityRollupMaintainer(
             attributions += workoutId to activityType
         }
 
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             // Drop the previous rows first: a re-derive must REPLACE, not merge. A type whose
             // workouts have all gone would otherwise keep its stale count forever, since the scan
             // simply never mentions it.
@@ -502,18 +502,18 @@ private class WorkoutActivityRollupMaintainer(
 
     /** Removes every rollup row and its relation entry, leaving the relation empty. */
     private fun clearRollupRows() {
-        val existing = executionContext.database.getArrayData(rollupsRef, null) ?: return
+        val existing = sessionContext.database.getArrayData(rollupsRef, null) ?: return
         existing.toList().forEach { row ->
             val activityType = stringFieldOf(row, WorkoutActivityRollup.Fields.ACTIVITY_TYPE)
                 ?: return@forEach
             val id = rollupId(activityType)
-            executionContext.database.removeFromArray(rollupsRef, id)
-            executionContext.database.deleteData(id)
+            sessionContext.database.removeFromArray(rollupsRef, id)
+            sessionContext.database.deleteData(id)
         }
     }
 
     private fun storedGeneration(): Long? =
-        executionContext.database.getData(stateId(), asEntity = false)
+        sessionContext.database.getData(stateId(), asEntity = false)
             ?.let { stored ->
                 runCatching {
                     (stored as Composite)
@@ -522,9 +522,9 @@ private class WorkoutActivityRollupMaintainer(
             }
 
     private fun stampGeneration() {
-        executionContext.database.saveData(
+        sessionContext.database.saveData(
             WorkoutRollupState.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 generation = WorkoutActivityRollup.ROLLUP_GENERATION,
             )
         )
@@ -532,7 +532,7 @@ private class WorkoutActivityRollupMaintainer(
 
     private fun stateId(): DataId.StringDataId =
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = WorkoutRollupState.ID,
             keyValue = WorkoutRollupState.SINGLETON_KEY
         )
@@ -545,7 +545,7 @@ private class WorkoutActivityRollupMaintainer(
     }
 
     private fun storedCount(activityType: String): Long? =
-        executionContext.database.getData(rollupId(activityType), asEntity = false)
+        sessionContext.database.getData(rollupId(activityType), asEntity = false)
             ?.let { stored ->
                 runCatching {
                     (stored as Composite)
@@ -560,20 +560,20 @@ private class WorkoutActivityRollupMaintainer(
      */
     private fun writeRollup(activityType: String, count: Long) {
         val row = WorkoutActivityRollup.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             activityType = activityType,
             count = count,
         )
         val id = rollupId(activityType)
-        executionContext.database.saveData(row)
-        executionContext.database.removeFromArray(rollupsRef, id)
-        executionContext.database.addToArray(rollupsRef, row)
+        sessionContext.database.saveData(row)
+        sessionContext.database.removeFromArray(rollupsRef, id)
+        sessionContext.database.addToArray(rollupsRef, row)
     }
 
     private fun writeAttribution(workoutId: String, activityType: String) {
-        executionContext.database.saveData(
+        sessionContext.database.saveData(
             WorkoutRollupAttribution.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 workoutId = workoutId,
                 activityType = activityType,
             )
@@ -582,7 +582,7 @@ private class WorkoutActivityRollupMaintainer(
 
     /** The type this workout is currently counted under, or `null` if never counted. */
     private fun attributionOf(workoutId: String): String? =
-        executionContext.database.getData(attributionId(workoutId), asEntity = false)
+        sessionContext.database.getData(attributionId(workoutId), asEntity = false)
             ?.let { stored ->
                 runCatching {
                     (stored as Composite)
@@ -592,21 +592,21 @@ private class WorkoutActivityRollupMaintainer(
 
     private fun rollupId(activityType: String): DataId.StringDataId =
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = WorkoutActivityRollup.ID,
             keyValue = activityType
         )
 
     private fun attributionId(workoutId: String): DataId.StringDataId =
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = WorkoutRollupAttribution.ID,
             keyValue = workoutId
         )
 
     private fun Data.isWorkout(): Boolean {
         val id = (this as? Entity<*>)?.type?.get() ?: this.id
-        val schema = executionContext.schemaProvider.getSchema(id) as? CompositeSchema
+        val schema = sessionContext.schemaProvider.getSchema(id) as? CompositeSchema
             ?: return false
         return schema.isSubtypeOf(Workout.ID)
     }

@@ -11,20 +11,20 @@ internal class GetAllImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
-        val sequence = executionContext.resolveList(caller)
+        val sequence = sessionContext.resolveList(caller)
             ?: throw TenshuException(
                 InvalidCallerError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Caller is not a list: $caller"
                 )
             )
 
-        return sequence.toList().toTList(executionContext.context) as T
+        return sequence.toList().toTList(sessionContext.context) as T
     }
 }

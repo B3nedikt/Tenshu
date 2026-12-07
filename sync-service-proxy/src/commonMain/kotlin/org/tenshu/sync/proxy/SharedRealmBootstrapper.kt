@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.security.ownerIdForMasterPublicKey
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.identity.OwnedRealmMaster
@@ -49,7 +49,7 @@ import org.tenshu.sync.common.SyncRelay
  * non-phrase devices via a relay-side delegation, are SR-3b.2+.
  */
 class SharedRealmBootstrapper(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val relay: SyncRelay,
@@ -130,9 +130,9 @@ class SharedRealmBootstrapper(
         // and propagates to the owner's other devices, so any of them can grant/remove
         // (House Rule #1 holds — it's wrapped under the personal realm key like all
         // personal state; the relay only ever sees the realm's ciphertext).
-        executionContext.saveData(
+        sessionContext.saveData(
             OwnedRealmMaster.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 sharedRealmId = sharedOwnerId,
                 masterPublicKey = realmMasterKeyPair.publicKey,
                 masterPrivateKey = realmMasterKeyPair.privateKey,
@@ -151,20 +151,20 @@ class SharedRealmBootstrapper(
         // that key out nor rotates away from it.
         @OptIn(ExperimentalStdlibApi::class)
         val firstKeyId = org.tenshu.core.common.util.sha256(wrappedMasterKey).toHexString()
-        executionContext.saveData(
+        sessionContext.saveData(
             org.tenshu.identity.RealmKeyGeneration.create(
-                executionContext.context, sharedOwnerId, firstKeyId,
+                sessionContext.context, sharedOwnerId, firstKeyId,
                 generation = 0L,
                 revokedMembers = emptySet(),
             ),
         )
         val membership = SharedRealmMembership.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             sharedRealmId = sharedOwnerId,
             wrappedMasterKey = wrappedMasterKey,
             role = SharedRealmMembership.Role.OWNER,
         )
-        executionContext.saveData(membership)
+        sessionContext.saveData(membership)
 
         // 4. ⚠ The user's OTHER devices are not admitted from here any more (D10): admitting them meant
         // registering their personal A4 keys under the share. Each mints its own per-realm key when the

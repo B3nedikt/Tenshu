@@ -47,15 +47,15 @@ class StreamLateSubscriberTest {
         val proxy = proxy(backgroundScope)
 
         val first = subscribe(proxy.client, backgroundScope)
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1)
         )
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "beta", 2)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "beta", 2)
         )
         await(first) { it == setOf("alpha", "beta") }
 
-        proxy.executionContext.deleteData(
+        proxy.sessionContext.deleteData(
             DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, "alpha")
         )
         await(first) { it == setOf("beta") }
@@ -98,11 +98,11 @@ class StreamLateSubscriberTest {
         // writes, or the buffer holds one snapshot of both rows and the test passes without the fix.
         await(first, "the first subscriber's snapshot") { it.isNotEmpty() }
         assertEquals(listOf(emptySet()), first.value, "the first subscriber's snapshot is the empty relation")
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1)
         )
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "beta", 2)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "beta", 2)
         )
         await(first) { it.lastOrNull() == setOf("alpha", "beta") }
 
@@ -143,8 +143,8 @@ class StreamLateSubscriberTest {
         // it is live — a write that lands before the subscribe is simply missed and never resent.
         // Give it a moment, then prove liveness with one write before the burst.
         withContext(Dispatchers.Default) { delay(750) }
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "seed", 0)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "seed", 0)
         )
         await(first) { it >= 1 }
 
@@ -152,8 +152,8 @@ class StreamLateSubscriberTest {
         // back-to-back edits of one row collapse before they ever become stream elements — which
         // would make this test pass against any implementation.
         repeat(UPDATES) { i ->
-            proxy.executionContext.saveData(
-                SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", i.toLong())
+            proxy.sessionContext.saveData(
+                SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", i.toLong())
             )
             withContext(Dispatchers.Default) { delay(200) }
         }
@@ -218,7 +218,7 @@ class StreamLateSubscriberTest {
                 extraConfigs = listOf(syntheticServiceModule)
             )
         },
-        initialization = { initSyntheticService() },
+        processInitialization = { initSyntheticService() },
     )
 
     private companion object {

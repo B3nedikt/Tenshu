@@ -87,7 +87,7 @@ class ThumbnailReadStampTest {
     }
 
     private suspend fun TestProxy.seed(name: String, thumbnailClass: String): String {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -102,7 +102,7 @@ class ThumbnailReadStampTest {
     }
 
     private fun TestProxy.readClass(path: String, thumbnailClass: String) {
-        val bytes = executionContext.execute<TByteArray?>(
+        val bytes = sessionContext.execute<TByteArray?>(
             operationId = GetStoredThumbnail.ID,
             caller = File.create(tContext, path),
             params = mapOf(GetStoredThumbnail.Params.THUMBNAIL_CLASS to thumbnailClass.toTString()),
@@ -115,8 +115,8 @@ class ThumbnailReadStampTest {
 
     private fun TestProxy.contentIdOf(path: String): String {
         val dataId = DataId.StringDataId.create(context = tContext, type = File.ID, keyValue = path)
-        val row = assertNotNull(executionContext.database.getData(dataId), "the row for $path")
-        val contentId = (executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+        val row = assertNotNull(sessionContext.database.getData(dataId), "the row for $path")
+        val contentId = (sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
         return assertNotNull(contentId?.takeIf { it.isNotEmpty() }, "the content id of $path")
     }
 }

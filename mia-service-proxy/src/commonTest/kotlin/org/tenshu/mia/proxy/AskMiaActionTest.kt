@@ -43,7 +43,7 @@ class AskMiaActionTest {
     }
 
     private fun TestProxy.seedDevice(id: String, name: String, room: String = "Kitchen") {
-        executionContext.saveData(
+        sessionContext.saveData(
             HomeDevice.create(
                 context = tContext,
                 deviceId = id,

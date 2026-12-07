@@ -125,7 +125,7 @@ class ModelOperationsTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -540,7 +540,7 @@ class ModelOperationsTest {
         // Consent was never written, and deleting did not write it either — the capability's state
         // is exactly as untouched afterwards as before.
         assertTrue(
-            !testProxy.executionContext.hasInferenceConsent(
+            !testProxy.sessionContext.hasInferenceConsent(
                 InferenceCapability.SEMANTIC_IMAGE_SEARCH,
                 "device-a",
             )

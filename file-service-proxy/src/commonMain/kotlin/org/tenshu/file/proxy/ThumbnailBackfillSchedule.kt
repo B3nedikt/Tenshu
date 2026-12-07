@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.file.system.BackfillThumbnailClasses
 import org.tenshu.core.toTString
 import org.tenshu.sync.ConstraintSpec
@@ -37,7 +37,7 @@ const val THUMBNAIL_BACKFILL_INITIAL_DELAY_MS = 20L * 60 * 1000
  * roughly once per long-lived session with no idle or power gate. For a pass whose per-run budget
  * is bounded that is acceptable rather than a compromise.
  */
-suspend fun ExecutionContext.registerThumbnailBackfillSchedule(
+suspend fun SessionContext.registerThumbnailBackfillSchedule(
     periodMs: Long = THUMBNAIL_BACKFILL_PERIOD_MS,
     initialDelayMs: Long = THUMBNAIL_BACKFILL_INITIAL_DELAY_MS,
 ) {
@@ -56,7 +56,7 @@ suspend fun ExecutionContext.registerThumbnailBackfillSchedule(
     }
 }
 
-private suspend fun ExecutionContext.scheduleThumbnailBackfill(periodMs: Long, initialDelayMs: Long) {
+private suspend fun SessionContext.scheduleThumbnailBackfill(periodMs: Long, initialDelayMs: Long) {
     executeAsync<Data>(
         operationId = Schedule.ID,
         caller = null,

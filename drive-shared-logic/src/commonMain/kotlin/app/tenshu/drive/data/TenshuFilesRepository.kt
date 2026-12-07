@@ -124,6 +124,8 @@ import org.tenshu.sync.client.syncService
 import org.tenshu.sync.getEndedSharedRealms
 import org.tenshu.sync.closeContentStream
 import org.tenshu.sync.createSharedRealm
+import org.tenshu.sync.ContentFetchProgressValue
+import org.tenshu.sync.contentFetchProgress
 import org.tenshu.sync.openContentStream
 import org.tenshu.sync.readContentRange
 import org.tenshu.sync.syncNow
@@ -945,6 +947,17 @@ class TenshuFilesRepository(
             onFailure = { RepositoryResult.Error(RepositoryError.Unknown(it.errorCopyKey())) }
         )
     }
+
+    override fun remoteFileFetchProgress(path: String): Flow<RemoteFetchProgress> =
+        // The same resolve triple `getRemoteFile`'s `relations(File.Data)` resolves under, so Control reports that read.
+        client.syncService.contentFetchProgress(entityType = File.ID, entityKey = path, propertyId = File.Data.id)
+            .map { tick ->
+                val total = tick.totalBytes.get()
+                RemoteFetchProgress(
+                    writtenBytes = tick.writtenBytes.get(),
+                    totalBytes = total.takeIf { it != ContentFetchProgressValue.UNKNOWN_TOTAL },
+                )
+            }
 
     override suspend fun openStreamingContent(path: String): RepositoryResult<StreamingContentHandle> {
         // Personal-file resolve triple (drive-streaming-preview.md SQ8): the generic op can't see

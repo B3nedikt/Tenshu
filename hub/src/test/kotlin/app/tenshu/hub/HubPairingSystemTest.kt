@@ -23,7 +23,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.File
@@ -163,7 +163,7 @@ class HubPairingSystemTest {
             assertTrue(created is TResult.Success, "phone createFolder failed: $created")
 
             val hubContext = runtime.koin.get<ClientRegistry>()
-                .getExecutionContext(HubRuntime.PACKAGE_NAME)
+                .getSessionContext(HubRuntime.PACKAGE_NAME)
             system.advanceUntil(timeout = 30.seconds) {
                 hubContext.rootFilePaths().contains(folderPath)
             }
@@ -291,7 +291,7 @@ class HubPairingSystemTest {
             val created = phone.tenshuClient.fileService.defaultFileSystem.createFolder(folderPath)
             assertTrue(created is TResult.Success, "phone createFolder failed: $created")
             val hubContext = runtime.koin.get<ClientRegistry>()
-                .getExecutionContext(HubRuntime.PACKAGE_NAME)
+                .getSessionContext(HubRuntime.PACKAGE_NAME)
             system.advanceUntil(timeout = 30.seconds) {
                 hubContext.rootFilePaths().contains(folderPath)
             }
@@ -355,7 +355,7 @@ class HubPairingSystemTest {
     }
 
     /** Root-folder listing straight from a proxy's store — same shape as `PostPairingFolderSyncSystemTest`. */
-    private fun ExecutionContext.rootFilePaths(): Set<String> {
+    private fun SessionContext.rootFilePaths(): Set<String> {
         val rootId = DataId.StringDataId.create(type = File.ID, keyValue = "/")
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(

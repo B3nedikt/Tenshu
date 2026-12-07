@@ -40,7 +40,7 @@ class ModificationsForFileTest {
     @Test
     fun modificationsForFile_returnsOnlyThatFilesHistory() = runTest {
         val testProxy = createFileProxy(backgroundScope, deviceId = "device-A")
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = testProxy.schemaRegistry,

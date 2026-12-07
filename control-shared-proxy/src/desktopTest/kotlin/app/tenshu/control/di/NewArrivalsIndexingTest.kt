@@ -110,7 +110,7 @@ class NewArrivalsIndexingTest {
                 deviceId = thisDevice,
             )
         }
-            .apply { executionContext.initFileService(fileDatabase = fileDatabase) }
+            .apply { sessionContext.initFileService(fileDatabase = fileDatabase) }
 
         /** Arrivals on battery, idle+charging never: the batch must run on its own bar. */
         private val bars = object : IndexingConditions {
@@ -131,7 +131,7 @@ class NewArrivalsIndexingTest {
         )
 
         val files: FileService = run {
-            val executor = LocalTaskExecutor(proxy.executionContext)
+            val executor = LocalTaskExecutor(proxy.sessionContext)
             TenshuEnvironment(
                 taskExecutor = executor,
                 schemaRegistry = proxy.schemaRegistry,
@@ -157,7 +157,7 @@ class NewArrivalsIndexingTest {
 
         private fun <T> write(preference: Preference<T>, value: T, deviceId: String? = null) {
             val c = proxy.tContext
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 if (deviceId == null) {
                     Entity.create<RealmSetting>(
                         context = c,
@@ -188,13 +188,13 @@ class NewArrivalsIndexingTest {
     fun anUploadedPhotographIsAnArrival_aTextFileAndATrashingAreNot() = runTest {
         val device = Device(this).apply { folders() }
         val seen = Counting()
-        device.proxy.executionContext.installNewArrivalsIndexing { seen }
+        device.proxy.sessionContext.installNewArrivalsIndexing { seen }
 
         device.upload("a.jpg")
         assertTrue("/photos/a.jpg" in seen.paths, "an uploaded photograph is an arrival, by its path")
 
         val before = seen.arrivals
-        NewArrivalsObserver(device.proxy.executionContext, seen).onDataSaved(
+        NewArrivalsObserver(device.proxy.sessionContext, seen).onDataSaved(
             ContentChangedFileModification.create(
                 context = device.proxy.tContext,
                 fileId = "/photos/a.jpg",
@@ -218,7 +218,7 @@ class NewArrivalsIndexingTest {
     fun aModificationRowIngestedFromAnotherDeviceIsAnArrival() = runTest {
         val device = Device(this).apply { folders() }
         val rows = mutableListOf<Data>()
-        val context = device.proxy.executionContext
+        val context = device.proxy.sessionContext
         context.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 val type = (data as? Entity<*>)?.type?.get() ?: data.id
@@ -243,13 +243,13 @@ class NewArrivalsIndexingTest {
     fun theWatchIsOneCopyOnTheProxy_andAnArrivalThroughTheProxyCallerIsNoticedOnce() = runTest {
         val device = Device(this).apply { folders() }
         val seen = Counting()
-        val photos = device.proxy.clientRegistry.getExecutionContext("app.photos")
-        device.proxy.executionContext.installNewArrivalsIndexing { seen }
+        val photos = device.proxy.clientRegistry.getSessionContext("app.photos")
+        device.proxy.sessionContext.installNewArrivalsIndexing { seen }
         photos.installNewArrivalsIndexing { seen }
         val store = device.proxy.clientRegistry.proxy
         assertEquals(
             listOf("proxy"),
-            storeWideCopiesOf(store, listOf(device.proxy.executionContext, photos, store.caller)) { it is NewArrivalsObserver },
+            storeWideCopiesOf(store, listOf(device.proxy.sessionContext, photos, store.caller)) { it is NewArrivalsObserver },
         )
 
         store.caller.saveData(
@@ -385,7 +385,7 @@ class NewArrivalsIndexingTest {
         // The backlog: here before the watch, so never queued — the scheduled pass's.
         repeat(200) { device.upload("old$it.jpg") }
         var batches = 0
-        val context = device.proxy.executionContext
+        val context = device.proxy.sessionContext
         val testScope = backgroundScope
         context.installNewArrivalsIndexing {
             InProcessArrivalScheduler(testScope, device.queue, now = clock()) {
@@ -446,7 +446,7 @@ class NewArrivalsIndexingTest {
             scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job()),
         )
         assertTrue(embeddings.put("/photos/old.jpg", FloatArray(8) { 0.1f }, org.tenshu.inference.ModelProvenance.Fake))
-        runner.start(Device(this).proxy.executionContext, manual = true)
+        runner.start(Device(this).proxy.sessionContext, manual = true)
         assertTrue(runner.isRunning())
 
         wipeDerivedInferenceState(runner, embeddings, faces, queue, textIndex = null)

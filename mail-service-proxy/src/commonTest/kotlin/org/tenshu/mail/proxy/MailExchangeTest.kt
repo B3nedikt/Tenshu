@@ -423,7 +423,7 @@ class MailExchangeTest {
         alice.draft("m1", to = listOf(bob)); alice.send("m1")
 
         // Alice removes Bob before the message has gone out.
-        val ctx = alice.proxy.executionContext
+        val ctx = alice.proxy.sessionContext
         ctx.deleteData(DataId.StringDataId.create(ctx.context, TenshuIdentity.ID, bob.fingerprint))
 
         assertEquals(mapOf("failed" to 1L), alice.sync().counts())
@@ -472,7 +472,7 @@ class MailExchangeTest {
         val bob = world.user("bob")
         world.introduce(alice, bob)
         alice.draft("m1", to = listOf(bob), subject = "not finished")
-        val ctx = alice.proxy.executionContext
+        val ctx = alice.proxy.sessionContext
         ctx.saveData(MailOutboxEntry.create(ctx.context, messageId = "m1", recipientFingerprint = bob.fingerprint, queuedAtEpochMs = 1L))
 
         assertEquals(mapOf("pending" to 1L), alice.sync().counts())
@@ -620,7 +620,7 @@ class MailExchangeTest {
         val onLaptop = assertNotNull(laptop.proxy.mailMessage(id), "the two devices filed the message under different keys")
 
         // What sync then does with the two rows, in either order.
-        val ctx = phone.proxy.executionContext
+        val ctx = phone.proxy.sessionContext
         for ((existing, incoming) in listOf(onPhone to onLaptop, onLaptop to onPhone)) {
             val merged = MailMessageMerger().merge(ctx, existing, incoming) as org.tenshu.core.entity.Entity<*>
             assertEquals(MailFolder.ARCHIVE, merged.getFieldValue<org.tenshu.core.TString>(MailMessage.Field.FOLDER).get())

@@ -30,7 +30,7 @@ class DeviceSchemaVersionPublisherTest {
 
     private val deviceId = "device-under-test"
 
-    private fun TestProxy.publisher() = DeviceSchemaVersionPublisher(executionContext)
+    private fun TestProxy.publisher() = DeviceSchemaVersionPublisher(sessionContext)
 
     private fun TestProxy.rowId() = DataId.StringDataId.create(
         context = tContext,
@@ -39,7 +39,7 @@ class DeviceSchemaVersionPublisherTest {
     )
 
     private fun TestProxy.row(): DeviceSchemaVersion? =
-        executionContext.database.getData(rowId()) as? DeviceSchemaVersion
+        sessionContext.database.getData(rowId()) as? DeviceSchemaVersion
 
     private fun TestProxy.recordedVector(row: DeviceSchemaVersion): VersionVector {
         val registry = schemaRegistry as SchemaRegistry

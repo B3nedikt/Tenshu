@@ -23,7 +23,7 @@ class RecordPlaceUnitTest {
     @Test
     fun recordPlaceRoundTrips() = runTest {
         val testProxy = createPlaceProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val place = Place.create(
             context = context,

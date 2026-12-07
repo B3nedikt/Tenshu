@@ -33,12 +33,12 @@ import org.tenshu.core.reference.Reference
  * descends into nested lists, and a `navigateTo` target may only be findable
  * via that descent. Never fold a miss into `Maybe.Empty` here.
  *
- * The member-hash probe goes through [ExecutionContext.getArrayMemberHashes]
+ * The member-hash probe goes through [SessionContext.getArrayMemberHashes]
  * (resolver-routed), so the observed array still registers for stream
  * invalidation even though its contents are never read.
  */
 internal fun trySearchByKey(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reference: ArrayDatabaseReference,
     searchOp: Operation,
     projection: Projection?,
@@ -46,7 +46,7 @@ internal fun trySearchByKey(
     val elementSchemaId = reference.elementSchemaId ?: return null
 
     // The element type's key field, if it is string-keyed at all.
-    val provider = executionContext.traitResolver.getTrait<DataIdProvider<out Data>>(
+    val provider = sessionContext.traitResolver.getTrait<DataIdProvider<out Data>>(
         typeId = elementSchemaId,
         traitId = DataIdProvider.ID,
     ) ?: return null
@@ -65,10 +65,10 @@ internal fun trySearchByKey(
     val constant = (equalTo.params?.get(org.tenshu.core.EqualTo.Params.OTHER) as? TString)
         ?.get() ?: return null
 
-    val elementSchema = executionContext.schemaProvider.getSchema(elementSchemaId)
+    val elementSchema = sessionContext.schemaProvider.getSchema(elementSchemaId)
         ?: return null
     val dataId = DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = findIdentityRoot(elementSchema),
         keyValue = constant,
     )
@@ -79,14 +79,14 @@ internal fun trySearchByKey(
     // `search { path equalTo "/a/b/c" }` against the ROOT list) always
     // misses here — express navigation segment-wise (direct-child hops)
     // so every level hits; see `TenshuFilesRepository.navigateTo`.
-    val memberHashes = executionContext.getArrayMemberHashes(reference) ?: return null
+    val memberHashes = sessionContext.getArrayMemberHashes(reference) ?: return null
     if (dataId.getDataIdHash() !in memberHashes) return null
 
-    val data = executionContext.database.getData(
+    val data = sessionContext.database.getData(
         dataId = dataId,
         asEntity = reference.isEntity,
         projection = projection,
     ) ?: return null
 
-    return Maybe.Some.create(executionContext.context, data)
+    return Maybe.Some.create(sessionContext.context, data)
 }

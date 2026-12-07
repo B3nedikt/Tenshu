@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.entity.get
@@ -22,7 +22,7 @@ import org.tenshu.core.schema.isSubtypeOf
  *
  * ## Where the line is drawn, and why it is not obvious
  *
- * `ExecutionContext.resolveList` cannot help: its own contract says `null` means *"not list-shaped —
+ * `SessionContext.resolveList` cannot help: its own contract says `null` means *"not list-shaped —
  * callers treat it as empty or fail per their own contract"*, so it collapses "this folder is empty"
  * and "this field would not load" into one value. Reading that `null` as failure would abort on
  * every legitimately empty folder and stall reclamation forever; reading it as success is the bug
@@ -39,7 +39,7 @@ import org.tenshu.core.schema.isSubtypeOf
  * ⚠ Failure is therefore *"a row we were pointed at would not load"*, never *"a field was absent"*.
  * A dangling child reference mid-sync lands in the failure column on purpose: it means wait.
  */
-internal fun ExecutionContext.reclamationChildren(folderPath: String): List<LiveContentIds.Node>? {
+internal fun SessionContext.reclamationChildren(folderPath: String): List<LiveContentIds.Node>? {
     val entity = loadFileEntity(folderPath) ?: return null
 
     // Not a folder: a leaf reached through a folder reference. It contributes no children; its own
@@ -80,7 +80,7 @@ internal fun ExecutionContext.reclamationChildren(folderPath: String): List<Live
  * set — "I could not look" and "there is nothing" are the two answers this whole design exists to
  * keep apart.
  */
-suspend fun ExecutionContext.liveContentIds(): LiveContentIds.Result =
+suspend fun SessionContext.liveContentIds(): LiveContentIds.Result =
     when (val walked = LiveContentIds.collect(root = ROOT_PATH) { path -> reclamationChildren(path) }) {
         is LiveContentIds.Result.Incomplete -> walked
         is LiveContentIds.Result.Complete -> LiveContentIds.Result.Complete(
@@ -110,11 +110,11 @@ private fun derivedThumbnailContentIds(fileContentId: String): List<String> =
 
 private const val ROOT_PATH = "/"
 
-private fun ExecutionContext.loadFileEntity(path: String): Entity<*>? {
+private fun SessionContext.loadFileEntity(path: String): Entity<*>? {
     val dataId = DataId.StringDataId.create(context = context, type = File.ID, keyValue = path)
     return database.getData(dataId, asEntity = true) as? Entity<*>
 }
 
-private fun ExecutionContext.isFolder(entity: Entity<*>): Boolean =
+private fun SessionContext.isFolder(entity: Entity<*>): Boolean =
     runCatching { schemaProvider.getSchema(entity.type.get())?.isSubtypeOf(Folder.ID) == true }
         .getOrDefault(false)

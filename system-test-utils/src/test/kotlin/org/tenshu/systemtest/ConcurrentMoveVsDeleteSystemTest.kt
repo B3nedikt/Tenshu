@@ -18,7 +18,7 @@ import org.tenshu.core.file.system.uploadFile
 import org.tenshu.core.notifications.Notification
 import org.tenshu.core.notifications.NotificationService
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.schema.propertyRef
 import org.tenshu.file.client.fileService
@@ -237,7 +237,7 @@ class ConcurrentMoveVsDeleteSystemTest {
                 // delete writes — the only side effect of the deleter's delete that is visible on a
                 // device which has already retired that path itself.
                 system.syncUntil("the delete and its tombstone reached the relay, and the mover pulled them") {
-                    OLD_PATH in deletedNotificationPaths(mover.executionContext) &&
+                    OLD_PATH in deletedNotificationPaths(mover.sessionContext) &&
                         tombstoneCount(system, ownerId) > tombstonesBefore
                 }
             }
@@ -330,12 +330,12 @@ class ConcurrentMoveVsDeleteSystemTest {
         // passes just as well when the notification is never written or never readable, and the
         // delete-first case's wait on that same signal would then be waiting on nothing.
         assertTrue(
-            OLD_PATH in deletedNotificationPaths(deleter.executionContext),
+            OLD_PATH in deletedNotificationPaths(deleter.sessionContext),
             "the deleter wrote a FileDeletedNotification for $OLD_PATH; " +
-                "got ${deletedNotificationPaths(deleter.executionContext)}",
+                "got ${deletedNotificationPaths(deleter.sessionContext)}",
         )
         assertTrue(
-            OLD_PATH !in deletedNotificationPaths(mover.executionContext),
+            OLD_PATH !in deletedNotificationPaths(mover.sessionContext),
             "the mover has not learned of the delete",
         )
     }
@@ -345,23 +345,23 @@ class ConcurrentMoveVsDeleteSystemTest {
 
     private fun idOf(client: TestClient, path: String): DataId =
         DataId.StringDataId.create(
-            context = client.executionContext.context,
+            context = client.sessionContext.context,
             type = File.ID,
             keyValue = path,
         )
 
     private fun rowAt(client: TestClient, path: String): Data? =
-        client.executionContext.database.getData(idOf(client, path))
+        client.sessionContext.database.getData(idOf(client, path))
 
     private fun contentIdOf(client: TestClient, path: String): String? =
         rowAt(client, path)?.let { row ->
-            (client.executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+            (client.sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
         }
 
     /** The paths of a folder's direct children, as its stored `FILES` array names them. */
     private fun childPathsOf(client: TestClient, folderPath: String): Set<String> {
         val folder = rowAt(client, folderPath) ?: return emptySet()
-        return client.executionContext.resolveListField(folder, Folder.Fields.FILES)
+        return client.sessionContext.resolveListField(folder, Folder.Fields.FILES)
             .mapNotNull { pathOf(it) }
             .toSet()
     }
@@ -376,17 +376,17 @@ class ConcurrentMoveVsDeleteSystemTest {
      * The paths named by every `FileDeletedNotification` this device holds. Read straight off the
      * notification relation, the way [NotificationSyncSystemTest] reads its own.
      */
-    private fun deletedNotificationPaths(executionContext: ExecutionContext): Set<String> {
+    private fun deletedNotificationPaths(sessionContext: SessionContext): Set<String> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = NotificationService.Relations.NOTIFICATIONS,
             ),
             isEntity = false,
             elementSchemaId = Notification.ID,
         )
-        val entries = executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        val entries = sessionContext.getArrayData(ref)?.toList() ?: emptyList()
         return entries.mapNotNull { entry ->
             when (entry) {
                 is Entity<*> -> runCatching {

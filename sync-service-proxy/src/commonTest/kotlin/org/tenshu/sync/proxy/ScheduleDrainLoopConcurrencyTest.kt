@@ -18,7 +18,7 @@ import org.tenshu.core.Operation
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -79,8 +79,8 @@ class ScheduleDrainLoopConcurrencyTest {
         periodMs: Long,
         kind: String = ScheduleSpec.KIND_PERIODIC,
     ) {
-        val ctx = executionContext.context
-        executionContext.executeAsync<Data>(
+        val ctx = sessionContext.context
+        sessionContext.executeAsync<Data>(
             operationId = Schedule.ID,
             caller = null,
             params = mapOf(
@@ -101,7 +101,7 @@ class ScheduleDrainLoopConcurrencyTest {
     private class SyncOp(val body: (call: Int) -> Unit) : SyncOperationImplementation {
         var calls = 0
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -117,7 +117,7 @@ class ScheduleDrainLoopConcurrencyTest {
     /** Suspends in [body] — dispatched the production way, through `AsyncReference` and an `await`. */
     private class AsyncOp(val body: suspend () -> Unit) : AsyncOperationImplementation {
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -147,7 +147,7 @@ class ScheduleDrainLoopConcurrencyTest {
         val p = proxy(mapOf("test/op/defers-once" to op))
         p.schedule("test/op/defers-once", periodMs = twelveHours)
 
-        val loop = ScheduleDrainLoop(p.executionContext, backgroundScope, tickIntervalMs = minute, platformScheduler = NoOpPlatformScheduler)
+        val loop = ScheduleDrainLoop(p.sessionContext, backgroundScope, tickIntervalMs = minute, platformScheduler = NoOpPlatformScheduler)
         loop.start()
         runCurrent()
         assertEquals(1, op.calls, "a periodic item fires on the loop's first tick")
@@ -172,7 +172,7 @@ class ScheduleDrainLoopConcurrencyTest {
         val p = proxy(mapOf("test/op/throws" to op))
         p.schedule("test/op/throws", periodMs = twelveHours)
 
-        val loop = ScheduleDrainLoop(p.executionContext, backgroundScope, tickIntervalMs = minute, platformScheduler = NoOpPlatformScheduler)
+        val loop = ScheduleDrainLoop(p.sessionContext, backgroundScope, tickIntervalMs = minute, platformScheduler = NoOpPlatformScheduler)
         loop.start()
         runCurrent()
         assertEquals(1, op.calls)
@@ -204,7 +204,7 @@ class ScheduleDrainLoopConcurrencyTest {
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            ScheduleDrainLoop(p.executionContext, scope, tickIntervalMs = 10, platformScheduler = NoOpPlatformScheduler).start()
+            ScheduleDrainLoop(p.sessionContext, scope, tickIntervalMs = 10, platformScheduler = NoOpPlatformScheduler).start()
             withContext(Dispatchers.Default) {
                 withTimeout(10_000) { secondCall.await() }
             }
@@ -236,7 +236,7 @@ class ScheduleDrainLoopConcurrencyTest {
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            ScheduleDrainLoop(p.executionContext, scope, tickIntervalMs = 10, platformScheduler = NoOpPlatformScheduler).start()
+            ScheduleDrainLoop(p.sessionContext, scope, tickIntervalMs = 10, platformScheduler = NoOpPlatformScheduler).start()
             withContext(Dispatchers.Default) {
                 withTimeout(10_000) { longStarted.await() }
                 withTimeout(10_000) { quickRan.await() }
@@ -282,7 +282,7 @@ class ScheduleDrainLoopConcurrencyTest {
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            ScheduleDrainLoop(p.executionContext, scope, tickIntervalMs = 10, platformScheduler = NoOpPlatformScheduler).start()
+            ScheduleDrainLoop(p.sessionContext, scope, tickIntervalMs = 10, platformScheduler = NoOpPlatformScheduler).start()
             withContext(Dispatchers.Default) {
                 withTimeout(10_000) { witnessTicks.await() }
                 // A few more ticks' worth of real time for a second start to show up, if it would.

@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * own in-process executor. `DefaultInteractorProvider.buildCancellableTaskInteractor`
  * only runs such an op *awaited* when the executor is a
  * [CancellableLocalTaskExecutor]; a bare [AsyncTaskExecutor] falls to
- * `executeAsync`, which for a background op takes `ExecutionContext`'s legacy
+ * `executeAsync`, which for a background op takes `SessionContext`'s legacy
  * detached path (`sessionScope.launch` + immediate `Success(null)`). The
  * `TaskHandle.await()` then returns instantly and the pairing wizard shows
  * "Pairing timed out" while the handshake completes fire-and-forget.

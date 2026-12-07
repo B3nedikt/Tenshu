@@ -8,7 +8,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -74,16 +74,16 @@ class FenceClosesOnRefusedWriteTest {
         elementSchemaId = SyncBlock.ID,
     )
 
-    private fun stub(body: (ExecutionContext) -> Unit) = object : SyncOperationImplementation {
+    private fun stub(body: (SessionContext) -> Unit) = object : SyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
-            body(executionContext)
+            body(sessionContext)
             return null as T
         }
     }
@@ -111,7 +111,7 @@ class FenceClosesOnRefusedWriteTest {
         proxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             @Suppress("UNCHECKED_CAST")
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -119,7 +119,7 @@ class FenceClosesOnRefusedWriteTest {
             ): T {
                 blockPushes++
                 val refuse = !refuseNothing && !refuseTombstone
-                if (refuse) throw TenshuException(GenericError.create(executionContext.context, "$marker: refused"))
+                if (refuse) throw TenshuException(GenericError.create(sessionContext.context, "$marker: refused"))
                 return null as T
             }
         }
@@ -132,13 +132,13 @@ class FenceClosesOnRefusedWriteTest {
         proxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             @Suppress("UNCHECKED_CAST")
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
                 params: Map<String, Data>?,
             ): T = also { pulls++ }.let { ChangesResponse.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 blocks = emptyList(),
                 peerTips = emptyList(),
                 nextCursor = 0L,
@@ -147,13 +147,13 @@ class FenceClosesOnRefusedWriteTest {
         proxy.additionalImplementations[GetTombstones.ID] = object : SyncOperationImplementation {
             @Suppress("UNCHECKED_CAST")
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
                 params: Map<String, Data>?,
             ): T = TombstonesResponse.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 tombstones = emptyList(),
                 nextCursor = 0L,
             ) as T
@@ -167,7 +167,7 @@ class FenceClosesOnRefusedWriteTest {
         )
         syncManager.initialize("mock phrase")
         syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }?.let { deviceId ->
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 DeviceSchemaVersion.create(
                     context = proxy.tContext,
                     deviceId = deviceId,
@@ -177,7 +177,7 @@ class FenceClosesOnRefusedWriteTest {
             )
         }
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Stepped by hand via `drainNow`, so the loops are never started rather than started
@@ -193,7 +193,7 @@ class FenceClosesOnRefusedWriteTest {
         // the shape in which a pull can succeed while no push is permitted.
         if (registered) syncManager.realmRelayRegistered = true
         val ownerId = requireNotNull(syncManager.currentOwnerId)
-        proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.addToArray(
             blocksRef(proxy),
             SyncBlock.create(
                 context = proxy.tContext,
@@ -204,7 +204,7 @@ class FenceClosesOnRefusedWriteTest {
                 targetEntityIdHash = null,
             ),
         )
-        proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.addToArray(
             tombstonesRef(proxy),
             DeleteBlock.create(
                 context = proxy.tContext,

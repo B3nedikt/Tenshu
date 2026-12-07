@@ -14,7 +14,7 @@ internal class ListDropImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -25,16 +25,16 @@ internal class ListDropImplementation : SyncOperationImplementation {
         // presence + type of `Drop.Params.N` (declared `int(Params.N)` — non-optional).
         val n = params.read<TInteger>(Drop.Params.N).get().toInt()
 
-        val sequence = executionContext.resolveList(caller)
+        val sequence = sessionContext.resolveList(caller)
             ?: throw TenshuException(
                 InvalidCallerError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Caller is not an array. Caller: $caller"
                 )
             )
 
         val list = sequence.drop(n).toList()
 
-        return list.toTList(executionContext.context) as T
+        return list.toTList(sessionContext.context) as T
     }
 }

@@ -43,9 +43,9 @@ class SharedRealmFilesBackfillTest {
             schemaRegistry.registerConfig(syncServiceCommonModule)
             schemaRegistry.registerConfig(fileServiceCommonModule)
             schemaRegistry.registerConfig(identityServiceCommonModule)
-            executionContext.installRelationMaintainer()
+            sessionContext.installRelationMaintainer()
         }
-        val ctx get() = proxy.executionContext
+        val ctx get() = proxy.sessionContext
         private val crypto = proxy.tContext.syncCryptoManager()
         private val manager = SyncManagerImpl(crypto, InMemorySecureStorageDelegate(), proxy.tContext).apply {
             initialize("personal phrase placeholder words go here now")
@@ -84,7 +84,7 @@ class SharedRealmFilesBackfillTest {
         val versions = mutableMapOf<String, org.tenshu.core.time.HybridLogicalClock>()
         val revives = mutableMapOf<String, RealmContentDescribe>()
         val files = SharedRealmFiles(
-            executionContext = ctx,
+            sessionContext = ctx,
             realmRegistry = registry,
             placer = { contentId, _ ->
                 placedIds += contentId

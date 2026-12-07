@@ -9,7 +9,7 @@ import org.tenshu.calendar.proxy.EventMerger
 import org.tenshu.calendar.proxy.ReminderStateMerger
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
 import org.tenshu.calendar.proxy.initCalendarService
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 
 /**
@@ -51,9 +51,9 @@ internal object CalendarPlugin : JsRuntimePlugin {
         // yet) makes *Stop syncing* device-local, the factory's documented posture.
         OperationImplementationFactory { id -> calendarWebOperation(id, ctx.tombstoneEmitterHolder.emitter) }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         // ⚠ No `implementationFactory`: see the KDoc. The maintainer is the whole of it.
-        executionContext.initCalendarService()
+        sessionContext.initCalendarService()
     }
 
     /** The op ids a browser must never run: background work, not data (see the KDoc). */

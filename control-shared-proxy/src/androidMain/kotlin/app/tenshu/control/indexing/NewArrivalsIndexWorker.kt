@@ -55,14 +55,14 @@ class NewArrivalsIndexWorker(
     override suspend fun doWork(): Result {
         // Cold wake: the proxy session installs the context ~ms after the process starts.
         var waited = 0L
-        while (contextHolder.executionContext == null && waited < CONTEXT_WAIT_MS) {
+        while (contextHolder.sessionContext == null && waited < CONTEXT_WAIT_MS) {
             delay(100)
             waited += 100
         }
         // ⚠⚠ Bounded like a deferral: every retry is a cold start of Control.
-        val executionContext = contextHolder.executionContext ?: return retryOrLeave(runAttemptCount)
+        val sessionContext = contextHolder.sessionContext ?: return retryOrLeave(runAttemptCount)
         return try {
-            outcomeOf(runner.runArrivalsBatch(executionContext, queue, NEW_ARRIVALS_BATCH_CAP)?.result, runAttemptCount)
+            outcomeOf(runner.runArrivalsBatch(sessionContext, queue, NEW_ARRIVALS_BATCH_CAP)?.result, runAttemptCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

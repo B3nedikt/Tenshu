@@ -7,7 +7,7 @@ import org.tenshu.core.NotFoundError
 import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.core.TContext
 import org.tenshu.core.entity.DataId
@@ -64,7 +64,7 @@ class ShareLinkOnDemandBytesTest {
         // Upload gives us a real File entity, then evict its bytes — the state of
         // any file synced from another device, or un-pinned on this one.
         val bytes = ByteArray(1000) { (it % 251).toByte() }
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -79,7 +79,7 @@ class ShareLinkOnDemandBytesTest {
         // The fetch the relay would have served: land the plaintext on disk.
         resolver.onResolve = { testProxy.fileDatabase.writeRawByteArray("/report.pdf", bytes) }
 
-        val result = testProxy.executionContext.executeAsync<Data>(
+        val result = testProxy.sessionContext.executeAsync<Data>(
             operationId = ShareLink.ID,
             caller = null,
             params = mapOf(
@@ -130,7 +130,7 @@ class ShareLinkOnDemandBytesTest {
         )
         relay.context = testProxy.tContext
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -142,7 +142,7 @@ class ShareLinkOnDemandBytesTest {
         testProxy.fileDatabase.deleteFile("/report.pdf")
 
         val failure = assertFailsWith<TenshuException> {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = ShareLink.ID,
                 caller = null,
                 params = mapOf(
@@ -185,14 +185,14 @@ class ShareLinkOnDemandBytesTest {
         )
         relay.context = testProxy.tContext
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/test".toTString(testProxy.tContext)),
         )
 
         val failure = assertFailsWith<TenshuException> {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = ShareLink.ID,
                 caller = null,
                 params = mapOf(
@@ -223,7 +223,7 @@ class ShareLinkOnDemandBytesTest {
         relay.context = testProxy.tContext
 
         val failure = assertFailsWith<TenshuException> {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = ShareLink.ID,
                 caller = null,
                 params = mapOf(
@@ -249,7 +249,7 @@ class ShareLinkOnDemandBytesTest {
         var onResolve: (() -> Unit)? = null
 
         override suspend fun resolve(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: DataId,
             propertyId: String,
             params: TList<Data>?,
@@ -258,7 +258,7 @@ class ShareLinkOnDemandBytesTest {
             onResolve?.invoke()
             // The real resolver reports success whether or not anything was
             // fetched — the caller re-reads the property to find out.
-            return TResult.Success.create(executionContext.context, null)
+            return TResult.Success.create(sessionContext.context, null)
         }
     }
 

@@ -28,7 +28,7 @@ class EvictFileBytesOperationTest {
         val name = "note.txt"
         val path = "/note.txt"
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -46,7 +46,7 @@ class EvictFileBytesOperationTest {
         assertNotNull(testProxy.database.getData(fileId), "file entity should exist after upload")
         assertNotNull(testProxy.fileDatabase.fileSize(path), "bytes should be on disk after upload")
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = EvictFileBytes.ID,
             caller = null,
             params = mapOf(EvictFileBytes.Params.PATH to path.toTString())

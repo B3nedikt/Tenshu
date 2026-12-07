@@ -87,7 +87,7 @@ interface Device : Composite {
 
         /**
          * `DataIdProvider` schema for `Device` — keys the entity by its `deviceId` field.
-         * Allows `executionContext.saveData(device)` to compute the right `StringDataId`
+         * Allows `sessionContext.saveData(device)` to compute the right `StringDataId`
          * without manual construction at every call site.
          */
         val DataIdProviderSchema: StringDataIdProviderSchema = stringDataId(

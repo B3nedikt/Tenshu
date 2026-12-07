@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 
 /** What pressing *Index now* for documents did (`drive-content-search.md` §17). */
 enum class DocumentPassStart {
@@ -97,8 +97,8 @@ class DocumentPassRunner(
      * the pass refuses by counting, which is useless to a person who just pressed a button.
      * ⚠ An explicit withdrawal is honoured by the asking ([DocumentIndexer.readiness]).
      */
-    suspend fun start(executionContext: ExecutionContext): DocumentPassStart {
-        when (indexer.readiness(executionContext)) {
+    suspend fun start(sessionContext: SessionContext): DocumentPassStart {
+        when (indexer.readiness(sessionContext)) {
             DocumentPassReadiness.NO_INDEX -> return DocumentPassStart.NO_INDEX
             DocumentPassReadiness.PAUSED -> return DocumentPassStart.PAUSED
             DocumentPassReadiness.NO_CONSENT -> return DocumentPassStart.NO_CONSENT
@@ -113,7 +113,7 @@ class DocumentPassRunner(
                 outgoing.cancel()
                 outgoing.join()
             }
-            inFlight = Pass(launch(executionContext, manual = true), manual = true)
+            inFlight = Pass(launch(sessionContext, manual = true), manual = true)
         }
         return DocumentPassStart.STARTED
     }
@@ -126,16 +126,16 @@ class DocumentPassRunner(
      *   device is not idle and charging, or the pass was superseded by a press while this caller
      *   waited — either way the scheduler retries.
      */
-    suspend fun runScheduled(executionContext: ExecutionContext): DocumentPassResult? {
+    suspend fun runScheduled(sessionContext: SessionContext): DocumentPassResult? {
         // ⚠ First, and before the device's state: a device that never switched this on has nothing
         // to defer, and must not be woken again in fifteen minutes to be told so.
-        if (!indexer.hasWork(executionContext)) return null
+        if (!indexer.hasWork(sessionContext)) return null
         val pass = lock.withLock {
             inFlight?.takeIf { it.deferred.isActive }
                 ?: run {
                     // ⚠ The bar is asked BEFORE anything is walked, and before the slot is taken.
                     if (!conditions.allowIndexing()) return DocumentPassResult(deferred = true)
-                    Pass(launch(executionContext, manual = false), manual = false).also { inFlight = it }
+                    Pass(launch(sessionContext, manual = false), manual = false).also { inFlight = it }
                 }
         }
         return try {
@@ -160,7 +160,7 @@ class DocumentPassRunner(
     }
 
     /** ⚠ Called under [lock]: the check and the launch must not interleave, or two passes start. */
-    private fun launch(executionContext: ExecutionContext, manual: Boolean): Deferred<DocumentPassResult> =
+    private fun launch(sessionContext: SessionContext, manual: Boolean): Deferred<DocumentPassResult> =
         scope.async {
             // ⚠⚠ Published BEFORE the slot is taken and before the walk: a screen that pressed
             // *Index now* reads "looking for documents" at once, not "idle" while a photo pass
@@ -168,7 +168,7 @@ class DocumentPassRunner(
             progress?.start(0)
             try {
                 exclusion.around {
-                    indexer.index(executionContext, source.walk(executionContext), manual)
+                    indexer.index(sessionContext, source.walk(sessionContext), manual)
                 }.also { result ->
                     println(result.summaryLine() + " manual=$manual")
                     lastNow.value = result

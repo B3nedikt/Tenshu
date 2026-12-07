@@ -5,7 +5,7 @@ import org.tenshu.calendar.DeleteCalendar
 import org.tenshu.calendar.DeleteSubscription
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -28,28 +28,28 @@ internal class DeleteSubscriptionImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val subscriptionId: TString = params.read(DeleteSubscription.Params.SUBSCRIPTION_ID)
-        val subscription = executionContext.allSubscriptions()
+        val subscription = sessionContext.allSubscriptions()
             .firstOrNull { it.subscriptionId.get() == subscriptionId.get() }
 
-        executionContext.deleteSubscriptionRow(subscriptionId.get(), tombstoneEmitter)
+        sessionContext.deleteSubscriptionRow(subscriptionId.get(), tombstoneEmitter)
 
         val calendarId = subscription?.calendarId?.get() ?: return null as T
         (implementationFactory(DeleteCalendar.ID) as? SyncOperationImplementation)
             ?.execute<Data?>(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 operationContext = null,
                 implementationFactory = implementationFactory,
                 caller = null,
                 params = mapOf(
                     DeleteCalendar.Params.CALENDAR_ID to
-                        calendarId.toTString(executionContext.context),
+                        calendarId.toTString(sessionContext.context),
                 ),
             )
         return null as T

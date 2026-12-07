@@ -62,7 +62,7 @@ class AskMiaWhichOneTest {
     private fun MiaClarification.labels() = choices.toList().filterIsInstance<MiaChoice>().map { it.label.get() }
 
     private fun TestProxy.seedDevice(id: String, name: String, room: String = "Kitchen", capabilities: String = "") {
-        executionContext.saveData(
+        sessionContext.saveData(
             HomeDevice.create(
                 context = tContext, deviceId = id, bridgeId = "bridge", kind = "light",
                 capabilityIds = capabilities, name = name, room = room, joinedAtEpochMs = 1L,
@@ -71,7 +71,7 @@ class AskMiaWhichOneTest {
     }
 
     private fun TestProxy.seedRoutine(id: String, name: String, state: String = Routine.STATE_ACTIVE) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Routine.create(
                 context = tContext, routineId = id, name = name, enabled = true, state = state,
                 timeZoneId = "UTC", createdAtEpochMs = 1L, updatedAtEpochMs = 1L,
@@ -173,7 +173,7 @@ class AskMiaWhichOneTest {
         proxy.seedDevice("d2", "Bedroom lamp", room = "Bedroom")
         val asked = ask(proxy, "turn off the lamp").asked()
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             org.tenshu.preference.RealmSetting.create(
                 context = proxy.tContext,
                 preferenceId = org.tenshu.mia.MiaSource.DEVICES.preference.id,

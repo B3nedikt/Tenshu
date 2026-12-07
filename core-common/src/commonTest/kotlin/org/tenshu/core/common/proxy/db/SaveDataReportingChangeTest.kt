@@ -48,7 +48,7 @@ class SaveDataReportingChangeTest {
         fun row(value: Long) = SyntheticTestData.Factory.create(proxy.tContext, "row", value)
 
         assertTrue(db.wouldChange(row(1L)), "an absent row would be news")
-        assertNull(db.getData(proxy.executionContext.getDataId(row(1L))!!), "asking wrote the row")
+        assertNull(db.getData(proxy.sessionContext.getDataId(row(1L))!!), "asking wrote the row")
 
         db.saveData(row(1L))
         assertFalse(db.wouldChange(row(1L)), "identical content would change nothing")

@@ -92,7 +92,7 @@ class LockedUploadReemitSystemTest {
             // Sanity: the file is in the host's own DB (the write path works while locked) — the
             // emits are what were deferred, held for replay on unlock.
             assertNotNull(
-                host.executionContext.database.getData(
+                host.sessionContext.database.getData(
                     DataId.StringDataId.create(type = File.ID, keyValue = filePath)
                 ),
                 "host must hold the file locally even though nothing was emitted yet"
@@ -104,7 +104,7 @@ class LockedUploadReemitSystemTest {
 
             // ---- The joiner receives the File entity (metadata reemit → drained → pulled). ----
             system.advanceUntil(timeout = 30.seconds) {
-                joiner.executionContext.database.getData(
+                joiner.sessionContext.database.getData(
                     DataId.StringDataId.create(type = File.ID, keyValue = filePath)
                 ) != null
             }

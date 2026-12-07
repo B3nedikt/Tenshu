@@ -1,6 +1,6 @@
 package org.tenshu.photo.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 
 /**
@@ -12,6 +12,6 @@ import org.tenshu.core.common.relation.installRelationMaintainer
  * §9.2.1 exists to make possible, and the reason a service with three row types needs no bespoke
  * proxy code at all.
  */
-fun ExecutionContext.initPhotoService() {
+fun SessionContext.initPhotoService() {
     installRelationMaintainer()
 }

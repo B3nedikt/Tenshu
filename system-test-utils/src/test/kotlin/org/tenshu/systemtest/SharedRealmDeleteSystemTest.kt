@@ -160,8 +160,8 @@ class SharedRealmDeleteSystemTest {
         val scoped = keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey))
         stepUntil("the re-seal pass never finished") {
             owner.tenshuClient.syncService.pollPendingGrants()
-            owner.executionContext.database.getData(
-                DataId.StringDataId.create(owner.executionContext.context, RealmRewrap.ID, realmId),
+            owner.sessionContext.database.getData(
+                DataId.StringDataId.create(owner.sessionContext.context, RealmRewrap.ID, realmId),
             ) != null && scoped in system.contentBlobs.blobIndex(realmId)
         }
         stepUntil("the key-scoped copy never joined the description") { scoped in system.contentRefs.refsOf(realmId, contentId) }
@@ -378,8 +378,8 @@ class SharedRealmDeleteSystemTest {
         system.syncUntil("the owner never wrote the member's row", maxRounds = MAX_ROUNDS) {
             delay(SETTLE_MS)
             owner.tenshuClient.syncService.pollPendingGrants()
-            owner.executionContext.database.getData(
-                DataId.StringDataId.create(owner.executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+            owner.sessionContext.database.getData(
+                DataId.StringDataId.create(owner.sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
             ) != null
         }
         val fs = owner.tenshuClient.fileService.defaultFileSystem
@@ -437,11 +437,11 @@ class SharedRealmDeleteSystemTest {
         isFolder: Boolean = false,
         name: String = "doc.bin",
     ) {
-        client.executionContext.saveData(
+        client.sessionContext.saveData(
             Entity.create<SharedFile>(
-                context = client.executionContext.context,
+                context = client.sessionContext.context,
                 composite = SharedFile.create(
-                    context = client.executionContext.context,
+                    context = client.sessionContext.context,
                     realmId = realmId,
                     fileId = fileId,
                     parentFileId = parent,
@@ -456,7 +456,7 @@ class SharedRealmDeleteSystemTest {
     /** What `emitFileContentNow` does on a revive or a repair: the same content, a fresh CEK, new chunk refs. */
     private suspend fun Fixture.reEmitPersonal(path: String) {
         val observer = owner.koinApp.koin.get<SyncBlockEmitterHolder>().fileContentEmitter as SyncObserver
-        val id = DataId.StringDataId.create(owner.executionContext.context, File.ID, path)
+        val id = DataId.StringDataId.create(owner.sessionContext.context, File.ID, path)
         assertTrue(observer.repairFileContent(targetEntityId = id, propertyId = File.Data.id, filePath = path), "re-emitted")
     }
 
@@ -484,8 +484,8 @@ class SharedRealmDeleteSystemTest {
         (member.tenshuClient.fileService.defaultFileSystem.listSharedFolder(realmId, parent) as? TResult.Success)
             ?.value?.toList().orEmpty()
 
-    private fun Fixture.rowOf(client: TestClient, fileId: String): Data? = client.executionContext.database.getData(
-        DataId.StringDataId.create(client.executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
+    private fun Fixture.rowOf(client: TestClient, fileId: String): Data? = client.sessionContext.database.getData(
+        DataId.StringDataId.create(client.sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
         asEntity = true,
     )
 
@@ -495,10 +495,10 @@ class SharedRealmDeleteSystemTest {
     private fun Fixture.contentOf(client: TestClient, fileId: String): String =
         assertNotNull(contentOfOrNull(client, fileId), "the row names no content")
 
-    private fun Fixture.queued(client: TestClient): Int = client.executionContext.database.getArrayData(
+    private fun Fixture.queued(client: TestClient): Int = client.sessionContext.database.getArrayData(
         ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = client.executionContext.context,
+                context = client.sessionContext.context,
                 type = SyncBlock.ID,
                 relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, realmId),
             ),
@@ -558,11 +558,11 @@ class SharedRealmDeleteSystemTest {
 
     private fun TestClient.rows(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
-            arrayId = DataId.RelationDataId.create(executionContext.context, type = TList.ID, relationId = relationId),
+            arrayId = DataId.RelationDataId.create(sessionContext.context, type = TList.ID, relationId = relationId),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun text(row: Data, fieldId: String): String? = when (row) {

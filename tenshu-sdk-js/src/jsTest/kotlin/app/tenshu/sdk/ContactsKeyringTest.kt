@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 /**
  * The keyring half of the address book against **real** `TenshuIdentity` rows (run-A review gap):
  * `ContactsAddressBookTest` could only reach the unknown-key failures, because nothing in the jsTest
- * runtime created a key. Here a key is seeded straight through the proxy's [JsRuntime.executionContext]
+ * runtime created a key. Here a key is seeded straight through the proxy's [JsRuntime.sessionContext]
  * — the same `saveData` a sync merge lands through — and every op that reads or moves one is driven
  * through the published `Contacts` surface.
  *
@@ -45,7 +45,7 @@ class ContactsKeyringTest : SdkRuntimeTest() {
     private suspend fun seedKey(personId: String, verification: String, name: String = "Mira"): String {
         TenshuSdk.awaitReady().await()
         val fingerprint = "fp-${stamp()}"
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         ec.saveData(
             TenshuIdentity.create(
                 context = ec.context,

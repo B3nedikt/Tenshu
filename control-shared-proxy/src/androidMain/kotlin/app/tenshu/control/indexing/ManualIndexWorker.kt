@@ -23,7 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.inference.proxy.IndexProgressHolder
 import org.tenshu.inference.proxy.IndexProgressSnapshot
 import org.tenshu.inference.proxy.ManualIndexLauncher
@@ -60,11 +60,11 @@ class ManualIndexWorker(
     override suspend fun doWork(): Result {
         // Cold start: no proxy session yet. "Not now", like the scheduled worker.
         var waited = 0L
-        while (contextHolder.executionContext == null && waited < 10_000) {
+        while (contextHolder.sessionContext == null && waited < 10_000) {
             delay(100)
             waited += 100
         }
-        val executionContext = contextHolder.executionContext ?: return Result.retry()
+        val sessionContext = contextHolder.sessionContext ?: return Result.retry()
         setForeground(getForegroundInfo())
         return coroutineScope {
             // ⚠ Refreshed on a cadence, not per photo: a notification update per image is a binder
@@ -77,11 +77,11 @@ class ManualIndexWorker(
             }
             // ⚠ Ends with its proxy session as well as with this work: a pass left running on a
             // torn-down session writes through a destroyed context.
-            val session = executionContext.sessionScope.coroutineContext[Job]
+            val session = sessionContext.sessionScope.coroutineContext[Job]
             val pass = this
             val unlink = session?.invokeOnCompletion { pass.coroutineContext[Job]?.cancel() }
             try {
-                runner.runManualToCompletion(executionContext)
+                runner.runManualToCompletion(sessionContext)
                 Result.success()
             } catch (e: CancellationException) {
                 if (session?.isActive == false && isStopped.not()) return@coroutineScope Result.retry()
@@ -119,7 +119,7 @@ class ManualIndexWorker(
 /** The proxy session a manual pass runs in; set by the platform init, like the dispatcher holder. */
 class ManualIndexContextHolder {
     @Volatile
-    var executionContext: ExecutionContext? = null
+    var sessionContext: SessionContext? = null
 }
 
 /** `mediaProcessing` from API 35 (where the type exists), `dataSync` below. */

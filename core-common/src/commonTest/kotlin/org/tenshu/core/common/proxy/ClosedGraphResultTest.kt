@@ -53,7 +53,7 @@ class ClosedGraphResultTest {
     private fun asyncImpl(body: suspend () -> Unit) = object : AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -74,9 +74,9 @@ class ClosedGraphResultTest {
         }
 
     /** The proxy's session, rebuilt over a context that can be closed — every other part shared. */
-    private fun TestProxy.sessionOver(context: ClosableContext): ExecutionContext {
-        val session = executionContext
-        return ExecutionContext(
+    private fun TestProxy.sessionOver(context: ClosableContext): SessionContext {
+        val session = sessionContext
+        return SessionContext(
             context = context,
             database = session.database,
             traitResolver = session.traitResolver,

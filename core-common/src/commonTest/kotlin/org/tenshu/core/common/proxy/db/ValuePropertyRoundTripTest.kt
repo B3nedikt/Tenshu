@@ -46,7 +46,7 @@ class ValuePropertyRoundTripTest {
             context = testProxy.tContext,
             schemaProvider = registry,
             dataFactory = registry,
-            traitResolver = testProxy.executionContext.traitResolver,
+            traitResolver = testProxy.sessionContext.traitResolver,
         )
     }
 
@@ -62,7 +62,7 @@ class ValuePropertyRoundTripTest {
         val entries = mutableMapOf<Long, ObjectStore.DbEntry>()
         dbEntryMapper.serialize(entity) { entries[it.dataIdHash] = it }
 
-        val rootHash = testProxy.executionContext.getDataId(entity)!!.getDataIdHash()
+        val rootHash = testProxy.sessionContext.getDataId(entity)!!.getDataIdHash()
         val deserialized = dbEntryMapper.deSerialize(
             dbEntry = entries[rootHash]!!,
             asEntity = true,

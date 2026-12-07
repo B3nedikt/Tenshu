@@ -38,7 +38,7 @@ import kotlin.test.assertTrue
  * saves stage into a `DeltaBatchPayload` instead of per-save blocks —
  * coalescing last-wins, checkpoint caps, the durable journal (D6), crash
  * replay, and the block-count collapse the lane exists for. Everything runs
- * through the real `ExecutionContext.saveData(data, origin, syncLaneId)` →
+ * through the real `SessionContext.saveData(data, origin, syncLaneId)` →
  * `LaneAwareDataObserver` → emit-consumer path.
  */
 class SyncLaneTest {
@@ -83,13 +83,13 @@ class SyncLaneTest {
         syncManager.initialize("mock phrase")
 
         observer = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
         observer.consumerError = { what, e -> swallowed += "$what: $e" }
-        testProxy.executionContext.proxy.observerRegistry.add(observer)
+        testProxy.sessionContext.proxy.observerRegistry.add(observer)
         store.journalHash = arrayRef(SyncService.Collections.PENDING_LANE_DELTAS, SyncDelta.ID).arrayId.getDataIdHash()
     }
 
@@ -109,7 +109,7 @@ class SyncLaneTest {
     )
 
     private fun save(key: String, value: Long, laneId: String?) =
-        testProxy.executionContext.saveData(entity(key, value), WriteOrigin.USER, syncLaneId = laneId)
+        testProxy.sessionContext.saveData(entity(key, value), WriteOrigin.USER, syncLaneId = laneId)
 
     private fun arrayRef(relationId: String, elementType: String) = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
@@ -122,12 +122,12 @@ class SyncLaneTest {
     )
 
     private fun pendingBlocks(): List<SyncBlock> =
-        testProxy.executionContext.database
+        testProxy.sessionContext.database
             .getArrayData(arrayRef(SyncService.Collections.PENDING_BLOCKS, SyncBlock.ID))
             ?.toList()?.filterIsInstance<SyncBlock>() ?: emptyList()
 
     private fun journalDeltas(): List<SyncDelta> =
-        testProxy.executionContext.database
+        testProxy.sessionContext.database
             .getArrayData(arrayRef(SyncService.Collections.PENDING_LANE_DELTAS, SyncDelta.ID))
             ?.toList()?.filterIsInstance<SyncDelta>() ?: emptyList()
 
@@ -139,7 +139,7 @@ class SyncLaneTest {
             syncManager.getDerivedKeys()!!.sharedIdentityKey
         )!!
         val parser = BinaryParser(
-            testProxy.executionContext.schemaProvider,
+            testProxy.sessionContext.schemaProvider,
             testProxy.tContext.dataFactory()
         )
         return parser.parse(BlockPayloadEnvelope.open(plain)!!.payloadBytes)
@@ -165,7 +165,7 @@ class SyncLaneTest {
         assertEquals(TENSHU_STORAGE_FORMAT_VERSION, opened.formatVersion)
 
         val parser = BinaryParser(
-            testProxy.executionContext.schemaProvider,
+            testProxy.sessionContext.schemaProvider,
             testProxy.tContext.dataFactory()
         )
         val stamp = parser.parse<VersionVector>(opened.stampBytes)
@@ -280,10 +280,10 @@ class SyncLaneTest {
 
         // "Crash": a fresh observer over the same store (lane memory gone).
         val revived = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = testProxy.tContext.syncCryptoManager(),
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
         revived.replaySyncLaneJournal()
 
@@ -313,17 +313,17 @@ class SyncLaneTest {
         receiverManager.initialize("mock phrase")
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = receiver.executionContext,
+            sessionContext = receiver.sessionContext,
             syncManager = receiverManager,
             cryptoManager = receiver.tContext.syncCryptoManager()
         )
         // Re-create the block in the receiver's context from serialized wire bytes.
         val wire = org.tenshu.core.common.parser.BinarySerializer().serialize(block)
-        val parsed = BinaryParser(receiver.executionContext.schemaProvider, receiver.tContext.dataFactory())
+        val parsed = BinaryParser(receiver.sessionContext.schemaProvider, receiver.tContext.dataFactory())
             .parse<SyncBlock>(wire)
         processor.processSyncBlock(parsed)
 
-        val dataId = receiver.executionContext.getDataId(
+        val dataId = receiver.sessionContext.getDataId(
             Entity.create<SyntheticTestData>(
                 context = receiver.tContext,
                 composite = SyntheticTestData.Factory.create(receiver.tContext, "rt", 0L),

@@ -13,7 +13,7 @@ import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.schema.currentVersionVector
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -89,7 +89,7 @@ class SyncHealthReportingTest {
 
         proxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -98,7 +98,7 @@ class SyncHealthReportingTest {
                 pushAttempts++
                 pushRejection?.let { marker ->
                     throw TenshuException(
-                        GenericError.create(executionContext.context, marker),
+                        GenericError.create(sessionContext.context, marker),
                     )
                 }
                 @Suppress("UNCHECKED_CAST")
@@ -107,7 +107,7 @@ class SyncHealthReportingTest {
         }
         proxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -117,7 +117,7 @@ class SyncHealthReportingTest {
                 if (getChangesUnauthorized()) {
                     throw TenshuException(
                         GenericError.create(
-                            executionContext.context,
+                            sessionContext.context,
                             // Built from the constant, not a hand-typed status line: the previous
                             // literal ("401 Unauthorized") was a shape the production relay never
                             // sends over h2, and this fake being gentler than the wire is exactly
@@ -128,7 +128,7 @@ class SyncHealthReportingTest {
                 }
                 @Suppress("UNCHECKED_CAST")
                 return ChangesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     blocks = emptyList(),
                     peerTips = emptyList(),
                     nextCursor = 0L
@@ -137,7 +137,7 @@ class SyncHealthReportingTest {
         }
         proxy.additionalImplementations[GetTombstones.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -145,7 +145,7 @@ class SyncHealthReportingTest {
             ): T {
                 @Suppress("UNCHECKED_CAST")
                 return TombstonesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     tombstones = emptyList(),
                     nextCursor = 0L
                 ) as T
@@ -165,7 +165,7 @@ class SyncHealthReportingTest {
 
         val registrarRelay =
             if (observeRegistrar) RecordingRegistrarRelay(proxy.tContext) else null
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             storageGate = storageGate,
@@ -209,7 +209,7 @@ class SyncHealthReportingTest {
      */
     private fun TestProxy.preRecordDeviceSchemaVersion(deviceId: String) {
         val registry = schemaRegistry
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceSchemaVersion.create(
                 context = tContext,
                 deviceId = deviceId,
@@ -229,7 +229,7 @@ class SyncHealthReportingTest {
             ),
             properties = emptyMap()
         )
-        executionContext.saveData(entity)
+        sessionContext.saveData(entity)
     }
 
     @Test

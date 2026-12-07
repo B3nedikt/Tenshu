@@ -3,7 +3,7 @@ package org.tenshu.health.proxy.executor
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -23,7 +23,7 @@ internal class SetSourceAutoImportImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -34,14 +34,14 @@ internal class SetSourceAutoImportImplementation : SyncOperationImplementation {
         val autoImport: TBoolean = params.read(SetSourceAutoImport.Params.AUTO_IMPORT)
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = HealthSource.ID,
             keyValue = HealthSource.keyOf(kind.get(), deviceId.get())
         )
-        val existing = executionContext.database.getData(dataId) as? HealthSource ?: return null as T
+        val existing = sessionContext.database.getData(dataId) as? HealthSource ?: return null as T
 
         val merged = HealthSource.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             kind = existing.kind.get(),
             deviceId = existing.deviceId.get(),
             deviceLabel = existing.deviceLabel.get(),
@@ -50,7 +50,7 @@ internal class SetSourceAutoImportImplementation : SyncOperationImplementation {
             lastStatus = existing.lastStatus?.get(),
             lastItemCount = existing.lastItemCount?.get(),
         )
-        executionContext.saveData(merged)
+        sessionContext.saveData(merged)
 
         return null as T
     }

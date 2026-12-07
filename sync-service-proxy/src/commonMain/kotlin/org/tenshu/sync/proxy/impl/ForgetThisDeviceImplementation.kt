@@ -6,7 +6,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.TStringDto
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.db.StoreWipeNotFinished
@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
  *    signed with the A4 key step 3 deletes, so a tombstone still sitting in `PENDING_TOMBSTONES`
  *    when the key goes can **never** be pushed — and the wipe manufactures the orphaned `Device`
  *    row it exists to prevent.
- * 2. **Purge the outbound queues — between 1 and 3, not after.** Minting an `ExecutionContext` is
+ * 2. **Purge the outbound queues — between 1 and 3, not after.** Minting an `SessionContext` is
  *    opening a session; doing it once the custody keys are gone silently yields nothing (observed
  *    on iOS 2026-08-19, where the purge reported "not reachable" and never ran).
  * 3. **Purge the custody bucket.**
@@ -68,7 +68,7 @@ internal class ForgetThisDeviceImplementation(
 ) : AsyncOperationImplementation {
 
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -76,25 +76,25 @@ internal class ForgetThisDeviceImplementation(
     ): T {
         // ⚠⚠ No shared realm may register for the whole forget, and none survives it — see
         // [RealmRegistry.whileForgetting]. Step 2b below stops the ones already running.
-        val registry = realmRegistry ?: return forget(executionContext, implementationFactory)
+        val registry = realmRegistry ?: return forget(sessionContext, implementationFactory)
         // ⚠ And no grant operation runs across it: an accept or rotation in flight (its emitter drain can take 30 s)
         // would save a membership after the wipe, which the join observer re-registers under the new identity.
-        return registry.grantOps.withLock { registry.whileForgetting { forget(executionContext, implementationFactory) } }
+        return registry.grantOps.withLock { registry.whileForgetting { forget(sessionContext, implementationFactory) } }
     }
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T : Data?> forget(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
     ): T {
         // 1 — leave the realm before destroying the means to say so.
-        val retirement = runCatchingCancellable { retireThisDeviceRow(executionContext, implementationFactory) }
+        val retirement = runCatchingCancellable { retireThisDeviceRow(sessionContext, implementationFactory) }
             .getOrElse { LEFTOVER_ROW }
 
         // 2 — drop what this device staged to send; it is addressed to a realm it is leaving.
         // ⚠ The realm being left, so the owner-scoped rekey retry journal is cleared too.
         val queued = runCatching {
-            executionContext.purgeOutboundQueues(syncManager.residentOwnerId)
+            sessionContext.purgeOutboundQueues(syncManager.residentOwnerId)
         }.getOrNull()
 
         // 2b — stop every shared realm. ⚠⚠ Each runtime holds its own copy of the identity being
@@ -160,7 +160,7 @@ internal class ForgetThisDeviceImplementation(
     }
 
     private suspend fun retireThisDeviceRow(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         factory: OperationImplementationFactory,
     ): String {
         val deviceId = syncManager.currentRealmContext()?.deviceId ?: return "no realm to leave"
@@ -170,7 +170,7 @@ internal class ForgetThisDeviceImplementation(
         var relayStripFailed = false
         val revoked = runCatchingCancellable {
             revokeDevice { relayStripFailed = true }.execute<Data?>(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 operationContext = null,
                 implementationFactory = factory,
                 caller = null,
@@ -219,10 +219,10 @@ internal class ForgetThisDeviceImplementation(
         // relay forgot us and the row is still there".
         // ⭐ §5b R2a: and the signed self-removal (`/sync/device-access/revoke`) too, which the
         // scheduler drains just before the tombstones. Same bound: the wipe never waits longer.
-        val accessRevocations = DeviceAccessRevocationOutbox(executionContext)
+        val accessRevocations = DeviceAccessRevocationOutbox(sessionContext)
         val deadline = nowMs() + RETIREMENT_PUSH_TIMEOUT_MS
         while (nowMs() < deadline) {
-            if (executionContext.pendingTombstoneCount() == 0 && accessRevocations.count() == 0) {
+            if (sessionContext.pendingTombstoneCount() == 0 && accessRevocations.count() == 0) {
                 // ⚠ Nothing owed is not the same as applied: the relay may have refused this device's own removal.
                 val self = syncManager.currentDeviceId
                 if (self.isNotEmpty() && accessRevocations.notApplied(self)) return SELF_REMOVAL_REFUSED
@@ -236,7 +236,7 @@ internal class ForgetThisDeviceImplementation(
         // worse: the purge below drops that signed request, so the other device's relay access may stay open.
         val self = syncManager.currentDeviceId
         val selfOwed = self.isNotEmpty() && accessRevocations.pending().any { it.deviceId == self }
-        if (executionContext.pendingTombstoneCount() == 0 && !selfOwed) return OTHER_REMOVAL_UNCONFIRMED
+        if (sessionContext.pendingTombstoneCount() == 0 && !selfOwed) return OTHER_REMOVAL_UNCONFIRMED
         return LEFTOVER_ROW
     }
 

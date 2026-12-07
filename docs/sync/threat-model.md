@@ -61,6 +61,8 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 
 **iOS document index note (2026-12-05, [`drive-content-search.md`](../proposals/drive-content-search.md) §21):** no new asset and no change to A1–A4, A9 or the sync protocol. A47 gains a copy **at rest on iOS**: an FTS5 database in **Drive's** private container (`Application Support/drive-private`, never the App Group), excluded from backup (if the exclusion fails nothing is stored), behind an `InferenceStoreCustody` whose stamp names the realm by owner and shared-store epoch and clears the index before any pass or query of another realm reads it; a sign-out erases it, by path when no graph is up. Only Drive's graph binds it, so on iOS A47 is held and served by Drive's process alone (route 1, Decision C at A4). A48 rows are written from Drive's process too, under the same rules as elsewhere. A new parser of untrusted bytes runs in **Drive's** process: PDFKit, with the CS-D3 budgets checked between pages and no interruption within one.
 
+**iOS OCR note (2026-12-06, [`drive-content-search.md`](../proposals/drive-content-search.md) §23):** no new asset and no change to A1–A4, A9 or the sync protocol. The §18/§19 note now holds on iOS too: while `TEXT_IN_IMAGES` is on for the realm and the device, Drive's process reads a scanned PDF's pages and the images in Drive with Vision, in-process and on-device (no network, no model download), into the A47 index at rest in Drive's container, and writes A48 rows under the same rules. A new parser of untrusted bytes runs in **Drive's** process: ImageIO. It is given an image only after the file is under 32 MiB and its header declares at most 60 megapixels, and it hands back at most 3000 pixels on the long edge; a PNG is decoded whole first, so its peak is bounded by the pixel cap alone (about 240 MB). PDFKit (above) now also draws scanned pages, capped at 3000 pixels on the long edge, 30 pages and 60 s per document.
+
 **Android PDF note (2026-12-04, [`drive-content-search.md`](../proposals/drive-content-search.md) §20):** no new asset and no change to A1–A4, A9 or the sync protocol. On Android 15 and later, A47's text and A48's mentions may now come from PDFs read on the phone, under the same `TEXT_IN_DOCUMENTS` consent as on desktop. A new parser of untrusted bytes runs in Control's process: the framework's PDF engine, behind `PdfRenderer`, with the same CS-D3 budgets and the same lack of per-page interruption. The decrypted bytes are handed to it through an anonymous in-memory file, never a file on disk.
 
 **Content-search sub-amendment (2026-12-01, [`drive-content-search.md`](../proposals/drive-content-search.md) §5, §10):** adds asset **A47** (the device-local document text index, and the snippets `filesContaining` returns) and threat **T-C-23** (§8.4). Two things are new on a device: a **plaintext derivative of A5 at rest** in Control's own storage on Android, desktop and a hub, and **document content on the IPC wire in a search result** — the first inference-service operation that returns content rather than a path. No asset (A1–A4 / A9), relay surface or sync-protocol change: nothing here is synced or written to the content plane, so the relay observes nothing it did not before (House Rule #1). ⚠⚠ The proposal's CS-D6 (extracted text synced as a derivative of the content) is **not** built and is **not** covered by this amendment: it changes what the relay stores per file and owes its own.
@@ -79,6 +81,16 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 **Member verified copy sub-amendment (2026-11-24, [`drive-streaming-preview.md`](../proposals/drive-streaming-preview.md) §3.6):** amends **T-GR-11** and **A5**. A member's Control now keeps the shared file it streamed whole, under `/.shared/<realmId>/`, with a record naming the content id its whole-file hash matched, and serves the next open from it, so a member opens a file offline. Device-local only: no asset (A1–A4 / A9), wire or relay change. ⚠⚠ A copy is served only through its realm's own runtime and only while the row still names that content; it goes with the realm's byte directory when access ends. ⚠ **A5, personal files ([`drive-content-preview.md`](../proposals/drive-content-preview.md) §2.1):** the one viewer renders a personal image or PDF from the same transient private file as a shared one (`SharedFileStore`, app-private, deleted when the viewer goes and swept after an hour). An image used to be decoded in memory only.
 **Background grant poll sub-amendment (2026-11-23, [`shared-realm-lifecycle.md`](../proposals/shared-realm-lifecycle.md) SL-1):** amends **T-GR-05**'s timing residual. Every runtime with a grantable contact now reads its grant mailbox from the sync cycle. No asset (A1–A4 / A9), route, envelope or stored shape changes.
 **Settings-topic sub-amendment (2026-11-24, [`control-settings-topics.md`](../proposals/control-settings-topics.md) ST-1):** adds **T-C-22**, the `openTarget` channel, which `control-cross-app-open.md` §4 owed since TT-1, with its new settings topics: a closed allowlist of setup pages, opened only for the app in front. No asset (A1–A4 / A9), relay surface or sync-protocol change; device-local only (House Rule #1).
+**Linux file manager sub-amendment (2026-12-06, [`desktop-linux-file-manager.md`](../proposals/desktop-linux-file-manager.md) §7, F1):**
+adds a Linux paragraph to **T-C-21**. With the (off-by-default) *Show Drive in the file manager* switch on, Control serves
+the default realm as a read-only FUSE mount at `~/Tenshu Drive`: the kernel asks Control for a file's bytes whenever **any**
+same-user process reads it, a path that does not pass the A14 gate. Unlike Windows, downloaded bytes are kept only in
+Control's private cache, encrypted and authenticated under a key in the device's secret store (A21), never as plaintext in
+a folder. F2 (same day) adds the one exception: freedesktop thumbnails, plaintext pictures from the stored still classes,
+in `~/.cache/thumbnails` while the switch is on, deleted when it goes off. F3 (same day) makes the mount writable: (c)
+added, and (b) extended to the staging where writes wait, authenticated before anything is uploaded from it. No asset
+(A1–A4 / A9), relay surface or sync-protocol change; the bytes come through the same content stream and file-service
+writes as every other client's (House Rule #1).
 **Windows Explorer sub-amendment (2026-11-10, [`desktop-windows-port.md`](../proposals/desktop-windows-port.md) §7.8, X1):**
 adds **T-C-21** and a Windows paragraph to **T-C-16**. With the (off-by-default) *Show Drive in File Explorer*
 switch on, Control hosts a Cloud Files sync root: the OS asks Control to decrypt and serve a file whenever **any**
@@ -1480,7 +1492,7 @@ Explicitly not trusted:
   descriptor that is already open. **Read-only** (D-H): no create,
   write, rename or delete is offered, and a write-mode open is refused. **Not yet closed:** no
   per-app allowlist (D-D rejected it as duplicating the OS's per-file enforcement, and it would need
-  Track A A4's app identity), and Control's soft app-lock does not gate the provider — that lock is
+  the app identity of `control-app-registration.md`), and Control's soft app-lock does not gate the provider — that lock is
   a control-plane curtain, not data-at-view protection (`control-keep-device-unlocked.md` §6.1).
   API < 26 offers no root at all.
 - **A6. Metadata.** Device counts, HLCs, block sizes, block timing, owner IDs, sync
@@ -5857,7 +5869,7 @@ inherits the handshake's authentication. Removal propagation across devices inhe
 HLC-consistency carve-out (a lagging device may briefly still admit a `Removed` app), bounded
 to operation access on that one device since no key material is involved.
 
-**Implementation status (A4, v1 — `docs/tracks/track-a-control-apps.md`).** The
+**Implementation status (A4, v1 — `docs/proposals/control-app-registration.md`).** The
 handshake-triggered `RegisterApp` writer has shipped, but the **full code-signing check
 described above is not yet built** (it is a later Rei phase — `tenshu-rei.md` §5.F,
 `desktop-ipc.md` §3). v1's gate is therefore *weaker* than the end-state this threat assumes:
@@ -6294,6 +6306,52 @@ Invariants: I1, I8. Applies only while *Show Drive in File Explorer* is on (`des
   ordinary file.
 Residual risk while the switch is on: **Medium** for (a) and (c), **Medium** for (b) since X3a (it now reaches the
 realm); none while it is off.
+
+*Linux (2026-12-06, `desktop-linux-file-manager.md` F1, writable since F3).* The same entry, for the Linux FUSE mount
+behind *Show Drive in the file manager* (off by default, device-local).
+- **(a)** Any same-user process can have Control decrypt any file of the default realm by reading it under
+  `~/Tenshu Drive`. The kernel names the opener (`fuse_req_ctx`; ⚠ its pid is the opening **thread**, the process is its
+  `Tgid`), and Control logs the process with every open, but does not check it. Other OS users are refused by the kernel
+  (the mount has no `allow_other`). **Different from Windows:** no file of the realm is written as plaintext to disk. A
+  read is fetched through the content stream, whose per-chunk integrity gate checks it, and kept in Control's private
+  cache in 1 MiB chunks, each AES-256-GCM under a key held in the secret store (A21) with the content's identity, its
+  size and the chunk's index as associated data, and file names a keyed hash of the identity. With Control stopped or the
+  switch off, nothing is readable through the mount point, and the cache is ciphertext (deleted when the switch goes
+  off). Plaintext exists only in Control's memory and the kernel's page cache, which swap may write out, as for any file
+  a program reads. T-C-16's on-disk materialisation does not apply.
+  ⚠ **Thumbnails are the exception (F2, 2026-12-06):** listing a folder writes the freedesktop thumbnails of its
+  photos, videos and PDFs into `~/.cache/thumbnails` (mode `0600`, 128 to 256 px), made from the stored still classes,
+  so plaintext *pictures* of realm files sit in a user folder while the switch is on, readable by any same-user process
+  and kept across restarts. They are deleted when the switch goes off (every entry whose URI is under the mount,
+  whoever wrote it), and a file's entries are deleted when it leaves the realm or changes (at Control's next start, if
+  that happened while Control was not running). A thumbnailer process is
+  refused the file's bytes (`EACCES`), so a picture never downloads the original.
+- **(b) A stand-in while Control is not running.** FUSE has no registration, so a same-user process can mount its own
+  file system at `~/Tenshu Drive`, or write files into the empty directory. Either deceives the user only: Control's
+  start reads the mount table and the directory, clears a dead mount of its own type, and **refuses** to mount over
+  any other mount or a non-empty directory (the status line says why), and nothing the directory holds is ever read or
+  uploaded. The same process can also edit Control's cache, which sits in a same-user directory: a chunk that fails
+  authentication, or opens to the wrong length, is deleted and fetched again, never served; a chunk moved to another
+  file or position fails the associated data. A cache key that is new (the secret store kept none, as without a
+  keyring) deletes the whole cache first.
+  **Staging (F3)**, where a write waits until the realm has it, is the route that *would* reach the realm, so it is held
+  to more than the cache: each chunk is AES-256-GCM under a key derived from the same secret, with the staged file's id
+  and the chunk's index as associated data, **and** Control remembers the GCM tag of every chunk it wrote (in memory, and
+  in the sealed record that lets a later start upload the file). A chunk replaced by any other, an older one of the same
+  file included, or deleted, fails before anything is uploaded; a record that fails to open, or a file never sealed
+  (cut off mid-write), is deleted at the next start. So a same-user process editing staging can lose an edit, or put
+  back a whole staged file Control itself wrote earlier, but cannot make Control upload bytes it never staged; both are
+  less than (c) already allows that process. A new key deletes staging with the cache, which loses edits not uploaded yet.
+- **(c) Writes reach the realm (F3, 2026-12-06).** As Windows' (c): any same-user process can add, change, rename or
+  trash files of the default realm through the mount, and delete for good inside `/Trash`. Its defences carry over: an
+  overwrite happens only when the realm still holds the version last served at that path (kept across restarts, in
+  staging), else the edit becomes a conflict copy beside it; editor temp and lock files stay in staging and are never
+  uploaded unless renamed to a real name; deletes are moves to `/Trash`, held until the mount is quiet for 3 s so a
+  removed folder moves whole. ⚠ `replaceFile` takes no expected version, so a window remains between the check and the
+  write, as on Windows; ⚠ "last served" is per path, not per program, so a read by any other process moves it on, and a
+  rename over a realm file, or a delete then create, sends the realm's version to `/Trash` rather than checking it
+  (`desktop-linux-file-manager.md` §12.2). Symlinks and hard links are refused (`EPERM`); the freedesktop `.Trash-<uid>` is never made.
+Residual while the switch is on: **Medium** for (a) and (c), **Low** for (b); none while it is off.
 
 **T-C-22. A first-party app steers the user to another app's screen or a settings page (`openTarget`).**
 Actors: a compromised or buggy first-party app (on desktop only first-party apps pass the A14 gate,

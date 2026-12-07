@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
 class RootFolderAfterWipeTest {
 
     private fun TestProxy.rootId() =
-        DataId.StringDataId.create(context = executionContext.context, type = File.ID, keyValue = "/")
+        DataId.StringDataId.create(context = sessionContext.context, type = File.ID, keyValue = "/")
 
     @Test
     fun aWipeTakesTheRootAndTheSeedPutsItBackSoAFolderCanBeMadeAgain() = runTest {
@@ -37,8 +37,8 @@ class RootFolderAfterWipeTest {
             coroutineScope = backgroundScope,
             objectStore = store,
             implementationFactoryOverride = { id, testProxy -> fileServiceProxyImplementationFactory(id, testProxy.fileDatabase) },
-        ).apply { executionContext.initFileService() }
-        val seed = RootFolderSeed().apply { bind(proxy.executionContext) }
+        ).apply { sessionContext.initFileService() }
+        val seed = RootFolderSeed().apply { bind(proxy.sessionContext) }
         assertNotNull(proxy.database.getData(proxy.rootId()), "a start seeds the root")
 
         store.wipeAllObjects()
@@ -46,7 +46,7 @@ class RootFolderAfterWipeTest {
         assertNull(proxy.database.getData(proxy.rootId()), "the wipe takes the root with every other row")
 
         val origins = mutableListOf<WriteOrigin>()
-        proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
+        proxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) { origins += origin }
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
         })
@@ -54,13 +54,13 @@ class RootFolderAfterWipeTest {
         // ⚠⚠ Never broadcast: the wipe runs inside Forget this device, before the new identity.
         assertEquals(listOf(WriteOrigin.DERIVED), origins, "the re-seed is a local derivation, not news for the realm")
         assertNotNull(proxy.database.getData(proxy.rootId()))
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/after the wipe".toTString()),
         )
         assertNotNull(
-            proxy.database.getData(DataId.StringDataId.create(context = proxy.executionContext.context, type = File.ID, keyValue = "/after the wipe")),
+            proxy.database.getData(DataId.StringDataId.create(context = proxy.sessionContext.context, type = File.ID, keyValue = "/after the wipe")),
             "a folder under the root can be made once the root is back",
         )
         assertFalse(seed.reseed(), "a root that is there is left alone")

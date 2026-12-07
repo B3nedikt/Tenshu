@@ -27,6 +27,6 @@ class OfflineKeeperScheduleFailureTest {
 
         // The assertion IS the absence of a throw: `runTest` fails the test on one, and the
         // production caller has no catch of its own. Pre-fix this threw IllegalStateException.
-        proxy.executionContext.registerOfflineKeeperSchedule()
+        proxy.sessionContext.registerOfflineKeeperSchedule()
     }
 }

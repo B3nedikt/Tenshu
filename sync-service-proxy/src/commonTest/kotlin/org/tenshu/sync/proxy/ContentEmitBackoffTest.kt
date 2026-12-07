@@ -67,10 +67,10 @@ class ContentEmitBackoffTest {
         var now = 0L
         val backoff = ContentEmitBackoff(nowMs = { now }, random = Random(7))
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = store,
             fileDatabase = files,
             contentGate = SyncGate { true },

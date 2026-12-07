@@ -44,7 +44,7 @@ class ContactSchemaTest {
         assertEquals("person-1", person.personId.get())
         assertEquals("Alice", person.displayName.get())
 
-        val dataId = p.executionContext.getDataId(Entity.create<Person>(p.tContext, person))
+        val dataId = p.sessionContext.getDataId(Entity.create<Person>(p.tContext, person))
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(Person.ID, dataId.type.get())
         assertEquals("person-1", dataId.keyValue.get())
@@ -72,7 +72,7 @@ class ContactSchemaTest {
         assertEquals(0L, identity.verifiedAt.get())
         assertEquals(TenshuIdentity.Source.INVITE_LINK, identity.source.get())
 
-        val dataId = p.executionContext.getDataId(Entity.create<TenshuIdentity>(p.tContext, identity))
+        val dataId = p.sessionContext.getDataId(Entity.create<TenshuIdentity>(p.tContext, identity))
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(TenshuIdentity.ID, dataId.type.get())
         assertEquals("fp-abc", dataId.keyValue.get())
@@ -100,7 +100,7 @@ class ContactSchemaTest {
         assertEquals("Holiday photos", invite.intentLabel.get())
         assertEquals("", invite.resultFingerprint.get())
 
-        val dataId = p.executionContext.getDataId(Entity.create<ContactInvite>(p.tContext, invite))
+        val dataId = p.sessionContext.getDataId(Entity.create<ContactInvite>(p.tContext, invite))
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(ContactInvite.ID, dataId.type.get())
         assertEquals("00112233445566778899aabbccddeeff", dataId.keyValue.get())

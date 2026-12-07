@@ -3,7 +3,7 @@ package org.tenshu.file.proxy
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.content.contentEdgeOf
@@ -62,26 +62,26 @@ class FileBytesPropertyWriter(
             propertyId in THUMBNAIL_PROPERTY_IDS
 
     override fun write(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
         value: Data
     ) {
         val bytes = value as? TByteArray ?: return
-        val path = resolveExternalPath(executionContext, targetEntityId, propertyId)
+        val path = resolveExternalPath(sessionContext, targetEntityId, propertyId)
             ?: return
         // ⚠⚠ A dot-segment key holds no bytes of its own. Refused here and in the manifest applier, not
         // by a null path: a null reads as "no local bytes" to the revive path, which then retires the row.
         if (hasDotSegment(path)) return
         // ⚠⚠ Before the bytes change: a record left standing would vouch for content that is no longer there.
-        verifiedCopyRecordPath(executionContext, targetEntityId, propertyId)?.let(fileDatabase::deleteFile)
+        verifiedCopyRecordPath(sessionContext, targetEntityId, propertyId)?.let(fileDatabase::deleteFile)
         fileDatabase.writeByteArray(filePath = path, bytes = bytes)
         // A class written here is present again, so the keeper's "deliberately gone" sentinel is stale
         // (`drive-xxlarge-thumbnail-rung.md` §4.7). ⚠ Belt-and-braces only: a thumbnail
         // arrives as a content-plane blob promoted by `FileContentManifestApplier.moveFile`, which
         // never reaches a writer, so the self-heal on the read path is the one that actually fires.
         thumbnailClassFor(propertyId)?.let { thumbnailClass ->
-            resolveFileStringValue(executionContext, targetEntityId, propertyId, File.ContentId.id)
+            resolveFileStringValue(sessionContext, targetEntityId, propertyId, File.ContentId.id)
                 ?.let { contentId -> ThumbnailCacheSidecars.clearEvicted(fileDatabase, contentId, thumbnailClass) }
         }
     }
@@ -98,7 +98,7 @@ class FileBytesPropertyWriter(
      * resolve retries once the entity has landed).
      */
     override fun resolveExternalPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? {
@@ -107,11 +107,11 @@ class FileBytesPropertyWriter(
         // than its path — so a move stays pure metadata for the thumbnail exactly as
         // it is for the file's bytes (`file-content-addressing.md`).
         thumbnailClassFor(propertyId)?.let { thumbnailClass ->
-            val contentId = resolveFileStringValue(executionContext, targetEntityId, propertyId, File.ContentId.id)
+            val contentId = resolveFileStringValue(sessionContext, targetEntityId, propertyId, File.ContentId.id)
                 ?: return null
             return thumbnailPath(contentId, thumbnailClass)
         }
-        val data = executionContext.database.getData(targetEntityId) ?: return null
+        val data = sessionContext.database.getData(targetEntityId) ?: return null
         return when (data) {
             // Personal file: bytes live at the file's own path.
             is File -> runCatching { data.getField<TString>(File.Field.PATH).get() }.getOrNull()
@@ -140,13 +140,13 @@ class FileBytesPropertyWriter(
      * realm (`SharedRealmEnder`).
      */
     override fun verifiedCopyRecordPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? {
         if (propertyId != SharedFile.DATA_PROPERTY_ID) return null
-        if (executionContext.database.getData(targetEntityId) !is SharedFile) return null
-        val path = resolveExternalPath(executionContext, targetEntityId, propertyId) ?: return null
+        if (sessionContext.database.getData(targetEntityId) !is SharedFile) return null
+        val path = resolveExternalPath(sessionContext, targetEntityId, propertyId) ?: return null
         if (hasDotSegment(path)) return null
         return path + ExternalPropertyWriter.VERIFIED_COPY_RECORD_SUFFIX
     }
@@ -164,7 +164,7 @@ class FileBytesPropertyWriter(
      *   existed) returns `null` → the legacy entity-id mailbox block.
      */
     override fun resolveContentId(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? {
@@ -177,12 +177,12 @@ class FileBytesPropertyWriter(
         // needs no change to that shipped derivation. ⚠ A ref outside the relay's `REF_PATTERN`
         // (`^blob-[0-9a-f]{64}$`) is refused by every content route. It also domain-separates the
         // chunk AAD for free, since `fileChunkAad` binds whatever id is handed to the emit.
-        val data = executionContext.database.getData(targetEntityId)
+        val data = sessionContext.database.getData(targetEntityId)
         return when (data) {
             // ⚠ A shared file has no thumbnail rungs; only its own content slot answers.
             is SharedFile -> if (thumbnailClassFor(propertyId) != null) null
                 else data.contentId.get().takeIf { it.isNotEmpty() }
-            is File -> declaredContentId(executionContext, targetEntityId, propertyId)
+            is File -> declaredContentId(sessionContext, targetEntityId, propertyId)
             else -> null
         }
     }
@@ -201,12 +201,12 @@ class FileBytesPropertyWriter(
      * row) answers with the row's own `File.ContentId`.
      */
     private fun declaredContentId(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
     ): String? {
-        val registry = executionContext.schemaProvider as? SchemaRegistry
-        val row = executionContext.database.getData(targetEntityId, asEntity = true) ?: return null
+        val registry = sessionContext.schemaProvider as? SchemaRegistry
+        val row = sessionContext.database.getData(targetEntityId, asEntity = true) ?: return null
         // ⚠ The one-property path, not `ContentDeclarations.of`: this port is asked per row per
         // property on read paths (a thumbnail grid), and building the declarations walks every
         // registered relation. Same declaration, same answer.
@@ -216,11 +216,11 @@ class FileBytesPropertyWriter(
         // fallback below derives the same ids so the emit stays correct while it is fixed.
         if (thumbnailClassFor(propertyId) != null) {
             println("FileBytesPropertyWriter -> no content declaration answered for $propertyId; using the legacy derivation")
-            val fileContentId = resolveFileStringValue(executionContext, targetEntityId, propertyId, File.ContentId.id)
+            val fileContentId = resolveFileStringValue(sessionContext, targetEntityId, propertyId, File.ContentId.id)
                 ?: return null
             return derivedThumbnailContentId(fileContentId, thumbnailClassFor(propertyId)!!)
         }
-        return resolveFileStringValue(executionContext, targetEntityId, propertyId, File.ContentId.id)
+        return resolveFileStringValue(sessionContext, targetEntityId, propertyId, File.ContentId.id)
     }
 
     /**
@@ -233,24 +233,24 @@ class FileBytesPropertyWriter(
      * bytes it is actually streaming (`SyncObserver`'s `precomputedHash ?: wholeFileHasher`).
      */
     override fun resolveContentHash(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String
     ): String? {
         if (thumbnailClassFor(propertyId) != null) return null
-        return resolveFileStringValue(executionContext, targetEntityId, propertyId, File.ContentHash.id)
+        return resolveFileStringValue(sessionContext, targetEntityId, propertyId, File.ContentHash.id)
     }
 
     private fun resolveFileStringValue(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
         valuePropertyId: String,
     ): String? {
         if (!supports(propertyId)) return null
-        val data = executionContext.database.getData(targetEntityId) as? File ?: return null
+        val data = sessionContext.database.getData(targetEntityId) as? File ?: return null
         return runCatching {
-            (executionContext.resolveProperty(data, propertyRef(valuePropertyId)) as? TString)?.get()
+            (sessionContext.resolveProperty(data, propertyRef(valuePropertyId)) as? TString)?.get()
         }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 

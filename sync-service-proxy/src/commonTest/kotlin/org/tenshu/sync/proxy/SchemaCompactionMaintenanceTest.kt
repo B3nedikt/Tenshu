@@ -99,9 +99,9 @@ class SchemaCompactionMaintenanceTest {
     @Test
     fun withNoRegisteredChainTheSweepDoesNothingAtAll() = runTest {
         val p = proxy(withChain = false)
-        p.executionContext.saveData(p.thing("a"))
+        p.sessionContext.saveData(p.thing("a"))
 
-        val result = SchemaCompactionMaintenance(p.executionContext, store).runOnce("device-a")
+        val result = SchemaCompactionMaintenance(p.sessionContext, store).runOnce("device-a")
 
         // ⚠⚠ Scoped to SVC, and the reason is worth the line: this used to assert the *global*
         // list was empty, because "every floor equals its current version" held for every service
@@ -119,10 +119,10 @@ class SchemaCompactionMaintenanceTest {
     @Test
     fun aServiceWithHistoryBelowItsVersionIsCompactedAndReceipted() = runTest {
         val p = proxy(withChain = true)
-        p.executionContext.saveData(p.thing("a"))
-        p.executionContext.saveData(p.thing("b"))
+        p.sessionContext.saveData(p.thing("a"))
+        p.sessionContext.saveData(p.thing("b"))
 
-        val result = SchemaCompactionMaintenance(p.executionContext, store).runOnce("device-a")
+        val result = SchemaCompactionMaintenance(p.sessionContext, store).runOnce("device-a")
 
         assertTrue(SVC in result.compactedServices, "a chain below the version ⇒ SVC is compacted")
         assertEquals(
@@ -135,8 +135,8 @@ class SchemaCompactionMaintenanceTest {
     @Test
     fun aSecondSweepIsANoOpBecauseTheReceiptSaysSo() = runTest {
         val p = proxy(withChain = true)
-        p.executionContext.saveData(p.thing("a"))
-        val maintenance = SchemaCompactionMaintenance(p.executionContext, store)
+        p.sessionContext.saveData(p.thing("a"))
+        val maintenance = SchemaCompactionMaintenance(p.sessionContext, store)
 
         assertTrue(SVC in maintenance.runOnce("device-a").compactedServices)
 

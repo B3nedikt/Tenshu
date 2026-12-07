@@ -150,7 +150,7 @@ next to `photoServiceProxyImplementationFactory`, in **all three** files.
   for every session, and **never `components.syncObserver`**: that is whichever app connected
   last, it stops consuming when that app disconnects, and its queue is not the caller's.
   - An operation that saves a row and then emits its bytes waits for **its own session** in
-    between: `syncBlockEmitterHolder.awaitEmitIdle(executionContext)`, not
+    between: `syncBlockEmitterHolder.awaitEmitIdle(sessionContext)`, not
     `holder.emitter?.awaitEmitIdle()` (which waits for every app's queue).
   - Work that runs for no client (a sweep, a scheduler hook) uses the holder as it is.
   - `SessionEmittersTest` pins all of it.
@@ -166,16 +166,16 @@ next to `photoServiceProxyImplementationFactory`, in **all three** files.
 
 ## 4. `initXService()`
 
-Same three files, in `single<ExecutionContext.() -> Unit>(named("platformProxyInitialization"))`:
+Same three files, in `single<SessionContext.() -> Unit>(named(PROXY_PROCESS_INITIALIZATION))`:
 call `initXService()` next to `initPhotoService()`.
 
-- ⚠⚠ **Every statement in that hook sits in one of three blocks, and the block is a decision.**
-  `initXService()` installs observers, so it goes inside `parts.perContext { }`: any context that
-  saves or ingests needs it. A schedule registration, a holder bind, a tick hook or a collector
-  that must exist once goes inside `parts.perProcess { }`, and something only an app's own session
-  needs inside `parts.perClient { }`. `SessionInitPartsWiringTest` fails on a statement outside
-  the blocks and on one missing from its per-host list, and says where to add it; the reasoning
-  per call is `sync-runtime-process-owner.md` §10.
+- ⚠⚠ **That hook is the process's work, run once per proxy graph on the proxy's caller, before the
+  first session** (`core-session-proxy-context.md` SC-D6, §15). Observers, schedules, holders,
+  tick hooks and collectors all go there. The session hook (`named("platformProxyInitialization")`)
+  is only a session's part in the sync engine and its recorder: put nothing else in it. ⚠ Nothing in
+  the process hook may reach a session of its own registry synchronously on its own thread; that
+  fails the graph for good. `ProxyInitializationWiringTest` pins both hooks' statements per host,
+  in order, and says where to add yours.
 
 - ⚠⚠ **Without it a row that arrives through sync lands in the store and stays invisible to the
   service's relations**: present but unfindable. Rows written on the same device look fine, so

@@ -21,7 +21,7 @@ fun createNotificationProxy(coroutineScope: CoroutineScope = CoroutineScope(Disp
         // `saveData` lands the entity in the DB but never in the relation,
         // so notification streams return nothing.
         // Retention passes ride the test's scheduler, so `advanceUntilIdle` waits for them.
-        it.executionContext.initNotificationService(
+        it.sessionContext.initNotificationService(
             // No sync in this proxy: a prune is local, which is all there is.
             tombstoneEmitterHolder = null,
             retentionScope = (coroutineScope as? TestScope)?.backgroundScope ?: coroutineScope,

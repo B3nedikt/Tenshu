@@ -119,7 +119,7 @@ class WholeLibraryReadBenchmarkTest {
             objectStore = store,
             lock = ReentrantLockDatabaseLock(),
             implementationFactoryOverride = { id, p -> fileServiceProxyImplementationFactory(id, p.fileDatabase) },
-        ).also { it.executionContext.initFileService() }
+        ).also { it.sessionContext.initFileService() }
         val client = DefaultTenshuClient(
             TenshuEnvironment(
                 taskExecutor = proxy.localTaskExecutor,
@@ -161,7 +161,7 @@ class WholeLibraryReadBenchmarkTest {
         val onePlusPath = fs.root.files.traverse().filter<File> { notTrashed() }
             .select { fields(File.Field.PATH); relations(File.CreatedAt) }
 
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         fun eval(chain: TList<*>): List<Data> {
             val cs = (chain as RequestObject).requestChain.getCallstack()
             return (evaluateCallstack(ctx, null, cs, allowDeferring = false) as TList<*>).toList().map { it as Data }

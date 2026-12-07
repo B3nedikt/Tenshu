@@ -29,7 +29,7 @@ class DeviceAdmissionLineageTest {
     }
 
     private fun saveAndReload(device: Device): Device {
-        testProxy.executionContext.saveData(device)
+        testProxy.sessionContext.saveData(device)
         val dataId = DataId.StringDataId.create(testProxy.tContext, Device.ID, device.deviceId.get())
         return assertNotNull(testProxy.database.getData(dataId) as? Device)
     }

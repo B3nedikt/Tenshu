@@ -42,7 +42,7 @@ class GetRecoveryPhraseImplementationTest {
         // `TResult.Failure(error)` at the dispatch boundary.
         assertFailsWith<TenshuException> {
             impl.execute<TString>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -57,7 +57,7 @@ class GetRecoveryPhraseImplementationTest {
         syncManager.initialize(stored)
 
         val result = impl.execute<TString>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -73,14 +73,14 @@ class GetRecoveryPhraseImplementationTest {
         syncManager.initialize(stored)
 
         val first = impl.execute<TString>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
             params = emptyMap(),
         )
         val second = impl.execute<TString>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,

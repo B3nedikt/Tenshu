@@ -64,7 +64,7 @@ fun createMailProxy(
         schemaRegistry = createMailTestRegistry(),
         coroutineScope = coroutineScope,
         implementationFactoryOverride = { id, _ -> mailServiceProxyImplementationFactory(id, components) },
-    ).also { it.executionContext.initMailService() }
+    ).also { it.sessionContext.initMailService() }
 }
 
 /**
@@ -165,9 +165,9 @@ class RecordingTombstoneEmitter : TombstoneEmitter {
 /** Write a contact key into this proxy's keyring. An empty [sharedSecret] makes it un-mailable. */
 fun TestProxy.addContact(publicKey: ByteArray, sharedSecret: ByteArray): String {
     val fingerprint = identityFingerprint(publicKey)
-    executionContext.saveData(
+    sessionContext.saveData(
         TenshuIdentity.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             fingerprint = fingerprint,
             publicKey = publicKey,
             personId = "person-$fingerprint",
@@ -198,9 +198,9 @@ fun environmentFor(proxy: TestProxy): TenshuEnvironment {
  * write-path one.
  */
 fun TestProxy.mailMessage(messageId: String): MailMessage? =
-    executionContext.database.getData(
+    sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = MailMessage.ID,
             keyValue = messageId,
         )
@@ -208,8 +208,8 @@ fun TestProxy.mailMessage(messageId: String): MailMessage? =
 
 /** Every row the maintained `MailService.messages` relation currently lists. */
 fun TestProxy.mailMessagesRelation(): List<Data> =
-    executionContext.database.getArrayData(
-        executionContext.relationReference(MailService.Relations.MESSAGES)
+    sessionContext.database.getArrayData(
+        sessionContext.relationReference(MailService.Relations.MESSAGES)
     )?.toList() ?: emptyList()
 
 /** Every message this proxy holds, read through the maintained relation. */
@@ -217,14 +217,14 @@ fun TestProxy.mailMessages(): List<MailMessage> = mailMessagesRelation().filterI
 
 /** Every outbox entry this proxy holds. */
 fun TestProxy.outbox(): List<MailOutboxEntry> =
-    (executionContext.database.getArrayData(
-        executionContext.relationReference(MailService.Relations.OUTBOX)
+    (sessionContext.database.getArrayData(
+        sessionContext.relationReference(MailService.Relations.OUTBOX)
     )?.toList() ?: emptyList()).filterIsInstance<MailOutboxEntry>()
 
 /** Every attachment row this proxy holds, of every message and content version. */
 fun TestProxy.attachmentRows(): List<MailAttachment> =
-    (executionContext.database.getArrayData(
-        executionContext.relationReference(MailService.Relations.ATTACHMENTS)
+    (sessionContext.database.getArrayData(
+        sessionContext.relationReference(MailService.Relations.ATTACHMENTS)
     )?.toList() ?: emptyList()).filterIsInstance<MailAttachment>()
 
 /** The attachments of the message [messageId] as it stands: the rows of its current content. */

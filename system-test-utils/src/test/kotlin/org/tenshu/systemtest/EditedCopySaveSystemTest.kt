@@ -102,7 +102,7 @@ class EditedCopySaveSystemTest {
             var joinerBytes: ByteArray? = null
             // ⚠ `fields(PATH)` in the select, or the search matches nothing and no fetch is made.
             system.advanceUntil(timeout = 30.seconds) {
-                if (joiner.executionContext.database.getData(DataId.StringDataId.create(type = File.ID, keyValue = copy.path)) == null) {
+                if (joiner.sessionContext.database.getData(DataId.StringDataId.create(type = File.ID, keyValue = copy.path)) == null) {
                     return@advanceUntil false
                 }
                 joiner.tenshuClient.fileService.defaultFileSystem.root

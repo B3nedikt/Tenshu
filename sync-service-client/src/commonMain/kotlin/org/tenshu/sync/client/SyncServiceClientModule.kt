@@ -92,6 +92,7 @@ import org.tenshu.sync.client.impl.GetPairingStatusRo
 import org.tenshu.sync.client.impl.GetPendingPairingRequestsRo
 import org.tenshu.sync.client.impl.CloseContentStreamRo
 import org.tenshu.sync.client.impl.GetRecoveryPhraseRo
+import org.tenshu.sync.client.impl.ContentFetchProgressRo
 import org.tenshu.sync.client.impl.OpenContentStreamRo
 import org.tenshu.sync.client.impl.ReadContentRangeRo
 import org.tenshu.sync.client.impl.GetSyncStatusRo
@@ -272,6 +273,14 @@ val syncServiceClientModule = tModule {
         interfaceClass = CloseContentStream::class,
         protocolSchema = CloseContentStream.Schema,
         roFactory = ::CloseContentStreamRo
+    )
+
+    // ⚠ `ContentFetchProgressValue` needs no `roFactory`: it is only read out of a pushed stream element, which its
+    // DTO factory in syncServiceCommonModule builds.
+    operation(
+        interfaceClass = org.tenshu.sync.ContentFetchProgress::class,
+        protocolSchema = org.tenshu.sync.ContentFetchProgress.Schema,
+        roFactory = ::ContentFetchProgressRo
     )
 
     operation(

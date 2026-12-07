@@ -1,6 +1,6 @@
 package org.tenshu.calendar.proxy.impl
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.common.TombstoneEmitter
 
@@ -17,7 +17,7 @@ import org.tenshu.sync.common.TombstoneEmitter
  *
  * ⚠ A `null` emitter deletes locally only — the posture of a sync-less test proxy, never production.
  */
-internal fun ExecutionContext.deleteRow(type: String, key: String, tombstoneEmitter: TombstoneEmitter?) {
+internal fun SessionContext.deleteRow(type: String, key: String, tombstoneEmitter: TombstoneEmitter?) {
     val dataId = DataId.StringDataId.create(context = context, type = type, keyValue = key)
     deleteData(dataId)
     // ⚠ The id form: since EI-1 only the emitter can derive the relay-visible name.

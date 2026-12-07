@@ -7,7 +7,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -70,14 +70,14 @@ class ForgetThisDeviceRetirementWaitTest {
     ) : AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             if (queueTombstone) {
-                executionContext.database.addToArray(
+                sessionContext.database.addToArray(
                     ArrayDatabaseReference(
                         arrayId = DataId.RelationDataId.create(
                             context = testProxy.tContext,
@@ -121,9 +121,9 @@ class ForgetThisDeviceRetirementWaitTest {
             },
         )
         val outcome = impl.execute<TString>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = null,
         )

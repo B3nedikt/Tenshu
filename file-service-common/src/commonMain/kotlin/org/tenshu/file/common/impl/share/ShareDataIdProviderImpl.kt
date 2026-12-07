@@ -11,7 +11,7 @@ import org.tenshu.core.trait.TraitRequirement
 /**
  * Mirrors `FileDataIdProviderImpl`. Keys [org.tenshu.core.file.share.Share]
  * entities by the `shareId` field (the relay-minted opaque id) so
- * `ExecutionContext.saveData(share)` computes the right `StringDataId`
+ * `SessionContext.saveData(share)` computes the right `StringDataId`
  * without manual construction at every call site.
  */
 internal class ShareDataIdProviderImpl(

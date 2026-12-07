@@ -2,7 +2,7 @@ package org.tenshu.health.proxy.executor
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -24,7 +24,7 @@ internal class RegisterHealthSourceImplementation : SyncOperationImplementation 
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -35,14 +35,14 @@ internal class RegisterHealthSourceImplementation : SyncOperationImplementation 
         val deviceLabel: TString = params.read(RegisterHealthSource.Params.DEVICE_LABEL)
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = HealthSource.ID,
             keyValue = HealthSource.keyOf(kind.get(), deviceId.get())
         )
-        val existing = executionContext.database.getData(dataId) as? HealthSource
+        val existing = sessionContext.database.getData(dataId) as? HealthSource
 
         val row = HealthSource.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             kind = kind.get(),
             deviceId = deviceId.get(),
             deviceLabel = deviceLabel.get(),
@@ -53,7 +53,7 @@ internal class RegisterHealthSourceImplementation : SyncOperationImplementation 
         )
 
         // saveData (not Database.saveData): fires the SyncObserver + the relation maintainer.
-        executionContext.saveData(row)
+        sessionContext.saveData(row)
 
         return null as T
     }

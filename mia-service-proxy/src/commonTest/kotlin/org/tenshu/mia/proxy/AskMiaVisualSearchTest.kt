@@ -41,7 +41,7 @@ class AskMiaVisualSearchTest {
     private val nowMs = 1_700_000_000_000L
 
     private fun TestProxy.grant(source: MiaSource, granted: Boolean) {
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = source.preference.id,
@@ -51,7 +51,7 @@ class AskMiaVisualSearchTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 RealmSetting.create(
                     context = tContext,

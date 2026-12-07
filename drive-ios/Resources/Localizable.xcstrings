@@ -45,6 +45,17 @@
         }
       }
     },
+    "%@ of %@" : {
+      "comment" : "File viewer while a download runs; %1$@ = size downloaded so far, %2$@ = the file's size (e.g. 12.4 MB of 38 MB)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ von %2$@"
+          }
+        }
+      }
+    },
     "%@ uses Tenshu Control to %@. Get Control from the App Store, then come back to %@." : {
       "comment" : "Set-up screen body when Control is not installed; %1$@ = app name, %2$@ = what the app uses Control for (an infinitive clause), %3$@ = app name",
       "localizations" : {
@@ -3461,6 +3472,105 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ordner konnte nicht entfernt werden: %@"
+          }
+        }
+      }
+    },
+    "Read text in scans and images" : {
+      "comment" : "The switch for reading text in scans and images",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text in Scans und Bildern lesen"
+          }
+        }
+      }
+    },
+    "Read on this device" : {
+      "comment" : "This device's own switch for reading scans and images",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät lesen"
+          }
+        }
+      }
+    },
+    "Read the text of scanned PDFs and of images, such as photographed receipts and screenshots, so Drive and Mia can find them by their words. Each device you allow reads the ones stored on it with its own text recognition and keeps the text in its document index. Amounts found in scans, and in images that show a total, such as receipts, sync to your devices, as for other documents. Nothing is downloaded. Turning this off deletes the text read from scans and images." : {
+      "comment" : "What reading text in scans and images does",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liest den Text gescannter PDFs und von Bildern, etwa fotografierten Kassenbons und Bildschirmfotos, damit Drive und Mia sie anhand ihrer Wörter finden. Jedes Gerät, das du zulässt, liest die darauf gespeicherten mit seiner eigenen Texterkennung und legt den Text in seinem Dokumentindex ab. Beträge aus Scans und aus Bildern, die eine Summe zeigen, etwa Kassenbons, werden wie bei anderen Dokumenten mit deinen Geräten synchronisiert. Es wird nichts heruntergeladen. Beim Ausschalten wird der aus Scans und Bildern gelesene Text gelöscht."
+          }
+        }
+      }
+    },
+    "Turn off reading scans and images?" : {
+      "comment" : "Confirmation before switching reading scans and images off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesen von Scans und Bildern ausschalten?"
+          }
+        }
+      }
+    },
+    "Every device stops reading scans and images and deletes the text it read from them, and the amounts found in them." : {
+      "comment" : "What switching reading scans and images off does",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Gerät hört auf, Scans und Bilder zu lesen, und löscht den daraus gelesenen Text und die darin gefundenen Beträge."
+          }
+        }
+      }
+    },
+    "Still allowed here. If it's turned back on from another device, this one starts reading them again." : {
+      "comment" : "This device still allows reading scans and images while it is off for the realm",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier weiterhin erlaubt. Wird es auf einem anderen Gerät wieder eingeschaltet, liest dieses Gerät sie wieder."
+          }
+        }
+      }
+    },
+    "On. Drive reads them while it's open, under the same conditions as it indexes documents." : {
+      "comment" : "Reading scans and images is on for this device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An. Drive liest sie, während es geöffnet ist, unter denselben Bedingungen, unter denen es Dokumente indexiert."
+          }
+        }
+      }
+    },
+    "Uses this device's battery to read scans and images here." : {
+      "comment" : "Reading scans and images is off for this device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutzt den Akku dieses Geräts, um hier Scans und Bilder zu lesen."
+          }
+        }
+      }
+    },
+    "Allowed here, but this device reads them only while Index on this device is on." : {
+      "comment" : "Reading scans and images is allowed here but this device does not index documents",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier erlaubt, aber dieses Gerät liest sie nur, solange „Auf diesem Gerät indexieren“ an ist."
           }
         }
       }

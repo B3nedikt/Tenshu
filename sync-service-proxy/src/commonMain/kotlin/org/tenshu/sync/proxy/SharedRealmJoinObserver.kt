@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.security.SyncCryptoManager
@@ -53,7 +53,7 @@ import org.tenshu.sync.common.SyncManager
  * SC1b), built on the proxy caller, which its saves go through; [coroutineScope] is the engine's.
  */
 class SharedRealmJoinObserver(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val realmRegistry: RealmRegistry,
@@ -130,7 +130,7 @@ class SharedRealmJoinObserver(
             masterKeyPair = owned?.let { SyncCryptoManager.KeyPair(it.masterPublicKey.get(), it.masterPrivateKey.get()) },
             // GR-7: any retired keys already synced to this device (a rotation that
             // happened before this device registered the realm) so it reads old content.
-            retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEncKeyPair.privateKey),
+            retiredKeys = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEncKeyPair.privateKey),
             personalPublicKey = syncManager.getDeviceSigningKeyPair().publicKey,
             reuse = existing,
         )
@@ -161,7 +161,7 @@ class SharedRealmJoinObserver(
             derivedKeys = derivedKeys,
             masterKeyPair = existing.masterKeyPair
                 ?: owned?.let { SyncCryptoManager.KeyPair(it.masterPublicKey.get(), it.masterPrivateKey.get()) },
-            retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEncKeyPair.privateKey),
+            retiredKeys = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEncKeyPair.privateKey),
             personalPublicKey = syncManager.getDeviceSigningKeyPair().publicKey,
             reuse = existing,
         )
@@ -176,7 +176,7 @@ class SharedRealmJoinObserver(
             val ok = try {
                 OwnerRealmDevice.admitSelf(
                     cryptoManager, realm, relay,
-                    admittedAtHlc = realmRegistry.admissionStampFor(realm.ownerId, executionContext.context),
+                    admittedAtHlc = realmRegistry.admissionStampFor(realm.ownerId, sessionContext.context),
                 ) is TResult.Success<*>
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -188,19 +188,19 @@ class SharedRealmJoinObserver(
             // MR-1 §3.5: an owner device registered this realm for the session — re-send its membership
             // records (relay body GC; members granted after a rotation hold only the current key).
             // ⚠ Once per engine per realm, by the `admitting` guard above.
-            if (ok) runCatching { MembershipRecords(executionContext, cryptoManager).reEmit(realm.ownerId) }
+            if (ok) runCatching { MembershipRecords(sessionContext, cryptoManager).reEmit(realm.ownerId) }
                 .onFailure { println("SharedRealmJoinObserver -> membership-record re-emit failed: $it") }
         }
     }
 
     private fun readMembership(realmId: String): SharedRealmMembership? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? SharedRealmMembership
 
     private fun readOwnedRealmMaster(realmId: String): OwnedRealmMaster? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, OwnedRealmMaster.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, OwnedRealmMaster.ID, realmId),
         ) as? OwnedRealmMaster
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {

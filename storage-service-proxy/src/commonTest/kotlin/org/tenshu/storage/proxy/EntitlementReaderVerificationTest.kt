@@ -28,7 +28,7 @@ class EntitlementReaderVerificationTest {
     private fun proxyWithEntitlement(owner: String): TestProxy {
         val registry = createSyntheticTestRegistry().also { it.registerConfig(identityServiceCommonModule) }
         val proxy = TestProxy(schemaRegistry = registry)
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = owner,
@@ -50,7 +50,7 @@ class EntitlementReaderVerificationTest {
         var forwarded: EntitlementSignature.SignedEntitlement? = null
         val reported = mutableListOf<String>()
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { 5_000L },
@@ -82,7 +82,7 @@ class EntitlementReaderVerificationTest {
         val provider = EntitlementStorageProvider()
         val reported = mutableListOf<String>()
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { 5_000L },
@@ -105,7 +105,7 @@ class EntitlementReaderVerificationTest {
         val provider = EntitlementStorageProvider()
         val reported = mutableListOf<String>()
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { 5_000L },
@@ -114,7 +114,7 @@ class EntitlementReaderVerificationTest {
         )
         // Every save trips the observer, which re-derives.
         repeat(5) {
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 Entitlement.create(
                     context = proxy.tContext,
                     ownerId = owner,
@@ -140,7 +140,7 @@ class EntitlementReaderVerificationTest {
         val proxy = proxyWithEntitlement(owner)
         val provider = EntitlementStorageProvider()
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { 5_000L },

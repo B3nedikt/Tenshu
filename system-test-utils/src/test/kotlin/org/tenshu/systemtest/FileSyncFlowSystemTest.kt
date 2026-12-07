@@ -28,11 +28,11 @@ import kotlin.time.Duration.Companion.seconds
  * `TenshuFilesRepository#getFiles("/")` in `:drive-shared`. The companion
  * tests (`FolderSyncViaSdkSystemTest`, `FileEntitySyncSystemTest`,
  * `TwoFoldersSequentialSystemTest`) use `.get()` (one-shot), which doesn't
- * exercise the `ExecutionContext.setDatabaseListener` stream path. The
+ * exercise the `SessionContext.setDatabaseListener` stream path. The
  * `.flow()` path is what registers the array listener that fires
  * `triggerUpdate` → `onUpdate` — i.e. the codepath that produced the
  * `ArrayStoreException` regression in the catch block at
- * `ExecutionContext.kt:293`.
+ * `SessionContext.kt:293`.
  *
  * Asserts that the host's folder + file uploads surface on the joiner's
  * `.flow()` collector, and that no `TResult.Failure` is emitted along the

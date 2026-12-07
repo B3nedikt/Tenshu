@@ -160,9 +160,9 @@ class PlaceGeocodingIntegrationTest {
                     ?: healthServiceProxyImplementationFactory(id, proxy.fileDatabase)
             },
         ).also {
-            it.executionContext.initTimelineService(SemanticMergerRegistry())
-            it.executionContext.initPlaceService(SemanticMergerRegistry())
-            it.executionContext.initHealthService()
+            it.sessionContext.initTimelineService(SemanticMergerRegistry())
+            it.sessionContext.initPlaceService(SemanticMergerRegistry())
+            it.sessionContext.initHealthService()
         }
     }
 

@@ -79,10 +79,10 @@ fun createContactProxy(
         syncBlockEmitterHolder = syncBlockEmitterHolder,
         tombstoneEmitterHolder = tombstoneEmitterHolder,
     )
-    proxy.executionContext.initContactService { components.fileDatabase }
+    proxy.sessionContext.initContactService { components.fileDatabase }
     return ContactTestHarness(
         proxy = proxy,
         components = components,
-        pickup = InviteResponsePickup(proxy.executionContext, components),
+        pickup = InviteResponsePickup(proxy.sessionContext, components),
     )
 }

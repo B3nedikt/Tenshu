@@ -6,7 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.tenshu.core.TByteArray
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.MediaWorkBudget
 import org.tenshu.core.entity.DataId
@@ -91,13 +91,13 @@ internal class ThumbnailClassMinter(
      * quality cannot change that.
      */
     suspend fun renderStill(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         filePath: String,
         px: Int,
         format: String?,
         maxBytes: Int,
     ): Render = try {
-        val caller = File.create(executionContext.context, filePath)
+        val caller = File.create(sessionContext.context, filePath)
         val qualities = qualitiesFor(format)
         // ⚠⚠ No `var result: Render = Render.Declined` here. Kotlin/Native types that suspend-spilled
         // local by its initializer — the `Declined` object — so assigning `Bytes` throws a
@@ -106,22 +106,22 @@ internal class ThumbnailClassMinter(
         // `firstNotNullOfOrNull` keeps the answer an expression, never a reassigned local.
         qualities.firstNotNullOfOrNull { quality ->
             val params = buildMap {
-                put(GetPreview.Params.WIDTH, px.toTInteger(executionContext.context))
-                put(GetPreview.Params.HEIGHT, px.toTInteger(executionContext.context))
+                put(GetPreview.Params.WIDTH, px.toTInteger(sessionContext.context))
+                put(GetPreview.Params.HEIGHT, px.toTInteger(sessionContext.context))
                 if (format != null) {
-                    put(GetPreview.Params.FORMAT, format.toTString(executionContext.context))
+                    put(GetPreview.Params.FORMAT, format.toTString(sessionContext.context))
                 }
                 if (quality != null) {
-                    put(GetPreview.Params.QUALITY, quality.toTInteger(executionContext.context))
+                    put(GetPreview.Params.QUALITY, quality.toTInteger(sessionContext.context))
                 }
                 // ⚠⚠ This is the *generation* call, and saying so is load-bearing. Without it the
                 // resolver's stored-class short-circuit answers with a class this file may already
                 // have — so a re-upload would mint the new classes out of the OLD ones. It cannot be
                 // inferred from the caller, which always arrives as a bare `File`.
-                put(GetPreview.Params.GENERATE_FRESH, true.toTBoolean(executionContext.context))
+                put(GetPreview.Params.GENERATE_FRESH, true.toTBoolean(sessionContext.context))
             }
             val rendered = withContext(lane) {
-                executionContext.executeAsync<TByteArray?>(
+                sessionContext.executeAsync<TByteArray?>(
                     operationId = GetPreview.ID,
                     caller = caller,
                     params = params,
@@ -139,7 +139,7 @@ internal class ThumbnailClassMinter(
         // `AsyncReference`, and a cancelled upload surfaces here as a CancellationException.
         // The catch-all below would swallow it, and every layer up (LocalTaskExecutor,
         // viewModelScope) reads a swallowed cancellation as "still running" — the op appears
-        // to hang forever. See ExecutionContext's AsyncReference.create comment.
+        // to hang forever. See SessionContext's AsyncReference.create comment.
         throw e
     } catch (e: Throwable) {
         Render.Failed(e)
@@ -160,14 +160,14 @@ internal class ThumbnailClassMinter(
      * [renderStill]).
      */
     suspend fun renderStills(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         filePath: String,
         data: ByteArray,
         rungs: List<ThumbnailClass.Still>,
         format: String,
     ): List<Render> =
         thumbnailLadderRenderer?.let { renderLadder(it, filePath, data, rungs, format) }
-            ?: rungs.map { rung -> renderStill(executionContext, filePath, rung.px, format, rung.maxBytes) }
+            ?: rungs.map { rung -> renderStill(sessionContext, filePath, rung.px, format, rung.maxBytes) }
 
     /** One ladder render, or `null` when the renderer does not handle this file. */
     private suspend fun renderLadder(
@@ -257,7 +257,7 @@ internal class ThumbnailClassMinter(
      * exactly the eager entity payload the content plane keeps thumbnails out of.
      */
     suspend fun store(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         contentId: String,
         propertyId: String,
@@ -275,7 +275,7 @@ internal class ThumbnailClassMinter(
         runCatching {
             fileDatabase.writeByteArray(
                 filePath = path,
-                bytes = thumbnail.toTByteArray(executionContext.context),
+                bytes = thumbnail.toTByteArray(sessionContext.context),
             )
         }.onFailure { return false }
         // The class is here again, so the keeper's "deliberately gone" sentinel is stale.

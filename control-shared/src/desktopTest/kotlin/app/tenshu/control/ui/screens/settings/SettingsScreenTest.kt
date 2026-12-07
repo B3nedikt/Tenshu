@@ -106,6 +106,25 @@ class SettingsScreenTest {
         assertTrue(clicked)
     }
 
+    /** Windows has no app unlock yet: both entries leading to it are left out, not shown broken. */
+    @Test
+    fun aBuildWithoutAppUnlock_offersNeitherUnlockNorAdvanced() {
+        composeTestRule.setContent {
+            SettingsScreenContent(
+                onSyncClick = {},
+                onBackgroundSyncClick = {},
+                onRecoverySetupClick = {},
+                onForgetDeviceClick = {},
+                onUnlockClick = null,
+                onAdvancedClick = null,
+            )
+        }
+
+        composeTestRule.onNodeWithText("Set up account recovery").assertExists()
+        composeTestRule.onNodeWithText("Unlock").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Advanced").assertDoesNotExist()
+    }
+
     /**
      * The entry must exist and be reachable — an operation nothing launches is not a feature.
      *

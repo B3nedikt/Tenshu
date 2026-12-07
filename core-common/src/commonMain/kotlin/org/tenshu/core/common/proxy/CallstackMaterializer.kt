@@ -14,7 +14,7 @@ import org.tenshu.core.schema.toType
 
 /**
  * Fallback callstack materialiser invoked at resolve time by
- * [ExecutionContext.resolveDynamicProperty] when the relation schema does not carry
+ * [SessionContext.resolveDynamicProperty] when the relation schema does not carry
  * a pre-baked `chain` field.
  *
  * Two cases hit this path: (a) the relation declares runtime `params`, so the chain

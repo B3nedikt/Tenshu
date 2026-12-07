@@ -58,7 +58,7 @@ class StorageServiceLocalTest {
     }
 
     private fun environmentFor(proxy: TestProxy): TenshuEnvironment {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

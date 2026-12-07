@@ -29,7 +29,7 @@ class GetDevicesRelationQueryTest {
 
     @Test
     fun resolvesToArrayDatabaseReference_forDevicesRelation() = runTest {
-        val result = testProxy.executionContext.executeAsync<Data>(
+        val result = testProxy.sessionContext.executeAsync<Data>(
             operationId = GetDevices.ID,
             caller = null,
             params = null

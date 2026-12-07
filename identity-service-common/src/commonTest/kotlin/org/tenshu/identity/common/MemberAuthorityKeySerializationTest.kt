@@ -68,7 +68,7 @@ class MemberAuthorityKeySerializationTest {
             capability = byteArrayOf(7, 8, 9),
         )
         val entity = Entity.create<MemberAuthorityKey>(context = proxy.tContext, composite = key)
-        val dataId = proxy.executionContext.getDataId(entity)
+        val dataId = proxy.sessionContext.getDataId(entity)
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(MemberAuthorityKey.ID, dataId.type.get())
         assertEquals("realm-xyz", dataId.keyValue.get())

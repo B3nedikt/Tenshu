@@ -267,14 +267,13 @@ Division of labour, locked:
   list (pseudonym, role, joined-at) with Remove member, capped by the role model
   (`tenshu-rei.md` §5.C Q29). Stubbed/empty until the shared-realm protocol exists.
 
-This subsection is the Control half of Track C
-([`docs/tracks/track-c-shared-realm-sharing.md`](../tracks/track-c-shared-realm-sharing.md));
-the protocol half (`Share` entity, relay store, `RestShareRelayClient`, per-chunk AEAD under
-`K_share`) landed with the Drive sharing work. The recipient-side viewer is Drive's surface
-(`web/apex` `/s/:shareId`), distinct from this management view.
+This subsection is the Control half of share management; the protocol half (`Share` entity,
+relay store, `RestShareRelayClient`, per-chunk AEAD under `K_share`) landed with the Drive sharing
+work. The recipient-side viewer is Drive's surface (`web/apex` `/s/:shareId`), distinct from this
+management view.
 
-**Implemented (C2 + C3 + C4).** *Compose (Android/desktop):* `ShareManager`
-(`control-shared/.../data/ShareManager.kt`) projects the realm-wide `FileService.shares`
+**Implemented.** *Compose (Android/desktop):* `ShareManager`
+(`control-shared-logic/.../data/ShareManager.kt`) projects the realm-wide `FileService.shares`
 collection (newest-first, revoked rows kept) + `revoke`; `SharesScreen` / `SharesViewModel`
 render the inventory with per-row revoke-confirm + a Revoked badge + empty state, reached from a
 Data-screen *Shares* row (`Destination.Shares`). *Web:* the authenticated `Shares` SDK surface

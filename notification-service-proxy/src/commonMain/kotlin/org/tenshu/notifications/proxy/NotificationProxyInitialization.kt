@@ -1,7 +1,7 @@
 package org.tenshu.notifications.proxy
 
 import kotlinx.coroutines.CoroutineScope
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.notifications.DismissedRequest
@@ -36,7 +36,7 @@ import org.tenshu.core.id
  * (`control-central-notifications.md` §10 D2): once per proxy, store-wide, whichever session runs
  * this first (`core-session-proxy-context.md` SC1b).
  */
-fun ExecutionContext.initNotificationService(
+fun SessionContext.initNotificationService(
     /**
      * What tombstones a prune. ⚠⚠ Every runtime with sync must pass its holder: without it a prune
      * deletes on this device only, and every peer and the relay keep the rows.

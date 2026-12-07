@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -56,7 +56,7 @@ class ForgetThisDeviceOutcomeMarkerTest {
     ) : AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -75,9 +75,9 @@ class ForgetThisDeviceOutcomeMarkerTest {
             nowMs = { ticks += 150L; ticks },
         )
         return impl.execute<TString>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = null,
         ).get().orEmpty()
@@ -135,7 +135,7 @@ class ForgetThisDeviceOutcomeMarkerTest {
             syncManager = manager,
             revokeDevice = { onStripFailed -> FakeRevoke(onStripFailed, stripFails = false) },
             nowMs = { 0L },
-        ).execute<TString>(testProxy.executionContext, null, testProxy.executionContext.implementationFactory, null, null)
+        ).execute<TString>(testProxy.sessionContext, null, testProxy.sessionContext.implementationFactory, null, null)
             .get().orEmpty()
 
         assertTrue(outcome.contains("⚠ new device key NOT saved"), "Welcome matches this phrase. Got: $outcome")

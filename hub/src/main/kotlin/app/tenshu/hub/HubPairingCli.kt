@@ -184,7 +184,7 @@ class HubPairingCli(
      * `docs/tech-debt.md` § "Two 30-second budgets".
      *
      * ⚠⚠ **What this bounds is the WAIT, not the operation.** These are ordinary `IoOperation`s,
-     * so `ExecutionContext` runs the implementation with `scope.async { … }.await()` where `scope`
+     * so `SessionContext` runs the implementation with `scope.async { … }.await()` where `scope`
      * is the long-lived `sessionScope` — a child of the session, not of this coroutine. Cancelling
      * the await therefore orphans the call rather than unwinding it: a wedged relay leaks one
      * in-flight request per re-arm window, and a late `getOfferStatus` can still install keys

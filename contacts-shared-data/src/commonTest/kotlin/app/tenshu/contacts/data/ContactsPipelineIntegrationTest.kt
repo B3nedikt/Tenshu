@@ -362,7 +362,7 @@ class ContactsPipelineIntegrationTest {
     // is the part under test.
 
     private fun seedPerson(proxy: TestProxy, personId: String, displayName: String) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Person.create(
                 context = proxy.tContext,
                 personId = personId,
@@ -377,7 +377,7 @@ class ContactsPipelineIntegrationTest {
         status: String,
         intentKind: String,
     ) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             ContactInvite.create(
                 context = proxy.tContext,
                 inviteId = inviteId,
@@ -400,7 +400,7 @@ class ContactsPipelineIntegrationTest {
         personId: String,
         rawVcard: String,
     ) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             ContactSource.create(
                 context = proxy.tContext,
                 sourceKey = sourceKey,
@@ -418,7 +418,7 @@ class ContactsPipelineIntegrationTest {
         verifiedAt: Long,
         source: String,
     ) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             TenshuIdentity.create(
                 context = proxy.tContext,
                 fingerprint = fingerprint,

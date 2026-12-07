@@ -5,7 +5,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.content.ContentDeclarations
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
@@ -58,7 +58,7 @@ sealed interface ReviveUpload {
  * instance through `SyncSchedulerHolder`.
  */
 class FreedContentResolver(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /** The row a queued whole-row block carries, decrypted (`SyncProcessor.rowOfOwnBlock`); null if unreadable. */
     private val rowOf: (SyncBlock) -> Data?,
     /** Re-upload [contentId] for [holder]'s [propertyId] from local bytes, returning every ref, no describe. */
@@ -88,7 +88,7 @@ class FreedContentResolver(
         is ContentRefusal.ReviveIncomplete -> {
             // A ref was missing or still queued for freeing: re-upload on the next tick (§2.2).
             println("FreedContentResolver -> revive incomplete for ${refusal.contentIds}; re-uploading next tick")
-            PendingBlockReviveStore(executionContext).delete(blockId)
+            PendingBlockReviveStore(sessionContext).delete(blockId)
             Resolution.Held
         }
         is ContentRefusal.ContentFreed -> onContentFreed(queues, block, blockId, refusal.contentIds.toSet())
@@ -100,7 +100,7 @@ class FreedContentResolver(
         blockId: String,
         freed: Set<String>,
     ): Resolution {
-        val reviveStore = PendingBlockReviveStore(executionContext)
+        val reviveStore = PendingBlockReviveStore(sessionContext)
         val already = reviveStore.reviveOf(blockId)
         // Ids a revive already covers would not be refused as freed; those that are not covered are the work.
         val missing = freed - already.map { it.contentId }.toSet()
@@ -110,8 +110,8 @@ class FreedContentResolver(
         }
         val holderWire = block.targetEntityIdHash?.get()
         val pushed = rowOf(block)
-        val holder = pushed?.let(executionContext::getDataId)
-        val registry = executionContext.schemaProvider as? SchemaRegistry
+        val holder = pushed?.let(sessionContext::getDataId)
+        val registry = sessionContext.schemaProvider as? SchemaRegistry
         if (pushed == null || holder == null || holderWire == null || registry == null) {
             // ⚠ Cannot read what the block carries, so neither repair nor retire can be decided. It can
             // never land either (every push meets the same refusal), so it leaves the queue alone.
@@ -119,14 +119,14 @@ class FreedContentResolver(
             return Resolution.Dropped(dropBlocksNaming(queues, holderWire, freed, alwaysDrop = blockId))
         }
         val declarations = ContentDeclarations.of(registry)
-        val stored = runCatching { executionContext.database.getData(holder, asEntity = true) }.getOrNull()
+        val stored = runCatching { sessionContext.database.getData(holder, asEntity = true) }.getOrNull()
         val storedIds = stored?.let(declarations::edgesOf)?.mapNotNull { it.contentId }?.toSet().orEmpty()
         if (!storedIds.containsAll(missing)) {
             println("FreedContentResolver -> block $blockId is stale (its row moved on); dropping it")
             return Resolution.Dropped(dropBlocksNaming(queues, holderWire, missing, alwaysDrop = blockId))
         }
 
-        val edges = PendingBlockEdgeStore(executionContext).edgesOf(blockId).filter { it.contentId != null }
+        val edges = PendingBlockEdgeStore(sessionContext).edgesOf(blockId).filter { it.contentId != null }
         val propertyOf = edges.associate { it.contentId!! to it.propertyId }
         val repairable = missing.all { id ->
             val property = propertyOf[id] ?: return@all false
@@ -164,7 +164,7 @@ class FreedContentResolver(
         val dropped = dropBlocksNaming(queues, holderWire, freed, alwaysDrop = blockId)
         // ⚠⚠ SYNC_INGEST: no outbound tombstone. The refused block never reached the log, so no peer
         // holds this row, and a tombstone would only remove edges the relay never had.
-        runCatching { executionContext.deleteData(holder, origin = WriteOrigin.SYNC_INGEST) }
+        runCatching { sessionContext.deleteData(holder, origin = WriteOrigin.SYNC_INGEST) }
             .onFailure { println("FreedContentResolver -> could not delete the retired row: ${it.message}") }
         runCatching { notifyChangeLost(holder, row) }
             .onFailure { println("FreedContentResolver -> could not raise the change-lost notice: ${it.message}") }
@@ -181,10 +181,10 @@ class FreedContentResolver(
         ids: Set<String>,
         alwaysDrop: String,
     ): Set<String> {
-        val edgeStore = PendingBlockEdgeStore(executionContext)
+        val edgeStore = PendingBlockEdgeStore(sessionContext)
         val dropped = mutableSetOf<String>()
         for (queue in queues) {
-            val queued = executionContext.database.getArrayData(queue)?.toList().orEmpty().filterIsInstance<SyncBlock>()
+            val queued = sessionContext.database.getArrayData(queue)?.toList().orEmpty().filterIsInstance<SyncBlock>()
             for (candidate in queued) {
                 val id = candidate.blockId.get()
                 val names = id == alwaysDrop || (
@@ -192,10 +192,10 @@ class FreedContentResolver(
                         edgeStore.edgesOf(id).any { edge -> edge.contentId?.let(ids::contains) == true }
                     )
                 if (!names) continue
-                val dataId = executionContext.getDataId(candidate) ?: continue
-                executionContext.database.transaction {
-                    executionContext.database.removeFromArray(queue, dataId)
-                    executionContext.deleteRetiredBlock(candidate)
+                val dataId = sessionContext.getDataId(candidate) ?: continue
+                sessionContext.database.transaction {
+                    sessionContext.database.removeFromArray(queue, dataId)
+                    sessionContext.deleteRetiredBlock(candidate)
                 }
                 dropped += id
             }

@@ -55,13 +55,13 @@ class ListingNotificationSystemTest {
         val system = TestSystem.builder().build()
         try {
             val (host, joiner) = pairedPair(system)
-            val echoes = IngestProbe().also { host.executionContext.proxy.observerRegistry.add(it) }
+            val echoes = IngestProbe().also { host.sessionContext.proxy.observerRegistry.add(it) }
             val notified = RootListingProbe().also { it.attach(host) }
             // ⚠ Attached before the upload, like every probe here: the joiner ingests the host's file
             // exactly once, and nothing orders that ingest after the host's own echo — which lands
             // inside `upload` itself. A probe attached later can miss the one event it waits for, and
             // the wait below then runs out its timeout (seen under load).
-            val joinerSaw = IngestProbe().also { joiner.executionContext.proxy.observerRegistry.add(it) }
+            val joinerSaw = IngestProbe().also { joiner.sessionContext.proxy.observerRegistry.add(it) }
 
             assertTrue(upload(host, "own.txt") is TResult.Success)
             // ⚠ The host's own echo is no longer saved at all (`SyncProcessorOwnEchoTest`), so it cannot
@@ -104,7 +104,7 @@ class ListingNotificationSystemTest {
         val system = TestSystem.builder().build()
         try {
             val (host, joiner) = pairedPair(system)
-            val echoes = IngestProbe().also { host.executionContext.proxy.observerRegistry.add(it) }
+            val echoes = IngestProbe().also { host.sessionContext.proxy.observerRegistry.add(it) }
 
             // The joiner authors a file, and the host receives it — so the relay holds a block whose
             // HLC names the joiner. That is exactly the block a wiped joiner will replay. (The

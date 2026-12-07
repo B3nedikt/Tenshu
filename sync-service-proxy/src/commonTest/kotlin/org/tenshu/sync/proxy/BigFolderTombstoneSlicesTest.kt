@@ -121,14 +121,14 @@ class BigFolderTombstoneSlicesTest {
     private val serializer = BinarySerializer()
 
     private val registry = TombstoneRegistry(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         wireIdFor = WireIdResolver(syncManager)::ofOrNull,
         localEventHlc = { syncManager.hlcManager.tick() },
     )
 
     private val processor = SyncProcessor(
         wireIdResolver = WireIdResolver(syncManager),
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = crypto,
         tombstoneRegistry = registry,
@@ -149,10 +149,10 @@ class BigFolderTombstoneSlicesTest {
                 override fun emit(targetEntityId: DataId, targetEntityType: String, revokedDeviceId: String?): String? = null
             }
         }
-        testProxy.executionContext.initFileService(tombstoneEmitterHolder = holder)
+        testProxy.sessionContext.initFileService(tombstoneEmitterHolder = holder)
         // On the proxy's registry: the reaper deletes through the proxy caller, whose deletes reach
         // only that one.
-        testProxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
+        testProxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: org.tenshu.core.Data, origin: WriteOrigin) = Unit
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
                 if ((dataId as? DataId.StringDataId)?.type?.get() == File.ID) holds.fileDeleted()

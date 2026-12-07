@@ -231,7 +231,7 @@ class TenshuRealmDataClient(
      * An in-process op runs on **the caller's dispatcher** whenever a `withTask`
      * block is in scope: `LocalTaskExecutor.executeAsyncCancellable` opens its
      * evaluation scope with `coroutineScope { }` — which inherits the caller's
-     * context — and `ExecutionContext.execute` then dispatches the async impl
+     * context — and `SessionContext.execute` then dispatches the async impl
      * with `evaluationScope.async { }`. Called straight from `viewModelScope`
      * that resolves to **Main**, so wrapping the op in a task to protect it
      * silently cancels out the async implementation and puts the whole reset

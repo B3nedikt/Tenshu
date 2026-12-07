@@ -143,9 +143,9 @@ werden synchronisiert, und Dateien, die du dort löschst, landen in Drive im Ord
   {source: AGENTS.md | House Rule 1: Das Relay sieht nur Chiffretext}
 - **Auch Datei- und Ordnernamen werden verschlüsselt.** Einige Fakten, die der Server zum
   Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und
-  wann sie synchronisieren. Wie deine Dateien heißen oder was in ihnen steht, sieht er nicht. Eine
-  Ausnahme: Wenn du eine Datei per Link teilst, speichert der Server Name, Typ und Größe dieser
-  Datei mit ihr, weil die Person, mit der du sie teilst, sie ohnehin sieht. {source: docs/sync/threat-model.md | Bedrohungsmodell, Asset A6 (Metadaten), T-T-07 und T-S-02 (Freigabelinks)}
+  wann sie synchronisieren. Wie deine Dateien heißen oder was in ihnen steht, sieht er nicht. Wenn
+  du eine Datei per Link teilst, kann der Server die Größe der Datei erkennen, aber nicht ihren
+  Namen oder Typ: Die sind mit dem eigenen Schlüssel des Links verschlüsselt. {source: docs/sync/threat-model.md | Bedrohungsmodell, Asset A6 (Metadaten), T-T-07 und T-S-02 (Freigabelinks)}
 - **Ein Freigabelink trägt seinen eigenen Schlüssel.** Der Schlüssel ist der Teil des Links nach
   `#k=`. Dein Browser sendet diesen Teil nie an unseren Server, deshalb kann der Server die Datei
   ausliefern, sie aber nicht öffnen. Jeder mit dem Link kann die Datei ansehen, bis du ihn
@@ -153,8 +153,8 @@ werden synchronisiert, und Dateien, die du dort löschst, landen in Drive im Ord
   {source: docs/file-sharing.md | Dateifreigabe: was das Relay sieht und was Widerrufen bewirkt}
 - **Wenn du einen Freigabelink löschst, löscht der Server, was er dazu speichert.** Öffne
   **Freigegeben**, dann **Meine Freigaben**, und tippe beim Link auf **Widerrufen**. Der Link
-  funktioniert sofort nicht mehr, und die Tenshu-Server löschen Name, Typ und Größe der Datei sowie
-  ihre verschlüsselte Kopie 30 Tage später. Ein abgelaufener Link wird genauso gelöscht. {source: docs/file-sharing.md | Dateifreigabe: was das Relay sieht und was Widerrufen bewirkt}
+  funktioniert sofort nicht mehr, und die Tenshu-Server löschen den Eintrag des Links und die
+  verschlüsselte Kopie der Datei 30 Tage später. Ein abgelaufener Link wird genauso gelöscht. {source: docs/file-sharing.md | Dateifreigabe: was das Relay sieht und was Widerrufen bewirkt}
 - **Ohne Speicherplan verlässt nichts dein Gerät.** Drive funktioniert auf einem einzelnen Gerät
   ohne Konto. Deine Dateien gehen erst an die Server von Tenshu, verschlüsselt, wenn du die
   Synchronisierung einschaltest.

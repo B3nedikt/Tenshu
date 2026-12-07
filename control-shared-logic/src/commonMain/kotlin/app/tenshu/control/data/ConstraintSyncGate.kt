@@ -21,7 +21,7 @@ import org.tenshu.sync.common.SyncGate
  * (the resolver) and the sync proxy wiring. The `SyncScheduler` itself stays
  * preference-agnostic; the binding happens here at the DI layer.
  *
- * [scope] should be the session's `ExecutionContext.sessionScope` so the
+ * [scope] should be the session's `SessionContext.sessionScope` so the
  * constraint collector is cancelled with the session rather than leaking onto
  * a detached dispatcher (see the "Proxy Background Lifecycle" tech-debt entry).
  */

@@ -2,7 +2,7 @@ package org.tenshu.identity.proxy.executor
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -19,19 +19,19 @@ internal class DismissEndedShareImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val realmId: TString = params.read(DismissEndedShare.Params.REALM_ID)
-        val rowId = DataId.StringDataId.create(executionContext.context, EndedShare.ID, realmId.get())
-        val row = executionContext.database.getData(rowId) as? EndedShare
+        val rowId = DataId.StringDataId.create(sessionContext.context, EndedShare.ID, realmId.get())
+        val row = sessionContext.database.getData(rowId) as? EndedShare
         if (row?.cleanedUp?.get() == true && !row.dismissed.get()) {
-            executionContext.saveData(
+            sessionContext.saveData(
                 EndedShare.create(
-                    executionContext.context,
+                    sessionContext.context,
                     realmId = row.realmId.get(),
                     name = row.name.get(),
                     reason = row.reason.get(),

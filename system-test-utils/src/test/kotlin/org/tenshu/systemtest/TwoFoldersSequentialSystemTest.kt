@@ -7,7 +7,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.search
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.equalTo
@@ -83,11 +83,11 @@ class TwoFoldersSequentialSystemTest {
                     .createFolder(folderA) is TResult.Success
             )
             system.advanceUntil(timeout = 20.seconds) {
-                folderA in joiner.executionContext.rootFilePaths()
+                folderA in joiner.sessionContext.rootFilePaths()
             }
             assertTrue(
-                folderA in joiner.executionContext.rootFilePaths(),
-                "After first folder, joiner should see /A; got ${joiner.executionContext.rootFilePaths()}"
+                folderA in joiner.sessionContext.rootFilePaths(),
+                "After first folder, joiner should see /A; got ${joiner.sessionContext.rootFilePaths()}"
             )
 
             // ---- Phase 2: host creates /B. Joiner sees BOTH /A and /B. ----
@@ -97,10 +97,10 @@ class TwoFoldersSequentialSystemTest {
                     .createFolder(folderB) is TResult.Success
             )
             system.advanceUntil(timeout = 20.seconds) {
-                joiner.executionContext.rootFilePaths().containsAll(setOf(folderA, folderB))
+                joiner.sessionContext.rootFilePaths().containsAll(setOf(folderA, folderB))
             }
 
-            val joinerPathsAfterB = joiner.executionContext.rootFilePaths()
+            val joinerPathsAfterB = joiner.sessionContext.rootFilePaths()
             assertTrue(
                 folderA in joinerPathsAfterB,
                 "After second folder, joiner should STILL see /A; got $joinerPathsAfterB"
@@ -117,11 +117,11 @@ class TwoFoldersSequentialSystemTest {
                     .createFolder(folderC) is TResult.Success
             )
             system.advanceUntil(timeout = 20.seconds) {
-                joiner.executionContext.rootFilePaths()
+                joiner.sessionContext.rootFilePaths()
                     .containsAll(setOf(folderA, folderB, folderC))
             }
 
-            val joinerPathsAfterC = joiner.executionContext.rootFilePaths()
+            val joinerPathsAfterC = joiner.sessionContext.rootFilePaths()
             assertTrue(
                 joinerPathsAfterC.containsAll(setOf(folderA, folderB, folderC)),
                 "After third folder, joiner should see /A, /B, /C; got $joinerPathsAfterC"
@@ -145,7 +145,7 @@ class TwoFoldersSequentialSystemTest {
         }
     }
 
-    private fun ExecutionContext.rootFilePaths(): Set<String> {
+    private fun SessionContext.rootFilePaths(): Set<String> {
         val rootId = DataId.StringDataId.create(type = File.ID, keyValue = "/")
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(

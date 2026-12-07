@@ -6,7 +6,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -28,7 +28,7 @@ internal class CreateContactInviteImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -40,21 +40,21 @@ internal class CreateContactInviteImplementation(
         val keyPair = components.identityKeyPair()
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Identity key (A13) unavailable — unlock this device to create an invite.",
                 )
             )
 
         val link = InviteLinkPayload.mint(keyPair.publicKey)
-        val now = executionContext.context.clock().nowEpochMillis()
+        val now = sessionContext.context.clock().nowEpochMillis()
         val expiresAt = components.relayClient.registerInvite(
             inviteId = link.inviteIdHex,
             expiresAtMillis = now + ContactInvite.DEFAULT_TTL_MILLIS,
         )
 
-        executionContext.saveData(
+        sessionContext.saveData(
             ContactInvite.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 inviteId = link.inviteIdHex,
                 secretHash = link.secretHashHex(),
                 status = ContactInvite.Status.PENDING,
@@ -65,6 +65,6 @@ internal class CreateContactInviteImplementation(
             )
         )
 
-        return link.toMessagingLink().toTString(executionContext.context) as T
+        return link.toMessagingLink().toTString(sessionContext.context) as T
     }
 }

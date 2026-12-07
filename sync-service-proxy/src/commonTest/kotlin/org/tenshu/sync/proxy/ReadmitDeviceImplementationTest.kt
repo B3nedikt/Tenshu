@@ -66,8 +66,8 @@ class ReadmitDeviceImplementationTest {
             publicKey = publicKey,
             isAuthorized = true,
         )
-        testProxy.executionContext.saveData(device)
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.saveData(device)
+        testProxy.sessionContext.database.addToArray(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = testProxy.tContext,
@@ -82,7 +82,7 @@ class ReadmitDeviceImplementationTest {
     }
 
     private suspend fun readmit(deviceId: String) = impl().execute<Data>(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         operationContext = null,
         implementationFactory = { null },
         caller = null,

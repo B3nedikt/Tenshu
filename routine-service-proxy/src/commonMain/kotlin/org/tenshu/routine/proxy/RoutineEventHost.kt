@@ -4,7 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.routine.common.engine.RosterDevice
 
@@ -23,7 +23,7 @@ import org.tenshu.routine.common.engine.RosterDevice
  */
 class RoutineEventHost(
     private val scope: CoroutineScope,
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val implementationFactory: OperationImplementationFactory,
     private val source: LocalDeviceEventSource,
     private val nowEpochMs: () -> Long,
@@ -59,7 +59,7 @@ class RoutineEventHost(
     }
 
     private fun engine() = RoutineEngineFactory.create(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         implementationFactory = implementationFactory,
         nowEpochMs = nowEpochMs,
         thisDeviceId = thisDeviceId,

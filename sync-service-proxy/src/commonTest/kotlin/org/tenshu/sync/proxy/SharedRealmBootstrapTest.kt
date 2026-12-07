@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -55,7 +55,7 @@ class SharedRealmBootstrapTest {
         syncManager.initialize(phrase)
         val personalOwner = syncManager.currentOwnerId!!
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Nothing here steps or waits on the loops, so they are never started — a loop that
@@ -69,7 +69,7 @@ class SharedRealmBootstrapTest {
         val relay = MockSyncRelay(proxy.tContext)
 
         val bootstrapper = SharedRealmBootstrapper(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             relay = relay,
@@ -90,7 +90,7 @@ class SharedRealmBootstrapTest {
             type = SharedRealmMembership.ID,
             keyValue = realm.ownerId,
         )
-        val membership = proxy.executionContext.database.getData(membershipId) as? SharedRealmMembership
+        val membership = proxy.sessionContext.database.getData(membershipId) as? SharedRealmMembership
         assertNotNull(membership, "self-join saved a SharedRealmMembership row")
         assertEquals(SharedRealmMembership.Role.OWNER, membership.role.get())
 
@@ -147,7 +147,7 @@ class SharedRealmBootstrapTest {
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -155,14 +155,14 @@ class SharedRealmBootstrapTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return ChangesResponse.create(
-                executionContext.context, emptyList(), emptyList(), 0L
+                sessionContext.context, emptyList(), emptyList(), 0L
             ) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -170,7 +170,7 @@ class SharedRealmBootstrapTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return TombstonesResponse.create(
-                executionContext.context, emptyList(), 0L
+                sessionContext.context, emptyList(), 0L
             ) as T
         }
     }
@@ -189,7 +189,7 @@ class SharedRealmBootstrapTest {
         val crypto = proxy.tContext.syncCryptoManager()
         val syncManager = SyncManagerImpl(cryptoManager = crypto, storageDelegate = InMemorySecureStorageDelegate(), context = proxy.tContext)
         syncManager.initialize(phrase)
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler,
         )
         val asked = mutableListOf<String>()
@@ -199,11 +199,11 @@ class SharedRealmBootstrapTest {
                 realmId, "p", org.tenshu.core.common.entitlement.StorageTiers.sharedRealmAllowance(bytes), 0L, Long.MAX_VALUE, ByteArray(64),
             )
         }
-        val entitlements = SharedRealmEntitlements(issuer, nowMs = { 1_000L }).also { it.bind(proxy.executionContext) }
+        val entitlements = SharedRealmEntitlements(issuer, nowMs = { 1_000L }).also { it.bind(proxy.sessionContext) }
         components.realmRegistry.sharedRealmEntitlements = entitlements
 
         val realm = SharedRealmBootstrapper(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             relay = MockSyncRelay(proxy.tContext),
@@ -227,7 +227,7 @@ class SharedRealmBootstrapTest {
         val crypto = proxy.tContext.syncCryptoManager()
         val syncManager = SyncManagerImpl(cryptoManager = crypto, storageDelegate = InMemorySecureStorageDelegate(), context = proxy.tContext)
         syncManager.initialize(phrase)
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler,
         )
         var down = true
@@ -238,11 +238,11 @@ class SharedRealmBootstrapTest {
                 realmId, "p", org.tenshu.core.common.entitlement.StorageTiers.sharedRealmAllowance(bytes), 0L, Long.MAX_VALUE, ByteArray(64),
             )
         }
-        val entitlements = SharedRealmEntitlements(issuer, nowMs = { 1_000L }).also { it.bind(proxy.executionContext) }
+        val entitlements = SharedRealmEntitlements(issuer, nowMs = { 1_000L }).also { it.bind(proxy.sessionContext) }
         components.realmRegistry.sharedRealmEntitlements = entitlements
 
         val realm = SharedRealmBootstrapper(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             relay = MockSyncRelay(proxy.tContext),

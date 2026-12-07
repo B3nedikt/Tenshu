@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
 // underlying IndexedDB also persists across test runs, so tests use unique
 // folder paths (timestamp-suffixed) to stay independent of stale state.
 //
-// Extends [SdkRuntimeTest]: these file ops build the executionContext and start
+// Extends [SdkRuntimeTest]: these file ops build the sessionContext and start
 // the SyncScheduler, which — when the runtime booted sync-enabled from a prior
 // run's persisted RECOVERY_PHRASE — would otherwise construct the relay under the
 // production default before any configure(). The base pins the relay sink first.

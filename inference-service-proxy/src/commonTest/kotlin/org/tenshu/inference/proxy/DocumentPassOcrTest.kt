@@ -64,7 +64,7 @@ class DocumentPassOcrTest {
             isEntity = true,
             elementSchemaId = AmountMention.ID,
         )
-        return executionContext.getArrayData(ref)?.toList().orEmpty().map { row ->
+        return sessionContext.getArrayData(ref)?.toList().orEmpty().map { row ->
             (row as org.tenshu.core.entity.Entity<*>).getFieldValue<org.tenshu.core.TString>(AmountMention.Fields.LINE).get()
         }
     }
@@ -75,7 +75,7 @@ class DocumentPassOcrTest {
         put("/typed.pdf", "typed", DocumentText.Extracted("Invoice\nTotal due  12.00 EUR", FileTextMatch.Sources.TEXT_LAYER))
     }
 
-    private fun TestProxy.rows(relation: String, schema: String) = executionContext.getArrayData(
+    private fun TestProxy.rows(relation: String, schema: String) = sessionContext.getArrayData(
         ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(context = tContext, type = TList.ID, relationId = relation),
             isEntity = true,
@@ -96,7 +96,7 @@ class DocumentPassOcrTest {
         val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
         val index = InMemoryTextIndex()
 
-        val result = indexer(index).index(proxy.executionContext, library().completeWalk(ocrStamp))
+        val result = indexer(index).index(proxy.sessionContext, library().completeWalk(ocrStamp))
 
         assertEquals(2, result.indexed)
         assertEquals(listOf("scan"), index.find("Gesamtbetrag"))
@@ -111,7 +111,7 @@ class DocumentPassOcrTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val index = InMemoryTextIndex()
 
-        val result = indexer(index).index(proxy.executionContext, library().completeWalk(ocrStamp))
+        val result = indexer(index).index(proxy.sessionContext, library().completeWalk(ocrStamp))
 
         assertEquals(1, result.indexed)
         assertEquals(1, result.skippedNoConsent)
@@ -132,7 +132,7 @@ class DocumentPassOcrTest {
             onRead = { path -> if (path == "/scan.pdf") proxy.write(ocrCapability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE) }
         }
 
-        indexer(index).index(proxy.executionContext, library.completeWalk(ocrStamp))
+        indexer(index).index(proxy.sessionContext, library.completeWalk(ocrStamp))
 
         assertEquals(emptyList(), index.contentIdsFrom(FileTextMatch.Sources.OCR))
     }
@@ -143,7 +143,7 @@ class DocumentPassOcrTest {
         val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
         val index = InMemoryTextIndex()
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library().completeWalk(ocrStamp))
+        indexer.index(proxy.sessionContext, library().completeWalk(ocrStamp))
         val mentionsBefore = proxy.mentionLines()
 
         proxy.write(ocrCapability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
@@ -152,14 +152,14 @@ class DocumentPassOcrTest {
             put("/scan.pdf", "scan", DocumentText.Extracted("", FileTextMatch.Sources.TEXT_LAYER))
             put("/typed.pdf", "typed", DocumentText.Extracted("Invoice\nTotal due  12.00 EUR", FileTextMatch.Sources.TEXT_LAYER))
         }
-        assertTrue(indexer.hasWork(proxy.executionContext))
+        assertTrue(indexer.hasWork(proxy.sessionContext))
 
         assertEquals(emptyList(), index.find("Gesamtbetrag"), "the readiness check deletes it before any pass")
         assertEquals(listOf("/scan.pdf"), index.pathsOf("scan"))
         assertEquals(listOf("typed"), index.find("Invoice"))
         assertEquals(mentionsBefore, proxy.mentionLines())
 
-        val after = indexer.index(proxy.executionContext, plain.completeWalk(ExtractorStamp("pdfTextLayer", 2)))
+        val after = indexer.index(proxy.sessionContext, plain.completeWalk(ExtractorStamp("pdfTextLayer", 2)))
         assertEquals(1, after.empty)
         assertTrue(after.completed)
     }
@@ -170,12 +170,12 @@ class DocumentPassOcrTest {
         val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
         val index = InMemoryTextIndex()
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library().completeWalk(ocrStamp))
+        indexer.index(proxy.sessionContext, library().completeWalk(ocrStamp))
         assertTrue(proxy.mentionLines().any { "45,90" in it })
 
         proxy.write(ocrCapability.realmConsent, false)
         // ⚠ The same library: an empty complete walk would forget the typed document as gone.
-        val result = indexer.index(proxy.executionContext, library().partialWalk())
+        val result = indexer.index(proxy.sessionContext, library().partialWalk())
 
         assertTrue(result.mentions.deleted > 0)
         assertFalse(proxy.mentionLines().any { "45,90" in it }, "${proxy.mentionLines()}")
@@ -190,16 +190,16 @@ class DocumentPassOcrTest {
         val index = InMemoryTextIndex()
         val emitter = Emitter()
         val indexer = indexer(index, emitter)
-        indexer.index(proxy.executionContext, library().completeWalk(ocrStamp))
+        indexer.index(proxy.sessionContext, library().completeWalk(ocrStamp))
 
         proxy.write(ocrCapability.realmConsent, false)
         emitter.answer = false
-        indexer.hasWork(proxy.executionContext)
+        indexer.hasWork(proxy.sessionContext)
         assertEquals(emptyList(), index.contentIdsFrom(FileTextMatch.Sources.OCR))
         assertTrue(proxy.mentionLines().any { "45,90" in it })
 
         emitter.answer = true
-        indexer.hasWork(proxy.executionContext)
+        indexer.hasWork(proxy.sessionContext)
         assertFalse(proxy.mentionLines().any { "45,90" in it }, "${proxy.mentionLines()}")
     }
 
@@ -212,17 +212,17 @@ class DocumentPassOcrTest {
         val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
         val index = InMemoryTextIndex()
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library().completeWalk(ocrStamp))
+        indexer.index(proxy.sessionContext, library().completeWalk(ocrStamp))
         assertTrue(proxy.mentionProducers().any { it.endsWith(AmountMentionWriter.FROM_PIXELS) }, "${proxy.mentionProducers()}")
 
         proxy.write(ocrCapability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
-        indexer.hasWork(proxy.executionContext)
+        indexer.hasWork(proxy.sessionContext)
         assertEquals(emptyList(), index.contentIdsFrom(FileTextMatch.Sources.OCR))
         assertTrue(proxy.mentionLines().any { "45,90" in it }, "a device-only off keeps the realm's rows")
 
         proxy.write(ocrCapability.realmConsent, false)
         // Another device, with an index that never held a scan.
-        indexer(InMemoryTextIndex()).hasWork(proxy.executionContext)
+        indexer(InMemoryTextIndex()).hasWork(proxy.sessionContext)
 
         assertFalse(proxy.mentionLines().any { "45,90" in it }, "${proxy.mentionLines()}")
         assertTrue(proxy.mentionLines().any { "12.00" in it }, "${proxy.mentionLines()}")
@@ -248,13 +248,13 @@ class DocumentPassOcrTest {
                 ),
             )
         }
-        indexer.index(proxy.executionContext, mixed.completeWalk(ocrStamp))
+        indexer.index(proxy.sessionContext, mixed.completeWalk(ocrStamp))
         assertEquals(listOf("mixed"), index.find("Kassenbon"))
         assertFalse(proxy.mentionLines().any { "9,99" in it }, "${proxy.mentionLines()}")
         assertTrue(proxy.mentionProducers().none { it.endsWith(AmountMentionWriter.FROM_PIXELS) }, "${proxy.mentionProducers()}")
 
         proxy.write(ocrCapability.realmConsent, false)
-        indexer.hasWork(proxy.executionContext)
+        indexer.hasWork(proxy.sessionContext)
 
         assertTrue(proxy.mentionLines().any { "12.00" in it }, "${proxy.mentionLines()}")
     }
@@ -265,7 +265,7 @@ class DocumentPassOcrTest {
         val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
         val index = InMemoryTextIndex()
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library().completeWalk(ocrStamp))
+        indexer.index(proxy.sessionContext, library().completeWalk(ocrStamp))
         proxy.write(ocrCapability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
 
         val during = FakeLibrary().apply {
@@ -273,11 +273,11 @@ class DocumentPassOcrTest {
             // ⚠ The pass deleted the OCR text before its first read: written back here, the check must leave it.
             onRead = {
                 index.put(index.generation(), "scan", ocrStamp, "Gesamtbetrag", FileTextMatch.Sources.OCR, truncated = false)
-                indexer.hasWork(proxy.executionContext)
+                indexer.hasWork(proxy.sessionContext)
                 assertEquals(listOf("scan"), index.contentIdsFrom(FileTextMatch.Sources.OCR))
             }
         }
-        val pass = indexer.index(proxy.executionContext, during.partialWalk())
+        val pass = indexer.index(proxy.sessionContext, during.partialWalk())
         assertEquals(1, pass.indexed, "$pass")
     }
 
@@ -288,7 +288,7 @@ class DocumentPassOcrTest {
         val index = InMemoryTextIndex()
         index.put(index.generation(), "scan", ocrStamp, "Gesamtbetrag 45,90 EUR", FileTextMatch.Sources.OCR, truncated = false)
 
-        indexer(index).hasWork(proxy.executionContext)
+        indexer(index).hasWork(proxy.sessionContext)
 
         assertEquals(listOf("scan"), index.contentIdsFrom(FileTextMatch.Sources.OCR))
     }
@@ -326,7 +326,7 @@ class DocumentPassOcrTest {
             put("/holiday.jpg", "holiday", photo("SALE\nSandals  19,99 EUR"))
         }
 
-        indexer(index).index(proxy.executionContext, photos.completeWalk(ExtractorStamp("imageOcr-fake1", 1)))
+        indexer(index).index(proxy.sessionContext, photos.completeWalk(ExtractorStamp("imageOcr-fake1", 1)))
 
         assertEquals(listOf("holiday"), index.find("Sandals"))
         assertFalse(proxy.mentionLines().any { "19,99" in it }, "${proxy.mentionLines()}")
@@ -342,13 +342,13 @@ class DocumentPassOcrTest {
         val index = InMemoryTextIndex()
         val indexer = indexer(index)
         indexer.index(
-            proxy.executionContext,
+            proxy.sessionContext,
             FakeLibrary().apply { put("/r.jpg", "r", photo("Summe  3,80 EUR")) }.completeWalk(ExtractorStamp("imageOcr-fake1", 1)),
         )
         assertTrue(proxy.mentionLines().any { "3,80" in it })
 
         indexer.index(
-            proxy.executionContext,
+            proxy.sessionContext,
             FakeLibrary().apply { put("/r.jpg", "r", photo("Cappuccino  3,80 EUR")) }.completeWalk(ExtractorStamp("imageOcr-fake2", 1)),
         )
 
@@ -369,16 +369,16 @@ class DocumentPassOcrTest {
             put("/receipt.jpg", "receipt", photo("Summe  3,80 EUR"))
             put("/typed.pdf", "typed", DocumentText.Extracted("Invoice\nTotal due  12.00 EUR", FileTextMatch.Sources.TEXT_LAYER))
         }
-        indexer.index(proxy.executionContext, photos.completeWalk(ExtractorStamp("imageOcr-fake1", 1)))
+        indexer.index(proxy.sessionContext, photos.completeWalk(ExtractorStamp("imageOcr-fake1", 1)))
         proxy.write(ocrCapability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
-        indexer.hasWork(proxy.executionContext)
+        indexer.hasWork(proxy.sessionContext)
         assertTrue(proxy.mentionLines().any { "3,80" in it }, "a device-only off keeps the realm's rows")
 
         // The image is deleted; the walk without OCR never listed it anyway.
         val plain = FakeLibrary().apply {
             put("/typed.pdf", "typed", DocumentText.Extracted("Invoice\nTotal due  12.00 EUR", FileTextMatch.Sources.TEXT_LAYER))
         }
-        indexer.index(proxy.executionContext, plain.completeWalk(ExtractorStamp("pdfTextLayer", 2)))
+        indexer.index(proxy.sessionContext, plain.completeWalk(ExtractorStamp("pdfTextLayer", 2)))
 
         assertFalse(proxy.mentionLines().any { "3,80" in it }, "${proxy.mentionLines()}")
         assertTrue(proxy.mentionLines().any { "12.00" in it }, "${proxy.mentionLines()}")

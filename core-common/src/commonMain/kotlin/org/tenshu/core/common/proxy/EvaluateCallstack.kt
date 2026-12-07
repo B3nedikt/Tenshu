@@ -54,7 +54,7 @@ import org.tenshu.core.trait.isStream
  * `TResult.Failure(error)` payload the wire still ships.
  */
 fun evaluateCallstack(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     contextData: Any? = null,
     callstack: List<Data>,
     allowDeferring: Boolean = true
@@ -70,7 +70,7 @@ fun evaluateCallstack(
             // If deferring is not allowed, we must evaluate the existing stack first
             if (opContext.executionStack.isNotEmpty()) {
                 val resultData = evaluateCallstack(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     contextData = when (currentData) {
                         is ArrayDatabaseReference -> currentData.copy(executionStack = emptyList())
                         is EntityDatabaseReference -> currentData.copy(executionStack = emptyList())
@@ -95,7 +95,7 @@ fun evaluateCallstack(
     while (callstackList.isNotEmpty()) {
         // A cancellable read stops between steps — and, because a filter evaluates its predicate
         // through here, between rows of a filter walk. Null (no check) for every other request.
-        executionContext.requestCancellation?.checkpoint()
+        sessionContext.requestCancellation?.checkpoint()
         val protocol = callstackList.removeAt(0)
         val remaining = callstackList.toList()
 
@@ -106,7 +106,7 @@ fun evaluateCallstack(
         // deferral `when`-arms below. (An *unused* deferred field is never made
         // the chain head, so it is never resolved — that is the over-fetch win.)
         if (currentData is CompositeDatabaseReference) {
-            currentData = executionContext.getComposite(currentData as CompositeDatabaseReference)
+            currentData = sessionContext.getComposite(currentData as CompositeDatabaseReference)
         }
 
         if (protocol is Operation) {
@@ -139,7 +139,7 @@ fun evaluateCallstack(
                     val nextOps = callstackList.toList()
                     val projection = nextOps.firstOrNull()
                         ?.let { captureProjection(it, nextOps.drop(1)) }
-                    currentData = executionContext.getArrayDataWindow(
+                    currentData = sessionContext.getArrayDataWindow(
                         reference = currentData as ArrayDatabaseReference,
                         projection = projection,
                         offset = fold.offset,
@@ -159,11 +159,11 @@ fun evaluateCallstack(
                 operationContext.executionStack.isEmpty() &&
                 protocol.id == Count.ID
             ) {
-                val hashes = executionContext.getArrayMemberHashes(
+                val hashes = sessionContext.getArrayMemberHashes(
                     currentData as ArrayDatabaseReference
                 )
                 if (hashes != null) {
-                    currentData = hashes.size.toTInteger(executionContext.context)
+                    currentData = hashes.size.toTInteger(sessionContext.context)
                     continue
                 }
             }
@@ -183,7 +183,7 @@ fun evaluateCallstack(
                 remaining.none { (it as? Operation)?.isStream() == true }
             ) {
                 val byKey = trySearchByKey(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     reference = currentData as ArrayDatabaseReference,
                     searchOp = protocol,
                     projection = captureProjection(protocol, remaining),
@@ -214,7 +214,7 @@ fun evaluateCallstack(
             ) {
                 val run = foldSortByRun(protocol, remaining)
                 val fused = tryOrderedWindowFusion(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     reference = currentData as ArrayDatabaseReference,
                     sortOp = run.op,
                     remaining = remaining.drop(run.consumedFromRemaining),
@@ -243,7 +243,7 @@ fun evaluateCallstack(
                 remaining.none { (it as? Operation)?.isStream() == true }
             ) {
                 val fused = tryFilteredOrderedWindowFusion(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     reference = currentData as ArrayDatabaseReference,
                     first = protocol,
                     remaining = remaining,
@@ -265,7 +265,7 @@ fun evaluateCallstack(
 
                 if (remaining.isNotEmpty()) {
                     return evaluateCallstack(
-                        executionContext,
+                        sessionContext,
                         deferred,
                         remaining,
                         allowDeferring
@@ -281,7 +281,7 @@ fun evaluateCallstack(
             // We MUST evaluate the deferred stack first unless it's a stream operation.
             if (operationContext != null && !isStreamOp) {
                 val resultData = evaluateCallstack(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     contextData = when (currentData) {
                         is ArrayDatabaseReference -> currentData.copy(executionStack = emptyList())
                         is EntityDatabaseReference -> currentData.copy(executionStack = emptyList())
@@ -302,7 +302,7 @@ fun evaluateCallstack(
             // Ensure we have real data if we are not deferring anymore
             // UNLESS it's a stream operation which wants the reference.
             if (currentData is ArrayDatabaseReference && !isStreamOp) {
-                currentData = executionContext.getArrayData(
+                currentData = sessionContext.getArrayData(
                     currentData as ArrayDatabaseReference,
                     captureProjection(protocol, remaining),
                 )
@@ -312,7 +312,7 @@ fun evaluateCallstack(
             if (currentData is Sequence<*> && !isStreamOp) {
                 @Suppress("UNCHECKED_CAST")
                 currentData =
-                    (currentData as Sequence<Data>).toList().toTList(executionContext.context)
+                    (currentData as Sequence<Data>).toList().toTList(sessionContext.context)
             }
 
             // Phase 5.6 of `docs/adr/0009-operation-schema-typing.md` + Phase 3.1 of
@@ -321,7 +321,7 @@ fun evaluateCallstack(
             // descending into [GenericType] params so `TList<File>` vs `TList<Folder>`
             // is caught (today's check only saw `TList`). [TypeVariable] in expected
             // accepts any actual type — variance / bound enforcement still deferred.
-            checkReceiverCompatibility(protocol, currentData, executionContext)
+            checkReceiverCompatibility(protocol, currentData, sessionContext)
 
             // Phase 2 of `docs/proposals/core-error-channel.md` (the §3.0 structural
             // lift): every required schema-declared param must be present in
@@ -331,11 +331,11 @@ fun evaluateCallstack(
             // reaching here. `params.require(KEY)` in impl bodies is gone (Phase 2
             // mechanical replacement); impls now `params.read<T>(KEY)` against a
             // dispatcher-guaranteed-present, dispatcher-type-checked map.
-            checkRequiredParameters(protocol, params, executionContext)
+            checkRequiredParameters(protocol, params, sessionContext)
 
             // `Data?`, not `Data` — a void op resolves the type argument to `null`, and a
             // non-null pin makes Kotlin/Native emit a checked downcast that throws NPE.
-            val resultData = executionContext.execute<Data?>(
+            val resultData = sessionContext.execute<Data?>(
                 operationId = protocol.id,
                 caller = currentData,
                 params = params,
@@ -368,7 +368,7 @@ fun evaluateCallstack(
                 }
 
                 return evaluateCallstack(
-                    executionContext,
+                    sessionContext,
                     deferred,
                     remaining,
                     allowDeferring
@@ -379,7 +379,7 @@ fun evaluateCallstack(
             // mirroring the Operation branch.
             if (operationContext != null && operationContext.executionStack.isNotEmpty()) {
                 val resultData = evaluateCallstack(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     contextData = when (currentData) {
                         is ArrayDatabaseReference -> currentData.copy(executionStack = emptyList())
                         is EntityDatabaseReference -> currentData.copy(executionStack = emptyList())
@@ -398,7 +398,7 @@ fun evaluateCallstack(
             }
 
             if (currentData is ArrayDatabaseReference) {
-                currentData = executionContext.getArrayData(
+                currentData = sessionContext.getArrayData(
                     currentData,
                     captureProjection(protocol, remaining),
                 )
@@ -406,10 +406,10 @@ fun evaluateCallstack(
             if (currentData is Sequence<*>) {
                 @Suppress("UNCHECKED_CAST")
                 currentData =
-                    (currentData as Sequence<Data>).toList().toTList(executionContext.context)
+                    (currentData as Sequence<Data>).toList().toTList(sessionContext.context)
             }
 
-            currentData = resolveReference(protocol, currentData, executionContext)
+            currentData = resolveReference(protocol, currentData, sessionContext)
             continue
         }
 
@@ -423,16 +423,16 @@ fun evaluateCallstack(
 
     // Final Materialization (Sync)
     if (currentData is ArrayDatabaseReference) {
-        currentData = executionContext.getArrayData(currentData)
+        currentData = sessionContext.getArrayData(currentData)
     }
     if (currentData is CompositeDatabaseReference) {
-        currentData = executionContext.getComposite(currentData)
+        currentData = sessionContext.getComposite(currentData)
     }
 
     @Suppress("UNCHECKED_CAST")
     return when (currentData) {
         is Sequence<*> -> (currentData as Sequence<Data>).toList()
-            .toTList(executionContext.context)
+            .toTList(sessionContext.context)
 
         is Data -> currentData
         null -> null
@@ -462,9 +462,9 @@ fun evaluateCallstack(
 private fun checkRequiredParameters(
     protocol: Operation,
     params: Map<String, Data>,
-    executionContext: ExecutionContext
+    sessionContext: SessionContext
 ) {
-    val schema = executionContext.context.schemaProvider().getSchema(protocol.id)
+    val schema = sessionContext.context.schemaProvider().getSchema(protocol.id)
         as? OperationSchema ?: return
     for (field in schema.params.toList()) {
         if (field.isOptional.get()) continue
@@ -500,19 +500,19 @@ private fun checkRequiredParameters(
 private fun checkReceiverCompatibility(
     protocol: Operation,
     currentData: Any?,
-    executionContext: ExecutionContext
+    sessionContext: SessionContext
 ) {
-    val schema = executionContext.context.schemaProvider().getSchema(protocol.id)
+    val schema = sessionContext.context.schemaProvider().getSchema(protocol.id)
         as? OperationSchema
         ?: return
     val expected = schema.receiver ?: return
-    val actual = actualReceiverType(currentData, executionContext) ?: return
+    val actual = actualReceiverType(currentData, sessionContext) ?: return
 
     if (matchesReceiver(expected, actual)) return
 
     throw TenshuException(
         InvalidCallerError.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             message = "Operation '${protocol.id}' expected receiver of type " +
                     "'${describeType(expected)}' but got '${describeType(actual)}'."
         )
@@ -527,8 +527,8 @@ private fun checkReceiverCompatibility(
  * entity references don't carry parameterisation today — they yield an unparameterised
  * [Type], which the walker treats as a base-schema-only constraint.
  */
-private fun actualReceiverType(currentData: Any?, executionContext: ExecutionContext): Type? {
-    val schemaProvider = executionContext.context.schemaProvider()
+private fun actualReceiverType(currentData: Any?, sessionContext: SessionContext): Type? {
+    val schemaProvider = sessionContext.context.schemaProvider()
     return when (currentData) {
         null -> null
         is ArrayDatabaseReference -> {
@@ -538,7 +538,7 @@ private fun actualReceiverType(currentData: Any?, executionContext: ExecutionCon
                 val elementSchema = schemaProvider.getSchema(elementId) ?: return null
                 listOf(
                     TypeParameter.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         type = elementSchema.toType(),
                         variance = Variance.Invariant,
                     )
@@ -546,7 +546,7 @@ private fun actualReceiverType(currentData: Any?, executionContext: ExecutionCon
             } else {
                 emptyList()
             }
-            Type.create(executionContext.context, baseSchema = listSchema, params = params)
+            Type.create(sessionContext.context, baseSchema = listSchema, params = params)
         }
         is EntityDatabaseReference ->
             schemaProvider.getSchema(currentData.schema.id.get())?.toType()
@@ -589,7 +589,7 @@ private fun describeType(type: Type): String {
 private fun resolveReference(
     reference: Reference,
     currentData: Any?,
-    executionContext: ExecutionContext
+    sessionContext: SessionContext
 ): Data? {
     var result: Data?
 
@@ -597,7 +597,7 @@ private fun resolveReference(
     val composite = currentData as? Composite
     val isField = reference is FieldReference || (if (composite is Entity<*>) {
         val typeId = composite.type.get()
-        val schema = executionContext.context.schemaProvider().getSchema(typeId) as? CompositeSchema
+        val schema = sessionContext.context.schemaProvider().getSchema(typeId) as? CompositeSchema
         schema?.values?.toList()?.any { it.id.get() == referenceId } ?: false
     } else {
         composite?.schema?.values?.toList()?.any { it.id.get() == referenceId } ?: false
@@ -608,19 +608,19 @@ private fun resolveReference(
             is Entity<*> -> {
                 val typeId = currentData.type.get()
                 val schema =
-                    executionContext.context.schemaProvider()
+                    sessionContext.context.schemaProvider()
                         .getSchema(typeId) as? CompositeSchema
                 val field = schema?.values?.toList()?.find { it.id.get() == referenceId }
 
                 if (field?.isParameterized == true) {
                     val parentDataId =
-                        executionContext.getDataId(currentData) as DataId.EntityDataId
+                        sessionContext.getDataId(currentData) as DataId.EntityDataId
                     val itemType = field.type.params.toList().firstOrNull()?.type?.baseSchema
                     val isEntity = itemType?.isSubtypeOf(Entity.ID) ?: false
 
                     ArrayDatabaseReference(
                         arrayId = DataId.EntityFieldDataId.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             type = TList.ID,
                             parentEntity = parentDataId,
                             fieldRef = referenceId
@@ -660,7 +660,7 @@ private fun resolveReference(
                 "Property reference $reference needs to be called on an entity"
             }
 
-            result = executionContext.resolveProperty(
+            result = sessionContext.resolveProperty(
                 data = currentData as Data,
                 propertyReference = reference,
             )
@@ -669,7 +669,7 @@ private fun resolveReference(
                 // A stored value property this row simply does not carry is an ABSENCE, and a
                 // predicate reads it as "no match" (`evaluatePredicateOn`). Everything else that
                 // cannot resolve is still an error.
-                if (isStoredValueProperty(executionContext, reference)) throw AbsentPropertyException(reference)
+                if (isStoredValueProperty(sessionContext, reference)) throw AbsentPropertyException(reference)
                 error("Could not resolve property reference $reference")
             }
         }
@@ -677,7 +677,7 @@ private fun resolveReference(
         is ServiceTypeReference -> {
 
             val currentReference = (currentData as? ServiceTypeReference)?.get()
-            result = executionContext.resolveServiceType(
+            result = sessionContext.resolveServiceType(
                 currentServiceId = currentReference,
                 referencedServiceId = reference.get()
             )
@@ -692,7 +692,7 @@ private fun resolveReference(
                 error("Entity reference $reference needs to be called on a service")
             }
 
-            result = executionContext.resolveServiceData(
+            result = sessionContext.resolveServiceData(
                 service = currentData,
                 ref = reference,
             )
@@ -853,8 +853,8 @@ internal class AbsentFieldException(fieldId: String) :
  */
 internal sealed class AbsentKeyException(message: String) : IllegalStateException(message)
 
-private fun isStoredValueProperty(executionContext: ExecutionContext, reference: PropertyTypeReference): Boolean {
+private fun isStoredValueProperty(sessionContext: SessionContext, reference: PropertyTypeReference): Boolean {
     if (reference is DynamicPropertyTypeReference) return false
-    val schemas = executionContext.context.schemaProvider()
+    val schemas = sessionContext.context.schemaProvider()
     return schemas.getReferenceProperty(reference.get()) == null && schemas.getEntityRelation(reference.get()) == null
 }

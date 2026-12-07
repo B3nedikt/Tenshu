@@ -15,7 +15,7 @@ import org.tenshu.core.reference.DynamicPropertyTypeReference
  * left behind" pass. Terminal operations call this on their outgoing value
  * so the placeholder never crosses the IPC boundary — `Get` invokes it on
  * the unwrapped `Maybe.Some` value, the stream observer in
- * [ExecutionContext.setDatabaseListener] invokes it on each emitted item
+ * [SessionContext.setDatabaseListener] invokes it on each emitted item
  * before [ClientConnection.send].
  *
  * Suspend because [OnDemandResolution.resolve] is suspend (it goes through
@@ -32,7 +32,7 @@ import org.tenshu.core.reference.DynamicPropertyTypeReference
  * detect the gap.
  */
 internal suspend fun materialisePendingOnDemandProperties(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     value: Data?
 ): Data? {
     if (value == null) return value
@@ -42,18 +42,18 @@ internal suspend fun materialisePendingOnDemandProperties(
             val items = (value as TList<Data>).toList()
             if (items.isEmpty()) return value
             val mapped = items.map { item ->
-                materialisePendingOnDemandProperties(executionContext, item)
+                materialisePendingOnDemandProperties(sessionContext, item)
                     ?: item
             }
-            mapped.toTList(executionContext.context)
+            mapped.toTList(sessionContext.context)
         }
-        is Entity<*> -> materialiseEntityPlaceholders(executionContext, value)
+        is Entity<*> -> materialiseEntityPlaceholders(sessionContext, value)
         else -> value
     }
 }
 
 private suspend fun materialiseEntityPlaceholders(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     entity: Entity<*>
 ): Data {
     val pending = entity.properties.entries.mapNotNull { (k, v) ->
@@ -61,26 +61,26 @@ private suspend fun materialiseEntityPlaceholders(
     }
     if (pending.isEmpty()) return entity
 
-    val resolver = executionContext.context.onDemandResolution() ?: return entity
+    val resolver = sessionContext.context.onDemandResolution() ?: return entity
     val resolvedByKey = mutableMapOf<String, Data>()
 
     for ((keyRef, marker) in pending) {
         val propertyId = marker.propertyId.get()
         val fetch = resolver.resolve(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             entityId = marker.entityId,
             propertyId = propertyId,
             params = marker.params
         )
         if (fetch is org.tenshu.core.TResult.Failure<*>) continue
 
-        val parentData = executionContext.database.getData(marker.entityId) ?: continue
-        val refSchema = executionContext.context.schemaProvider()
+        val parentData = sessionContext.database.getData(marker.entityId) ?: continue
+        val refSchema = sessionContext.context.schemaProvider()
             .getSchema(propertyId) ?: continue
-        val typeRef = executionContext.context.schemaProvider()
+        val typeRef = sessionContext.context.schemaProvider()
             .getReference(refSchema.id.get()) as? DynamicPropertyTypeReference ?: continue
 
-        val materialised = executionContext.resolveDynamicProperty(
+        val materialised = sessionContext.resolveDynamicProperty(
             data = parentData,
             propertyReference = typeRef,
             params = marker.params
@@ -95,7 +95,7 @@ private suspend fun materialiseEntityPlaceholders(
     for ((k, v) in resolvedByKey) mergedProperties[k] = v
     val fields = entity.fields.mapKeys { it.key.get() }.toMutableMap()
 
-    return executionContext.context.dataFactory().createEntity<Composite>(
+    return sessionContext.context.dataFactory().createEntity<Composite>(
         type = entity.type.get(),
         fields = fields,
         relations = mergedProperties

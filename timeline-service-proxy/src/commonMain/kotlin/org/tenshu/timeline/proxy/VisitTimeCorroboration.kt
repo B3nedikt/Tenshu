@@ -2,7 +2,7 @@ package org.tenshu.timeline.proxy
 
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.readOrderedWindow
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.entity.Entity
@@ -43,7 +43,7 @@ import org.tenshu.core.timeline.TimelineService
  * both guessed, disagreeing, and no shared network tag.
  */
 class VisitTimeCorroboration(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /**
      * How many recent moments to consider. Larger than the reconciliation pass's 200 because this
      * looks for *two specific* places inside a mixed feed — a few hundred moments is a couple of
@@ -80,8 +80,8 @@ class VisitTimeCorroboration(
      * and a timeline-less or locked store must not fail a place write.
      */
     private fun visitsFor(placeIds: Set<String>): Map<String, List<Interval>> = runCatching {
-        executionContext.readOrderedWindow(
-            reference = executionContext.relationReference(TimelineService.Relations.MOMENTS),
+        sessionContext.readOrderedWindow(
+            reference = sessionContext.relationReference(TimelineService.Relations.MOMENTS),
             orderByFieldId = Moment.Fields.TIMESTAMP,
             limit = windowSize,
             descending = true,

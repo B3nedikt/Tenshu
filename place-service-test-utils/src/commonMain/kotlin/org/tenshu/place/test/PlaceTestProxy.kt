@@ -19,5 +19,5 @@ fun createPlaceProxy(coroutineScope: CoroutineScope = CoroutineScope(Dispatchers
         // maintains `PlaceService.Relations.PLACES` on every saved `Place`. Without it,
         // `RecordPlace`'s `saveData` lands the entity in the DB but never in the
         // relation, so the places stream returns nothing.
-        it.executionContext.initPlaceService(SemanticMergerRegistry())
+        it.sessionContext.initPlaceService(SemanticMergerRegistry())
     }

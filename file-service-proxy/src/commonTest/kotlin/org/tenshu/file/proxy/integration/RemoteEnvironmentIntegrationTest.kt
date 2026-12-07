@@ -27,7 +27,7 @@ class RemoteEnvironmentIntegrationTest {
     @Test
     fun remoteEnvironment_ExecutesServiceOperationsCorrectly() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val localExecutor = LocalTaskExecutor(testProxy.executionContext)
+        val localExecutor = LocalTaskExecutor(testProxy.sessionContext)
 
         // Simulate the client side
         val remoteExecutor = object : AsyncTaskExecutor {

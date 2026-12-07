@@ -53,10 +53,10 @@ class SearchByKeyIntegrationTest {
 
     @Test
     fun folderByPath_resolvesThroughIdentityRoot() {
-        CreateFolderImplementation().createFolder(proxy.executionContext, "/docs")
+        CreateFolderImplementation().createFolder(proxy.sessionContext, "/docs")
 
         val result = evaluateCallstack(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             contextData = rootFilesRef(),
             callstack = listOf(searchByPath("/docs")),
             allowDeferring = false,
@@ -68,15 +68,15 @@ class SearchByKeyIntegrationTest {
 
     @Test
     fun nestedFolder_notInRootArray_isStillFoundViaScanDescent() {
-        CreateFolderImplementation().createFolder(proxy.executionContext, "/docs")
-        CreateFolderImplementation().createFolder(proxy.executionContext, "/docs/inner")
+        CreateFolderImplementation().createFolder(proxy.sessionContext, "/docs")
+        CreateFolderImplementation().createFolder(proxy.sessionContext, "/docs/inner")
 
         // "/docs/inner" is a member of "/docs"'s files array, NOT of the root
         // array — the by-key membership probe misses, and the result must
         // come from the scan's nested descent (a fast path that returned
         // Empty on miss would break navigateTo for any nested path).
         val result = evaluateCallstack(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             contextData = rootFilesRef(),
             callstack = listOf(searchByPath("/docs/inner")),
             allowDeferring = false,
@@ -88,10 +88,10 @@ class SearchByKeyIntegrationTest {
 
     @Test
     fun absentPath_isEmpty() {
-        CreateFolderImplementation().createFolder(proxy.executionContext, "/docs")
+        CreateFolderImplementation().createFolder(proxy.sessionContext, "/docs")
 
         val result = evaluateCallstack(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             contextData = rootFilesRef(),
             callstack = listOf(searchByPath("/nope")),
             allowDeferring = false,
@@ -104,7 +104,7 @@ class SearchByKeyIntegrationTest {
 
     private fun rootFilesRef(): ArrayDatabaseReference {
         @Suppress("UNCHECKED_CAST")
-        val rootFolder = proxy.executionContext.resolveServiceData(
+        val rootFolder = proxy.sessionContext.resolveServiceData(
             service = ServiceTypeReferenceDto(FileService.Relations.DEFAULT_FILE_SYSTEM),
             ref = EntityReferenceDto(FileSystem.Relations.ROOT)
         ) as Entity<Folder>
@@ -113,7 +113,7 @@ class SearchByKeyIntegrationTest {
             arrayId = DataId.EntityFieldDataId.create(
                 context = proxy.tContext,
                 type = TList.ID,
-                parentEntity = proxy.executionContext.getDataId(rootFolder) as DataId.EntityDataId,
+                parentEntity = proxy.sessionContext.getDataId(rootFolder) as DataId.EntityDataId,
                 fieldRef = Folder.Fields.FILES
             ),
             isEntity = false,

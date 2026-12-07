@@ -1,7 +1,7 @@
 package app.tenshu.sdk.internal
 
 import org.tenshu.core.common.module.ModuleConfiguration
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.home.device.client.homeDeviceServiceClientModule
 import org.tenshu.home.device.common.homeDeviceServiceCommonModule
@@ -43,9 +43,9 @@ private class HomeReadPlugin(
 
     // ⚠ Deliberately no `operationFactory` (the interface default, `null`): see the file KDoc.
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         // Idempotent (one generic maintainer per context): the relation reads, nothing else.
-        executionContext.installRelationMaintainer()
+        sessionContext.installRelationMaintainer()
     }
 }
 

@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import org.tenshu.core.Data
 import org.tenshu.core.common.impl.StreamElementValueDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -38,7 +38,7 @@ import org.tenshu.inference.MediaIndexProgress
  * Control's Models screen, which shares this process, reads the holder directly instead
  * (`IndexProgressSource`) and needs neither.
  *
- * Lifecycle: the collector runs on [ExecutionContext.sessionScope], so it dies with the session. A
+ * Lifecycle: the collector runs on [SessionContext.sessionScope], so it dies with the session. A
  * client that navigates away mid-pass leaves it running until that pass ends — bounded, and its
  * sends land on a streamId nobody is listening to. Same trade as the download twin.
  */
@@ -48,7 +48,7 @@ internal class MediaIndexProgressImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -56,10 +56,10 @@ internal class MediaIndexProgressImplementation(
     ): T {
         val streamId: Long = params.read<TInteger>(IndexProgress.Params.STREAM_ID).get()
 
-        val context = executionContext.context
-        val connection = executionContext.clientConnection
+        val context = sessionContext.context
+        val connection = sessionContext.clientConnection
 
-        executionContext.sessionScope.launch {
+        sessionContext.sessionScope.launch {
             holder.progress
                 // Emit, then stop once the value was absent. A `StateFlow` replays its current
                 // value, so this is one pass: idle at subscribe ⇒ exactly one terminal tick.

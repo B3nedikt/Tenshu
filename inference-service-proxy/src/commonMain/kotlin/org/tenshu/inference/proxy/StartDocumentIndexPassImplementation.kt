@@ -2,7 +2,7 @@ package org.tenshu.inference.proxy
 
 import org.tenshu.core.Data
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -22,27 +22,27 @@ internal class StartDocumentIndexPassImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        when (runner.start(executionContext)) {
+        when (runner.start(sessionContext)) {
             DocumentPassStart.STARTED -> Unit
             DocumentPassStart.NO_INDEX ->
-                refuse(executionContext, IndexPassRefused.Reasons.NO_INDEX, "This device has no full-text index.")
+                refuse(sessionContext, IndexPassRefused.Reasons.NO_INDEX, "This device has no full-text index.")
             DocumentPassStart.PAUSED ->
-                refuse(executionContext, IndexPassRefused.Reasons.PAUSED, "Indexing is paused on this device.")
+                refuse(sessionContext, IndexPassRefused.Reasons.PAUSED, "Indexing is paused on this device.")
             DocumentPassStart.NO_CONSENT ->
                 refuse(
-                    executionContext,
+                    sessionContext,
                     IndexPassRefused.Reasons.NO_CONSENT,
                     "Searching inside documents is switched off for this realm or this device.",
                 )
             DocumentPassStart.NOT_READY ->
                 refuse(
-                    executionContext,
+                    sessionContext,
                     IndexPassRefused.Reasons.NOT_READY,
                     "This device is not in a state to index documents right now.",
                 )
@@ -50,6 +50,6 @@ internal class StartDocumentIndexPassImplementation(
         return null as T
     }
 
-    private fun refuse(executionContext: ExecutionContext, reason: String, message: String): Nothing =
-        throw TenshuException(IndexPassRefused.create(context = executionContext.context, reason = reason, message = message))
+    private fun refuse(sessionContext: SessionContext, reason: String, message: String): Nothing =
+        throw TenshuException(IndexPassRefused.create(context = sessionContext.context, reason = reason, message = message))
 }

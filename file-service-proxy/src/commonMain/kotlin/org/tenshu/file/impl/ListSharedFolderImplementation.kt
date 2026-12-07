@@ -7,7 +7,7 @@ import org.tenshu.core.collection.list.SimpleTList
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -29,7 +29,7 @@ internal class ListSharedFolderImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -40,10 +40,10 @@ internal class ListSharedFolderImplementation : AsyncOperationImplementation {
 
         val childrenRef = ArrayDatabaseReference(
             arrayId = DataId.EntityPropertyDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 parentEntity = DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = SharedFile.ID,
                     keyValue = SharedFile.compositeKey(realmId.get(), parentFileId.get()),
                 ),
@@ -57,7 +57,7 @@ internal class ListSharedFolderImplementation : AsyncOperationImplementation {
         // soft-deleted one ([SharedFile.REMOVED_PARENT]) in its last folder's. The array is where to look, the row is
         // what decides.
         if (parentFileId.get() == SharedFile.REMOVED_PARENT) return SimpleTList(emptyList<Data>()) as T
-        val children = (executionContext.getArrayData(childrenRef)?.toList() ?: emptyList())
+        val children = (sessionContext.getArrayData(childrenRef)?.toList() ?: emptyList())
             .filter { currentParentOf(it) == parentFileId.get() }
         return SimpleTList(children) as T
     }

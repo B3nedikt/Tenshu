@@ -36,7 +36,7 @@ import kotlin.test.assertTrue
 class ContactSourceTest {
 
     private fun serviceFor(harness: ContactTestHarness): ContactService {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -73,7 +73,7 @@ class ContactSourceTest {
             isEntity = false,
             elementSchemaId = ContactSource.ID,
         )
-        return harness.proxy.executionContext.database.getArrayData(ref)
+        return harness.proxy.sessionContext.database.getArrayData(ref)
             ?.mapNotNull { it as? ContactSource }
             ?.toList()
             .orEmpty()

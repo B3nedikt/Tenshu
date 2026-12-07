@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.app.AppGrant
 import org.tenshu.core.app.SetAppGrant
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -20,7 +20,7 @@ internal class SetAppGrantImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -31,9 +31,9 @@ internal class SetAppGrantImplementation : SyncOperationImplementation {
         val operationId: String = params.read<TString>(SetAppGrant.Params.OPERATION_ID).get()
         val grant: String = params.read<TString>(SetAppGrant.Params.GRANT).get()
 
-        executionContext.saveData(
+        sessionContext.saveData(
             AppGrant.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 appId = appId,
                 serviceId = serviceId,
                 operationId = operationId,

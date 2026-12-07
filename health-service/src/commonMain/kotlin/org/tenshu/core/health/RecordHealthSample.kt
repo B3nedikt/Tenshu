@@ -16,7 +16,7 @@ import org.tenshu.core.trait.TerminalOperation
 /**
  * Records (upserts) a [HealthSample]. Idempotent by [HealthSample.metric] (the
  * `HealthSampleDataIdProvider` folds a newer reading of the same metric onto one row → latest
- * per metric). Persists via `ExecutionContext.saveData` on the proxy side → syncs eagerly to
+ * per metric). Persists via `SessionContext.saveData` on the proxy side → syncs eagerly to
  * every paired device.
  *
  * House Rule #3: the operation method is non-suspend and returns a `RequestObject`; the async

@@ -1,7 +1,7 @@
 package org.tenshu.routine.proxy
 
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.routine.RoutineFiringMarker
 
@@ -20,13 +20,13 @@ import org.tenshu.routine.RoutineFiringMarker
  * rests on this one ordering.
  */
 internal class RoutineFiringJournal(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
 ) {
 
     private val ref: ArrayDatabaseReference
         get() = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = RoutineFiringMarker.ID,
                 relationId = RoutineFiringMarker.COLLECTION,
             ),
@@ -36,27 +36,27 @@ internal class RoutineFiringJournal(
 
     fun begin(firingId: String, routineId: String, nowEpochMs: Long) {
         val marker = RoutineFiringMarker.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             firingId = firingId,
             routineId = routineId,
             startedAtEpochMs = nowEpochMs,
         )
-        executionContext.database.transaction {
-            executionContext.database.addToArray(ref, marker)
+        sessionContext.database.transaction {
+            sessionContext.database.addToArray(ref, marker)
         }
     }
 
     fun complete(firingId: String) {
         val current = ref
-        executionContext.database.transaction {
-            executionContext.database.getArrayData(current)
+        sessionContext.database.transaction {
+            sessionContext.database.getArrayData(current)
                 ?.toList()
                 .orEmpty()
                 .filterIsInstance<RoutineFiringMarker>()
                 .filter { it.firingId.get() == firingId }
                 .forEach { marker ->
-                    executionContext.getDataId(marker)?.let {
-                        executionContext.database.removeFromArray(current, it)
+                    sessionContext.getDataId(marker)?.let {
+                        sessionContext.database.removeFromArray(current, it)
                     }
                 }
         }
@@ -64,7 +64,7 @@ internal class RoutineFiringJournal(
 
     /** Markers left by a run that never finished — reconciled, never re-run. */
     fun incomplete(): List<RoutineFiringMarker> =
-        executionContext.database.getArrayData(ref)
+        sessionContext.database.getArrayData(ref)
             ?.toList()
             .orEmpty()
             .filterIsInstance<RoutineFiringMarker>()

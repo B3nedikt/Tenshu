@@ -1,7 +1,7 @@
 package org.tenshu.health.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -25,7 +25,7 @@ internal class RecordImportRunImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -34,20 +34,20 @@ internal class RecordImportRunImplementation : SyncOperationImplementation {
         val run: HealthImportRun = params.read(RecordImportRun.Params.RUN)
 
         // saveData (not Database.saveData): fires the SyncObserver + the relation maintainer.
-        executionContext.saveData(run)
+        sessionContext.saveData(run)
 
         val kind = run.kind.get()
         if (kind == HealthImportRun.KIND_TAKEOUT) return null as T
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = HealthSource.ID,
             keyValue = HealthSource.keyOf(kind, run.deviceId.get())
         )
-        val source = executionContext.database.getData(dataId) as? HealthSource ?: return null as T
+        val source = sessionContext.database.getData(dataId) as? HealthSource ?: return null as T
 
         val updated = HealthSource.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             kind = source.kind.get(),
             deviceId = source.deviceId.get(),
             deviceLabel = source.deviceLabel.get(),
@@ -56,7 +56,7 @@ internal class RecordImportRunImplementation : SyncOperationImplementation {
             lastStatus = run.status.get(),
             lastItemCount = run.itemCount.get(),
         )
-        executionContext.saveData(updated)
+        sessionContext.saveData(updated)
 
         return null as T
     }

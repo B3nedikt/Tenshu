@@ -3,7 +3,7 @@ package org.tenshu.routine.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -19,12 +19,12 @@ import org.tenshu.routine.proxy.RoutineExecution
 internal class RoutineExecutionRefusedImplementation : SyncOperationImplementation {
 
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
-    ): T = throw TenshuException(GenericError.create(executionContext.context, MESSAGE))
+    ): T = throw TenshuException(GenericError.create(sessionContext.context, MESSAGE))
 
     internal companion object {
         const val MESSAGE = "Routines do not run on this device"

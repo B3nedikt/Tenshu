@@ -6,7 +6,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.common.util.decodeHlcStamp
 import org.tenshu.core.common.util.toStamp
@@ -36,13 +36,13 @@ internal data class Publication(
  * publication describes has reached this device, unless that newest write is this device's own.
  */
 internal class SharePublications(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /** The realm row's version here, and whether this device made its newest write ([SyncObserver.sharedRowVersion]). */
     private val rowVersion: (DataId) -> SharedRowVersion?,
 ) {
 
     fun of(realmId: String, fileId: String): Publication? = runCatching {
-        executionContext.database.getData(idOf(realmId, fileId))?.let(::read)
+        sessionContext.database.getData(idOf(realmId, fileId))?.let(::read)
     }.getOrNull()
 
     /**
@@ -51,9 +51,9 @@ internal class SharePublications(
      */
     fun save(publication: Publication) {
         of(publication.realmId, publication.fileId)?.let { if (rank(it, publication) >= 0) return }
-        executionContext.saveData(
+        sessionContext.saveData(
             SharePublication.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 realmId = publication.realmId,
                 fileId = publication.fileId,
                 sourcePath = publication.sourcePath,
@@ -180,7 +180,7 @@ internal class SharePublications(
     }
 
     private fun idOf(realmId: String, fileId: String) = DataId.StringDataId.create(
-        executionContext.context, SharePublication.ID, SharePublication.compositeKey(realmId, fileId),
+        sessionContext.context, SharePublication.ID, SharePublication.compositeKey(realmId, fileId),
     )
 }
 
@@ -196,7 +196,7 @@ class SharePublicationMerger : SemanticMerger {
 
     override val typeId: String = SharePublication.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
         val a = read(existing) ?: return incoming
         val b = read(incoming) ?: return existing
         return if (rank(a, b) >= 0) existing else incoming

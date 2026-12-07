@@ -10,7 +10,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.impl.array.TListDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -49,7 +49,7 @@ class SyncMetadataOperationTest {
         // Mock PushBlock operation to capture outgoing blocks
         testProxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -74,7 +74,7 @@ class SyncMetadataOperationTest {
         // Mock GetChanges to avoid background errors
         testProxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -97,7 +97,7 @@ class SyncMetadataOperationTest {
         // must be the only one. Started, `SyncScheduler.start()` ticks at once and the 1 s drain
         // loop keeps ticking — a second drain over the same queue (`docs/tech-debt.md`, the
         // `startBackgroundLoops` entry).
-        val components = testProxy.executionContext.initSyncService(
+        val components = testProxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             platformScheduler = NoOpPlatformScheduler,
@@ -136,7 +136,7 @@ class SyncMetadataOperationTest {
                 properties = emptyMap()
             )
 
-            testProxy.executionContext.saveData(entity)
+            testProxy.sessionContext.saveData(entity)
 
             // Block generation is async now (Facet A): wait for the emit
             // consumer to queue the block to pendingBlocks before draining.

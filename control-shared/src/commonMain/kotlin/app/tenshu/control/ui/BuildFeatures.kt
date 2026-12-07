@@ -51,3 +51,12 @@ expect val faceClusteringRunsHere: Boolean
  * browser is on another screen and the camera works.
  */
 expect val pairingScanHintsSameComputer: Boolean
+
+/**
+ * Whether Settings offers **Unlock** (biometric unlock) and **Advanced → Security** (the app lock).
+ *
+ * ⚠ False on **Windows**: there is no Windows Hello path yet, so the Unlock page could only say
+ * "biometric isn't available", and the at-rest switch under Security cannot be turned off there.
+ * Hidden until Windows Hello lands (planned for the next release), rather than shown broken.
+ */
+expect val unlockSettingsShown: Boolean

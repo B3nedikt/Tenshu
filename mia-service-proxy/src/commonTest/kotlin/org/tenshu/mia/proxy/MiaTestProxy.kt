@@ -134,17 +134,17 @@ fun createMiaProxy(
                 )
         },
     ).apply {
-        executionContext.initFileService()
-        executionContext.initNotificationService(tombstoneEmitterHolder = null)
+        sessionContext.initFileService()
+        sessionContext.initNotificationService(tombstoneEmitterHolder = null)
         // ⚠ One install covers every `maintained = true` service-data relation in the
         // registry — Moment, Workout, Place and HomeDevice all ride the generic
         // maintainer (`initHomeDeviceService` is nothing but this call). So a row saved
         // below appears in its service's relation with no per-service init here.
-        executionContext.installRelationMaintainer()
+        sessionContext.installRelationMaintainer()
     }
 
 fun TestProxy.environment(): TenshuEnvironment {
-    val executor = LocalTaskExecutor(executionContext)
+    val executor = LocalTaskExecutor(sessionContext)
     return TenshuEnvironment(
         taskExecutor = executor,
         schemaRegistry = schemaRegistry,
@@ -175,7 +175,7 @@ private val miaEmbeddingStores = mutableMapOf<TestProxy, org.tenshu.inference.pr
 
 /** MQ-2b grant helper for the action tests. */
 fun TestProxy.setDeviceGrant(granted: Boolean) {
-    executionContext.saveData(
+    sessionContext.saveData(
         org.tenshu.preference.RealmSetting.create(
             context = tContext,
             preferenceId = org.tenshu.mia.MiaSource.DEVICES.preference.id,

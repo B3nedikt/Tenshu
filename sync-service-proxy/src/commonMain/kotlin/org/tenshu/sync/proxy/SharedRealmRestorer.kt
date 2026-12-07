@@ -4,7 +4,7 @@ import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.util.sha256
 import org.tenshu.core.common.util.toHexLower
@@ -35,7 +35,7 @@ import org.tenshu.sync.common.SyncManager
  *
  */
 internal class SharedRealmRestorer(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val realmRegistry: RealmRegistry,
     internal val joinObserver: SharedRealmJoinObserver,
@@ -112,16 +112,16 @@ internal class SharedRealmRestorer(
     private fun storedRealmIds(): List<String> {
         // A wiring without the identity service declares no such relation, and has no memberships.
         val memberships = runCatching {
-            executionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS)
+            sessionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS)
         }.getOrNull() ?: return emptyList()
-        return executionContext.database.getArrayData(memberships)
+        return sessionContext.database.getArrayData(memberships)
             ?.toList().orEmpty()
             .mapNotNull { (it as? SharedRealmMembership)?.sharedRealmId?.get() }
     }
 
     private inline fun <reified T> readRow(type: String, realmId: String): T? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, type, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, type, realmId),
         ) as? T
 }
 

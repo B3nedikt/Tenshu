@@ -3,7 +3,7 @@ package org.tenshu.contact.proxy
 import kotlinx.coroutines.CancellationException
 import org.tenshu.contact.SweepContactPhotos
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.toTString
 import org.tenshu.sync.ConstraintSpec
 import org.tenshu.sync.RetryPolicy
@@ -28,7 +28,7 @@ const val CONTACT_PHOTO_SWEEP_INITIAL_DELAY_MS = 10L * 60 * 1000
  * `sessionScope.launch { … }` at proxy init, so a throw here would reach the thread's uncaught
  * handler — which on Android kills Control.
  */
-suspend fun ExecutionContext.registerContactPhotoSweepSchedule(
+suspend fun SessionContext.registerContactPhotoSweepSchedule(
     periodMs: Long = CONTACT_PHOTO_SWEEP_PERIOD_MS,
     initialDelayMs: Long = CONTACT_PHOTO_SWEEP_INITIAL_DELAY_MS,
 ) {

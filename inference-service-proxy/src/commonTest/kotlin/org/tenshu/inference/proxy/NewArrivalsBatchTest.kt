@@ -11,7 +11,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.entity.Entity
 import org.tenshu.inference.InferenceCapability
@@ -50,7 +50,7 @@ class NewArrivalsBatchTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -119,9 +119,9 @@ class NewArrivalsBatchTest {
             if (name in unavailable) null else "bytes of $name".encodeToByteArray()
         }
 
-        override suspend fun media(executionContext: ExecutionContext) = names.also { walks++ }.map(::item)
+        override suspend fun media(sessionContext: SessionContext) = names.also { walks++ }.map(::item)
 
-        override suspend fun mediaAt(executionContext: ExecutionContext, paths: Collection<String>): List<IndexableMedia> {
+        override suspend fun mediaAt(sessionContext: SessionContext, paths: Collection<String>): List<IndexableMedia> {
             pointReads += paths.size
             val known = names.toSet()
             return paths.map { it.removePrefix("/photos/") }.filter { it in known }.map(::item)
@@ -141,7 +141,7 @@ class NewArrivalsBatchTest {
         val runner = MediaIndexRunner(indexer(store, Bars()), library, passScope())
         val queue = queueOf("new.jpg")
 
-        val batch = runner.runArrivalsBatch(proxy().executionContext, queue, cap = 50)
+        val batch = runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 50)
 
         assertNotNull(batch)
         assertTrue(store.visited("/photos/new.jpg"), "the photograph that arrived is the one indexed")
@@ -155,7 +155,7 @@ class NewArrivalsBatchTest {
         val library = Library(photos(1_000))
         val runner = MediaIndexRunner(indexer(store, Bars()), library, passScope())
 
-        runner.runArrivalsBatch(proxy().executionContext, queueOf("p7.jpg", "p8.jpg"), cap = 50)
+        runner.runArrivalsBatch(proxy().sessionContext, queueOf("p7.jpg", "p8.jpg"), cap = 50)
 
         assertEquals(0, library.walks, "no walk of the library — and so nothing to reconcile against")
         assertEquals(2, library.pointReads, "one point read per queued path")
@@ -169,7 +169,7 @@ class NewArrivalsBatchTest {
         val runner = MediaIndexRunner(indexer(store, Bars()), library, passScope())
         val queue = queueOf(*photos(5).toTypedArray())
 
-        val batch = runner.runArrivalsBatch(proxy().executionContext, queue, cap = 2)
+        val batch = runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 2)
         advanceUntilIdle()
 
         assertNotNull(batch)
@@ -189,13 +189,13 @@ class NewArrivalsBatchTest {
         val runner = MediaIndexRunner(indexer(store, Bars()), library, passScope())
         val queue = queueOf("u1.jpg", "u2.jpg", "u3.jpg", "a.jpg", "b.jpg")
 
-        val batch = runner.runArrivalsBatch(proxy().executionContext, queue, cap = 2)
+        val batch = runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 2)
 
         assertEquals(2, batch?.result?.embedded, "the two that were there, past three that were not")
         assertFalse(batch!!.result.batchCapReached)
         assertEquals(gone.map { "/photos/$it" }, queue.paths(), "kept, for a few more batches")
 
-        repeat(ARRIVAL_MAX_UNAVAILABLE - 1) { runner.runArrivalsBatch(proxy().executionContext, queue, cap = 2) }
+        repeat(ARRIVAL_MAX_UNAVAILABLE - 1) { runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 2) }
         assertEquals(0, queue.size, "then left to the scheduled pass")
     }
 
@@ -208,10 +208,10 @@ class NewArrivalsBatchTest {
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars()), Library(photos(1)), passScope())
         val queue = queueOf("p1.jpg", "not-yet.jpg")
 
-        runner.runArrivalsBatch(proxy().executionContext, queue, cap = 50)
+        runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 50)
         assertEquals(listOf("/photos/not-yet.jpg"), queue.paths(), "the indexed one left; the rowless one waits")
 
-        repeat(ARRIVAL_MAX_UNAVAILABLE - 1) { runner.runArrivalsBatch(proxy().executionContext, queue, cap = 50) }
+        repeat(ARRIVAL_MAX_UNAVAILABLE - 1) { runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 50) }
         assertEquals(0, queue.size)
     }
 
@@ -231,7 +231,7 @@ class NewArrivalsBatchTest {
         )
         val queue = queueOf("p1.jpg")
 
-        runner.runArrivalsBatch(proxy().executionContext, queue, cap = 50)
+        runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 50)
 
         assertEquals(listOf("/photos/p1.jpg"), queue.paths(), "a failed embed is not done")
     }
@@ -260,11 +260,11 @@ class NewArrivalsBatchTest {
         )
         val queue = queueOf(*photos(3).toTypedArray())
 
-        runner.runArrivalsBatch(proxy.executionContext, queue, cap = 50)
+        runner.runArrivalsBatch(proxy.sessionContext, queue, cap = 50)
 
         assertEquals(3, store.size(), "precondition: the search half ran on all three")
         assertEquals(photos(3).map { "/photos/$it" }, queue.paths(), "none of them is done: their faces never ran")
-        repeat(ARRIVAL_MAX_UNAVAILABLE - 1) { runner.runArrivalsBatch(proxy.executionContext, queue, cap = 50) }
+        repeat(ARRIVAL_MAX_UNAVAILABLE - 1) { runner.runArrivalsBatch(proxy.sessionContext, queue, cap = 50) }
         assertEquals(0, queue.size, "and the retries are bounded")
     }
 
@@ -278,8 +278,8 @@ class NewArrivalsBatchTest {
             passScope(),
             onPassFinished = { finished += it },
         )
-        runner.runArrivalsBatch(proxy().executionContext, queueOf("p1.jpg"), cap = 50)
-        runner.runToCompletion(proxy().executionContext)
+        runner.runArrivalsBatch(proxy().sessionContext, queueOf("p1.jpg"), cap = 50)
+        runner.runToCompletion(proxy().sessionContext)
 
         assertEquals(listOf(false, true), finished.map { it.libraryWalk })
     }
@@ -294,7 +294,7 @@ class NewArrivalsBatchTest {
         }
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars()), Library(photos(1)), passScope())
 
-        runner.runArrivalsBatch(proxy.executionContext, queue, cap = 50)
+        runner.runArrivalsBatch(proxy.sessionContext, queue, cap = 50)
 
         assertEquals(0, queue.size)
         assertNull(files.fileSize("/q"), "and its file")
@@ -305,7 +305,7 @@ class NewArrivalsBatchTest {
         val gate = CompletableDeferred<Unit>()
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars()), Library(photos(1), gate = gate), passScope())
         val queue = queueOf("p1.jpg")
-        val batch = async(start = CoroutineStart.UNDISPATCHED) { runner.runArrivalsBatch(proxy().executionContext, queue, cap = 50) }
+        val batch = async(start = CoroutineStart.UNDISPATCHED) { runner.runArrivalsBatch(proxy().sessionContext, queue, cap = 50) }
 
         runner.cancelRunningScheduledPass()
         assertTrue(runner.isRunning(), "the wake's expiry is not the batch's end")
@@ -372,7 +372,7 @@ class NewArrivalsBatchTest {
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars()), library, passScope())
         val queue = queueOf("p1.jpg")
 
-        val batch = runner.runArrivalsBatch(proxy(consent = false).executionContext, queue, cap = 50)
+        val batch = runner.runArrivalsBatch(proxy(consent = false).sessionContext, queue, cap = 50)
 
         assertNotNull(batch)
         assertFalse(batch.result.deferred, "absence of consent is not a state that passes — no retry")
@@ -385,7 +385,7 @@ class NewArrivalsBatchTest {
         val library = Library(photos(3))
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars(), backends = emptyList()), library, passScope())
 
-        val batch = runner.runArrivalsBatch(proxy().executionContext, queueOf("p1.jpg"), cap = 50)
+        val batch = runner.runArrivalsBatch(proxy().sessionContext, queueOf("p1.jpg"), cap = 50)
 
         assertEquals(0, batch?.result?.embedded)
         assertEquals(0, library.pointReads)
@@ -396,7 +396,7 @@ class NewArrivalsBatchTest {
         val library = Library(photos(3))
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars(arrivals = false)), library, passScope())
 
-        val batch = runner.runArrivalsBatch(proxy().executionContext, queueOf("p1.jpg"), cap = 50)
+        val batch = runner.runArrivalsBatch(proxy().sessionContext, queueOf("p1.jpg"), cap = 50)
 
         assertTrue(batch!!.result.deferred)
         assertEquals(0, library.pointReads)
@@ -413,7 +413,7 @@ class NewArrivalsBatchTest {
 
         val battery = withTemplates()
         MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars(arrivals = false), faces = battery), Library(photos(1)), passScope())
-            .runArrivalsBatch(proxy.executionContext, queueOf("p1.jpg"), cap = 50)
+            .runArrivalsBatch(proxy.sessionContext, queueOf("p1.jpg"), cap = 50)
         assertEquals(0, battery.size(), "the bar's refusal")
 
         val noModel = withTemplates()
@@ -423,13 +423,13 @@ class NewArrivalsBatchTest {
             passScope(),
         )
         val faceChangesBefore = runner.faceChanges.value
-        runner.runArrivalsBatch(proxy.executionContext, queueOf("p1.jpg"), cap = 50)
+        runner.runArrivalsBatch(proxy.sessionContext, queueOf("p1.jpg"), cap = 50)
         assertEquals(0, noModel.size(), "the nothing-may-run refusal")
         assertTrue(runner.faceChanges.value > faceChangesBefore, "and People is told")
 
         val scheduled = withTemplates()
         MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars(scheduled = false), faces = scheduled), Library(photos(1)), passScope())
-            .runToCompletion(proxy.executionContext)
+            .runToCompletion(proxy.sessionContext)
         assertEquals(0, scheduled.size(), "the scheduled pass's bar refusal too")
     }
 
@@ -442,13 +442,13 @@ class NewArrivalsBatchTest {
         val runner = MediaIndexRunner(indexer(store, bars), library, passScope())
         val proxy = proxy()
 
-        assertTrue(runner.runToCompletion(proxy.executionContext).deferred, "the 12 h pass: not idle+charging, so no")
+        assertTrue(runner.runToCompletion(proxy.sessionContext).deferred, "the 12 h pass: not idle+charging, so no")
         assertEquals(0, library.walks)
 
-        assertEquals(2, runner.runArrivalsBatch(proxy.executionContext, queueOf("p1.jpg", "p2.jpg"), cap = 50)?.result?.embedded)
+        assertEquals(2, runner.runArrivalsBatch(proxy.sessionContext, queueOf("p1.jpg", "p2.jpg"), cap = 50)?.result?.embedded)
 
         bars.arrivals = false
-        assertTrue(runner.runArrivalsBatch(proxy.executionContext, queueOf("p1.jpg"), cap = 50)!!.result.deferred, "nor the press's")
+        assertTrue(runner.runArrivalsBatch(proxy.sessionContext, queueOf("p1.jpg"), cap = 50)!!.result.deferred, "nor the press's")
     }
 
     // ---- single flight -----------------------------------------------------------------------------
@@ -461,8 +461,8 @@ class NewArrivalsBatchTest {
         val proxy = proxy()
         val queue = queueOf("p1.jpg")
 
-        assertTrue(runner.start(proxy.executionContext, manual = true))
-        assertNull(runner.runArrivalsBatch(proxy.executionContext, queue, cap = 50), "single-flight: the press is indexing")
+        assertTrue(runner.start(proxy.sessionContext, manual = true))
+        assertNull(runner.runArrivalsBatch(proxy.sessionContext, queue, cap = 50), "single-flight: the press is indexing")
         assertEquals(1, queue.size)
         gate.complete(Unit)
         advanceUntilIdle()
@@ -477,9 +477,9 @@ class NewArrivalsBatchTest {
         val proxy = proxy()
         val queue = queueOf("p1.jpg")
 
-        val batch = async(start = CoroutineStart.UNDISPATCHED) { runner.runArrivalsBatch(proxy.executionContext, queue, cap = 50) }
+        val batch = async(start = CoroutineStart.UNDISPATCHED) { runner.runArrivalsBatch(proxy.sessionContext, queue, cap = 50) }
         assertTrue(runner.isRunning())
-        assertTrue(runner.start(proxy.executionContext, manual = true), "a press supersedes an automatic batch")
+        assertTrue(runner.start(proxy.sessionContext, manual = true), "a press supersedes an automatic batch")
         gate.complete(Unit)
         advanceUntilIdle()
 
@@ -494,8 +494,8 @@ class NewArrivalsBatchTest {
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), Bars(scheduled = true)), library, passScope())
         val proxy = proxy()
 
-        val batch = async(start = CoroutineStart.UNDISPATCHED) { runner.runArrivalsBatch(proxy.executionContext, queueOf("p1.jpg"), cap = 1) }
-        val scheduled = async(start = CoroutineStart.UNDISPATCHED) { runner.runToCompletion(proxy.executionContext) }
+        val batch = async(start = CoroutineStart.UNDISPATCHED) { runner.runArrivalsBatch(proxy.sessionContext, queueOf("p1.jpg"), cap = 1) }
+        val scheduled = async(start = CoroutineStart.UNDISPATCHED) { runner.runToCompletion(proxy.sessionContext) }
         gate.complete(Unit)
         advanceUntilIdle()
 

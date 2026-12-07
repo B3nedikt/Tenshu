@@ -10,7 +10,7 @@ import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.AfterTest
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import kotlin.test.Test
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
@@ -67,7 +67,7 @@ class SyncEngineElectionTest {
     private val holder = SyncEngineHolder()
     private val built = mutableListOf<SyncProxyComponents>()
 
-    private fun initSession(context: ExecutionContext = proxy.executionContext): SyncProxyComponents {
+    private fun initSession(context: SessionContext = proxy.sessionContext): SyncProxyComponents {
         val crypto = proxy.tContext.syncCryptoManager()
         val syncManager = SyncManagerImpl(
             cryptoManager = crypto,
@@ -135,8 +135,8 @@ class SyncEngineElectionTest {
      */
     @Test
     fun theSessionsShareOneObserver_eachLaterSessionWithAPartOfItsOwn() = syncTest {
-        val first = initSession(proxy.clientRegistry.getExecutionContext("first"))
-        val second = initSession(proxy.clientRegistry.getExecutionContext("second"))
+        val first = initSession(proxy.clientRegistry.getSessionContext("first"))
+        val second = initSession(proxy.clientRegistry.getSessionContext("second"))
 
         assertSame(first.syncObserver, second.syncObserver, "the engine's observer is not one")
         assertSame(first.syncObserver.enginePart, first.sessionEmitter, "the building session has a part beside the engine's")
@@ -155,7 +155,7 @@ class SyncEngineElectionTest {
                 context = proxy.tContext,
             )
             syncManager.initialize("mock phrase")
-            return proxy.executionContext.initSyncService(syncManager, crypto, platformScheduler = NoOpPlatformScheduler).also { built += it }
+            return proxy.sessionContext.initSyncService(syncManager, crypto, platformScheduler = NoOpPlatformScheduler).also { built += it }
         }
 
         assertNotSame(

@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.StagedDeleteCascade
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -73,7 +73,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  *   `null` (test harnesses / pre-sync wirings) still trims the **local** store —
  *   only the cross-device tombstone propagation is skipped.
  */
-fun ExecutionContext.initFileService(
+fun SessionContext.initFileService(
     tombstoneEmitterHolder: TombstoneEmitterHolder? = null,
     /**
      * Source of the plaintext dropped by [DeletedFolderSubtreeReaper] when a folder's
@@ -177,7 +177,7 @@ fun ExecutionContext.initFileService(
                     "examineLimit=${sweepExamineLimit ?: OrphanedFileSweeper.EXAMINE_PAGE}"
             )
             OrphanedFileSweeper(
-                executionContext = this,
+                sessionContext = this,
                 objectStore = it,
                 examineLimit = sweepExamineLimit ?: OrphanedFileSweeper.EXAMINE_PAGE,
                 tombstoneEmitterHolder = tombstoneEmitterHolder,
@@ -244,7 +244,7 @@ fun ExecutionContext.initFileService(
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class DeletedFolderSubtreeReaper(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val fileDatabase: FileDatabase?,
     /**
      * Store handle used **only** to re-arm the orphaned-file sweep when this cascade degrades — see
@@ -261,7 +261,7 @@ internal class DeletedFolderSubtreeReaper(
      */
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
         if (drains.load().isEmpty()) return
-        val id = executionContext.getDataId(data) as? DataId.StringDataId ?: return
+        val id = sessionContext.getDataId(data) as? DataId.StringDataId ?: return
         if (id.type.get() != File.ID) return
         val path = id.keyValue.get()
         removeDrain(path)
@@ -280,9 +280,9 @@ internal class DeletedFolderSubtreeReaper(
         if (drained != null && drained.complete) {
             // ⭐ The drain already judged every member, and the list is exactly the members it left: no
             // need to read and judge them all again inside this transaction.
-            val hashes = runCatching { executionContext.database.getArrayMemberHashes(childrenOf(arrayId)) }.getOrNull()
+            val hashes = runCatching { sessionContext.database.getArrayMemberHashes(childrenOf(arrayId)) }.getOrNull()
             if (hashes != null && hashes.size == drained.survivors) {
-                executionContext.deleteData(arrayId)
+                sessionContext.deleteData(arrayId)
                 if (drained.kept > 0) {
                     println("DeletedFolderSubtreeReaper: kept ${drained.kept} descendant(s) newer than the delete; sweep re-armed")
                     objectStore?.clearOrphanedFileSweepCursor()
@@ -294,7 +294,7 @@ internal class DeletedFolderSubtreeReaper(
         if (children.isEmpty()) {
             // ⚠ A folder [drainAhead] emptied still has its array, which the branch below would have
             // deleted with the members. A missing one is a no-op delete.
-            if (drained != null) executionContext.deleteData(arrayId)
+            if (drained != null) sessionContext.deleteData(arrayId)
             return
         }
 
@@ -304,7 +304,7 @@ internal class DeletedFolderSubtreeReaper(
         val point = ordering?.deletionPointOf(fileId)
         var kept = 0
         children.forEach { child ->
-            val childId = executionContext.getDataId(child) as? DataId.StringDataId ?: return@forEach
+            val childId = sessionContext.getDataId(child) as? DataId.StringDataId ?: return@forEach
             if (ordering != null && point != null) {
                 val version = ordering.versionOf(childId)
                 if (version != null && version.compare(point) > 0) {
@@ -319,10 +319,10 @@ internal class DeletedFolderSubtreeReaper(
             // Bytes first: a leaf's plaintext is what actually fills the device, and after
             // the entity is gone nothing else knows the path. A no-op for folders.
             fileDatabase?.deleteBytesOfRow(childId.keyValue.get())
-            executionContext.deleteData(childId)
+            sessionContext.deleteData(childId)
         }
         // The array object is not reachable from anything now that the folder row is gone.
-        executionContext.deleteData(arrayId)
+        sessionContext.deleteData(arrayId)
         if (kept > 0) {
             // ⚠ The kept children are orphans now (their parent is gone). Hand them to the sweep, whose
             // delete is a real tombstone — the consistent final clear (§10.12 Q4).
@@ -419,7 +419,7 @@ internal class DeletedFolderSubtreeReaper(
         val path = folderId.keyValue.get()
         while (true) {
             if (slice.left == 0) return Below.MORE
-            val hashes = runCatching { executionContext.database.getArrayMemberHashes(reference) }.getOrNull()
+            val hashes = runCatching { sessionContext.database.getArrayMemberHashes(reference) }.getOrNull()
                 ?: return Below.DONE
             val state = drains.load()[path]?.takeIf { it.point == point } ?: DrainState(point).also { putDrain(path, it) }
             val start = state.anchor.resumeIndex(hashes)
@@ -451,7 +451,7 @@ internal class DeletedFolderSubtreeReaper(
             var reaped = 0
             for (child in window) {
                 if (slice.left == 0) return Below.MORE
-                val anyId = executionContext.getDataId(child)
+                val anyId = sessionContext.getDataId(child)
                 val hash = anyId?.getDataIdHash()
                 val from = raw
                 while (hash != null && raw < start + covered && hashes[raw] != hash) raw++
@@ -506,7 +506,7 @@ internal class DeletedFolderSubtreeReaper(
         val ordering = tombstoneEmitterHolder?.emitter?.reapOrdering
         if (ordering != null && recordPoint != null) ordering.recordReap(childId, recordPoint)
         fileDatabase?.deleteBytesOfRow(childId.keyValue.get())
-        executionContext.deleteData(childId)
+        sessionContext.deleteData(childId)
     }
 
     private enum class Below { DONE, KEPT, MORE }
@@ -525,7 +525,7 @@ internal class DeletedFolderSubtreeReaper(
 
     private fun filesArrayOf(fileId: DataId.StringDataId): DataId.EntityFieldDataId =
         DataId.EntityFieldDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             parentEntity = fileId as DataId.EntityDataId,
             fieldRef = Folder.Fields.FILES,
@@ -533,7 +533,7 @@ internal class DeletedFolderSubtreeReaper(
 
     /** One window of [arrayId]'s members, or null when the read failed (never confused with empty). */
     private fun readChildrenWindow(arrayId: DataId.ReferencedDataId, offset: Int, limit: Int): List<Data>? = runCatching {
-        executionContext.database.getArrayDataWindow(
+        sessionContext.database.getArrayDataWindow(
             childrenOf(arrayId),
             offset = offset,
             limit = limit,
@@ -558,7 +558,7 @@ internal class DeletedFolderSubtreeReaper(
      * as "this read cannot fail".
      */
     private fun readChildren(arrayId: DataId.ReferencedDataId): List<Data> = runCatching {
-        executionContext.database.getArrayData(
+        sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = arrayId,
                 isEntity = false,
@@ -584,7 +584,7 @@ internal class DeletedFolderSubtreeReaper(
  * `RelationSpec`.
  *
  * **Tombstone cascade** (§4.4): when a `File`/`Folder` entity is deleted —
- * locally (`DeleteFileImplementation`'s recursive `executionContext.deleteData`)
+ * locally (`DeleteFileImplementation`'s recursive `sessionContext.deleteData`)
  * or on a joiner (`SyncProcessor.processDeleteBlock` applying the file's
  * tombstone) — its append-only history is deleted too. The file's single
  * tombstone covers both planes; no per-modification tombstone is emitted
@@ -600,13 +600,13 @@ internal class DeletedFolderSubtreeReaper(
  * their copies via the propagated tombstone, never by re-trimming on ingest
  * (which would double the tombstone traffic).
  *
- * Both work by `executionContext.deleteData(<FileModification>)`, which fans out
+ * Both work by `sessionContext.deleteData(<FileModification>)`, which fans out
  * to every observer — including the generic `RelationMaintainer`, which drops the
  * row from `MODIFICATIONS` *and* from that file's `File.FileHistory` array. So
  * this observer never touches an array itself; it only decides *which rows die*.
  */
 internal class FileHistoryPolicyObserver(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val tombstoneEmitterHolder: TombstoneEmitterHolder? = null,
 ) : DataObserver {
 
@@ -625,14 +625,14 @@ internal class FileHistoryPolicyObserver(
      */
     private fun historyOf(filePath: String): List<Data> {
         val file = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = filePath,
         ) as DataId.EntityDataId
-        val reference = executionContext.relationRegistry
-            .referenceFor(FileHistoryMembership, executionContext.context, file)
+        val reference = sessionContext.relationRegistry
+            .referenceFor(FileHistoryMembership, sessionContext.context, file)
             ?: return emptyList()
-        return executionContext.database.getArrayData(reference)?.toList().orEmpty()
+        return sessionContext.database.getArrayData(reference)?.toList().orEmpty()
             .filter { fileIdOf(it) == filePath }
     }
 
@@ -664,11 +664,11 @@ internal class FileHistoryPolicyObserver(
             if (typeIdOf(row) == CreatedFileModification.ID) continue
             val key = compositeKeyOf(row) ?: continue
             val rowId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = FileModification.ID,
                 keyValue = key
             )
-            executionContext.deleteData(rowId, origin = WriteOrigin.USER)
+            sessionContext.deleteData(rowId, origin = WriteOrigin.USER)
             // ⚠⚠ The id form: only the emitter can derive the relay-visible name
             // (`HMAC(K_entity, identity)`), and a locally-hashed one addresses an entity no peer
             // matches — silently, since both sides still sync.
@@ -699,9 +699,9 @@ internal class FileHistoryPolicyObserver(
             // snapshot-iterate ObserverRegistry. No tombstone is emitted
             // (SyncObserver.onDataDeleted is a no-op); the parent file's tombstone
             // already drives this cascade on every device.
-            executionContext.deleteData(
+            sessionContext.deleteData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = FileModification.ID,
                     keyValue = key
                 ),
@@ -712,7 +712,7 @@ internal class FileHistoryPolicyObserver(
 
     private fun Data.isFileModification(): Boolean {
         val typeId = (this as? Entity<*>)?.type?.get() ?: this.id
-        val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
+        val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
             ?: return false
         return schema.isSubtypeOf(FileModification.ID)
     }
@@ -784,12 +784,12 @@ internal class FileHistoryPolicyObserver(
  * caller and writes the store directly.
  */
 private class FileSyncSettingsRelationMaintainer(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
 ) : DataObserver {
 
     private val settingsRef: ArrayDatabaseReference = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = org.tenshu.core.collection.list.TList.ID,
             relationId = FileSyncSetting.RELATION,
         ),
@@ -834,13 +834,13 @@ private class FileSyncSettingsRelationMaintainer(
             ?.let { PathSyncOverrideSetAdapter.fromData(it) }
 
         val projectionDataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = FileSyncSetting.ID,
             keyValue = deviceId,
         )
 
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(settingsRef, projectionDataId)
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(settingsRef, projectionDataId)
             // Only keep a projection row while the device actually has a file-sync
             // setting; if both source rows are gone, leave the relation empty for it.
             // The element is a bare composite (no `Entity.create`/`saveData` needed —
@@ -848,10 +848,10 @@ private class FileSyncSettingsRelationMaintainer(
             // predicate against the composite directly; readers extract `.value`
             // tolerantly rather than as `Entity<T>` — see `fileSyncSettingFor`).
             if (defaultPolicy != null || overrides != null) {
-                executionContext.database.addToArray(
+                sessionContext.database.addToArray(
                     settingsRef,
                     FileSyncSetting.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         deviceId = deviceId,
                         defaultPolicy = defaultPolicy ?: FileSyncPreferences.DefaultPolicy.default,
                         overrides = overrides ?: FileSyncPreferences.Overrides.default,
@@ -864,11 +864,11 @@ private class FileSyncSettingsRelationMaintainer(
     /** The stored polymorphic `value` of the `(deviceId, preferenceId)` row, or null. */
     private fun readSettingValue(deviceId: String, preferenceId: String): Data? {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = DeviceSetting.ID,
             keyValue = DeviceSetting.compositeKey(deviceId, preferenceId),
         )
-        val stored = executionContext.database.getData(dataId) ?: return null
+        val stored = sessionContext.database.getData(dataId) ?: return null
         return when (stored) {
             is Entity<*> -> runCatching { stored.getFieldValue<Data>(Setting.Field.VALUE) }.getOrNull()
             is Composite -> runCatching { stored.getField<Data>(Setting.Field.VALUE) }.getOrNull()
@@ -886,7 +886,7 @@ private class FileSyncSettingsRelationMaintainer(
 
     private fun Data.isDeviceSetting(): Boolean {
         val typeId = (this as? Entity<*>)?.type?.get() ?: this.id
-        val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
+        val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
             ?: return false
         return schema.isSubtypeOf(DeviceSetting.ID)
     }
@@ -913,7 +913,7 @@ private class FileSyncSettingsRelationMaintainer(
  *   passes [WriteOrigin.DERIVED]: the wipe runs inside *Forget this device*, between the outbound
  *   purge and the new identity, and a broadcast root there would reach the realm being left.
  */
-fun ExecutionContext.ensureRootFolder(origin: WriteOrigin = WriteOrigin.USER): Boolean {
+fun SessionContext.ensureRootFolder(origin: WriteOrigin = WriteOrigin.USER): Boolean {
     val rootId = DataId.StringDataId.create(context = this.context, type = File.ID, keyValue = "/")
     if (database.getData(rootId) != null) return false
     saveData(
@@ -931,7 +931,7 @@ fun ExecutionContext.ensureRootFolder(origin: WriteOrigin = WriteOrigin.USER): B
 }
 
 /**
- * The [ensureRootFolder] a store wipe owes, for a caller that holds no [ExecutionContext]: the sync
+ * The [ensureRootFolder] a store wipe owes, for a caller that holds no [SessionContext]: the sync
  * manager's `onLocalStoreWiped` is built before the context exists, so the context is bound here
  * once it does, and the wipe hook calls [reseed].
  *
@@ -943,9 +943,9 @@ fun ExecutionContext.ensureRootFolder(origin: WriteOrigin = WriteOrigin.USER): B
  */
 class RootFolderSeed {
     @kotlin.concurrent.Volatile
-    private var context: ExecutionContext? = null
+    private var context: SessionContext? = null
 
-    fun bind(context: ExecutionContext) {
+    fun bind(context: SessionContext) {
         this.context = context
     }
 

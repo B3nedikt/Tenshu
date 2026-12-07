@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class UploadOverwriteReclamationTest {
 
     private suspend fun org.tenshu.core.common.TestProxy.upload(path: String, bytes: ByteArray) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -43,7 +43,7 @@ class UploadOverwriteReclamationTest {
         )
 
     private suspend fun org.tenshu.core.common.TestProxy.replace(path: String, bytes: ByteArray) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = ReplaceFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -58,13 +58,13 @@ class UploadOverwriteReclamationTest {
         val proxy = createFileProxy()
 
         proxy.upload("note.txt", "first".encodeToByteArray())
-        val first = proxy.executionContext.database
+        val first = proxy.sessionContext.database
             .getData(fileId(proxy, "/note.txt"))
             ?.let { contentIdOf(proxy, it) }
         assertTrue(!first.isNullOrBlank(), "the upload must have stamped a contentId")
 
         proxy.replace("note.txt", "second".encodeToByteArray())
-        val second = proxy.executionContext.database
+        val second = proxy.sessionContext.database
             .getData(fileId(proxy, "/note.txt"))
             ?.let { contentIdOf(proxy, it) }
 
@@ -80,9 +80,9 @@ class UploadOverwriteReclamationTest {
         val proxy = createFileProxy()
 
         proxy.upload("same.txt", "unchanged".encodeToByteArray())
-        val before = proxy.executionContext.database.getData(fileId(proxy, "/same.txt"))?.let { contentIdOf(proxy, it) }
+        val before = proxy.sessionContext.database.getData(fileId(proxy, "/same.txt"))?.let { contentIdOf(proxy, it) }
         proxy.replace("same.txt", "unchanged".encodeToByteArray())
-        val after = proxy.executionContext.database.getData(fileId(proxy, "/same.txt"))?.let { contentIdOf(proxy, it) }
+        val after = proxy.sessionContext.database.getData(fileId(proxy, "/same.txt"))?.let { contentIdOf(proxy, it) }
 
         assertTrue(!before.isNullOrBlank(), "the upload must have stamped a contentId")
         assertEquals(before, after, "an identical overwrite must keep the file's contentId")
@@ -97,10 +97,10 @@ class UploadOverwriteReclamationTest {
         val bytes = "evicted".encodeToByteArray()
 
         proxy.upload("gone.txt", bytes)
-        val before = proxy.executionContext.database.getData(fileId(proxy, "/gone.txt"))?.let { contentIdOf(proxy, it) }
+        val before = proxy.sessionContext.database.getData(fileId(proxy, "/gone.txt"))?.let { contentIdOf(proxy, it) }
         proxy.fileDatabase.deleteFile("/gone.txt")
         proxy.replace("gone.txt", bytes)
-        val after = proxy.executionContext.database.getData(fileId(proxy, "/gone.txt"))?.let { contentIdOf(proxy, it) }
+        val after = proxy.sessionContext.database.getData(fileId(proxy, "/gone.txt"))?.let { contentIdOf(proxy, it) }
 
         assertTrue(bytes.contentEquals(proxy.fileDatabase.readBytes("/gone.txt")?.get()), "the bytes must be written back")
         assertTrue(before != after, "the absent bytes take the full write, which mints a new contentId")
@@ -181,7 +181,7 @@ class UploadOverwriteReclamationTest {
         val emitter = RecordingContentEmitter()
         val proxy = proxyWith(emitter)
         proxy.upload("note.txt", "first".encodeToByteArray())
-        val first = proxy.executionContext.database.getData(fileId(proxy, "/note.txt"))?.let { contentIdOf(proxy, it) }!!
+        val first = proxy.sessionContext.database.getData(fileId(proxy, "/note.txt"))?.let { contentIdOf(proxy, it) }!!
 
         proxy.replace("note.txt", "second".encodeToByteArray())
 
@@ -209,7 +209,7 @@ class UploadOverwriteReclamationTest {
             },
         )
         proxy.upload("clip.mp4", "first".encodeToByteArray())
-        val first = proxy.executionContext.database.getData(fileId(proxy, "/clip.mp4"))?.let { contentIdOf(proxy, it) }!!
+        val first = proxy.sessionContext.database.getData(fileId(proxy, "/clip.mp4"))?.let { contentIdOf(proxy, it) }!!
 
         val outcome = runCatching { proxy.replace("clip.mp4", "second".encodeToByteArray()) }
 
@@ -250,10 +250,10 @@ class UploadOverwriteReclamationTest {
         val emitter = RecordingContentEmitter(discardThrows = IllegalStateException("store unavailable"))
         val proxy = proxyWith(emitter)
         proxy.upload("note.txt", "first".encodeToByteArray())
-        val first = proxy.executionContext.database.getData(fileId(proxy, "/note.txt"))?.let { contentIdOf(proxy, it) }
+        val first = proxy.sessionContext.database.getData(fileId(proxy, "/note.txt"))?.let { contentIdOf(proxy, it) }
 
         proxy.replace("note.txt", "second".encodeToByteArray())
-        val second = proxy.executionContext.database.getData(fileId(proxy, "/note.txt"))?.let { contentIdOf(proxy, it) }
+        val second = proxy.sessionContext.database.getData(fileId(proxy, "/note.txt"))?.let { contentIdOf(proxy, it) }
 
         assertTrue(second != null && second != first, "the overwrite completed: $first -> $second")
     }
@@ -265,7 +265,7 @@ class UploadOverwriteReclamationTest {
         val bytes = "kept".encodeToByteArray()
 
         proxy.upload("kept.txt", bytes)
-        val kept = proxy.executionContext.database.getData(fileId(proxy, "/kept.txt"))?.let { contentIdOf(proxy, it) }
+        val kept = proxy.sessionContext.database.getData(fileId(proxy, "/kept.txt"))?.let { contentIdOf(proxy, it) }
         proxy.replace("kept.txt", bytes)
 
         assertEquals(listOf("/kept.txt" to kept), emitter.relayChecks, "the no-op must ask about the id it keeps")
@@ -279,9 +279,9 @@ class UploadOverwriteReclamationTest {
         val bytes = "lost".encodeToByteArray()
 
         proxy.upload("lost.txt", bytes)
-        val kept = proxy.executionContext.database.getData(fileId(proxy, "/lost.txt"))?.let { contentIdOf(proxy, it) }
+        val kept = proxy.sessionContext.database.getData(fileId(proxy, "/lost.txt"))?.let { contentIdOf(proxy, it) }
         proxy.replace("lost.txt", bytes)
-        val after = proxy.executionContext.database.getData(fileId(proxy, "/lost.txt"))?.let { contentIdOf(proxy, it) }
+        val after = proxy.sessionContext.database.getData(fileId(proxy, "/lost.txt"))?.let { contentIdOf(proxy, it) }
 
         assertEquals(listOf("/lost.txt", "/lost.txt"), emitter.handedOff, "a relay without the content gets it again")
         assertEquals(kept, after, "the repair keeps the contentId every peer row already names")
@@ -310,7 +310,7 @@ class UploadOverwriteReclamationTest {
         val bytes = "half-written".encodeToByteArray()
 
         assertFails { proxy.upload("half.txt", bytes) }
-        val saved = proxy.executionContext.database.getData(fileId(proxy, "/half.txt"))?.let { contentIdOf(proxy, it) }
+        val saved = proxy.sessionContext.database.getData(fileId(proxy, "/half.txt"))?.let { contentIdOf(proxy, it) }
         assertTrue(!saved.isNullOrBlank(), "precondition: the interrupted write saved its row")
 
         proxy.replace("half.txt", bytes)
@@ -329,9 +329,9 @@ class UploadOverwriteReclamationTest {
         val bytes = ByteArray(size) { (it % 251).toByte() }
 
         proxy.upload("big.bin", bytes)
-        val first = proxy.executionContext.database.getData(fileId(proxy, "/big.bin"))?.let { contentIdOf(proxy, it) }
+        val first = proxy.sessionContext.database.getData(fileId(proxy, "/big.bin"))?.let { contentIdOf(proxy, it) }
         proxy.replace("big.bin", bytes.copyOf())
-        val unchanged = proxy.executionContext.database.getData(fileId(proxy, "/big.bin"))?.let { contentIdOf(proxy, it) }
+        val unchanged = proxy.sessionContext.database.getData(fileId(proxy, "/big.bin"))?.let { contentIdOf(proxy, it) }
         assertEquals(first, unchanged, "identical bytes spanning two windows are a no-op")
 
         // Stale local copy that differs only in its last byte, i.e. in the second window.
@@ -339,7 +339,7 @@ class UploadOverwriteReclamationTest {
         proxy.replace("big.bin", bytes.copyOf())
 
         assertTrue(bytes.contentEquals(proxy.fileDatabase.readBytes("/big.bin")?.get()), "a difference past the first window must be written")
-        val rewritten = proxy.executionContext.database.getData(fileId(proxy, "/big.bin"))?.let { contentIdOf(proxy, it) }
+        val rewritten = proxy.sessionContext.database.getData(fileId(proxy, "/big.bin"))?.let { contentIdOf(proxy, it) }
         assertTrue(rewritten != first, "the rewrite takes the full write, which mints a new contentId")
     }
 
@@ -352,7 +352,7 @@ class UploadOverwriteReclamationTest {
 
     private fun contentIdOf(proxy: org.tenshu.core.common.TestProxy, data: Data): String? =
         (
-            proxy.executionContext.resolveProperty(
+            proxy.sessionContext.resolveProperty(
                 data,
                 propertyRef(File.ContentId.id),
             ) as? TString

@@ -69,7 +69,7 @@ fun deriveContentId(namespace: String, primary: String, qualifier: String): Stri
  * ## ⚠⚠ It reads only the row it is handed
  *
  * [edgesOf] reads the slot off the payload's **own** property map (`Entity.getProperty`), never
- * through `ExecutionContext.resolveProperty`. That resolver re-reads the row **from the store** by
+ * through `SessionContext.resolveProperty`. That resolver re-reads the row **from the store** by
  * its `DataId`, which is exactly the B2 audit's §2.1 defect: blocks are built later than the save,
  * so the stored row may be a later save, or already retired by a move. A caller holding a `DataId`
  * reads the row itself with `getData(dataId, asEntity = true)` and hands it over.

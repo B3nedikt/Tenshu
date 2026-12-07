@@ -6,7 +6,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -48,7 +48,7 @@ class TombstoneDrainRealmGuardTest {
             "precondition: the queued block belongs to a realm that is not the current one",
         )
 
-        proxy.first.executionContext.database.addToArray(
+        proxy.first.sessionContext.database.addToArray(
             tombstonesRef(proxy.first),
             DeleteBlock.create(
                 context = proxy.first.tContext,
@@ -82,7 +82,7 @@ class TombstoneDrainRealmGuardTest {
         val proxy = harness()
         val syncManager = proxy.second
 
-        proxy.first.executionContext.database.addToArray(
+        proxy.first.sessionContext.database.addToArray(
             tombstonesRef(proxy.first),
             DeleteBlock.create(
                 context = proxy.first.tContext,
@@ -118,7 +118,7 @@ class TombstoneDrainRealmGuardTest {
     )
 
     private fun queuedBlockIds(proxy: TestProxy): List<String> =
-        proxy.executionContext.database.getArrayData(tombstonesRef(proxy))
+        proxy.sessionContext.database.getArrayData(tombstonesRef(proxy))
             ?.filterIsInstance<DeleteBlock>()
             ?.map { it.blockId.get() }
             ?.toList()
@@ -127,7 +127,7 @@ class TombstoneDrainRealmGuardTest {
     private val recordingPush = object : SyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -153,7 +153,7 @@ class TombstoneDrainRealmGuardTest {
         )
         syncManager.initialize("mock phrase")
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             startBackgroundLoops = false,

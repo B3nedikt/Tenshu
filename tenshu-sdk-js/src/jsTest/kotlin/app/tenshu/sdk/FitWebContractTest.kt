@@ -353,7 +353,7 @@ class FitWebContractTest : SdkRuntimeTest() {
         val first = ok(Fit.importActivityFile("run.gpx", gpx(start), "UTC"), "import with a realm")
         assertEquals(listOf(id), first.workouts.unsafeCast<Array<dynamic>>().map { it.workoutId as String })
         assertEquals(listOf(id), first.streamsPending.unsafeCast<Array<String>>().toList(), "saved, upload queued")
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         assertEquals(1, WorkoutStreamsJournal.journalled(ec, id), "the drain holds exactly one upload for it")
         // Stored, and readable here with its route, which is what History and detail will show.
         assertEquals(listOf(listOf(id)), pagesDownTo(start, start - 1, 5))

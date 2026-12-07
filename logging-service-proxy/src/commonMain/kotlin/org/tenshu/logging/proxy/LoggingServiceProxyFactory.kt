@@ -1,7 +1,7 @@
 package org.tenshu.logging.proxy
 
 import org.tenshu.core.common.proxy.ErrorEventRecorder
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 
 /**
  * Factory for the `:logging-service-proxy` wiring — Phase 5 of
@@ -9,7 +9,7 @@ import org.tenshu.core.common.proxy.ExecutionContext
  *
  * Two responsibilities:
  *  1. Construct an [ErrorEventRecorder] bound to the session
- *     [ExecutionContext] (the recorder needs to `saveData` into the realm
+ *     [SessionContext] (the recorder needs to `saveData` into the realm
  *     DB to land an [org.tenshu.logging.ErrorEvent]).
  *  2. Call [initLoggingService] on the session context so the
  *     `LoggingService.events` relation is maintained from observed saves.
@@ -21,7 +21,7 @@ import org.tenshu.core.common.proxy.ExecutionContext
  * passes platform-resolved values (BuildConfig + os.name + os.version).
  */
 fun loggingServiceProxyImplementationFactory(
-    sessionExecutionContext: ExecutionContext,
+    sessionContext: SessionContext,
     /**
      * Read at each recorded event. ⚠ A provider, because the session outlives a "Forget this
      * device", which gives the process a new id (`SyncManager.forgetThisDevice`).
@@ -31,9 +31,9 @@ fun loggingServiceProxyImplementationFactory(
     appVersion: String = "dev",
     osLabel: String = "unknown",
 ): ErrorEventRecorder {
-    sessionExecutionContext.initLoggingService()
+    sessionContext.initLoggingService()
     return ErrorEventRecorderImpl(
-        sessionExecutionContext = sessionExecutionContext,
+        sessionContext = sessionContext,
         deviceId = deviceId,
         appId = appId,
         appVersion = appVersion,

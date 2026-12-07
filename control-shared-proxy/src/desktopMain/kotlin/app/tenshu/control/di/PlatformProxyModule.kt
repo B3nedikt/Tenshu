@@ -65,7 +65,7 @@ import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.sync.proxy.SecureStorageDelegateHlcWatermarkStore
 import org.tenshu.core.common.proxy.ClientConnection
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.JvmFileDatabase
 import org.tenshu.inference.proxy.IndexingConditions
@@ -191,6 +191,7 @@ import org.tenshu.sync.proxy.SyncManagerImpl
 import org.tenshu.sync.proxy.SyncProcessor
 import org.tenshu.sync.proxy.RealmRegistrar
 import org.tenshu.sync.proxy.SyncHealthHolder
+import org.tenshu.sync.proxy.attachToSyncEngine
 import org.tenshu.sync.proxy.initSyncService
 import org.tenshu.sync.proxy.NoOpPlatformScheduler
 import org.tenshu.sync.proxy.syncProxyImplementationFactory
@@ -906,7 +907,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
         org.tenshu.file.proxy.WantedThumbnailClasses { syncManager.currentDeviceId }
     }
 
-    // OnDemand byte-payload resolver — `ExecutionContext` looks this up via
+    // OnDemand byte-payload resolver — `SessionContext` looks this up via
     // `context.components[OnDemandResolution.ID]` when `Maybe.get()`
     // encounters a `PendingOnDemandProperty` placeholder left by `Select`.
     single<org.tenshu.core.common.proxy.OnDemandResolution> {
@@ -920,8 +921,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             realmRegistryHolder = get<org.tenshu.sync.proxy.RealmRegistryHolder>(),
             // The pull is the declaration. ⚠ Omitting this compiles and no device ever
             // declares a class, so the backfill below mints nothing — `ThumbnailBackfillWiringTest`.
-            onPull = { executionContext, _, propertyId ->
-                wantedThumbnailClasses.notePull(executionContext, propertyId)
+            onPull = { sessionContext, _, propertyId ->
+                wantedThumbnailClasses.notePull(sessionContext, propertyId)
             },
         )
     }
@@ -978,18 +979,14 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
         )
     }
 
-    // The proxy's own session (`sync-runtime-process-owner.md`): desktop Control and the Hub,
-    // which assembles this module, run the sync engine and every process duty on a context that
-    // belongs to no app. ⚠ A desktop app's session is replaced whenever that app reconnects, so
-    // without this the runtime dies with whichever app happened to build it.
-    single(named(MINT_SYSTEM_SESSION)) { true }
-
-    single<ExecutionContext.() -> Unit>(named("platformProxyInitialization")) {
-        val init: ExecutionContext.() -> Unit = {
-            val parts = sessionInitParts()
-            parts.perProcess {
-                get<org.tenshu.sync.proxy.SharedRealmEntitlements>().bind(this)
-            }
+    // The proxy's own work (`core-session-proxy-context.md` SC-D6): run once per graph on the proxy
+    // caller, inside the registry's `proxyInitialization`, before the first session is built. Its
+    // receiver is the proxy caller, so every holder filled here holds a context that ends only with
+    // the graph, and `sessionScope` here is the proxy's scope. `ProxyInitializationWiringTest` pins
+    // its statements, in order.
+    single<SessionContext.() -> Unit>(named(PROXY_PROCESS_INITIALIZATION)) {
+        val init: SessionContext.() -> Unit = {
+            get<org.tenshu.sync.proxy.SharedRealmEntitlements>().bind(this)
             val syncManager = get<SyncManager>()
             val cryptoManager = get<SyncCryptoManager>()
             val mergerRegistry = get<SemanticMergerRegistry>()
@@ -1001,371 +998,356 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             // Collects plaintext an ingested delete strands here (`docs/tech-debt.md`). ⚠ The
             // recorder and the sweep are one feature and share one switch: recording without
             // sweeping only grows a list, and sweeping without recording finds nothing.
-            val orphanedBytesSweep = parts.perContext {
-                if (ORPHANED_BYTES_SWEEP_ENABLED) {
-                    OrphanedBytesSweep(
-                        executionContext = this,
-                        fileDatabase = get<FileDatabase>(),
+            val orphanedBytesSweep = if (ORPHANED_BYTES_SWEEP_ENABLED) {
+                OrphanedBytesSweep(
+                    sessionContext = this,
+                    fileDatabase = get<FileDatabase>(),
+                    deviceId = { syncManager.currentDeviceId },
+                    now = { context.clock().nowEpochMillis() },
+                    // ⚠ No emitter yet reads as OWED, never as "nothing owed": a sweep that cannot
+                    // see the journal must not delete what the journal might still need.
+                    isOwed = { path -> blockEmitterHolder.fileContentEmitter?.hasQueuedContentAt(path) ?: true },
+                )
+            } else {
+                null
+            }
+            val orphanedFileSweeper = initFileService(
+                emitterHolder,
+                get<FileDatabase>(),
+                get<ObjectStore>(),
+                orphanedBytesRecorder = orphanedBytesSweep?.let {
+                    orphanedBytesRecorderFactory(
+                        sessionContext = this,
+                        scope = sessionScope,
                         deviceId = { syncManager.currentDeviceId },
                         now = { context.clock().nowEpochMillis() },
-                        // ⚠ No emitter yet reads as OWED, never as "nothing owed": a sweep that cannot
-                        // see the journal must not delete what the journal might still need.
-                        isOwed = { path -> blockEmitterHolder.fileContentEmitter?.hasQueuedContentAt(path) ?: true },
                     )
-                } else {
-                    null
+                },
+            )
+            get<org.tenshu.file.proxy.RootFolderSeed>().bind(this)
+            // Offline keeper (drive-offline-online.md §3.2): periodic KEEP_OFFLINE
+            // download reconcile, dispatched by the in-process ScheduleDrainLoop.
+            sessionScope.launch { registerOfflineKeeperSchedule() }
+            // The thumbnail-class backfill (drive-synced-thumbnails.md §15.3). ⚠ Desktop's
+            // in-process drain loop enforces no idle/charging constraint; the per-run budget bounds it.
+            sessionScope.launch { registerThumbnailBackfillSchedule() }
+            // IN-D6: idle + charging maintenance. ⚠ Best-effort like its
+            // neighbour — a failed registration must not take the proxy down.
+            sessionScope.launch { registerMediaIndexSchedule() }
+            // ⚠ Its own row: the document pass shares the image pass's slot, never its schedule.
+            sessionScope.launch { registerDocumentIndexSchedule() }
+            // IN-D6a: a photograph that arrives — uploaded here or synced in — runs a small batch
+            // through the same runner about two minutes after the last arrival. ⚠ No WorkManager on
+            // desktop: Control is long-lived, so the debounce is in-process, and the batch's own bar
+            // (`allowArrivalIndexing`, battery not low) is its only constraint.
+            // Store-wide, once per proxy: the scheduler is built on the proxy and runs on its scope,
+            // and a batch reads through the proxy caller.
+            val arrivals = get<org.tenshu.inference.proxy.ArrivalQueue>()
+            installNewArrivalsIndexing {
+                app.tenshu.control.inference.InProcessArrivalScheduler(scope, arrivals) {
+                    get<org.tenshu.inference.proxy.MediaIndexRunner>()
+                        .runArrivalsBatch(caller, arrivals, org.tenshu.inference.proxy.NEW_ARRIVALS_BATCH_CAP)
                 }
             }
-            val orphanedFileSweeper = parts.perContext {
-                initFileService(
-                    emitterHolder,
-                    get<FileDatabase>(),
-                    get<ObjectStore>(),
-                    orphanedBytesRecorder = orphanedBytesSweep?.let {
-                        orphanedBytesRecorderFactory(
-                            executionContext = this,
-                            scope = sessionScope,
-                            deviceId = { syncManager.currentDeviceId },
-                            now = { context.clock().nowEpochMillis() },
-                        )
-                    },
-                )
-            }
-            parts.perProcess {
-                get<org.tenshu.file.proxy.RootFolderSeed>().bind(this)
-                // Offline keeper (drive-offline-online.md §3.2): periodic KEEP_OFFLINE
-                // download reconcile, dispatched by the in-process ScheduleDrainLoop.
-                sessionScope.launch { registerOfflineKeeperSchedule() }
-                // The thumbnail-class backfill (drive-synced-thumbnails.md §15.3). ⚠ Desktop's
-                // in-process drain loop enforces no idle/charging constraint; the per-run budget bounds it.
-                sessionScope.launch { registerThumbnailBackfillSchedule() }
-                // IN-D6: idle + charging maintenance. ⚠ Best-effort like its
-                // neighbour — a failed registration must not take the proxy down.
-                sessionScope.launch { registerMediaIndexSchedule() }
-                // ⚠ Its own row: the document pass shares the image pass's slot, never its schedule.
-                sessionScope.launch { registerDocumentIndexSchedule() }
-            }
-            parts.perContext {
-                // IN-D6a: a photograph that arrives — uploaded here or synced in — runs a small batch
-                // through the same runner about two minutes after the last arrival. ⚠ No WorkManager on
-                // desktop: Control is long-lived, so the debounce is in-process, and the batch's own bar
-                // (`allowArrivalIndexing`, battery not low) is its only constraint.
-                // Store-wide, once per proxy: the scheduler is built on the proxy and runs on its scope,
-                // and a batch reads through the proxy caller.
-                val arrivals = get<org.tenshu.inference.proxy.ArrivalQueue>()
-                installNewArrivalsIndexing {
-                    app.tenshu.control.inference.InProcessArrivalScheduler(scope, arrivals) {
-                        get<org.tenshu.inference.proxy.MediaIndexRunner>()
-                            .runArrivalsBatch(caller, arrivals, org.tenshu.inference.proxy.NEW_ARRIVALS_BATCH_CAP)
-                    }
-                }
-                initIdentityService()
-                initNotificationService(tombstoneEmitterHolder = emitterHolder)
-                initTimelineService(mergerRegistry)
-                initHealthService()
-                // ⚠ The corroboration source is the timeline's moments (§10.12): a pair of adjacent
-                // places whose machine-guessed names disagree is arbitrated by whether their visits
-                // abut. Silent (⇒ merge) wherever there is no visit history to read.
-                initPlaceService(mergerRegistry, corroboration = VisitTimeCorroboration(this))
-                initIngestService()
-                initPreferenceService()
-                initHubManagementService()
-                initHomeDeviceService()
-                initRoutineService()
-                initContactService { get<FileDatabase>() }
-                initMailService()
-            }
-            parts.perProcess {
-                // `contacts-app.md` §9.10: the daily sweep of superseded photo blobs. ⚠ Best-effort like its
-                // neighbours.
-                sessionScope.launch { registerContactPhotoSweepSchedule() }
-            }
-            parts.perContext {
-                // Albums/flags. One line — every relation is `maintained = true`.
-                // ⚠⚠ Without it a row arriving via sync lands in the store but stays invisible to
-                // `PhotoService.albums`: present but unfindable, as with Calendar below.
-                initPhotoService()
-                // ⚠⚠ Without it a calendar row arriving via
-                // sync lands in the store but stays invisible to
-                // `CalendarService.events` — present but unfindable.
-                // ⚠ Plans once at start: the presenter is PendingAlertSchedule, which only hands the plan to the
-                // tray, so without this the tray sees no reminders after a restart until a calendar change.
-                initCalendarService(implementationFactory, planRemindersOnStart = true)
-            }
-            parts.perProcess {
-                // storage-capacity-gating.md: derive StorageStatus from the
-                // bound StorageProvider on this session's scope.
-                initStorageService(sessionScope, get<StorageProvider>(), get<StorageCapacityHolder>())
-            }
+            initIdentityService()
+            initNotificationService(tombstoneEmitterHolder = emitterHolder)
+            initTimelineService(mergerRegistry)
+            initHealthService()
+            // ⚠ The corroboration source is the timeline's moments (§10.12): a pair of adjacent
+            // places whose machine-guessed names disagree is arbitrated by whether their visits
+            // abut. Silent (⇒ merge) wherever there is no visit history to read.
+            initPlaceService(mergerRegistry, corroboration = VisitTimeCorroboration(this))
+            initIngestService()
+            initPreferenceService()
+            initHubManagementService()
+            initHomeDeviceService()
+            initRoutineService()
+            initContactService { get<FileDatabase>() }
+            initMailService()
+            // `contacts-app.md` §9.10: the daily sweep of superseded photo blobs. ⚠ Best-effort like its
+            // neighbours.
+            sessionScope.launch { registerContactPhotoSweepSchedule() }
+            // Albums/flags. One line — every relation is `maintained = true`.
+            // ⚠⚠ Without it a row arriving via sync lands in the store but stays invisible to
+            // `PhotoService.albums`: present but unfindable, as with Calendar below.
+            initPhotoService()
+            // ⚠⚠ Without it a calendar row arriving via
+            // sync lands in the store but stays invisible to
+            // `CalendarService.events` — present but unfindable.
+            // ⚠ Plans once at start: the presenter is PendingAlertSchedule, which only hands the plan to the
+            // tray, so without this the tray sees no reminders after a restart until a calendar change.
+            initCalendarService(implementationFactory, planRemindersOnStart = true)
+            // storage-capacity-gating.md: derive StorageStatus from the
+            // bound StorageProvider on the proxy's scope.
+            initStorageService(sessionScope, get<StorageProvider>(), get<StorageCapacityHolder>())
             // storage-entitlement-sync.md: derive figures from the synced
             // Entitlement (reader: DataObserver + seed) and write it on subscribe
             // (mock Publisher writer). Feeds the same EntitlementStorageProvider that
             // initStorageService collects above.
             val publisherClient = get<PublisherClient>()
-            parts.perContext {
-                initEntitlementStorageReading(
-                    provider = get<EntitlementStorageProvider>(),
-                    isRelease = get<BuildVariant>().isRelease,
-                    ownerId = { syncManager.currentOwnerId },
-                    // The proxy's: one reader per proxy, its backstop outliving every session.
-                    scope = proxy.scope,
-                    now = { System.currentTimeMillis() },
-                    // Feed the record-credential fallback the current signed record.
-                    recordCredentialProvider = get<EntitlementRecordCredentialProvider>(),
-                    // retention-quota-model.md: real relay-reported per-owner usage → the gauge's
-                    // usedBytes. Best-effort; null-safe when offline.
-                    usageReader = { get<RelayUsageClient>().fetchUsage()?.let { it.usedBytes to it.limitBytes } },
-                    // D1 read-path signature check (entitlement-trust-anchor-distribution.md).
-                    verifyEd25519 = cryptoManager::verifyEd25519,
-                )
+            initEntitlementStorageReading(
+                provider = get<EntitlementStorageProvider>(),
+                isRelease = get<BuildVariant>().isRelease,
+                ownerId = { syncManager.currentOwnerId },
+                // The proxy's: one reader per proxy, its backstop outliving every session.
+                scope = proxy.scope,
+                now = { System.currentTimeMillis() },
+                // Feed the record-credential fallback the current signed record.
+                recordCredentialProvider = get<EntitlementRecordCredentialProvider>(),
+                // retention-quota-model.md: real relay-reported per-owner usage → the gauge's
+                // usedBytes. Best-effort; null-safe when offline.
+                usageReader = { get<RelayUsageClient>().fetchUsage()?.let { it.usedBytes to it.limitBytes } },
+                // D1 read-path signature check (entitlement-trust-anchor-distribution.md).
+                verifyEd25519 = cryptoManager::verifyEd25519,
+            )
+            initEntitlementStorageWriting(
+                accountFlow = publisherClient.account,
+                ownerId = { syncManager.currentOwnerId },
+                scope = sessionScope,
+                now = { System.currentTimeMillis() },
+                // §10.3: minting is off-device by default (the commerce service signs with
+                // `tenshu.commerce`). TENSHU_BILLING_MOCK (default true for an unconfigured
+                // local run) keeps the in-process dev-key minter so `:control-desktop:run`
+                // works with no commerce service standing. The off-device minter carries a
+                // real commerce session token from the bound account.
+                mintClient = desktopEntitlementMintClient(
+                    cryptoManager,
+                    get(),
+                    get<BuildVariant>().isRelease,
+                    sessionTokenProvider = { publisherClient.currentSessionToken() },
+                ),
+                // §2.3: persist redeemed (commerce-signed) grants — no session to mint through.
+                redeemedFlow = publisherClient.redeemedEntitlements,
+            )
+            // The six-hourly, unmetered-only feed refresh. ⚠ Costs nothing
+            // when there are no subscriptions — the op finds its own work.
+            sessionScope.launch { registerSubscriptionRefreshSchedule() }
+            // `docs/proposals/core-error-channel.md`: install the
+            // proxy-side `ErrorEventRecorder` so `LocalTaskExecutor`'s
+            // catch-all persists every typed/internal exception as an
+            // `ErrorEvent` on the realm-scoped `LoggingService.events`. The
+            // recorder is constructed against the proxy caller (it needs to
+            // `saveData` into the realm DB) — so the slot is populated
+            // post-construction here, and each session reads it back in its hook.
+            errorEventRecorder = loggingServiceProxyImplementationFactory(
+                sessionContext = this,
+                deviceId = { syncManager.currentDeviceId },
+                appId = "control",
+                // ⚠ Desktop has no version source to read — the bundle is assembled by the
+                // package script and nothing injects a constant. UNKNOWN_VERSION says so rather
+                // than a placeholder that reads like an answer.
+                appVersion = RuntimeIdentity.UNKNOWN_VERSION,
+                osLabel = "${System.getProperty("os.name")} ${System.getProperty("os.version")}",
+            )
+            // Maintains AppService's appRegistrations / appGrants relations as
+            // RegisterApp / SetAppGrant write (control-app-registration.md).
+            initAppService()
+            // Path A (bgproc-scheduling-roles.md): gate the in-process scheduler
+            // on the realm's WifiOnly preference. Windows reports its metered
+            // connections and Linux asks NetworkManager; macOS, and any host with
+            // no reading, is assumed unmetered, so this never blocks there
+            // (`DesktopNetworkStateProvider`).
+            val constraintGate = ConstraintSyncGate(
+                preferenceService = get<TenshuClient>().preferenceService,
+                networkState = DesktopNetworkStateProvider(),
+                // The proxy's scope: cancelled when the graph ends (or the attempt that built it
+                // fails), instead of leaking onto a detached dispatcher.
+                scope = sessionScope,
+            )
+            // bgproc §5.3 tray *Paused*: the user's device-local pause switch is
+            // composed *ahead* of the network constraint gate, so pausing skips
+            // the whole drain/pull cycle regardless of network. The SyncPauseState
+            // single is registered by control-desktop's Main.kt (where the
+            // DesktopControlSettings persistence lives, one layer up); getOrNull so
+            // non-app wirings fall back to the plain constraint gate.
+            val pauseState = getOrNull<SyncPauseState>()
+            val syncGate = if (pauseState != null) {
+                org.tenshu.sync.common.SyncGate { !pauseState.isPaused() && constraintGate.shouldSync() }
+            } else {
+                constraintGate
             }
-            parts.perProcess {
-                initEntitlementStorageWriting(
-                    accountFlow = publisherClient.account,
-                    ownerId = { syncManager.currentOwnerId },
-                    scope = sessionScope,
-                    now = { System.currentTimeMillis() },
-                    // §10.3: minting is off-device by default (the commerce service signs with
-                    // `tenshu.commerce`). TENSHU_BILLING_MOCK (default true for an unconfigured
-                    // local run) keeps the in-process dev-key minter so `:control-desktop:run`
-                    // works with no commerce service standing. The off-device minter carries a
-                    // real commerce session token from the bound account.
-                    mintClient = desktopEntitlementMintClient(
-                        cryptoManager,
-                        get(),
-                        get<BuildVariant>().isRelease,
-                        sessionTokenProvider = { publisherClient.currentSessionToken() },
-                    ),
-                    // §2.3: persist redeemed (commerce-signed) grants — no session to mint through.
-                    redeemedFlow = publisherClient.redeemedEntitlements,
-                )
-                // The six-hourly, unmetered-only feed refresh. ⚠ Costs nothing
-                // when there are no subscriptions — the op finds its own work.
-                sessionScope.launch { registerSubscriptionRefreshSchedule() }
-            }
-            parts.perContext {
-                // `docs/proposals/core-error-channel.md`: install the
-                // proxy-side `ErrorEventRecorder` so `LocalTaskExecutor`'s
-                // catch-all persists every typed/internal exception as an
-                // `ErrorEvent` on the realm-scoped `LoggingService.events`. The
-                // recorder is constructed against *this* session ExecutionContext
-                // (it needs to `saveData` into the realm DB) — so the slot is
-                // populated post-construction here in the initialization hook,
-                // rather than at the `ExecutionContext(...)` ctor call.
-                errorEventRecorder = loggingServiceProxyImplementationFactory(
-                    sessionExecutionContext = this,
-                    deviceId = { syncManager.currentDeviceId },
-                    appId = "control",
-                    // ⚠ Desktop has no version source to read — the bundle is assembled by the
-                    // package script and nothing injects a constant. UNKNOWN_VERSION says so rather
-                    // than a placeholder that reads like an answer.
-                    appVersion = RuntimeIdentity.UNKNOWN_VERSION,
-                    osLabel = "${System.getProperty("os.name")} ${System.getProperty("os.version")}",
-                )
-                // Maintains AppService's appRegistrations / appGrants relations as
-                // RegisterApp / SetAppGrant write (control-app-registration.md).
-                initAppService()
-            }
-            val components = parts.perContext {
-                // Path A (bgproc-scheduling-roles.md): gate the in-process scheduler
-                // on the realm's WifiOnly preference. Windows reports its metered
-                // connections and Linux asks NetworkManager; macOS, and any host with
-                // no reading, is assumed unmetered, so this never blocks there
-                // (`DesktopNetworkStateProvider`).
-                val constraintGate = ConstraintSyncGate(
-                    preferenceService = get<TenshuClient>().preferenceService,
-                    networkState = DesktopNetworkStateProvider(),
-                    // Session-owned: cancelled when ClientRegistry tears this
-                    // session down, instead of leaking onto a detached dispatcher.
-                    scope = sessionScope,
-                )
-                // bgproc §5.3 tray *Paused*: the user's device-local pause switch is
-                // composed *ahead* of the network constraint gate, so pausing skips
-                // the whole drain/pull cycle regardless of network. The SyncPauseState
-                // single is registered by control-desktop's Main.kt (where the
-                // DesktopControlSettings persistence lives, one layer up); getOrNull so
-                // non-app wirings fall back to the plain constraint gate.
-                val pauseState = getOrNull<SyncPauseState>()
-                val syncGate = if (pauseState != null) {
-                    org.tenshu.sync.common.SyncGate { !pauseState.isPaused() && constraintGate.shouldSync() }
-                } else {
-                    constraintGate
-                }
-                // Local-first storage gate (ADR 0019): gates the personal realm's
-                // relay traffic on a bound storage subscription, reading the same
-                // StorageCapacityHolder the Tier-2 upload guard does. Without a
-                // subscription the personal realm is local-only — no relay request.
-                val storageGate = StorageSyncGate(get<StorageCapacityHolder>(), syncManager)
-                // Lazy realm genesis (ADR 0019): a realm created without a
-                // subscription stays local-only; the scheduler runs POST /sync/realm
-                // over the personal relay the first time storageGate opens.
-                val realmRegistrar = RealmRegistrar(syncManager, cryptoManager, get<SyncRelay>())
-                // Per-realm-device-key relay factory for granted realms (grant ops +
-                // self-bind observer). Resolve transport deps once and capture.
-                val grantBaseUrl: String = get(named("syncRelayUrl"))
-                val grantHttpClient: io.ktor.client.HttpClient = get()
-                val grantedRelayFactory: (org.tenshu.sync.common.RealmContext) -> org.tenshu.sync.common.SyncRelay? =
-                    { realmContext ->
-                        org.tenshu.sync.proxy.perRealmDeviceRelay(
-                            baseUrl = grantBaseUrl,
-                            httpClient = grantHttpClient,
-                            context = context,
-                            cryptoManager = cryptoManager,
-                            realm = realmContext,
-                            entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
-                            nowEpochSec = { System.currentTimeMillis() / 1000 },
-                        )
-                    }
-                initSyncService(
-                    // `core-schema-skew-surface.md`: who hosts this runtime, so a client can
-                    // name the right app to update. ⚠ The override is honoured for symmetry with the
-                    // iOS module, where route-1 apps genuinely reuse this wiring; on this platform
-                    // Control is always the host.
-                    hostAppId = getOrNull<String>(named("hostAppId")) ?: RuntimeIdentity.CONTROL_APP_ID,
-                    hostAppVersion = RuntimeIdentity.UNKNOWN_VERSION,
-                    // The catch-up heartbeat (`suite-sync-status.md` SS-D8): every app's "Syncing…" reads Control's
-                    // pull through it, so a `true` left by a killed Control is discounted instead of sticking.
-                    catchUpHeartbeat = true,
-                    // Reuse the process's one runtime (`SyncEngineHolder`).
-                    engineHolder = get(),
-                    taskRegistry = get(),
-                    // Composed at this level because it is the only place that sees both proxies.
-                    orphanedBytesSweep = orphanedBytesSweep?.let { sweep -> suspend { sweep.run(); Unit } },
-                    // The describe backfill's sources (`content-plane-refcount.md` §9.7). ⚠⚠ No device
-                    // frees relay content (`content-plane-cr2-b6-spec.md` §2) — the relay's own sweep,
-                    // deployed `armed`, is the only freeing path.
-                    reclamationSources = ReclamationSources(
-                        declarableContent = { declarableContent() },
-                        readBackfillComplete = {
-                            readBackfillComplete(syncManager.currentDeviceId)
-                        },
-                        writeBackfillComplete = { complete ->
-                            writeBackfillComplete(syncManager.currentDeviceId, complete)
-                        },
-                    ),
-                    onReclamationReport = { line -> println("SyncProxy -> $line") },
-                    // Put content back from local plaintext when the relay no longer has it.
-                    repairDanglingContent = CONTENT_REPAIR_ENABLED,
-                    syncManager = syncManager,
-                    cryptoManager = cryptoManager,
-                    mergerRegistry = mergerRegistry,
-                    // Optional cadence override for embedders of this production hook. The desktop
-                    // app never binds it (⇒ the 30s production default); the headless `:hub` runtime
-                    // exposes it as a config knob, and the hub system tests bind a fast cadence so
-                    // convergence assertions stay inside a test budget while still exercising THIS
-                    // init path rather than a test twin.
-                    pollingIntervalMs = getOrNull<Long>(named("syncPollingIntervalMs")) ?: 30000,
-                    syncProcessorHolder = processorHolder,
-                    contentBlobStore = get<ContentBlobStore>(),
-                    fileDatabase = get<FileDatabase>(),
-                    // Orphan sweep (core-local-store-orphan-gc.md): the SQLite store can
-                    // enumerate, so this wiring sweeps. iOS/JS omit it and self-refuse.
-                    objectStore = get<ObjectStore>(),
-                    syncGate = syncGate,
-                    // Targeted entitlement fetch (sync-device-catch-up.md §5.3): the scheduler
-                    // asks the relay for the entitlement row directly when the local one is missing or
-                    // expired, instead of waiting for the bulk replay to reach it. Same relay the
-                    // operation layer already uses.
-                    personalRelay = get<SyncRelay>(),
-                    storageGate = storageGate,
-                    // ⚠⚠ The relay's `507` (over quota) reaches the *upload* path here, so a file the
-                    // user picks is refused up front with a typed error instead of being accepted,
-                    // journalled and then held forever. The two holders are both singletons in this
-                    // module; `:sync-service-proxy` has no edge to `:storage-service-proxy`, hence a
-                    // lambda. See `StorageCapacityHolder.relayRejected`.
-                    onStorageRejectionChanged = { rejected ->
-                        get<StorageCapacityHolder>().relayRejected = rejected
-                    },
-                    // The journal's outstanding bytes, so `ensureWithinQuota` and the Tier-3
-                    // `CheckCapacity` pre-flight both measure a new upload against the queue in front
-                    // of it rather than against raw headroom.
-                    onQueuedContentBytes = { bytes ->
-                        get<StorageCapacityHolder>().queuedContentBytes = bytes
-                    },
-                    realmRegistrar = realmRegistrar,
-                    // Shared-realm sync in the real proxy runtime (mirrors
-                    // SystemTestPlatformModule). Each registered shared realm gets its own
-                    // relay + content-plane client (JWT scoped to the realm's ownerId, signed
-                    // by the device's A4 key) against the same relay — so a shared folder
-                    // pushes/pulls its block stream + file content.
-                    sharedRealmContentBlobStoreFactory = org.tenshu.sync.proxy.sharedRealmContentBlobStoreFactory(
-                        baseUrl = get(named("syncRelayUrl")),
-                        httpClient = get(),
+            // Local-first storage gate (ADR 0019): gates the personal realm's
+            // relay traffic on a bound storage subscription, reading the same
+            // StorageCapacityHolder the Tier-2 upload guard does. Without a
+            // subscription the personal realm is local-only — no relay request.
+            val storageGate = StorageSyncGate(get<StorageCapacityHolder>(), syncManager)
+            // Lazy realm genesis (ADR 0019): a realm created without a
+            // subscription stays local-only; the scheduler runs POST /sync/realm
+            // over the personal relay the first time storageGate opens.
+            val realmRegistrar = RealmRegistrar(syncManager, cryptoManager, get<SyncRelay>())
+            // Per-realm-device-key relay factory for granted realms (grant ops +
+            // self-bind observer). Resolve transport deps once and capture.
+            val grantBaseUrl: String = get(named("syncRelayUrl"))
+            val grantHttpClient: io.ktor.client.HttpClient = get()
+            val grantedRelayFactory: (org.tenshu.sync.common.RealmContext) -> org.tenshu.sync.common.SyncRelay? =
+                { realmContext ->
+                    org.tenshu.sync.proxy.perRealmDeviceRelay(
+                        baseUrl = grantBaseUrl,
+                        httpClient = grantHttpClient,
                         context = context,
-                        syncManager = syncManager,
                         cryptoManager = cryptoManager,
+                        realm = realmContext,
                         entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
                         nowEpochSec = { System.currentTimeMillis() / 1000 },
-                    ),
-                    grantedRelayFactory = grantedRelayFactory,
-                    syncHealthHolder = get<SyncHealthHolder>(),
-                    nowMs = { System.currentTimeMillis() },
-                    // The device's durable HLC watermark (`sync-hlc-tip-device-identity.md`), so the
-                    // published tip is the *store's* position rather than this process's — and a
-                    // restart never republishes a `(0,0)` tip, which zeroes this device's
-                    // tombstone-GC quorum on the relay.
-                    hlcWatermarkStore = SecureStorageDelegateHlcWatermarkStore(
-                        get<SecureStorageDelegate>()
-                    ),
-                    platformScheduler = NoOpPlatformScheduler,
-                    // The fast poll interval follows the apps' open streams. The runtime is built
-                    // on the system context, which no app streams through.
-                    activeStreamCount = get<ClientRegistry>().clientStreamCount,
-                )
-            }
-            parts.perProcess {
-                // Inviter-side "pending invites?" piggyback (contact-invitation-
-                // handshake.md §12): polls GET /sync/invite/responses on the sync
-                // cycle, self-gated on locally-PENDING ContactInvite rows so
-                // steady-state traffic is unchanged.
-                val invitePickup = InviteResponsePickup(this, get<ContactProxyComponents>())
-                components.scheduler.addSyncCycleHook { invitePickup.checkOnce() }
-                // Mail (`mail-private-email-service.md` §3.7): deliver what the outbox owes and collect
-                // what has arrived, beside the sync cycle. ⚠ Only with a mail server configured.
-                if (get<String>(named("mailServerUrl")).isNotBlank()) {
-                    val mailTick = MailSyncTick(this, gate = get(), nowMs = { System.currentTimeMillis() }, scope = sessionScope)
-                    components.scheduler.addSyncCycleHook { mailTick.onSyncCycle() }
+                    )
                 }
-                // Orphaned-file sweep (`core-local-store-orphan-gc.md`). Rides the same hook as
-                // the invite pickup: self-refusing, self-terminating, one bounded page per tick, and
-                // isolated by the hook runner so cleanup can never break a sync cycle.
-                orphanedFileSweeper?.let { sweeper ->
-                    // ⚠⚠ `ios-shared-store-sqlite.md` B.22.7: the sweep judges a missing folder only once
-                    // the store has pulled its history, as the scheduler sees it (merged lane included).
-                    sweeper.historyPulled = components.scheduler::storeHistoryPulled
-                    // ⚠ addMaintenanceHook, NOT addSyncCycleHook: cycle hooks run after the enabled
-                    // guard, so a sealed-realm process (Drive-on-iOS) would construct the sweeper and
-                    // never call it, leaving orphans that also block re-upload.
-                    components.scheduler.addMaintenanceHook {
-                        sweeper.sweepOnce()?.let { pass ->
-                            if (pass.deleted > 0 || pass.done) {
-                                println(
-                                    "OrphanedFileSweeper: scanned=${pass.scanned} " +
-                                        "deleted=${pass.deleted} done=${pass.done}"
-                                )
-                            }
+            val components = initSyncService(
+                // `core-schema-skew-surface.md`: who hosts this runtime, so a client can
+                // name the right app to update. ⚠ The override is honoured for symmetry with the
+                // iOS module, where route-1 apps genuinely reuse this wiring; on this platform
+                // Control is always the host.
+                hostAppId = getOrNull<String>(named("hostAppId")) ?: RuntimeIdentity.CONTROL_APP_ID,
+                hostAppVersion = RuntimeIdentity.UNKNOWN_VERSION,
+                // The catch-up heartbeat (`suite-sync-status.md` SS-D8): every app's "Syncing…" reads Control's
+                // pull through it, so a `true` left by a killed Control is discounted instead of sticking.
+                catchUpHeartbeat = true,
+                // The process's one runtime; each session attaches its part in the session hook.
+                engineHolder = get(),
+                taskRegistry = get(),
+                // Composed at this level because it is the only place that sees both proxies.
+                orphanedBytesSweep = orphanedBytesSweep?.let { sweep -> suspend { sweep.run(); Unit } },
+                // The describe backfill's sources (`content-plane-refcount.md` §9.7). ⚠⚠ No device
+                // frees relay content (`content-plane-cr2-b6-spec.md` §2) — the relay's own sweep,
+                // deployed `armed`, is the only freeing path.
+                reclamationSources = ReclamationSources(
+                    declarableContent = { declarableContent() },
+                    readBackfillComplete = {
+                        readBackfillComplete(syncManager.currentDeviceId)
+                    },
+                    writeBackfillComplete = { complete ->
+                        writeBackfillComplete(syncManager.currentDeviceId, complete)
+                    },
+                ),
+                onReclamationReport = { line -> println("SyncProxy -> $line") },
+                // Put content back from local plaintext when the relay no longer has it.
+                repairDanglingContent = CONTENT_REPAIR_ENABLED,
+                syncManager = syncManager,
+                cryptoManager = cryptoManager,
+                mergerRegistry = mergerRegistry,
+                // Optional cadence override for embedders of this production hook. The desktop
+                // app never binds it (⇒ the 30s production default); the headless `:hub` runtime
+                // exposes it as a config knob, and the hub system tests bind a fast cadence so
+                // convergence assertions stay inside a test budget while still exercising THIS
+                // init path rather than a test twin.
+                pollingIntervalMs = getOrNull<Long>(named("syncPollingIntervalMs")) ?: 30000,
+                syncProcessorHolder = processorHolder,
+                contentBlobStore = get<ContentBlobStore>(),
+                fileDatabase = get<FileDatabase>(),
+                // Orphan sweep (core-local-store-orphan-gc.md): the SQLite store can
+                // enumerate, so this wiring sweeps. iOS/JS omit it and self-refuse.
+                objectStore = get<ObjectStore>(),
+                syncGate = syncGate,
+                // Targeted entitlement fetch (sync-device-catch-up.md §5.3): the scheduler
+                // asks the relay for the entitlement row directly when the local one is missing or
+                // expired, instead of waiting for the bulk replay to reach it. Same relay the
+                // operation layer already uses.
+                personalRelay = get<SyncRelay>(),
+                storageGate = storageGate,
+                // ⚠⚠ The relay's `507` (over quota) reaches the *upload* path here, so a file the
+                // user picks is refused up front with a typed error instead of being accepted,
+                // journalled and then held forever. The two holders are both singletons in this
+                // module; `:sync-service-proxy` has no edge to `:storage-service-proxy`, hence a
+                // lambda. See `StorageCapacityHolder.relayRejected`.
+                onStorageRejectionChanged = { rejected ->
+                    get<StorageCapacityHolder>().relayRejected = rejected
+                },
+                // The journal's outstanding bytes, so `ensureWithinQuota` and the Tier-3
+                // `CheckCapacity` pre-flight both measure a new upload against the queue in front
+                // of it rather than against raw headroom.
+                onQueuedContentBytes = { bytes ->
+                    get<StorageCapacityHolder>().queuedContentBytes = bytes
+                },
+                realmRegistrar = realmRegistrar,
+                // Shared-realm sync in the real proxy runtime (mirrors
+                // SystemTestPlatformModule). Each registered shared realm gets its own
+                // relay + content-plane client (JWT scoped to the realm's ownerId, signed
+                // by the device's A4 key) against the same relay — so a shared folder
+                // pushes/pulls its block stream + file content.
+                sharedRealmContentBlobStoreFactory = org.tenshu.sync.proxy.sharedRealmContentBlobStoreFactory(
+                    baseUrl = get(named("syncRelayUrl")),
+                    httpClient = get(),
+                    context = context,
+                    syncManager = syncManager,
+                    cryptoManager = cryptoManager,
+                    entitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>(),
+                    nowEpochSec = { System.currentTimeMillis() / 1000 },
+                ),
+                grantedRelayFactory = grantedRelayFactory,
+                syncHealthHolder = get<SyncHealthHolder>(),
+                nowMs = { System.currentTimeMillis() },
+                // The device's durable HLC watermark (`sync-hlc-tip-device-identity.md`), so the
+                // published tip is the *store's* position rather than this process's — and a
+                // restart never republishes a `(0,0)` tip, which zeroes this device's
+                // tombstone-GC quorum on the relay.
+                hlcWatermarkStore = SecureStorageDelegateHlcWatermarkStore(
+                    get<SecureStorageDelegate>()
+                ),
+                platformScheduler = NoOpPlatformScheduler,
+                // The fast poll interval follows the apps' open streams. The runtime is built
+                // on the proxy caller, which no app streams through.
+                activeStreamCount = get<ClientRegistry>().clientStreamCount,
+            )
+            // Inviter-side "pending invites?" piggyback (contact-invitation-
+            // handshake.md §12): polls GET /sync/invite/responses on the sync
+            // cycle, self-gated on locally-PENDING ContactInvite rows so
+            // steady-state traffic is unchanged.
+            val invitePickup = InviteResponsePickup(this, get<ContactProxyComponents>())
+            components.scheduler.addSyncCycleHook { invitePickup.checkOnce() }
+            // Mail (`mail-private-email-service.md` §3.7): deliver what the outbox owes and collect
+            // what has arrived, beside the sync cycle. ⚠ Only with a mail server configured.
+            if (get<String>(named("mailServerUrl")).isNotBlank()) {
+                val mailTick = MailSyncTick(this, gate = get(), nowMs = { System.currentTimeMillis() }, scope = sessionScope)
+                components.scheduler.addSyncCycleHook { mailTick.onSyncCycle() }
+            }
+            // Orphaned-file sweep (`core-local-store-orphan-gc.md`). Rides the same hook as
+            // the invite pickup: self-refusing, self-terminating, one bounded page per tick, and
+            // isolated by the hook runner so cleanup can never break a sync cycle.
+            orphanedFileSweeper?.let { sweeper ->
+                // ⚠⚠ `ios-shared-store-sqlite.md` B.22.7: the sweep judges a missing folder only once
+                // the store has pulled its history, as the scheduler sees it (merged lane included).
+                sweeper.historyPulled = components.scheduler::storeHistoryPulled
+                // ⚠ addMaintenanceHook, NOT addSyncCycleHook: cycle hooks run after the enabled
+                // guard, so a sealed-realm process (Drive-on-iOS) would construct the sweeper and
+                // never call it, leaving orphans that also block re-upload.
+                components.scheduler.addMaintenanceHook {
+                    sweeper.sweepOnce()?.let { pass ->
+                        if (pass.deleted > 0 || pass.done) {
+                            println(
+                                "OrphanedFileSweeper: scanned=${pass.scanned} " +
+                                    "deleted=${pass.deleted} done=${pass.done}"
+                            )
                         }
                     }
                 }
-                // SyncScheduler.notifyEntitlementCredentialChanged: when the synced
-                // record first appears, drop any 402 backoff + wake so a session-less device re-drives
-                // its stranded writes promptly instead of waiting a backoff window (or restart) out.
-                get<EntitlementRecordCredentialProvider>().onRecordUsable = {
-                    components.scheduler.notifyEntitlementCredentialChanged()
-                }
-                // SL-6: a stopped share releases its allowance through the same commerce client (§8.2).
-                components.realmRegistry.sharedRealmEntitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>()
-                components.scheduler.addSyncCycleHook {
-                    get<org.tenshu.sync.proxy.SharedRealmEntitlements>().renewDue(components.realmRegistry.sharedRealms())
-                }
-                emitterHolder.emitter = components.tombstoneEmitter
-                blockEmitterHolder.emitter = components.syncBlockEmitter
-                blockEmitterHolder.fileContentEmitter = components.fileContentEmitter
-                // Hand the registry to the OnDemand resolver so a
-                // shared-realm read routes to that realm's runtime (see the single above).
-                realmRegistryHolder.realmRegistry = components.realmRegistry
-                syncSchedulerHolder.scheduler = components.scheduler
             }
+            // SyncScheduler.notifyEntitlementCredentialChanged: when the synced
+            // record first appears, drop any 402 backoff + wake so a session-less device re-drives
+            // its stranded writes promptly instead of waiting a backoff window (or restart) out.
+            get<EntitlementRecordCredentialProvider>().onRecordUsable = {
+                components.scheduler.notifyEntitlementCredentialChanged()
+            }
+            // SL-6: a stopped share releases its allowance through the same commerce client (§8.2).
+            components.realmRegistry.sharedRealmEntitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>()
+            components.scheduler.addSyncCycleHook {
+                get<org.tenshu.sync.proxy.SharedRealmEntitlements>().renewDue(components.realmRegistry.sharedRealms())
+            }
+            emitterHolder.emitter = components.tombstoneEmitter
+            blockEmitterHolder.emitter = components.syncBlockEmitter
+            blockEmitterHolder.fileContentEmitter = components.fileContentEmitter
+            // Hand the registry to the OnDemand resolver so a
+            // shared-realm read routes to that realm's runtime (see the single above).
+            realmRegistryHolder.realmRegistry = components.realmRegistry
+            syncSchedulerHolder.scheduler = components.scheduler
+        }
+        init
+    }
+
+    // What is left per session (SC-D6): its part in the proxy's sync engine, and the recorder it
+    // reports through, the one the proxy's initialisation built on the proxy caller.
+    single<SessionContext.() -> Unit>(named("platformProxyInitialization")) {
+        val init: SessionContext.() -> Unit = {
+            errorEventRecorder = proxy.caller.errorEventRecorder
+            attachToSyncEngine()
         }
         init
     }

@@ -32,13 +32,13 @@ class OnDemandMaterialiserTest {
         calls: MutableList<Triple<DataId, String, TList<Data>?>>
     ): OnDemandResolution = object : OnDemandResolution {
         override suspend fun resolve(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: DataId,
             propertyId: String,
             params: TList<Data>?
         ): TResult<Data?> {
             calls += Triple(entityId, propertyId, params)
-            return TResult.Success.create<Data?>(executionContext.context, null)
+            return TResult.Success.create<Data?>(sessionContext.context, null)
         }
     }
 
@@ -68,7 +68,7 @@ class OnDemandMaterialiserTest {
             relations = mapOf<String, Data>("test/onDemandProperty" to pending)
         )
 
-        materialisePendingOnDemandProperties(testProxy.executionContext, entity)
+        materialisePendingOnDemandProperties(testProxy.sessionContext, entity)
 
         assertEquals(1, calls.size, "resolver should fire once for the pending marker")
         assertEquals(entityId, calls[0].first)
@@ -105,7 +105,7 @@ class OnDemandMaterialiserTest {
 
         val list = items.toTList(context)
 
-        materialisePendingOnDemandProperties(testProxy.executionContext, list)
+        materialisePendingOnDemandProperties(testProxy.sessionContext, list)
 
         assertEquals(
             3, calls.size,
@@ -144,7 +144,7 @@ class OnDemandMaterialiserTest {
             relations = mapOf<String, Data>("test/deferredProperty" to marker)
         )
 
-        val result = materialisePendingOnDemandProperties(testProxy.executionContext, entity)
+        val result = materialisePendingOnDemandProperties(testProxy.sessionContext, entity)
 
         assertTrue(calls.isEmpty(), "the OnDemand resolver must never fire for a deferred marker")
         val survived = (result as org.tenshu.core.entity.Entity<*>).properties.values
@@ -163,7 +163,7 @@ class OnDemandMaterialiserTest {
 
         val plain = SyntheticTestData.Factory.create(context, "no-marker", 1L)
 
-        materialisePendingOnDemandProperties(testProxy.executionContext, plain)
+        materialisePendingOnDemandProperties(testProxy.sessionContext, plain)
 
         assertTrue(calls.isEmpty(), "resolver must not be called for entities without markers")
     }

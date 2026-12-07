@@ -545,13 +545,14 @@ internal fun featureDescription(capability: InferenceCapability): String = when 
             "15 and later. Each device you allow reads the documents stored on it and keeps the index " +
             "there; the index never leaves that device. Amounts found in documents sync to your " +
             "devices, so Mia can add them up. Nothing is downloaded. Turning this off deletes the index."
-    // CS-5a/5b (`drive-content-search.md` §18, §19): offered only on a Mac. ⚠ The amounts found sync,
+    // CS-5a/5b (`drive-content-search.md` §18, §19): offered here only on a Mac; an iPhone reads them
+    // too, switched in Drive (§23), so the copy names neither. ⚠ The amounts found sync,
     // as for every document (A48), so the copy says so rather than "never leaves"; and only a
     // receipt's amounts count among an image's (CS5-D13).
     InferenceCapability.TEXT_IN_IMAGES ->
         "Read the text of scanned PDFs and of images, such as photographed receipts and screenshots, " +
-            "so Drive and Mia can find them by their words. Each Mac you allow reads the ones stored " +
-            "on it with the Mac's own text recognition and keeps the text in its document index. " +
+            "so Drive and Mia can find them by their words. Each device you allow reads the ones stored " +
+            "on it with its own text recognition and keeps the text in its document index. " +
             "Amounts found in scans, and in images that show a total, such as receipts, sync to your " +
             "devices, as for other documents. Needs " +
             "Search inside documents. Nothing is downloaded. Turning this off deletes the text read " +

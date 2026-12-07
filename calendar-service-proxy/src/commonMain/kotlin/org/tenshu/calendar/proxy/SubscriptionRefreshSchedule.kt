@@ -3,7 +3,7 @@ package org.tenshu.calendar.proxy
 import kotlinx.coroutines.CancellationException
 import org.tenshu.calendar.RefreshSubscriptions
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.toTString
 import org.tenshu.sync.ConstraintSpec
 import org.tenshu.sync.RetryPolicy
@@ -40,7 +40,7 @@ const val SUBSCRIPTION_REFRESH_PERIOD_MS = 6L * 60 * 60 * 1000
  * subscribes never makes a request — which is what lets "creating a subscription
  * is the consent" be true with an always-registered schedule behind it.
  */
-suspend fun ExecutionContext.registerSubscriptionRefreshSchedule(
+suspend fun SessionContext.registerSubscriptionRefreshSchedule(
     periodMs: Long = SUBSCRIPTION_REFRESH_PERIOD_MS,
 ) {
     try {
@@ -61,7 +61,7 @@ suspend fun ExecutionContext.registerSubscriptionRefreshSchedule(
     }
 }
 
-private suspend fun ExecutionContext.scheduleSubscriptionRefresh(periodMs: Long) {
+private suspend fun SessionContext.scheduleSubscriptionRefresh(periodMs: Long) {
     executeAsync<Data>(
         operationId = Schedule.ID,
         caller = null,

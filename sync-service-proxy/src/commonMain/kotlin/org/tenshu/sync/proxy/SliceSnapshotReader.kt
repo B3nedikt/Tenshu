@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.TResult
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SliceSnapshotProducer
 import org.tenshu.core.common.proxy.sliceSnapshotProducers
 import org.tenshu.core.entity.DataId
@@ -26,7 +26,7 @@ import org.tenshu.sync.common.SyncManager
  * and abandoned silently.
  */
 class SliceSnapshotReader(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val contentBlobStore: ContentBlobStore?,
@@ -91,9 +91,9 @@ class SliceSnapshotReader(
 
         bootstrapped = true
         var applied = 0
-        executionContext.context.sliceSnapshotProducers().forEach { producer ->
+        sessionContext.context.sliceSnapshotProducers().forEach { producer ->
             producer.relationIds.forEach { relationId ->
-                producer.bootstrapSliceKeys(executionContext, relationId).forEach { sliceKey ->
+                producer.bootstrapSliceKeys(sessionContext, relationId).forEach { sliceKey ->
                     applied += fetchAndApply(producer, relationId, sliceKey)
                 }
             }
@@ -133,6 +133,6 @@ class SliceSnapshotReader(
         val snapshot = RelationSliceSnapshot.decode(plaintext) ?: return 0
         if (snapshot.relationId != relationId || snapshot.sliceKey != sliceKey) return 0
 
-        return producer.applySlice(executionContext, relationId, sliceKey, snapshot.entries, isDeleted)
+        return producer.applySlice(sessionContext, relationId, sliceKey, snapshot.entries, isDeleted)
     }
 }

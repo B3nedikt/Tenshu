@@ -2,7 +2,7 @@ package org.tenshu.photo.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -24,7 +24,7 @@ internal class RemoveFromAlbumImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -34,11 +34,11 @@ internal class RemoveFromAlbumImplementation(
         val contentId: TString = params.read(RemoveFromAlbum.Params.CONTENT_ID)
 
         val entryId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = AlbumEntry.ID,
             keyValue = AlbumEntry.keyOf(albumId.get(), contentId.get()),
         )
-        executionContext.deleteData(entryId)
+        sessionContext.deleteData(entryId)
         tombstoneEmitter?.emit(targetEntityId = entryId, targetEntityType = AlbumEntry.ID)
         return null as T
     }

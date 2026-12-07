@@ -39,11 +39,11 @@ class SearchIntegrationTest {
     @Test
     fun `search for folder by path works`() {
         // 1. Create a folder to search for
-        CreateFolderImplementation().createFolder(proxy.executionContext, "/test")
+        CreateFolderImplementation().createFolder(proxy.sessionContext, "/test")
 
         // 2. Resolve the root folder's files array
         @Suppress("UNCHECKED_CAST")
-        val rootFolder = proxy.executionContext.resolveServiceData(
+        val rootFolder = proxy.sessionContext.resolveServiceData(
             service = ServiceTypeReferenceDto(FileService.Relations.DEFAULT_FILE_SYSTEM),
             ref = EntityReferenceDto(FileSystem.Relations.ROOT)
         ) as Entity<Folder>
@@ -52,14 +52,14 @@ class SearchIntegrationTest {
             arrayId = DataId.EntityFieldDataId.create(
                 context = proxy.tContext,
                 type = TList.ID,
-                parentEntity = proxy.executionContext.getDataId(rootFolder) as DataId.EntityDataId,
+                parentEntity = proxy.sessionContext.getDataId(rootFolder) as DataId.EntityDataId,
                 fieldRef = Folder.Fields.FILES
             ),
             isEntity = false,
             elementSchemaId = File.ID
         )
 
-        val files = proxy.executionContext.getArrayData(arrayRef)!!.toList().toTList(proxy.tContext)
+        val files = proxy.sessionContext.getArrayData(arrayRef)!!.toList().toTList(proxy.tContext)
 
         // 3. Construct the Search operation with EqualTo selector
         val searchOp = OperationDto(
@@ -77,7 +77,7 @@ class SearchIntegrationTest {
         )
 
         // 4. Evaluate the callstack on the server side
-        val result = proxy.executionContext.execute<Data>(
+        val result = proxy.sessionContext.execute<Data>(
             operationId = Search.ID,
             caller = files,
             params = searchOp.params

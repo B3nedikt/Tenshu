@@ -40,7 +40,7 @@ class MultiRealmEmitIsolationTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID,
         )
-        return executionContext.database.getArrayData(ref)?.toList()?.map { it as SyncBlock }
+        return sessionContext.database.getArrayData(ref)?.toList()?.map { it as SyncBlock }
             ?: emptyList()
     }
 
@@ -70,7 +70,7 @@ class MultiRealmEmitIsolationTest {
         )
         registry.register(sharedRealm)
         val observer = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             realmRegistry = registry,
@@ -133,7 +133,7 @@ class MultiRealmEmitIsolationTest {
         syncManager.initialize("personal recovery phrase placeholder words here")
         val registry = RealmRegistry(syncManager)
         val observer = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             realmRegistry = registry,

@@ -2,7 +2,7 @@ package org.tenshu.inference.proxy
 
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.inference.IndexingPaused
@@ -27,7 +27,7 @@ import org.tenshu.preference.Setting
  * pass that cached this at the top would keep grinding through a library the user just switched
  * off.
  */
-fun ExecutionContext.hasInferenceConsent(
+fun SessionContext.hasInferenceConsent(
     capability: InferenceCapability,
     /**
      * This device's id.
@@ -60,7 +60,7 @@ fun ExecutionContext.hasInferenceConsent(
  * Switching off writes an explicit `false` row (the Settings switch, on any device — the realm row
  * syncs), so a withdrawal is always visible here. Only that deletes.
  */
-fun ExecutionContext.inferenceConsentWithdrawn(capability: InferenceCapability, deviceId: String): Boolean =
+fun SessionContext.inferenceConsentWithdrawn(capability: InferenceCapability, deviceId: String): Boolean =
     BooleanAdapter.fromData(readRealmSettingValue(capability.realmConsent.id)) == false ||
         BooleanAdapter.fromData(readDeviceSettingValue(deviceId, capability.deviceConsent.id)) == false
 
@@ -71,7 +71,7 @@ fun ExecutionContext.inferenceConsentWithdrawn(capability: InferenceCapability, 
  * switch-off asks *this device* to stop, and another device may still hold the realm's consent, so
  * it must not delete rows every device shares. Only an explicit realm `false` does (threat model A48).
  */
-fun ExecutionContext.inferenceRealmConsentWithdrawn(capability: InferenceCapability): Boolean =
+fun SessionContext.inferenceRealmConsentWithdrawn(capability: InferenceCapability): Boolean =
     BooleanAdapter.fromData(readRealmSettingValue(capability.realmConsent.id)) == false
 
 /**
@@ -85,7 +85,7 @@ fun ExecutionContext.inferenceRealmConsentWithdrawn(capability: InferenceCapabil
  * right now"* and keeps every derived row. A caller that conflated them would make "my phone is
  * hot" and "I changed my mind about this feature" the same act.
  */
-fun ExecutionContext.isIndexingPaused(deviceId: String): Boolean =
+fun SessionContext.isIndexingPaused(deviceId: String): Boolean =
     BooleanAdapter.fromData(readDeviceSettingValue(deviceId, IndexingPaused.id))
         ?: IndexingPaused.default
 
@@ -97,7 +97,7 @@ fun ExecutionContext.isIndexingPaused(deviceId: String): Boolean =
  * you did not"*, and a caller that conflates them will eventually tell the user the wrong one of
  * those two things.
  */
-fun ExecutionContext.permittedInference(
+fun SessionContext.permittedInference(
     registry: InferenceBackendRegistry,
     deviceId: String,
 ): Set<InferenceCapability> =
@@ -106,14 +106,14 @@ fun ExecutionContext.permittedInference(
     }
 
 /** The stored polymorphic `value` of a realm-scoped preference row, or `null`. */
-private fun ExecutionContext.readRealmSettingValue(preferenceId: String): Data? =
+private fun SessionContext.readRealmSettingValue(preferenceId: String): Data? =
     readSettingValue(RealmSetting.ID, preferenceId)
 
 /** The stored polymorphic `value` of the `(deviceId, preferenceId)` row, or `null`. */
-private fun ExecutionContext.readDeviceSettingValue(deviceId: String, preferenceId: String): Data? =
+private fun SessionContext.readDeviceSettingValue(deviceId: String, preferenceId: String): Data? =
     readSettingValue(DeviceSetting.ID, DeviceSetting.compositeKey(deviceId, preferenceId))
 
-private fun ExecutionContext.readSettingValue(type: String, preferenceId: String): Data? {
+private fun SessionContext.readSettingValue(type: String, preferenceId: String): Data? {
     val dataId = DataId.StringDataId.create(context = context, type = type, keyValue = preferenceId)
     val stored = database.getData(dataId) ?: return null
     return when (stored) {

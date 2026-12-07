@@ -171,7 +171,7 @@ class OpenTargetTest {
     // ---- harness ---------------------------------------------------------------
 
     private fun createProxy(scope: CoroutineScope): TestProxy =
-        TestProxy(coroutineScope = scope).also { it.executionContext.initAppService() }
+        TestProxy(coroutineScope = scope).also { it.sessionContext.initAppService() }
 
     /** The calendar occurrence a Mia citation would carry — `[eventId, recurrenceId]`. */
     private fun occurrence(
@@ -410,7 +410,7 @@ class OpenTargetTest {
             callerInFront = { inFront },
         ) as AsyncOperationImplementation
         return implementation.execute<OpenOutcome>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -441,7 +441,7 @@ class OpenTargetTest {
         appId: String,
         state: String = AppRegistration.State.ACTIVE,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             AppRegistration.create(
                 context = tContext,
                 appId = appId,
@@ -465,7 +465,7 @@ class OpenTargetTest {
             preferredHandlerFor = { _, type -> preferred[type] },
         ) as AsyncOperationImplementation
         return implementation.execute<OpenOutcome>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,

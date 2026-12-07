@@ -33,7 +33,7 @@ class NotificationLocalStreamingTest {
     @Test
     fun localStreaming_PagingSourceWorks() = runTest {
         val testProxy = createFileProxy(this)
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val env = TenshuEnvironment(
             taskExecutor = executor,
@@ -41,7 +41,7 @@ class NotificationLocalStreamingTest {
             requestChainFactory = { context ->
                 LocalRequestChain(executor, context)
             },
-            tContext = testProxy.executionContext.context
+            tContext = testProxy.sessionContext.context
         )
 
         val notificationService = env.getService<NotificationService>(NotificationService.ID)

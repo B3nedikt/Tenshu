@@ -595,7 +595,7 @@ Owed:
 Design for the process-lifetime owner, and what it invalidates below:
 [`proposals/sync-runtime-process-owner.md`](proposals/sync-runtime-process-owner.md).
 
-The audit the entry above owed. `ExecutionContext.observerRegistry` is per client session, a save
+The audit the entry above owed. `SessionContext.observerRegistry` is per client session, a save
 fires only its own session's observers, and the runtime and every ingest live on the ONE session
 that built the runtime. ⚠ Which session that is depends on the host. Control on every host
 (desktop, the Hub, Android, iOS) mints a system session and builds the runtime on it, so it ends
@@ -612,7 +612,7 @@ Still open, by reading only. None has a test, and none has been seen on a device
   each host's overwrite of `TombstoneEmitterHolder` / `SyncBlockEmitterHolder` stores the same
   thing; a wait or a task lane through the holder reaches every live session's part of the one
   `SyncObserver` (`SyncObserver.anySessionEmitter`), an operation waits for its own
-  (`SyncBlockEmitterHolder.awaitEmitIdle(executionContext)`), `RegisterTask`/`TransitionTask` and
+  (`SyncBlockEmitterHolder.awaitEmitIdle(sessionContext)`), `RegisterTask`/`TransitionTask` and
   the lease sweep find the lane on the session that staged into it, and nothing waits on a consumer
   whose session has ended. What that left:
   - **Fixed: a session that ends no longer leaves its staged lanes and held saves behind**
@@ -701,27 +701,18 @@ Still open, by reading only. None has a test, and none has been seen on a device
   - **Storage refusal and plane backoff are one flag per observer, now shared by every app.** A
     `507` on a shared realm (its owner's quota) defers personal-realm inline uploads from every
     app until the drain clears it; only the entitlement hold is keyed by realm.
-  - **The session that built the engine ending** while its graph lives is not a production state
-    any more: on Control it is the system session, and a route-1 app's one session ends with its
-    graph (`sync-runtime-process-owner.md` §16.1). If it happened, the holders and the emitters
-    some factories capture at build time would name an observer whose context was destroyed,
-    and no other session could rebuild the engine. Nothing pins it.
-  - `tenshu-sdk-js` and `:system-test-utils` pass no `SyncEngineHolder`, so each of their
-    sessions still builds a whole runtime of its own; the holders there name the last one's.
-- **Sync-cycle and maintenance hooks are still never removed, and no longer pile up on any
-  production host** (`sync-runtime-process-owner.md` "As built (P3)", which re-derives the
-  inventory). The four host duties (invite pickup, mail tick, orphaned-file sweeper, `renewDue`)
-  sit in the hooks' per-process part, which runs on the system session alone on every Control
-  host, and a route-1 graph has one session. What remains, none of it reachable today by
-  reading:
-  - A host without a system session that runs several sessions over one `SyncEngineHolder`
-    would install one copy per session (`SystemSessionRuntimeOwnerTest` pins that shape). None
-    does: iOS Control after a fence becomes such a host, but its hooks throw at the first write,
-    before the duties.
-  - A system initialisation the store refused after it installed the duties leaves them on the
-    torn-down runtime's scheduler. Only a by-hand tick of that dead scheduler runs them, and the
-    one path to one (`DrainSync` through `SyncSchedulerHolder`) is refused while no session
-    can be minted.
+  - **The context that built the engine ending** while its graph lives is not a state any more:
+    every host builds it on the proxy's caller, inside the proxy's initialisation, and that
+    caller ends only with the graph (`core-session-proxy-context.md` §15). `tenshu-sdk-js` and
+    `:system-test-utils` build one engine per graph the same way, and their sessions attach.
+- **Sync-cycle and maintenance hooks are still never removed, and pile up on no host.** The four
+  host duties (invite pickup, mail tick, orphaned-file sweeper, `renewDue`) are installed by the
+  proxy's initialisation, which runs once per graph on every host (`core-session-proxy-context.md`
+  §15; `ProxyRuntimeOwnerTest` pins one run per graph). What remains, by reading:
+  - An attempt the store refused after it installed the duties leaves them on the thrown-away
+    attempt's scheduler, whose loops ended with the attempt's scope. Only a by-hand tick of that
+    dead scheduler runs them, and the one path to one (`DrainSync` through `SyncSchedulerHolder`)
+    is refused while no session can be minted; the next attempt fills the holder again.
 - **Every session's unlock replay reads the one lane journal.** They run side by side now, so N
   live sessions can each seal the same held lane deltas. A receiver skips a delta at an HLC it
   holds, so the cost is duplicate blocks. And a replay that meets a second lock drops the saves it
@@ -950,7 +941,7 @@ Three routes, cheapest first:
 
 `InMemoryPreviewCache` — bound as the `PreviewCache` on iOS and desktop — keeps its entries in a
 `mutableMapOf` with no lock, on the strength of a KDoc line: *"the proxy serialises operation
-execution per `ExecutionContext`"*. On iOS route 1 that is not so. A synchronous operation runs on
+execution per `SessionContext`"*. On iOS route 1 that is not so. A synchronous operation runs on
 the thread that calls it, and the callers of `GetPreview` are a pool: `PhotosSurface.tilePreview`
 and `DrivePreviewSurface` hop to `Dispatchers.Default` per tile, so a grid's worth of reads `get`
 and `put` the same `HashMap` side by side. The shape is the cursor-row race above — a lookup inside
@@ -1127,7 +1118,7 @@ rely on it — so every read that is not wrapped still behaves as before. Open:
   job (suspended steps unwind, as before) but the synchronous walk runs on, because a mid-walk abort
   there would also stop a write's chain half-way. Revisit only with a reason to.
 - **Walks that bypass the row seams** are not checkpointed: anything reading
-  `executionContext.database` directly instead of `ExecutionContext.getArrayData`/`resolveList`
+  `sessionContext.database` directly instead of `SessionContext.getArrayData`/`resolveList`
   (the store's own eager materialisation *is* checkpointed, via `getArrayData(…, checkpoint)`), and
   the serializer's own materialisation of lazy rows (it runs after the last checkpoint). None is
   known to be slow today; a new one would show as a cancelled read that still takes its full time.
@@ -1227,7 +1218,7 @@ B5's projected observer works around, and the `invalidation` hook added for Driv
 counts the subfolder's array, not the folder's own entry) is not in the row's own bytes, so a hash
 diff alone would miss it — the nested refs a projection discovers are also what registers those
 arrays for invalidation. So this is "diff cheaply, but keep discovering refs", not "delete the
-projection". Sized: a slice of its own in `:core-common`, with `ExecutionContextStreamTest`'s diff
+projection". Sized: a slice of its own in `:core-common`, with `SessionContextStreamTest`'s diff
 cases as the parity guard.
 
 ### Two identical observers in one session share a stream id — closing one kills the other (2026-09-15)
@@ -1546,7 +1537,7 @@ applied. The bytes simply were not part of what it applied.
   therefore fine; the gap is the **root** of the deleted subtree, which holds bytes exactly when it
   is a file — i.e. the ordinary "delete one photo".
 - `OrphanedFileSweeper` collects **rows** whose ancestors are absent. Its constructor takes
-  `executionContext` and `objectStore`; there is no `FileDatabase` in it, so orphaned *bytes* are
+  `sessionContext` and `objectStore`; there is no `FileDatabase` in it, so orphaned *bytes* are
   outside what it can even see.
 
 **Scale.** This is device space, not relay space, and it lands on every peer that had fetched the
@@ -2055,7 +2046,7 @@ plus the `ProxyGateway` / `ClientRegistry` pair behind both.
 
 The shared shape: **both platforms establish *who* a peer is and neither uses that identity to decide
 *what* it may do.** `ProxyGateway.call` hands whatever id it gets to
-`ClientRegistry.getExecutionContext` and executes; `AppGrant` is written and rendered but read nowhere
+`ClientRegistry.getSessionContext` and executes; `AppGrant` is written and rendered but read nowhere
 in the dispatch path (`resolveAppId`'s one non-test call site, `AppRegistrationTrigger`, gates
 *registration*).
 
@@ -2118,7 +2109,7 @@ check belongs to a first-party app (threat model T-C-20, residual (b)).
   `createFile` / `deleteItem`. Least-privilege gap now that the gate enforces.
 - **A second connection from the same identity silently kills the first.**
   `remoteConnections[clientId]` (`UnixSocketServer`) is keyed by attested appId and
-  `getExecutionContext` unregisters on identity change, so a second instance of a signed app
+  `getSessionContext` unregisters on identity change, so a second instance of a signed app
   displaces the first's callback socket and destroys its session; either disconnect then drops the
   shared `attestedClientIds` entry.
 
@@ -3338,7 +3329,7 @@ deadline follows `runTest`'s virtual clock, which `TimeSource.Monotonic` did not
 default; the budget is settable only from code and tests.
 
 ⚠⚠ **Still open — the deadline bounds the WAIT, not the operation.** The pairing ops are ordinary
-`IoOperation`s, so `ExecutionContext` runs each as `scope.async { … }.await()` on `sessionScope`, a
+`IoOperation`s, so `SessionContext` runs each as `scope.async { … }.await()` on `sessionScope`, a
 child of the session rather than of the caller. Cancelling the await orphans the call: a wedged relay
 leaks one in-flight request per re-arm window, and a late `getOfferStatus` can still install keys —
 that op's documented contract — after the CLI reported `TimedOut`, leaving the hub paired while
@@ -3410,12 +3401,12 @@ draining to its warning level at the time, which is the only machine state on re
 index passes inside `:hub:test`. Nothing in this class needs the indexer; a test-only
 `IndexingConditions` that says no would take the machine out of the result.
 
-### A session that lost the mint race kept the whole sync runtime alive — `ClientRegistry.getExecutionContext` minted twice
+### A session that lost the mint race kept the whole sync runtime alive — `ClientRegistry.getSessionContext` minted twice
 
 **File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ClientRegistry.kt`
-(`getExecutionContext` / `mintSession` / `systemContext`).
+(`getSessionContext` / `mintSession` / `systemContext`).
 
-⚠⚠ The in-process client (`SessionAwareLocalTaskExecutor`) calls `getExecutionContext` from whichever
+⚠⚠ The in-process client (`SessionAwareLocalTaskExecutor`) calls `getSessionContext` from whichever
 thread runs the op, so two first calls race. The publish is a `putIfAbsent` (CAS over the
 copy-on-write map); a losing mint cancels its scope and is torn down **before** any initialisation, and
 a loser uses the winner only when the session identities match (a session carries its transport
@@ -3428,13 +3419,12 @@ A regression shows up after a `shutdown()` as a flood of `DataFactory` NPEs from
 `ScheduleDrainLoop.tick` and `ClosedScopeException` from `SyncScheduler.reportSyncHealth` — loops still
 ticking against a closed Koin app.
 
-**Closed for the system session** (`sync-runtime-process-owner.md` §3.10 and §11): its mint and its
-initialisation run under one reentrant lock in `ClientRegistry.systemContext`, so a caller on another
-thread is handed the system session only once its initialisation has returned, and cannot run a client
-session's hook to the `SyncEngineHolder` election first. `kotlinx.atomicfu.locks` is the blocking
+**Closed by the proxy's initialisation** (`core-session-proxy-context.md` SC-D6, §14, §15): it runs
+under one lock before any session is built, so a caller on another thread gets a session only once the
+process work, the engine's build among it, has returned. `kotlinx.atomicfu.locks` is the blocking
 primitive; on JS it is a no-op, which is right for a single thread. Pinned by
-`ClientRegistryConcurrencyTest.sessionsArrivingAtOnce_neverInitialiseBeforeTheSystemSession` and
-`SystemSessionRuntimeOwnerTest`.
+`ClientRegistryConcurrencyTest.sessionsArrivingAtOnce_neverInitialiseBeforeTheProxy` and
+`ProxyRuntimeOwnerTest`.
 
 ⚠⚠ **A diagnostic trap, unresolved**: a test that calls `TestSystem.shutdown()` **mid-body** (the two
 backup/restart tests, the routine-event test) loses Gradle's capture of BOTH stdout and stderr from
@@ -3990,7 +3980,7 @@ The platform-lane traps that sit beside this one:
   Kotlin/Native path.** The JVM erases generics, so `foo<Data>(…)` returning `null` is a silent
   no-op there; K/N emits a *checked* `kotlin.native.internal.downcast` and throws
   `NullPointerException` with a **null message** — which `LocalTaskExecutor`'s catch-all renders
-  as a bare `tenshu/core/error/internal`. The archetype: `ExecutionContext.execute`'s async
+  as a bare `tenshu/core/error/internal`. The archetype: `SessionContext.execute`'s async
   branch dispatched `implementation.execute<Data>(…)`, so **every void async op failed on iOS
   route-1** while passing on JVM/Android; the writes never landed and the reads that followed
   were *correctly* empty, which presents as a sync bug and is not one. Fixed by `execute<Data?>`.
@@ -4487,11 +4477,11 @@ This is extremely sensitive to schema changes, inheritance order, and registrati
 ### Proxy Implementations Instantiate `TListDto` Directly
 
 The three operation implementations (`ListDropImplementation`, `ListTakeImplementation`,
-`SelectImplementation`) now use `list.toTList(executionContext.context)` instead of
+`SelectImplementation`) now use `list.toTList(sessionContext.context)` instead of
 constructing `TListDto` directly. Remaining violations live in lower-level paths and
 are deferred:
 
-- `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ExecutionContext.kt`
+- `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SessionContext.kt`
   — stream payload wrapping inside `setDatabaseListener`. Uses `TListDto` to build
   `StreamElementValueDto` payloads; moving to the factory requires verifying that all
   stream-transport consumers tolerate non-DTO `TList` implementations.
@@ -4508,7 +4498,7 @@ preferred over direct DTO construction.
 
 ## Executor Abstraction: Hide `ArrayDatabaseReference` from Operation Implementations
 
-**Files**: `core-common/.../proxy/EvaluateCallstack.kt`, `ExecutionContext.kt` (`resolveList`),
+**Files**: `core-common/.../proxy/EvaluateCallstack.kt`, `SessionContext.kt` (`resolveList`),
 `proxy/executor/OperationImplementation.kt`, `DatabaseReference.kt`, `ArrayDatabaseReference.kt`.
 
 ### Current state
@@ -4518,9 +4508,9 @@ preferred over direct DTO construction.
   path), so no `ProxyOperationImplementation` receives a raw `Sequence` or `ArrayDatabaseReference`
   as `caller` — except stream ops, which are classified by the schema trait (`protocol.isStream()`)
   and keep the reference, because `ListStreamImplementation` registers change listeners on it via
-  `ExecutionContext.setDatabaseListener`. Any refactor must preserve that direct access.
+  `SessionContext.setDatabaseListener`. Any refactor must preserve that direct access.
 - Every list operation (Search, Filter, SearchAll, Select, Take, Drop) normalises its caller through
-  `ExecutionContext.resolveList`.
+  `SessionContext.resolveList`.
 - `ArrayDatabaseReference` is a minimal `Data, DatabaseReference` (no `TList`/`List` stubs);
   `DatabaseReference` (single method `getOperationContext()`) has two implementors,
   `ArrayDatabaseReference` and `EntityDatabaseReference`.
@@ -5031,7 +5021,7 @@ cancellation, but the loop itself won't stop mid-execution unless:
 2. An implementation or internal helper explicitly calls `sessionScope.ensureActive()`.
 
 **Proposed Fix**: Add explicit cancellation checks (e.g.,
-`executionContext.sessionScope.ensureActive()`) inside the `while` loop of `evaluateCallstack` to
+`sessionContext.sessionScope.ensureActive()`) inside the `while` loop of `evaluateCallstack` to
 ensure that extremely long callstacks or tight loops can be terminated immediately when a client
 unregisters.
 
@@ -5367,7 +5357,7 @@ not a service tier, until a sessionless emit path exists.
 
 **Files**: `sync-service-proxy/.../SyncProxyInitialization.kt`, `SyncScheduler.kt`,
 `ScheduleDrainLoop.kt`; `control-shared/.../data/ConstraintSyncGate.kt`, `di/ProxyModule.kt` +
-`PlatformProxyModule.kt`; `core-common/.../proxy/ExecutionContext.kt` (`sessionScope`,
+`PlatformProxyModule.kt`; `core-common/.../proxy/SessionContext.kt` (`sessionScope`,
 `runInitialization()`, `destroy()`), `ClientRegistry.kt`; `core-common/.../util/PagingUtil.kt`
 (`TList.pagingSource`'s invalidation observer).
 
@@ -5375,18 +5365,18 @@ not a service tier, until a sessionless emit path exists.
 (`SyncScheduler`'s poll loop, `ScheduleDrainLoop`, `ConstraintSyncGate`'s constraint observer) run
 on the session's owned `sessionScope`, and teardown is a deterministic *suspend* cancel-**and-join**
 before `destroy()` (`shutdownAndJoin`; pinned by `SyncProxyLifecycleTest` and
-`ExecutionContextQuiesceTest`). `ClientRegistry`'s session maps are copy-on-write
+`SessionContextQuiesceTest`). `ClientRegistry`'s session maps are copy-on-write
 `AtomicReference`s (`ClientRegistryConcurrencyTest`).
 
 ⚠⚠ **A teardown path is only as good as the set of sessions it can still reach.** Anything that
 registers a session must do so *before* running work that can re-enter the registry.
-`ExecutionContext`'s initialization hook starts the background wiring, which re-enters
-`getExecutionContext(clientId)` (the in-process `SessionAwareLocalTaskExecutor` session provider,
+`SessionContext`'s initialization hook starts the background wiring, which re-enters
+`getSessionContext(clientId)` (the in-process `SessionAwareLocalTaskExecutor` session provider,
 the schema announce, any client-side stream the wiring opens). Run from the constructor, each
 re-entry found no session, minted another, and overwrote the previous in `clients` — three sessions
 per proxy start, two never quiesced, their loops ticking for the process lifetime. So
 `ClientRegistry` calls the idempotent `runInitialization()` straight after `clients.update(...)`;
-pinned by `ClientRegistryTest.getExecutionContext_reentrantLookupDuringInitialization_reusesTheSameSession`.
+pinned by `ClientRegistryTest.getSessionContext_reentrantLookupDuringInitialization_reusesTheSameSession`.
 
 ⚠ **A wandering test failure in `:control-shared` / `:drive-shared-ui` is a leaked coroutine, not
 flakiness.** Loops that outlive `stopKoin()` find the Koin-backed `TContext.components` map empty
@@ -5766,7 +5756,7 @@ live devices.
 its **first** step is a precondition that throws:
 
 ```kotlin
-executionContext.database.getData(deviceDataId)
+sessionContext.database.getData(deviceDataId)
     ?: throw TenshuException(GenericError.create(…, "Local Device entity not found for $deviceId; nothing to revoke"))
 ```
 
@@ -5911,8 +5901,8 @@ cancels a Drive surface's models when its screen goes away (`DriveReadSurface.Bo
 
 **Cause, closed:** service-relation membership is written by `RelationMaintainer`, a data observer
 installed by each `init<X>Service()`, and `ClientRegistry.mintSession` publishes a session's
-`ExecutionContext` **before** `runInitialization()` (load-bearing: initialisation re-enters
-`getExecutionContext`). A save served in that window was stored but never added to its relation
+`SessionContext` **before** `runInitialization()` (load-bearing: initialisation re-enters
+`getSessionContext`). A save served in that window was stored but never added to its relation
 array, and nothing re-observes a completed save — so the row was invisible **forever** (seen as
 `ContactsLocalRuntimeTest.aWrittenContactIsReadBack` failing ~7 in 10 whole-class runs: the person
 on disk, its `tenshu/core/list` empty). `mintSession` now calls `installRelationMaintainer()` before
@@ -7180,7 +7170,7 @@ or a one-time purge at suite start, would make the suite deterministic regardles
 seam.
 
 **Revisit when**: touching `JsRuntime` op-dispatch / plugin wiring, or if the sink-pin proves
-insufficient (e.g. a future test that builds the executionContext without extending
+insufficient (e.g. a future test that builds the sessionContext without extending
 `SdkRuntimeTest`).
 
 ---
@@ -7720,7 +7710,7 @@ Also not reproduced: whatever depends on x86-64 specifically, since the containe
 - ⚠ **Synchronous observers and mergers that read a growing relation inside a transaction
   (audited 2026-11-13).** Every `DataObserver` and `SemanticMerger` runs inside the writer's
   transaction — for a peer's block, `SyncProcessor.resolveConflictAndSave`; for a delete,
-  `ExecutionContext.deleteData`'s lock — so on the iOS replica each read below is bounded by
+  `SessionContext.deleteData`'s lock — so on the iOS replica each read below is bounded by
   `HOLD_MAX`, not by paging (`core-ordered-window-fusion.md` §6.1). Open, unmeasured on a device:
   - **`FolderMerger`** (`file-service-proxy`): `resolveListField(FILES)` loads every child `File` of
     both sides, then `purgeDeadMembers` does a tombstone lookup + `getData` per child — O(children)
@@ -7814,7 +7804,7 @@ What the read did find is in production. `RetiredBlockSweeper.sweepOnce` loaded 
 (`loadRetiredBlockSweepCursor`) and stored it (`storeRetiredBlockSweepCursor`) outside the lock, on
 the sync tick. The cursor is an ordinary row. `SqliteObjectStore` caches rows in an access-ordered
 `LinkedHashMap`, and every `get` on it restructures it. So that read raced every locked row access on
-the device. Both calls now run inside `executionContext.database.transaction {}`. Forced: the test's
+the device. Both calls now run inside `sessionContext.database.transaction {}`. Forced: the test's
 store records unlocked cursor accesses, and was `[load, store]` before the fix and `[]` after it.
 
 ⚠ The page scan (`scanRowsOfType`) still runs unlocked, and that is deliberate: `SqliteObjectStore`
@@ -8188,7 +8178,7 @@ adding a comment explaining the assumption.
 
 ### Stream Listener Only Observes Initial Array, Not Nested References
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ExecutionContext.kt`
+**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SessionContext.kt`
 (`setDatabaseListener`)
 
 `setDatabaseListener` registers a single DB listener on the `ArrayDatabaseReference` passed at
@@ -8267,11 +8257,11 @@ re-run — an idle-box A/B proves nothing, see below):
    (`InviteResponsePickup.kt`), and the earlier flip stored that same fingerprint — so the guard is
    false on both clauses and no `updateStatus` runs. This is the shape the guard exists for.
 3. **The failing read is not a client replica, so it is not IPC lag.**
-   `TestClient.executionContext` is `clientRegistry.getExecutionContext(deviceId)` and the test
-   wiring's own client stack resolves `getExecutionContext(platformPackageName)` — where
+   `TestClient.sessionContext` is `clientRegistry.getSessionContext(deviceId)` and the test
+   wiring's own client stack resolves `getSessionContext(platformPackageName)` — where
    `platformPackageName` *is* the `deviceId` (`SystemTestPlatformModule.kt:106`) — with
    `sessionIdentity` null on both sides, matching `ProxyGateway.call`'s default. Same session, same
-   `ExecutionContext`, same proxy-side `Database` that `CompleteContactHandshake` writes through.
+   `SessionContext`, same proxy-side `Database` that `CompleteContactHandshake` writes through.
    ⚠ This narrows "stale read" rather than killing it: what it leaves is a **per-context
    materialisation cache** (House Rule 6 — `SchemaRegistry` owns per-context caching) serving a
    stale array to `getArrayData`, which would be load-dependent if its invalidation is observer-

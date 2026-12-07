@@ -56,12 +56,12 @@ class SchemaFenceSharedReplicaTest {
             withTimeout(30_000) { base.tenshuClient.syncService.schemaFence().first() }?.fenced?.get()
 
         /**
-         * Upserts the shared row as `SchemaPullFence` publishes it. ⚠ `ExecutionContext` is not a
+         * Upserts the shared row as `SchemaPullFence` publishes it. ⚠ `SessionContext` is not a
          * Koin singleton; it is minted per client, as `ControlSurface` resolves it.
          */
         fun publishRow(fenced: Boolean, services: List<String>) {
             val execution = base.koin.get<ClientRegistry>()
-                .getExecutionContext(base.koin.get<String>(named("platformPackageName")))
+                .getSessionContext(base.koin.get<String>(named("platformPackageName")))
             val context = execution.context
             val status = ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(

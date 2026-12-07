@@ -41,7 +41,7 @@ class ReplaceQuotaGateTest {
     }
 
     private suspend fun TestProxy.upload(name: String, bytes: ByteArray) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -52,7 +52,7 @@ class ReplaceQuotaGateTest {
         )
 
     private suspend fun TestProxy.replace(name: String, bytes: ByteArray) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = ReplaceFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -64,8 +64,8 @@ class ReplaceQuotaGateTest {
 
     private fun TestProxy.contentIdOf(path: String): String? {
         val dataId = org.tenshu.core.entity.DataId.StringDataId.create(context = tContext, type = File.ID, keyValue = path)
-        val row = executionContext.database.getData(dataId) ?: return null
-        return (executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+        val row = sessionContext.database.getData(dataId) ?: return null
+        return (sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
     }
 
     @Test

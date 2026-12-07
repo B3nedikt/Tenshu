@@ -2,7 +2,7 @@ package org.tenshu.mia.proxy
 
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.mia.MiaSource
@@ -27,14 +27,14 @@ import org.tenshu.preference.Setting
  * that has never been configured. The fail-closed posture lives one layer down, in the
  * validator, which refuses anything not on the allowlist this produces.
  */
-internal fun ExecutionContext.readMiaGrants(): Set<MiaSource> =
+internal fun SessionContext.readMiaGrants(): Set<MiaSource> =
     MiaSource.entries.filterTo(mutableSetOf()) { source ->
         BooleanAdapter.fromData(readRealmSettingValue(source.preference.id))
             ?: source.preference.default
     }
 
 /** The stored polymorphic `value` of the realm-scoped `preferenceId` row, or null. */
-private fun ExecutionContext.readRealmSettingValue(preferenceId: String): Data? {
+private fun SessionContext.readRealmSettingValue(preferenceId: String): Data? {
     val dataId = DataId.StringDataId.create(
         context = context,
         type = RealmSetting.ID,

@@ -4,7 +4,7 @@ package org.tenshu.core.app
  * Resolves a transport-level `clientId` (the identity a connecting app presents
  * to the proxy over IPC — an Android package name, the desktop socket client
  * id, …) to the **canonical `appId`** an [AppRegistration] is keyed under
- * (`docs/tracks/track-a-control-apps.md` A4.1).
+ * (`docs/proposals/control-app-registration.md`, threat model T-C-14).
  *
  * This is the seam the handshake's app-registration trigger consults: the
  * `clientId` is *not* the `appId` (e.g. Android's `app.tenshu.drive.android`

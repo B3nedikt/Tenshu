@@ -40,16 +40,16 @@ class IngestServiceTest {
         deviceId: String = DEVICE,
         displayName: String = "Photos & Videos",
         watchedPaths: String = "",
-    ): Data? = executionContext.executeAsync(
+    ): Data? = sessionContext.executeAsync(
         operationId = RegisterSource.ID,
         caller = null,
         params = mapOf(
-            RegisterSource.Params.SOURCE_ID to sourceId.toTString(executionContext.context),
-            RegisterSource.Params.APP_ID to APP.toTString(executionContext.context),
-            RegisterSource.Params.DEVICE_ID to deviceId.toTString(executionContext.context),
-            RegisterSource.Params.DISPLAY_NAME to displayName.toTString(executionContext.context),
-            RegisterSource.Params.SOURCE_KIND to IngestSource.KIND_GALLERY.toTString(executionContext.context),
-            RegisterSource.Params.WATCHED_PATHS to watchedPaths.toTString(executionContext.context),
+            RegisterSource.Params.SOURCE_ID to sourceId.toTString(sessionContext.context),
+            RegisterSource.Params.APP_ID to APP.toTString(sessionContext.context),
+            RegisterSource.Params.DEVICE_ID to deviceId.toTString(sessionContext.context),
+            RegisterSource.Params.DISPLAY_NAME to displayName.toTString(sessionContext.context),
+            RegisterSource.Params.SOURCE_KIND to IngestSource.KIND_GALLERY.toTString(sessionContext.context),
+            RegisterSource.Params.WATCHED_PATHS to watchedPaths.toTString(sessionContext.context),
         )
     )
 
@@ -57,13 +57,13 @@ class IngestServiceTest {
         enabled: Boolean,
         sourceId: String = GALLERY,
         deviceId: String = DEVICE,
-    ): Data? = executionContext.executeAsync(
+    ): Data? = sessionContext.executeAsync(
         operationId = SetSourceEnabled.ID,
         caller = null,
         params = mapOf(
-            SetSourceEnabled.Params.SOURCE_ID to sourceId.toTString(executionContext.context),
-            SetSourceEnabled.Params.DEVICE_ID to deviceId.toTString(executionContext.context),
-            SetSourceEnabled.Params.ENABLED to enabled.toTBoolean(executionContext.context),
+            SetSourceEnabled.Params.SOURCE_ID to sourceId.toTString(sessionContext.context),
+            SetSourceEnabled.Params.DEVICE_ID to deviceId.toTString(sessionContext.context),
+            SetSourceEnabled.Params.ENABLED to enabled.toTBoolean(sessionContext.context),
         )
     )
 
@@ -72,39 +72,39 @@ class IngestServiceTest {
         pendingCount: Long = 0,
         sourceId: String = GALLERY,
         deviceId: String = DEVICE,
-    ): Data? = executionContext.executeAsync(
+    ): Data? = sessionContext.executeAsync(
         operationId = UpdateSourceStatus.ID,
         caller = null,
         params = mapOf(
-            UpdateSourceStatus.Params.SOURCE_ID to sourceId.toTString(executionContext.context),
-            UpdateSourceStatus.Params.DEVICE_ID to deviceId.toTString(executionContext.context),
-            UpdateSourceStatus.Params.STATUS to status.toTString(executionContext.context),
-            UpdateSourceStatus.Params.PENDING_COUNT to pendingCount.toTInteger(executionContext.context),
-            UpdateSourceStatus.Params.LAST_RUN_AT to 0L.toTInteger(executionContext.context),
-            UpdateSourceStatus.Params.LAST_ERROR to "".toTString(executionContext.context),
+            UpdateSourceStatus.Params.SOURCE_ID to sourceId.toTString(sessionContext.context),
+            UpdateSourceStatus.Params.DEVICE_ID to deviceId.toTString(sessionContext.context),
+            UpdateSourceStatus.Params.STATUS to status.toTString(sessionContext.context),
+            UpdateSourceStatus.Params.PENDING_COUNT to pendingCount.toTInteger(sessionContext.context),
+            UpdateSourceStatus.Params.LAST_RUN_AT to 0L.toTInteger(sessionContext.context),
+            UpdateSourceStatus.Params.LAST_ERROR to "".toTString(sessionContext.context),
         )
     )
 
     private fun TestProxy.row(sourceId: String = GALLERY, deviceId: String = DEVICE): IngestSource? {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = IngestSource.ID,
             keyValue = IngestSource.keyOf(sourceId, deviceId)
         )
-        return executionContext.database.getData(dataId) as? IngestSource
+        return sessionContext.database.getData(dataId) as? IngestSource
     }
 
     private fun TestProxy.relationSources(): List<IngestSource> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = IngestService.Relations.SOURCES
             ),
             isEntity = false,
             elementSchemaId = IngestSource.ID
         )
-        return executionContext.getArrayData(ref)?.toList()?.filterIsInstance<IngestSource>() ?: emptyList()
+        return sessionContext.getArrayData(ref)?.toList()?.filterIsInstance<IngestSource>() ?: emptyList()
     }
 
     @Test

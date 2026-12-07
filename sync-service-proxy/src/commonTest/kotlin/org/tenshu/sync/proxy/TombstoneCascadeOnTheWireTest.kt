@@ -78,7 +78,7 @@ class TombstoneCascadeOnTheWireTest {
         fun nameOf(path: String) = resolver.of(fileAt(path))
 
         fun queueTombstone(blockId: String, holderHash: String) {
-            proxy.executionContext.database.addToArray(
+            proxy.sessionContext.database.addToArray(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
                         context = proxy.tContext,
@@ -102,7 +102,7 @@ class TombstoneCascadeOnTheWireTest {
 
         /** What B3b's store still holds for [blockId] — read fresh, as a restarted process would. */
         fun cascadeLeft(blockId: String) =
-            TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.executionContext)).holdersOf(blockId)
+            TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.sessionContext)).holdersOf(blockId)
     }
 
     private fun TestScope.harness(failing: Set<String> = emptySet()): Harness {
@@ -116,7 +116,7 @@ class TombstoneCascadeOnTheWireTest {
         )
         syncManager.initialize("mock phrase")
         syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }?.let { deviceId ->
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 DeviceSchemaVersion.create(
                     context = proxy.tContext,
                     deviceId = deviceId,
@@ -129,7 +129,7 @@ class TombstoneCascadeOnTheWireTest {
         // ⚠ The REAL `PushTombstone`: what it reads from the store is the subject of these tests.
         proxy.additionalImplementations[PushTombstone.ID] =
             requireNotNull(syncProxyImplementationFactory(PushTombstone.ID, relay, syncManager, crypto))
-        val components = proxy.executionContext.initSyncService(syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler)
+        val components = proxy.sessionContext.initSyncService(syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler)
         return Harness(proxy, syncManager, relay, components)
     }
 
@@ -187,7 +187,7 @@ class TombstoneCascadeOnTheWireTest {
         val h = harness()
         h.queueTombstone("t-folder", "folder-holder")
         // "Before the restart": a separate instance, as the process that deleted the folder held.
-        TombstoneCascades(DatabaseTombstoneCascadeStore(h.proxy.executionContext))
+        TombstoneCascades(DatabaseTombstoneCascadeStore(h.proxy.sessionContext))
             .record("t-folder", listOf(h.nameOf("/f/a.jpg"), h.nameOf("/f/b.jpg")))
 
         // "After the restart": this harness's drain, which has never seen that instance.
@@ -214,7 +214,7 @@ class TombstoneCascadeOnTheWireTest {
         proxy.additionalImplementations[PushTombstone.ID] =
             requireNotNull(syncProxyImplementationFactory(PushTombstone.ID, relay, syncManager, crypto))
         val holder = SyncEngineHolder()
-        fun session() = proxy.executionContext.initSyncService(
+        fun session() = proxy.sessionContext.initSyncService(
             syncManager, crypto, startBackgroundLoops = false, engineHolder = holder,
             platformScheduler = NoOpPlatformScheduler,
         )
@@ -246,19 +246,19 @@ class TombstoneCascadeOnTheWireTest {
             context = proxy.tContext,
         ).apply { initialize("mock phrase") }
         val queuedAtRecord = mutableListOf<Boolean>()
-        val probe = object : TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.executionContext)) {
+        val probe = object : TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.sessionContext)) {
             override fun record(blockId: String, holderNames: List<String>) {
-                val queued = proxy.executionContext.database.getArrayData(tombstonesRef(proxy))
+                val queued = proxy.sessionContext.database.getArrayData(tombstonesRef(proxy))
                     .orEmpty().filterIsInstance<DeleteBlock>().any { it.blockId.get() == blockId }
                 queuedAtRecord += queued
                 super.record(blockId, holderNames)
             }
         }
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
             tombstoneCascades = probe,
         )
         fun fileAt(path: String) = DataId.StringDataId.create(proxy.tContext, "tenshu/file/system/file", path)
@@ -283,7 +283,7 @@ class TombstoneCascadeOnTheWireTest {
             context = proxy.tContext,
         ).apply { initialize("mock phrase") }
         val holder = SyncEngineHolder()
-        fun session() = proxy.executionContext.initSyncService(
+        fun session() = proxy.sessionContext.initSyncService(
             syncManager, crypto, startBackgroundLoops = false, engineHolder = holder,
             platformScheduler = NoOpPlatformScheduler,
         )

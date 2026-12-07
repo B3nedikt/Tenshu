@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.common.content.ContentEdge
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.id
@@ -19,22 +19,22 @@ import org.tenshu.sync.common.SemanticMerger
  * ⚠⚠ A state only ever moves forward. [advance] never writes a lower state than the stored one, and
  * [RealmReclaimMerger] keeps the higher of two, so a device that has not yet seen `COMPLETE` cannot move a realm back.
  */
-class RealmReclaims(private val executionContext: ExecutionContext) {
+class RealmReclaims(private val sessionContext: SessionContext) {
 
     /** [realmId]'s state, or [RealmReclaim.State.OFF] when this device holds no marker. */
     fun stateOf(realmId: String): String {
-        val row = runCatching { executionContext.database.getData(idOf(realmId)) }.getOrNull() ?: return RealmReclaim.State.OFF
+        val row = runCatching { sessionContext.database.getData(idOf(realmId)) }.getOrNull() ?: return RealmReclaim.State.OFF
         return stateField(row) ?: RealmReclaim.State.OFF
     }
 
     /** Moves [realmId] to [state] if that is later than its stored state; returns whether it wrote. */
     fun advance(realmId: String, state: String): Boolean {
         if (RealmReclaim.State.rank(state) <= RealmReclaim.State.rank(stateOf(realmId))) return false
-        executionContext.saveData(RealmReclaim.create(executionContext.context, realmId, state))
+        sessionContext.saveData(RealmReclaim.create(sessionContext.context, realmId, state))
         return true
     }
 
-    private fun idOf(realmId: String) = DataId.StringDataId.create(executionContext.context, RealmReclaim.ID, realmId)
+    private fun idOf(realmId: String) = DataId.StringDataId.create(sessionContext.context, RealmReclaim.ID, realmId)
 }
 
 /** Keeps the later of two [RealmReclaim] states, so the marker never moves back (`shared-realm-lifecycle.md` §4.3). */
@@ -42,7 +42,7 @@ class RealmReclaimMerger : SemanticMerger {
 
     override val typeId: String = RealmReclaim.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data =
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data =
         if (RealmReclaim.State.rank(stateField(incoming)) >= RealmReclaim.State.rank(stateField(existing))) incoming else existing
 }
 
@@ -72,11 +72,11 @@ private fun stateField(row: Data): String? = runCatching {
 internal object SharedFileContentEdges {
 
     /** [row]'s edges, or `null` when [row] is not a [SharedFile] (ask the schema instead). */
-    fun of(executionContext: ExecutionContext, row: Data): List<ContentEdge>? {
+    fun of(sessionContext: SessionContext, row: Data): List<ContentEdge>? {
         if (typeIdOf(row) != SharedFile.ID) return null
         if (boolField(row, SharedFile.Field.IS_FOLDER) != false) return emptyList()
         val realmId = textField(row, SharedFile.Field.REALM_ID) ?: return emptyList()
-        if (!RealmReclaim.State.emitsEdges(RealmReclaims(executionContext).stateOf(realmId))) return emptyList()
+        if (!RealmReclaim.State.emitsEdges(RealmReclaims(sessionContext).stateOf(realmId))) return emptyList()
         val contentId = textField(row, SharedFile.Field.CONTENT_ID)?.takeIf { it.isNotBlank() }
         return listOf(ContentEdge(propertyId = SharedFile.DATA_PROPERTY_ID, contentId = contentId, regenerable = false))
     }

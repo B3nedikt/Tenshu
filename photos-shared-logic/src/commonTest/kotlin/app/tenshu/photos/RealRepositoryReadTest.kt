@@ -112,8 +112,8 @@ class RealRepositoryReadTest {
                     ?: fileServiceProxyImplementationFactory(id, proxy.fileDatabase)
             },
         ).also {
-            it.executionContext.initPhotoService()
-            it.executionContext.initFileService()
+            it.sessionContext.initPhotoService()
+            it.sessionContext.initFileService()
         }
 
         val client: TenshuClient = DefaultTenshuClient(
@@ -611,12 +611,12 @@ class RealRepositoryReadTest {
         moved("a favourite") { assertTrue(repository.setFavourite(photo.contentId, true)) }
         moved("a favourite taken back") { assertTrue(repository.setFavourite(photo.contentId, false)) }
         moved("a photograph trashed") { assertTrue(repository.trash(photo)) }
-        // ⚠ Written as their own services write them (`ExecutionContext.saveData`, which fires the
+        // ⚠ Written as their own services write them (`SessionContext.saveData`, which fires the
         // streams — `Database.saveData` would bypass them): this stack runs no place or inference op.
         // The labels are the only signal for Things and People, so a dead labels or places observer
         // must fail this test.
         moved("a place") {
-            stack.proxy.executionContext.saveData(
+            stack.proxy.sessionContext.saveData(
                 org.tenshu.core.place.Place.create(
                     context = stack.proxy.tContext,
                     placeId = "cap:490320000,209030000",
@@ -630,7 +630,7 @@ class RealRepositoryReadTest {
             )
         }
         moved("a label") {
-            stack.proxy.executionContext.saveData(
+            stack.proxy.sessionContext.saveData(
                 org.tenshu.core.entity.Entity.create<org.tenshu.inference.MediaLabel>(
                     context = stack.proxy.tContext,
                     composite = org.tenshu.inference.MediaLabel.create(
@@ -1066,7 +1066,7 @@ class RealRepositoryReadTest {
 
         assertEquals(
             0,
-            stack.proxy.executionContext.streamRegistry.activeStreamCount.value,
+            stack.proxy.sessionContext.streamRegistry.activeStreamCount.value,
             "a Collections or Duplicates read subscribed a whole-realm stream",
         )
     }

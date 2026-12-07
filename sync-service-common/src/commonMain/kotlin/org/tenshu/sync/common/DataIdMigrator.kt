@@ -1,7 +1,7 @@
 package org.tenshu.sync.common
 
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.sync.SyncService
@@ -16,9 +16,9 @@ import org.tenshu.sync.SyncService
  * reverse-index + parent membership via the standard observers — nothing bespoke needed).
  *
  * It lives in `:sync-service-common` because it needs [SyncMetadata] + [TombstoneEmitter] +
- * [RekeyMigrationMarker] (all here) over [ExecutionContext] (from `:core-common`);
+ * [RekeyMigrationMarker] (all here) over [SessionContext] (from `:core-common`);
  * `:file-service-proxy` depends on this module, so `MoveFile` constructs it from the
- * `(executionContext, tombstoneEmitter)` it already holds — **no** cross-module bridge or DI.
+ * `(sessionContext, tombstoneEmitter)` it already holds — **no** cross-module bridge or DI.
  *
  * **Crash safety.** The retirement touches several rows (two `SyncMetadata` sweeps,
  * an entity delete + its cascade, a tombstone). A crash mid-way would otherwise leave the entity
@@ -44,7 +44,7 @@ import org.tenshu.sync.SyncService
  * nothing else, and is abandoned outright if the old key is live again.
  */
 class DataIdMigrator(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val tombstoneEmitter: TombstoneEmitter?,
     /**
      * The realm this device belongs to, read afresh on each construction — see
@@ -93,7 +93,7 @@ class DataIdMigrator(
 
     private fun journal(relationId: String) = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = RekeyMigrationMarker.ID,
             relationId = relationId,
         ),
@@ -132,7 +132,7 @@ class DataIdMigrator(
         // there is no rollback, so a kill between the two writes still leaves both markers, exactly
         // as it would without the wrapper. What makes that survivable is the ordering above plus
         // phase 1 running only at init, never on the unlock edge — see [resumeOwedTombstones].
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             if (!tombstoned) oweTombstone(oldDataId, newHash, entityType)
             // Marker LAST, once the retirement is done.
             clearMarker(journalRef, oldDataId.getDataIdHash().toString())
@@ -174,7 +174,7 @@ class DataIdMigrator(
                 extraLocalCleanup = {},
             )
             // ⚠ Same transaction as the inline path, and the same caveat: exclusion, not atomicity.
-            executionContext.database.transaction {
+            sessionContext.database.transaction {
                 if (!tombstoned) {
                     oweTombstone(marker.oldDataId, marker.newHash.get(), marker.entityType.get())
                 }
@@ -223,8 +223,8 @@ class DataIdMigrator(
             // a path recreated by *another* process still be tombstoned here. The SQLite shared
             // replica holds no rows in memory: the read goes to the store inside the access's own
             // transaction (`ios-shared-store-sqlite.md` §2.5). ⚠ Not verified against this race.
-            val emitted = executionContext.database.transaction {
-                if (executionContext.database.getData(marker.oldDataId) != null) {
+            val emitted = sessionContext.database.transaction {
+                if (sessionContext.database.getData(marker.oldDataId) != null) {
                     println(
                         "DataIdMigrator -> abandoning owed tombstone ${marker.markerKey.get()}: the " +
                             "old key has been recreated, and its tombstone would name the new row too"
@@ -238,7 +238,7 @@ class DataIdMigrator(
             }
             // ⚠ Two different reasons to clear, and both are terminal for this marker: the retry
             // went out, or the key it names is alive again and must never be tombstoned.
-            val recreated = executionContext.database.getData(marker.oldDataId) != null
+            val recreated = sessionContext.database.getData(marker.oldDataId) != null
             if (emitted != null || recreated) clearMarker(owedTombstonesRef!!, marker.markerKey.get())
         }
     }
@@ -261,7 +261,7 @@ class DataIdMigrator(
     }
 
     private fun markersIn(ref: ArrayDatabaseReference): List<RekeyMigrationMarker> =
-        executionContext.database.getArrayData(ref)
+        sessionContext.database.getArrayData(ref)
             ?.filterIsInstance<RekeyMigrationMarker>()
             ?.toList()
             ?: emptyList()
@@ -286,7 +286,7 @@ class DataIdMigrator(
         // at both hashes (§3.3.3.E): at the old hash it is garbage + a landmine if the path is
         // ever reused; at the new hash a leftover high-HLC row from a previously-deleted file
         // there could silently drop the re-emitted entity block when this device re-ingests its
-        // own echo. Raw `database.deleteData` (not `ExecutionContext.deleteData`) so we don't
+        // own echo. Raw `database.deleteData` (not `SessionContext.deleteData`) so we don't
         // fire observers over pure local bookkeeping (which would stamp a spurious local
         // tombstone marker); deleting a non-existent row is a harmless no-op.
         sweepSyncMetadata(oldHash)
@@ -294,11 +294,11 @@ class DataIdMigrator(
 
         extraLocalCleanup()
 
-        // Drop the orphaned old-key entity locally, through `ExecutionContext` so the ordinary
+        // Drop the orphaned old-key entity locally, through `SessionContext` so the ordinary
         // observers run: `TombstoneRegistry.onDataDeleted` removes `ResolvedDataId` @ oldHash,
         // the parent-listing maintainer repairs membership, and the file-history cascade reaps
         // old-key rows (history is re-keyed to the new key *before* this, so it survives).
-        executionContext.deleteData(oldDataId)
+        sessionContext.deleteData(oldDataId)
 
         // Tell peers the old key is gone — else a peer still holding it shows the entity at
         // both keys (§3.3.3.A). The same `DeleteBlock` `DeleteFile` emits.
@@ -348,35 +348,35 @@ class DataIdMigrator(
         entityType: String,
     ) {
         val marker = RekeyMigrationMarker.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             markerKey = oldDataId.getDataIdHash().toString(),
             oldDataId = oldDataId,
             newHash = newHash,
             entityType = entityType,
         )
         // Own transaction ⇒ its writes + the flushBarrier stay contiguous and ordered before the
-        // retirement writes. Raw `database.addToArray` (not `ExecutionContext`) — pure local
+        // retirement writes. Raw `database.addToArray` (not `SessionContext`) — pure local
         // sidecar, must not re-fire observers.
-        executionContext.database.transaction {
-            executionContext.database.addToArray(ref, marker)
+        sessionContext.database.transaction {
+            sessionContext.database.addToArray(ref, marker)
         }
     }
 
     private fun clearMarker(ref: ArrayDatabaseReference, markerKey: String) {
         val markerDataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = RekeyMigrationMarker.ID,
             keyValue = markerKey,
         )
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(ref, markerDataId)
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(ref, markerDataId)
         }
     }
 
     private fun sweepSyncMetadata(hash: String) {
-        executionContext.database.deleteData(
+        sessionContext.database.deleteData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncMetadata.ID,
                 keyValue = hash,
             )

@@ -140,11 +140,11 @@ class ArrivalQueue(
  * ⚠⚠ One batch: nothing here runs a second one for what is left.
  */
 suspend fun MediaIndexRunner.runArrivalsBatch(
-    executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+    sessionContext: org.tenshu.core.common.proxy.SessionContext,
     queue: ArrivalQueue,
     cap: Int = NEW_ARRIVALS_BATCH_CAP,
 ): PathsBatch? {
-    val batch = runPathsBatch(executionContext, queue.paths(), cap, PassBar.ARRIVALS) ?: return null
+    val batch = runPathsBatch(sessionContext, queue.paths(), cap, PassBar.ARRIVALS) ?: return null
     // ⚠⚠ Every half's consent explicitly withdrawn: the user asked for none of this — the queue goes.
     if (batch.everyHalfWithdrawn) {
         queue.clear()

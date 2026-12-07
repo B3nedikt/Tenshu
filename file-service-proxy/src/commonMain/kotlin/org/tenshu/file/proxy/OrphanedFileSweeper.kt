@@ -1,6 +1,6 @@
 package org.tenshu.file.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
@@ -67,7 +67,7 @@ import org.tenshu.sync.common.TombstoneEmitterHolder
  * partial view.
  */
 class OrphanedFileSweeper(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val objectStore: ObjectStore?,
     private val examineLimit: Int = EXAMINE_PAGE,
     /**
@@ -157,7 +157,7 @@ class OrphanedFileSweeper(
             val path = pathOf(entry) ?: return@forEach
             if (!isOrphaned(path)) return@forEach
             val dataId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = File.ID,
                 keyValue = path,
             )
@@ -175,7 +175,7 @@ class OrphanedFileSweeper(
             // Delete through the ordinary path so every observer runs: the relation maintainer
             // unlinks it, `FileHistoryPolicyObserver` drops its history, and — for a folder —
             // [DeletedFolderSubtreeReaper] takes its children and its FILES array with it.
-            executionContext.deleteData(dataId)
+            sessionContext.deleteData(dataId)
             deleted++
         }
         return Pass(scanned = page.rows.size, deleted = deleted, done = page.exhausted)
@@ -262,9 +262,9 @@ class OrphanedFileSweeper(
         return !rowExists(ROOT_PATH)
     }
 
-    private fun rowExists(path: String): Boolean = executionContext.database.getData(
+    private fun rowExists(path: String): Boolean = sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = path,
         )

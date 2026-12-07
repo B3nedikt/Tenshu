@@ -29,7 +29,7 @@ class ProxyNotificationServiceUnitTest {
         val appName = "TestApp"
 
         val notification = AppRegisteredNotification.create(
-            context = testProxy.executionContext.context,
+            context = testProxy.sessionContext.context,
             uuid = uuid,
             timestamp = timestamp,
             appName = appName

@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.common.util.toStamp
 import org.tenshu.core.entity.DataId
@@ -19,10 +19,10 @@ import org.tenshu.sync.common.ReapRemoval
  * `ReapWatermark`, so the device can never hold a watermark whose removal it forgot to send. Drained by
  * `SyncScheduler.drainReapRemovals`, which deletes an entry only once the relay answered 2xx.
  *
- * ⚠ Written through the `Database` API only, never `ExecutionContext.saveData`: no observer sees it
+ * ⚠ Written through the `Database` API only, never `SessionContext.saveData`: no observer sees it
  * and nothing about it is ever synced. Stateless over the store, so every caller sees the same rows.
  */
-class ReapRemovalOutbox(private val executionContext: ExecutionContext) {
+class ReapRemovalOutbox(private val sessionContext: SessionContext) {
 
     /**
      * One owed removal, with the T it was enqueued at so a drain can tell whether it moved since.
@@ -39,16 +39,16 @@ class ReapRemovalOutbox(private val executionContext: ExecutionContext) {
      * T removes everything the earlier one would.
      */
     fun enqueue(holder: String, hlc: HybridLogicalClock) {
-        val database = executionContext.database
+        val database = sessionContext.database
         database.transaction {
             database.removeFromArray(ref(), rowId(holder))
-            database.addToArray(ref(), PendingReapRemoval.create(executionContext.context, holder, hlc))
+            database.addToArray(ref(), PendingReapRemoval.create(sessionContext.context, holder, hlc))
         }
     }
 
     /** Every owed removal, in enqueue order. */
     fun pending(): List<Entry> =
-        executionContext.database.getArrayData(ref())?.toList().orEmpty()
+        sessionContext.database.getArrayData(ref())?.toList().orEmpty()
             .filterIsInstance<PendingReapRemoval>()
             .map { Entry(it.targetEntityIdHash.get(), it.hlc.toStamp()) }
 
@@ -59,7 +59,7 @@ class ReapRemovalOutbox(private val executionContext: ExecutionContext) {
      */
     fun remove(sent: List<Entry>) {
         if (sent.isEmpty()) return
-        val database = executionContext.database
+        val database = sessionContext.database
         database.transaction {
             val current = pending().associateBy { it.holder }
             for (entry in sent) {
@@ -70,20 +70,20 @@ class ReapRemovalOutbox(private val executionContext: ExecutionContext) {
                 database.removeFromArray(ref(), id)
                 // ⚠⚠ The row too, and its owned HLC child, not just the membership: an orphaned row
                 // reads as nothing owed and accumulates silently (`core-local-store-orphan-gc.md` G1).
-                if (row != null) executionContext.deleteRetiredBlock(row)
+                if (row != null) sessionContext.deleteRetiredBlock(row)
             }
         }
     }
 
     private fun rowId(holder: String): DataId = DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = PendingReapRemoval.ID,
         keyValue = holder,
     )
 
     private fun ref() = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PendingReapRemoval.ID,
             relationId = SyncService.Collections.PENDING_REAP_REMOVALS,
         ),

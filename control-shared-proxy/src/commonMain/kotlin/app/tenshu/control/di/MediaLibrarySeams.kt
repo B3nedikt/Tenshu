@@ -1,7 +1,7 @@
 package app.tenshu.control.di
 
 import org.tenshu.core.TByteArray
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.file.FileCategory
 import org.tenshu.core.file.fileCategoryForName
@@ -43,7 +43,7 @@ import org.tenshu.inference.proxy.PreviewBytes
  * Which stored paths still name a live, untrashed `File` — the read filter `faceGroups` and
  * `photosLike` apply, and the reconcile's second proof (P0f-a's mechanism, wired by P0f-b PR-1).
  *
- * ⚠⚠ **One predicate, one realm.** It answers against the op's own `ExecutionContext`, and every
+ * ⚠⚠ **One predicate, one realm.** It answers against the op's own `SessionContext`, and every
  * session a proxy mints shares that proxy's one `Database` and base context (`ClientRegistry`), so
  * the People read from Photos, a Mia search and the scheduled pass's walk all see the same personal
  * `File` rows. A shared realm's files are `SharedFile` rows under `"$realmId::"` keys, never
@@ -53,7 +53,7 @@ import org.tenshu.inference.proxy.PreviewBytes
  * ⚠⚠ **A store that cannot answer throws, never "all dead"** ([org.tenshu.file.proxy.LivenessUnanswered]):
  * the reads then fail visibly and the reconcile drops nothing.
  */
-val fileLivePaths: LivePaths = LivePaths { executionContext, paths -> executionContext.livePathsAmong(paths) }
+val fileLivePaths: LivePaths = LivePaths { sessionContext, paths -> sessionContext.livePathsAmong(paths) }
 
 /**
  * Control's library source for the index pass (IN-D6), and **the only list a pass may reconcile
@@ -77,12 +77,12 @@ fun controlMediaSource(
     livePaths: LivePaths,
 ): MediaSource = object : MediaSource {
 
-    override suspend fun media(executionContext: ExecutionContext): List<IndexableMedia> =
-        walk(executionContext).media
+    override suspend fun media(sessionContext: SessionContext): List<IndexableMedia> =
+        walk(sessionContext).media
 
-    override suspend fun walk(executionContext: ExecutionContext): MediaWalk {
-        val library = executionContext.walkImageLibrary()
-        val media = library.paths.map { path -> executionContext.indexable(files, metered, path) }
+    override suspend fun walk(sessionContext: SessionContext): MediaWalk {
+        val library = sessionContext.walkImageLibrary()
+        val media = library.paths.map { path -> sessionContext.indexable(files, metered, path) }
         return if (library.complete) MediaWalk.complete(media, livePaths) else MediaWalk.partial(media)
     }
 
@@ -90,14 +90,14 @@ fun controlMediaSource(
      * ⚠⚠ Point reads only (IN-D6a's batch): one row lookup per path through [livePaths], never the
      * tree. A path that is no image, trashed or not a live `File` row any more is not returned.
      */
-    override suspend fun mediaAt(executionContext: ExecutionContext, paths: Collection<String>): List<IndexableMedia> {
+    override suspend fun mediaAt(sessionContext: SessionContext, paths: Collection<String>): List<IndexableMedia> {
         val images = paths.filter { fileCategoryForName(it.substringAfterLast('/')) == FileCategory.Image }
-        val live = livePaths.live(executionContext, images)
-        return images.filter { it in live }.map { path -> executionContext.indexable(files, metered, path) }
+        val live = livePaths.live(sessionContext, images)
+        return images.filter { it in live }.map { path -> sessionContext.indexable(files, metered, path) }
     }
 }
 
-private fun ExecutionContext.indexable(
+private fun SessionContext.indexable(
     files: FileDatabase,
     metered: MeteredNetworkSignal?,
     path: String,
@@ -133,7 +133,7 @@ private fun ExecutionContext.indexable(
  * ⚠⚠ A store that cannot answer throws ([org.tenshu.file.proxy.LivenessUnanswered]), never "all dead".
  */
 val fileLiveDocuments: LiveDocuments =
-    LiveDocuments { executionContext, paths -> executionContext.liveContentIdsAt(paths) }
+    LiveDocuments { sessionContext, paths -> sessionContext.liveContentIdsAt(paths) }
 
 /**
  * Control's library source for the document pass (`drive-content-search.md` CS-D3): the file
@@ -164,14 +164,14 @@ fun controlDocumentSource(
     /** The extractors with OCR, or `null` where this build cannot read scans. */
     ocrExtractors: TextExtractors? = null,
     /** Whether `TEXT_IN_IMAGES` is on for this realm and this device, asked per walk and per read. */
-    ocrAllowed: suspend (ExecutionContext) -> Boolean = { false },
+    ocrAllowed: suspend (SessionContext) -> Boolean = { false },
     /** Whether the bytes just read are still the walk's content. A seam for a test; production is [confirmsContent]. */
-    confirm: suspend (ExecutionContext, FileDatabase, String, String) -> Boolean =
+    confirm: suspend (SessionContext, FileDatabase, String, String) -> Boolean =
         { context, store, path, contentId -> context.confirmsContent(store, path, contentId) },
-): DocumentSource = DocumentSource { executionContext ->
-    val readsPixels = ocrExtractors != null && ocrAllowed(executionContext)
+): DocumentSource = DocumentSource { sessionContext ->
+    val readsPixels = ocrExtractors != null && ocrAllowed(sessionContext)
     val set = if (readsPixels) ocrExtractors!! else extractors
-    val library = executionContext.walkDocumentLibrary { name -> set.forName(name) != null }
+    val library = sessionContext.walkDocumentLibrary { name -> set.forName(name) != null }
     val documents = library.files.mapNotNull { file ->
         // ⚠ Asked again per file rather than carried out of the walk: the walk's predicate and
         // this lookup are the same function, so they cannot disagree.
@@ -182,7 +182,7 @@ fun controlDocumentSource(
             extractor = ExtractorStamp(extractor.id, extractor.version),
             text = text@{
                 // ⚠ Only a reader the plain set does not have: a text file reads the same either way.
-                if (readsPixels && extractors.all.none { it.id == extractor.id } && !ocrAllowed(executionContext)) {
+                if (readsPixels && extractors.all.none { it.id == extractor.id } && !ocrAllowed(sessionContext)) {
                     return@text DocumentText.ReadFailed("text in images was switched off during the walk")
                 }
                 // ⚠ The file as it stood when it was read: an A-B-A — bytes that change and change
@@ -203,7 +203,7 @@ fun controlDocumentSource(
                 // the row alone cannot see an overwrite in flight (`confirmsContent`).
                 val stamps = read is IndexText.Extracted || read is IndexText.Failed
                 val moved = stamps && try {
-                    !confirm(executionContext, files, file.path, file.contentId ?: "") ||
+                    !confirm(sessionContext, files, file.path, file.contentId ?: "") ||
                         (files.fileSize(file.path) to files.lastModifiedMs(file.path)) != before
                 } catch (cancellation: kotlinx.coroutines.CancellationException) {
                     throw cancellation

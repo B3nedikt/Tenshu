@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
  * `serviceDataRelation` follow-up (`docs/proposals/drive-offline-online.md`
  * §"Follow-up — a first-class serviceDataRelation").
  *
- * Rows are saved directly via `executionContext.saveData` — the shape the
+ * Rows are saved directly via `sessionContext.saveData` — the shape the
  * `WriteSetting` op and the sync-merge path both produce — so the test exercises
  * the maintainer in isolation, asserting against the relation array the
  * Slice-2 `preferenceService.fileSyncSettings` accessor reads.
@@ -46,10 +46,10 @@ class FileSyncSettingsRelationMaintainerTest {
             // createFileTestRegistry now carries the preference module itself
             // (it mirrors production, where the file proxy reads DeviceSetting rows).
             schemaRegistry = createFileTestRegistry()
-        ).apply { executionContext.initFileService() }
+        ).apply { sessionContext.initFileService() }
 
     private fun <T> TestProxy.writeSetting(deviceId: String, preference: Preference<T>, value: T) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<DeviceSetting>(
                 context = tContext,
                 composite = DeviceSetting.create(
@@ -63,7 +63,7 @@ class FileSyncSettingsRelationMaintainerTest {
     }
 
     private fun TestProxy.deleteSetting(deviceId: String, preference: Preference<*>) {
-        executionContext.deleteData(
+        sessionContext.deleteData(
             DataId.StringDataId.create(
                 context = tContext,
                 type = DeviceSetting.ID,
@@ -83,7 +83,7 @@ class FileSyncSettingsRelationMaintainerTest {
             isEntity = false,
             elementSchemaId = FileSyncSetting.ID,
         )
-        return executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun TestProxy.settingFor(deviceId: String): Data? =

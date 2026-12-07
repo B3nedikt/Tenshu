@@ -23,7 +23,7 @@ class RecordSleepSessionUnitTest {
     @Test
     fun recordSleepSessionRoundTrips() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val sleepSession = SleepSession.create(
             context = context,
@@ -79,7 +79,7 @@ class RecordSleepSessionUnitTest {
     @Test
     fun reRecordingSameNightFoldsToOneRow() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // Two records for the same night (a re-import) must fold to one row via the date key.
         testProxy.handleRequest(

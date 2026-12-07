@@ -145,7 +145,7 @@ class SharedRealmMembershipRecordsSystemTest {
         tenshuClient.identityService.getRealmMembers(realmId).successValue().toList().map { it.memberId.get() }.toSet()
 
     private fun TestClient.verify() =
-        Ed25519SignatureVerifier(executionContext.context.syncCryptoManager()::verifyEd25519)
+        Ed25519SignatureVerifier(sessionContext.context.syncCryptoManager()::verifyEd25519)
 
     private fun TestClient.verifiedMembers(realmId: String): Set<String> =
         MembershipRecordVerifier.members(realmId, records(realmId), verify()).keys
@@ -234,11 +234,11 @@ class SharedRealmMembershipRecordsSystemTest {
                 .mapNotNull { it as? MembershipRecord }
                 .single { it.kind.get() == MembershipRecord.Kind.REVOCATION && it.key.get().startsWith("$realmId/") }
             val copyWire = wireIds.of(
-                org.tenshu.core.entity.DataId.StringDataId.create(alice.executionContext.context, MembershipRecord.ID, personalCopy.key.get()),
+                org.tenshu.core.entity.DataId.StringDataId.create(alice.sessionContext.context, MembershipRecord.ID, personalCopy.key.get()),
             )
             val membershipWire = wireIds.of(
                 org.tenshu.core.entity.DataId.StringDataId.create(
-                    alice.executionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId,
+                    alice.sessionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId,
                 ),
             )
             // The order any owner device pulls Alice's personal stream in.
@@ -300,8 +300,8 @@ class SharedRealmMembershipRecordsSystemTest {
                 .mapNotNull { it as? MembershipRecord }
                 .filter { it.kind.get() == MembershipRecord.Kind.REVOCATION }
                 .forEach { record ->
-                    aliceTablet.executionContext.database.deleteData(
-                        DataId.StringDataId.create(aliceTablet.executionContext.context, MembershipRecord.ID, record.key.get()),
+                    aliceTablet.sessionContext.database.deleteData(
+                        DataId.StringDataId.create(aliceTablet.sessionContext.context, MembershipRecord.ID, record.key.get()),
                     )
                 }
             assertTrue(bobMemberId !in aliceTablet.verifiedRevocations(realmId), "precondition: the tablet holds no revocation record")
@@ -360,8 +360,8 @@ class SharedRealmMembershipRecordsSystemTest {
             val charlieMemberId = sha256(charlieAuthHex.hexToByteArray()).toHexString()
             // The tablet must be able to remove Charlie at all, or the refusal below would prove nothing.
             system.advanceUntil(timeout = 30.seconds) {
-                aliceTablet.executionContext.database.getData(
-                    DataId.StringDataId.create(aliceTablet.executionContext.context, org.tenshu.identity.GrantedMembership.ID, charlieMemberId),
+                aliceTablet.sessionContext.database.getData(
+                    DataId.StringDataId.create(aliceTablet.sessionContext.context, org.tenshu.identity.GrantedMembership.ID, charlieMemberId),
                 ) != null
             }
 
@@ -375,17 +375,17 @@ class SharedRealmMembershipRecordsSystemTest {
             // The window: the tablet holds the new key, but neither its generation row nor a revocation record.
             val row = checkNotNull(aliceTablet.generationRowForCurrentKey(realmId))
             val saved = Triple(row.keyId.get(), row.generation.toEpochMilliseconds(), checkNotNull(row.revokedMemberIds()))
-            aliceTablet.executionContext.database.deleteData(
+            aliceTablet.sessionContext.database.deleteData(
                 DataId.StringDataId.create(
-                    aliceTablet.executionContext.context, org.tenshu.identity.RealmKeyGeneration.ID, row.compositeKey.get(),
+                    aliceTablet.sessionContext.context, org.tenshu.identity.RealmKeyGeneration.ID, row.compositeKey.get(),
                 ),
             )
             aliceTablet.readRelation(IdentityService.Relations.MEMBERSHIP_RECORDS, MembershipRecord.ID)
                 .mapNotNull { it as? MembershipRecord }
                 .filter { it.kind.get() == MembershipRecord.Kind.REVOCATION }
                 .forEach { record ->
-                    aliceTablet.executionContext.database.deleteData(
-                        DataId.StringDataId.create(aliceTablet.executionContext.context, MembershipRecord.ID, record.key.get()),
+                    aliceTablet.sessionContext.database.deleteData(
+                        DataId.StringDataId.create(aliceTablet.sessionContext.context, MembershipRecord.ID, record.key.get()),
                     )
                 }
 
@@ -396,9 +396,9 @@ class SharedRealmMembershipRecordsSystemTest {
             assertTrue(charlieMemberId !in aliceTablet.verifiedRevocations(realmId), "and it revoked nothing")
 
             // With the row back, the same removal goes through, and the new key's row names both removed members.
-            aliceTablet.executionContext.saveData(
+            aliceTablet.sessionContext.saveData(
                 org.tenshu.identity.RealmKeyGeneration.create(
-                    aliceTablet.executionContext.context, realmId, saved.first, saved.second, saved.third,
+                    aliceTablet.sessionContext.context, realmId, saved.first, saved.second, saved.third,
                 ),
             )
             assertTrue(aliceTablet.tenshuClient.syncService.removeSharedRealmMember(realmId, charlieMemberId) is TResult.Success)
@@ -429,13 +429,13 @@ class SharedRealmMembershipRecordsSystemTest {
 
     /** This device's [org.tenshu.identity.RealmKeyGeneration] row for the key its membership of [realmId] holds. */
     private fun TestClient.generationRowForCurrentKey(realmId: String): org.tenshu.identity.RealmKeyGeneration? {
-        val membership = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId),
+        val membership = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId),
         ) as? org.tenshu.identity.SharedRealmMembership ?: return null
         val keyId = sha256(membership.wrappedMasterKey.get()).toHexString()
-        return executionContext.database.getData(
+        return sessionContext.database.getData(
             DataId.StringDataId.create(
-                executionContext.context,
+                sessionContext.context,
                 org.tenshu.identity.RealmKeyGeneration.ID,
                 org.tenshu.identity.RealmKeyGeneration.compositeKey(realmId, keyId),
             ),
@@ -507,14 +507,14 @@ class SharedRealmMembershipRecordsSystemTest {
     private fun TestClient.readRelation(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = relationId,
             ),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.stringField(fieldId: String): String? = when (this) {

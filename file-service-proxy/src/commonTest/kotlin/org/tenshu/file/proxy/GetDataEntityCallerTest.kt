@@ -42,10 +42,10 @@ class GetDataEntityCallerTest {
         ) {
             set(File.ContentId, "content-photo")
         }
-        testProxy.executionContext.saveData(entity)
+        testProxy.sessionContext.saveData(entity)
         testProxy.fileDatabase.writeRawByteArray("/photo.jpg", bytes)
 
-        val data = testProxy.executionContext.execute<TByteArray?>(
+        val data = testProxy.sessionContext.execute<TByteArray?>(
             operationId = GetData.ID,
             caller = entity,
         )
@@ -63,7 +63,7 @@ class GetDataEntityCallerTest {
         val file = File.create(testProxy.tContext, "/plain.jpg")
         testProxy.fileDatabase.writeRawByteArray("/plain.jpg", bytes)
 
-        val data = testProxy.executionContext.execute<TByteArray?>(
+        val data = testProxy.sessionContext.execute<TByteArray?>(
             operationId = GetData.ID,
             caller = file,
         )

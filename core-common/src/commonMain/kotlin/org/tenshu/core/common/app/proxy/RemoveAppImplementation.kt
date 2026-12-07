@@ -5,7 +5,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.app.AppGrant
 import org.tenshu.core.app.AppRegistration
 import org.tenshu.core.app.RemoveApp
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -29,7 +29,7 @@ internal class RemoveAppImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,30 +39,30 @@ internal class RemoveAppImplementation : SyncOperationImplementation {
         val deviceId: String? = (params?.get(RemoveApp.Params.DEVICE_ID) as? TString)?.get()
 
         if (deviceId != null) {
-            tombstone(executionContext, appId, deviceId)
+            tombstone(sessionContext, appId, deviceId)
         } else {
-            registrationsFor(executionContext, appId).forEach { reg ->
-                tombstone(executionContext, appId, reg.deviceId.get())
+            registrationsFor(sessionContext, appId).forEach { reg ->
+                tombstone(sessionContext, appId, reg.deviceId.get())
             }
         }
 
-        purgeGrants(executionContext, appId)
+        purgeGrants(sessionContext, appId)
 
         return null as T
     }
 
     /** Re-saves the `(appId, deviceId)` registration with `state = Removed`, preserving its install date + verified badge. No-op if the row is absent. */
-    private fun tombstone(executionContext: ExecutionContext, appId: String, deviceId: String) {
+    private fun tombstone(sessionContext: SessionContext, appId: String, deviceId: String) {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = AppRegistration.ID,
             keyValue = AppRegistration.compositeKey(appId, deviceId)
         )
-        val existing = executionContext.database.getData(dataId) as? AppRegistration ?: return
+        val existing = sessionContext.database.getData(dataId) as? AppRegistration ?: return
         if (existing.state.get() == AppRegistration.State.REMOVED) return
-        executionContext.saveData(
+        sessionContext.saveData(
             AppRegistration.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 appId = appId,
                 deviceId = deviceId,
                 createdAt = existing.createdAt.get(),
@@ -72,26 +72,26 @@ internal class RemoveAppImplementation : SyncOperationImplementation {
         )
     }
 
-    private fun registrationsFor(executionContext: ExecutionContext, appId: String): List<AppRegistration> =
-        executionContext.getArrayData(executionContext.appRegistrationsRef())
+    private fun registrationsFor(sessionContext: SessionContext, appId: String): List<AppRegistration> =
+        sessionContext.getArrayData(sessionContext.appRegistrationsRef())
             ?.mapNotNull { it as? AppRegistration }
             ?.filter { it.appId.get() == appId }
             ?.toList()
             ?: emptyList()
 
-    private fun purgeGrants(executionContext: ExecutionContext, appId: String) {
-        val grants = executionContext.getArrayData(executionContext.appGrantsRef())
+    private fun purgeGrants(sessionContext: SessionContext, appId: String) {
+        val grants = sessionContext.getArrayData(sessionContext.appGrantsRef())
             ?.mapNotNull { it as? AppGrant }
             ?.filter { it.appId.get() == appId }
             ?.toList()
             ?: return
         grants.forEach { grant ->
             val dataId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = AppGrant.ID,
                 keyValue = grant.compositeKey.get()
             )
-            executionContext.deleteData(dataId)
+            sessionContext.deleteData(dataId)
         }
     }
 }

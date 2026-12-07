@@ -161,7 +161,7 @@ class PlaceRoleMergerTest {
     // ── helpers ────────────────────────────────────────────────────────────────
 
     private fun merge(proxy: TestProxy, existing: PlaceRole, incoming: PlaceRole): Data =
-        PlaceRoleMerger().merge(proxy.executionContext, existing, incoming)
+        PlaceRoleMerger().merge(proxy.sessionContext, existing, incoming)
 
     private fun role(
         proxy: TestProxy,
@@ -169,7 +169,7 @@ class PlaceRoleMergerTest {
         roleSource: String,
         at: Long,
     ): PlaceRole = PlaceRole.create(
-        context = proxy.executionContext.context,
+        context = proxy.sessionContext.context,
         placeId = placeId,
         role = role,
         roleSource = roleSource,

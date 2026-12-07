@@ -301,7 +301,7 @@ class PhotosPeopleGroupingTest {
     }
 
     private fun PhotosLocalRuntime.Assembly.context() =
-        koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
 
     /** The explicit switch-off: the realm row for face clustering, written `false`. */
     private fun PhotosLocalRuntime.Assembly.withdrawFaceClustering() {

@@ -195,7 +195,7 @@ class NoBackgroundWorkInATabTest {
 
     private companion object {
         /** Every observer a save in the tab reaches: the proxy's store-wide ones. */
-        fun installedObservers(): List<DataObserver> = JsRuntime.executionContext.proxy.observerRegistry.snapshot()
+        fun installedObservers(): List<DataObserver> = JsRuntime.sessionContext.proxy.observerRegistry.snapshot()
 
         /** An observer object with no class name — exactly one, see [ALLOWED]. */
         const val ANONYMOUS = "<anonymous>"

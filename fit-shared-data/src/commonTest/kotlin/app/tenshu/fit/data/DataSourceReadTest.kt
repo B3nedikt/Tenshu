@@ -61,7 +61,7 @@ class DataSourceReadTest {
             implementationFactoryOverride = { id, p ->
                 healthServiceProxyImplementationFactory(id, p.fileDatabase)
             },
-        ).also { it.executionContext.initHealthService() }
+        ).also { it.sessionContext.initHealthService() }
 
         val client: TenshuClient = DefaultTenshuClient(
             TenshuEnvironment(

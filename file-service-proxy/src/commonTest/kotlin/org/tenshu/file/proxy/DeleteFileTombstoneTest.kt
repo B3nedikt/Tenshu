@@ -69,17 +69,17 @@ class DeleteFileTombstoneTest {
             implementationFactoryOverride = { id, proxy ->
                 fileServiceProxyImplementationFactory(id, proxy.fileDatabase, emitter)
             }
-        ).apply { executionContext.initFileService() }
+        ).apply { sessionContext.initFileService() }
 
         val path = "/doomed.txt"
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString())
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to path.toTString())
@@ -111,16 +111,16 @@ class DeleteFileTombstoneTest {
             implementationFactoryOverride = { id, proxy ->
                 fileServiceProxyImplementationFactory(id, proxy.fileDatabase, emitter)
             }
-        ).apply { executionContext.initFileService() }
+        ).apply { sessionContext.initFileService() }
         listOf("/top", "/top/a", "/top/a/b").forEach { path ->
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = CreateFolder.ID,
                 caller = null,
                 params = mapOf(CreateFolder.Params.PATH to path.toTString())
             )
         }
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to "/top".toTString())
@@ -147,23 +147,23 @@ class DeleteFileTombstoneTest {
             implementationFactoryOverride = { id, proxy ->
                 fileServiceProxyImplementationFactory(id, proxy.fileDatabase, emitter)
             }
-        ).apply { executionContext.initFileService() }
+        ).apply { sessionContext.initFileService() }
 
         val parentPath = "/parent"
         val childPath = "/parent/child.txt"
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to parentPath.toTString())
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to childPath.toTString())
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to parentPath.toTString())
@@ -188,15 +188,15 @@ class DeleteFileTombstoneTest {
             implementationFactoryOverride = { id, proxy ->
                 fileServiceProxyImplementationFactory(id, proxy.fileDatabase) // no emitter
             }
-        ).apply { executionContext.initFileService() }
+        ).apply { sessionContext.initFileService() }
 
         val path = "/no-sync.txt"
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString())
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to path.toTString())

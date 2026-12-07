@@ -5,7 +5,7 @@ import org.tenshu.calendar.SaveCalendar
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -17,7 +17,7 @@ internal class SaveCalendarImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -28,9 +28,9 @@ internal class SaveCalendarImplementation : SyncOperationImplementation {
         val colorArgb: TInteger = params.read(SaveCalendar.Params.COLOR_ARGB)
         val sensitive: TBoolean = params.read(SaveCalendar.Params.SENSITIVE)
 
-        executionContext.saveData(
+        sessionContext.saveData(
             Calendar.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 calendarId = calendarId.get(),
                 name = name.get(),
                 colorArgb = colorArgb.get().toInt(),

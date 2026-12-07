@@ -1,7 +1,7 @@
 package org.tenshu.health.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -13,7 +13,7 @@ internal class RecordMenstruationDayImplementation : SyncOperationImplementation
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -22,7 +22,7 @@ internal class RecordMenstruationDayImplementation : SyncOperationImplementation
         val menstruationDay: MenstruationDay = params.read(RecordMenstruationDay.Params.MENSTRUATION_DAY)
 
         // saveData (not Database.saveData): fires the SyncObserver + the relation maintainer.
-        executionContext.saveData(menstruationDay)
+        sessionContext.saveData(menstruationDay)
 
         return null as T
     }

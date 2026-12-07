@@ -92,7 +92,7 @@ class RelationMaintainerWriteCountTest {
     fun setup() {
         store = CountingStore()
         proxy = TestProxy(schemaRegistry = writeCountTestRegistry(), objectStore = store)
-        proxy.executionContext.installRelationMaintainer()
+        proxy.sessionContext.installRelationMaintainer()
         reference = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = proxy.tContext,
@@ -102,7 +102,7 @@ class RelationMaintainerWriteCountTest {
             isEntity = false,
             elementSchemaId = SyntheticTestData.ID,
         )
-        proxy.executionContext.database.setArrayListener(
+        proxy.sessionContext.database.setArrayListener(
             reference = reference,
             onAdded = { _, _ -> added++ },
             onRemoved = { _, _ -> removed++ },
@@ -155,14 +155,14 @@ class RelationMaintainerWriteCountTest {
         var key = 0
         fun readsForOneSave(): Int {
             store.reads = 0
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 SyntheticGenericHolder.Factory.create(proxy.tContext, "g${key++}", 1L.toTInteger(proxy.tContext)),
             )
             return store.reads
         }
         val withMaintainerOnly = readsForOneSave()
 
-        proxy.executionContext.proxy.observerRegistry.add(object : SaveOutcomeAwareDataObserver {
+        proxy.sessionContext.proxy.observerRegistry.add(object : SaveOutcomeAwareDataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin, redundant: Boolean) = Unit
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
         })
@@ -191,7 +191,7 @@ class RelationMaintainerWriteCountTest {
     fun aDuplicatedMember_isRepaired_andThatStillCostsTwoWrites() {
         save("a")
         // The two-writer era's pollution: the same member twice in one array.
-        proxy.executionContext.database.addToArray(reference, item("a"))
+        proxy.sessionContext.database.addToArray(reference, item("a"))
         assertEquals(
             listOf("seed", "a", "a"),
             namesInArray(),
@@ -210,7 +210,7 @@ class RelationMaintainerWriteCountTest {
         added = 0
         removed = 0
 
-        proxy.executionContext.deleteData(
+        proxy.sessionContext.deleteData(
             DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, "a"),
         )
 
@@ -229,13 +229,13 @@ class RelationMaintainerWriteCountTest {
         return store.writtenRows.count { it == arrayHash }
     }
 
-    private fun save(name: String, value: Long = 1) = proxy.executionContext.saveData(item(name, value))
+    private fun save(name: String, value: Long = 1) = proxy.sessionContext.saveData(item(name, value))
 
     private fun item(name: String, value: Long = 1): Data =
         SyntheticTestData.Factory.create(proxy.tContext, name, value)
 
     private fun namesInArray(): List<String> =
-        proxy.executionContext.database.getArrayData(reference)
+        proxy.sessionContext.database.getArrayData(reference)
             ?.map { data ->
                 (data as org.tenshu.core.Composite)
                     .getField<org.tenshu.core.TString>(SyntheticTestData.Companion.Field.NAME)

@@ -8,6 +8,17 @@ import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.FolderOpen
 import app.tenshu.control.bridge.ExplorerIntegration
 import app.tenshu.control.bridge.ExplorerStatus
+import app.tenshu.control.bridge.LinuxDriveIntegration
+import app.tenshu.control.bridge.LinuxDriveStatus
+import app.tenshu.control.shared.resources.settings_linux_drive_blocked_already_shown
+import app.tenshu.control.shared.resources.settings_linux_drive_blocked_not_a_folder
+import app.tenshu.control.shared.resources.settings_linux_drive_blocked_not_empty
+import app.tenshu.control.shared.resources.settings_linux_drive_blocked_other_mount
+import app.tenshu.control.shared.resources.settings_linux_drive_headline
+import app.tenshu.control.shared.resources.settings_linux_drive_status_ejected
+import app.tenshu.control.shared.resources.settings_linux_drive_status_on
+import app.tenshu.control.shared.resources.settings_linux_drive_status_starting
+import app.tenshu.control.shared.resources.settings_linux_drive_support
 import app.tenshu.control.shared.resources.settings_explorer_reason_retrying
 import app.tenshu.control.shared.resources.settings_explorer_reason_too_large
 import app.tenshu.control.shared.resources.settings_explorer_status_cleaning_up
@@ -96,6 +107,24 @@ private fun explorerStatusText(status: ExplorerStatus): String? {
     }
 }
 
+/** The line under the Linux mount's switch, or `null` while it is off: then the switch explains itself. */
+@Composable
+private fun linuxDriveStatusText(status: LinuxDriveStatus): String? = when (status.state) {
+    LinuxDriveStatus.State.OFF -> null
+    LinuxDriveStatus.State.STARTING -> stringResource(Res.string.settings_linux_drive_status_starting)
+    LinuxDriveStatus.State.ON -> stringResource(Res.string.settings_linux_drive_status_on, status.mountPoint)
+    LinuxDriveStatus.State.EJECTED -> stringResource(Res.string.settings_linux_drive_status_ejected)
+    LinuxDriveStatus.State.BLOCKED -> stringResource(
+        when (status.blockedBy) {
+            LinuxDriveStatus.Blocker.NOT_EMPTY, null -> Res.string.settings_linux_drive_blocked_not_empty
+            LinuxDriveStatus.Blocker.OTHER_MOUNT -> Res.string.settings_linux_drive_blocked_other_mount
+            LinuxDriveStatus.Blocker.ALREADY_SHOWN -> Res.string.settings_linux_drive_blocked_already_shown
+            LinuxDriveStatus.Blocker.NOT_A_FOLDER -> Res.string.settings_linux_drive_blocked_not_a_folder
+        },
+        status.mountPoint,
+    )
+}
+
 /**
  * The desktop menu-bar settings (slice 1E). Both managers are cheap, stateless
  * wrapper over the same device-local settings used by `Main.kt`. The
@@ -126,6 +155,8 @@ actual fun PlatformSettingsSection() {
     var startAtLoginBusy by remember { mutableStateOf(true) }
     var explorer by remember { mutableStateOf(ExplorerIntegration.isEnabled()) }
     var explorerBusy by remember { mutableStateOf(false) }
+    var linuxDrive by remember { mutableStateOf(LinuxDriveIntegration.isEnabled()) }
+    var linuxDriveBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     // Registering, filling or emptying the folder is file and COM work: off the UI thread, one at a time.
@@ -139,6 +170,20 @@ actual fun PlatformSettingsSection() {
                 explorer = withContext(Dispatchers.IO) { ExplorerIntegration.setEnabled(value) }
             } finally {
                 explorerBusy = false
+            }
+        }
+    }
+
+    // Mounting lists the realm and unmounting may wait for a program to let go: off the UI thread, one at a time.
+    fun setLinuxDrive(value: Boolean) {
+        if (linuxDriveBusy) return
+        linuxDriveBusy = true
+        linuxDrive = value
+        scope.launch {
+            try {
+                linuxDrive = withContext(Dispatchers.IO) { LinuxDriveIntegration.setEnabled(value) }
+            } finally {
+                linuxDriveBusy = false
             }
         }
     }
@@ -268,5 +313,13 @@ actual fun PlatformSettingsSection() {
         leadingContent = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
         trailingContent = { Switch(checked = explorer, onCheckedChange = ::setExplorer, enabled = !explorerBusy) },
         onClick = { setExplorer(!explorer) },
+    )
+    val linuxDriveStatus by LinuxDriveIntegration.status.collectAsState()
+    if (LinuxDriveIntegration.supported) AppListItem(
+        headline = stringResource(Res.string.settings_linux_drive_headline),
+        supportingText = linuxDriveStatusText(linuxDriveStatus) ?: stringResource(Res.string.settings_linux_drive_support),
+        leadingContent = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+        trailingContent = { Switch(checked = linuxDrive, onCheckedChange = ::setLinuxDrive, enabled = !linuxDriveBusy) },
+        onClick = { setLinuxDrive(!linuxDrive) },
     )
 }

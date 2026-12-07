@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -26,7 +26,7 @@ internal class OpenContentStreamImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -37,26 +37,26 @@ internal class OpenContentStreamImplementation : AsyncOperationImplementation {
         val propertyId: TString = params.read(OpenContentStream.Params.PROPERTY_ID)
 
         val entityId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = entityType.get(),
             keyValue = entityKey.get(),
         )
 
-        val resolver = executionContext.context.onDemandResolution()
+        val resolver = sessionContext.context.onDemandResolution()
             ?: throw TenshuException(
-                GenericError.create(executionContext.context, "OnDemand resolution unavailable.")
+                GenericError.create(sessionContext.context, "OnDemand resolution unavailable.")
             )
 
-        val opening = resolver.openContentStream(executionContext, entityId, propertyId.get())
+        val opening = resolver.openContentStream(sessionContext, entityId, propertyId.get())
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Content stream unavailable — file not synced yet or realm locked.",
                 )
             )
 
         return ContentStreamHandle.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             handle = opening.handle,
             totalSize = opening.totalSize,
         ) as T

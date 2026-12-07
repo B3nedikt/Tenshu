@@ -47,7 +47,7 @@ class EqualToImplTest {
             )
         )
 
-        val result = testProxy.executionContext.execute<TBoolean>(
+        val result = testProxy.sessionContext.execute<TBoolean>(
             operationId = EqualTo.ID,
             caller = fileEntity,
             params = mapOf(
@@ -93,7 +93,7 @@ class EqualToImplTest {
             )
         )
 
-        val result = testProxy.executionContext.execute<TBoolean>(
+        val result = testProxy.sessionContext.execute<TBoolean>(
             operationId = EqualTo.ID,
             caller = fileEntity1,
             params = mapOf(
@@ -129,7 +129,7 @@ class EqualToImplTest {
             )
         )
 
-        val result = testProxy.executionContext.execute<TBoolean>(
+        val result = testProxy.sessionContext.execute<TBoolean>(
             operationId = EqualTo.ID,
             caller = fileEntity1,
             params = mapOf(
@@ -165,7 +165,7 @@ class EqualToImplTest {
             path = "/test.jpg",
         )
 
-        val result = testProxy.executionContext.execute<TBoolean>(
+        val result = testProxy.sessionContext.execute<TBoolean>(
             operationId = EqualTo.ID,
             caller = fileEntity1,
             params = mapOf(
@@ -201,20 +201,20 @@ class EqualToImplTest {
             path = "/test.jpg",
         )
 
-        val list1 = testProxy.executionContext.context.dataFactory().createList<File>(
+        val list1 = testProxy.sessionContext.context.dataFactory().createList<File>(
             listOf(
                 fileEntity1,
                 fileEntity2
             )
         )
-        val list2 = testProxy.executionContext.context.dataFactory().createList<File>(
+        val list2 = testProxy.sessionContext.context.dataFactory().createList<File>(
             listOf(
                 fileEntity1,
                 fileEntity2
             )
         )
 
-        val result = testProxy.executionContext.execute<TBoolean>(
+        val result = testProxy.sessionContext.execute<TBoolean>(
             operationId = EqualTo.ID,
             caller = list1,
             params = mapOf(
@@ -250,15 +250,15 @@ class EqualToImplTest {
             path = "/test.jpg",
         )
 
-        val list1 = testProxy.executionContext.context
+        val list1 = testProxy.sessionContext.context
             .dataFactory()
             .createList<File>(listOf(fileEntity1, fileEntity2))
 
-        val list2 = testProxy.executionContext.context
+        val list2 = testProxy.sessionContext.context
             .dataFactory()
             .createList<File>(listOf(fileEntity2, fileEntity1))
 
-        val result = testProxy.executionContext.execute<TBoolean>(
+        val result = testProxy.sessionContext.execute<TBoolean>(
             operationId = EqualTo.ID,
             caller = list1,
             params = mapOf(

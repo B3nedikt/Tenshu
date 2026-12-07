@@ -36,7 +36,7 @@ class SharedRealmMembershipRelationMaintainerTest {
     @BeforeTest
     fun setup() {
         testProxy = createIdentityProxy()
-        testProxy.executionContext.initIdentityService()
+        testProxy.sessionContext.initIdentityService()
     }
 
     private fun membership(realmId: String, role: String): SharedRealmMembership =
@@ -63,13 +63,13 @@ class SharedRealmMembershipRelationMaintainerTest {
             isEntity = false,
             elementSchemaId = SharedRealmMembership.ID,
         )
-        return testProxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        return testProxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     @Test
     fun savingMemberships_derivesTheFlatArray() {
-        testProxy.executionContext.saveData(membership("realm-owned", SharedRealmMembership.Role.OWNER))
-        testProxy.executionContext.saveData(membership("realm-joined", SharedRealmMembership.Role.MEMBER))
+        testProxy.sessionContext.saveData(membership("realm-owned", SharedRealmMembership.Role.OWNER))
+        testProxy.sessionContext.saveData(membership("realm-joined", SharedRealmMembership.Role.MEMBER))
 
         val byRealm = membershipsInArray().associate {
             it.field(SharedRealmMembership.Fields.SHARED_REALM_ID) to it.field(SharedRealmMembership.Fields.ROLE)
@@ -83,9 +83,9 @@ class SharedRealmMembershipRelationMaintainerTest {
 
     @Test
     fun reSavingSameRealm_convergesToOneEntry() {
-        testProxy.executionContext.saveData(membership("realm-1", SharedRealmMembership.Role.MEMBER))
+        testProxy.sessionContext.saveData(membership("realm-1", SharedRealmMembership.Role.MEMBER))
         // A second save for the same realm (e.g. a sync re-delivery) must not duplicate.
-        testProxy.executionContext.saveData(membership("realm-1", SharedRealmMembership.Role.MEMBER))
+        testProxy.sessionContext.saveData(membership("realm-1", SharedRealmMembership.Role.MEMBER))
 
         assertEquals(
             listOf("realm-1"),
@@ -96,10 +96,10 @@ class SharedRealmMembershipRelationMaintainerTest {
 
     @Test
     fun getSharedRealmMembershipsOp_returnsTheMemberships() = runTest {
-        testProxy.executionContext.saveData(membership("realm-a", SharedRealmMembership.Role.OWNER))
-        testProxy.executionContext.saveData(membership("realm-b", SharedRealmMembership.Role.MEMBER))
+        testProxy.sessionContext.saveData(membership("realm-a", SharedRealmMembership.Role.OWNER))
+        testProxy.sessionContext.saveData(membership("realm-b", SharedRealmMembership.Role.MEMBER))
 
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
         val tenshu = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = testProxy.schemaRegistry,

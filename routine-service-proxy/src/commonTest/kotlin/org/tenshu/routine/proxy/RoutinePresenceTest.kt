@@ -43,11 +43,11 @@ class RoutinePresenceTest {
             it.schemaRegistry.registerConfig(routineServiceCommonModule)
             it.schemaRegistry.registerConfig(homeDeviceServiceCommonModule)
         }
-        proxy.executionContext.initRoutineService()
+        proxy.sessionContext.initRoutineService()
     }
 
     private fun engine(roster: List<RosterDevice> = listOf(hub, phone)) = RoutineEngine(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         implementationFactory = OperationImplementationFactory { null },
         nowEpochMs = { now },
         thisDeviceId = { "hub-1" },
@@ -62,8 +62,8 @@ class RoutinePresenceTest {
                 actions = listOf(Action.SetPower("lamp", on = false)),
             )
         )
-        proxy.executionContext.database.transaction {
-            proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.transaction {
+            proxy.sessionContext.database.addToArray(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
                         context = proxy.tContext, type = TList.ID,
@@ -84,7 +84,7 @@ class RoutinePresenceTest {
     }
 
     private fun presence(deviceId: String, state: String, ageMs: Long = 0) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             PresenceState.create(
                 context = proxy.tContext,
                 deviceId = deviceId,
@@ -95,7 +95,7 @@ class RoutinePresenceTest {
     }
 
     private fun commandFor(firingId: String) =
-        proxy.executionContext.database.getData(
+        proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext, type = DeviceCommand.ID,
                 keyValue = "firing:$firingId:0",
@@ -166,7 +166,7 @@ class RoutinePresenceTest {
 
         engine().runNow("r1")
 
-        val run = proxy.executionContext.database.getData(
+        val run = proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext,
                 type = org.tenshu.routine.RoutineRun.ID,

@@ -42,7 +42,7 @@ class ThumbnailMintAsksTheRelayTest {
         val row = DataId.StringDataId.create(proxy.tContext, org.tenshu.core.file.File.ID, "/a.jpg")
         val cls = "large"
 
-        minter.store(proxy.executionContext, row, "cid-1", "p", cls, byteArrayOf(1, 2, 3))
+        minter.store(proxy.sessionContext, row, "cid-1", "p", cls, byteArrayOf(1, 2, 3))
         assertEquals(0, emitter.emits.size, "a view/backfill mint never emits blind")
         assertEquals(
             listOf(org.tenshu.file.proxy.FileBytesPropertyWriter.derivedThumbnailContentId("cid-1", cls)),
@@ -50,7 +50,7 @@ class ThumbnailMintAsksTheRelayTest {
             "it asks the relay about the RUNG's own content id",
         )
 
-        minter.store(proxy.executionContext, row, "cid-2", "p", cls, byteArrayOf(4, 5, 6), freshContent = true)
+        minter.store(proxy.sessionContext, row, "cid-2", "p", cls, byteArrayOf(4, 5, 6), freshContent = true)
         assertEquals(1, emitter.emits.size, "an upload's rung is fresh by construction, so it emits directly")
     }
 }

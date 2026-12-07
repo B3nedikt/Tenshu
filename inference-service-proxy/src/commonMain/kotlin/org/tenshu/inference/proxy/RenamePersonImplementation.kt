@@ -7,7 +7,7 @@ import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -53,7 +53,7 @@ internal class RenamePersonImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -65,10 +65,10 @@ internal class RenamePersonImplementation(
         // `NameFaceGroupImplementation`'s reason. An unchanged name is not a rename.
         if (from.isEmpty() || to.isEmpty() || from == to) return null as T
 
-        if (!executionContext.hasInferenceConsent(CAPABILITY, deviceId)) {
+        if (!sessionContext.hasInferenceConsent(CAPABILITY, deviceId)) {
             throw TenshuException(
                 FaceGroupsUnavailable.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     reason = FaceGroupsUnavailable.Reasons.NO_CONSENT,
                     // ⚠ Diagnostics, never copy (see `NameFaceGroupImplementation`).
                     message = "${CAPABILITY.id} consent absent for realm or device $deviceId",
@@ -76,15 +76,15 @@ internal class RenamePersonImplementation(
             )
         }
 
-        val old = executionContext.userRowsNamed(from)
+        val old = sessionContext.userRowsNamed(from)
         // 1 — the new rows, all of them. ⚠ The stamp and confidence are COPIED from the old row,
         // never re-derived: only a person's own rows are here, and they stay a person's.
         old.forEach { row ->
-            executionContext.saveData(
+            sessionContext.saveData(
                 Entity.create<MediaLabel>(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     composite = MediaLabel.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         filePath = row.path,
                         capability = CAPABILITY,
                         label = to,
@@ -98,34 +98,34 @@ internal class RenamePersonImplementation(
         // 2 — the old rows, as tombstones first. ⚠ A row whose key is also the new one's (a case-only
         // change folds: "anna" → "Anna" are two keys; "Anna" → "Anna" never reaches here) is never
         // deleted, because the new row IS it.
-        val doomed = old.filter { it.label != to }.map { it.id(executionContext) }
+        val doomed = old.filter { it.label != to }.map { it.id(sessionContext) }
         if (doomed.isNotEmpty()) {
             val emitter = tombstoneEmitter()
             val named = emitter?.emitAll(doomed.map { TombstoneEmitter.Target(it, MediaLabel.ID) })
             // ⚠⚠ `null` from an emitter is "could not be named for the wire": deleting anyway would
             // destroy the only ids that could tombstone these rows later. Keep them; the user sees
             // both names and repeats the rename.
-            if (emitter == null || named != null) doomed.forEach { executionContext.deleteData(it) }
+            if (emitter == null || named != null) doomed.forEach { sessionContext.deleteData(it) }
         }
 
         // D6: a merge asserts one person, so "not Anna" is "not Anne". ⚠ Best effort: a rejections
         // file that cannot be read costs a repeated question, never the rename.
         runCatching { rejections?.renameRejections(from, to) }
 
-        val left = executionContext.userRowsNamed(from).count { it.label != to }
-        return left.toLong().toTInteger(executionContext.context) as T
+        val left = sessionContext.userRowsNamed(from).count { it.label != to }
+        return left.toLong().toTInteger(sessionContext.context) as T
     }
 
     private class Row(val path: String, val label: String, val confidencePerMille: Int) {
-        fun id(executionContext: ExecutionContext): DataId = DataId.StringDataId.create(
-            context = executionContext.context,
+        fun id(sessionContext: SessionContext): DataId = DataId.StringDataId.create(
+            context = sessionContext.context,
             type = MediaLabel.ID,
             keyValue = MediaLabel.labelKey(path, CAPABILITY, label),
         )
     }
 
     /** Every face row a person typed whose name is [name], ignoring case (People's grouping rule). */
-    private fun ExecutionContext.userRowsNamed(name: String): List<Row> {
+    private fun SessionContext.userRowsNamed(name: String): List<Row> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = context,

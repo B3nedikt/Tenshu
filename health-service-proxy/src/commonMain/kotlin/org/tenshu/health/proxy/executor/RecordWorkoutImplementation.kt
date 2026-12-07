@@ -5,7 +5,7 @@ import org.tenshu.sync.common.awaitEmitIdleResult
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -34,7 +34,7 @@ internal class RecordWorkoutImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -58,17 +58,17 @@ internal class RecordWorkoutImplementation(
         // ⚠ A summary-only record mints nothing. (B6 retired the reference root this block also
         // carried forward across a re-record; nothing but the content id is written here now.)
         val recorded = if (streams != null) {
-            Entity.create<Workout>(context = executionContext.context, composite = workout) {
+            Entity.create<Workout>(context = sessionContext.context, composite = workout) {
                 set(Workout.ContentId, generateId())
             }
         } else {
             workout
         }
 
-        // Persist via `ExecutionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
+        // Persist via `SessionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
         // and `WorkoutRelationMaintainer` (adds to `HealthService.Relations.WORKOUTS`). Never
         // `Database.saveData` / `addDataToArray`, which bypass `SyncObserver`.
-        executionContext.saveData(recorded)
+        sessionContext.saveData(recorded)
 
         if (streams != null) {
             val workoutId = workout.getField<TString>(Workout.Fields.WORKOUT_ID).get()
@@ -78,7 +78,7 @@ internal class RecordWorkoutImplementation(
             fileDatabase.writeByteArray(filePath = streamPath, bytes = streams)
 
             val dataId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = Workout.ID,
                 keyValue = workoutId
             )
@@ -88,7 +88,7 @@ internal class RecordWorkoutImplementation(
             // path against and drops them (the proactive push never retries).
             // ⚠ A consumer that is gone sealed no block for the workout, so there is no order left to keep.
             // The streams still go: they are the runtime's to send, and are there when the row follows.
-            if (syncBlockEmitterHolder.awaitEmitIdleResult(executionContext) == EmitWaitResult.ConsumerGone) {
+            if (syncBlockEmitterHolder.awaitEmitIdleResult(sessionContext) == EmitWaitResult.ConsumerGone) {
                 println("RecordWorkout -> this session's emit consumer is gone; the workout's row was not sealed ahead of its streams")
             }
 

@@ -7,7 +7,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.number.TInteger
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.sync.common.SemanticMerger
 
@@ -57,7 +57,7 @@ import org.tenshu.sync.common.SemanticMerger
 class EventMerger : SemanticMerger {
     override val typeId: String = Event.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
         val merged = (existing.exceptionDates() + incoming.exceptionDates())
             // ⚠ Sorted and de-duplicated, matching what `DeleteOccurrence` writes — two
             // devices that deleted the same dates in a different order must not produce
@@ -67,9 +67,9 @@ class EventMerger : SemanticMerger {
             .joinToString(",")
 
         return Entity.create<Event>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = Event.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 eventId = incoming.string(Event.Field.EVENT_ID),
                 calendarId = incoming.string(Event.Field.CALENDAR_ID),
                 title = incoming.string(Event.Field.TITLE),
@@ -108,11 +108,11 @@ class EventMerger : SemanticMerger {
 class ReminderStateMerger : SemanticMerger {
     override val typeId: String = ReminderState.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data =
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data =
         Entity.create<ReminderState>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = ReminderState.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 reminderId = incoming.string(ReminderState.Field.REMINDER_ID),
                 recurrenceId = incoming.string(ReminderState.Field.RECURRENCE_ID),
                 snoozedUntilEpochMs = maxOf(

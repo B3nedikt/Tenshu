@@ -12,7 +12,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.impl.array.TListDto
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -62,7 +62,7 @@ class SyncDrainOrphanQuarantineTest {
 
         testProxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -75,7 +75,7 @@ class SyncDrainOrphanQuarantineTest {
         }
         testProxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -100,7 +100,7 @@ class SyncDrainOrphanQuarantineTest {
         // that NOTHING was pushed, so any legitimate startup traffic would read as a
         // quarantine failure; the publisher is covered by its own test.
         syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }?.let { deviceId ->
-            testProxy.executionContext.saveData(
+            testProxy.sessionContext.saveData(
                 DeviceSchemaVersion.create(
                     context = testProxy.tContext,
                     deviceId = deviceId,
@@ -114,7 +114,7 @@ class SyncDrainOrphanQuarantineTest {
         // must be the only one. Started, `SyncScheduler.start()` ticks at once and the 1 s drain
         // loop keeps ticking — a second drain over the same queue (`docs/tech-debt.md`, the
         // `startBackgroundLoops` entry).
-        scheduler = testProxy.executionContext.initSyncService(
+        scheduler = testProxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             platformScheduler = NoOpPlatformScheduler,
@@ -158,7 +158,7 @@ class SyncDrainOrphanQuarantineTest {
             encryptedPayload = byteArrayOf(1, 2, 3),
             targetEntityIdHash = null
         )
-        testProxy.executionContext.database.addToArray(pendingBlocksRef(), block)
+        testProxy.sessionContext.database.addToArray(pendingBlocksRef(), block)
     }
 
     @Test

@@ -264,7 +264,7 @@ fun ModuleConfiguration.schemaMigration(
  * ⚠ The `parentOf` lambda is fed the saved row on the save path and the deleted
  * element's own `DataId` on the delete path — see
  * [org.tenshu.core.common.relation.RelationScope.EntityField]. Deriving the
- * parent from `ExecutionContext.getDataId(element)` (which returns a `DataId`
+ * parent from `SessionContext.getDataId(element)` (which returns a `DataId`
  * unchanged) handles both in one expression.
  */
 fun ModuleConfiguration.relationMembership(

@@ -224,7 +224,7 @@ class FitPipelineIntegrationTest {
         )
 
         // Simulate the pre-rollup store: drop the derived rows + their relation membership.
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         val latestRef = org.tenshu.core.common.proxy.ArrayDatabaseReference(
             arrayId = org.tenshu.core.entity.DataId.RelationDataId.create(
                 context = proxy.tContext,
@@ -1440,7 +1440,7 @@ class FitPipelineIntegrationTest {
             coroutineScope = scope,
             implementationFactoryOverride = { id, proxy -> healthServiceProxyImplementationFactory(id, proxy.fileDatabase) },
         ).also {
-            it.executionContext.initHealthService()
+            it.sessionContext.initHealthService()
         }
     }
 

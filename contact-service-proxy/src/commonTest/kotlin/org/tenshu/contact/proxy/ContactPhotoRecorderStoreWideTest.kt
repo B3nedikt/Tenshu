@@ -20,7 +20,7 @@ class ContactPhotoRecorderStoreWideTest {
         val proxy = TestProxy(schemaRegistry = createContactTestRegistry())
         val photos = InMemoryFileDatabase()
         val sessions = listOf("app.contacts", "app.control").map { clientId ->
-            proxy.clientRegistry.getExecutionContext(clientId).also { it.initContactService { photos } }
+            proxy.clientRegistry.getSessionContext(clientId).also { it.initContactService { photos } }
         }
         val store = proxy.clientRegistry.proxy
         assertEquals(

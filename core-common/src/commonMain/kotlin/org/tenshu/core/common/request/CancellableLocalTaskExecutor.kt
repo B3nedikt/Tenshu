@@ -14,7 +14,7 @@ import org.tenshu.core.collection.list.TList
  * awaited in `ProxyGateway`'s per-request scope (`runBackgroundInRequestScope`)
  * so a wire `cancel` → `requestJob.cancel()` unwinds it. In-process there is
  * no `ProxyGateway`, so without this the framework's legacy detach
- * (`ExecutionContext`: `sessionScope.launch` + immediate `Success(null)`)
+ * (`SessionContext`: `sessionScope.launch` + immediate `Success(null)`)
  * makes a background op fire-and-forget and uncancellable. [executeAsyncCancellable]
  * closes that gap: it runs the task with a per-call evaluation scope bound to
  * the *caller's* coroutine and `runBackgroundInRequestScope = true`, so

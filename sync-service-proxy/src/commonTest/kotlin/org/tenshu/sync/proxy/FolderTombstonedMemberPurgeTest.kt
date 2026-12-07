@@ -98,7 +98,7 @@ class FolderTombstonedMemberPurgeTest {
 
         private val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             mergerRegistry = SemanticMergerRegistry().apply { register(FolderMerger()) },
@@ -167,9 +167,9 @@ class FolderTombstonedMemberPurgeTest {
         }
 
         fun currentChildPaths(): List<String> {
-            val rootId = assertNotNull(testProxy.executionContext.getDataId(rootDto))
+            val rootId = assertNotNull(testProxy.sessionContext.getDataId(rootDto))
             val stored = assertNotNull(testProxy.database.getData(rootId) as? Folder)
-            return testProxy.executionContext
+            return testProxy.sessionContext
                 .resolveListField(stored, Folder.Fields.FILES)
                 .filterIsInstance<File>()
                 .map { it.path.get() }

@@ -29,14 +29,14 @@ class DeviceHardwarePublisherTest {
         }
 
     private fun TestProxy.publisher(hardware: String = "Google Pixel 8") =
-        DeviceHardwarePublisher(executionContext) { hardware }
+        DeviceHardwarePublisher(sessionContext) { hardware }
 
-    private fun TestProxy.row(): DeviceHardware? = executionContext.database.getData(
+    private fun TestProxy.row(): DeviceHardware? = sessionContext.database.getData(
         DataId.StringDataId.create(tContext, DeviceHardware.ID, deviceId)
     ) as? DeviceHardware
 
     private fun TestProxy.admitThisDevice() {
-        executionContext.saveData(
+        sessionContext.saveData(
             Device.create(tContext, deviceId = deviceId, name = "Work phone", publicKey = byteArrayOf(1))
         )
     }

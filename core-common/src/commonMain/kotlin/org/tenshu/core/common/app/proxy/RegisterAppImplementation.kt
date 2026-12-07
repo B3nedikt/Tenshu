@@ -5,7 +5,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.app.AppRegistration
 import org.tenshu.core.app.RegisterApp
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -33,7 +33,7 @@ internal class RegisterAppImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -44,17 +44,17 @@ internal class RegisterAppImplementation : SyncOperationImplementation {
         val verified: TBoolean = params.read(RegisterApp.Params.VERIFIED)
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = AppRegistration.ID,
             keyValue = AppRegistration.compositeKey(appId.get(), deviceId.get())
         )
 
-        when (val existing = executionContext.database.getData(dataId) as AppRegistration?) {
+        when (val existing = sessionContext.database.getData(dataId) as AppRegistration?) {
             null -> {
-                val now = executionContext.context.clock().nowEpochMillis()
-                executionContext.saveData(
+                val now = sessionContext.context.clock().nowEpochMillis()
+                sessionContext.saveData(
                     AppRegistration.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         appId = appId.get(),
                         deviceId = deviceId.get(),
                         createdAt = now,
@@ -64,7 +64,7 @@ internal class RegisterAppImplementation : SyncOperationImplementation {
                 )
             }
 
-            else -> refreshVerified(executionContext, existing, verified.get())
+            else -> refreshVerified(sessionContext, existing, verified.get())
         }
 
         return null as T
@@ -100,16 +100,16 @@ internal class RegisterAppImplementation : SyncOperationImplementation {
      * lives a layer up in `SyncObserver`.
      */
     private fun refreshVerified(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         existing: AppRegistration,
         verified: Boolean,
     ) {
         if (existing.state.get() != AppRegistration.State.ACTIVE) return
         if (existing.verified.get() == verified) return
 
-        executionContext.saveData(
+        sessionContext.saveData(
             AppRegistration.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 appId = existing.appId.get(),
                 deviceId = existing.deviceId.get(),
                 createdAt = existing.createdAt.get(),

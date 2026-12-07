@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.notifications.FolderAddedNotification
@@ -39,9 +39,9 @@ import kotlin.time.Duration.Companion.seconds
  *  1. `Notification.Schema` carries no `Syncable` trait, so even if the
  *     observer fired the notification would not be emitted as a `SyncBlock`.
  *  2. `CreateFolderImplementation` writes the notification via
- *     `executionContext.addDataToArray(...)` which goes through
+ *     `sessionContext.addDataToArray(...)` which goes through
  *     `Database.addToArray` → `Database.saveData` — bypassing
- *     `ExecutionContext.saveData` and therefore never triggering `SyncObserver`.
+ *     `SessionContext.saveData` and therefore never triggering `SyncObserver`.
  *
  * Both layers conspire so the host never even tries to push a notification
  * block; the joiner has nothing to receive. Failing on master (before any fix).
@@ -86,19 +86,19 @@ class NotificationSyncSystemTest {
             // Sanity check — guards against the test claiming the joiner is broken
             // when actually the host's writer never wrote.
             assertTrue(
-                host.executionContext.notificationPaths().contains(folderPath),
+                host.sessionContext.notificationPaths().contains(folderPath),
                 "Host should see its own FolderAddedNotification for $folderPath; " +
-                    "got ${host.executionContext.notificationPaths()}"
+                    "got ${host.sessionContext.notificationPaths()}"
             )
 
             // Joiner must observe the same notification after sync drains.
             // Will time out on master — Notification isn't Syncable, and the
             // impl writes via addDataToArray which bypasses SyncObserver.
             system.advanceUntil(timeout = 15.seconds) {
-                joiner.executionContext.notificationPaths().contains(folderPath)
+                joiner.sessionContext.notificationPaths().contains(folderPath)
             }
 
-            val joinerPaths = joiner.executionContext.notificationPaths()
+            val joinerPaths = joiner.sessionContext.notificationPaths()
             assertTrue(
                 folderPath in joinerPaths,
                 "Joiner should observe FolderAddedNotification for $folderPath after sync; " +
@@ -120,9 +120,9 @@ class NotificationSyncSystemTest {
             val (host, joiner) = pairedHostAndJoiner(system)
             val rows = 201
             repeat(rows) { i ->
-                host.executionContext.saveData(
+                host.sessionContext.saveData(
                     AppRegisteredNotification.create(
-                        context = host.executionContext.context,
+                        context = host.sessionContext.context,
                         uuid = "retention-$i",
                         timestamp = 1_000_000L + i,
                         appName = "App $i",
@@ -132,11 +132,11 @@ class NotificationSyncSystemTest {
 
             // The oldest goes on the host (the cap), and its tombstone takes it off the joiner.
             system.advanceUntil(timeout = 30.seconds) {
-                "retention-0" !in host.executionContext.notificationUuids() &&
-                    "retention-200" in joiner.executionContext.notificationUuids() &&
-                    "retention-0" !in joiner.executionContext.notificationUuids()
+                "retention-0" !in host.sessionContext.notificationUuids() &&
+                    "retention-200" in joiner.sessionContext.notificationUuids() &&
+                    "retention-0" !in joiner.sessionContext.notificationUuids()
             }
-            assertTrue("retention-1" in joiner.executionContext.notificationUuids(), "the rest stay on the joiner")
+            assertTrue("retention-1" in joiner.sessionContext.notificationUuids(), "the rest stay on the joiner")
         } finally {
             system.shutdown()
         }
@@ -167,7 +167,7 @@ class NotificationSyncSystemTest {
         return host to joiner
     }
 
-    private fun ExecutionContext.notificationUuids(): Set<String> =
+    private fun SessionContext.notificationUuids(): Set<String> =
         getArrayData(relationReference(NotificationService.Relations.NOTIFICATIONS))?.toList().orEmpty()
             .filterIsInstance<Notification>().map { it.uuid.get() }.toSet()
 
@@ -178,7 +178,7 @@ class NotificationSyncSystemTest {
      * notification propagated, the deserialized `FolderAddedNotification`
      * (or its parent type) will appear here on the joiner.
      */
-    private fun ExecutionContext.notificationPaths(): Set<String> {
+    private fun SessionContext.notificationPaths(): Set<String> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = context,

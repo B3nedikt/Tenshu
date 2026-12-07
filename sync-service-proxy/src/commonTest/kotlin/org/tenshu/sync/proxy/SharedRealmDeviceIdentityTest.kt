@@ -11,7 +11,7 @@ import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -61,7 +61,7 @@ class SharedRealmDeviceIdentityTest {
     private val realmLocalId = "realm-local-device"
 
     private fun TestProxy.queue(relationId: String): List<SyncBlock> =
-        executionContext.database.getArrayData(
+        sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(tContext, SyncBlock.ID, relationId),
                 isEntity = false,
@@ -99,7 +99,7 @@ class SharedRealmDeviceIdentityTest {
             ),
         )
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             realmRegistry = registry,
@@ -170,7 +170,7 @@ class SharedRealmDeviceIdentityTest {
         syncManager.initialize(phrase)
 
         val relays = mutableListOf<MockSyncRelay>()
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager = syncManager,
             cryptoManager = crypto,
             grantedRelayFactory = { MockSyncRelay(proxy.tContext).also { relays += it } },
@@ -185,11 +185,11 @@ class SharedRealmDeviceIdentityTest {
         val master = crypto.generateDeviceSigningKeyPair()
         val realmId = "shared-owned-1"
         val kr = crypto.generateSharedRealmMasterKey()
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             OwnedRealmMaster.create(proxy.tContext, realmId, master.publicKey, master.privateKey),
         )
         assertFalse(registry.isRegistered(realmId), "the master alone does not join — no Kr yet")
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             SharedRealmMembership.create(
                 context = proxy.tContext,
                 sharedRealmId = realmId,
@@ -227,7 +227,7 @@ class SharedRealmDeviceIdentityTest {
         val syncManager = SyncManagerImpl(crypto, InMemorySecureStorageDelegate(), proxy.tContext)
         syncManager.initialize(phrase)
         val relays = mutableListOf<MockSyncRelay>()
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager = syncManager,
             cryptoManager = crypto,
             grantedRelayFactory = { MockSyncRelay(proxy.tContext).also { relays += it } },
@@ -241,7 +241,7 @@ class SharedRealmDeviceIdentityTest {
         val master = crypto.generateDeviceSigningKeyPair()
 
         // Membership first: registered locally, under a per-realm key, not admitted (no master yet).
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             SharedRealmMembership.create(
                 context = proxy.tContext,
                 sharedRealmId = realmId,
@@ -258,7 +258,7 @@ class SharedRealmDeviceIdentityTest {
         assertTrue(relays.all { it.admittedDevices().isEmpty() }, "no master, no admission")
 
         // Then the master syncs in.
-        proxy.executionContext.saveData(OwnedRealmMaster.create(proxy.tContext, realmId, master.publicKey, master.privateKey))
+        proxy.sessionContext.saveData(OwnedRealmMaster.create(proxy.tContext, realmId, master.publicKey, master.privateKey))
         settleBackground()
 
         val after = assertNotNull(registry.runtimeFor(realmId)).context
@@ -275,27 +275,27 @@ class SharedRealmDeviceIdentityTest {
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             @Suppress("UNCHECKED_CAST")
-            return ChangesResponse.create(executionContext.context, emptyList(), emptyList(), 0L) as T
+            return ChangesResponse.create(sessionContext.context, emptyList(), emptyList(), 0L) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             @Suppress("UNCHECKED_CAST")
-            return TombstonesResponse.create(executionContext.context, emptyList(), 0L) as T
+            return TombstonesResponse.create(sessionContext.context, emptyList(), 0L) as T
         }
     }
 }

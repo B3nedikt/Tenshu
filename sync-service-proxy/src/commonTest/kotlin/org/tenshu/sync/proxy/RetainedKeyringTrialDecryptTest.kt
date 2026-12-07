@@ -67,7 +67,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.realmRegistry.register(f.sharedRealm, f.relay)
         f.components.scheduler.tickOnce()
 
-        val applied = f.proxy.executionContext.database.getData(f.dataId) as? SyntheticTestData
+        val applied = f.proxy.sessionContext.database.getData(f.dataId) as? SyntheticTestData
         assertNotNull(applied, "a block written under the retired Kr must decrypt via the keyring")
         assertEquals("shared-rot::rotated.txt", applied.name.get())
         assertEquals(42L, applied.value.get())
@@ -82,7 +82,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.scheduler.tickOnce()
 
         assertNull(
-            f.proxy.executionContext.database.getData(f.dataId),
+            f.proxy.sessionContext.database.getData(f.dataId),
             "a retired key must not author anything stamped after its retirement",
         )
     }
@@ -95,7 +95,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.realmRegistry.register(f.sharedRealm, f.relay)
         f.components.scheduler.tickOnce()
 
-        assertNotNull(f.proxy.executionContext.database.getData(f.dataId) as? SyntheticTestData)
+        assertNotNull(f.proxy.sessionContext.database.getData(f.dataId) as? SyntheticTestData)
     }
 
     /** ⭐ The relay re-stamps a genuine retired-key block into the past: the bound envelope refuses it. */
@@ -109,7 +109,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.realmRegistry.register(f.sharedRealm, f.relay)
         f.components.scheduler.tickOnce()
 
-        assertNull(f.proxy.executionContext.database.getData(f.dataId))
+        assertNull(f.proxy.sessionContext.database.getData(f.dataId))
     }
 
     /**
@@ -126,7 +126,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.realmRegistry.register(f.sharedRealm, f.relay)
         f.components.scheduler.tickOnce()
 
-        assertNull(f.proxy.executionContext.database.getData(f.dataId))
+        assertNull(f.proxy.sessionContext.database.getData(f.dataId))
     }
 
     /** ...while a retired-key batch whose every clock predates the retirement still applies. */
@@ -140,7 +140,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.realmRegistry.register(f.sharedRealm, f.relay)
         f.components.scheduler.tickOnce()
 
-        assertNotNull(f.proxy.executionContext.database.getData(f.dataId) as? SyntheticTestData)
+        assertNotNull(f.proxy.sessionContext.database.getData(f.dataId) as? SyntheticTestData)
     }
 
     @Test
@@ -152,7 +152,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.scheduler.tickOnce()
 
         assertNotNull(
-            f.proxy.executionContext.database.getData(f.dataId) as? SyntheticTestData,
+            f.proxy.sessionContext.database.getData(f.dataId) as? SyntheticTestData,
             "a block under the current Kr′ must still apply",
         )
     }
@@ -167,7 +167,7 @@ class RetainedKeyringTrialDecryptTest {
         f.components.scheduler.tickOnce()
 
         assertNull(
-            f.proxy.executionContext.database.getData(f.dataId),
+            f.proxy.sessionContext.database.getData(f.dataId),
             "a block under a key absent from current+keyring must be dropped",
         )
     }
@@ -208,7 +208,7 @@ class RetainedKeyringTrialDecryptTest {
             context = proxy.tContext,
         )
         syncManager.initialize("personal phrase placeholder words go here now")
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Stepped by hand via `tickOnce`, so the loops are never started rather than started
@@ -235,7 +235,7 @@ class RetainedKeyringTrialDecryptTest {
             composite = SyntheticTestData.Factory.create(proxy.tContext, name = "shared-rot::rotated.txt", value = 42L),
             properties = emptyMap(),
         )
-        val dataId = proxy.executionContext.getDataId(entity)!!
+        val dataId = proxy.sessionContext.getDataId(entity)!!
         val payload: org.tenshu.core.Data = if (deltaBatchOuterPhys == null) {
             DataBlockPayload.create(proxy.tContext, propertyId = null, value = entity)
         } else {
@@ -277,7 +277,7 @@ class RetainedKeyringTrialDecryptTest {
 
     private fun emptyChanges() = object : org.tenshu.core.common.proxy.executor.SyncOperationImplementation {
         override fun <T : org.tenshu.core.Data?> execute(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             operationContext: org.tenshu.core.common.proxy.OperationContext?,
             implementationFactory: org.tenshu.core.common.proxy.executor.OperationImplementationFactory,
             caller: Any?,
@@ -285,14 +285,14 @@ class RetainedKeyringTrialDecryptTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return org.tenshu.sync.ChangesResponse.create(
-                executionContext.context, emptyList(), emptyList(), 0L,
+                sessionContext.context, emptyList(), emptyList(), 0L,
             ) as T
         }
     }
 
     private fun emptyTombstones() = object : org.tenshu.core.common.proxy.executor.SyncOperationImplementation {
         override fun <T : org.tenshu.core.Data?> execute(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             operationContext: org.tenshu.core.common.proxy.OperationContext?,
             implementationFactory: org.tenshu.core.common.proxy.executor.OperationImplementationFactory,
             caller: Any?,
@@ -300,7 +300,7 @@ class RetainedKeyringTrialDecryptTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return org.tenshu.sync.TombstonesResponse.create(
-                executionContext.context, emptyList(), 0L,
+                sessionContext.context, emptyList(), 0L,
             ) as T
         }
     }

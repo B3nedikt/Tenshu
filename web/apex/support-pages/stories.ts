@@ -37,6 +37,13 @@ export const MAC_STORY_PLATFORM = 'desktop'
 export const MAC_STORY_DEVICE = 'macoslanding'
 
 /**
+ * Where the same frames' Linux captures are: `desktop/linuxlanding/<lang>/NN-screen`, 2560 × 1600 GNOME
+ * window captures with the title bar, from the Lima VM (store-screenshots.md §10). The app page's Linux
+ * page shows them, as the Mac page shows the Mac's.
+ */
+export const LINUX_STORY_DEVICE = 'linuxlanding'
+
+/**
  * Where the same frames' browser captures are: `web/webhero/<lang>/NN-screen`, 2560 × 1600, the web
  * app's page at 1280 × 800 CSS px and 2x, without the browser's chrome, drawn as a plain window like
  * the Mac captures (appCarousel.css). The app page's Web page shows them (generate.ts buildAppPages).

@@ -84,13 +84,13 @@ class ProvisionalRowMoveTest {
     private val serializer = BinarySerializer()
 
     private val registry = TombstoneRegistry(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         wireIdFor = WireIdResolver(syncManager)::ofOrNull,
         localEventHlc = { syncManager.hlcManager.tick() },
     )
     private val processor = SyncProcessor(
         wireIdResolver = WireIdResolver(syncManager),
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = crypto,
         tombstoneRegistry = registry,
@@ -119,7 +119,7 @@ class ProvisionalRowMoveTest {
     }
 
     init {
-        testProxy.executionContext.initFileService(tombstoneEmitterHolder = TombstoneEmitterHolder().also { it.emitter = emitter })
+        testProxy.sessionContext.initFileService(tombstoneEmitterHolder = TombstoneEmitterHolder().also { it.emitter = emitter })
     }
 
     private fun id(path: String): DataId =
@@ -128,7 +128,7 @@ class ProvisionalRowMoveTest {
     private fun row(path: String) = testProxy.database.getData(id(path))
 
     private fun contentIdAt(path: String): String? = row(path)?.let {
-        (testProxy.executionContext.resolveProperty(it, propertyRef(File.ContentId.id)) as? TString)?.get()
+        (testProxy.sessionContext.resolveProperty(it, propertyRef(File.ContentId.id)) as? TString)?.get()
     }
 
     /** A joiner part-way through C2's backward walk — the only state a slice snapshot is applied in. */
@@ -152,7 +152,7 @@ class ProvisionalRowMoveTest {
             )
         }
         FileSliceSnapshotProducer().applySlice(
-            testProxy.executionContext, Folder.Fields.FILES, "/", FileSliceEntry.encode(entries), isDeleted = { false },
+            testProxy.sessionContext, Folder.Fields.FILES, "/", FileSliceEntry.encode(entries), isDeleted = { false },
         )
     }
 
@@ -175,7 +175,7 @@ class ProvisionalRowMoveTest {
     )
 
     private suspend fun move(source: String, target: String): Result<Data?> = runCatching {
-        testProxy.executionContext.executeAsync<Data?>(
+        testProxy.sessionContext.executeAsync<Data?>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -238,7 +238,7 @@ class ProvisionalRowMoveTest {
     @Test
     fun aRowThisDeviceWroteItselfMoves_evenWhileCatchingUp() = runTest {
         catchingUp()
-        testProxy.executionContext.saveData(File.create(tContext, SOURCE))
+        testProxy.sessionContext.saveData(File.create(tContext, SOURCE))
         assertNotNull(registry.versionOf(id(SOURCE)), "precondition: a local write stamps LocalWriteMetadata")
 
         val result = move(SOURCE, TARGET)
@@ -263,14 +263,14 @@ class ProvisionalRowMoveTest {
     @Test
     fun aFolderHoldingAProvisionalRowIsRefused() = runTest {
         // A folder move re-keys every descendant, so a provisional child is pushed stale just the same.
-        testProxy.executionContext.executeAsync<Data?>(
+        testProxy.sessionContext.executeAsync<Data?>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/f".toTString(tContext)),
         )
         catchingUp()
         FileSliceSnapshotProducer().applySlice(
-            testProxy.executionContext,
+            testProxy.sessionContext,
             Folder.Fields.FILES,
             "/f",
             FileSliceEntry.encode(

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import app.tenshu.control.di.buildPlatformProxyModule
+import app.tenshu.control.di.PROXY_INIT_WAIT
 import app.tenshu.control.di.ProxyGraphJob
 import app.tenshu.control.di.buildProxyModule
 import app.tenshu.control.di.closeProxyGraph
@@ -396,6 +397,11 @@ class FirstPartyLocalRuntime(private val config: Config) {
             // `isControlHosted()`, which tests against Control's one canonical id — so every other
             // host is free to use whatever id it already has.
             single(named("hostAppId")) { config.clientId }
+            // ⚠⚠ The wait for an attempt at the proxy's initialisation (`core-session-proxy-context.md`
+            // SC-D6), as in Control's graph: the attempt builds this app's sync engine over the shared
+            // store, and a worker inside it parks at the store's gate when the process loses its
+            // protection, which only the main thread reopens. So no thread blocks on the attempt.
+            single<() -> Unit>(named(PROXY_INIT_WAIT)) { ControlSharedReplica::proxyInitWaitStep }
             single<SecureStorageDelegate> {
                 secureStorage ?: IosSecureStorageDelegate(
                     aead = get(),

@@ -15,7 +15,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.ArrayOperationContext
 import org.tenshu.core.common.proxy.DatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -68,14 +68,14 @@ internal class MoveFileImplementation(
      * ⚠ A lambda, so this operation stays free of the connectivity signals: it asks and nothing
      * more. Null (the default) never refuses — every test and unwired runtime.
      */
-    private val localBytesGuard: (suspend (ExecutionContext, String) -> Unit)? = null,
+    private val localBytesGuard: (suspend (SessionContext, String) -> Unit)? = null,
     /** Asked whether a dot-segment row still has an upload queued; see [refuseIfSubtreeIncomplete]. */
     private val syncBlockEmitterHolder: SyncBlockEmitterHolder? = null,
 ) : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -86,25 +86,25 @@ internal class MoveFileImplementation(
 
         // Cheap, non-mutating, and it must precede any answer: a missing source or an occupied
         // target answers as such, not as a connectivity refusal.
-        validateMove(executionContext, sourcePath.get(), targetPath.get())
+        validateMove(sessionContext, sourcePath.get(), targetPath.get())
 
         // ⚠⚠ A provisional row, or a folder whose members are not all here, is refused before
         // anything else looks at it.
-        refuseIfSubtreeIncomplete(executionContext, sourcePath.get())
+        refuseIfSubtreeIncomplete(sessionContext, sourcePath.get())
 
         // ⚠⚠ The local-bytes refusal: before the first mutation, and once for the operation.
-        localBytesGuard?.invoke(executionContext, sourcePath.get())
+        localBytesGuard?.invoke(sessionContext, sourcePath.get())
 
         // ⚠ A store that cannot answer yet raises here, before the row is detached from its parent.
         // Raised from `moveFile` below, it would leave the file in neither folder's listing.
         // A dot-segment source owns no bytes, so its move never asks the store.
         if (!hasDotSegment(sourcePath.get())) fileDatabase.fileSize(sourcePath.get())
 
-        val result = moveFile(executionContext, sourcePath.get(), targetPath.get())
+        val result = moveFile(sessionContext, sourcePath.get(), targetPath.get())
         if (result is TResult.Failure<*>) {
             throw TenshuException(result.error)
         }
-        followSharedRoots(executionContext, sourcePath.get(), targetPath.get())
+        followSharedRoots(sessionContext, sourcePath.get(), targetPath.get())
         return (result as TResult.Success<*>).value as T
     }
 
@@ -116,10 +116,10 @@ internal class MoveFileImplementation(
      * ⚠ Not into Trash: a shared folder moved there is left naming its old place, so its share pauses (members keep the
      * last state) instead of following it into a folder that is never published.
      */
-    private fun followSharedRoots(executionContext: ExecutionContext, sourcePath: String, targetPath: String) {
+    private fun followSharedRoots(sessionContext: SessionContext, sourcePath: String, targetPath: String) {
         if (targetPath == TRASH_ROOT || targetPath.startsWith("$TRASH_ROOT/")) return
         val placements = runCatching {
-            executionContext.getArrayData(executionContext.relationReference(FileService.Relations.PLACEMENTS))?.toList()
+            sessionContext.getArrayData(sessionContext.relationReference(FileService.Relations.PLACEMENTS))?.toList()
         }.getOrNull().orEmpty()
         for (placement in placements) {
             val realmId = placementText(placement, Placement.Field.SHARED_REALM_ID) ?: continue
@@ -131,11 +131,11 @@ internal class MoveFileImplementation(
                 rootPath.startsWith("$sourcePath/") -> targetPath + rootPath.removePrefix(sourcePath)
                 else -> continue
             }
-            executionContext.saveData(
+            sessionContext.saveData(
                 Entity.create<Placement>(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     composite = Placement.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         sharedRealmId = realmId,
                         parentPath = moved.substringBeforeLast('/').ifEmpty { "/" },
                         name = moved.substringAfterLast('/'),
@@ -161,38 +161,38 @@ internal class MoveFileImplementation(
      * never happen answers why it cannot, not "try again online". Cheap (two `getData`s).
      */
     private fun validateMove(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         sourcePath: String,
         targetPath: String,
     ): Data {
         // ⚠⚠ The root never moves: a move retires its source key with a tombstone, and one for the
         // root refuses every older file block on every device.
-        executionContext.refuseStructuralFolder(MoveFile.Params.SOURCE_PATH, sourcePath)
+        sessionContext.refuseStructuralFolder(MoveFile.Params.SOURCE_PATH, sourcePath)
 
         // Only the TARGET: a row already stored under such a key can still be renamed to a real name.
-        executionContext.refuseDotSegments(MoveFile.Params.TARGET_PATH, targetPath)
+        sessionContext.refuseDotSegments(MoveFile.Params.TARGET_PATH, targetPath)
 
         val sourceDataId = DataId.StringDataId.create(type = File.ID, keyValue = sourcePath)
-        val sourceData = executionContext.database.getData(sourceDataId)
+        val sourceData = sessionContext.database.getData(sourceDataId)
             ?: throw TenshuException(
                 GenericError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Source file not found at $sourcePath"
                 )
             )
 
         val targetDataId = DataId.StringDataId.create(type = File.ID, keyValue = targetPath)
-        if (executionContext.database.getData(targetDataId) != null) {
+        if (sessionContext.database.getData(targetDataId) != null) {
             throw TenshuException(
                 AlreadyExistsError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Target already exists at $targetPath"
                 )
             )
         }
         // After the occupied-target answer, which is what a move onto `/` itself gets: this refuses
         // the nameless keys (`""`, `//`) no row may be stored under.
-        executionContext.refuseStructuralFolder(MoveFile.Params.TARGET_PATH, targetPath)
+        sessionContext.refuseStructuralFolder(MoveFile.Params.TARGET_PATH, targetPath)
 
         // The destination has to exist as a folder. A rename is a move, so this is also what
         // stops a typed `sub/b.txt` from relocating a file into a folder that isn't there — the
@@ -200,12 +200,12 @@ internal class MoveFileImplementation(
         // the state.
         // ⚠ Safe for the recursive folder branch below: the new folder is saved BEFORE its
         // children are moved into it, so each child's parent exists by the time it is checked.
-        executionContext.requireParentFolder(targetPath)
+        sessionContext.requireParentFolder(targetPath)
         return sourceData
     }
 
     private suspend fun moveFile(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         sourcePath: String,
         targetPath: String,
     ): TResult<Data?> {
@@ -214,7 +214,7 @@ internal class MoveFileImplementation(
             keyValue = sourcePath
         )
         val targetDataId = DataId.StringDataId.create(type = File.ID, keyValue = targetPath)
-        val sourceData = validateMove(executionContext, sourcePath, targetPath)
+        val sourceData = validateMove(sessionContext, sourcePath, targetPath)
 
         val isFolder = isFolderRow(sourceData)
 
@@ -229,7 +229,7 @@ internal class MoveFileImplementation(
         // (LastModifiedAt = now; folder Size = 0). One entity load, cheaper than resolving each
         // property separately.
         val sourceProps =
-            (executionContext.database.getData(sourceDataId, asEntity = true) as? Entity<*>)
+            (sessionContext.database.getData(sourceDataId, asEntity = true) as? Entity<*>)
                 ?.properties?.mapKeys { it.key.get() }
                 ?: emptyMap()
 
@@ -250,7 +250,7 @@ internal class MoveFileImplementation(
             fieldRef = Folder.Fields.FILES
         )
 
-        executionContext.database.removeFromArray(
+        sessionContext.database.removeFromArray(
             reference = ArrayDatabaseReference(
                 arrayId = oldArrayDataId,
                 isEntity = false,
@@ -288,7 +288,7 @@ internal class MoveFileImplementation(
 
             val children: List<Data> = when (filesField) {
                 is ArrayDatabaseReference -> {
-                    executionContext
+                    sessionContext
                         .getArrayData(filesField)
                         ?.toList()
                         ?: emptyList()
@@ -298,7 +298,7 @@ internal class MoveFileImplementation(
                     val arrayRef = (filesField.getOperationContext() as ArrayOperationContext)
                         .arrayDatabaseReference
 
-                    executionContext
+                    sessionContext
                         .getArrayData(arrayRef)
                         ?.toList()
                         ?: emptyList()
@@ -318,11 +318,11 @@ internal class MoveFileImplementation(
             // CreatedAt, etc. survive the move); we refresh size + lastModifiedAt — a move is
             // a modification, so lastModifiedAt is "now" and size is recomputed as children
             // are re-added via the recursive moves below.
-            val now = executionContext.context.clock().nowEpochMillis()
+            val now = sessionContext.context.clock().nowEpochMillis()
             val folderEntity = Entity.create<Folder>(
-                context = executionContext.context,
+                context = sessionContext.context,
                 composite = Folder.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     path = targetPath,
                     files = emptyList() // Children will be added via recursive moves
                 ),
@@ -336,7 +336,7 @@ internal class MoveFileImplementation(
             // membership (`FileRelationMembership.kt`) + outbound sync block
             // (`SyncObserver`). ⚠ Do not also call `addDataToArray`: both together
             // produce duplicate entries.
-            executionContext.saveData(folderEntity)
+            sessionContext.saveData(folderEntity)
 
             // 3. Recursively move children into the NEW folder
             children.forEach { child ->
@@ -353,7 +353,7 @@ internal class MoveFileImplementation(
                     // a dropped Failure leaves a partially-moved folder with no error. The caller
                     // sees the Failure and a retry folds: every re-move is content-addressed
                     // metadata (`file-content-addressing.md` §8.5).
-                    val childResult = moveFile(executionContext, childSourcePath, childTargetPath)
+                    val childResult = moveFile(sessionContext, childSourcePath, childTargetPath)
                     if (childResult is TResult.Failure) {
                         return childResult
                     }
@@ -379,7 +379,7 @@ internal class MoveFileImplementation(
                 fileDatabase.moveFile(sourcePath, targetPath)
             }
 
-            val now = executionContext.context.clock().nowEpochMillis()
+            val now = sessionContext.context.clock().nowEpochMillis()
 
             // `include(sourceProps)` preserves every stored value property generically. The
             // load-bearing ones are contentId/contentHash — they keep the file content-addressed
@@ -389,9 +389,9 @@ internal class MoveFileImplementation(
             // move is a modification. (`Share.fileId` / `FileModification.fileId` store the path,
             // not the stable fileId; §3.3.1.)
             val fileEntity = Entity.create<File>(
-                context = executionContext.context,
+                context = sessionContext.context,
                 composite = File.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     path = targetPath,
                 ),
             ) {
@@ -401,7 +401,7 @@ internal class MoveFileImplementation(
 
             // Single `saveData` — observer maintains parent FILES membership + eager-syncs
             // the relocated metadata (incl. the unchanged contentId). No content re-emit.
-            executionContext.saveData(fileEntity)
+            sessionContext.saveData(fileEntity)
         }
 
         // Re-key the file's PRIOR history rows to the new path (`file-content-addressing.md`
@@ -417,7 +417,7 @@ internal class MoveFileImplementation(
         // move. (`Share.fileId` is NOT rewritten: a Mode-A share is a relay-side snapshot, so its
         // stored path is not load-bearing; §3.3.)
         if (sourcePath != targetPath) {
-            rekeyHistory(executionContext, sourcePath, targetPath)
+            rekeyHistory(sessionContext, sourcePath, targetPath)
         }
 
         // Emit-side history hook (docs/proposals/file-service-history.md §4.1,
@@ -429,10 +429,10 @@ internal class MoveFileImplementation(
         // is a Move. The record is keyed to the file's NEW path identity
         // (targetPath). No-op without a deviceId.
         if (deviceId != null) {
-            val modifiedAt = executionContext.context.clock().nowEpochMillis()
+            val modifiedAt = sessionContext.context.clock().nowEpochMillis()
             val modification = if (oldParentPath == newParentPath) {
                 RenamedFileModification.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     fileId = targetPath,
                     timestamp = modifiedAt,
                     deviceId = deviceId,
@@ -441,7 +441,7 @@ internal class MoveFileImplementation(
                 )
             } else {
                 MovedFileModification.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     fileId = targetPath,
                     timestamp = modifiedAt,
                     deviceId = deviceId,
@@ -449,7 +449,7 @@ internal class MoveFileImplementation(
                     newParentPath = newParentPath,
                 )
             }
-            executionContext.saveData(modification)
+            sessionContext.saveData(modification)
         }
 
         if (sourcePath != targetPath) {
@@ -470,13 +470,13 @@ internal class MoveFileImplementation(
             // says; it keeps the entry because the row still names the content, and drains it from
             // the new path next pass.
             retargetPendingContentEmits(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 oldDataId = sourceDataId,
                 newDataId = targetDataId,
                 oldFilePath = sourcePath,
                 newFilePath = targetPath,
             )
-            DataIdMigrator(executionContext, tombstoneEmitter).migrate(
+            DataIdMigrator(sessionContext, tombstoneEmitter).migrate(
                 oldDataId = sourceDataId,
                 newHash = targetDataId.getDataIdHash().toString(),
                 entityType = File.ID,
@@ -485,7 +485,7 @@ internal class MoveFileImplementation(
                         // The moved folder's OWN FILES array (keyed on its old path), now
                         // emptied by the recursive child relocations above — distinct from
                         // `oldArrayDataId`, which is the *parent's* FILES array.
-                        executionContext.deleteData(
+                        sessionContext.deleteData(
                             DataId.EntityFieldDataId.create(
                                 type = TList.ID,
                                 parentEntity = sourceDataId as DataId.EntityDataId,
@@ -497,7 +497,7 @@ internal class MoveFileImplementation(
             )
         }
 
-        return TResult.Success.create<Data?>(context = executionContext.context, value = null)
+        return TResult.Success.create<Data?>(context = sessionContext.context, value = null)
     }
 
     private fun isFolderRow(data: Data): Boolean =
@@ -524,39 +524,39 @@ internal class MoveFileImplementation(
      * ⚠ The whole subtree, before the first write: [moveFile] commits as it goes, so a refusal
      * found halfway down would leave a partly moved tree. A file move walks nothing.
      */
-    private suspend fun refuseIfSubtreeIncomplete(executionContext: ExecutionContext, sourcePath: String) {
+    private suspend fun refuseIfSubtreeIncomplete(sessionContext: SessionContext, sourcePath: String) {
         val probe = tombstoneEmitter?.provisionalRows?.takeIf { it.mayExist() }
         val visited = mutableSetOf<String>()
         val queue = ArrayDeque(listOf(sourcePath))
         while (queue.isNotEmpty()) {
             val path = queue.removeFirst()
             if (!visited.add(path)) continue
-            val dataId = DataId.StringDataId.create(context = executionContext.context, type = File.ID, keyValue = path)
+            val dataId = DataId.StringDataId.create(context = sessionContext.context, type = File.ID, keyValue = path)
             if (probe?.isProvisional(dataId) == true) {
-                throw stillSyncing(executionContext, "$path is still syncing to this device; it can be moved once it has caught up")
+                throw stillSyncing(sessionContext, "$path is still syncing to this device; it can be moved once it has caught up")
             }
             if (hasDotSegment(path) &&
                 syncBlockEmitterHolder?.fileContentEmitter?.hasQueuedContentFor(dataId, File.Data.id) == true
             ) {
-                throw stillSyncing(executionContext, "$path has not finished uploading; it can be moved once it has")
+                throw stillSyncing(sessionContext, "$path has not finished uploading; it can be moved once it has")
             }
-            val row = executionContext.database.getData(dataId) ?: continue
+            val row = sessionContext.database.getData(dataId) ?: continue
             if (!isFolderRow(row)) continue
-            val children = executionContext.folderChildPathsOrNull(row) ?: throw stillSyncing(
-                executionContext,
+            val children = sessionContext.folderChildPathsOrNull(row) ?: throw stillSyncing(
+                sessionContext,
                 "Part of $path has not reached this device yet; it can be moved once everything in it has arrived",
             )
             // ⚠ A child keeps its name, so one named `.` or `..` would be refused by `validateMove`
             // halfway through the cascade. Refused here instead, while nothing has moved.
             children.firstOrNull { isDotSegment(it.substringAfterLast('/')) }?.let { child ->
-                executionContext.refuseDotSegments(MoveFile.Params.SOURCE_PATH, child)
+                sessionContext.refuseDotSegments(MoveFile.Params.SOURCE_PATH, child)
             }
             queue += children
         }
     }
 
-    private fun stillSyncing(executionContext: ExecutionContext, message: String) = TenshuException(
-        StillSyncingError.create(context = executionContext.context, message = message)
+    private fun stillSyncing(sessionContext: SessionContext, message: String) = TenshuException(
+        StillSyncingError.create(context = sessionContext.context, message = message)
     )
 
     /**
@@ -570,24 +570,24 @@ internal class MoveFileImplementation(
      * `sourcePath` rows are then reaped by the cascade the migrator triggers.
      */
     private fun rekeyHistory(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         sourcePath: String,
         targetPath: String,
     ) {
         val modificationsRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = FileService.Relations.MODIFICATIONS,
             ),
             isEntity = false,
             elementSchemaId = FileModification.ID,
         )
-        val rows = executionContext.database.getArrayData(modificationsRef)?.toList() ?: return
+        val rows = sessionContext.database.getArrayData(modificationsRef)?.toList() ?: return
         rows.forEach { row ->
             if (fileIdOf(row) != sourcePath) return@forEach
-            val rekeyed = rekeyRow(executionContext, row, targetPath) ?: return@forEach
-            executionContext.saveData(rekeyed)
+            val rekeyed = rekeyRow(sessionContext, row, targetPath) ?: return@forEach
+            sessionContext.saveData(rekeyed)
         }
     }
 
@@ -597,11 +597,11 @@ internal class MoveFileImplementation(
      * subtype's payload. Returns null for an unknown subtype (skip — cannot reconstruct).
      */
     private fun rekeyRow(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         row: Data,
         newFileId: String,
     ): FileModification? {
-        val ctx = executionContext.context
+        val ctx = sessionContext.context
         val timestamp = timestampOf(row)
         val deviceId = stringFieldOf(row, FileModification.Field.DEVICE_ID) ?: return null
         return when (typeIdOf(row)) {

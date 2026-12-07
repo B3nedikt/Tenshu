@@ -50,7 +50,7 @@ class AmountMentionTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -67,7 +67,7 @@ class AmountMentionTest {
         currency: String?,
         producedBy: String = "rules/1",
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<AmountMention>(
                 context = tContext,
                 composite = AmountMention.create(

@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -14,13 +14,13 @@ internal class RelaxToHeadlessImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
         val ok = syncManager.relaxToHeadless()
-        return ok.toTBoolean(executionContext.context) as T
+        return ok.toTBoolean(sessionContext.context) as T
     }
 }

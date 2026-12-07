@@ -196,7 +196,7 @@ class PlaceMergeTest {
         }
 
         fun reload(local: Data): Data =
-            testProxy.database.getData(testProxy.executionContext.getDataId(local)!!)!!
+            testProxy.database.getData(testProxy.sessionContext.getDataId(local)!!)!!
     }
 
     private suspend fun harness(): Harness {
@@ -221,7 +221,7 @@ class PlaceMergeTest {
             testProxy = testProxy,
             processor = SyncProcessor(
                 wireIdResolver = WireIdResolver(syncManager),
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 syncManager = syncManager,
                 cryptoManager = crypto,
                 mergerRegistry = registry,

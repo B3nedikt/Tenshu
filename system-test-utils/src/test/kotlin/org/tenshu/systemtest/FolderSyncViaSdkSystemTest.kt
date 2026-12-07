@@ -27,7 +27,7 @@ import kotlin.time.Duration.Companion.seconds
  * Validates that the SDK read chain — `fileService.defaultFileSystem.root
  * .files.search<File> { path equalTo X }.get()` — surfaces sync'd folders
  * and files on the joiner side. Existing `FolderSyncSystemTest` reads
- * directly via `executionContext.getArrayData(rootRef)`, which proves the
+ * directly via `sessionContext.getArrayData(rootRef)`, which proves the
  * underlying DB state but bypasses the request-chain materialiser the
  * Drive app actually uses (see `:drive-shared`/`TenshuFilesRepository.getFiles`).
  *

@@ -42,7 +42,7 @@ class EntitlementReaderSkewSelfHealTest {
         var nowMs = 5_000L
         val validFrom = 500_000L
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = "owner-x",
@@ -54,7 +54,7 @@ class EntitlementReaderSkewSelfHealTest {
             ),
         )
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { "owner-x" },
             now = { nowMs },
@@ -102,7 +102,7 @@ class EntitlementReaderSkewSelfHealTest {
         val provider = EntitlementStorageProvider()
         var nowMs = 50_000L
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = "owner-x",
@@ -114,7 +114,7 @@ class EntitlementReaderSkewSelfHealTest {
             ),
         )
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { "owner-x" },
             now = { nowMs },

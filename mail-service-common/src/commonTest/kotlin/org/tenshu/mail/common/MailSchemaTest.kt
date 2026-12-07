@@ -140,7 +140,7 @@ class MailSchemaTest {
         val row = MailAttachment.create(p.tContext, values)
         assertEquals(values, row.values())
         assertEquals("c-1|2", row.attachmentId.get())
-        val dataId = p.executionContext.getDataId(Entity.create<MailAttachment>(p.tContext, row))
+        val dataId = p.sessionContext.getDataId(Entity.create<MailAttachment>(p.tContext, row))
         assertEquals("c-1|2", (dataId as DataId.StringDataId).keyValue.get())
         // The same file in a later version of the content is a different row.
         assertNotEquals(row.attachmentId.get(), MailAttachment.idFor("c-2", 2))
@@ -166,7 +166,7 @@ class MailSchemaTest {
         // One entry per message per recipient, and no two pairs share a key.
         assertNotEquals(MailOutboxEntry.idFor("m-1", "fp-bob"), MailOutboxEntry.idFor("m-1", "fp-carol"))
         assertNotEquals(MailOutboxEntry.idFor("m-1", "fp-bob"), MailOutboxEntry.idFor("m-2", "fp-bob"))
-        val dataId = p.executionContext.getDataId(Entity.create<MailOutboxEntry>(p.tContext, entry))
+        val dataId = p.sessionContext.getDataId(Entity.create<MailOutboxEntry>(p.tContext, entry))
         assertEquals(entry.entryId.get(), (dataId as DataId.StringDataId).keyValue.get())
     }
 
@@ -229,7 +229,7 @@ class MailSchemaTest {
         assertFalse(message.isOwn)
         assertFalse(message.isUnsentDraft)
 
-        val dataId = p.executionContext.getDataId(Entity.create<MailMessage>(p.tContext, message))
+        val dataId = p.sessionContext.getDataId(Entity.create<MailMessage>(p.tContext, message))
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(MailMessage.ID, dataId.type.get())
         assertEquals("m-1", dataId.keyValue.get())

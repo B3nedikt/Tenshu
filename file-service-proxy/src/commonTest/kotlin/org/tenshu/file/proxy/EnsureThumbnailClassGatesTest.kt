@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -218,14 +218,14 @@ class EnsureThumbnailClassGatesTest {
         var onResolve: (String) -> Unit = {}
 
         override suspend fun resolve(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: DataId,
             propertyId: String,
             params: TList<Data>?
         ): TResult<Data?> {
             calls += propertyId
             onResolve(propertyId)
-            return TResult.Success.create(executionContext.context, null)
+            return TResult.Success.create(sessionContext.context, null)
         }
     }
 
@@ -271,7 +271,7 @@ class EnsureThumbnailClassGatesTest {
         }
 
         suspend fun ensure(userRequested: Boolean = false) =
-            proxy.executionContext.executeAsync<org.tenshu.core.TByteArray?>(
+            proxy.sessionContext.executeAsync<org.tenshu.core.TByteArray?>(
                 operationId = EnsureThumbnailClass.ID,
                 caller = null,
                 params = buildMap {
@@ -311,7 +311,7 @@ class EnsureThumbnailClassGatesTest {
             set(File.ContentId, contentId)
             originalBytes?.let { set(File.Size, it) }
         }
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
         if (alreadyLocal) proxy.fileDatabase.writeRawByteArray(photo, ByteArray(6_000) { 7 })
         resolver.onResolve = { propertyId ->
             if (propertyId == File.Data.id) {
@@ -322,14 +322,14 @@ class EnsureThumbnailClassGatesTest {
         proxy.additionalImplementations[GetPreview.ID] = object : SyncOperationImplementation {
             @Suppress("UNCHECKED_CAST")
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
                 params: Map<String, Data>?,
             ): T {
                 harness.previewCalls++
-                return renderedRung.toTByteArray(executionContext.context) as T
+                return renderedRung.toTByteArray(sessionContext.context) as T
             }
         }
         return harness

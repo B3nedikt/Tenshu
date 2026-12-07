@@ -53,7 +53,7 @@ class FilesContainingOperationTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -70,7 +70,7 @@ class FilesContainingOperationTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply(build)
         val proxy = proxy(ContentSearchComponents(index, library.live)).apply { consentToDocumentText() }
-        DocumentIndexer(index, { CONTENT_SEARCH_DEVICE }).index(proxy.executionContext, library.completeWalk())
+        DocumentIndexer(index, { CONTENT_SEARCH_DEVICE }).index(proxy.sessionContext, library.completeWalk())
         return Indexed(proxy, index, library)
     }
 
@@ -119,7 +119,7 @@ class FilesContainingOperationTest {
             write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
             write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = CONTENT_SEARCH_DEVICE)
         }
-        DocumentIndexer(index, { CONTENT_SEARCH_DEVICE }).index(proxy.executionContext, library.completeWalk())
+        DocumentIndexer(index, { CONTENT_SEARCH_DEVICE }).index(proxy.sessionContext, library.completeWalk())
         val service = service(proxy)
 
         val both = service.filesContaining("marmalade", 10).matches()
@@ -251,7 +251,7 @@ class FilesContainingOperationTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/scan.pdf", "c1", DocumentText.Failed("no reader")) }
         val proxy = proxy(ContentSearchComponents(index, library.live)).apply { consentToDocumentText() }
-        DocumentIndexer(index, { CONTENT_SEARCH_DEVICE }).index(proxy.executionContext, library.partialWalk())
+        DocumentIndexer(index, { CONTENT_SEARCH_DEVICE }).index(proxy.sessionContext, library.partialWalk())
 
         assertEquals(false, index.passCompleted())
         assertEquals(ContentSearchUnavailable.Reasons.NOT_INDEXED, service(proxy).filesContaining("marmalade", 10).errorReason())

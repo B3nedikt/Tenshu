@@ -10,7 +10,7 @@ import org.tenshu.calendar.proxy.impl.ReminderRearmObserver
 import org.tenshu.calendar.test.createCalendarTestRegistry
 import org.tenshu.core.Data
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -29,17 +29,17 @@ class ReminderRearmStoreWideTest {
 
     /** Stands in for `DeliverDueReminders`: counts plans and remembers what they ran on. */
     private class Plans : SyncOperationImplementation {
-        val ranOn = mutableListOf<ExecutionContext>()
+        val ranOn = mutableListOf<SessionContext>()
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
-            ranOn += executionContext
+            ranOn += sessionContext
             return null as T
         }
     }
@@ -47,10 +47,10 @@ class ReminderRearmStoreWideTest {
     private val plans = Plans()
     private val factory = OperationImplementationFactory { id -> plans.takeIf { id == DeliverDueReminders.ID } }
 
-    private fun TestScope.twoSessions(): Pair<TestProxy, List<ExecutionContext>> {
+    private fun TestScope.twoSessions(): Pair<TestProxy, List<SessionContext>> {
         val proxy = TestProxy(schemaRegistry = createCalendarTestRegistry(), coroutineScope = backgroundScope)
         val sessions = listOf("app.calendar", "app.control").map { clientId ->
-            proxy.clientRegistry.getExecutionContext(clientId).also { it.initCalendarService(implementationFactory = factory) }
+            proxy.clientRegistry.getSessionContext(clientId).also { it.initCalendarService(implementationFactory = factory) }
         }
         return proxy to sessions
     }

@@ -57,7 +57,7 @@ class EntityRelationTest {
         p.database.addToArray(p.historyRef("p1"), SyntheticTestData.Factory.create(p.tContext, "c1", 1))
         p.database.addToArray(p.historyRef("p1"), SyntheticTestData.Factory.create(p.tContext, "c2", 2))
 
-        val resolved = p.executionContext.resolveProperty(parent, propertyRef(historyHandle.id))
+        val resolved = p.sessionContext.resolveProperty(parent, propertyRef(historyHandle.id))
 
         assertTrue(resolved is ArrayDatabaseReference, "entity relation resolves to a deferred array")
         val arrayId = resolved.arrayId
@@ -69,7 +69,7 @@ class EntityRelationTest {
             "the array is parented to the receiver's own DataId",
         )
 
-        val rows = p.executionContext.resolveList(resolved)!!.toList()
+        val rows = p.sessionContext.resolveList(resolved)!!.toList()
         assertEquals(
             listOf("c1", "c2"),
             rows.map { (it as SyntheticTestData).name.get() },
@@ -83,9 +83,9 @@ class EntityRelationTest {
         p.database.addToArray(p.historyRef("p1"), SyntheticTestData.Factory.create(p.tContext, "c1", 1))
         val other = SyntheticTestData.Factory.create(p.tContext, name = "p2", value = 0)
 
-        val resolved = p.executionContext.resolveProperty(other, propertyRef(historyHandle.id))
+        val resolved = p.sessionContext.resolveProperty(other, propertyRef(historyHandle.id))
             as ArrayDatabaseReference
-        val rows = p.executionContext.resolveList(resolved)?.toList() ?: emptyList()
+        val rows = p.sessionContext.resolveList(resolved)?.toList() ?: emptyList()
 
         assertTrue(rows.isEmpty(), "a different receiver sees no rows — the array is per-entity")
     }

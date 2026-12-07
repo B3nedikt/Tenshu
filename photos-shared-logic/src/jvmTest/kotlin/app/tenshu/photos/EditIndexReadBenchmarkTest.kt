@@ -81,8 +81,8 @@ class EditIndexReadBenchmarkTest {
                     ?: fileServiceProxyImplementationFactory(id, p.fileDatabase)
             },
         ).also {
-            it.executionContext.initPhotoService()
-            it.executionContext.initFileService()
+            it.sessionContext.initPhotoService()
+            it.sessionContext.initFileService()
         }
         val client = DefaultTenshuClient(
             TenshuEnvironment(

@@ -6,7 +6,7 @@ import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.SimpleTList
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -42,7 +42,7 @@ internal class RejectFaceSuggestionImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -56,23 +56,23 @@ internal class RejectFaceSuggestionImplementation(
 
         // ⚠ A caller mistake writes nothing and claims nothing — before consent, as `nameFaceGroup`
         // does, so a malformed call is never reported as a switch that is off.
-        val zero = 0L.toTInteger(executionContext.context) as T
+        val zero = 0L.toTInteger(sessionContext.context) as T
         if (name.isBlank() || paths.isEmpty() || boxes.size != paths.size * 4) return zero
         if (paths.any { it.isBlank() } || boxes.any { it !in 0..1000 }) return zero
 
         if (storeGate != null && !storeGate.invoke()) {
             throw TenshuException(
                 FaceGroupsUnavailable.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     reason = FaceGroupsUnavailable.Reasons.NO_BACKEND,
                     message = "this device's face data cannot be used right now",
                 ),
             )
         }
-        if (!executionContext.hasInferenceConsent(capability, deviceId)) {
+        if (!sessionContext.hasInferenceConsent(capability, deviceId)) {
             throw TenshuException(
                 FaceGroupsUnavailable.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     reason = FaceGroupsUnavailable.Reasons.NO_CONSENT,
                     message = "${capability.id} consent absent for realm or device $deviceId",
                 ),
@@ -92,7 +92,7 @@ internal class RejectFaceSuggestionImplementation(
         // ⚠ A repeat "No" folds: the count is of records the store did not hold, and a re-sent
         // answer is still an answer recorded, so the caller reads any non-negative count as saved.
         // ⚠ Faces on photographs the store holds no template for are dropped (`reject`'s custody).
-        return faces.reject(records).toLong().toTInteger(executionContext.context) as T
+        return faces.reject(records).toLong().toTInteger(sessionContext.context) as T
     }
 
 }
@@ -114,19 +114,19 @@ internal class FaceSuggestionRejectionsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
         if (storeGate != null && !storeGate.invoke()) {
-            unavailable(executionContext, FaceGroupsUnavailable.Reasons.NO_BACKEND, "this device's face data cannot be used right now")
+            unavailable(sessionContext, FaceGroupsUnavailable.Reasons.NO_BACKEND, "this device's face data cannot be used right now")
         }
         // ⚠⚠ Before the store is read: a withdrawn switch must not disclose what was rejected.
-        if (!executionContext.hasInferenceConsent(capability, deviceId)) {
+        if (!sessionContext.hasInferenceConsent(capability, deviceId)) {
             unavailable(
-                executionContext,
+                sessionContext,
                 FaceGroupsUnavailable.Reasons.NO_CONSENT,
                 "${capability.id} consent absent for realm or device $deviceId",
             )
@@ -135,7 +135,7 @@ internal class FaceSuggestionRejectionsImplementation(
         // answering empty would fold and ask about every No this device was ever told.
         val held = faces.rejections().map { rejection ->
             RejectedFace.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 filePath = rejection.filePath,
                 name = rejection.name,
                 boxLeftPerMille = rejection.leftPerMille,
@@ -147,9 +147,9 @@ internal class FaceSuggestionRejectionsImplementation(
         return SimpleTList(held) as T
     }
 
-    private fun unavailable(executionContext: ExecutionContext, reason: String, message: String): Nothing =
+    private fun unavailable(sessionContext: SessionContext, reason: String, message: String): Nothing =
         throw TenshuException(
-            FaceGroupsUnavailable.create(context = executionContext.context, reason = reason, message = message),
+            FaceGroupsUnavailable.create(context = sessionContext.context, reason = reason, message = message),
         )
 
 }

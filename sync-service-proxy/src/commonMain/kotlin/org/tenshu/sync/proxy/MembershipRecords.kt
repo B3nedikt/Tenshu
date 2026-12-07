@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.identity.IdentityService
@@ -20,7 +20,7 @@ import org.tenshu.sync.common.MembershipRevocation
  * ⚠ The rows of every shared realm share one relation; each read filters by `realmId`.
  */
 internal class MembershipRecords(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val cryptoManager: SyncCryptoManager,
 ) {
     private val verify = Ed25519SignatureVerifier(cryptoManager::verifyEd25519)
@@ -80,8 +80,8 @@ internal class MembershipRecords(
         val realmId = incoming.realmId.get()
         val record = toRecord(incoming) ?: return false
         if (!MembershipRecordVerifier.isValid(realmId, record, verify)) return false
-        val id = executionContext.getDataId(incoming) ?: return false
-        val stored = (executionContext.database.getData(id) as? MembershipRecord)?.let(::toRecord) ?: return true
+        val id = sessionContext.getDataId(incoming) ?: return false
+        val stored = (sessionContext.database.getData(id) as? MembershipRecord)?.let(::toRecord) ?: return true
         return !MembershipRecordVerifier.isValid(realmId, stored, verify)
     }
 
@@ -101,7 +101,7 @@ internal class MembershipRecords(
         var reEmitted = 0
         for ((row, record) in records(realmId)) {
             if (!MembershipRecordVerifier.isValid(realmId, record, verify)) continue
-            executionContext.saveData(row)
+            sessionContext.saveData(row)
             reEmitted++
         }
         return reEmitted
@@ -117,9 +117,9 @@ internal class MembershipRecords(
         signature: ByteArray,
         personal: Boolean = false,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             MembershipRecord.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 realmId = realmId,
                 kind = kind,
                 memberId = MembershipRecordVerifier.memberIdOf(authorityPub),
@@ -134,8 +134,8 @@ internal class MembershipRecords(
     }
 
     private fun records(realmId: String): List<Pair<MembershipRecord, MembershipRecordVerifier.Record>> =
-        executionContext.database
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.MEMBERSHIP_RECORDS))
+        sessionContext.database
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.MEMBERSHIP_RECORDS))
             ?.toList().orEmpty()
             .mapNotNull { it as? MembershipRecord }
             .filter { it.realmId.get() == realmId }
@@ -154,7 +154,7 @@ internal class MembershipRecords(
  * gone (the other half is `SyncProcessor`'s ingest guard, which drops a revoked member's row).
  */
 internal class MembershipRecordObserver(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val records: MembershipRecords,
 ) : org.tenshu.core.common.proxy.DataObserver {
 
@@ -165,17 +165,17 @@ internal class MembershipRecordObserver(
         val memberId = MembershipRecordVerifier.memberIdOf(row.memberAuthorityPublicKey.get())
         if (!records.isRevoked(realmId, memberId)) return // unverifiable: changes nothing
         val rowId = org.tenshu.core.entity.DataId.StringDataId.create(
-            executionContext.context,
+            sessionContext.context,
             org.tenshu.identity.Member.ID,
             org.tenshu.identity.Member.compositeKey(realmId, memberId),
         )
-        executionContext.database.removeFromArray(
-            reference = executionContext.relationReference(IdentityService.Relations.MEMBERS),
+        sessionContext.database.removeFromArray(
+            reference = sessionContext.relationReference(IdentityService.Relations.MEMBERS),
             dataId = rowId,
         )
         // ⚠ A local delete, as `DeviceRecordObserver`'s is: this replica's view, not a new emit.
-        if (executionContext.database.getData(rowId) != null) {
-            executionContext.deleteData(rowId, origin = org.tenshu.core.common.proxy.WriteOrigin.SYNC_INGEST)
+        if (sessionContext.database.getData(rowId) != null) {
+            sessionContext.deleteData(rowId, origin = org.tenshu.core.common.proxy.WriteOrigin.SYNC_INGEST)
         }
     }
 

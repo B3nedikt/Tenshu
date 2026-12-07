@@ -10,7 +10,7 @@ internal class ListStreamEndImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -19,7 +19,7 @@ internal class ListStreamEndImplementation : SyncOperationImplementation {
 
         val streamId = (params!![EndStream.Params.STREAM_ID] as TInteger).get()
 
-        executionContext.removeDatabaseListener(streamId)
+        sessionContext.removeDatabaseListener(streamId)
 
         return null as T
     }

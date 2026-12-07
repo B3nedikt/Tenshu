@@ -12,7 +12,7 @@ import org.tenshu.core.common.impl.UnixInstantDto
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.schema.ServiceVersion
 import org.tenshu.core.common.schema.VersionVector
@@ -202,7 +202,7 @@ class SyncProcessorMergeOlderBlockTest {
         val key = "realm-7::${RealmSchemaEpoch.SINGLETON_KEY}"
 
         val merged = RealmSchemaEpochMerger().merge(
-            h.testProxy.executionContext,
+            h.testProxy.sessionContext,
             epoch("tenshu/fit/service" to 4, epochId = key),
             epoch("tenshu/file/service" to 3, epochId = key),
         ) as RealmSchemaEpoch
@@ -245,18 +245,18 @@ class SyncProcessorMergeOlderBlockTest {
 
     private class CountingMerger(private val delegate: SemanticMerger) : SemanticMerger by delegate {
         var merges = 0
-        override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+        override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
             merges++
-            return delegate.merge(executionContext, existing, incoming)
+            return delegate.merge(sessionContext, existing, incoming)
         }
     }
 
     /** Hands back the delegate's row wrapped in an [Entity], the shape `MailMessageMerger` returns. */
     private class EntityReturningMerger(private val delegate: SemanticMerger) : SemanticMerger by delegate {
-        override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data =
+        override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data =
             Entity.create<RealmSchemaEpoch>(
-                executionContext.context,
-                delegate.merge(executionContext, existing, incoming) as RealmSchemaEpoch,
+                sessionContext.context,
+                delegate.merge(sessionContext, existing, incoming) as RealmSchemaEpoch,
             )
     }
 
@@ -306,7 +306,7 @@ class SyncProcessorMergeOlderBlockTest {
             )
         }
 
-        fun idOf(row: Data): DataId = testProxy.executionContext.getDataId(row)!!
+        fun idOf(row: Data): DataId = testProxy.sessionContext.getDataId(row)!!
 
         fun storedOrNull(row: Data): Data? = testProxy.database.getData(idOf(row))
 
@@ -347,17 +347,17 @@ class SyncProcessorMergeOlderBlockTest {
         )
         val wireIds = WireIdResolver(syncManager)
         val tombstones = TombstoneRegistry(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             wireIdFor = wireIds::ofOrNull,
             localEventHlc = { syncManager.hlcManager.tick() },
         )
-        val observer = SyncObserver(testProxy.executionContext, syncManager, crypto, tombstones)
-        testProxy.executionContext.proxy.observerRegistry.add(observer)
+        val observer = SyncObserver(testProxy.sessionContext, syncManager, crypto, tombstones)
+        testProxy.sessionContext.proxy.observerRegistry.add(observer)
         val harness = Harness(
             testProxy = testProxy,
             processor = SyncProcessor(
                 wireIdResolver = wireIds,
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 syncManager = syncManager,
                 cryptoManager = crypto,
                 mergerRegistry = SemanticMergerRegistry().apply {
@@ -370,7 +370,7 @@ class SyncProcessorMergeOlderBlockTest {
             observer = observer,
             epochMerger = epochMerger,
         )
-        testProxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
+        testProxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 val isEpoch = data is RealmSchemaEpoch || (data is Entity<*> && data.type.get() == RealmSchemaEpoch.ID)
                 if (isEpoch && origin == WriteOrigin.SYNC_INGEST) harness.epochIngestWrites++

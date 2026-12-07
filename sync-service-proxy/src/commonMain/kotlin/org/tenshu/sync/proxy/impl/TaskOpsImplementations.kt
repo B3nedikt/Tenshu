@@ -4,7 +4,7 @@ import org.tenshu.sync.common.sessionSyncBlockEmitters
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -23,9 +23,9 @@ import org.tenshu.sync.proxy.TaskRegistry
  * checkpoint by **closing the lane** and drops the liveness contribution.
  */
 
-private fun TaskRegistry.TaskRow.toComposite(executionContext: ExecutionContext): BackgroundTask =
+private fun TaskRegistry.TaskRow.toComposite(sessionContext: SessionContext): BackgroundTask =
     BackgroundTask.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         taskId = taskId,
         specType = specType,
         state = state,
@@ -38,7 +38,7 @@ internal class RegisterTaskImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -50,11 +50,11 @@ internal class RegisterTaskImplementation(
 
         // The task's lane lives on this session's part of the sync observer, so the lease sweep
         // closes it there: the row records the session.
-        val row = taskRegistry.register(taskId, specType, executionContext.session)
+        val row = taskRegistry.register(taskId, specType, sessionContext.session)
         // Open the task's sync lane so withTask-tagged constituent saves stage
         // (an unopened lane id falls through to the per-save path — the gate).
-        laneEmitters(executionContext, laneEmitter).forEach { it.openSyncLane(taskId) }
-        return row.toComposite(executionContext) as T
+        laneEmitters(sessionContext, laneEmitter).forEach { it.openSyncLane(taskId) }
+        return row.toComposite(sessionContext) as T
     }
 }
 
@@ -64,7 +64,7 @@ internal class RenewTaskLeaseImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -73,7 +73,7 @@ internal class RenewTaskLeaseImplementation(
         val taskId = (params?.get(RenewTaskLease.Params.TASK_ID) as TString).get()
         val row = taskRegistry.renewLease(taskId)
             ?: error("RenewTaskLease: unknown task '$taskId' (expired and swept, or never registered)")
-        return row.toComposite(executionContext) as T
+        return row.toComposite(sessionContext) as T
     }
 }
 
@@ -84,7 +84,7 @@ internal class TransitionTaskImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -103,11 +103,11 @@ internal class TransitionTaskImplementation(
         // Final checkpoint + lane teardown (D9: task lease = lane lease).
         // ⚠ The row is terminal either way. A lane whose consumer is gone was not sealed: its deltas stay
         // in the durable lane journal, which the next journal replay seals (runtime start or unlock).
-        val closed = EmitWaitResult.of(laneEmitters(executionContext, laneEmitter).map { it.closeSyncLaneResult(taskId) })
+        val closed = EmitWaitResult.of(laneEmitters(sessionContext, laneEmitter).map { it.closeSyncLaneResult(taskId) })
         if (closed == EmitWaitResult.ConsumerGone) {
             println("TransitionTask -> task '$taskId' is $terminalState, its lane was not sealed (the session's emit consumer is gone); the lane journal keeps its deltas")
         }
-        return row.toComposite(executionContext) as T
+        return row.toComposite(sessionContext) as T
     }
 }
 
@@ -116,5 +116,5 @@ internal class TransitionTaskImplementation(
  * execute on, because that session's saves are what stage into it. [fallback] where no emitter is
  * registered.
  */
-private fun laneEmitters(executionContext: ExecutionContext, fallback: () -> SyncBlockEmitter?): List<SyncBlockEmitter> =
-    executionContext.sessionSyncBlockEmitters().ifEmpty { listOfNotNull(fallback()) }
+private fun laneEmitters(sessionContext: SessionContext, fallback: () -> SyncBlockEmitter?): List<SyncBlockEmitter> =
+    sessionContext.sessionSyncBlockEmitters().ifEmpty { listOfNotNull(fallback()) }

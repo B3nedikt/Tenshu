@@ -43,11 +43,11 @@ class EdgesOnPushTest {
         val components: SyncProxyComponents,
         val syncManager: SyncManagerImpl,
     ) {
-        val registry get() = proxy.executionContext.schemaProvider as SchemaRegistry
+        val registry get() = proxy.sessionContext.schemaProvider as SchemaRegistry
 
         fun edgesOf(row: org.tenshu.core.Data): List<ContentEdge> = ContentDeclarations.of(registry).edgesOf(row)!!
 
-        fun pendingBlocks(): List<SyncBlock> = proxy.executionContext.database.getArrayData(
+        fun pendingBlocks(): List<SyncBlock> = proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext,
@@ -82,7 +82,7 @@ class EdgesOnPushTest {
         // ⚠ The REAL `PushBlock`: reading the edge sidecar at push time is part of what is under test.
         proxy.additionalImplementations[PushBlock.ID] =
             requireNotNull(syncProxyImplementationFactory(PushBlock.ID, relay, syncManager, crypto))
-        val components = proxy.executionContext.initSyncService(syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler)
+        val components = proxy.sessionContext.initSyncService(syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler)
         return Rig(proxy, relay, components, syncManager)
     }
 
@@ -96,7 +96,7 @@ class EdgesOnPushTest {
         val r = rig()
         val row = r.file("/a.jpg", "cid-1")
 
-        r.proxy.executionContext.saveData(row)
+        r.proxy.sessionContext.saveData(row)
         r.components.syncObserver.awaitEmitIdle()
         r.components.scheduler.drainNow()
 
@@ -121,7 +121,7 @@ class EdgesOnPushTest {
         val r = rig()
         val row = r.file("/a.jpg", contentId = null)
 
-        r.proxy.executionContext.saveData(row)
+        r.proxy.sessionContext.saveData(row)
         r.components.syncObserver.awaitEmitIdle()
         r.components.scheduler.drainNow()
 
@@ -137,9 +137,9 @@ class EdgesOnPushTest {
         val r = rig()
         val saved = r.file("/a.jpg", "cid-1")
 
-        r.proxy.executionContext.saveData(saved)
+        r.proxy.sessionContext.saveData(saved)
         // A later write lands in the store before the consumer has built the first save's block.
-        r.proxy.executionContext.database.saveData(r.file("/a.jpg", "cid-LATER"))
+        r.proxy.sessionContext.database.saveData(r.file("/a.jpg", "cid-LATER"))
         r.components.syncObserver.awaitEmitIdle()
         r.components.scheduler.drainNow()
 
@@ -150,7 +150,7 @@ class EdgesOnPushTest {
     @Test
     fun aTypeThatReferencesNoContentPushesNoEdges() = runTest {
         val r = rig()
-        r.proxy.executionContext.saveData(SyntheticTestData.Factory.create(r.proxy.tContext, "k", 1L))
+        r.proxy.sessionContext.saveData(SyntheticTestData.Factory.create(r.proxy.tContext, "k", 1L))
         r.components.syncObserver.awaitEmitIdle()
         r.components.scheduler.drainNow()
 
@@ -163,21 +163,21 @@ class EdgesOnPushTest {
         // The sidecar is written before the block is queued, so a push after a restart still names them,
         // and it is dropped with the block once the push lands.
         val r = rig()
-        r.proxy.executionContext.saveData(r.file("/a.jpg", "cid-1"))
+        r.proxy.sessionContext.saveData(r.file("/a.jpg", "cid-1"))
         r.components.syncObserver.awaitEmitIdle()
 
         val queued = r.pendingBlocks().single { block ->
-            PendingBlockEdgeStore(r.proxy.executionContext).edgesOf(block.blockId.get()).isNotEmpty()
+            PendingBlockEdgeStore(r.proxy.sessionContext).edgesOf(block.blockId.get()).isNotEmpty()
         }
         val blockId = queued.blockId.get()
         // "After a restart": a fresh store over the same database.
-        assertEquals(6, PendingBlockEdgeStore(r.proxy.executionContext).edgesOf(blockId).size)
+        assertEquals(6, PendingBlockEdgeStore(r.proxy.sessionContext).edgesOf(blockId).size)
 
         r.components.scheduler.drainNow()
 
         assertEquals(6, r.relay.pushedEdgesOf(blockId)?.size)
         assertTrue(
-            PendingBlockEdgeStore(r.proxy.executionContext).edgesOf(blockId).isEmpty(),
+            PendingBlockEdgeStore(r.proxy.sessionContext).edgesOf(blockId).isEmpty(),
             "a retired block's edges are gone with it",
         )
     }

@@ -67,7 +67,7 @@ class WorkoutStreamsOnWebTest : SdkRuntimeTest() {
     @Test
     fun aSyncedWorkout_routesItsStreamsToTheContentPlane_andTheirBytesLandWhereTheDetailReads() = GlobalScope.promise {
         JsRuntime.awaitReady()
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         val start = farStart()
         val id = "phone-${Date.now().toLong()}-${(0..999_999).random()}"
         val contentId = "content-$id"
@@ -116,7 +116,7 @@ class WorkoutStreamsOnWebTest : SdkRuntimeTest() {
         if (created) Realm.create(Bip39.generateMnemonic(), "streams-test-device").await()
         try {
             assertTrue(JsRuntime.syncManager.isEnabled(), "precondition: the runtime holds a realm")
-            val ec = JsRuntime.executionContext
+            val ec = JsRuntime.sessionContext
             val start = farStart()
             val id = "gpx-$start"
             val result = Fit.importActivityFile("run.gpx", gpx(start), "UTC").await()

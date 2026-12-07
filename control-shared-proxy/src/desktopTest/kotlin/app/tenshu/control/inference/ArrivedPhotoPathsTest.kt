@@ -10,7 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.tenshu.core.TResult
 import org.tenshu.core.common.TenshuEnvironment
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.request.LocalRequestChain
@@ -57,9 +57,9 @@ class ArrivedPhotoPathsTest {
             schemaRegistry = createFileTestRegistry().apply { registerConfig(inferenceServiceCommonModule) },
             coroutineScope = scope,
         ) { id, proxy -> fileServiceProxyImplementationFactory(id = id, fileDatabase = proxy.fileDatabase, deviceId = thisDevice) }
-            .apply { executionContext.initFileService(fileDatabase = fileDatabase) }
+            .apply { sessionContext.initFileService(fileDatabase = fileDatabase) }
 
-        val context: ExecutionContext = proxy.executionContext
+        val context: SessionContext = proxy.sessionContext
         val files: FileService = run {
             val executor = LocalTaskExecutor(context)
             TenshuEnvironment(
@@ -74,9 +74,9 @@ class ArrivedPhotoPathsTest {
         var walks = 0
         private val production: MediaSource = controlMediaSource(proxy.fileDatabase, metered = null, livePaths = fileLivePaths)
         val source: MediaSource = object : MediaSource {
-            override suspend fun media(executionContext: ExecutionContext) = walk(executionContext).media
-            override suspend fun walk(executionContext: ExecutionContext) = production.walk(executionContext).also { walks++ }
-            override suspend fun mediaAt(executionContext: ExecutionContext, paths: Collection<String>) = production.mediaAt(executionContext, paths)
+            override suspend fun media(sessionContext: SessionContext) = walk(sessionContext).media
+            override suspend fun walk(sessionContext: SessionContext) = production.walk(sessionContext).also { walks++ }
+            override suspend fun mediaAt(sessionContext: SessionContext, paths: Collection<String>) = production.mediaAt(sessionContext, paths)
         }
         val embeddings = InMemoryEmbeddingStore()
         val runner = MediaIndexRunner(

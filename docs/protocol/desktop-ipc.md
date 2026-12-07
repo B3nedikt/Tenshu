@@ -31,7 +31,7 @@ of the socket.
       `SocketPathResolver` (`~/.tenshu/ipc.sock` for unsandboxed dev runs; the
       macOS App Group container when signed — see §6).
     * It listens for incoming connections from Tenshu client apps.
-    * For every connection, it provides an `ExecutionContext` isolated to that client.
+    * For every connection, it provides an `SessionContext` isolated to that client.
 
 2. **Drive App (Client)**:
     * On `TenshuClient.init()`, it attempts to connect to the socket file.

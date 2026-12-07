@@ -39,7 +39,7 @@ class SyncLaneNoRealmTest {
             isEntity = false,
             elementSchemaId = org.tenshu.sync.SyncBlock.ID,
         )
-        return proxy.executionContext.database.getArrayData(ref)?.toList()?.size ?: 0
+        return proxy.sessionContext.database.getArrayData(ref)?.toList()?.size ?: 0
     }
 
     private fun laneJournalCount(proxy: TestProxy): Int {
@@ -48,17 +48,17 @@ class SyncLaneNoRealmTest {
             isEntity = false,
             elementSchemaId = org.tenshu.sync.SyncDelta.ID,
         )
-        return proxy.executionContext.database.getArrayData(ref)?.toList()?.size ?: 0
+        return proxy.sessionContext.database.getArrayData(ref)?.toList()?.size ?: 0
     }
 
     @Test
     fun aLaneTaggedSaveOnAnUnopenedLaneWithNoRealmQueuesNothingAndJournalsNothing() = runTest {
         val (proxy, manager) = process(org.tenshu.core.common.proxy.db.InMemoryObjectStore(), this)
-        val observer = SyncObserver(proxy.executionContext, manager, proxy.tContext.syncCryptoManager())
-        proxy.executionContext.proxy.observerRegistry.add(observer)
+        val observer = SyncObserver(proxy.sessionContext, manager, proxy.tContext.syncCryptoManager())
+        proxy.sessionContext.proxy.observerRegistry.add(observer)
 
         // Enqueued while enabled, with an id nobody opened (every L2 op's taskId reaches here)…
-        proxy.executionContext.saveData(entity(proxy, "laned.txt"), WriteOrigin.USER, syncLaneId = "never-opened")
+        proxy.sessionContext.saveData(entity(proxy, "laned.txt"), WriteOrigin.USER, syncLaneId = "never-opened")
         // …and a sibling locks the realm before the consumer takes it.
         manager.lock()
         observer.awaitEmitIdle()
@@ -70,11 +70,11 @@ class SyncLaneNoRealmTest {
     @Test
     fun aLaneCheckpointWithNoRealmKeepsTheJournal() = runTest {
         val (proxy, manager) = process(org.tenshu.core.common.proxy.db.InMemoryObjectStore(), this)
-        val observer = SyncObserver(proxy.executionContext, manager, proxy.tContext.syncCryptoManager())
-        proxy.executionContext.proxy.observerRegistry.add(observer)
+        val observer = SyncObserver(proxy.sessionContext, manager, proxy.tContext.syncCryptoManager())
+        proxy.sessionContext.proxy.observerRegistry.add(observer)
 
         observer.openSyncLane("lane")
-        proxy.executionContext.saveData(entity(proxy, "staged.txt"), WriteOrigin.USER, syncLaneId = "lane")
+        proxy.sessionContext.saveData(entity(proxy, "staged.txt"), WriteOrigin.USER, syncLaneId = "lane")
         observer.awaitEmitIdle()
         assertEquals(1, laneJournalCount(proxy), "journaled")
 
@@ -96,19 +96,19 @@ class SyncLaneNoRealmTest {
             override fun currentRealmContext() = if (realmGone) null else manager.currentRealmContext()
         }
         val observer = SyncObserver(
-            proxy.executionContext, racing, proxy.tContext.syncCryptoManager(),
+            proxy.sessionContext, racing, proxy.tContext.syncCryptoManager(),
             wireIdResolver = WireIdResolver(manager),
         )
         val logged = ArrayList<String>()
         observer.laneLog = { logged += it }
-        proxy.executionContext.proxy.observerRegistry.add(observer)
+        proxy.sessionContext.proxy.observerRegistry.add(observer)
 
         observer.openSyncLane("lane")
         observer.openSyncLane("other") // another task's lane, open throughout
         realmGone = true
         // More saves than one batch holds: the cap's checkpoint, and every one after it, finds no realm.
         val saves = 600 // LANE_DELTA_CAP (500) + 100
-        repeat(saves) { proxy.executionContext.saveData(entity(proxy, "spill-$it.txt"), WriteOrigin.USER, syncLaneId = "lane") }
+        repeat(saves) { proxy.sessionContext.saveData(entity(proxy, "spill-$it.txt"), WriteOrigin.USER, syncLaneId = "lane") }
         observer.checkpointSyncLane("lane")
         observer.checkpointSyncLane("lane")
         observer.awaitEmitIdle()
@@ -128,8 +128,8 @@ class SyncLaneNoRealmTest {
         // ⚠ The replay drops lane STATE only. Both lanes are still open, fresh and
         // un-spilled: their next saves are staged in memory again, not sent one block each.
         val pendingBefore = pendingCount(proxy)
-        proxy.executionContext.saveData(entity(proxy, "after-lane.txt"), WriteOrigin.USER, syncLaneId = "lane")
-        proxy.executionContext.saveData(entity(proxy, "after-other.txt"), WriteOrigin.USER, syncLaneId = "other")
+        proxy.sessionContext.saveData(entity(proxy, "after-lane.txt"), WriteOrigin.USER, syncLaneId = "lane")
+        proxy.sessionContext.saveData(entity(proxy, "after-other.txt"), WriteOrigin.USER, syncLaneId = "other")
         observer.awaitEmitIdle()
         assertEquals(2, observer.laneMemoryOf("lane"), "the spilled lane is un-spilled: its delta staged (and its journal append) in memory")
         assertEquals(2, observer.laneMemoryOf("other"), "⚠ the other task's lane survived the replay")

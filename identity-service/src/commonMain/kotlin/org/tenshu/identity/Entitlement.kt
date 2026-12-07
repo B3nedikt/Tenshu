@@ -70,7 +70,7 @@ interface Entitlement : Composite {
 
         /**
          * Keys the entity by [ownerId] — one entitlement per owner (v1). Lets
-         * `executionContext.saveData(entitlement)` compute the right `StringDataId`
+         * `sessionContext.saveData(entitlement)` compute the right `StringDataId`
          * without manual construction, and the proxy upsert dedupe to one row.
          */
         val DataIdProviderSchema: StringDataIdProviderSchema = stringDataId(

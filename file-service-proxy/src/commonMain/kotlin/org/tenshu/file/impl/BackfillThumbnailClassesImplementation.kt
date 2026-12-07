@@ -3,7 +3,7 @@ package org.tenshu.file.impl
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -75,7 +75,7 @@ internal class BackfillThumbnailClassesImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -88,15 +88,15 @@ internal class BackfillThumbnailClassesImplementation(
         // believe every sentinel past the first 50 for good.
         revalidationsThisRun = 0
         lastOutcome = ThumbnailClassBackfill(
-            wantedClasses = { executionContext.wantedThumbnailClassesInRealm(store) },
-            candidates = { candidates(executionContext, store) },
-            presentClasses = { candidate -> presentClasses(executionContext, candidate) },
+            wantedClasses = { sessionContext.wantedThumbnailClassesInRealm(store) },
+            candidates = { candidates(sessionContext, store) },
+            presentClasses = { candidate -> presentClasses(sessionContext, candidate) },
             declinedClasses = ::declinedClasses,
             canMint = ::canMint,
-            hasRoomFor = { thumbnailClass -> hasRoomFor(executionContext, thumbnailClass) },
-            mint = { candidate, thumbnailClass -> mint(executionContext, candidate, thumbnailClass) },
+            hasRoomFor = { thumbnailClass -> hasRoomFor(sessionContext, thumbnailClass) },
+            mint = { candidate, thumbnailClass -> mint(sessionContext, candidate, thumbnailClass) },
             recordDecline = ::recordDecline,
-            writeMarker = { marker -> executionContext.writeThumbnailBackfillMarker(device, marker) },
+            writeMarker = { marker -> sessionContext.writeThumbnailBackfillMarker(device, marker) },
             canPublish = {
                 syncBlockEmitterHolder?.fileContentEmitter?.canPublishContentNow() ?: true
             },
@@ -108,23 +108,23 @@ internal class BackfillThumbnailClassesImplementation(
     }
 
     private fun candidates(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         store: ObjectStore,
     ): Sequence<ThumbnailClassBackfill.Candidate>? {
         val pages = store.pagesOfType(File.ID) ?: return null
         return pages.flatMap { it.asSequence() }.mapNotNull { row ->
-            val decoded = executionContext.decodeRow(store, row) ?: return@mapNotNull null
+            val decoded = sessionContext.decodeRow(store, row) ?: return@mapNotNull null
             // ⚠ A File's DataId IS its path (`File.ID` + the path as key), and `getDataId` is the
             // only route from a scanned row back to one — the row's hash is one-way. A row whose
             // type has no DataIdProvider is skipped rather than guessed at, as the schema-driven content walk does.
-            val dataId = executionContext.getDataId(decoded) as? DataId.StringDataId ?: return@mapNotNull null
+            val dataId = sessionContext.getDataId(decoded) as? DataId.StringDataId ?: return@mapNotNull null
             val path = dataId.keyValue.get().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             // ⚠ `contentId` is a value property, read through the resolver off the stored row — the
             // same path `FileBytesPropertyWriter` and `GetStoredThumbnailImplementation` take, which
             // is what keeps this pass addressing the blob the upload wrote.
-            val stored = executionContext.database.getData(dataId) as? File ?: return@mapNotNull null
+            val stored = sessionContext.database.getData(dataId) as? File ?: return@mapNotNull null
             val contentId = runCatching {
-                (executionContext.resolveProperty(stored, propertyRef(File.ContentId.id)) as? TString)?.get()
+                (sessionContext.resolveProperty(stored, propertyRef(File.ContentId.id)) as? TString)?.get()
             }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             ThumbnailClassBackfill.Candidate(
                 path = path,
@@ -136,14 +136,14 @@ internal class BackfillThumbnailClassesImplementation(
     }
 
     private suspend fun presentClasses(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         candidate: ThumbnailClassBackfill.Candidate,
     ): Set<String> {
         val present = mutableSetOf<String>()
         for (thumbnailClass in FileBytesPropertyWriter.THUMBNAIL_CLASSES) {
             val blobHere =
                 fileDatabase.fileSize(FileBytesPropertyWriter.thumbnailPath(candidate.contentId, thumbnailClass)) != null
-            if (blobHere || evictedDeliberately(executionContext, candidate, thumbnailClass)) {
+            if (blobHere || evictedDeliberately(sessionContext, candidate, thumbnailClass)) {
                 present += thumbnailClass
             }
         }
@@ -161,7 +161,7 @@ internal class BackfillThumbnailClassesImplementation(
      * leaves none, and this pass mints it again, which is what should happen.
      */
     private suspend fun evictedDeliberately(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         candidate: ThumbnailClassBackfill.Candidate,
         thumbnailClass: String,
     ): Boolean {
@@ -172,7 +172,7 @@ internal class BackfillThumbnailClassesImplementation(
         // sentinel, lose the class's "present" mark, and still mint nothing: strictly worse than
         // keeping it, and it would spend a revalidation slot to get there.
         if (!canMint(thumbnailClass, candidate)) return true
-        val nowMs = executionContext.context.clock().nowEpochMillis()
+        val nowMs = sessionContext.context.clock().nowEpochMillis()
         if (nowMs - writtenMs < ThumbnailCacheSidecars.EVICTED_REVALIDATE_INTERVAL_MS) return true
 
         // ⚠ Bounded per run: a library of evicted classes must not turn one pass into thousands of
@@ -182,7 +182,7 @@ internal class BackfillThumbnailClassesImplementation(
         revalidationsThisRun++
 
         val resolvability = emitter.contentResolvability(
-            targetEntityId = fileDataId(executionContext, candidate.path),
+            targetEntityId = fileDataId(sessionContext, candidate.path),
             contentId = FileBytesPropertyWriter.derivedThumbnailContentId(candidate.contentId, thumbnailClass),
         )
         return when (resolvability) {
@@ -264,8 +264,8 @@ internal class BackfillThumbnailClassesImplementation(
      * after it. `InsufficientStorageError` is the only stop; a harness with no storage wired
      * (`null` holder, `hasStorage == false`) is a no-op exactly as it is for an upload.
      */
-    private fun hasRoomFor(executionContext: ExecutionContext, thumbnailClass: String): Boolean = try {
-        storageCapacityHolder.ensureWithinQuota(executionContext, capFor(thumbnailClass).toLong())
+    private fun hasRoomFor(sessionContext: SessionContext, thumbnailClass: String): Boolean = try {
+        storageCapacityHolder.ensureWithinQuota(sessionContext, capFor(thumbnailClass).toLong())
         true
     } catch (e: CancellationException) {
         throw e
@@ -274,7 +274,7 @@ internal class BackfillThumbnailClassesImplementation(
     }
 
     private suspend fun mint(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         candidate: ThumbnailClassBackfill.Candidate,
         thumbnailClass: String,
     ): ThumbnailClassBackfill.Mint {
@@ -282,7 +282,7 @@ internal class BackfillThumbnailClassesImplementation(
             ?: return ThumbnailClassBackfill.Mint.Declined
         val rendered = when (rung) {
             is ThumbnailClass.Still -> minter.renderStill(
-                executionContext, filePath = candidate.path,
+                sessionContext, filePath = candidate.path,
                 px = rung.px, format = GetPreview.Params.FORMAT_JPEG,
                 maxBytes = rung.maxBytes,
             )
@@ -304,8 +304,8 @@ internal class BackfillThumbnailClassesImplementation(
             is ThumbnailClassMinter.Render.Failed -> return ThumbnailClassBackfill.Mint.Failed
         }
         val stored = minter.store(
-            executionContext = executionContext,
-            dataId = fileDataId(executionContext, candidate.path),
+            sessionContext = sessionContext,
+            dataId = fileDataId(sessionContext, candidate.path),
             contentId = candidate.contentId,
             propertyId = rung.property.id,
             thumbnailClass = thumbnailClass,
@@ -314,8 +314,8 @@ internal class BackfillThumbnailClassesImplementation(
         return if (stored) ThumbnailClassBackfill.Mint.Stored(bytes.size) else ThumbnailClassBackfill.Mint.Failed
     }
 
-    private fun fileDataId(executionContext: ExecutionContext, path: String): DataId =
-        DataId.StringDataId.create(context = executionContext.context, type = File.ID, keyValue = path)
+    private fun fileDataId(sessionContext: SessionContext, path: String): DataId =
+        DataId.StringDataId.create(context = sessionContext.context, type = File.ID, keyValue = path)
 
     /**
      * The class's own cap from the rung table, so a new rung is quota-checked at its own size. An

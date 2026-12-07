@@ -237,9 +237,9 @@ class SharedRealmStopAndLeaveSystemTest {
             share.stepUntilCleaned(share.member)
             val stopped = assertNotNull(share.owner.realmStop(share.realmId))
             // What an undo leaves when the relay confirmed the cancel and the restore then failed.
-            share.owner.executionContext.saveData(
+            share.owner.sessionContext.saveData(
                 RealmStop.create(
-                    share.owner.executionContext.context, share.realmId, stopped.deletedAt.toEpochMilliseconds(),
+                    share.owner.sessionContext.context, share.realmId, stopped.deletedAt.toEpochMilliseconds(),
                     stopped.signature.get(), stopped.erasesAt.toEpochMilliseconds(), RealmStop.State.RESTORING,
                 ),
             )
@@ -311,9 +311,9 @@ class SharedRealmStopAndLeaveSystemTest {
             // What another owner device with a fast clock did: its stop reached the relay, its row reached this device.
             val relay: SyncRelay = share.owner.koinApp.koin.get()
             assertIs<RealmStopAnswer.Holding>(relay.stopSharedRealm(deletion, shareRecord = null))
-            share.owner.executionContext.saveData(
+            share.owner.sessionContext.saveData(
                 RealmStop.create(
-                    share.owner.executionContext.context, share.realmId, ahead, deletion.signature, ahead + 1, RealmStop.State.HOLDING,
+                    share.owner.sessionContext.context, share.realmId, ahead, deletion.signature, ahead + 1, RealmStop.State.HOLDING,
                 ),
             )
             share.stepUntilCleaned(share.member)
@@ -500,7 +500,7 @@ class SharedRealmStopAndLeaveSystemTest {
 
     private val TestClient.registry: RealmRegistry
         get() {
-            executionContext
+            sessionContext
             return requireNotNull(koinApp.koin.get<RealmRegistryHolder>().realmRegistry)
         }
 
@@ -521,8 +521,8 @@ class SharedRealmStopAndLeaveSystemTest {
 
     private fun TestClient.personalFile(): ByteArray? = fileDatabase.readBytes("/trip/doc.bin")?.get()
 
-    private inline fun <reified T> TestClient.row(type: String, key: String): T? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, type, key),
+    private inline fun <reified T> TestClient.row(type: String, key: String): T? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, type, key),
     ) as? T
 
     private fun TestClient.ownMembership(realmId: String): SharedRealmMembership? = row(SharedRealmMembership.ID, realmId)
@@ -531,8 +531,8 @@ class SharedRealmStopAndLeaveSystemTest {
     private fun TestClient.realmStop(realmId: String): RealmStop? = row(RealmStop.ID, realmId)
     private fun TestClient.placement(realmId: String): Data? = row(Placement.ID, realmId)
 
-    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
     )
 
     private fun TestClient.invite(inviteId: String): Data? =
@@ -541,11 +541,11 @@ class SharedRealmStopAndLeaveSystemTest {
 
     private fun TestClient.rows(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
-            arrayId = DataId.RelationDataId.create(executionContext.context, type = TList.ID, relationId = relationId),
+            arrayId = DataId.RelationDataId.create(sessionContext.context, type = TList.ID, relationId = relationId),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.text(fieldId: String): String? = when (this) {

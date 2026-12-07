@@ -42,7 +42,7 @@ import org.tenshu.core.toTString
  * do `.select { relations(...) }` followed by `.get()` see it
  * materialised on their behalf by [MaybeGetImplementation]; callers
  * that do the same chain followed by `.flow()` see it materialised by
- * the per-element pass in [ExecutionContext.setDatabaseListener]. Both
+ * the per-element pass in [SessionContext.setDatabaseListener]. Both
  * routes share [materialisePendingOnDemandProperties]. Chains that
  * filter by an OnDemand relation between Select and a terminal (rare;
  * none in production today) will see the unresolved placeholder — not

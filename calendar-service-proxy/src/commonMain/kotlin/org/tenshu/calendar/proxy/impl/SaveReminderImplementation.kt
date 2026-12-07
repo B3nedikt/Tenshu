@@ -4,7 +4,7 @@ import org.tenshu.calendar.Reminder
 import org.tenshu.calendar.SaveReminder
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -23,7 +23,7 @@ internal class SaveReminderImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -32,9 +32,9 @@ internal class SaveReminderImplementation : SyncOperationImplementation {
         val eventId: TString = params.read(SaveReminder.Params.EVENT_ID)
         val minutesBefore: TInteger = params.read(SaveReminder.Params.MINUTES_BEFORE)
 
-        executionContext.saveData(
+        sessionContext.saveData(
             Reminder.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 eventId = eventId.get(),
                 minutesBefore = minutesBefore.get().toInt(),
             )

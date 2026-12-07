@@ -7,7 +7,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.StreamElement
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.StreamElementValueDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -34,7 +34,7 @@ import org.tenshu.inference.proxy.catalog.ModelDownloader
  * ⚠ Its source is an in-memory `StateFlow`, **not** a `StreamRegistry` listener over the synced
  * store, so model progress never touches the synced realm (IN-D4/D5).
  *
- * Lifecycle: the collector runs on [ExecutionContext.sessionScope], so it dies with the session. It
+ * Lifecycle: the collector runs on [SessionContext.sessionScope], so it dies with the session. It
  * also self-terminates when the holder entry disappears, so a client that navigates away mid-download
  * leaves it running only until the download completes — bounded, and its sends land on a streamId
  * nobody is listening to.
@@ -46,7 +46,7 @@ internal class ModelDownloadProgressImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -55,10 +55,10 @@ internal class ModelDownloadProgressImplementation(
         val modelId: String = params.read<TString>(DownloadProgress.Params.MODEL_ID).get()
         val streamId: Long = params.read<TInteger>(DownloadProgress.Params.STREAM_ID).get()
 
-        val context = executionContext.context
-        val connection = executionContext.clientConnection
+        val context = sessionContext.context
+        val connection = sessionContext.clientConnection
 
-        executionContext.sessionScope.launch {
+        sessionContext.sessionScope.launch {
             // ⚠⚠ Nothing to report and nothing coming — END rather than wait forever. Reached when
             // the proxy restarted under a subscriber (its in-memory holder died with it), or when
             // `downloadModel` failed before registering. Without this the client's flow stays open

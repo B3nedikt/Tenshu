@@ -125,7 +125,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = true, selector = valueSelector()),
@@ -148,7 +148,7 @@ class OrderedWindowFusionTest {
 
         // Ascending: C(1) A(3) D(5) E(6) B(7); drop(1).take(2) → A, D.
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = false, selector = valueSelector()),
@@ -172,7 +172,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = false, selector = valueSelector()),
@@ -194,7 +194,7 @@ class OrderedWindowFusionTest {
 
         // Primary value ascending, thenBy name DESCENDING: (1,D) (1,B) (2,C) (2,A).
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -217,7 +217,7 @@ class OrderedWindowFusionTest {
         val ref = populateArray(listOf("A" to 1L, "B" to 2L))
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = false, selector = valueSelector()),
@@ -242,7 +242,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -264,9 +264,9 @@ class OrderedWindowFusionTest {
         val ref = populateArray(listOf("A" to 1L, "B" to 2L))
         val collected = mutableSetOf<ArrayDatabaseReference>()
 
-        testProxy.executionContext.referenceResolver.collectingReferences(collected) {
+        testProxy.sessionContext.referenceResolver.collectingReferences(collected) {
             evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = ref,
                 callstack = listOf(
                     sortOp(descending = false, selector = valueSelector()),
@@ -290,7 +290,7 @@ class OrderedWindowFusionTest {
         val ref = populateArray(listOf("A" to 2L, "B" to 1L, "C" to 3L))
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = false, selector = valueSelector()),
@@ -309,7 +309,7 @@ class OrderedWindowFusionTest {
         val ref = populateArray(listOf("A" to 2L, "B" to 1L, "C" to 3L))
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = false, selector = valueSelector()),
@@ -328,7 +328,7 @@ class OrderedWindowFusionTest {
         val identityOpSchema = operationSchema(id = "test/owf-identity")
         testProxy.additionalImplementations["test/owf-identity"] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -346,7 +346,7 @@ class OrderedWindowFusionTest {
         val ref = populateArray(listOf("A" to 2L, "B" to 1L, "C" to 3L))
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 OperationDto(params = emptyMap(), schema = identityOpSchema),
@@ -382,7 +382,7 @@ class OrderedWindowFusionTest {
         fun ordered(descending: Boolean): List<String> {
             sortExecutions = 0
             val result = evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = ref,
                 callstack = listOf(
                     sortOp(
@@ -418,7 +418,7 @@ class OrderedWindowFusionTest {
         fun ordered(descending: Boolean): List<String> {
             val key = SimpleTList<Data>(listOf(sizeProp.selector() as StaticPropertyRelation))
             val result = evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = ref,
                 callstack = listOf(
                     sortOp(descending = descending, selector = key),
@@ -455,7 +455,7 @@ class OrderedWindowFusionTest {
             sortExecutions = 0
             store.reads = 0
             val result = evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = ref,
                 callstack = listOf(
                     sortOp(
@@ -500,7 +500,7 @@ class OrderedWindowFusionTest {
         val name = nameSelector()
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = false, selector = value),
@@ -528,7 +528,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(descending = false, selector = nameSelector()),
@@ -560,7 +560,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -597,7 +597,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -637,7 +637,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -669,7 +669,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 OperationDto(
@@ -700,7 +700,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -726,7 +726,7 @@ class OrderedWindowFusionTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -771,7 +771,7 @@ class OrderedWindowFusionTest {
         }
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 sortOp(
@@ -871,7 +871,7 @@ class OrderedWindowFusionTest {
         onExecute: () -> Unit,
     ) = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -879,7 +879,7 @@ class OrderedWindowFusionTest {
         ): T {
             onExecute()
             return delegate.execute(
-                executionContext, operationContext, implementationFactory, caller, params,
+                sessionContext, operationContext, implementationFactory, caller, params,
             )
         }
     }

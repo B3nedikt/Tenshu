@@ -52,8 +52,8 @@ class RealmAllowanceSessionTest {
         val issuer = Issuer(session = "session-a")
         var now = 1_000L
         val entitlements = SharedRealmEntitlements(issuer, nowMs = { now })
-        entitlements.bind(proxy.executionContext)
-        proxy.executionContext.saveData(OwnedRealmMaster.create(proxy.tContext, realm, ByteArray(32) { 1 }, ByteArray(32) { 2 }))
+        entitlements.bind(proxy.sessionContext)
+        proxy.sessionContext.saveData(OwnedRealmMaster.create(proxy.tContext, realm, ByteArray(32) { 1 }, ByteArray(32) { 2 }))
 
         entitlements.renewDue(listOf(realmContext()))
         assertEquals(1, issuer.asked, "no record yet")

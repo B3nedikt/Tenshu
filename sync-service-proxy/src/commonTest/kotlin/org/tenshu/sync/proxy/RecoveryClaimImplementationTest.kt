@@ -83,7 +83,7 @@ class RecoveryClaimImplementationTest {
             byteArrayOf(0xCA.toByte(), 0xFE.toByte(), 0xBA.toByte(), 0xBE.toByte())
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -144,7 +144,7 @@ class RecoveryClaimImplementationTest {
         relay.nextEpoch = 5L
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -193,7 +193,7 @@ class RecoveryClaimImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -218,7 +218,7 @@ class RecoveryClaimImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -259,7 +259,7 @@ class RecoveryClaimImplementationTest {
 
         val ex = assertFailsWith<TenshuException> {
             rateLimitedImpl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -280,7 +280,7 @@ class RecoveryClaimImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -314,7 +314,7 @@ class RecoveryClaimImplementationTest {
         // Phase 3 of `docs/proposals/core-error-channel.md`: typed throw.
         val ex = assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -350,7 +350,7 @@ class RecoveryClaimImplementationTest {
 
         val ex = assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -380,7 +380,7 @@ class RecoveryClaimImplementationTest {
 
         val ex = assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -397,7 +397,7 @@ class RecoveryClaimImplementationTest {
         relay.nextChallenge = byteArrayOf(0)
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -413,7 +413,7 @@ class RecoveryClaimImplementationTest {
     private val otherRealmPhrase: String = Bip39.encode(ByteArray(16) { (0x80 + it).toByte() })
 
     private suspend fun claim(phrase: String) = impl.execute<Data>(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         operationContext = null,
         implementationFactory = OperationImplementationFactory { null },
         caller = null,

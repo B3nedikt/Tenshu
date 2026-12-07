@@ -154,7 +154,7 @@ class UploadMintsMotionThumbnailTest {
     )
 
     private suspend fun TestProxy.upload(fileName: String, bytes: ByteArray) {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -167,7 +167,7 @@ class UploadMintsMotionThumbnailTest {
 
     /** The file's stamped `contentId` through the select chain (the `MoveFileOnDemandBytesTest` pattern). */
     private suspend fun TestProxy.contentIdOf(filePath: String): String? {
-        val executor = LocalTaskExecutor(executionContext)
+        val executor = LocalTaskExecutor(sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = schemaRegistry,

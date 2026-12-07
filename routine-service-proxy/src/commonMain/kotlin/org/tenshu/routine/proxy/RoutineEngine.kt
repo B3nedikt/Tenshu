@@ -4,7 +4,7 @@ import kotlin.time.Instant
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.entity.DataId
 import org.tenshu.home.device.DeviceCommand
@@ -76,7 +76,7 @@ sealed interface FiringResult {
  * it. The distinction matters when reading a stand-down: geofence stops at step 2, not step 3.
  */
 internal class RoutineEngine(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val implementationFactory: OperationImplementationFactory,
     private val nowEpochMs: () -> Long,
     private val thisDeviceId: () -> String?,
@@ -92,7 +92,7 @@ internal class RoutineEngine(
         DefaultTriggerObservability(hostsDeviceBridge, hasLocationSource),
 ) {
 
-    private val journal = RoutineFiringJournal(executionContext)
+    private val journal = RoutineFiringJournal(sessionContext)
 
     // ---------------------------------------------------------------- entry points
 
@@ -491,7 +491,7 @@ internal class RoutineEngine(
         argValue: String,
     ): String {
         val command = DeviceCommand.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             commandId = "firing:$firingId:$index",
             targetDeviceId = deviceId,
             verb = verb,
@@ -499,7 +499,7 @@ internal class RoutineEngine(
             issuedAtEpochMs = nowEpochMs(),
             issuedByDeviceId = thisDeviceId() ?: "",
         )
-        executionContext.saveData(command)
+        sessionContext.saveData(command)
         // ⚠ Pending, not Ok: the row is written, the physical outcome arrives
         // later on the DeviceState row (HD-3's vocabulary, inherited).
         return "$verb($deviceId)=Pending"
@@ -562,7 +562,7 @@ internal class RoutineEngine(
 
     private fun routinesRef() = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = RoutineService.Relations.ROUTINES,
         ),
@@ -572,7 +572,7 @@ internal class RoutineEngine(
 
     private fun runsRef() = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = RoutineService.Relations.ROUTINE_RUNS,
         ),
@@ -581,16 +581,16 @@ internal class RoutineEngine(
     )
 
     private fun loadRoutines(): List<Routine> =
-        executionContext.database.getArrayData(routinesRef())
+        sessionContext.database.getArrayData(routinesRef())
             ?.toList()
             .orEmpty()
             .filterIsInstance<Routine>()
 
     private fun presenceRows(): List<DevicePresence> =
-        executionContext.database.getArrayData(
+        sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     relationId = RoutineService.Relations.PRESENCE_STATES,
                 ),
@@ -608,19 +608,19 @@ internal class RoutineEngine(
             }
 
     private fun loadRun(firingId: String): RoutineRun? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = RoutineRun.ID,
                 keyValue = firingId,
             )
         ) as? RoutineRun
 
     private fun takeSnapshot(): ConditionSnapshot {
-        val states = executionContext.database.getArrayData(
+        val states = sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     relationId = "tenshu/home/device/service/deviceStates",
                 ),
@@ -687,9 +687,9 @@ internal class RoutineEngine(
         actionOutcomes: String = "",
         coalescedCount: Long = 0,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             RoutineRun.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 firingId = firingId,
                 routineId = routineId,
                 triggerInstantEpochMs = triggerInstantEpochMs,
@@ -731,7 +731,7 @@ internal class RoutineEngine(
 
     private fun patchRun(firingId: String, patch: (RoutineRun) -> RoutineRun) {
         val existing = loadRun(firingId) ?: return
-        executionContext.saveData(patch(existing))
+        sessionContext.saveData(patch(existing))
     }
 
     private fun RoutineRun.copyWith(
@@ -740,7 +740,7 @@ internal class RoutineEngine(
         actionOutcomes: String = this.actionOutcomes.get(),
         coalescedCount: Long = this.coalescedCount.get(),
     ): RoutineRun = RoutineRun.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         firingId = firingId.get(),
         routineId = routineId.get(),
         triggerInstantEpochMs = triggerInstantEpochMs.get(),
@@ -765,9 +765,9 @@ internal class RoutineEngine(
      */
     private fun suspendRoutine(routine: Routine, reason: String) {
         if (routine.state.get() == Routine.STATE_SUSPENDED) return
-        executionContext.saveData(
+        sessionContext.saveData(
             Routine.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 routineId = routine.routineId.get(),
                 name = routine.name.get(),
                 enabled = routine.enabled.get(),

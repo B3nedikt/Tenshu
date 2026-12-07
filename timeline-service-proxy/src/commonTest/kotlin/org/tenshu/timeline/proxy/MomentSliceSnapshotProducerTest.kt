@@ -43,7 +43,7 @@ class MomentSliceSnapshotProducerTest {
         record(proxy, "m-today-2", noon + 3_600_000)
         record(proxy, "m-yesterday", noon - millisPerDay)
 
-        val keys = producer.sliceKeys(proxy.executionContext, TimelineService.Relations.MOMENTS)
+        val keys = producer.sliceKeys(proxy.sessionContext, TimelineService.Relations.MOMENTS)
 
         assertEquals(
             listOf(day, dayBefore), keys,
@@ -57,7 +57,7 @@ class MomentSliceSnapshotProducerTest {
         record(proxy, "m1", noon)
         assertEquals(
             emptyList(),
-            producer.sliceKeys(proxy.executionContext, "tenshu/file/folder/files"),
+            producer.sliceKeys(proxy.sessionContext, "tenshu/file/folder/files"),
         )
     }
 
@@ -68,7 +68,7 @@ class MomentSliceSnapshotProducerTest {
         record(proxy, "m-yesterday", noon - millisPerDay)
 
         val slice = assertNotNull(
-            producer.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, day)
+            producer.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, day)
         )
         val entries = assertNotNull(MomentSliceEntry.decode(slice.entries))
 
@@ -92,7 +92,7 @@ class MomentSliceSnapshotProducerTest {
         record(proxy, "m-today", noon)
 
         val slice = assertNotNull(
-            producer.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, dayBefore)
+            producer.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, dayBefore)
         )
         assertEquals(0, slice.entryCount)
         assertContentEquals(emptyList(), MomentSliceEntry.decode(slice.entries))
@@ -108,7 +108,7 @@ class MomentSliceSnapshotProducerTest {
 
         val slice = assertNotNull(
             producer.encodeSlice(
-                proxy.executionContext, TimelineService.Relations.MOMENTS, "2019-01-01",
+                proxy.sessionContext, TimelineService.Relations.MOMENTS, "2019-01-01",
             ),
         )
         assertEquals(0, slice.entryCount)
@@ -127,11 +127,11 @@ class MomentSliceSnapshotProducerTest {
 
         // Today is wholly inside the window (an older day is in it too) and still encodes…
         assertNotNull(
-            tiny.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, day),
+            tiny.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, day),
         )
         // …but an older day is now unknowable rather than empty.
         assertNull(
-            tiny.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, "2026-08-04"),
+            tiny.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, "2026-08-04"),
         )
     }
 
@@ -146,7 +146,7 @@ class MomentSliceSnapshotProducerTest {
         val tiny = MomentSliceSnapshotProducer(recentWindow = 2)
 
         assertNull(
-            tiny.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, dayBefore),
+            tiny.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, dayBefore),
         )
     }
 
@@ -160,14 +160,14 @@ class MomentSliceSnapshotProducerTest {
         val tiny = MomentSliceSnapshotProducer(recentWindow = 2)
 
         val whole = assertNotNull(
-            tiny.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, dayBefore),
+            tiny.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, dayBefore),
             "exactly the window: the oldest day is whole and sealed",
         )
         assertEquals(1, whole.entryCount)
 
         record(proxy, "y-0", noon - millisPerDay - 3_600_000)
         assertNull(
-            tiny.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, dayBefore),
+            tiny.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, dayBefore),
             "one row more: the oldest day may be cut",
         )
     }
@@ -194,7 +194,7 @@ class MomentSliceSnapshotProducerTest {
         }
 
         val slice = assertNotNull(
-            producer.encodeSlice(proxy.executionContext, TimelineService.Relations.MOMENTS, day),
+            producer.encodeSlice(proxy.sessionContext, TimelineService.Relations.MOMENTS, day),
         )
         assertEquals(window, slice.entryCount)
         val envelope = RelationSliceSnapshot.encode(
@@ -217,14 +217,14 @@ class MomentSliceSnapshotProducerTest {
         val proxy = createTimelineProxy(backgroundScope)
 
         val seed = producer.bootstrapSliceKeys(
-            proxy.executionContext, TimelineService.Relations.MOMENTS,
+            proxy.sessionContext, TimelineService.Relations.MOMENTS,
         )
 
         assertEquals(2, seed.size, "a local day straddles two UTC buckets for most of the world")
         assertTrue(seed.all { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) })
         assertEquals(
             emptyList(),
-            producer.bootstrapSliceKeys(proxy.executionContext, "tenshu/file/folder/files"),
+            producer.bootstrapSliceKeys(proxy.sessionContext, "tenshu/file/folder/files"),
         )
     }
 
@@ -236,17 +236,17 @@ class MomentSliceSnapshotProducerTest {
         record(source, "m-1", noon)
         record(source, "m-2", noon + 3_600_000)
         val slice = assertNotNull(
-            producer.encodeSlice(source.executionContext, TimelineService.Relations.MOMENTS, day)
+            producer.encodeSlice(source.sessionContext, TimelineService.Relations.MOMENTS, day)
         )
 
         val joiner = createTimelineProxy(backgroundScope)
         val created = producer.applySlice(
-            joiner.executionContext, TimelineService.Relations.MOMENTS, day, slice.entries, isDeleted = { false },
+            joiner.sessionContext, TimelineService.Relations.MOMENTS, day, slice.entries, isDeleted = { false },
         )
 
         assertEquals(2, created)
         val rebuilt = assertNotNull(
-            producer.encodeSlice(joiner.executionContext, TimelineService.Relations.MOMENTS, day)
+            producer.encodeSlice(joiner.sessionContext, TimelineService.Relations.MOMENTS, day)
         )
         assertContentEquals(
             MomentSliceEntry.decode(slice.entries)!!.map { it.momentId }.sorted(),
@@ -278,7 +278,7 @@ class MomentSliceSnapshotProducerTest {
         store.reads = 0
 
         val created = producer.applySlice(
-            joiner.executionContext, TimelineService.Relations.MOMENTS, day,
+            joiner.sessionContext, TimelineService.Relations.MOMENTS, day,
             MomentSliceEntry.encode(entries), isDeleted = { false },
         )
 
@@ -337,12 +337,12 @@ class MomentSliceSnapshotProducerTest {
         assertEquals(
             0,
             producer.applySlice(
-                joiner.executionContext, TimelineService.Relations.MOMENTS, day, entries, isDeleted = { false },
+                joiner.sessionContext, TimelineService.Relations.MOMENTS, day, entries, isDeleted = { false },
             ),
             "the moment already existed, so nothing may be written",
         )
         val after = assertNotNull(
-            producer.encodeSlice(joiner.executionContext, TimelineService.Relations.MOMENTS, day)
+            producer.encodeSlice(joiner.sessionContext, TimelineService.Relations.MOMENTS, day)
         )
         val one = MomentSliceEntry.decode(after.entries)!!.single()
         assertEquals("Visit", one.title, "the real row's title, not the snapshot's claim")
@@ -355,7 +355,7 @@ class MomentSliceSnapshotProducerTest {
         assertEquals(
             0,
             producer.applySlice(
-                joiner.executionContext, TimelineService.Relations.MOMENTS, day, byteArrayOf(9, 9), isDeleted = { false },
+                joiner.sessionContext, TimelineService.Relations.MOMENTS, day, byteArrayOf(9, 9), isDeleted = { false },
             ),
         )
     }
@@ -366,7 +366,7 @@ class MomentSliceSnapshotProducerTest {
         assertEquals(
             0,
             producer.applySlice(
-                joiner.executionContext,
+                joiner.sessionContext,
                 "tenshu/file/folder/files",
                 "/",
                 MomentSliceEntry.encode(emptyList()), isDeleted = { false },
@@ -375,7 +375,7 @@ class MomentSliceSnapshotProducerTest {
     }
 
     private fun recordVisit(proxy: TestProxy, momentId: String, atMs: Long, title: String, placeId: String) =
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Moment.create(
                 context = proxy.tContext,
                 momentId = momentId,
@@ -389,7 +389,7 @@ class MomentSliceSnapshotProducerTest {
         )
 
     private fun record(proxy: TestProxy, momentId: String, atMs: Long) =
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Moment.create(
                 context = proxy.tContext,
                 momentId = momentId,

@@ -112,7 +112,7 @@ class ContactPhotoRowMaxSharedReplicaTest {
 
     private suspend fun importInto(store: SharedReplicaStore) {
         val harness = createContactProxy(FakeInviteRelay(), identityPhrase = "made-up phrase", objectStore = store, lock = store.databaseLock)
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         val service: ContactService = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -123,7 +123,7 @@ class ContactPhotoRowMaxSharedReplicaTest {
         val imported = service.importContact(card)
 
         assertIs<TResult.Success<*>>(imported, "the import: $imported")
-        val row = sources(harness.proxy.executionContext).single()
+        val row = sources(harness.proxy.sessionContext).single()
         assertTrue(row.rawVcard.get().length < 16 * 1024)
         assertEquals(FullCardRead.Ok(card), service.fullVcard(row.sourceKey.get(), row.rawVcard.get()))
     }
@@ -134,13 +134,13 @@ class ContactPhotoRowMaxSharedReplicaTest {
         // above mean something: without the move this store refuses the card.
         val store = sqliteStore()
         val harness = createContactProxy(FakeInviteRelay(), identityPhrase = "made-up phrase", objectStore = store, lock = store.databaseLock)
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
         assertFailsWith<RowTooLarge> {
             ctx.saveData(ContactSource.create(ctx.context, sourceKey = "vcard:legacy", personId = "p-1", rawVcard = card))
         }
     }
 
-    private fun sources(ctx: org.tenshu.core.common.proxy.ExecutionContext): List<ContactSource> {
+    private fun sources(ctx: org.tenshu.core.common.proxy.SessionContext): List<ContactSource> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(context = ctx.context, type = TList.ID, relationId = ContactService.Relations.SOURCES),
             isEntity = false,

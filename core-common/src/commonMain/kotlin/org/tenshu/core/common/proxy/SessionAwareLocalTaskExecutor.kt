@@ -17,9 +17,9 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * In-process task executor that survives a proxy teardown.
  *
  * The in-process client (Control's own UI over `LocalClientConnection`) used to
- * capture its session's [ExecutionContext] once, lazily, for the process
+ * capture its session's [SessionContext] once, lazily, for the process
  * lifetime. That pins a *quiesced* session when the proxy is torn down while
- * the process lives on — on a host without a system session, a service teardown
+ * the process lives on — a service teardown that names no session to keep
  * (`ClientRegistry.quiesceSessionsAndJoin`) quiesces every session, cancelling
  * every `sessionScope` including the local one. From
  * then on each op died with a CancellationException that upstream coroutine
@@ -29,7 +29,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * gives the local client the same recovery.
  *
  * [executor] re-resolves the session through [sessionProvider] (normally
- * `ClientRegistry.getExecutionContext(clientId)` — a quiesced-and-drained
+ * `ClientRegistry.getSessionContext(clientId)` — a quiesced-and-drained
  * registry mints a fresh, `init()`-ed session) whenever the cached context's
  * `sessionScope` is no longer active. [onSessionAdopted] fires once per
  * *distinct* adopted context so the caller can re-wire per-session plumbing
@@ -38,7 +38,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * After a *final* shutdown (`ClientRegistry.shutdownAndJoin` — process/test
  * exit) the registry refuses new sessions; the rebuild then falls back to the
  * dead cached executor, whose ops fail as contained typed failures via
- * `ExecutionContext.execute`'s dead-scope guard. No resurrection of background
+ * `SessionContext.execute`'s dead-scope guard. No resurrection of background
  * loops against a dropped DI world.
  *
  * Lock-free: the cached session rides an [AtomicReference] CAS loop. Two
@@ -48,8 +48,8 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  */
 @OptIn(ExperimentalAtomicApi::class)
 class SessionAwareLocalTaskExecutor(
-    private val sessionProvider: () -> ExecutionContext,
-    private val onSessionAdopted: (ExecutionContext) -> Unit = {},
+    private val sessionProvider: () -> SessionContext,
+    private val onSessionAdopted: (SessionContext) -> Unit = {},
     /**
      * The context a failure is built in when there is no session to build it in: set, a session
      * lookup the store refused for now ([RetryableStoreRefusal]) is answered as a typed
@@ -59,7 +59,7 @@ class SessionAwareLocalTaskExecutor(
     private val failureContext: TContext? = null,
 ) : CancellableLocalTaskExecutor, CancellableReadTaskExecutor {
 
-    private class Session(val context: ExecutionContext, val executor: LocalTaskExecutor)
+    private class Session(val context: SessionContext, val executor: LocalTaskExecutor)
 
     private val current = AtomicReference<Session?>(null)
 
@@ -95,16 +95,15 @@ class SessionAwareLocalTaskExecutor(
      * Runs [run] on the session's executor, answering a session lookup the store refused for now
      * as a failure.
      *
-     * ⚠⚠ On a host that mints a system session, every lookup throws for as long as the store
-     * refuses that session's initialisation (`ClientRegistry.systemContext`), not only the first.
+     * ⚠⚠ Every lookup throws for as long as the store refuses the proxy's initialisation
+     * (`ClientRegistry`'s `proxyInitialization`), not only the first.
      * An op's contract is a [TResult]; a throw out of the lookup reaches callers that never
      * expected one, and on iOS a Kotlin throw that crosses into Swift through a function not
      * bridged as throwing ends the process. The refusal is the store's "not now", so it is
      * answered as the op itself would have answered it had the access been refused inside it:
      * an internal error, and the caller's next call asks again.
      *
-     * ⚠ Only that refusal. A fenced store's throw (one per session mint, the first caller's) and
-     * a system initialisation that failed for good still escape, as before.
+     * ⚠ Only that refusal. A proxy initialisation that failed for good still escapes, as before.
      */
     private inline fun answering(run: (LocalTaskExecutor) -> TResult<Data>): TResult<Data> {
         val executor = try {

@@ -15,7 +15,7 @@ internal const val TEST_RELAY_SINK_URL = "http://localhost:9"
 // Why this is load-bearing: the runtime can boot already sync-enabled. A prior
 // run leaves a `RECOVERY_PHRASE` in IndexedDB (Realm.create persists it), so
 // `SyncManagerImpl`'s constructor auto-loads it and `isEnabled()` flips true with
-// no `configure()` having run. The first executionContext build then starts the
+// no `configure()` having run. The first sessionContext build then starts the
 // `SyncScheduler`, whose first tick dispatches a relay op and bakes in whatever
 // URL is current. `JsRuntime.configure(...)` rejects a *later* URL change, so if
 // that first construction wins the default, RealmTest's `configure(localhost:9)`

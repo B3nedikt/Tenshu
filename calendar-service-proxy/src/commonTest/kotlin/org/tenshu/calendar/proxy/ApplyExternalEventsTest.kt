@@ -51,7 +51,7 @@ class ApplyExternalEventsTest {
         environmentFor(proxy).getService(CalendarService.ID)
 
     private fun event(proxy: TestProxy, id: String, endLocal: String = "2026-07-01T09:30") = Event.create(
-        context = proxy.executionContext.context,
+        context = proxy.sessionContext.context,
         eventId = id,
         calendarId = "copy",
         title = "Standup",
@@ -66,7 +66,7 @@ class ApplyExternalEventsTest {
         val proxy = createCalendarProxy(backgroundScope)
         service(proxy).saveCalendar("copy", "Work", 0x4285F4)
         val client = serializingClientOf(proxy)
-        val context = proxy.executionContext.context
+        val context = proxy.sessionContext.context
 
         val first = client.calendarService.applyExternalEvents(
             events = listOf(event(proxy, "copy~a"), event(proxy, "copy~b")),
@@ -86,7 +86,7 @@ class ApplyExternalEventsTest {
         assertEquals(2L, (first as TResult.Success).value?.get(), "both events were new")
         assertEquals("copy", proxy.event("copy~a")?.calendarId?.get())
         assertEquals("Standup (late)", proxy.override("copy~a", "2026-07-08T09:00")?.title?.get())
-        assertEquals(listOf(10L), proxy.executionContext.allReminders().map { it.minutesBefore.get() })
+        assertEquals(listOf(10L), proxy.sessionContext.allReminders().map { it.minutesBefore.get() })
 
         val again = client.calendarService.applyExternalEvents(events = listOf(event(proxy, "copy~a")))
         assertEquals(0L, (again as TResult.Success).value?.get(), "a re-copy adds nothing new")
@@ -100,14 +100,14 @@ class ApplyExternalEventsTest {
         service.saveCalendar("copy", "Work", 0x4285F4)
         service.saveReminder("copy~a", 30)          // the source no longer has this one
         service.saveReminder("someone-else", 15)    // not in the batch: untouchable
-        val context = proxy.executionContext.context
+        val context = proxy.sessionContext.context
 
         service.applyExternalEvents(
             events = listOf(event(proxy, "copy~a")),
             reminders = listOf(Reminder.create(context, "copy~a", 10)),
         )
 
-        val byEvent = proxy.executionContext.allReminders()
+        val byEvent = proxy.sessionContext.allReminders()
             .groupBy({ it.eventId.get() }, { it.minutesBefore.get() })
         assertEquals(listOf(10L), byEvent["copy~a"])
         assertEquals(listOf(15L), byEvent["someone-else"])
@@ -124,17 +124,17 @@ class ApplyExternalEventsTest {
         service.saveCalendar("copy", "Work", 0x4285F4)
         service.saveReminder("copy~a", 10)
         service.setReminderState(Reminder.idFor("copy~a", 10), "2026-07-01T09:00", dismissed = true)
-        val context = proxy.executionContext.context
+        val context = proxy.sessionContext.context
 
         service.applyExternalEvents(
             events = listOf(event(proxy, "copy~a")),
             reminders = listOf(Reminder.create(context, "copy~a", 10)),
         )
 
-        assertEquals(1, proxy.executionContext.allReminderStates().size)
+        assertEquals(1, proxy.sessionContext.allReminderStates().size)
         assertEquals(
             listOf(Reminder.idFor("copy~a", 10)),
-            proxy.executionContext.allReminders().map { it.reminderId.get() },
+            proxy.sessionContext.allReminders().map { it.reminderId.get() },
         )
     }
 
@@ -155,7 +155,7 @@ class ApplyExternalEventsTest {
     fun overrides_are_set_for_the_events_in_the_batch_and_nobody_else() = runTest {
         val proxy = createCalendarProxy(backgroundScope)
         val service = service(proxy)
-        val context = proxy.executionContext.context
+        val context = proxy.sessionContext.context
         fun moved(eventId: String, day: Int) = EventOverride.create(
             context = context,
             eventId = eventId,
@@ -193,7 +193,7 @@ class ApplyExternalEventsTest {
         service.applyExternalEvents(
             events = listOf(
                 Event.create(
-                    context = proxy.executionContext.context,
+                    context = proxy.sessionContext.context,
                     eventId = "mirror-1-cal~a",
                     calendarId = "mirror-1-cal",
                     title = "Standup",
@@ -203,19 +203,19 @@ class ApplyExternalEventsTest {
             )
         )
 
-        val stored = proxy.executionContext.allMirrors().single()
+        val stored = proxy.sessionContext.allMirrors().single()
         assertEquals("device-a", stored.deviceId.get())
         assertEquals(true, stored.remindersEnabled.get())
         assertEquals(
             mapOf("mirror-1@device-a" to 42L, "mirror-1@device-b" to 7L),
-            proxy.executionContext.allMirrorStamps().associate { it.stampId.get() to it.lastRefreshedEpochMs.get() },
+            proxy.sessionContext.allMirrorStamps().associate { it.stampId.get() to it.lastRefreshedEpochMs.get() },
             "one stamp row per device, never a field of the mirror row (P2-a)",
         )
 
         service.deleteCalendarMirror("mirror-1")
 
-        assertEquals(emptyList(), proxy.executionContext.allMirrors())
-        assertEquals(emptyList(), proxy.executionContext.allMirrorStamps(), "the stamps go with the mirror")
+        assertEquals(emptyList(), proxy.sessionContext.allMirrors())
+        assertEquals(emptyList(), proxy.sessionContext.allMirrorStamps(), "the stamps go with the mirror")
         assertNotNull(proxy.event("mirror-1-cal~a"), "stopping the sync keeps the events")
     }
 
@@ -231,7 +231,7 @@ class ApplyExternalEventsTest {
 
         service.deleteCalendar("mirror-1-cal")
 
-        assertEquals(emptyList(), proxy.executionContext.allMirrors())
+        assertEquals(emptyList(), proxy.sessionContext.allMirrors())
     }
 
     private fun serializingClientOf(testProxy: TestProxy): DefaultTenshuClient {

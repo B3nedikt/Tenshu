@@ -143,7 +143,7 @@ class StreamRegistryConcurrentRegistrationTest {
 
     // --- fixture ---
 
-    private class Harness(val registry: StreamRegistry, val ec: ExecutionContext, val db: ThreadSafeDatabase, val connection: RecordingConnection)
+    private class Harness(val registry: StreamRegistry, val ec: SessionContext, val db: ThreadSafeDatabase, val connection: RecordingConnection)
 
     private fun harness(): Harness {
         val schemaRegistry = createCoreTestRegistry()
@@ -151,7 +151,7 @@ class StreamRegistryConcurrentRegistrationTest {
         val db = ThreadSafeDatabase()
         val registry = StreamRegistry()
         val connection = RecordingConnection()
-        val ec = ExecutionContext(
+        val ec = SessionContext(
             context = tContext,
             database = db,
             traitResolver = tContext.traitResolver(),

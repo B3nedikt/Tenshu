@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * Phase B1 of `docs/tracks/track-b-control-data.md` (proposal §3.1): `RealmData` is a fieldless
+ * Phase 1 of `docs/proposals/core-realm-data.md` (§3.1): `RealmData` is a fieldless
  * marker whose only structural assertion is the creation-timestamp value requirement the Data
  * section sorts by (§2.6 / §8). Display metadata is the consumer's, not the trait's.
  */

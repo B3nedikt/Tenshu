@@ -33,11 +33,11 @@ class TraverseOperationTest {
         val proxy = createFileProxy(backgroundScope)
         val ctx = proxy.tContext
 
-        suspend fun createFolder(path: String) = proxy.executionContext.executeAsync<Data>(
+        suspend fun createFolder(path: String) = proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID, caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString(ctx))
         )
-        suspend fun upload(parent: String, name: String) = proxy.executionContext.executeAsync<Data>(
+        suspend fun upload(parent: String, name: String) = proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID, caller = null,
             params = mapOf(
                 UploadFile.Params.PARENT_PATH to parent.toTString(ctx),
@@ -53,7 +53,7 @@ class TraverseOperationTest {
 
         // root.files as the caller
         val rootDataId = DataId.StringDataId.create(context = ctx, type = File.ID, keyValue = "/")
-        val rootFiles = proxy.executionContext.getArrayData(
+        val rootFiles = proxy.sessionContext.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.EntityFieldDataId.create(
                     context = ctx,
@@ -66,7 +66,7 @@ class TraverseOperationTest {
             )
         )
 
-        val result = proxy.executionContext.execute<Data>(
+        val result = proxy.sessionContext.execute<Data>(
             operationId = Traverse.ID,
             caller = rootFiles,
             params = null,

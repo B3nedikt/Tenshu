@@ -3,7 +3,7 @@ package org.tenshu.mail.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -38,7 +38,7 @@ internal class SendMailMessageImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -46,35 +46,35 @@ internal class SendMailMessageImplementation(
     ): T {
         val param = SendMailMessage.Params.MESSAGE_ID
         val messageId = params.read<TString>(param).get()
-        val message = executionContext.requireMailMessage(messageId, param)
+        val message = sessionContext.requireMailMessage(messageId, param)
 
         // Already sent: a second tap on Send is not an error, and changes nothing.
         if (message.isOwn && !message.isUnsentDraft) return null as T
         if (!message.isUnsentDraft || message.folder.get() != MailFolder.DRAFTS) {
-            throw executionContext.invalid(param, InvalidParameter.Reasons.BAD_FORMAT)
+            throw sessionContext.invalid(param, InvalidParameter.Reasons.BAD_FORMAT)
         }
 
         // ⚠ M0 delivers only to contacts named as TO. Cc, Bcc, Reply-To and internet addresses are
         // refused, not dropped: a send that silently left someone off would be worse than none.
         val parties = message.parties()
-        if (parties.isEmpty()) throw executionContext.invalid(param, InvalidParameter.Reasons.EMPTY)
+        if (parties.isEmpty()) throw sessionContext.invalid(param, InvalidParameter.Reasons.EMPTY)
         if (parties.any { it.role != MailParty.Role.TO || it.fingerprint.isEmpty() }) {
-            throw executionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
+            throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
         val recipients = parties.map { it.fingerprint }.distinct()
-        val contacts = MailContactDirectory(executionContext)
+        val contacts = MailContactDirectory(sessionContext)
         if (recipients.any { contacts.byFingerprint(it) == null }) {
-            throw executionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
+            throw sessionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
         }
 
         // ⚠⚠ Every attachment the draft names, or none: a set that has not finished syncing to
         // this device is refused here rather than sent short.
-        val attachments = executionContext.completeAttachmentsOf(message)
-            ?: throw executionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
+        val attachments = sessionContext.completeAttachmentsOf(message)
+            ?: throw sessionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
         if (attachments.size > MailAttachment.MAX_PER_MESSAGE ||
             attachments.sumOf { it.sizeBytes.get() } > MailAttachment.MAX_BYTES_PER_MESSAGE
         ) {
-            throw executionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
+            throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
 
         val now = components.nowEpochMs()
@@ -82,7 +82,7 @@ internal class SendMailMessageImplementation(
         val sentAt = maxOf(now, 1L)
         val values = message.values()
         val sent = MailMessage.create(
-            executionContext.context,
+            sessionContext.context,
             values.copy(
                 sentAtEpochMs = sentAt,
                 folder = MailFolder.SENT,
@@ -90,23 +90,23 @@ internal class SendMailMessageImplementation(
             ),
         )
         if (!sent.toEnvelope(attachments).fitsInOneMessage()) {
-            throw executionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
+            throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
 
         for (recipient in recipients) {
-            executionContext.saveData(
+            sessionContext.saveData(
                 MailOutboxEntry.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     messageId = messageId,
                     recipientFingerprint = recipient,
                     queuedAtEpochMs = now,
                 )
             )
         }
-        executionContext.saveData(sent)
+        sessionContext.saveData(sent)
         // The content is fixed now, so no other version of it can win a merge any more: the
         // attachment sets earlier edits left behind go, with the bytes only they named.
-        executionContext.removeAttachmentRowsExcept(messageId, keep = attachments, components)
+        sessionContext.removeAttachmentRowsExcept(messageId, keep = attachments, components)
         return null as T
     }
 }
@@ -118,17 +118,17 @@ internal class SyncMailImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         fun result(send: MailOutboxFlush.Tally, collect: MailCollector.Tally, attachmentsFetched: Int = 0): T = MailSyncResult.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             delivered = send.delivered,
             // Counted from the store, after the run: what is owed now, whatever happened above.
-            pending = executionContext.outboxEntries().count { it.state.get() == MailOutboxEntry.State.PENDING },
+            pending = sessionContext.outboxEntries().count { it.state.get() == MailOutboxEntry.State.PENDING },
             failed = send.failed,
             received = collect.received,
             rejected = collect.rejected,
@@ -152,11 +152,11 @@ internal class SyncMailImplementation(
         try {
             // ⚠ Independent halves: a device that cannot send (no credential, or offline for the
             // post) still collects.
-            val send = MailOutboxFlush(executionContext, components, transport, keyPair).run()
-            val collect = MailCollector(executionContext, components, transport, keyPair).run()
+            val send = MailOutboxFlush(sessionContext, components, transport, keyPair).run()
+            val collect = MailCollector(sessionContext, components, transport, keyPair).run()
             // After collecting, so the attachments of mail that arrived in this run are fetched in it.
-            val fetch = components.attachmentTransfer(executionContext, transport)?.fetchPending()
-            executionContext.removeSupersededAttachmentRows(components)
+            val fetch = components.attachmentTransfer(sessionContext, transport)?.fetchPending()
+            sessionContext.removeSupersededAttachmentRows(components)
             return result(send, collect, fetch?.fetched ?: 0)
         } finally {
             exchange?.unlock()

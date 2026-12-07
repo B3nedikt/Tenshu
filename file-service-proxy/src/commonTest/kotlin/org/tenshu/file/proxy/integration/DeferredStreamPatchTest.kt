@@ -19,7 +19,7 @@ import org.tenshu.core.common.impl.reference.DynamicPropertyTypeReferenceDto
 import org.tenshu.core.common.module.dynamicPropertyRelation
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.PendingDeferredProperty
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -74,7 +74,7 @@ class DeferredStreamPatchTest {
         val sinceBaseline: Int get() = invocations - baseline
 
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -100,7 +100,7 @@ class DeferredStreamPatchTest {
         val emissions = mutableListOf<Data>()
 
         suspend fun uploadFile(name: String) {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 UploadFile.ID, null, mapOf(
                     UploadFile.Params.PARENT_PATH to FOLDER.toTString(context),
                     UploadFile.Params.FILE_NAME to name.toTString(context),
@@ -184,7 +184,7 @@ class DeferredStreamPatchTest {
             }
         )
         val h = Harness(testProxy, resolver)
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             CreateFolder.ID,
             null,
             mapOf(CreateFolder.Params.PATH to FOLDER.toTString(h.context))
@@ -199,7 +199,7 @@ class DeferredStreamPatchTest {
     fun deferredPropertyPatchesRowAfterInitialEmission() = runTest {
         val h = harness(backgroundScope)
 
-        h.testProxy.executionContext.setDatabaseListener(1L, h.folderFilesRef(), h.selectStack())
+        h.testProxy.sessionContext.setDatabaseListener(1L, h.folderFilesRef(), h.selectStack())
 
         // Initial emission: the row carries the marker — the resolver was NOT paid inline.
         assertTrue(h.emissions.isNotEmpty(), "initial emission expected")
@@ -227,7 +227,7 @@ class DeferredStreamPatchTest {
     fun failedResolutionSettlesRowWithoutProperty() = runTest {
         val h = harness(backgroundScope) { error("resolver exploded") }
 
-        h.testProxy.executionContext.setDatabaseListener(2L, h.folderFilesRef(), h.selectStack())
+        h.testProxy.sessionContext.setDatabaseListener(2L, h.folderFilesRef(), h.selectStack())
 
         // Q1: the patch drops the property key — row settles, stream stays alive.
         waitFor {
@@ -247,7 +247,7 @@ class DeferredStreamPatchTest {
     fun signalOnlyStreamSchedulesNoDeferredResolutions() = runTest {
         val h = harness(backgroundScope)
 
-        h.testProxy.executionContext.setDatabaseListener(
+        h.testProxy.sessionContext.setDatabaseListener(
             3L, h.folderFilesRef(), h.selectStack(), signalOnly = true
         )
 
@@ -260,9 +260,9 @@ class DeferredStreamPatchTest {
     fun removeDatabaseListenerCancelsQueuedResolutions() = runTest {
         val h = harness(backgroundScope)
 
-        h.testProxy.executionContext.setDatabaseListener(4L, h.folderFilesRef(), h.selectStack())
+        h.testProxy.sessionContext.setDatabaseListener(4L, h.folderFilesRef(), h.selectStack())
         // Cancel before the queued patch coroutine gets scheduled.
-        h.testProxy.executionContext.removeDatabaseListener(4L)
+        h.testProxy.sessionContext.removeDatabaseListener(4L)
 
         delay(200)
         assertEquals(0, h.resolver.sinceBaseline, "queued resolutions must be cancelled with the stream")
@@ -273,7 +273,7 @@ class DeferredStreamPatchTest {
     fun arrayChangeReprojectsAndRepatches() = runTest {
         val h = harness(backgroundScope)
 
-        h.testProxy.executionContext.setDatabaseListener(5L, h.folderFilesRef(), h.selectStack())
+        h.testProxy.sessionContext.setDatabaseListener(5L, h.folderFilesRef(), h.selectStack())
         waitFor {
             h.emissions.size >= 2 && h.entitiesOf(h.emissions.last()).any {
                 h.propertyOf(it) is TByteArray

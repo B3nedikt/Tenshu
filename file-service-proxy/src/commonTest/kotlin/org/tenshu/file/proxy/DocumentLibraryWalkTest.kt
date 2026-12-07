@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class DocumentLibraryWalkTest {
 
     private fun serviceOf(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -59,7 +59,7 @@ class DocumentLibraryWalkTest {
         service.upload("/", "top.txt")
         service.upload("/Notes", "nested.md")
 
-        val walk = proxy.executionContext.walkDocumentLibrary(isText)
+        val walk = proxy.sessionContext.walkDocumentLibrary(isText)
 
         assertEquals(listOf("/Notes/nested.md", "/top.txt"), walk.files.map { it.path }.sorted())
         assertTrue(walk.files.all { !it.contentId.isNullOrEmpty() }, "an uploaded file carries a content id")
@@ -76,7 +76,7 @@ class DocumentLibraryWalkTest {
         service.upload("/", "kept.txt")
         service.upload("/Trash", "deleted.txt")
 
-        val walk = proxy.executionContext.walkDocumentLibrary(isText)
+        val walk = proxy.sessionContext.walkDocumentLibrary(isText)
 
         assertEquals(listOf("/kept.txt"), walk.files.map { it.path })
         assertTrue(walk.complete, "skipping the trash is a decision, not a gap")
@@ -91,10 +91,10 @@ class DocumentLibraryWalkTest {
         service.upload("/", "photo.jpg")
         service.upload("/", "report.pdf")
 
-        assertEquals(listOf("/notes.txt"), proxy.executionContext.walkDocumentLibrary(isText).files.map { it.path })
+        assertEquals(listOf("/notes.txt"), proxy.sessionContext.walkDocumentLibrary(isText).files.map { it.path })
         assertEquals(
             listOf("/report.pdf"),
-            proxy.executionContext.walkDocumentLibrary { it.endsWith(".pdf") }.files.map { it.path },
+            proxy.sessionContext.walkDocumentLibrary { it.endsWith(".pdf") }.files.map { it.path },
         )
     }
 
@@ -104,12 +104,12 @@ class DocumentLibraryWalkTest {
         val proxy = createFileProxy(backgroundScope)
         val service = serviceOf(proxy)
         service.upload("/", "kept.txt")
-        assertTrue(proxy.executionContext.walkDocumentLibrary(isText).complete, "precondition")
+        assertTrue(proxy.sessionContext.walkDocumentLibrary(isText).complete, "precondition")
 
-        proxy.executionContext.database.deleteData(
+        proxy.sessionContext.database.deleteData(
             DataId.StringDataId.create(context = proxy.tContext, type = File.ID, keyValue = "/"),
         )
-        val walk = proxy.executionContext.walkDocumentLibrary(isText)
+        val walk = proxy.sessionContext.walkDocumentLibrary(isText)
 
         assertEquals(emptyList(), walk.files)
         assertFalse(walk.complete)
@@ -128,7 +128,7 @@ class DocumentLibraryWalkTest {
         service.upload("/", "photo.jpg")
         service.upload("/Trash", "deleted.jpg")
 
-        val images = proxy.executionContext.walkImageLibrary()
+        val images = proxy.sessionContext.walkImageLibrary()
 
         assertEquals(listOf("/photo.jpg"), images.paths)
         assertTrue(images.complete)
@@ -141,12 +141,12 @@ class DocumentLibraryWalkTest {
         service.defaultFileSystem.createFolder("/Trash")
         service.upload("/", "kept.txt")
         service.upload("/Trash", "deleted.txt")
-        val walked = proxy.executionContext.walkDocumentLibrary(isText).files.single()
+        val walked = proxy.sessionContext.walkDocumentLibrary(isText).files.single()
 
-        val live = proxy.executionContext.liveContentIdsAt(listOf("/kept.txt", "/Trash/deleted.txt", "/never-existed.txt"))
+        val live = proxy.sessionContext.liveContentIdsAt(listOf("/kept.txt", "/Trash/deleted.txt", "/never-existed.txt"))
 
         assertEquals(mapOf("/kept.txt" to walked.contentId), live)
-        assertEquals(emptyMap(), proxy.executionContext.liveContentIdsAt(emptyList()))
+        assertEquals(emptyMap(), proxy.sessionContext.liveContentIdsAt(emptyList()))
     }
 
     /**
@@ -159,15 +159,15 @@ class DocumentLibraryWalkTest {
         val proxy = createFileProxy(backgroundScope)
         val service = serviceOf(proxy)
         service.upload("/", "notes.txt", "first".encodeToByteArray())
-        val before = assertNotNull(proxy.executionContext.liveContentIdsAt(listOf("/notes.txt"))["/notes.txt"])
+        val before = assertNotNull(proxy.sessionContext.liveContentIdsAt(listOf("/notes.txt"))["/notes.txt"])
 
         assertTrue(
             service.defaultFileSystem.replaceFile("/", "notes.txt", "second, and different".encodeToByteArray()) is TResult.Success,
         )
-        val after = assertNotNull(proxy.executionContext.liveContentIdsAt(listOf("/notes.txt"))["/notes.txt"])
+        val after = assertNotNull(proxy.sessionContext.liveContentIdsAt(listOf("/notes.txt"))["/notes.txt"])
 
         assertNotEquals(before, after)
-        assertTrue("/notes.txt" in proxy.executionContext.livePathsAmong(listOf("/notes.txt")), "the path itself stayed live")
+        assertTrue("/notes.txt" in proxy.sessionContext.livePathsAmong(listOf("/notes.txt")), "the path itself stayed live")
     }
 
     /** ⚠⚠ A store that cannot answer throws: "no row" from a store mid-wipe is not "all dead". */
@@ -176,10 +176,10 @@ class DocumentLibraryWalkTest {
         val proxy = createFileProxy(backgroundScope)
         val service = serviceOf(proxy)
         service.upload("/", "kept.txt")
-        proxy.executionContext.database.deleteData(
+        proxy.sessionContext.database.deleteData(
             DataId.StringDataId.create(context = proxy.tContext, type = File.ID, keyValue = "/"),
         )
 
-        assertFailsWith<LivenessUnanswered> { proxy.executionContext.liveContentIdsAt(listOf("/kept.txt")) }
+        assertFailsWith<LivenessUnanswered> { proxy.sessionContext.liveContentIdsAt(listOf("/kept.txt")) }
     }
 }

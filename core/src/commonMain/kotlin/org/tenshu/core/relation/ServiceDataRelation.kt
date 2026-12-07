@@ -16,7 +16,7 @@ import org.tenshu.core.schema.reference
  * - Collection case: `type = TList.typeOf(Notification.Schema)`, `dataId = null`
  *   resolves to an `ArrayDatabaseReference` keyed by relation id.
  *
- * Resolution: `ExecutionContext.resolveServiceData(service, ref)` (where `ref`
+ * Resolution: `SessionContext.resolveServiceData(service, ref)` (where `ref`
  * is the registered `EntityReference` / `EntityListReference`).
  *
  * This is the explicit-endpoint kind of [Relation]: [from] is the binding's

@@ -1,7 +1,7 @@
 package org.tenshu.mail.proxy.impl
 
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.util.toHexLower
 import org.tenshu.core.entity.DataId
@@ -56,11 +56,11 @@ internal fun MailMessage.toEnvelope(attachments: List<MailAttachment> = emptyLis
     },
 )
 
-internal fun ExecutionContext.outboxEntries(): List<MailOutboxEntry> =
+internal fun SessionContext.outboxEntries(): List<MailOutboxEntry> =
     (database.getArrayData(relationReference(MailService.Relations.OUTBOX))?.toList() ?: emptyList())
         .filterIsInstance<MailOutboxEntry>()
 
-internal fun ExecutionContext.outboxEntryDataId(entryId: String): DataId =
+internal fun SessionContext.outboxEntryDataId(entryId: String): DataId =
     DataId.StringDataId.create(context = context, type = MailOutboxEntry.ID, keyValue = entryId)
 
 /**
@@ -76,25 +76,25 @@ internal fun ExecutionContext.outboxEntryDataId(entryId: String): DataId =
  * with a session, which may not have the bytes, can deliver. It never stops at the first entry.
  */
 internal class MailOutboxFlush(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val components: MailProxyComponents,
     private val transport: MailTransport,
     private val keyPair: SyncCryptoManager.KeyPair,
 ) {
     class Tally(var delivered: Int = 0, var failed: Int = 0, var outcome: String = MailSyncResult.Outcome.COMPLETE)
 
-    private val attachmentTransfer = components.attachmentTransfer(executionContext, transport)
+    private val attachmentTransfer = components.attachmentTransfer(sessionContext, transport)
 
     suspend fun run(): Tally {
         val tally = Tally()
-        val contacts = MailContactDirectory(executionContext)
+        val contacts = MailContactDirectory(sessionContext)
         // Whether this device has a sending credential; asked once, at the first copy that is owed.
         var canPost: Boolean? = null
 
-        for (entry in executionContext.outboxEntries()) {
+        for (entry in sessionContext.outboxEntries()) {
             if (entry.state.get() != MailOutboxEntry.State.PENDING) continue
             val recipient = entry.recipientFingerprint.get()
-            val message = executionContext.mailMessageById(entry.messageId.get())
+            val message = sessionContext.mailMessageById(entry.messageId.get())
 
             // The message was deleted before it went out, or this recipient was taken off it:
             // nothing is owed any more.
@@ -131,7 +131,7 @@ internal class MailOutboxFlush(
             // or the relay refused, and the next run tries again. ⚠⚠ Never posted with a short
             // set: each recipient's copy is built here, one run or one device apart, and they
             // must all be the same.
-            val attachments = executionContext.completeAttachmentsOf(message)
+            val attachments = sessionContext.completeAttachmentsOf(message)
             val uploaded = when {
                 attachments == null -> null
                 attachments.isEmpty() -> emptyList()
@@ -198,16 +198,16 @@ internal class MailOutboxFlush(
     }
 
     private fun drop(entry: MailOutboxEntry) {
-        val dataId = executionContext.outboxEntryDataId(entry.entryId.get())
-        executionContext.deleteData(dataId)
+        val dataId = sessionContext.outboxEntryDataId(entry.entryId.get())
+        sessionContext.deleteData(dataId)
         // Another device holds this entry too, and would otherwise post the copy again.
         components.tombstoneEmitter?.emit(targetEntityId = dataId, targetEntityType = MailOutboxEntry.ID)
     }
 
     private fun giveUp(entry: MailOutboxEntry, failure: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             MailOutboxEntry.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 messageId = entry.messageId.get(),
                 recipientFingerprint = entry.recipientFingerprint.get(),
                 queuedAtEpochMs = entry.queuedAtEpochMs.get(),
@@ -226,7 +226,7 @@ internal class MailOutboxFlush(
  * other order would lose mail to a crash in between.
  */
 internal class MailCollector(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val components: MailProxyComponents,
     private val transport: MailTransport,
     private val keyPair: SyncCryptoManager.KeyPair,
@@ -240,7 +240,7 @@ internal class MailCollector(
 
     suspend fun run(): Tally {
         val tally = Tally()
-        for (contact in MailContactDirectory(executionContext).mailable()) {
+        for (contact in MailContactDirectory(sessionContext).mailable()) {
             try {
                 collectFrom(contact, tally)
             } catch (e: MailRelayException) {
@@ -307,7 +307,7 @@ internal class MailCollector(
         // ⚠⚠ Already here: leave it exactly as it is. The server replaying a message, or this
         // device collecting one a second time, must not put a message the user has filed back in
         // the inbox. (The same message collected by *another* device is `MailMessageMerger`'s job.)
-        if (executionContext.mailMessageById(messageId) != null) return false
+        if (sessionContext.mailMessageById(messageId) != null) return false
 
         val now = components.nowEpochMs()
         // The sender's clock is the sender's word; a time in the future would pin the message to
@@ -320,9 +320,9 @@ internal class MailCollector(
         val contentId =
             if (envelope.attachments.isEmpty()) "" else receivedAttachmentContentId(messageId, envelope.attachments)
         envelope.attachments.forEachIndexed { position, attachment ->
-            executionContext.saveData(
+            sessionContext.saveData(
                 MailAttachment.create(
-                    executionContext.context,
+                    sessionContext.context,
                     MailAttachmentValues(
                         messageId = messageId,
                         contentId = contentId,
@@ -339,9 +339,9 @@ internal class MailCollector(
                 )
             )
         }
-        executionContext.saveData(
+        sessionContext.saveData(
             MailMessage.create(
-                executionContext.context,
+                sessionContext.context,
                 MailMessageValues(
                     messageId = messageId,
                     threadId = envelope.thread.ifBlank { envelope.id },
@@ -377,10 +377,10 @@ internal class MailCollector(
 
 /** The transfer for this run, or `null` on a host with no file store or no share plane configured. */
 internal fun MailProxyComponents.attachmentTransfer(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     transport: MailTransport,
 ): MailAttachmentTransfer? {
     val store = attachments ?: return null
     val transit = store.transit ?: return null
-    return MailAttachmentTransfer(executionContext, store, transit, transport.cryptoManager, nowEpochMs)
+    return MailAttachmentTransfer(sessionContext, store, transit, transport.cryptoManager, nowEpochMs)
 }

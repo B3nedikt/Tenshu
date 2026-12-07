@@ -8,7 +8,7 @@ import org.tenshu.core.NotFoundError
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -38,13 +38,13 @@ internal class ReadmitDeviceImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
-        val ctx = executionContext.context
+        val ctx = sessionContext.context
         val deviceId: String = params.read<TString>(ReadmitDevice.Params.DEVICE_ID).get()
         val registrar = RealmRegistrar(syncManager, cryptoManager, relay)
 
@@ -74,7 +74,7 @@ internal class ReadmitDeviceImplementation(
         // `publicKey` is the thing being admitted, and only the row carries it. This also means a
         // **revoked** device cannot be readmitted — revocation deletes the row — which is the
         // property that keeps this from being a one-tap undo of a deliberate removal.
-        val device = executionContext.database.getData(
+        val device = sessionContext.database.getData(
             DataId.StringDataId.create(ctx, Device.ID, deviceId),
         ) as? Device
             ?: throw TenshuException(

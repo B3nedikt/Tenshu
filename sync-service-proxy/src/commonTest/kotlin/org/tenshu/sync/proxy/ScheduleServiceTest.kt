@@ -11,7 +11,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -57,7 +57,7 @@ class ScheduleServiceTest {
 
     private class RecordingOp(val counter: IntArray) : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -105,31 +105,31 @@ class ScheduleServiceTest {
 
     private fun TestProxy.specs() = Triple(
         ScheduleSpec.create(
-            executionContext.context,
+            sessionContext.context,
             kind = ScheduleSpec.KIND_PERIODIC,
             minPeriodMs = 10
         ),
-        ConstraintSpec.create(executionContext.context),
-        RetryPolicy.create(executionContext.context)
+        ConstraintSpec.create(sessionContext.context),
+        RetryPolicy.create(sessionContext.context)
     )
 
     private suspend fun TestProxy.schedule(opId: String, dedupKey: String): Data? {
         val (s, c, r) = specs()
-        return executionContext.executeAsync<Data>(
+        return sessionContext.executeAsync<Data>(
             operationId = Schedule.ID,
             caller = null,
             params = mapOf(
-                Schedule.Params.OP_ID to opId.toTString(executionContext.context),
+                Schedule.Params.OP_ID to opId.toTString(sessionContext.context),
                 Schedule.Params.SCHEDULE_SPEC to s,
                 Schedule.Params.CONSTRAINT_SPEC to c,
                 Schedule.Params.RETRY_POLICY to r,
-                Schedule.Params.DEDUP_KEY to dedupKey.toTString(executionContext.context)
+                Schedule.Params.DEDUP_KEY to dedupKey.toTString(sessionContext.context)
             )
         )
     }
 
     private suspend fun TestProxy.listScheduled(): List<Data> {
-        val result = executionContext.executeAsync<TList<Data>>(
+        val result = sessionContext.executeAsync<TList<Data>>(
             operationId = ListScheduled.ID,
             caller = null
         )
@@ -142,7 +142,7 @@ class ScheduleServiceTest {
 
         // Phase 3 of `docs/proposals/core-error-channel.md`: impls throw
         // typed `TenshuException`. In-process consumers calling through
-        // `ExecutionContext.executeAsync` see the throw directly (no
+        // `SessionContext.executeAsync` see the throw directly (no
         // catch-all). The cross-process wire path (ProxyGateway →
         // LocalTaskExecutor) is what unwraps to `TResult.Failure`.
         kotlin.test.assertFailsWith<org.tenshu.core.TenshuException> {
@@ -160,7 +160,7 @@ class ScheduleServiceTest {
         assertEquals(1, p.listScheduled().size)
 
         val loop = ScheduleDrainLoop(
-            executionContext = p.executionContext,
+            sessionContext = p.sessionContext,
             coroutineScope = CoroutineScope(Dispatchers.Default),
             tickIntervalMs = 10,
             platformScheduler = NoOpPlatformScheduler,
@@ -187,11 +187,11 @@ class ScheduleServiceTest {
     }
 
     private suspend fun TestProxy.cancelScheduled(dedupKey: String) {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = CancelScheduled.ID,
             caller = null,
             params = mapOf(
-                CancelScheduled.Params.DEDUP_KEY to dedupKey.toTString(executionContext.context)
+                CancelScheduled.Params.DEDUP_KEY to dedupKey.toTString(sessionContext.context)
             )
         )
     }

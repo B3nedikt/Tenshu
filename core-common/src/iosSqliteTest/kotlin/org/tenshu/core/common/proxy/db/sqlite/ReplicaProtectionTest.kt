@@ -633,8 +633,8 @@ class ReplicaProtectionTest {
 
     /**
      * What a main-thread wait on something a parked thread holds relies on
-     * (`SharedReplicaLifecycle.protectNow`, the system session mint's wait step,
-     * `sync-runtime-process-owner.md` "As built (P2c)"): the main thread's request for the
+     * (`SharedReplicaLifecycle.protectNow`, the wait step for the proxy's initialisation,
+     * `core-session-proxy-context.md` SC-D6): the main thread's request for the
      * implicit token reopens the gate while the process is latched, and the parked thread runs
      * on. From any other thread the request is refused and the thread stays parked.
      */

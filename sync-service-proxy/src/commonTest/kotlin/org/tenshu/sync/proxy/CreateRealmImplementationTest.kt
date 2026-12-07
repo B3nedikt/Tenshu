@@ -70,7 +70,7 @@ class CreateRealmImplementationTest {
         val expectedOwnerId = ownerIdForMasterPublicKey(expectedMasterPubKey)
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -122,7 +122,7 @@ class CreateRealmImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -155,7 +155,7 @@ class CreateRealmImplementationTest {
         assertEquals(false, syncManager.isEnabled())
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,

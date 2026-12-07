@@ -1,6 +1,6 @@
 package org.tenshu.file.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.Data
 import org.tenshu.core.file.File
@@ -27,7 +27,7 @@ import org.tenshu.core.file.sync.LiveContentIds
  * declares what it has while refusing to record itself complete. Collapsing the two would either
  * strand every realm with one unreadable folder, or latch "done" over a partial pass.
  */
-suspend fun ExecutionContext.declarableContent(): DeclarableContent.Result {
+suspend fun SessionContext.declarableContent(): DeclarableContent.Result {
     // ⚠ Its own walk rather than `LiveContentIds.collect`, because that one discards the path and
     // the path is half of an edge's key. Same `reclamationChildren` contract underneath, so the
     // incomplete-vs-empty distinction is the one already reasoned about there.

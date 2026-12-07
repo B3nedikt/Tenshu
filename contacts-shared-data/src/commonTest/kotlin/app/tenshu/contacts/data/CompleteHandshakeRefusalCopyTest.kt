@@ -116,7 +116,7 @@ class CompleteHandshakeRefusalCopyTest {
         // The other inviter device's later write, arriving by merge.
         harness.components.responseStash.remove(link.inviteIdHex)
         relay.served = responseFrom(link, "mallory phrase")
-        harness.proxy.executionContext.saveData(
+        harness.proxy.sessionContext.saveData(
             org.tenshu.contact.ContactInvite.create(
                 context = harness.proxy.tContext,
                 inviteId = link.inviteIdHex,

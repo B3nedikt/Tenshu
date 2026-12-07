@@ -219,7 +219,7 @@ class AppServiceLocalTest {
             keyValue = AppRegistration.compositeKey(appId, deviceId),
         )
         assertNotNull(
-            proxy.executionContext.database.getData(dataId),
+            proxy.sessionContext.database.getData(dataId),
             "AppRegistration DataId must derive from its compositeKey",
         )
     }
@@ -228,7 +228,7 @@ class AppServiceLocalTest {
 
     private fun createProxy(scope: CoroutineScope): TestProxy =
         TestProxy(coroutineScope = scope).also {
-            it.executionContext.initAppService()
+            it.sessionContext.initAppService()
         }
 
     private fun appService(scope: CoroutineScope): AppService {
@@ -253,7 +253,7 @@ class AppServiceLocalTest {
     }
 
     private fun environmentFor(proxy: TestProxy): TenshuEnvironment {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

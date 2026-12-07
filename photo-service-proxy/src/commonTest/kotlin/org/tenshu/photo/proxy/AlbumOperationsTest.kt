@@ -175,5 +175,5 @@ class AlbumOperationsTest {
     /** ⚠ The proxy's own read, which is `internal` and visible here because the test shares the
      * module — so what the assertions see is exactly what the ops see. */
     private fun entriesOf(proxy: TestProxy, albumId: String): List<AlbumEntry> =
-        proxy.executionContext.allAlbumEntries().filter { it.albumId.get() == albumId }
+        proxy.sessionContext.allAlbumEntries().filter { it.albumId.get() == albumId }
 }

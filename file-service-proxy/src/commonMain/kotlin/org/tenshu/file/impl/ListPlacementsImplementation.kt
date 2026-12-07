@@ -3,7 +3,7 @@ package org.tenshu.file.impl
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.SimpleTList
 import org.tenshu.core.collection.list.TList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -24,15 +24,15 @@ internal class ListPlacementsImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
         // Derived from the relation's declared spec (§9.2 / D4).
-        val placementsRef = executionContext.relationReference(FileService.Relations.PLACEMENTS)
-        val placements = executionContext.getArrayData(placementsRef)?.toList() ?: emptyList()
+        val placementsRef = sessionContext.relationReference(FileService.Relations.PLACEMENTS)
+        val placements = sessionContext.getArrayData(placementsRef)?.toList() ?: emptyList()
         return SimpleTList(placements) as T
     }
 }

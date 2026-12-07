@@ -159,7 +159,7 @@ class SyncedWifiFingerprintStoreTest {
             schemaRegistry = registry,
             coroutineScope = scope,
             implementationFactoryOverride = { id, _ -> placeServiceProxyImplementationFactory(id) },
-        ).also { it.executionContext.initPlaceService(SemanticMergerRegistry()) }
+        ).also { it.sessionContext.initPlaceService(SemanticMergerRegistry()) }
     }
 
     private fun clientOf(proxy: TestProxy): TenshuClient = DefaultTenshuClient(

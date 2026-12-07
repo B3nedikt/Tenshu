@@ -59,7 +59,7 @@ class ContactCompletionBindsShownClaimTest {
     private val malloryFingerprint = identityFingerprint(malloryKey.publicKey)
 
     private fun serviceFor(harness: ContactTestHarness): ContactService {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -92,7 +92,7 @@ class ContactCompletionBindsShownClaimTest {
         val link: InviteLinkPayload,
     ) {
         val inviteId: String get() = link.inviteIdHex
-        fun row() = ContactInviteLocalStore(inviter.proxy.executionContext).get(inviteId)
+        fun row() = ContactInviteLocalStore(inviter.proxy.sessionContext).get(inviteId)
     }
 
     /** Alice invites, Bob — the genuine invitee — redeems. Nothing has been picked up yet. */
@@ -233,7 +233,7 @@ class ContactCompletionBindsShownClaimTest {
         assertEquals(bobFingerprint, shown.claimedFingerprint, "precondition: the prompt shows Bob")
 
         // Another inviter device, served Mallory, wrote its claim later; the merge replaces ours.
-        ContactInviteLocalStore(scene.inviter.proxy.executionContext).updateStatus(
+        ContactInviteLocalStore(scene.inviter.proxy.sessionContext).updateStatus(
             row = shown,
             status = ContactInvite.Status.REDEEMED,
             claimedName = "Bob",

@@ -3,7 +3,7 @@ package org.tenshu.photo.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -27,7 +27,7 @@ internal class SetPhotoEditImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -40,9 +40,9 @@ internal class SetPhotoEditImplementation(
         require(contentId.get().isNotEmpty()) { "A photo edit needs the photo's contentId" }
         require(renditionPath.get().isNotEmpty()) { "A photo edit needs its rendition's path" }
 
-        executionContext.saveData(
+        sessionContext.saveData(
             PhotoEdit.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 contentId = contentId.get(),
                 recipe = recipe.get(),
                 renditionPath = renditionPath.get(),
@@ -67,7 +67,7 @@ internal class ClearPhotoEditImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -75,11 +75,11 @@ internal class ClearPhotoEditImplementation(
     ): T {
         val contentId: TString = params.read(ClearPhotoEdit.Params.CONTENT_ID)
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PhotoEdit.ID,
             keyValue = contentId.get(),
         )
-        executionContext.deleteData(dataId)
+        sessionContext.deleteData(dataId)
         // ⚠ The id form: only the emitter can derive the relay-visible name (`DeleteWorkout`'s KDoc).
         tombstoneEmitter?.emit(targetEntityId = dataId, targetEntityType = PhotoEdit.ID)
         return null as T

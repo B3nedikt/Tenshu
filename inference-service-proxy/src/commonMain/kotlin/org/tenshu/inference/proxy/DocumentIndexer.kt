@@ -3,7 +3,7 @@ package org.tenshu.inference.proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.inference.FileTextMatch
 import org.tenshu.inference.InferenceCapability
 
@@ -18,7 +18,7 @@ import org.tenshu.inference.InferenceCapability
  * produce its text ([IndexableDocument.text]); Control's `ProxyModule` composes the two.
  */
 fun interface DocumentSource {
-    suspend fun walk(executionContext: ExecutionContext): DocumentWalk
+    suspend fun walk(sessionContext: SessionContext): DocumentWalk
 }
 
 /**
@@ -59,16 +59,16 @@ class WholeDocumentLibrary(val stillLive: LiveDocuments)
  */
 fun interface LiveDocuments {
     /** `path → contentId` for each of [paths] that is a live, untrashed file with a content id. */
-    suspend fun contentIdsAt(executionContext: ExecutionContext, paths: List<String>): Map<String, String>
+    suspend fun contentIdsAt(sessionContext: SessionContext, paths: List<String>): Map<String, String>
 }
 
 /** [LiveDocuments.contentIdsAt] over any number of paths, asked in bounded chunks. */
 internal suspend fun LiveDocuments.contentIdsAmong(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     paths: Collection<String>,
 ): Map<String, String> {
     val out = HashMap<String, String>()
-    paths.distinct().chunked(LIVE_PATHS_CHUNK).forEach { chunk -> out += contentIdsAt(executionContext, chunk) }
+    paths.distinct().chunked(LIVE_PATHS_CHUNK).forEach { chunk -> out += contentIdsAt(sessionContext, chunk) }
     return out
 }
 
@@ -287,8 +287,8 @@ class DocumentIndexer(
      * nothing to do. Without this a device that switched the feature off would walk its whole
      * library on every scheduled run, forever, to delete an index that is already gone.
      */
-    suspend fun hasWork(executionContext: ExecutionContext): Boolean =
-        readiness(executionContext) == DocumentPassReadiness.READY
+    suspend fun hasWork(sessionContext: SessionContext): Boolean =
+        readiness(sessionContext) == DocumentPassReadiness.READY
 
     /**
      * [hasWork], with the reason when there is none — what *Index now* turns into a sentence
@@ -296,7 +296,7 @@ class DocumentIndexer(
      * index first (a switch would change nothing), then consent, then the user's pause — so a paused
      * device that switched this off is told it is off.
      */
-    suspend fun readiness(executionContext: ExecutionContext): DocumentPassReadiness {
+    suspend fun readiness(sessionContext: SessionContext): DocumentPassReadiness {
         val index = index ?: return DocumentPassReadiness.NO_INDEX
         // ⚠ The index is touched only behind the store gate: where it is a realm custody (iOS,
         // `drive-content-search.md` §21) a closed gate means no realm, or a directory that would be
@@ -305,22 +305,22 @@ class DocumentIndexer(
         // ⚠ Under the pass's own lock, and skipped while a pass holds it: that pass does the same first.
         if (usable && single.tryLock()) {
             try {
-                forgetWithdrawnOcrText(executionContext, index)
+                forgetWithdrawnOcrText(sessionContext, index)
             } finally {
                 single.unlock()
             }
         }
-        if (executionContext.hasInferenceConsent(CAPABILITY, deviceId())) {
+        if (sessionContext.hasInferenceConsent(CAPABILITY, deviceId())) {
             // ⚠ A pause is the user's "stop": nothing to walk for until they lift it.
-            return if (executionContext.isIndexingPaused(deviceId())) DocumentPassReadiness.PAUSED else DocumentPassReadiness.READY
+            return if (sessionContext.isIndexingPaused(deviceId())) DocumentPassReadiness.PAUSED else DocumentPassReadiness.READY
         }
-        if (executionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId())) {
+        if (sessionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId())) {
             if (usable) try {
                 index.clear()
             } catch (failure: TextIndexOutOfStep) {
                 println("DocumentIndexPass -> the withdrawn index could not be deleted: ${failure.message}")
             }
-            deleteMentionsOnRealmWithdrawal(executionContext)
+            deleteMentionsOnRealmWithdrawal(sessionContext)
         }
         // ⚠ After consent, so a paused device that switched this off is told it is off.
         return DocumentPassReadiness.NO_CONSENT
@@ -348,10 +348,10 @@ class DocumentIndexer(
      * @param manual a person asked for this pass: it is held to [IndexingConditions.allowManualIndexing]
      *   per document, not to the idle-and-charging bar.
      */
-    suspend fun index(executionContext: ExecutionContext, walk: DocumentWalk, manual: Boolean = false): DocumentPassResult =
+    suspend fun index(sessionContext: SessionContext, walk: DocumentWalk, manual: Boolean = false): DocumentPassResult =
         single.withLock {
             try {
-                pass(executionContext, walk, manual)
+                pass(sessionContext, walk, manual)
             } catch (unreadable: TextIndexOutOfStep) {
                 // ⚠ Any read of the index can throw this mid-pass (a failed statement closes the
                 // connection). The pass ends there and says so; it never escapes into a scheduler.
@@ -360,7 +360,7 @@ class DocumentIndexer(
             }
         }
 
-    private suspend fun pass(executionContext: ExecutionContext, walk: DocumentWalk, manual: Boolean): DocumentPassResult {
+    private suspend fun pass(sessionContext: SessionContext, walk: DocumentWalk, manual: Boolean): DocumentPassResult {
         val documents = walk.documents
         val index = index ?: return DocumentPassResult(documentsWalked = documents.size, noIndex = true)
 
@@ -368,17 +368,17 @@ class DocumentIndexer(
         // user who switched this off asked for the copy of their documents' text to go, not to
         // stop growing. Only an explicit `false` deletes — a row that is merely absent is not a
         // user's act (`inferenceConsentWithdrawn`).
-        if (executionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId())) {
+        if (sessionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId())) {
             // ⚠ Behind the gate, as in [readiness]: a closed custody holds no index to delete.
             if (storeGate.open(fromPass = true)) index.clear()
             return DocumentPassResult(
                 documentsWalked = documents.size,
                 skippedNoConsent = documents.size,
                 clearedOnWithdrawal = true,
-                mentions = deleteMentionsOnRealmWithdrawal(executionContext),
+                mentions = deleteMentionsOnRealmWithdrawal(sessionContext),
             )
         }
-        if (!executionContext.hasInferenceConsent(CAPABILITY, deviceId())) {
+        if (!sessionContext.hasInferenceConsent(CAPABILITY, deviceId())) {
             return DocumentPassResult(documentsWalked = documents.size, skippedNoConsent = documents.size)
         }
         if (!storeGate.open(fromPass = true)) {
@@ -404,9 +404,9 @@ class DocumentIndexer(
 
         var result = DocumentPassResult(documentsWalked = documents.size, rebuilt = rebuilt)
         // ⚠ One per pass: it reads the mention rows once, on first use, and keeps them current.
-        val mentionSession = mentions?.session(executionContext)
+        val mentionSession = mentions?.session(sessionContext)
         // CS5-D6: text read out of pixels goes when its switch is explicitly off, before anything is read.
-        result = result.copy(mentions = result.mentions + forgetWithdrawnOcrText(executionContext, index, mentionSession))
+        result = result.copy(mentions = result.mentions + forgetWithdrawnOcrText(sessionContext, index, mentionSession))
         var reached = 0
         progress?.start(documents.size)
         // ⚠ A full disk fails every write. Without this each document would still be read and
@@ -416,12 +416,12 @@ class DocumentIndexer(
             // ⚠ Visited, not indexed: a pass over a current library must still move the bar.
             if (at > 0) progress?.advance(at)
             // ⚠ Per document, never cached: see the class note.
-            if (!executionContext.hasInferenceConsent(CAPABILITY, deviceId())) {
+            if (!sessionContext.hasInferenceConsent(CAPABILITY, deviceId())) {
                 result = result.copy(skippedNoConsent = result.skippedNoConsent + 1)
                 reached++
                 continue
             }
-            if (executionContext.isIndexingPaused(deviceId())) {
+            if (sessionContext.isIndexingPaused(deviceId())) {
                 result = result.copy(paused = true)
                 break
             }
@@ -473,7 +473,7 @@ class DocumentIndexer(
             // the walk chose its OCR reader under consent, and a switch-off since must stop at this
             // document. Unstamped, and counted as a document consent kept out, so nothing is reconciled.
             if (outcome is DocumentText.Extracted && outcome.source == FileTextMatch.Sources.OCR &&
-                !executionContext.hasInferenceConsent(OCR_CAPABILITY, deviceId())
+                !sessionContext.hasInferenceConsent(OCR_CAPABILITY, deviceId())
             ) {
                 result = result.copy(skippedNoConsent = result.skippedNoConsent + 1)
                 continue
@@ -532,7 +532,7 @@ class DocumentIndexer(
         if (wholeLibrary != null && !result.paused && !result.deferred && !result.indexLost && result.skippedNoConsent == 0 &&
             result.writeFailed == 0
         ) {
-            result = reconcile(executionContext, index, documents, wholeLibrary, result, mentionSession)
+            result = reconcile(sessionContext, index, documents, wholeLibrary, result, mentionSession)
             // ⚠⚠ The completed marker, under the same gate as the reconcile and for the same
             // reason: only a pass that reached the end of everything may say it has looked. A
             // partial walk, a pause, a deferral, a consent lost mid-pass or a write that did not
@@ -560,7 +560,7 @@ class DocumentIndexer(
      * text of a document that still exists.
      */
     private suspend fun reconcile(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         index: TextIndex,
         documents: List<IndexableDocument>,
         wholeLibrary: WholeDocumentLibrary,
@@ -579,7 +579,7 @@ class DocumentIndexer(
         var pathsForgotten = 0
         if (absent.isNotEmpty()) {
             val live = try {
-                wholeLibrary.stillLive.contentIdsAmong(executionContext, absent).keys
+                wholeLibrary.stillLive.contentIdsAmong(sessionContext, absent).keys
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
@@ -621,14 +621,14 @@ class DocumentIndexer(
      * tombstones go too, and rows that could not be tombstoned are tried again.
      */
     private suspend fun forgetWithdrawnOcrText(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         index: TextIndex,
         session: AmountMentionWriter.Session? = null,
     ): AmountMentionWriter.Outcome {
-        if (!executionContext.inferenceConsentWithdrawn(OCR_CAPABILITY, deviceId())) return AmountMentionWriter.Outcome.NONE
+        if (!sessionContext.inferenceConsentWithdrawn(OCR_CAPABILITY, deviceId())) return AmountMentionWriter.Outcome.NONE
         val writer = mentions
-        val outcome = if (writer != null && executionContext.inferenceRealmConsentWithdrawn(OCR_CAPABILITY)) {
-            writeMentions { (session ?: writer.session(executionContext)).deleteFromPixels() } ?: AmountMentionWriter.Outcome.NONE
+        val outcome = if (writer != null && sessionContext.inferenceRealmConsentWithdrawn(OCR_CAPABILITY)) {
+            writeMentions { (session ?: writer.session(sessionContext)).deleteFromPixels() } ?: AmountMentionWriter.Outcome.NONE
         } else {
             AmountMentionWriter.Outcome.NONE
         }
@@ -649,10 +649,10 @@ class DocumentIndexer(
      * and every readiness check while it holds, so rows a lagging device wrote after the
      * tombstones are deleted again by the next device that sees the switch-off.
      */
-    private fun deleteMentionsOnRealmWithdrawal(executionContext: ExecutionContext): AmountMentionWriter.Outcome {
+    private fun deleteMentionsOnRealmWithdrawal(sessionContext: SessionContext): AmountMentionWriter.Outcome {
         val writer = mentions ?: return AmountMentionWriter.Outcome.NONE
-        if (!executionContext.inferenceRealmConsentWithdrawn(CAPABILITY)) return AmountMentionWriter.Outcome.NONE
-        return writeMentions { writer.session(executionContext).deleteAll() } ?: AmountMentionWriter.Outcome.NONE
+        if (!sessionContext.inferenceRealmConsentWithdrawn(CAPABILITY)) return AmountMentionWriter.Outcome.NONE
+        return writeMentions { writer.session(sessionContext).deleteAll() } ?: AmountMentionWriter.Outcome.NONE
     }
 
     /**

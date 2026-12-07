@@ -51,7 +51,7 @@ class MomentMergeTest {
         val mergerRegistry = SemanticMergerRegistry().apply { register(MomentMerger()) }
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             mergerRegistry = mergerRegistry,
@@ -96,9 +96,9 @@ class MomentMergeTest {
         processor.processSyncBlock(block)
 
         // The merged moment carries the UNION of both devices' sources.
-        val dataId = testProxy.executionContext.getDataId(localMoment)!!
+        val dataId = testProxy.sessionContext.getDataId(localMoment)!!
         val finalMoment = testProxy.database.getData(dataId) as Moment
-        val sources = testProxy.executionContext.resolveListField(finalMoment, Moment.Fields.SOURCES)
+        val sources = testProxy.sessionContext.resolveListField(finalMoment, Moment.Fields.SOURCES)
             .filterIsInstance<MomentSource>()
             .map { it.source.get() }
             .toSet()

@@ -6,7 +6,7 @@ import org.tenshu.core.TConstant
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.DataIdProvider
 import org.tenshu.core.entity.Entity
@@ -37,7 +37,7 @@ import org.tenshu.core.schema.isSubtypeOf
  */
 internal class RealmWriteBoundary(
     private val realmId: String,
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
 ) {
 
     /** Whether saving [row] would write only inside this realm. A row that cannot be read is refused. */
@@ -46,7 +46,7 @@ internal class RealmWriteBoundary(
 
     /** Whether content may be materialised for [target]: a stored, admitted [SharedFile]. */
     fun admitsContentTarget(target: DataId): Boolean {
-        val row = runCatching { executionContext.database.getData(target) }.getOrNull() ?: return false
+        val row = runCatching { sessionContext.database.getData(target) }.getOrNull() ?: return false
         return typeIdOf(row) == SharedFile.ID && admitsRow(row)
     }
 
@@ -57,11 +57,11 @@ internal class RealmWriteBoundary(
     private fun staysInRealm(row: Data, depth: Int): Boolean {
         if (depth == 0) return false
         val typeId = typeIdOf(row)
-        val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema ?: return false
+        val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema ?: return false
         if (schema.isSubtypeOf(File.ID)) return false
         val hasOwnIdentity =
-            executionContext.traitResolver.getTrait<DataIdProvider<out Data>>(typeId, DataIdProvider.ID) != null
-        if (hasOwnIdentity && !isKeyInRealm(executionContext.getDataId(row))) return false
+            sessionContext.traitResolver.getTrait<DataIdProvider<out Data>>(typeId, DataIdProvider.ID) != null
+        if (hasOwnIdentity && !isKeyInRealm(sessionContext.getDataId(row))) return false
         if (typeId == SharedFile.ID && !isConsistentSharedFile(row)) return false
         return nestedValues(row, schema).all { valueStaysInRealm(it, depth - 1) }
     }

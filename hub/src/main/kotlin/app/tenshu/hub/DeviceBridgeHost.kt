@@ -199,7 +199,7 @@ class DeviceBridgeHost(
             knownDevices.clear()
             devices.forEach { knownDevices[it.deviceId] = it }
         }
-        val context = executionContext()
+        val context = sessionContext()
         for (device in devices) {
             val existing = context.database.getData(
                 DataId.StringDataId.create(
@@ -381,7 +381,7 @@ class DeviceBridgeHost(
 
     /** Callers hold [publishLock]. */
     private fun publishState(state: BridgeDeviceState) {
-        val context = executionContext()
+        val context = sessionContext()
         val (lastCommandId, lastCommandOutcome) =
             synchronized(lock) { lastCommandInfo[state.deviceId] } ?: ("" to "")
         val entity = DeviceState.create(
@@ -412,8 +412,8 @@ class DeviceBridgeHost(
         publishedStateCount += 1
     }
 
-    private fun executionContext() =
-        runtime.koin.get<ClientRegistry>().getExecutionContext(HubRuntime.PACKAGE_NAME)
+    private fun sessionContext() =
+        runtime.koin.get<ClientRegistry>().getSessionContext(HubRuntime.PACKAGE_NAME)
 
     companion object {
         /**

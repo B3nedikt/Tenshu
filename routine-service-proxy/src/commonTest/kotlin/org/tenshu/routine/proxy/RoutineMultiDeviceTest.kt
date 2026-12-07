@@ -54,7 +54,7 @@ class RoutineMultiDeviceTest {
             it.schemaRegistry.registerConfig(routineServiceCommonModule)
             it.schemaRegistry.registerConfig(homeDeviceServiceCommonModule)
         }
-        proxy.executionContext.initRoutineService()
+        proxy.sessionContext.initRoutineService()
     }
 
     private fun engineFor(
@@ -62,7 +62,7 @@ class RoutineMultiDeviceTest {
         roster: List<RosterDevice>,
         gate: DefaultSafetyGate = DefaultSafetyGate(),
     ) = RoutineEngine(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         implementationFactory = OperationImplementationFactory { null },
         nowEpochMs = { now },
         thisDeviceId = { me },
@@ -78,8 +78,8 @@ class RoutineMultiDeviceTest {
                 actions = listOf(Action.SetPower("lamp", on = true)),
             )
         )
-        proxy.executionContext.database.transaction {
-            proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.transaction {
+            proxy.sessionContext.database.addToArray(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
                         context = proxy.tContext, type = TList.ID,
@@ -102,7 +102,7 @@ class RoutineMultiDeviceTest {
     }
 
     private fun runs(): List<RoutineRun> =
-        proxy.executionContext.database.getArrayData(
+        proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext, type = TList.ID,
@@ -115,7 +115,7 @@ class RoutineMultiDeviceTest {
     private fun commandsIssued(): Int =
         (0..8).count { index ->
             runs().any { run ->
-                proxy.executionContext.database.getData(
+                proxy.sessionContext.database.getData(
                     DataId.StringDataId.create(
                         context = proxy.tContext, type = DeviceCommand.ID,
                         keyValue = "firing:${run.firingId.get()}:$index",

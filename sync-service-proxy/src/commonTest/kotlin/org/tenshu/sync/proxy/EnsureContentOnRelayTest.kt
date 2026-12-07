@@ -6,7 +6,7 @@ import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.collection.list.toList
@@ -49,9 +49,9 @@ class EnsureContentOnRelayTest {
 
     private class FixedContentAddress(private val contentId: String, private val contentHash: String) : ExternalPropertyWriter {
         override fun supports(propertyId: String): Boolean = true
-        override fun write(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
-        override fun resolveContentId(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String): String = contentId
-        override fun resolveContentHash(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String): String = contentHash
+        override fun write(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
+        override fun resolveContentId(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String): String = contentId
+        override fun resolveContentHash(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String): String = contentHash
     }
 
     private class Fixture(
@@ -90,10 +90,10 @@ class EnsureContentOnRelayTest {
         val sink = InMemoryContentBlobStore(proxy.tContext)
         val declares = if (declareCancels) CancelOnDeclare(sink) else null
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
             contentBlobStore = declares ?: sink,
             fileDatabase = InMemoryFileDatabase().apply { writeRawByteArray(path, bytes) },
             contentGate = contentGate,

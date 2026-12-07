@@ -1,6 +1,6 @@
 package app.tenshu.sdk.internal
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.mail.client.mailServiceClientModule
 import org.tenshu.mail.common.mailServiceCommonModule
@@ -55,7 +55,7 @@ internal object MailPlugin : JsRuntimePlugin {
             }
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
-        executionContext.initMailService()
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
+        sessionContext.initMailService()
     }
 }

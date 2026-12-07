@@ -16,7 +16,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -75,7 +75,7 @@ class ScheduleRunGuardTest {
         var onRelease: (() -> Unit)? = null
 
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -125,7 +125,7 @@ class ScheduleRunGuardTest {
         val scope: CoroutineScope,
     ) {
         fun loop(state: ScheduleRunState = runState) =
-            ScheduleDrainLoop(proxy.executionContext, scope, tickIntervalMs = 10, runState = state, platformScheduler = NoOpPlatformScheduler)
+            ScheduleDrainLoop(proxy.sessionContext, scope, tickIntervalMs = 10, runState = state, platformScheduler = NoOpPlatformScheduler)
     }
 
     private fun fixture(): Fixture {
@@ -157,8 +157,8 @@ class ScheduleRunGuardTest {
         kind: String = if (periodMs != null) ScheduleSpec.KIND_PERIODIC else ScheduleSpec.KIND_ONE_SHOT,
         initialDelayMs: Long? = null,
     ) {
-        val ctx = proxy.executionContext.context
-        proxy.executionContext.executeAsync<Data>(
+        val ctx = proxy.sessionContext.context
+        proxy.sessionContext.executeAsync<Data>(
             operationId = Schedule.ID,
             caller = null,
             params = mapOf(
@@ -177,8 +177,8 @@ class ScheduleRunGuardTest {
     }
 
     private suspend fun Fixture.cancel() {
-        val ctx = proxy.executionContext.context
-        proxy.executionContext.executeAsync<Data>(
+        val ctx = proxy.sessionContext.context
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CancelScheduled.ID,
             caller = null,
             params = mapOf(CancelScheduled.Params.DEDUP_KEY to key.toTString(ctx)),
@@ -186,7 +186,7 @@ class ScheduleRunGuardTest {
     }
 
     private suspend fun Fixture.rows(): List<ScheduleItem> =
-        proxy.executionContext.executeAsync<TList<Data>>(operationId = ListScheduled.ID, caller = null)
+        proxy.sessionContext.executeAsync<TList<Data>>(operationId = ListScheduled.ID, caller = null)
             .toList().map { it as ScheduleItem }
 
     private suspend fun Fixture.row(): ScheduleItem? = rows().singleOrNull()
@@ -443,7 +443,7 @@ class ScheduleRunGuardTest {
 
             val first = loop.tick()
             f.op.awaitStarted()
-            val ctx = f.proxy.executionContext
+            val ctx = f.proxy.sessionContext
             ctx.database.removeFromArray(scheduledItemsRef(ctx), ctx.getDataId(f.row()!!)!!)
             f.op.gate.complete(Unit)
             first.joinAll()

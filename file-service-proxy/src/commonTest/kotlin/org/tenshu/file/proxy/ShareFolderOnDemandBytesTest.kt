@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.ContentId
@@ -53,12 +53,12 @@ class ShareFolderOnDemandBytesTest {
         )
 
         val bytes = ByteArray(64) { it.toByte() }
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/shared".toTString(proxy.tContext)),
         )
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -75,7 +75,7 @@ class ShareFolderOnDemandBytesTest {
         emitter.calls.clear()
         emitter.shareCalls.clear()
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = ShareFolderIntoRealm.ID,
             caller = null,
             params = mapOf(
@@ -94,11 +94,11 @@ class ShareFolderOnDemandBytesTest {
         assertTrue(emitter.calls.isEmpty(), "no per-file emitFileContent under 3-2b")
 
         // The personal file's contentId is the re-share handle.
-        val personalFile = proxy.executionContext.database.getData(
+        val personalFile = proxy.sessionContext.database.getData(
             DataId.StringDataId.create(proxy.tContext, File.ID, "/shared/a.txt")
         )!!
         val personalContentId =
-            (proxy.executionContext.resolveProperty(personalFile, propertyRef(File.ContentId.id)) as TString).get()
+            (proxy.sessionContext.resolveProperty(personalFile, propertyRef(File.ContentId.id)) as TString).get()
         assertTrue(personalContentId.isNotEmpty(), "personal file must have a stamped contentId")
 
         // Content re-shared cross-realm by that contentId, into the realm's SharedFile slot.
@@ -113,13 +113,13 @@ class ShareFolderOnDemandBytesTest {
         val calls = mutableListOf<Pair<DataId, String>>()
 
         override suspend fun resolve(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: DataId,
             propertyId: String,
             params: TList<Data>?,
         ): TResult<Data?> {
             calls += entityId to propertyId
-            return TResult.Success.create(executionContext.context, null)
+            return TResult.Success.create(sessionContext.context, null)
         }
     }
 

@@ -6,7 +6,7 @@ import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -47,7 +47,7 @@ class MultiRealmPushDrainTest {
         val personalPushed = mutableListOf<SyncBlock>()
         proxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -70,7 +70,7 @@ class MultiRealmPushDrainTest {
         syncManager.initialize("personal phrase placeholder words go here now")
         val personalOwner = syncManager.currentOwnerId!!
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // This test steps the scheduler by hand, which is what `tickOnce` is `internal` *for*
@@ -105,7 +105,7 @@ class MultiRealmPushDrainTest {
             composite = SyntheticTestData.Factory.create(proxy.tContext, name = "personal.txt", value = 1L),
             properties = emptyMap(),
         )
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
         components.syncObserver.awaitEmitIdle()
 
         // …and a shared-realm block (a "shared-1::…"-keyed target → shared queue).
@@ -149,7 +149,7 @@ class MultiRealmPushDrainTest {
         val crypto = proxy.tContext.syncCryptoManager()
         val syncManager = SyncManagerImpl(crypto, InMemorySecureStorageDelegate(), proxy.tContext)
         syncManager.initialize("personal phrase placeholder words go here now")
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler,
         )
         val delegate = MockSyncRelay(proxy.tContext)
@@ -191,7 +191,7 @@ class MultiRealmPushDrainTest {
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -199,14 +199,14 @@ class MultiRealmPushDrainTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return ChangesResponse.create(
-                executionContext.context, emptyList(), emptyList(), 0L
+                sessionContext.context, emptyList(), emptyList(), 0L
             ) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -214,7 +214,7 @@ class MultiRealmPushDrainTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return TombstonesResponse.create(
-                executionContext.context, emptyList(), 0L
+                sessionContext.context, emptyList(), 0L
             ) as T
         }
     }

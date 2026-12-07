@@ -41,13 +41,25 @@ class DesktopTimelineImportControl(
     }
 
     private var choose: (() -> File?)? = null
+    private var guide: (() -> Unit)? = null
 
-    /** [choose] opens the platform dialog and returns what the user picked, or `null`. */
-    fun attach(choose: () -> File?) {
+    /**
+     * [choose] opens the platform dialog and returns what the user picked, or `null`. A non-null
+     * [guide] is shown instead on [pick] (how to get the export out of Google); its own "Choose
+     * file" then calls [pickFile].
+     */
+    fun attach(choose: () -> File?, guide: (() -> Unit)? = null) {
         this.choose = choose
+        this.guide = guide
     }
 
     override fun pick() {
+        guide?.let { it(); return }
+        pickFile()
+    }
+
+    /** The picker without the guide, then the import. */
+    fun pickFile() {
         val file = choose?.invoke() ?: return
         _status.value = TimelineImportStatus.Running(file.name)
         scope.launch {

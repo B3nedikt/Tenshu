@@ -4,7 +4,7 @@ import org.tenshu.file.impl.ThumbnailCachePolicy
 import org.tenshu.file.impl.evictThumbnailCache
 import org.tenshu.sync.proxy.NoOpPlatformScheduler
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.file.GetPreview
 import org.tenshu.file.client.fileServiceClientModule
@@ -90,8 +90,8 @@ internal object FilesPlugin : JsRuntimePlugin {
             }
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
-        executionContext.initFileService(fileDatabase = runtime.fileDatabase)
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
+        sessionContext.initFileService(fileDatabase = runtime.fileDatabase)
     }
 }
 
@@ -118,8 +118,8 @@ internal object IdentityPlugin : JsRuntimePlugin {
             identityProxyImplementationFactory(id)
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
-        executionContext.initIdentityService()
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
+        sessionContext.initIdentityService()
     }
 }
 
@@ -170,11 +170,11 @@ internal object StoragePlugin : JsRuntimePlugin {
             storageServiceProxyImplementationFactory(id, ctx.storageCapacityHolder)
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         val provider = runtime.storageProvider
         // Collects the provider's figures into the single-row `StorageStatus`
         // (Tier-1 reactive read) and the [StorageCapacityHolder] (Tier-2 latch).
-        executionContext.initStorageService(
+        sessionContext.initStorageService(
             scope = runtime.serviceScope,
             provider = provider,
             capacityHolder = runtime.storageCapacityHolder,
@@ -201,7 +201,7 @@ internal object StoragePlugin : JsRuntimePlugin {
                         ""
                     }
             )
-            executionContext.initEntitlementStorageReader(
+            sessionContext.initEntitlementStorageReader(
                 provider = provider,
                 ownerId = { runtime.syncManager.currentOwnerId },
                 now = { Date.now().toLong() },
@@ -251,21 +251,21 @@ internal object ContactPlugin : JsRuntimePlugin {
             contactServiceProxyImplementationFactory(id, ctx.contactProxyComponents)
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         // Derive the contact relations (persons / identities / invites) from
         // every locally-known row, whether saved by an op or arriving via sync.
-        executionContext.initContactService { runtime.fileDatabase }
+        sessionContext.initContactService { runtime.fileDatabase }
         // Inviter-side response pickup: polls GET /sync/invite/responses on the
         // sync cycle, self-gated on locally-PENDING/REDEEMED invites so
         // steady-state traffic is unchanged. The scheduler was published by
         // SyncPlugin's initialize (guaranteed-before via `dependsOn`).
-        val pickup = InviteResponsePickup(executionContext, runtime.contactProxyComponents)
+        val pickup = InviteResponsePickup(sessionContext, runtime.contactProxyComponents)
         runtime.syncSchedulerHolder.scheduler?.addSyncCycleHook { pickup.checkOnce() }
         // v2 contacts (`contacts-app.md` §9.10.2): the web has no `SweepContactPhotos` schedule,
         // so superseded and deleted photo blobs are swept here — the maintenance hook, which runs
         // even while the realm is sealed. One read of the candidate file when there is nothing to do.
         runtime.syncSchedulerHolder.scheduler?.addMaintenanceHook {
-            executionContext.sweepContactPhotos(runtime.contactProxyComponents)
+            sessionContext.sweepContactPhotos(runtime.contactProxyComponents)
         }
     }
 }
@@ -287,7 +287,7 @@ internal object ThumbnailCachePlugin : JsRuntimePlugin {
 
     private const val THUMBNAIL_PASS_INTERVAL_MS = 30L * 60 * 1000
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         var lastRunMs: Long? = null
         runtime.syncSchedulerHolder.scheduler?.addMaintenanceHook {
             val now = kotlin.js.Date.now().toLong()
@@ -296,7 +296,7 @@ internal object ThumbnailCachePlugin : JsRuntimePlugin {
             val deviceId = runCatching { runtime.syncManager.currentDeviceId }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: return@addMaintenanceHook
             lastRunMs = now
-            executionContext.evictThumbnailCache(
+            sessionContext.evictThumbnailCache(
                 fileDatabase = runtime.fileDatabase,
                 deviceId = deviceId,
                 syncBlockEmitterHolder = runtime.syncBlockEmitterHolder,
@@ -350,14 +350,14 @@ internal object TimelinePlugin : JsRuntimePlugin {
             timelineServiceProxyImplementationFactory(id)
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         // Installs the generic relation maintainer that derives
         // `TimelineService.Relations.{MOMENTS,TRIPS,TRACES}` from every locally-known
         // entity — without it every read in `Timeline.kt` returns an empty list — and
         // registers the two mergers (see the ordering note above).
         // ⚠ No place-role inference in a tab (maintainer 2026-10-23): roles sync here, they are
         // never computed here. See `initTimelineService`'s `inferPlaceRoles`.
-        executionContext.initTimelineService(runtime.mergerRegistry, inferPlaceRoles = false)
+        sessionContext.initTimelineService(runtime.mergerRegistry, inferPlaceRoles = false)
     }
 }
 
@@ -386,7 +386,7 @@ internal object SyncPlugin : JsRuntimePlugin {
             )
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         // Spins up the SyncProcessor / SyncObserver / SyncScheduler chain and
         // publishes the tombstone emitter back into the shared holder so the
         // file/notification/identity factories can emit tombstones through it.
@@ -410,13 +410,14 @@ internal object SyncPlugin : JsRuntimePlugin {
         // ever read them, and the same null also denied this device the applier that
         // writes an *incoming* file's bytes down. See [RuntimeContext.contentBlobStore]
         // for both severed directions and why neither showed up as an error.
-        runtime.sharedRealmEntitlements.bind(executionContext)
-        val components = executionContext.initSyncService(
+        runtime.sharedRealmEntitlements.bind(sessionContext)
+        val components = sessionContext.initSyncService(
             syncManager = runtime.syncManager,
             cryptoManager = runtime.syncCryptoManager,
             mergerRegistry = runtime.mergerRegistry,
-            coroutineScope = runtime.serviceScope,
             syncProcessorHolder = runtime.syncProcessorHolder,
+            // The engine is on the proxy caller, which no session streams through.
+            activeStreamCount = runtime.clientStreamCount,
             contentBlobStore = runtime.contentBlobStore,
             fileDatabase = runtime.fileDatabase,
             sharedRealmContentBlobStoreFactory = runtime.sharedRealmContentBlobStoreFactory,

@@ -45,13 +45,13 @@ class PlaceRoleInferenceStoreWideTest {
     @Test
     fun thePlaceRoleInferencePassIsOneCopyOnTheProxy_builtOnTheProxyCaller() = runTest {
         val proxy = proxy()
-        val timeline = proxy.clientRegistry.getExecutionContext("app.timeline").apply { initTimelineService(SemanticMergerRegistry()) }
-        val maps = proxy.clientRegistry.getExecutionContext("app.maps").apply { initTimelineService(SemanticMergerRegistry()) }
+        val timeline = proxy.clientRegistry.getSessionContext("app.timeline").apply { initTimelineService(SemanticMergerRegistry()) }
+        val maps = proxy.clientRegistry.getSessionContext("app.maps").apply { initTimelineService(SemanticMergerRegistry()) }
         val store = proxy.clientRegistry.proxy
 
         assertEquals(listOf("proxy"), storeWideCopiesOf(store, listOf(timeline, maps, store.caller)) { it is PlaceRoleInferencePass })
         val pass = store.observerRegistry.ofType<PlaceRoleInferencePass>().single()
-        assertSame(store.caller, pass.executionContext, "built on the installing session, it writes and launches as that app")
+        assertSame(store.caller, pass.sessionContext, "built on the installing session, it writes and launches as that app")
     }
 
     /**
@@ -62,7 +62,7 @@ class PlaceRoleInferenceStoreWideTest {
     @Test
     fun theInstallingSessionEnds_andVisitsSavedLaterStillInferAHome() = runTest {
         val proxy = proxy()
-        val timeline = proxy.clientRegistry.getExecutionContext("app.timeline").apply { initTimelineService(SemanticMergerRegistry()) }
+        val timeline = proxy.clientRegistry.getSessionContext("app.timeline").apply { initTimelineService(SemanticMergerRegistry()) }
         val caller = proxy.clientRegistry.proxy.caller
         timeline.sessionScope.cancel()
         runCurrent()

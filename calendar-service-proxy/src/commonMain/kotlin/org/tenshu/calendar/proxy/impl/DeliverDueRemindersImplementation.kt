@@ -8,7 +8,7 @@ import kotlin.time.Instant
 import org.tenshu.calendar.common.reminder.CalendarAlerts
 import org.tenshu.calendar.common.reminder.ReminderDrainCalculator
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -35,7 +35,7 @@ internal class DeliverDueRemindersImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -43,7 +43,7 @@ internal class DeliverDueRemindersImplementation(
     ): T {
         val now = Instant.fromEpochMilliseconds(nowEpochMs())
 
-        val planned = executionContext.planReminders(
+        val planned = sessionContext.planReminders(
             from = now - catchUpWindow,
             until = now + PLAN_HORIZON,
             zoneId = zoneId(),
@@ -76,7 +76,7 @@ internal class DeliverDueRemindersImplementation(
             }
         }
 
-        ReminderArmer(executionContext, implementationFactory, nowEpochMs)(
+        ReminderArmer(sessionContext, implementationFactory, nowEpochMs)(
             drain.nextWakeAt?.toEpochMilliseconds()
         )
 

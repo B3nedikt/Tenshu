@@ -15,15 +15,15 @@ internal class ListCountImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
-        val array = executionContext.resolveList(caller)
+        val array = sessionContext.resolveList(caller)
             ?: error("Count must be called on a list. Caller: $caller")
 
-        return array.count().toTInteger(executionContext.context) as T
+        return array.count().toTInteger(sessionContext.context) as T
     }
 }

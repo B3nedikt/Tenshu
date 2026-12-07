@@ -25,7 +25,7 @@ import org.tenshu.core.toTString
  * Generalises the in-memory locked-realm hold (`SyncObserver.pendingContent`, replayed by
  * `reemitPendingLockedWork`): that queue only had to survive until an unlock later in the same
  * session, but a Wi-Fi wait spans days and reboots, so this one is persisted. Written **below**
- * `ExecutionContext.saveData` (via `database.addToArray`/`removeFromArray` on the
+ * `SessionContext.saveData` (via `database.addToArray`/`removeFromArray` on the
  * [org.tenshu.sync.SyncService.Collections.PENDING_CONTENT_EMITS] array) so it never re-fires
  * observers — the durable-sidecar pattern shared with [RekeyMigrationMarker] / [ResolvedDataId].
  *

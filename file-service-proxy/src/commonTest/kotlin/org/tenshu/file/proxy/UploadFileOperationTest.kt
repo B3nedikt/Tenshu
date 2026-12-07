@@ -32,7 +32,7 @@ class UploadFileOperationTest {
         val targetPath = "/$fileName"
         val fileData = byteArrayOf(1, 2, 3)
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -52,7 +52,7 @@ class UploadFileOperationTest {
             ),
             isEntity = false
         )
-        val filesList = testProxy.executionContext.getArrayData(ref)!!.toList()
+        val filesList = testProxy.sessionContext.getArrayData(ref)!!.toList()
 
         assertEquals(1, filesList.size, "File should be in the root files list")
         val savedData = filesList[0]
@@ -78,7 +78,7 @@ class UploadFileOperationTest {
         val fileData = byteArrayOf(1, 2, 3)
 
         // 1. Upload first time
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -90,10 +90,10 @@ class UploadFileOperationTest {
 
         // 2. Upload second time with same name — Phase 3 of
         // `docs/proposals/core-error-channel.md`: impls throw `TenshuException`;
-        // in-process `executionContext.executeAsync` propagates the throw (the
+        // in-process `sessionContext.executeAsync` propagates the throw (the
         // catch-all is at `LocalTaskExecutor`, on the wire path).
         val ex = kotlin.test.assertFailsWith<org.tenshu.core.TenshuException> {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = UploadFile.ID,
                 caller = null,
                 params = mapOf(
@@ -121,7 +121,7 @@ class UploadFileOperationTest {
         val names = listOf("a.txt", "b.txt", "c.txt")
 
         for (name in names) {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = UploadFile.ID,
                 caller = null,
                 params = mapOf(
@@ -143,7 +143,7 @@ class UploadFileOperationTest {
         )
 
         fun pathsInOrder(): List<String> =
-            testProxy.executionContext.getArrayData(ref)!!.toList().map { entry ->
+            testProxy.sessionContext.getArrayData(ref)!!.toList().map { entry ->
                 when (entry) {
                     is Entity<*> -> entry.getFieldValue<FilePath>(File.Field.PATH).get()
                     is File -> entry.path.get()
@@ -160,7 +160,7 @@ class UploadFileOperationTest {
         // Re-save the first file's entity — same shape as a sync round-trip
         // re-applying our own block, or any other path that re-touches an
         // already-present entity.
-        val firstFileEntity = testProxy.executionContext.database.getData(
+        val firstFileEntity = testProxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = testProxy.tContext,
                 type = File.ID,
@@ -168,7 +168,7 @@ class UploadFileOperationTest {
             ),
             asEntity = true
         )!!
-        testProxy.executionContext.saveData(firstFileEntity)
+        testProxy.sessionContext.saveData(firstFileEntity)
 
         assertEquals(
             listOf("/a.txt", "/b.txt", "/c.txt"),
@@ -245,7 +245,7 @@ class UploadFileOperationTest {
             ),
             properties = emptyMap()
         )
-        val generatedDataId = testProxy.executionContext.getDataId(fileEntity)!!
+        val generatedDataId = testProxy.sessionContext.getDataId(fileEntity)!!
         val hash2 = generatedDataId.getDataIdHash()
 
         assertEquals(

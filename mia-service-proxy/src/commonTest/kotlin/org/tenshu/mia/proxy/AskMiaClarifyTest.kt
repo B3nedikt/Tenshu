@@ -67,8 +67,8 @@ class AskMiaClarifyTest {
             .events.getAll().getOrNull()?.toList().orEmpty().filterIsInstance<Event>()
 
     private fun TestProxy.seedCalendar() {
-        executionContext.saveData(Calendar.create(context = tContext, calendarId = "cal-1", name = "Personal", colorArgb = 0))
-        executionContext.saveData(
+        sessionContext.saveData(Calendar.create(context = tContext, calendarId = "cal-1", name = "Personal", colorArgb = 0))
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = CalendarPreferences.DefaultCalendarId.id,
@@ -79,7 +79,7 @@ class AskMiaClarifyTest {
 
     /** The calendar grant: since 2026-11-19 the only switch a calendar write needs (MQ-D6). */
     private fun TestProxy.grantCalendar(granted: Boolean) {
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = MiaSource.CALENDAR.preference.id,
@@ -185,7 +185,7 @@ class AskMiaClarifyTest {
     @Test
     fun aQuestionAboutARevokedSourceIsNoMissedAnswer() = runTest {
         val proxy = ready(createMiaProxy(backgroundScope))
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             RealmSetting.create(
                 context = proxy.tContext,
                 preferenceId = MiaSource.DEVICES.preference.id,

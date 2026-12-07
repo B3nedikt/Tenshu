@@ -41,7 +41,7 @@ class DbEntryMapperTest {
             context = testProxy.tContext,
             schemaProvider = registry,
             dataFactory = registry,
-            traitResolver = testProxy.executionContext.traitResolver
+            traitResolver = testProxy.sessionContext.traitResolver
         )
     }
 
@@ -59,7 +59,7 @@ class DbEntryMapperTest {
         dbEntryMapper.serialize(entity) { entries[it.dataIdHash] = it }
 
         // THEN: We have entries
-        val rootHash = testProxy.executionContext.getDataId(entity)!!.getDataIdHash()
+        val rootHash = testProxy.sessionContext.getDataId(entity)!!.getDataIdHash()
         val rootEntry = entries[rootHash]!!
         assertEquals(SyntheticTestData.ID, rootEntry.type)
 
@@ -87,7 +87,7 @@ class DbEntryMapperTest {
         dbEntryMapper.serialize(notification) { entries[it.dataIdHash] = it }
 
         // THEN: Serialization should succeed (my fix ensures it uses getField instead of getOptionalField)
-        val hash = testProxy.executionContext.getDataId(notification)!!.getDataIdHash()
+        val hash = testProxy.sessionContext.getDataId(notification)!!.getDataIdHash()
         assertNotNull(entries[hash])
         assertEquals(SyntheticTestData.ID, entries[hash]!!.type)
     }
@@ -104,7 +104,7 @@ class DbEntryMapperTest {
 
         dbEntryMapper.serialize(original) { entries[it.dataIdHash] = it }
 
-        val hash = testProxy.executionContext.getDataId(original)!!.getDataIdHash()
+        val hash = testProxy.sessionContext.getDataId(original)!!.getDataIdHash()
         val deserialized = dbEntryMapper.deSerialize(
             dbEntry = entries[hash]!!,
             getEntry = { entries[it]!! }
@@ -276,7 +276,7 @@ class DbEntryMapperTest {
         dbEntryMapper.serialize(holder) { entries[it.dataIdHash] = it }
 
         // The slot is a self-describing GenericValue, not a bare primitive/reference.
-        val hash = testProxy.executionContext.getDataId(holder)!!.getDataIdHash()
+        val hash = testProxy.sessionContext.getDataId(holder)!!.getDataIdHash()
         val valueSlot = entries[hash]!!.fields[1]
         assertIs<ObjectStore.DbValue.GenericValue>(valueSlot)
         assertEquals(TInteger.ID, valueSlot.typeId)
@@ -304,7 +304,7 @@ class DbEntryMapperTest {
         val entries = mutableMapOf<Long, ObjectStore.DbEntry>()
         dbEntryMapper.serialize(holder) { entries[it.dataIdHash] = it }
 
-        val hash = testProxy.executionContext.getDataId(holder)!!.getDataIdHash()
+        val hash = testProxy.sessionContext.getDataId(holder)!!.getDataIdHash()
         val valueSlot = entries[hash]!!.fields[1]
         assertIs<ObjectStore.DbValue.GenericValue>(valueSlot)
         assertEquals(SyntheticTestData.ID, valueSlot.typeId)
@@ -336,7 +336,7 @@ class DbEntryMapperTest {
         dbEntryMapper.serialize(holder) { entries[it.dataIdHash] = it }
 
         // The KIND slot is stored as a StringValue of the constant's schema id.
-        val hash = testProxy.executionContext.getDataId(holder)!!.getDataIdHash()
+        val hash = testProxy.sessionContext.getDataId(holder)!!.getDataIdHash()
         val kindSlot = entries[hash]!!.fields[1]
         assertIs<ObjectStore.DbValue.StringValue>(kindSlot)
         assertEquals(SyntheticConstant.Beta.schema.id.get(), kindSlot.value)
@@ -406,7 +406,7 @@ class DbEntryMapperTest {
         val entries = mutableMapOf<Long, ObjectStore.DbEntry>()
         dbEntryMapper.serialize(holder) { entries[it.dataIdHash] = it }
 
-        val hash = testProxy.executionContext.getDataId(holder)!!.getDataIdHash()
+        val hash = testProxy.sessionContext.getDataId(holder)!!.getDataIdHash()
         val valueSlot = entries[hash]!!.fields[1]
         assertIs<ObjectStore.DbValue.GenericValue>(valueSlot)
         assertEquals(SyntheticConstant.Beta.schema.id.get(), valueSlot.typeId)
@@ -432,7 +432,7 @@ class DbEntryMapperTest {
         )
         val entries = mutableMapOf<Long, ObjectStore.DbEntry>()
         dbEntryMapper.serialize(parent) { entries[it.dataIdHash] = it }
-        val parentDataId = testProxy.executionContext.getDataId(parent)!!
+        val parentDataId = testProxy.sessionContext.getDataId(parent)!!
         val childHash = DataId.StringDataId.create(
             context = testProxy.tContext,
             type = SyntheticTestData.ID,
@@ -553,7 +553,7 @@ class DbEntryMapperTest {
             DataId.StringDataId.create(testProxy.tContext, type, key).getDataIdHash()
         return NestedFixture(
             entries = entries,
-            grandparentDataId = testProxy.executionContext.getDataId(grandparent)!!,
+            grandparentDataId = testProxy.sessionContext.getDataId(grandparent)!!,
             parentHash = hashOf(SyntheticParent.ID, "parent"),
             childHash = hashOf(SyntheticTestData.ID, "child"),
         )

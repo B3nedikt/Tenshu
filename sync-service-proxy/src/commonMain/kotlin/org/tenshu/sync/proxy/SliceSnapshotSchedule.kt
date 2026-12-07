@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.toTString
 import org.tenshu.sync.ConstraintSpec
 import org.tenshu.sync.RetryPolicy
@@ -68,7 +68,7 @@ const val SLICE_SNAPSHOT_INITIAL_DELAY_MS = 10L * 60 * 1000
  * Idempotent: [SLICE_SNAPSHOT_DEDUP_KEY] coalesces, so calling this on every startup keeps
  * exactly one item.
  */
-suspend fun ExecutionContext.registerSliceSnapshotSchedule(
+suspend fun SessionContext.registerSliceSnapshotSchedule(
     periodMs: Long = SLICE_SNAPSHOT_PERIOD_MS,
     initialDelayMs: Long = SLICE_SNAPSHOT_INITIAL_DELAY_MS,
 ) {
@@ -89,7 +89,7 @@ suspend fun ExecutionContext.registerSliceSnapshotSchedule(
     }
 }
 
-private suspend fun ExecutionContext.scheduleSliceSnapshots(periodMs: Long, initialDelayMs: Long) {
+private suspend fun SessionContext.scheduleSliceSnapshots(periodMs: Long, initialDelayMs: Long) {
     executeAsync<Data>(
         operationId = Schedule.ID,
         caller = null,

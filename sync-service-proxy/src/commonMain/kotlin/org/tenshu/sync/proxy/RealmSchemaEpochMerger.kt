@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.common.parser.BinaryParser
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.schema.ServiceVersion
 import org.tenshu.core.common.schema.VersionVector
 import org.tenshu.core.common.schema.toMap
@@ -52,9 +52,9 @@ class RealmSchemaEpochMerger : SemanticMerger {
     /** MAX per entry is a join, and the row holds nothing else but its key. */
     override val mergesOlderStates: Boolean get() = true
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
-        val existingVector = vectorOf(executionContext, existing)
-        val incomingVector = vectorOf(executionContext, incoming)
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
+        val existingVector = vectorOf(sessionContext, existing)
+        val incomingVector = vectorOf(sessionContext, incoming)
         // A malformed side (no readable vector) must not erase the other's:
         // fall back to whichever we can read, else keep the stored value.
         if (incomingVector == null) return existing
@@ -66,11 +66,11 @@ class RealmSchemaEpochMerger : SemanticMerger {
         }
 
         return RealmSchemaEpoch.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             // The key is the same on both sides by construction, and names the realm.
             epochId = epochIdOf(existing) ?: epochIdOf(incoming) ?: RealmSchemaEpoch.SINGLETON_KEY,
             versions = VersionVector.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 coreVersion = maxOf(
                     existingVector.coreVersion.get().toInt(),
                     incomingVector.coreVersion.get().toInt(),
@@ -78,7 +78,7 @@ class RealmSchemaEpochMerger : SemanticMerger {
                 services = merged.entries
                     .sortedBy { it.key }
                     .map { (id, version) ->
-                        ServiceVersion.create(executionContext.context, id, version)
+                        ServiceVersion.create(sessionContext.context, id, version)
                     },
             ),
         )
@@ -98,7 +98,7 @@ class RealmSchemaEpochMerger : SemanticMerger {
      * two-shape accessor discipline. `null` on unreadable bytes, so a corrupt
      * side can never erase the good one.
      */
-    private fun vectorOf(executionContext: ExecutionContext, data: Data): VersionVector? {
+    private fun vectorOf(sessionContext: SessionContext, data: Data): VersionVector? {
         val bytes: TByteArray? = when (data) {
             is RealmSchemaEpoch -> data.versionsBytes
             is Entity<*> -> data.getFieldValue<TByteArray>(RealmSchemaEpoch.Fields.VERSIONS_BYTES)
@@ -108,8 +108,8 @@ class RealmSchemaEpochMerger : SemanticMerger {
         val raw = bytes?.get() ?: return null
         return runCatching {
             BinaryParser(
-                executionContext.context.schemaProvider(),
-                executionContext.context.dataFactory(),
+                sessionContext.context.schemaProvider(),
+                sessionContext.context.dataFactory(),
             ).parse<VersionVector>(raw)
         }.getOrNull()
     }

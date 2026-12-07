@@ -3,7 +3,7 @@ package org.tenshu.file.proxy
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
@@ -58,7 +58,7 @@ class BackfillThumbnailClassesOpTest {
         val h = harness(renderer = null)
         h.file("/a.jpg", contentId = "content-a", local = true)
         h.file("/evicted.jpg", contentId = "content-evicted", local = false)
-        h.proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
 
         h.run()
 
@@ -74,10 +74,10 @@ class BackfillThumbnailClassesOpTest {
         )
         assertEquals(
             ThumbnailClassBackfill.markerFor(setOf(GetStoredThumbnail.CLASS_XLARGE)),
-            h.proxy.executionContext.readThumbnailBackfillMarker("device-1"),
+            h.proxy.sessionContext.readThumbnailBackfillMarker("device-1"),
         )
         assertTrue(
-            h.proxy.executionContext.readWantedThumbnailClasses("device-1").isEmpty(),
+            h.proxy.sessionContext.readWantedThumbnailClasses("device-1").isEmpty(),
             "the pass reads presence by stat, never through the pull path, so it declares nothing itself",
         )
 
@@ -95,7 +95,7 @@ class BackfillThumbnailClassesOpTest {
         val h = harness(renderer = null, declines = setOf("/undecodable.jpg"))
         h.file("/undecodable.jpg", contentId = "content-bad", local = true)
         h.file("/a.jpg", contentId = "content-a", local = true)
-        h.proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
 
         h.run()
         val sentinel = BackfillThumbnailClassesImplementation.thumbnailDeclinePath("content-bad", GetStoredThumbnail.CLASS_XLARGE)
@@ -128,7 +128,7 @@ class BackfillThumbnailClassesOpTest {
         val atStep = ByteArray(400 * 1024) { 2 }
         val h = harness(renderer = null, still = { quality -> if (quality == null) atDefault else atStep })
         h.file("/screenshot.png", contentId = "content-shot", local = true)
-        h.proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
 
         h.run()
 
@@ -146,7 +146,7 @@ class BackfillThumbnailClassesOpTest {
     fun aStillOverTheCapAtEveryQualityIsDeclinedAfterTheLastStep() = runTest {
         val h = harness(renderer = null, declines = setOf("/undecodable.jpg"), still = { ByteArray(UploadFileImplementation.MAX_XLARGE_THUMBNAIL_BYTES + 1) })
         h.file("/noise.png", contentId = "content-noise", local = true)
-        h.proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
 
         h.run()
 
@@ -170,7 +170,7 @@ class BackfillThumbnailClassesOpTest {
         val h = harness(renderer)
         h.file("/clip.mp4", contentId = "content-clip", local = true)
         h.file("/still.jpg", contentId = "content-still", local = true)
-        h.proxy.executionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_MOTION))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_MOTION))
 
         h.run()
 
@@ -187,14 +187,14 @@ class BackfillThumbnailClassesOpTest {
     fun withoutARendererTheClipIsSkippedNotFailed() = runTest {
         val h = harness(renderer = null)
         h.file("/clip.mp4", contentId = "content-clip", local = true)
-        h.proxy.executionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_MOTION, GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_MOTION, GetStoredThumbnail.CLASS_XLARGE))
 
         h.run()
 
         assertEquals(listOf(File.ThumbnailXLarge.id), h.emitter.calls.map { it.propertyId }, "the poster still is minted, the clip is not this platform's")
         assertEquals(
             ThumbnailClassBackfill.markerFor(setOf(GetStoredThumbnail.CLASS_MOTION, GetStoredThumbnail.CLASS_XLARGE)),
-            h.proxy.executionContext.readThumbnailBackfillMarker("device-1"),
+            h.proxy.sessionContext.readThumbnailBackfillMarker("device-1"),
         )
     }
 
@@ -206,7 +206,7 @@ class BackfillThumbnailClassesOpTest {
             FileBytesPropertyWriter.thumbnailPath("content-a", GetStoredThumbnail.CLASS_XLARGE),
             byteArrayOf(9, 9, 9).toTByteArray(h.proxy.tContext),
         )
-        h.proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
 
         h.run()
 
@@ -226,7 +226,7 @@ class BackfillThumbnailClassesOpTest {
         h.run()
 
         assertTrue(h.emitter.calls.isEmpty())
-        assertEquals(ThumbnailClassBackfill.markerFor(emptySet()), h.proxy.executionContext.readThumbnailBackfillMarker("device-1"))
+        assertEquals(ThumbnailClassBackfill.markerFor(emptySet()), h.proxy.sessionContext.readThumbnailBackfillMarker("device-1"))
     }
 
     /** No identity ⇒ no row to key a marker on ⇒ the op is a clean no-op (test / pre-sync wirings). */
@@ -234,7 +234,7 @@ class BackfillThumbnailClassesOpTest {
     fun withoutADeviceIdTheOpIsANoOp() = runTest {
         val h = harness(renderer = null, deviceId = null)
         h.file("/a.jpg", contentId = "content-a", local = true)
-        h.proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
 
         h.run()
 
@@ -261,7 +261,7 @@ class BackfillThumbnailClassesOpTest {
             ) {
                 set(File.ContentId, contentId)
             }
-            proxy.executionContext.saveData(entity)
+            proxy.sessionContext.saveData(entity)
             if (local) proxy.fileDatabase.writeByteArray(path, fileBytes.toTByteArray(proxy.tContext))
         }
 
@@ -276,11 +276,11 @@ class BackfillThumbnailClassesOpTest {
 
         /** Another device in the realm wants the hero rung — what makes the pass do anything at all. */
         suspend fun wantHero() {
-            proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+            proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
         }
 
         suspend fun run() {
-            proxy.executionContext.executeAsync<Data>(
+            proxy.sessionContext.executeAsync<Data>(
                 operationId = BackfillThumbnailClasses.ID,
                 caller = null,
                 params = emptyMap(),
@@ -311,7 +311,7 @@ class BackfillThumbnailClassesOpTest {
         val harness = Harness(proxy, emitter, store)
         proxy.additionalImplementations[GetPreview.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -322,7 +322,7 @@ class BackfillThumbnailClassesOpTest {
                 harness.previewQualities += quality
                 val path = (caller as? File)?.path?.get()
                 @Suppress("UNCHECKED_CAST")
-                return (if (path in declines) null else still(quality).toTByteArray(executionContext.context)) as T
+                return (if (path in declines) null else still(quality).toTByteArray(sessionContext.context)) as T
             }
         }
         return harness
@@ -442,7 +442,7 @@ class BackfillThumbnailClassesOpTest {
             ThumbnailCacheSidecars.evictedPath("content-clip", GetStoredThumbnail.CLASS_MOTION),
             "1".encodeToByteArray(),
         )
-        h.proxy.executionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_MOTION))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_MOTION))
         h.emitter.resolvability = ContentResolvability.ABSENT
 
         h.run()
@@ -511,7 +511,7 @@ class BackfillThumbnailClassesOpTest {
         assertEquals(0, h.previewCalls, "not a single render while nothing can go out")
         assertTrue(h.emitter.calls.isEmpty())
         assertNull(
-            h.proxy.executionContext.readThumbnailBackfillMarker("device-1"),
+            h.proxy.sessionContext.readThumbnailBackfillMarker("device-1"),
             "and the pass does not latch — it resumes when the gate opens",
         )
     }
@@ -526,7 +526,7 @@ class BackfillThumbnailClassesOpTest {
     fun aDeclineThatCannotBeRecordedIsNamed() = runTest {
         val h = harness(renderer = null, declines = setOf("/undecodable.jpg"))
         h.file("/undecodable.jpg", contentId = "content-bad", local = true)
-        h.proxy.executionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        h.proxy.sessionContext.writeWantedThumbnailClasses("desktop", setOf(GetStoredThumbnail.CLASS_XLARGE))
         val reports = mutableListOf<String>()
         h.proxy.additionalImplementations[BackfillThumbnailClasses.ID] = BackfillThumbnailClassesImplementation(
             fileDatabase = SentinelWritesFail(h.proxy.fileDatabase),

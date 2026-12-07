@@ -460,7 +460,7 @@ schema)` stay generic.
 
 | Service-relation helper | What it declares | Resolves to |
 |---|---|---|
-| `serviceDataRelation(...)` | A service-relation id that resolves to realm data — single entity (with `dataId: EntityDataId`) or collection (`type` is `TList<E>`). Replaces the old `entityRelation` / `entityListRelation` pair. | Single: `database.getData(dataId, asEntity = true)`. Collection: `ArrayDatabaseReference` keyed by relation id. One resolver entry point: `ExecutionContext.resolveServiceData(service, relation)`. |
+| `serviceDataRelation(...)` | A service-relation id that resolves to realm data — single entity (with `dataId: EntityDataId`) or collection (`type` is `TList<E>`). Replaces the old `entityRelation` / `entityListRelation` pair. | Single: `database.getData(dataId, asEntity = true)`. Collection: `ArrayDatabaseReference` keyed by relation id. One resolver entry point: `SessionContext.resolveServiceData(service, relation)`. |
 | `propertyRelation(...)` / `dynamicPropertyRelation(...)` | Lower-level relation-*schema* registration (e.g. `Folder.files`; a raw-schema dynamic relation). Takes a `ChainTemplate<T : Data, R : Data>` for the dynamic case. The `Property` handle DSL above is the preferred surface; reach for these only when registering a schema directly. | Direct field read / a chain materialised at first schema-materialisation (via `CallstackMaterializer`) — see [ADR 0010](adr/0010-relation-system.md). |
 
 All relation composites — the property selectors **and** `ServiceDataRelation` —

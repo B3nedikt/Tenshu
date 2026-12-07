@@ -80,7 +80,7 @@ private fun readRelation(
         isEntity = false,
         elementSchemaId = schemaId,
     )
-    return harness.proxy.executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+    return harness.proxy.sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
 }
 
 private fun Data.byteArrayField(fieldId: String): ByteArray? = when (this) {

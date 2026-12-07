@@ -1,7 +1,7 @@
 package org.tenshu.inference.proxy
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -25,7 +25,7 @@ internal class DocumentIndexPassImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -36,7 +36,7 @@ internal class DocumentIndexPassImplementation(
         // is CS-D7's to argue, with a measurement; until then a document pass is held to the same.
         // ⚠ `null` — nothing to do here (off, paused, no index) — is asked first: a device that
         // never switched this on must not be woken again in fifteen minutes to be told so.
-        val result = components.runner.runScheduled(executionContext) ?: return null as T
+        val result = components.runner.runScheduled(sessionContext) ?: return null as T
         if (result.deferred) {
             throw ScheduledRunDeferred(
                 MEDIA_INDEX_RETRY_MS,

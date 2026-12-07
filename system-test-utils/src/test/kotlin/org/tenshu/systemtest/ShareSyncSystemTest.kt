@@ -153,12 +153,12 @@ class ShareSyncSystemTest {
             // sync-layer convergence (the chain projection is covered by the
             // mint-propagation test above).
             val shareDataId = org.tenshu.core.entity.DataId.StringDataId.create(
-                context = joiner.executionContext.context,
+                context = joiner.sessionContext.context,
                 type = Share.ID,
                 keyValue = shareId,
             )
             system.advanceUntil(timeout = 15.seconds) {
-                val raw = joiner.executionContext.database.getData(shareDataId)
+                val raw = joiner.sessionContext.database.getData(shareDataId)
                     ?: return@advanceUntil false
                 val flag = when (raw) {
                     is org.tenshu.core.entity.Entity<*> -> runCatching {
@@ -172,7 +172,7 @@ class ShareSyncSystemTest {
                 }
                 flag == true
             }
-            val raw = joiner.executionContext.database.getData(shareDataId)
+            val raw = joiner.sessionContext.database.getData(shareDataId)
             assertNotNull(raw, "Joiner must still have the Share entity post-revocation")
             val revoked = when (raw) {
                 is org.tenshu.core.entity.Entity<*> ->

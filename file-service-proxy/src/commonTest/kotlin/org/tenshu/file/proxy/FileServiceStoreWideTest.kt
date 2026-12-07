@@ -26,9 +26,9 @@ class FileServiceStoreWideTest {
 
     private val recorded = Recorded()
     private val proxy = TestProxy(schemaRegistry = createFileTestRegistry())
-    private val drive = proxy.clientRegistry.getExecutionContext("app.drive")
+    private val drive = proxy.clientRegistry.getSessionContext("app.drive")
         .apply { initFileService(orphanedBytesRecorder = recorded) }
-    private val photos = proxy.clientRegistry.getExecutionContext("app.photos")
+    private val photos = proxy.clientRegistry.getSessionContext("app.photos")
         .apply { initFileService(orphanedBytesRecorder = recorded) }
     private val store = proxy.clientRegistry.proxy
 
@@ -46,7 +46,7 @@ class FileServiceStoreWideTest {
             listOf("proxy"),
             storeWideCopiesOf(store, listOf(drive, photos, store.caller)) { it is FileHistoryPolicyObserver },
         )
-        assertSame(store.caller, store.observerRegistry.ofType<FileHistoryPolicyObserver>().single().executionContext, "not built on the proxy caller")
+        assertSame(store.caller, store.observerRegistry.ofType<FileHistoryPolicyObserver>().single().sessionContext, "not built on the proxy caller")
     }
 
     @Test
@@ -55,7 +55,7 @@ class FileServiceStoreWideTest {
             listOf("proxy"),
             storeWideCopiesOf(store, listOf(drive, photos, store.caller)) { it is DeletedFolderSubtreeReaper },
         )
-        assertSame(store.caller, store.observerRegistry.ofType<DeletedFolderSubtreeReaper>().single().executionContext, "not built on the proxy caller")
+        assertSame(store.caller, store.observerRegistry.ofType<DeletedFolderSubtreeReaper>().single().sessionContext, "not built on the proxy caller")
     }
 
     /** An ingested delete through the proxy caller, and a dot-segment row's delete through either session, each once. */

@@ -75,6 +75,7 @@ kotlin {
                 implementation(project(":drive-shared-ui"))
                 implementation(project(":ui-core"))
                 implementation(project(":core-common"))
+                implementation(project(":windows-helpers"))
                 implementation(compose.desktop.currentOs)
                 implementation(libs.koinCore)
                 implementation(libs.koinMultiplatform)

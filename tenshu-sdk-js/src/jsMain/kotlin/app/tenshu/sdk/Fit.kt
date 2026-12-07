@@ -457,7 +457,7 @@ object Fit {
             // ⚠ No streams argument for a summary-only workout, as `HealthImportWriter` partitions:
             // an empty blob would still be stored and emitted to the content plane for nothing.
             val dense = w.route.isNotEmpty() || w.heartRate.isNotEmpty()
-            val ec = JsRuntime.executionContext
+            val ec = JsRuntime.sessionContext
             val contentBefore = if (dense) WorkoutStreamsJournal.storedContentId(ec, w.workoutId) else null
             val written = health().recordWorkout(
                 w.toWorkout(),

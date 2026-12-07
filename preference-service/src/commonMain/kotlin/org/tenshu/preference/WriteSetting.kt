@@ -19,7 +19,7 @@ import org.tenshu.core.trait.TerminalOperation
  * `null` writes a [RealmSetting]; non-null writes a [DeviceSetting]. The
  * proxy-side implementation chooses the concrete composite, builds it via
  * the relevant `Companion.create<V>(...)`, and saves through
- * `ExecutionContext.saveData` — `SyncObserver` emits the outbound block
+ * `SessionContext.saveData` — `SyncObserver` emits the outbound block
  * and the relation maintainer adds the entity to the right service relation.
  */
 suspend fun PreferenceService.writeSetting(

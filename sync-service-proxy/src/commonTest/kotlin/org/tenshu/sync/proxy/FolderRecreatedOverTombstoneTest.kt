@@ -72,7 +72,7 @@ class FolderRecreatedOverTombstoneTest {
     private val bytes = InMemoryFileDatabase()
 
     private val registry = TombstoneRegistry(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         wireIdFor = WireIdResolver(syncManager)::ofOrNull,
         localEventHlc = { syncManager.hlcManager.tick() },
     )
@@ -82,11 +82,11 @@ class FolderRecreatedOverTombstoneTest {
             override fun emit(targetEntityIdHash: String, targetEntityType: String, revokedDeviceId: String?): String? = null
             override fun emit(targetEntityId: DataId, targetEntityType: String, revokedDeviceId: String?): String? = null
         }
-        testProxy.executionContext.initFileService(tombstoneEmitterHolder = holder)
+        testProxy.sessionContext.initFileService(tombstoneEmitterHolder = holder)
     }
     private val processor = SyncProcessor(
         wireIdResolver = WireIdResolver(syncManager),
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = crypto,
         tombstoneRegistry = registry,
@@ -151,7 +151,7 @@ class FolderRecreatedOverTombstoneTest {
 
     private fun childPaths(path: String): List<String> {
         val stored = assertNotNull(testProxy.database.getData(id(path), asEntity = true), "$path is present")
-        return testProxy.executionContext
+        return testProxy.sessionContext
             .resolveListField(stored, Folder.Fields.FILES)
             .filterIsInstance<File>()
             .map { it.path.get() }

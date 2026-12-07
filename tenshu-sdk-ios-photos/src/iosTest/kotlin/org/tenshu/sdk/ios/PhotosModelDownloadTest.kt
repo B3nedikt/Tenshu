@@ -738,7 +738,7 @@ class PhotosModelDownloadTest {
 
     /** The two switches as an operation reads them (`PhotosOnDeviceAi.searchConsented`'s read). */
     private fun proxyReadsConsent(koin: Koin): Boolean =
-        koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
             .hasInferenceConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH, koin.get<SyncManager>().currentDeviceId)
 
     /** §1.8: where a backend is bound the search bar's consent line names Photos' own Settings. */

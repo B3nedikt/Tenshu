@@ -1,6 +1,6 @@
 package org.tenshu.place.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.place.Place
@@ -30,7 +30,7 @@ import org.tenshu.sync.common.SemanticMergerRegistry
  * recur; a required parameter makes forgetting it a **compile error** in every wiring that hosts
  * this service.
  */
-fun ExecutionContext.initPlaceService(
+fun SessionContext.initPlaceService(
     mergerRegistry: SemanticMergerRegistry,
     nowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /**

@@ -72,7 +72,7 @@ object Realm {
                         // not fail a realm we just created.
                         JsRuntime.syncManager.currentOwnerId?.let { owner ->
                             runCatching {
-                                JsRuntime.executionContext.mintEntitlement(
+                                JsRuntime.sessionContext.mintEntitlement(
                                     ownerId = owner,
                                     productId = EntitlementProducts.FREE,
                                     email = null,

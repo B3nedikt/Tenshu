@@ -55,21 +55,21 @@ class PeerMoveOfAParkedUploadSystemTest {
 
     private fun idOf(client: TestClient, path: String): DataId =
         DataId.StringDataId.create(
-            context = client.executionContext.context,
+            context = client.sessionContext.context,
             type = File.ID,
             keyValue = path,
         )
 
     private fun contentIdOf(client: TestClient, path: String): String? =
-        client.executionContext.database.getData(idOf(client, path))?.let { row ->
-            (client.executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+        client.sessionContext.database.getData(idOf(client, path))?.let { row ->
+            (client.sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
         }
 
     private fun journal(client: TestClient): List<PendingContentEmit> =
-        client.executionContext.database.getArrayData(
+        client.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = client.executionContext.context,
+                    context = client.sessionContext.context,
                     type = PendingContentEmit.ID,
                     relationId = SyncService.Collections.PENDING_CONTENT_EMITS,
                 ),
@@ -109,7 +109,7 @@ class PeerMoveOfAParkedUploadSystemTest {
             // identity is its path, so the row retires exactly as it would crossing folders — and it
             // keeps the file at the root, where `root.files` below can find it.
             system.advanceUntil(timeout = 30.seconds) {
-                mover.executionContext.database.getData(idOf(mover, "/photo.bin")) != null
+                mover.sessionContext.database.getData(idOf(mover, "/photo.bin")) != null
             }
             assertTrue(
                 mover.tenshuClient.fileService.defaultFileSystem.moveFile("/photo.bin", "/renamed.bin")
@@ -118,8 +118,8 @@ class PeerMoveOfAParkedUploadSystemTest {
 
             // The uploader applies that move as blocks: the new row arrives, the old one retires.
             system.advanceUntil(timeout = 30.seconds) {
-                uploader.executionContext.database.getData(idOf(uploader, "/renamed.bin")) != null &&
-                    uploader.executionContext.database.getData(idOf(uploader, "/photo.bin")) == null
+                uploader.sessionContext.database.getData(idOf(uploader, "/renamed.bin")) != null &&
+                    uploader.sessionContext.database.getData(idOf(uploader, "/photo.bin")) == null
             }
             assertEquals(contentId, contentIdOf(uploader, "/renamed.bin"), "a move keeps the content id")
 

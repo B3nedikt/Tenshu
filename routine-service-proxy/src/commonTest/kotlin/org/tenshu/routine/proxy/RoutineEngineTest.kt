@@ -59,7 +59,7 @@ class RoutineEngineTest {
         me: String? = deviceId,
         safetyGate: DefaultSafetyGate = DefaultSafetyGate(),
     ) = RoutineEngine(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         implementationFactory = OperationImplementationFactory { null },
         nowEpochMs = { now },
         thisDeviceId = { me },
@@ -88,8 +88,8 @@ class RoutineEngineTest {
             programJson = encoded.programJson,
             programVersion = encoded.programVersion,
         )
-        proxy.executionContext.database.transaction {
-            proxy.executionContext.database.addToArray(routinesRef(), routine)
+        proxy.sessionContext.database.transaction {
+            proxy.sessionContext.database.addToArray(routinesRef(), routine)
         }
         return routine
     }
@@ -103,8 +103,8 @@ class RoutineEngineTest {
     )
 
     private fun putDeviceState(deviceIdValue: String, powerOn: Boolean) {
-        proxy.executionContext.database.transaction {
-            proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.transaction {
+            proxy.sessionContext.database.addToArray(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
                         context = proxy.tContext, type = TList.ID,
@@ -124,14 +124,14 @@ class RoutineEngineTest {
     }
 
     private fun run(firingId: String): RoutineRun? =
-        proxy.executionContext.database.getData(
+        proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext, type = RoutineRun.ID, keyValue = firingId,
             )
         ) as? RoutineRun
 
     private fun commandFor(firingId: String, index: Int): DeviceCommand? =
-        proxy.executionContext.database.getData(
+        proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext, type = DeviceCommand.ID,
                 keyValue = "firing:$firingId:$index",
@@ -154,7 +154,7 @@ class RoutineEngineTest {
 
         assertIs<FiringResult.Ran>(result)
         val row = assertNotNull(
-            proxy.executionContext.database.getArrayData(
+            proxy.sessionContext.database.getArrayData(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
                         context = proxy.tContext, type = TList.ID,
@@ -357,8 +357,8 @@ class RoutineEngineTest {
     @Test
     fun an_unsupported_program_version_stands_down() {
         val encoded = codec.encode(lightsOn())
-        proxy.executionContext.database.transaction {
-            proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.transaction {
+            proxy.sessionContext.database.addToArray(
                 routinesRef(),
                 Routine.create(
                     context = proxy.tContext,
@@ -384,7 +384,7 @@ class RoutineEngineTest {
 
         engine().runNow("r1")
 
-        assertTrue(RoutineFiringJournal(proxy.executionContext).incomplete().isEmpty())
+        assertTrue(RoutineFiringJournal(proxy.sessionContext).incomplete().isEmpty())
     }
 
     /**
@@ -394,10 +394,10 @@ class RoutineEngineTest {
     @Test
     fun an_interrupted_run_is_reconciled_and_never_repeated() {
         saveRoutine(program = lightsOn())
-        val journal = RoutineFiringJournal(proxy.executionContext)
+        val journal = RoutineFiringJournal(proxy.sessionContext)
         val firingId = "r1@stale-firing"
         journal.begin(firingId, "r1", now)
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             RoutineRun.create(
                 context = proxy.tContext,
                 firingId = firingId,

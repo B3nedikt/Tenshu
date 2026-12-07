@@ -347,7 +347,7 @@
       "apple": "A subscription bought through Apple's App Store can only be cancelled by you, in your Apple ID settings. Deleting your account does not cancel it.",
       "data": "Your synced data on Tenshu's servers is end-to-end encrypted, so Tenshu cannot read it. When you delete your account, it is scheduled for permanent deletion after a 30-day grace period; once deleted, it cannot be recovered, not even by Tenshu. If you sign in again with the same device within those 30 days, your files are kept.",
       "kept": "Kept: your invoices and the record that you accepted the terms. The law requires us to keep them for a fixed period (about 10 years), so they are not deleted. They no longer contain your email address.",
-      "devices": "Not touched: anything on your own devices, such as files you downloaded or kept offline. Removing the apps removes that.",
+      "devices": "Not touched: anything on your own devices, such as files you downloaded or kept offline. On a phone or tablet, removing the apps removes that. On a computer, uninstalling the apps leaves Tenshu's folders behind (its data folder and, on Windows, the Tenshu Drive folder with your downloads); delete them yourself.",
       "permanent": "Deleting your account is permanent and cannot be undone."
     },
     "email": {

@@ -34,7 +34,7 @@ class AndroidFileUploadOperationTest {
                     )
             }
         ).apply {
-            executionContext.initFileService()
+            sessionContext.initFileService()
         }
 
         val fileName = "android_test.txt"
@@ -50,7 +50,7 @@ class AndroidFileUploadOperationTest {
         fileDescriptorCache.put(uri, pfd)
 
         // 3. First upload
-        testProxy.executionContext.execute<Data>(
+        testProxy.sessionContext.execute<Data>(
             operationId = UploadSourceFile.ID,
             caller = null,
             params = mapOf(
@@ -61,7 +61,7 @@ class AndroidFileUploadOperationTest {
         )
 
         // 4. Second upload with same name
-        val result = testProxy.executionContext.execute<Data>(
+        val result = testProxy.sessionContext.execute<Data>(
             operationId = UploadSourceFile.ID,
             caller = null,
             params = mapOf(

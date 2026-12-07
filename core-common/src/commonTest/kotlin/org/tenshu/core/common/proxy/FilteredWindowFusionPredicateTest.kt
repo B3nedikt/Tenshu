@@ -81,7 +81,7 @@ class FilteredWindowFusionPredicateTest {
             val delegate = implementationFactory(id) as SyncOperationImplementation
             testProxy.additionalImplementations[id] = object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -89,7 +89,7 @@ class FilteredWindowFusionPredicateTest {
                 ): T {
                     executions[id] = (executions[id] ?: 0) + 1
                     return delegate.execute(
-                        executionContext, operationContext, implementationFactory, caller, params,
+                        sessionContext, operationContext, implementationFactory, caller, params,
                     )
                 }
             }
@@ -147,13 +147,13 @@ class FilteredWindowFusionPredicateTest {
             selectOp(),
         )
 
-        val fused = names(evaluateCallstack(testProxy.executionContext, ref, callstack, false))
+        val fused = names(evaluateCallstack(testProxy.sessionContext, ref, callstack, false))
         assertEquals(0, (executions[Filter.ID] ?: 0) + (executions[SortBy.ID] ?: 0) + (executions[Take.ID] ?: 0))
 
         // Unfused reference: the filter alone (nothing sorted follows ⇒ no fusion), then the rest
         // in memory. Ties at 5 keep encounter order a, c, g.
-        val filtered = evaluateCallstack(testProxy.executionContext, ref, callstack.take(1), false)
-        val unfused = names(evaluateCallstack(testProxy.executionContext, filtered, callstack.drop(1), false))
+        val filtered = evaluateCallstack(testProxy.sessionContext, ref, callstack.take(1), false)
+        val unfused = names(evaluateCallstack(testProxy.sessionContext, filtered, callstack.drop(1), false))
         assertEquals(listOf("a", "c", "g"), unfused)
         assertEquals(unfused, fused)
     }
@@ -163,7 +163,7 @@ class FilteredWindowFusionPredicateTest {
         val ref = populate(listOf("a" to 5L, "b" to 1L, "c" to 7L))
         val result = names(
             evaluateCallstack(
-                testProxy.executionContext,
+                testProxy.sessionContext,
                 ref,
                 listOf(
                     filterOp(predicate { value.inRange(0L, 10L) }),
@@ -220,7 +220,7 @@ class FilteredWindowFusionPredicateTest {
                 ),
             )
             assertNull(
-                classifyFusedPredicate(testProxy.executionContext, ref, predicate),
+                classifyFusedPredicate(testProxy.sessionContext, ref, predicate),
                 "a derivation that navigates into a nested composite must not fuse",
             )
 
@@ -264,11 +264,11 @@ class FilteredWindowFusionPredicateTest {
                 ),
             )
 
-            val shipped = parentNames(evaluateCallstack(testProxy.executionContext, ref, callstack, false))
+            val shipped = parentNames(evaluateCallstack(testProxy.sessionContext, ref, callstack, false))
             assertEquals(1, executions[SortBy.ID], "the navigating predicate must make the chain fall through")
 
-            val filtered = evaluateCallstack(testProxy.executionContext, ref, callstack.take(1), false)
-            val unfused = parentNames(evaluateCallstack(testProxy.executionContext, filtered, callstack.drop(1), false))
+            val filtered = evaluateCallstack(testProxy.sessionContext, ref, callstack.take(1), false)
+            val unfused = parentNames(evaluateCallstack(testProxy.sessionContext, filtered, callstack.drop(1), false))
             assertEquals(listOf("p4", "p3"), unfused)
             assertEquals(unfused, shipped)
         }
@@ -284,7 +284,7 @@ class FilteredWindowFusionPredicateTest {
     // ─── helpers ───
 
     private fun classify(callstack: List<Data>): FusedPredicate? =
-        classifyFusedPredicate(testProxy.executionContext, populate(emptyList()), callstack)
+        classifyFusedPredicate(testProxy.sessionContext, populate(emptyList()), callstack)
 
     /** Capture a predicate lambda over a `SyntheticTestData` row as its callstack. */
     private fun predicate(block: SyntheticTestData.() -> Data): List<Data> {

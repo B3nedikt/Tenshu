@@ -1,7 +1,7 @@
 package org.tenshu.health.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -14,7 +14,7 @@ internal class RecordDailyActivityImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -26,13 +26,13 @@ internal class RecordDailyActivityImplementation : SyncOperationImplementation {
         // keyed by date alone, and the sources that write a day are partial in different ways (a
         // steps-only Health Connect refresh must not zero a Takeout import's distance/energy).
         // See [DailyActivityFold].
-        val folded = DailyActivityFold.foldOntoStored(executionContext, dailyActivity)
+        val folded = DailyActivityFold.foldOntoStored(sessionContext, dailyActivity)
 
-        // Persist via `ExecutionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
+        // Persist via `SessionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
         // and `DailyActivityRelationMaintainer` (adds to
         // `HealthService.Relations.DAILY_ACTIVITIES`). Never `Database.saveData` /
         // `addDataToArray`, which bypass `SyncObserver`.
-        executionContext.saveData(folded)
+        sessionContext.saveData(folded)
 
         return null as T
     }

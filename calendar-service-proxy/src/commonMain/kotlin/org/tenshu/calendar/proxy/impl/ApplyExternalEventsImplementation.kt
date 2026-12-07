@@ -9,7 +9,7 @@ import org.tenshu.calendar.Reminder
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -32,7 +32,7 @@ internal class ApplyExternalEventsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -45,20 +45,20 @@ internal class ApplyExternalEventsImplementation(
 
         var added = 0
         events.forEach { event ->
-            val row = withEnd(executionContext, event)
+            val row = withEnd(sessionContext, event)
             // ⚠ Probed before the save — the `RecordImportedHealth` rule. The ids are derived
             // from the source, so a re-copy lands on the same rows, and counting what was
             // *offered* would tell the user a second copy added everything again.
-            val id = executionContext.getDataId(row)
-            if (id == null || !executionContext.database.contains(id)) added++
-            executionContext.saveData(row)
+            val id = sessionContext.getDataId(row)
+            if (id == null || !sessionContext.database.contains(id)) added++
+            sessionContext.saveData(row)
         }
         val eventIds = events.map { it.eventId.get() }.toSet()
-        sources.forEach { executionContext.saveData(it) }
-        setReminders(executionContext, eventIds, reminders)
-        setOverrides(executionContext, eventIds, overrides)
+        sources.forEach { sessionContext.saveData(it) }
+        setReminders(sessionContext, eventIds, reminders)
+        setOverrides(sessionContext, eventIds, overrides)
 
-        return added.toLong().toTInteger(executionContext.context) as T
+        return added.toLong().toTInteger(sessionContext.context) as T
     }
 
     /**
@@ -66,15 +66,15 @@ internal class ApplyExternalEventsImplementation(
      * all-day event, the realm's default duration for a timed one — so a batch-written row and an
      * editor-written row cannot disagree about how long an event with no end lasts.
      */
-    private fun withEnd(executionContext: ExecutionContext, event: Event): Event {
+    private fun withEnd(sessionContext: SessionContext, event: Event): Event {
         if (event.endLocal.get().isNotBlank()) return event
         val end = CalendarDefaults.impliedEnd(
             startLocal = event.startLocal.get(),
             allDay = event.allDay.get(),
-            durationMinutes = CalendarDefaults.defaultDurationMinutes(executionContext),
+            durationMinutes = CalendarDefaults.defaultDurationMinutes(sessionContext),
         ) ?: return event
         return Event.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             eventId = event.eventId.get(),
             calendarId = event.calendarId.get(),
             title = event.title.get(),
@@ -97,21 +97,21 @@ internal class ApplyExternalEventsImplementation(
      * means an unchanged reminder would come back identical but *un*-dismissed.
      */
     private fun setReminders(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         eventIds: Set<String>,
         wanted: List<Reminder>,
     ) {
         if (eventIds.isEmpty()) return
         val wantedIds = wanted.mapTo(mutableSetOf()) { it.reminderId.get() }
-        val existing = executionContext.allReminders().filter { it.eventId.get() in eventIds }
+        val existing = sessionContext.allReminders().filter { it.eventId.get() in eventIds }
         val existingIds = existing.mapTo(mutableSetOf()) { it.reminderId.get() }
 
         existing
             .filter { it.reminderId.get() !in wantedIds }
-            .forEach { executionContext.deleteReminderCascade(it.reminderId.get(), tombstoneEmitter) }
+            .forEach { sessionContext.deleteReminderCascade(it.reminderId.get(), tombstoneEmitter) }
         wanted
             .filter { it.reminderId.get() !in existingIds }
-            .forEach { executionContext.saveData(it) }
+            .forEach { sessionContext.saveData(it) }
     }
 
     /**
@@ -124,15 +124,15 @@ internal class ApplyExternalEventsImplementation(
      * its overrides.
      */
     private fun setOverrides(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         eventIds: Set<String>,
         wanted: List<EventOverride>,
     ) {
         val wantedKeys = wanted.mapTo(mutableSetOf()) { it.overrideId.get() }
-        executionContext.allEventOverrides()
+        sessionContext.allEventOverrides()
             .filter { it.eventId.get() in eventIds && it.overrideId.get() !in wantedKeys }
-            .forEach { stale -> executionContext.deleteRow(EventOverride.ID, stale.overrideId.get(), tombstoneEmitter) }
-        wanted.forEach { executionContext.saveData(it) }
+            .forEach { stale -> sessionContext.deleteRow(EventOverride.ID, stale.overrideId.get(), tombstoneEmitter) }
+        wanted.forEach { sessionContext.saveData(it) }
     }
 
     private inline fun <reified R : Data> Map<String, Data>?.listParam(id: String): List<R> =

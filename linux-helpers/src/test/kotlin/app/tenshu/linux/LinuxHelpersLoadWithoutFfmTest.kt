@@ -30,6 +30,17 @@ class LinuxHelpersLoadWithoutFfmTest {
         LinuxInstallLayout::class.java,
         PeerInstallPolicy::class.java,
         StartTimePin::class.java,
+        LinuxFuseMount::class.java,
+        LinuxFuseMount.Companion::class.java,
+        FuseAttributes::class.java,
+        FuseCaller::class.java,
+        FuseErrno::class.java,
+        FuseException::class.java,
+        FuseRead::class.java,
+        FuseFileSystem::class.java,
+        FuseMountOptions::class.java,
+        FuseStatfs::class.java,
+        FuseMountPointState::class.java,
     )
 
     private fun Class<*>.isForeign(): Boolean {

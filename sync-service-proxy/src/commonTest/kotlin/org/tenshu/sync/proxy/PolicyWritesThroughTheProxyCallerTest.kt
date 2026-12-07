@@ -7,7 +7,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.ContentChangedFileModification
@@ -90,15 +90,15 @@ class PolicyWritesThroughTheProxyCallerTest {
         lateinit var engine: SyncProxyComponents
 
         /** The session that builds the engine. */
-        val control: ExecutionContext = wire("control")
+        val control: SessionContext = wire("control")
 
         /** A later session, which reuses it. */
-        val drive: ExecutionContext = wire("drive")
+        val drive: SessionContext = wire("drive")
 
         val store get() = proxy.clientRegistry.proxy
 
-        private fun wire(clientId: String): ExecutionContext =
-            proxy.clientRegistry.getExecutionContext(clientId).also { context ->
+        private fun wire(clientId: String): SessionContext =
+            proxy.clientRegistry.getSessionContext(clientId).also { context ->
                 val components = context.initSyncService(
                     syncManager,
                     crypto,
@@ -142,7 +142,7 @@ class PolicyWritesThroughTheProxyCallerTest {
     )
 
     /** A file's history, saved through [through]: its `Created` row at 1, then [changes] content changes. */
-    private fun Fixture.history(through: ExecutionContext, path: String, changes: Int) {
+    private fun Fixture.history(through: SessionContext, path: String, changes: Int) {
         through.saveData(CreatedFileModification.create(proxy.tContext, path, timestamp = 1, deviceId = "this-device"))
         for (at in 2L..(changes + 1L)) {
             through.saveData(

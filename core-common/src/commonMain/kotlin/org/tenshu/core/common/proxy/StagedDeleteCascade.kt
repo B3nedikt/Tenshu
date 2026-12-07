@@ -6,13 +6,13 @@ import org.tenshu.core.entity.DataId
  * A [DataObserver] whose delete cascade can be run **ahead of the delete, one bounded slice at a
  * time**, so that a big cascade never has to fit in the delete's own transaction.
  *
- * ⚠⚠ Why: [ExecutionContext.deleteData] runs the row removal and the observer fanout as one
+ * ⚠⚠ Why: [SessionContext.deleteData] runs the row removal and the observer fanout as one
  * transaction, and a cascading observer deletes its whole dependent set inside it. On the iOS
  * SQLite replica every transaction must commit within `HOLD_MAX` (1 s), so one pulled tombstone
  * for a folder of a few thousand files ran past it. The replica fenced, the pull retried the same
  * tombstone, and the store fenced again on every pull, for good.
  *
- * A caller that may delete something big calls [ExecutionContext.drainDeleteCascade] first. That
+ * A caller that may delete something big calls [SessionContext.drainDeleteCascade] first. That
  * runs [drainAhead] in its own transactions until nothing is left, so the final [deleteData] finds
  * an empty cascade. Callers that never drain keep the old one-transaction behaviour unchanged.
  *

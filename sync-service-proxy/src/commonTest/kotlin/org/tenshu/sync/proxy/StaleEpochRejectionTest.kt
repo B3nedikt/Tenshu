@@ -71,10 +71,10 @@ class StaleEpochRejectionTest {
         )
         syncManager.initialize("stale-epoch-test-phrase")
 
-        tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull)
+        tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull)
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = tombstoneRegistry
@@ -162,7 +162,7 @@ class StaleEpochRejectionTest {
             isAuthorized = true,
             admittedAtEpoch = 0L
         )
-        val victimDataId = testProxy.executionContext.getDataId(victim)!!
+        val victimDataId = testProxy.sessionContext.getDataId(victim)!!
         val tombstone = EnvelopeAuth.tagTombstone(
             testProxy.tContext,
             DeleteBlock.create(

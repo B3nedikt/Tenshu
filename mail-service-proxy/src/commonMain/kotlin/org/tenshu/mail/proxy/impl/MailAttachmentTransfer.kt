@@ -2,7 +2,7 @@ package org.tenshu.mail.proxy.impl
 
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailSyncResult
@@ -26,7 +26,7 @@ import org.tenshu.sync.common.uploadShareBytes
  */
 @OptIn(ExperimentalEncodingApi::class)
 internal class MailAttachmentTransfer(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val store: MailAttachmentStore,
     private val transit: MailAttachmentTransit,
     private val crypto: SyncCryptoManager,
@@ -81,7 +81,7 @@ internal class MailAttachmentTransfer(
                 return null
             }
             val uploaded = MailAttachment.create(
-                executionContext.context,
+                sessionContext.context,
                 current.values().copy(
                     shareId = shareId,
                     shareKey = Base64.UrlSafe.encode(key).trimEnd('='),
@@ -89,7 +89,7 @@ internal class MailAttachmentTransfer(
                     unavailable = false,
                 ),
             )
-            executionContext.saveData(uploaded)
+            sessionContext.saveData(uploaded)
             ready += uploaded
         }
         return ready
@@ -110,7 +110,7 @@ internal class MailAttachmentTransfer(
     suspend fun fetchPending(): Tally {
         val tally = Tally()
         var budget = MAX_FETCH_BYTES_PER_RUN
-        for (row in executionContext.attachmentRows()) {
+        for (row in sessionContext.attachmentRows()) {
             if (row.shareId.get().isEmpty() || row.unavailable.get()) continue
             val path = MailAttachment.localPathOf(row.blobId.get())
             val size = row.sizeBytes.get()
@@ -163,12 +163,12 @@ internal class MailAttachmentTransfer(
 
     /** [row] as the store holds it now, or `null` if it has been removed. */
     private fun currentRow(row: MailAttachment): MailAttachment? =
-        executionContext.database.getData(executionContext.mailAttachmentDataId(row.attachmentId.get())) as? MailAttachment
+        sessionContext.database.getData(sessionContext.mailAttachmentDataId(row.attachmentId.get())) as? MailAttachment
 
     /** ⚠ On the row as it is now; a row removed while its share was being read stays removed. */
     private fun markUnavailable(row: MailAttachment) {
         val current = currentRow(row) ?: return
-        executionContext.saveData(MailAttachment.create(executionContext.context, current.values().copy(unavailable = true)))
+        sessionContext.saveData(MailAttachment.create(sessionContext.context, current.values().copy(unavailable = true)))
     }
 
     private companion object {

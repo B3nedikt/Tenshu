@@ -111,14 +111,14 @@ fun createFileProxy(
         // omitted it registered a reaper whose byte-drop was a silent no-op — every test exercising
         // a folder-delete cascade was measuring the null branch. Found 2026-09-06 while checking
         // whether an ingested tombstone frees a peer's disk.
-        executionContext.initFileService(fileDatabase = fileDatabase)
+        sessionContext.initFileService(fileDatabase = fileDatabase)
         // `CreateFolderImplementation` / `DeleteFileImplementation` write
-        // `Notification` entities via `executionContext.saveData`. The relation
+        // `Notification` entities via `sessionContext.saveData`. The relation
         // membership in `NotificationService.Relations.NOTIFICATIONS` is
         // derived locally by `NotificationRelationMaintainer`; without
         // `initNotificationService` here, notifications land in the local DB
         // but stay invisible to anything querying the relation (which is
         // what `CreateFolderNotificationUnitTest` and
         // `NotificationStreamingTest` do).
-        executionContext.initNotificationService(tombstoneEmitterHolder = null)
+        sessionContext.initNotificationService(tombstoneEmitterHolder = null)
     }

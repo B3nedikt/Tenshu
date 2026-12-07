@@ -5,7 +5,7 @@ import org.tenshu.contact.ContactService
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.time.Instant
 import org.tenshu.core.common.relation.relationReference
@@ -19,7 +19,7 @@ import org.tenshu.core.common.relation.relationReference
  * inviter device.
  */
 internal class ContactInviteLocalStore(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
 ) {
 
     /** Materialised field view of one stored invite row. */
@@ -40,12 +40,12 @@ internal class ContactInviteLocalStore(
     // Derived from the relation's declared spec, so this reader cannot disagree
     // with the generic maintainer that writes the array about `isEntity` or
     // `elementSchemaId` (`core-relation-system.md` D4).
-    private val invitesRef = executionContext.relationReference(
+    private val invitesRef = sessionContext.relationReference(
         ContactService.Relations.CONTACT_INVITES,
     )
 
     fun all(): List<InviteRow> =
-        executionContext.database.getArrayData(invitesRef)
+        sessionContext.database.getArrayData(invitesRef)
             ?.mapNotNull { it.toInviteRow() }
             ?.toList()
             ?: emptyList()
@@ -66,7 +66,7 @@ internal class ContactInviteLocalStore(
         claimedSas: String = row.claimedSas,
     ) {
         val updated = ContactInvite.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             inviteId = row.inviteId,
             secretHash = row.secretHash,
             status = status,
@@ -79,7 +79,7 @@ internal class ContactInviteLocalStore(
             claimedFingerprint = claimedFingerprint,
             claimedSas = claimedSas,
         )
-        executionContext.saveData(updated)
+        sessionContext.saveData(updated)
     }
 
     private fun Data.toInviteRow(): InviteRow? {

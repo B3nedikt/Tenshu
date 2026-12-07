@@ -5,7 +5,7 @@ import org.tenshu.calendar.SaveSubscription
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -26,7 +26,7 @@ internal class SaveSubscriptionImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -37,16 +37,16 @@ internal class SaveSubscriptionImplementation : SyncOperationImplementation {
         val url: TString = params.read(SaveSubscription.Params.URL)
         val enabled: TBoolean = params.read(SaveSubscription.Params.ENABLED)
 
-        val existing = executionContext.allSubscriptions()
+        val existing = sessionContext.allSubscriptions()
             .firstOrNull { it.subscriptionId.get() == subscriptionId.get() }
         val lastFetched = (params?.get(SaveSubscription.Params.LAST_FETCHED_EPOCH_MS) as? TInteger)
             ?.get() ?: existing?.lastFetchedEpochMs?.get() ?: 0L
         val etag = (params?.get(SaveSubscription.Params.ETAG) as? TString)
             ?.get() ?: existing?.etag?.get().orEmpty()
 
-        executionContext.saveData(
+        sessionContext.saveData(
             CalendarSubscription.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 subscriptionId = subscriptionId.get(),
                 calendarId = calendarId.get(),
                 url = url.get(),

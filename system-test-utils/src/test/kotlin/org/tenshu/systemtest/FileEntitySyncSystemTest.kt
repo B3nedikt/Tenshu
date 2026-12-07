@@ -87,7 +87,7 @@ class FileEntitySyncSystemTest {
 
             system.advanceUntil(timeout = 20.seconds) {
                 val dataId = DataId.StringDataId.create(type = File.ID, keyValue = pathA)
-                joiner.executionContext.database.getData(dataId) != null
+                joiner.sessionContext.database.getData(dataId) != null
             }
 
             assertTrue(
@@ -97,13 +97,13 @@ class FileEntitySyncSystemTest {
 
             system.advanceUntil(timeout = 20.seconds) {
                 val dataId = DataId.StringDataId.create(type = File.ID, keyValue = pathB)
-                joiner.executionContext.database.getData(dataId) != null
+                joiner.sessionContext.database.getData(dataId) != null
             }
 
             // Both file entities must be addressable by their stable DataIds.
             for (path in setOf(pathA, pathB)) {
                 val dataId = DataId.StringDataId.create(type = File.ID, keyValue = path)
-                val resolved = joiner.executionContext.database.getData(dataId, asEntity = true)
+                val resolved = joiner.sessionContext.database.getData(dataId, asEntity = true)
                 assertNotNull(resolved, "Joiner should have File entity for $path in DB")
                 val readPath = when (resolved) {
                     is Entity<*> -> resolved.getFieldValue<TString>(File.Field.PATH).get()

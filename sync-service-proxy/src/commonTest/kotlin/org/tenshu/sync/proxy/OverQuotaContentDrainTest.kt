@@ -64,10 +64,10 @@ class OverQuotaContentDrainTest {
     }
 
     private fun observer(gateOpen: Boolean = true): SyncObserver = SyncObserver(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = proxy.tContext.syncCryptoManager(),
-        tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+        tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         contentBlobStore = contentSink,
         fileDatabase = fileDatabase,
         contentGate = SyncGate { gateOpen },
@@ -98,7 +98,7 @@ class OverQuotaContentDrainTest {
             isEntity = false,
             elementSchemaId = PendingContentEmit.ID,
         )
-        return proxy.executionContext.database.getArrayData(ref)
+        return proxy.sessionContext.database.getArrayData(ref)
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
             ?: emptyList()

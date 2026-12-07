@@ -8,7 +8,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.impl.UnixInstantDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.storeWideCopiesOf
@@ -61,7 +61,7 @@ class MomentReconciliationStoreWideTest {
         assertEquals(1, supersededBy(caller).count { it.isNotEmpty() })
     }
 
-    private fun twoSessions(scope: kotlinx.coroutines.test.TestScope): Pair<TestProxy, List<ExecutionContext>> {
+    private fun twoSessions(scope: kotlinx.coroutines.test.TestScope): Pair<TestProxy, List<SessionContext>> {
         val registry = createCoreTestRegistry().apply {
             registerConfig(timelineServiceCommonModule)
             registerConfig(placeServiceCommonModule)
@@ -72,7 +72,7 @@ class MomentReconciliationStoreWideTest {
             implementationFactoryOverride = { id, _ -> timelineServiceProxyImplementationFactory(id) },
         )
         val sessions = listOf("app.timeline", "app.maps").map { clientId ->
-            proxy.clientRegistry.getExecutionContext(clientId).also {
+            proxy.clientRegistry.getSessionContext(clientId).also {
                 it.initTimelineService(SemanticMergerRegistry(), inferPlaceRoles = false)
                 it.initPlaceService(SemanticMergerRegistry())
             }
@@ -80,7 +80,7 @@ class MomentReconciliationStoreWideTest {
         return proxy to sessions
     }
 
-    private fun ExecutionContext.saveVisit(momentId: String, atMs: Long) = saveData(
+    private fun SessionContext.saveVisit(momentId: String, atMs: Long) = saveData(
         Moment.create(
             context = context,
             momentId = momentId,
@@ -94,7 +94,7 @@ class MomentReconciliationStoreWideTest {
         WriteOrigin.SYNC_INGEST,
     )
 
-    private fun supersededBy(context: ExecutionContext): List<String> =
+    private fun supersededBy(context: SessionContext): List<String> =
         context.database.getArrayData(context.relationReference(TimelineService.Relations.MOMENTS))
             ?.toList().orEmpty()
             .filterIsInstance<Moment>()

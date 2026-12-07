@@ -30,14 +30,14 @@ import org.tenshu.core.schema.params
 
 /**
  * Owns the "what reference shapes can a list-valued field carry, and how do I read each"
- * question for [ExecutionContext] and [DbEntryMapper], so it is answered in one place. Part
+ * question for [SessionContext] and [DbEntryMapper], so it is answered in one place. Part
  * of the decomposition in `docs/adr/0008-execution-context-decomposition.md`.
  *
- * `resolveProperty` and `resolveDynamicProperty` take [ExecutionContext] as a parameter
+ * `resolveProperty` and `resolveDynamicProperty` take [SessionContext] as a parameter
  * — mirroring [evaluateCallstack]'s shape, where the context flows through as data
  * rather than as a held back-reference. This keeps `ReferenceResolver` itself stateless
  * with respect to the context and lets it be constructed before any
- * [ExecutionContext] exists (the default constructor on [ExecutionContext] does this
+ * [SessionContext] exists (the default constructor on [SessionContext] does this
  * during init).
  */
 interface ReferenceResolver {
@@ -152,13 +152,13 @@ interface ReferenceResolver {
      * reads the property from the entity's materialised property map after a database
      * lookup by `dataId`.
      *
-     * Takes [executionContext] because the static-property path needs
-     * [ExecutionContext.getDataId] (which depends on `pureOperationRunner` +
+     * Takes [sessionContext] because the static-property path needs
+     * [SessionContext.getDataId] (which depends on `pureOperationRunner` +
      * `traitResolver` not owned by the resolver) and the dynamic-property path
      * recurses through [evaluateCallstack] which needs the context.
      */
     fun resolveProperty(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReference: PropertyTypeReference,
         params: TList<Data>? = null,
@@ -175,10 +175,10 @@ interface ReferenceResolver {
      * decodes per row (`photos-app.md` §39).
      */
     fun resolveProperties(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReferences: List<PropertyTypeReference>,
-    ): List<Data?> = propertyReferences.map { resolveProperty(executionContext, data, it, null) }
+    ): List<Data?> = propertyReferences.map { resolveProperty(sessionContext, data, it, null) }
 
     /**
      * Evaluate a dynamic-property relation chain in the context of [data].
@@ -189,7 +189,7 @@ interface ReferenceResolver {
      * [CallstackMaterializer] from the schema's chain template.
      */
     fun resolveDynamicProperty(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReference: DynamicPropertyTypeReference,
         params: TList<Data>?,
@@ -346,25 +346,25 @@ class ReferenceResolverImpl(
     }
 
     override fun resolveProperty(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReference: PropertyTypeReference,
         params: TList<Data>?,
     ): Data? {
         if (propertyReference is DynamicPropertyTypeReference) {
-            return resolveDynamicProperty(executionContext, data, propertyReference, params)
+            return resolveDynamicProperty(sessionContext, data, propertyReference, params)
         }
         schemaProvider.getReferenceProperty(propertyReference.get())?.let { descriptor ->
             return resolveReferenceProperty(data, descriptor)
         }
         schemaProvider.getEntityRelation(propertyReference.get())?.let { descriptor ->
-            return resolveEntityRelation(executionContext, data, propertyReference, descriptor)
+            return resolveEntityRelation(sessionContext, data, propertyReference, descriptor)
         }
-        return resolveStaticProperty(executionContext, data, propertyReference)
+        return resolveStaticProperty(sessionContext, data, propertyReference)
     }
 
     override fun resolveProperties(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReferences: List<PropertyTypeReference>,
     ): List<Data?> {
@@ -376,9 +376,9 @@ class ReferenceResolverImpl(
         var stored: Data? = null
         var read = false
         return propertyReferences.map { ref ->
-            if (!isStoredValueProperty(ref)) return@map resolveProperty(executionContext, data, ref, null)
+            if (!isStoredValueProperty(ref)) return@map resolveProperty(sessionContext, data, ref, null)
             if (!read) {
-                stored = readStoredRow(executionContext, data)
+                stored = readStoredRow(sessionContext, data)
                 read = true
             }
             (stored as? Entity<*>)?.properties?.get(ref)
@@ -401,12 +401,12 @@ class ReferenceResolverImpl(
      * see `docs/proposals/core-nested-projection.md` §3.3.
      */
     private fun resolveEntityRelation(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReference: PropertyTypeReference,
         descriptor: EntityRelationDescriptor,
     ): Data? {
-        val parentEntity = executionContext.getDataId(data) as? DataId.EntityDataId
+        val parentEntity = sessionContext.getDataId(data) as? DataId.EntityDataId
             ?: return null
         // `isEntity = false` + `elementSchemaId` mirror what the maintainer writes the
         // array with — the rows are concrete element composites read back as composites
@@ -458,7 +458,7 @@ class ReferenceResolverImpl(
     }
 
     private fun resolveStaticProperty(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReference: PropertyTypeReference,
     ): Data? {
@@ -473,7 +473,7 @@ class ReferenceResolverImpl(
         // change stream, after which the client re-subscribes on a backoff settling at 15 s and
         // fails again each time — the listing keeps its rows and silently never updates again,
         // all for one missing folder row (`core-version-compatibility.md` §1.6).
-        val dataEntity = readStoredRow(executionContext, data) ?: return null
+        val dataEntity = readStoredRow(sessionContext, data) ?: return null
 
         if (dataEntity !is Entity<*>) return null
 
@@ -484,16 +484,16 @@ class ReferenceResolverImpl(
      * The stored row behind [data], with its value properties — `null` when this store does not
      * hold it (see [resolveStaticProperty] for why that is an absence and not an error).
      */
-    private fun readStoredRow(executionContext: ExecutionContext, data: Data): Data? {
+    private fun readStoredRow(sessionContext: SessionContext, data: Data): Data? {
         // A composite that cannot be addressed at all is an invariant violation — nothing could
         // have stored it, and nothing can read it back.
-        val dataId = executionContext.getDataId(data)
+        val dataId = sessionContext.getDataId(data)
             ?: error("DataId not found for ${data.id}")
         return database.getData(dataId, asEntity = true)
     }
 
     override fun resolveDynamicProperty(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         propertyReference: DynamicPropertyTypeReference,
         params: TList<Data>?,
@@ -517,7 +517,7 @@ class ReferenceResolverImpl(
         )
 
         val localResult = evaluateCallstack(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             contextData = fromEntity(data),
             callstack = callstack,
             allowDeferring = false

@@ -118,7 +118,7 @@ class HubRuntime private constructor(
 
     /**
      * Wakes the proxy. The production `AsyncTaskExecutor` builds + inits its
-     * `ExecutionContext` lazily on the first op — which runs the whole platform
+     * `SessionContext` lazily on the first op — which runs the whole platform
      * initialization hook (service inits, sync scheduler, relay wiring). A headless
      * process has no UI to fire that first op, so issue a benign local status read.
      */
@@ -161,7 +161,7 @@ class HubRuntime private constructor(
      * written when the explicitly-set row differs, so a routine boot writes nothing.
      *
      * (b) **Keeper drain**: dispatches the existing `HeadlessSafe` [OfflineKeeper]
-     * op by id on the hub's session `ExecutionContext` — exactly how the
+     * op by id on the hub's session `SessionContext` — exactly how the
      * `ScheduleDrainLoop` dispatches it, just at the hub's own cadence.
      */
     suspend fun runBackupPassNow() {
@@ -184,7 +184,7 @@ class HubRuntime private constructor(
         }
 
         koin.get<ClientRegistry>()
-            .getExecutionContext(PACKAGE_NAME)
+            .getSessionContext(PACKAGE_NAME)
             .executeAsync<Data>(operationId = OfflineKeeper.ID, caller = null, params = null)
 
         lastBackupPassAtEpochMs = System.currentTimeMillis()
@@ -201,8 +201,9 @@ class HubRuntime private constructor(
      * close the Koin application. The same clean-exit contract `control-desktop`'s
      * `main()` honours.
      *
-     * Those loops run on the proxy's system session, which the Hub mints because it assembles
-     * the desktop platform module (`MINT_SYSTEM_SESSION`); `shutdownAndJoin` joins it last.
+     * Those loops run on the proxy's scope: the Hub assembles the desktop platform module, whose
+     * process initialisation builds them on the proxy caller (`core-session-proxy-context.md`
+     * SC-D6); `shutdownAndJoin` joins that scope last.
      */
     suspend fun shutdown() {
         backupJob?.cancelAndJoin()

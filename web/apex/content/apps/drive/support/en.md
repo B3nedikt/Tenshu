@@ -126,9 +126,9 @@ the **Trash** folder in Drive, so you can still restore them.
   {source: AGENTS.md | House Rule 1: the relay sees ciphertext only}
 - **File and folder names are encrypted too.** The server can still see some facts it needs to
   sync: how much you store, how many devices you have, and when they sync. It cannot see what
-  your files are called or what is in them. One exception: when you share a file by link, the
-  server stores that file's name, type and size with it, because the person you share it with
-  sees them anyway. {source: docs/sync/threat-model.md | Threat model, asset A6 (metadata), T-T-07 and T-S-02 (share links)}
+  your files are called or what is in them. When you share a file by link, the server can tell
+  the file's size, but not its name or type: those travel locked with the link's own key.
+  {source: docs/sync/threat-model.md | Threat model, asset A6 (metadata), T-T-07 and T-S-02 (share links)}
 - **A share link carries its own key.** The key is the part of the link after `#k=`. Your
   browser never sends that part to our server, so the server can deliver the file but cannot
   open it. Anyone with the link can view the file until you revoke it. Someone who already
@@ -136,7 +136,7 @@ the **Trash** folder in Drive, so you can still restore them.
   {source: docs/file-sharing.md | File sharing: what the relay sees and what revoking does}
 - **Deleting a share link deletes what the server keeps for it.** Open **Shared**, then **My
   shares**, and tap **Revoke** on the link. The link stops working at once, and Tenshu's servers
-  delete the file's name, type and size and its encrypted copy 30 days later. A link that expires
+  delete the link's record and its encrypted copy 30 days later. A link that expires
   is deleted the same way. {source: docs/file-sharing.md | File sharing: what the relay sees and what revoking does}
 - **Without a storage plan, nothing leaves your device.** Drive works on one device with no
   account. Your files only go to Tenshu's servers, encrypted, once you turn on sync.

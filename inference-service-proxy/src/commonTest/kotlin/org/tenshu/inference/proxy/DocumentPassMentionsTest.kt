@@ -66,7 +66,7 @@ class DocumentPassMentionsTest {
             isEntity = true,
             elementSchemaId = AmountMention.ID,
         )
-        return executionContext.getArrayData(ref)?.toList().orEmpty().associate { row ->
+        return sessionContext.getArrayData(ref)?.toList().orEmpty().associate { row ->
             val entity = row as Entity<*>
             entity.getFieldValue<TString>(AmountMention.Fields.MENTION_KEY).get() to entity.getFieldValue<TString>(AmountMention.Fields.LINE).get()
         }
@@ -79,7 +79,7 @@ class DocumentPassMentionsTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
 
-        val result = indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         // Three mentions and the document's facts row (§4.6).
         assertEquals(4, result.mentions.written, result.summaryLine())
@@ -102,7 +102,7 @@ class DocumentPassMentionsTest {
         val phone = "Rechnung Nr 7\nMARMELADE 2,49\nBROT 1,99 A\nSUMME EUR 4,48"
         val keys = listOf(desktop, phone).map { text ->
             val proxy = proxy()
-            AmountMentionWriter().session(proxy.executionContext).replace("c1", text)
+            AmountMentionWriter().session(proxy.sessionContext).replace("c1", text)
             proxy.mentions().keys
         }
         assertEquals(3, keys[0].size, "${keys[0]}")
@@ -124,15 +124,15 @@ class DocumentPassMentionsTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
 
-        indexer(index, mentions = false).index(proxy.executionContext, library.completeWalk())
+        indexer(index, mentions = false).index(proxy.sessionContext, library.completeWalk())
         assertEquals(1, library.totalReads)
         assertEquals(emptyMap(), proxy.mentions())
 
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
         assertEquals(2, library.totalReads, "the rules' version is in the stamp, so the document is read again")
         assertEquals(3, proxy.mentions().size)
 
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
         assertEquals(2, library.totalReads, "and then it is current")
     }
 
@@ -141,7 +141,7 @@ class DocumentPassMentionsTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val emitter = RecordingEmitter()
         // A row an earlier version of the rules wrote for the same content.
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<AmountMention>(
                 context = proxy.tContext,
                 composite = AmountMention.create(
@@ -157,7 +157,7 @@ class DocumentPassMentionsTest {
         )
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
 
-        val result = indexer(InMemoryTextIndex(), emitter).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(InMemoryTextIndex(), emitter).index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(proxy.mentions().keys.none { it.contains("amountRules/0") }, proxy.mentions().keys.toString())
         assertEquals(1, result.mentions.deleted)
@@ -169,10 +169,10 @@ class DocumentPassMentionsTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         library.put("/rewe.txt", "c2", "Kaffee    3,20\nSUMME EUR 3,20")
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(proxy.mentions().keys.all { it.startsWith("c2/") }, proxy.mentions().keys.toString())
         assertEquals(2, proxy.mentions().size)
@@ -186,14 +186,14 @@ class DocumentPassMentionsTest {
             put("/rewe.txt", "c1", receipt)
             put("/kept.txt", "c2", "Kaffee    3,20\nSUMME EUR 3,20")
         }
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
         library.files.remove("/rewe.txt")
 
         // ⚠ A partial walk is no evidence that a document is gone.
-        indexer(index).index(proxy.executionContext, library.partialWalk())
+        indexer(index).index(proxy.sessionContext, library.partialWalk())
         assertEquals(5, proxy.mentions().size)
 
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
         assertTrue(proxy.mentions().keys.all { it.startsWith("c2/") }, proxy.mentions().keys.toString())
     }
 
@@ -204,7 +204,7 @@ class DocumentPassMentionsTest {
     @Test
     fun anotherDevicesMention_ofAContentThisDeviceNeverSaw_survivesAReconcile() = runTest {
         val proxy = proxy().apply { consentToDocumentText() }
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<AmountMention>(
                 context = proxy.tContext,
                 composite = AmountMention.create(
@@ -223,11 +223,11 @@ class DocumentPassMentionsTest {
             put("/rewe.txt", "c1", receipt)
             put("/gone.txt", "c2", "Kaffee    3,20\nSUMME EUR 3,20")
         }
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
         library.files.remove("/gone.txt")
 
         // A reconcile that drops something, so the orphan step runs.
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(proxy.mentions().keys.any { it.startsWith("c-elsewhere/") }, proxy.mentions().keys.toString())
         assertTrue(proxy.mentions().keys.none { it.startsWith("c2/") }, proxy.mentions().keys.toString())
@@ -238,15 +238,15 @@ class DocumentPassMentionsTest {
     fun aRealmWithdrawalDeletesEveryMention_aDeviceWithdrawalDeletesNone() = runTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
-        indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
         assertEquals(3, proxy.mentions().size)
 
         proxy.write(capability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
-        indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
         assertEquals(3, proxy.mentions().size, "this device stopped; another may still hold the realm's consent")
 
         proxy.write(capability.realmConsent, false)
-        val result = indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
         assertEquals(emptyMap(), proxy.mentions())
         // Three mentions and the facts row.
         assertEquals(4, result.mentions.deleted)
@@ -257,10 +257,10 @@ class DocumentPassMentionsTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
         val indexer = indexer(InMemoryTextIndex())
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
 
         proxy.write(capability.realmConsent, false)
-        indexer.hasWork(proxy.executionContext)
+        indexer.hasWork(proxy.sessionContext)
 
         assertEquals(emptyMap(), proxy.mentions())
     }
@@ -270,7 +270,7 @@ class DocumentPassMentionsTest {
         val proxy = proxy()
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
 
-        indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(emptyMap(), proxy.mentions())
     }
@@ -280,11 +280,11 @@ class DocumentPassMentionsTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val emitter = RecordingEmitter()
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
-        indexer(InMemoryTextIndex(), emitter).index(proxy.executionContext, library.completeWalk())
+        indexer(InMemoryTextIndex(), emitter).index(proxy.sessionContext, library.completeWalk())
 
         emitter.answer = false
         proxy.write(capability.realmConsent, false)
-        val result = indexer(InMemoryTextIndex(), emitter).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(InMemoryTextIndex(), emitter).index(proxy.sessionContext, library.completeWalk())
 
         // ⚠ Deleting without a tombstone would let the next device that syncs them bring them back,
         // and lose the ids a later tombstone needs.
@@ -293,7 +293,7 @@ class DocumentPassMentionsTest {
     }
 
     private fun TestProxy.mention(contentId: String, producedBy: String, line: String = "MARMELADE 2,49") {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<AmountMention>(
                 context = tContext,
                 composite = AmountMention.create(
@@ -322,12 +322,12 @@ class DocumentPassMentionsTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/rewe.txt", "c1", receipt) }
 
-        val first = indexer(index, emitter).index(proxy.executionContext, library.completeWalk())
+        val first = indexer(index, emitter).index(proxy.sessionContext, library.completeWalk())
         assertEquals(1, first.mentions.kept, first.summaryLine())
         assertTrue(proxy.mentions().keys.any { it.contains("amountRules/0") })
 
         emitter.answer = true
-        indexer(index, emitter).index(proxy.executionContext, library.completeWalk())
+        indexer(index, emitter).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(2, library.totalReads, "read again, because the stamp was not made current")
         assertTrue(proxy.mentions().keys.none { it.contains("amountRules/0") }, proxy.mentions().keys.toString())
@@ -344,17 +344,17 @@ class DocumentPassMentionsTest {
             put("/rewe.txt", "c1", receipt)
             put("/gone.txt", "c2", "Kaffee    3,20\nSUMME EUR 3,20")
         }
-        indexer(index, emitter).index(proxy.executionContext, library.completeWalk())
+        indexer(index, emitter).index(proxy.sessionContext, library.completeWalk())
         library.files.remove("/gone.txt")
 
         emitter.answer = false
-        val stuck = indexer(index, emitter).index(proxy.executionContext, library.completeWalk())
+        val stuck = indexer(index, emitter).index(proxy.sessionContext, library.completeWalk())
         // Two mentions and the facts row, all kept for the next pass.
         assertEquals(3, stuck.mentions.kept, stuck.summaryLine())
         assertEquals(0, stuck.contentsForgotten, "the content is what remembers the rows still owed a tombstone")
 
         emitter.answer = true
-        indexer(index, emitter).index(proxy.executionContext, library.completeWalk())
+        indexer(index, emitter).index(proxy.sessionContext, library.completeWalk())
         assertTrue(proxy.mentions().keys.none { it.startsWith("c2/") }, proxy.mentions().keys.toString())
     }
 
@@ -368,7 +368,7 @@ class DocumentPassMentionsTest {
         proxy.mention("c1", producedBy = AmountRules.PRODUCER)
         val library = FakeLibrary().apply { put("/big.pdf", "c1", DocumentText.Failed("over the size cap")) }
 
-        indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, proxy.mentions().size)
     }
@@ -380,7 +380,7 @@ class DocumentPassMentionsTest {
             isEntity = true,
             elementSchemaId = DocumentFacts.ID,
         )
-        return executionContext.getArrayData(ref)?.toList().orEmpty().associate { row ->
+        return sessionContext.getArrayData(ref)?.toList().orEmpty().associate { row ->
             val entity = row as Entity<*>
             entity.getFieldValue<TString>(DocumentFacts.Fields.CONTENT_ID).get() to
                 entity.getOptionalFieldValue<org.tenshu.core.number.TInteger>(DocumentFacts.Fields.EPOCH_DAY)?.get()
@@ -395,13 +395,13 @@ class DocumentPassMentionsTest {
             put("/dated.txt", "c1", "Rechnung\nDatum: 05.02.2026\nBrot    1,99\nSUMME EUR 1,99")
             put("/undated.txt", "c2", "Kaffee    3,20\nSUMME EUR 3,20")
         }
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         // ⚠ The undated one has a row with no date, so an earlier reader's date cannot outlive it.
         assertEquals(mapOf("c1" to DocumentDates.day(2026, 2, 5), "c2" to null), proxy.facts())
 
         library.files.remove("/dated.txt")
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
         assertEquals(setOf("c2"), proxy.facts().keys)
     }
 
@@ -410,7 +410,7 @@ class DocumentPassMentionsTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val library = FakeLibrary().apply { put("/letter.txt", "c1", "Dear aunt, thank you for the socks.") }
 
-        indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(emptyMap(), proxy.mentions())
     }

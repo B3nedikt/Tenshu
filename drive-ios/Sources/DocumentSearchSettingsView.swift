@@ -8,6 +8,8 @@ import TenshuSdk
 // process (§21), so Control's *Index now* would start nothing. The switches are Control's own
 // `ModelsViewModel` (`DriveDocumentSearchBinding`), so they write in the Models screen's order.
 // ⚠ What the description says is what Android's Models screen says of the same switch.
+// *Read text in scans and images* (§23) is `TEXT_IN_IMAGES`, offered only where this phone's graph
+// reads scans, and drawn only under the document switch: it reads into the document index.
 
 /// Bridges one `DriveDocumentSearchBinding` to SwiftUI.
 @MainActor
@@ -81,6 +83,7 @@ final class DocumentSearchModel: ObservableObject {
 struct DocumentSearchSettingsView: View {
     @StateObject private var model = DocumentSearchModel()
     @State private var confirmingOff = false
+    @State private var confirmingImagesOff = false
 
     var body: some View {
         List {
@@ -102,6 +105,16 @@ struct DocumentSearchSettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Every device deletes its document index. Your documents stay in Drive.")
+        }
+        .confirmationDialog(
+            "Turn off reading scans and images?",
+            isPresented: $confirmingImagesOff,
+            titleVisibility: .visible
+        ) {
+            Button("Turn off", role: .destructive) { model.send { $0.setImagesOn(on: false) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every device stops reading scans and images and deletes the text it read from them, and the amounts found in them.")
         }
         .alert(
             noteTitle,
@@ -139,6 +152,36 @@ struct DocumentSearchSettingsView: View {
                 .disabled(!state.read || !state.deviceKnown)
             } footer: {
                 Text(deviceFooter(state))
+            }
+        }
+
+        if state.imagesOffered && state.on {
+            Section {
+                Toggle(isOn: Binding(
+                    get: { state.imagesOn },
+                    set: { on in
+                        if on { model.send { $0.setImagesOn(on: true) } } else { confirmingImagesOff = true }
+                    }
+                )) {
+                    Text("Read text in scans and images")
+                }
+                .disabled(!state.read)
+                if state.imagesOn || state.imagesOnHere {
+                    Toggle(isOn: Binding(
+                        get: { state.imagesOnHere },
+                        set: { on in model.send { $0.setImagesOnHere(on: on) } }
+                    )) {
+                        Text("Read on this device")
+                    }
+                    .disabled(!state.read || !state.deviceKnown)
+                }
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Read the text of scanned PDFs and of images, such as photographed receipts and screenshots, so Drive and Mia can find them by their words. Each device you allow reads the ones stored on it with its own text recognition and keeps the text in its document index. Amounts found in scans, and in images that show a total, such as receipts, sync to your devices, as for other documents. Nothing is downloaded. Turning this off deletes the text read from scans and images.")
+                    if state.imagesOn || state.imagesOnHere {
+                        Text(imagesDeviceFooter(state))
+                    }
+                }
             }
         }
 
@@ -203,6 +246,23 @@ struct DocumentSearchSettingsView: View {
             return String(localized: "On. Drive indexes while it's open, not in the background, and not in Low Power Mode, while the device is too warm or while its battery is low.")
         }
         return String(localized: "Uses this device's battery and storage to index documents here.")
+    }
+
+    private func imagesDeviceFooter(_ state: DocumentSearchSettings) -> String {
+        if !state.deviceKnown {
+            return String(localized: "This device's own answer can be saved once it has finished joining your devices.")
+        }
+        if !state.imagesOn {
+            return String(localized: "Still allowed here. If it's turned back on from another device, this one starts reading them again.")
+        }
+        // ⚠ They are read by the document pass, which this device runs only with its own answer above.
+        if state.imagesOnHere && !state.onHere {
+            return String(localized: "Allowed here, but this device reads them only while Index on this device is on.")
+        }
+        if state.imagesOnHere {
+            return String(localized: "On. Drive reads them while it's open, under the same conditions as it indexes documents.")
+        }
+        return String(localized: "Uses this device's battery to read scans and images here.")
     }
 
     private func searchableText(_ n: Int) -> String {

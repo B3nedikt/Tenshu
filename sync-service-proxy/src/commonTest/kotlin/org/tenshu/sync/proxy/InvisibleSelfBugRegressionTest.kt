@@ -66,7 +66,7 @@ class InvisibleSelfBugRegressionTest {
         // DEVICES relation on every Device save. Without this, the operation impls
         // `saveData(device)` lands in the DB but never in the relation, so
         // `getDevices` returns nothing.
-        testProxy.executionContext.initIdentityService()
+        testProxy.sessionContext.initIdentityService()
         relay = MockSyncRelay(testProxy.tContext)
     }
 
@@ -87,7 +87,7 @@ class InvisibleSelfBugRegressionTest {
 
     /** Asserts the current device's entity is present in the local DEVICES relation. */
     private fun assertDeviceIsVisible(expectedAuthorized: Boolean, expectedName: String) {
-        val devices = testProxy.executionContext.getArrayData(devicesRelationRef())
+        val devices = testProxy.sessionContext.getArrayData(devicesRelationRef())
             ?.toList()
             ?: error("DEVICES relation should resolve")
 
@@ -121,7 +121,7 @@ class InvisibleSelfBugRegressionTest {
         val impl = CreateRealmImplementation(syncManager, crypto, relay)
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -140,7 +140,7 @@ class InvisibleSelfBugRegressionTest {
         val impl = RecoveryClaimImplementation(syncManager, crypto, relay)
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -181,7 +181,7 @@ class InvisibleSelfBugRegressionTest {
 
         val impl = GetPairingStatusImplementation(relay, syncManager, crypto)
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,

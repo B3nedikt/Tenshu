@@ -68,7 +68,7 @@ class StorageStatusTest : SdkRuntimeTest() {
         // Drive a known figure through the production derivation and read it back
         // through the public SDK surface. This in-body write is the last one, so
         // it wins the single-row `StorageStatus` over the boot provider's default.
-        JsRuntime.executionContext.initStorageService(
+        JsRuntime.sessionContext.initStorageService(
             scope = CoroutineScope(Dispatchers.Default),
             provider = FixedProvider(
                 StorageFigures(hasStorage = true, usedBytes = 5L, limitBytes = 100L),
@@ -99,7 +99,7 @@ class StorageStatusTest : SdkRuntimeTest() {
         val figures = MutableStateFlow(StorageFigures(hasStorage = true, usedBytes = 0L, limitBytes = 100L))
         JsRuntime.reportedUsage.value = null
         JsRuntime.usageWaitSpent = false
-        JsRuntime.executionContext.initStorageService(
+        JsRuntime.sessionContext.initStorageService(
             scope = CoroutineScope(Dispatchers.Default),
             provider = object : StorageProvider {
                 override fun observe(): Flow<StorageFigures> = figures.asStateFlow()
@@ -132,7 +132,7 @@ class StorageStatusTest : SdkRuntimeTest() {
     @Test
     fun entitlementReader_flipsFiguresOnSyncedEntitlement() = GlobalScope.promise {
         TenshuSdk.awaitReady().await()
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
 
         // The relocated reader, wired against a known owner. Asserts on the
         // provider directly (not the shared single-row `StorageStatus`) so the
@@ -175,7 +175,7 @@ class StorageStatusTest : SdkRuntimeTest() {
     @Test
     fun genesisMint_grantsDefaultFreeStorage() = GlobalScope.promise {
         TenshuSdk.awaitReady().await()
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
 
         val provider = EntitlementStorageProvider()
         ec.initEntitlementStorageReader(
@@ -223,7 +223,7 @@ class StorageStatusTest : SdkRuntimeTest() {
     @Test
     fun entitlementReader_feedsTheRecordCredentialProvider() = GlobalScope.promise {
         TenshuSdk.awaitReady().await()
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         val credential = JsRuntime.entitlementCredentialProvider
 
         // The production sink, wired exactly as `StoragePlugin.initialize` wires it.

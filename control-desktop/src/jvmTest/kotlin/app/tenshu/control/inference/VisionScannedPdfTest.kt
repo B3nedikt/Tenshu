@@ -1,12 +1,14 @@
 package app.tenshu.control.inference
 
 import app.tenshu.control.di.ocrTextExtractors
+import app.tenshu.macos.MacTextVision
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
 import org.apache.pdfbox.pdmodel.common.PDRectangle
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory
+import org.junit.Assume.assumeTrue
 import org.tenshu.file.proxy.TextExtraction
 import org.tenshu.file.proxy.TextKind
 import org.tenshu.file.proxy.jvm.ImageOcrTextExtractor
@@ -16,6 +18,10 @@ import java.awt.Color
 import java.awt.Font
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.lang.foreign.Arena
+import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.Linker
+import java.lang.foreign.ValueLayout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -56,14 +62,73 @@ class VisionScannedPdfTest {
         }
     }
 
+    /**
+     * Skips the case only when this process runs under a seatbelt sandbox (`sandbox-exec`, an agent's
+     * or CI's sandboxed shell, and every Gradle daemon and test JVM it starts) that denies the lookup
+     * of [NEURAL_ENGINE_SERVICE], and Vision fails a blank probe page. Without that service Vision
+     * fails every request.
+     *
+     * ⚠ Any other probe failure fails the case: unsandboxed, or sandboxed with the service allowed, a
+     * Vision that cannot read a blank page is broken, and the error names why.
+     */
+    private fun assumeNoSandboxDeniesVision() {
+        val failure = try {
+            MacTextVision.recognize(64, 64, IntArray(64 * 64) { -1 })
+            return
+        } catch (failure: Exception) {
+            failure
+        }
+        assumeTrue(
+            "this process's sandbox denies mach-lookup of $NEURAL_ENGINE_SERVICE and Vision fails without it " +
+                "(${failure.message}); run the test from an unsandboxed shell",
+            !sandboxDeniesMachLookup(NEURAL_ENGINE_SERVICE),
+        )
+        throw AssertionError("Vision failed a blank probe page, and no sandbox denies it $NEURAL_ENGINE_SERVICE", failure)
+    }
+
+    /**
+     * `sandbox_check(getpid(), "mach-lookup", SANDBOX_FILTER_GLOBAL_NAME, service)` from libSystem:
+     * true when this process's sandbox profile denies looking up [service]. Unsandboxed, it is false.
+     */
+    private fun sandboxDeniesMachLookup(service: String): Boolean {
+        val linker = Linker.nativeLinker()
+        val check = linker.defaultLookup().find("sandbox_check").orElse(null) ?: return false
+        val handle = linker.downcallHandle(
+            check,
+            FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS),
+            Linker.Option.firstVariadicArg(3),
+        )
+        return Arena.ofConfined().use { arena ->
+            val pid = ProcessHandle.current().pid().toInt()
+            handle.invokeWithArguments(pid, arena.allocateFrom("mach-lookup"), SANDBOX_FILTER_GLOBAL_NAME, arena.allocateFrom(service)) as Int != 0
+        }
+    }
+
+    private companion object {
+        /** The Mach service of `aned`, the Neural Engine daemon Vision's text recogniser runs on. */
+        const val NEURAL_ENGINE_SERVICE = "com.apple.appleneuralengine"
+
+        /**
+         * `SANDBOX_FILTER_GLOBAL_NAME` of libsandbox's `enum sandbox_filter_type` (NONE, PATH,
+         * GLOBAL_NAME, ...). ⚠ `sandbox_check` is private SPI, absent from the SDK's `sandbox.h`, so
+         * the value is spelled here: with it, a profile denying the service answers 1 for that name
+         * and 0 for an allowed one.
+         */
+        const val SANDBOX_FILTER_GLOBAL_NAME = 2
+    }
+
+    /** The extraction as text, or a failure that names the reader's reason rather than only its type. */
+    private fun assertRead(extraction: TextExtraction): TextExtraction.Text = assertIs<TextExtraction.Text>(extraction, "the reader answered $extraction")
+
     @Test
     fun aScannedPdf_isReadByVision_intoLinesTheAmountRulesRead() {
         if (!VisionPageOcr.isAvailable) return
+        assumeNoSandboxDeniesVision()
         val bytes = scannedReceipt()
         // The premise: PDFBox alone finds nothing in it.
         assertTrue(Loader.loadPDF(bytes).use { org.apache.pdfbox.text.PDFTextStripper().getText(it) }.isBlank())
 
-        val read = assertIs<TextExtraction.Text>(PdfBoxTextExtractor(ocr = VisionPageOcr).extract(bytes, cutShort = false))
+        val read = assertRead(PdfBoxTextExtractor(ocr = VisionPageOcr).extract(bytes, cutShort = false))
         assertEquals(TextKind.OCR, read.kind)
         assertTrue("RECHNUNG" in read.text, read.text)
         // The price stands in a column: one line, set off by the gap the amount rules read as one.
@@ -78,6 +143,7 @@ class VisionScannedPdfTest {
     @Test
     fun aPhotographedReceipt_isReadByVision_andItsTotalFound() {
         if (!VisionPageOcr.isAvailable) return
+        assumeNoSandboxDeniesVision()
         val photo = BufferedImage(1500, 2000, BufferedImage.TYPE_INT_RGB)
         photo.createGraphics().apply {
             color = Color(120, 110, 100)
@@ -100,7 +166,7 @@ class VisionScannedPdfTest {
         }
         val jpeg = ByteArrayOutputStream().also { javax.imageio.ImageIO.write(photo, "jpg", it) }.toByteArray()
 
-        val read = assertIs<TextExtraction.Text>(ImageOcrTextExtractor(VisionPageOcr).extract(jpeg, cutShort = false))
+        val read = assertRead(ImageOcrTextExtractor(VisionPageOcr).extract(jpeg, cutShort = false))
         assertEquals(TextKind.OCR, read.kind)
         assertTrue(read.mentionsNeedATotal)
         val total = org.tenshu.inference.proxy.AmountRules.find(read.text).singleOrNull { it.role == org.tenshu.inference.AmountMention.Roles.TOTAL }

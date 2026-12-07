@@ -38,7 +38,7 @@ class EntitlementReaderUsageRefreshTest {
     }
 
     private fun TestProxy.seedValidEntitlement(owner: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entitlement.create(
                 context = tContext,
                 ownerId = owner,
@@ -69,7 +69,7 @@ class EntitlementReaderUsageRefreshTest {
         var nowMs = 1_000L
 
         proxy.seedValidEntitlement("owner-x")
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { "owner-x" },
             now = { nowMs },
@@ -112,7 +112,7 @@ class EntitlementReaderUsageRefreshTest {
         var nowMs = 1_000L
 
         proxy.seedValidEntitlement("owner-x")
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { "owner-x" },
             now = { nowMs },
@@ -140,7 +140,7 @@ class EntitlementReaderUsageRefreshTest {
         val usage = UsageFake(5_000L to 5_000L)
         var nowMs = 1_000L
 
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { "owner-x" },
             now = { nowMs },
@@ -171,7 +171,7 @@ class EntitlementReaderUsageRefreshTest {
         var nowMs = 1_000L
 
         proxy.seedValidEntitlement("owner-x")
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { "owner-x" },
             now = { nowMs },
@@ -216,7 +216,7 @@ class EntitlementReaderFirstUsageRetryTest {
     )
 
     private fun TestProxy.seedValidEntitlement(owner: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entitlement.create(
                 context = tContext,
                 ownerId = owner,
@@ -237,7 +237,7 @@ class EntitlementReaderFirstUsageRetryTest {
         val provider = EntitlementStorageProvider()
         var calls = 0
         proxy.seedValidEntitlement("owner-x")
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { "owner-x" },
             now = clock,

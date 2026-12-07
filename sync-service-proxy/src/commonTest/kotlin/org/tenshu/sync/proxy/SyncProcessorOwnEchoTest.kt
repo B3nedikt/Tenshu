@@ -43,13 +43,13 @@ class SyncProcessorOwnEchoTest {
         )
         syncManager.initialize("mock phrase")
         tombstoneRegistry = TombstoneRegistry(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             localEventHlc = { syncManager.hlcManager.tick() },
         )
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = tombstoneRegistry,
@@ -63,7 +63,7 @@ class SyncProcessorOwnEchoTest {
     )
 
     private fun storedValue(data: Data): Long? {
-        val stored = testProxy.database.getData(testProxy.executionContext.getDataId(data)!!) ?: return null
+        val stored = testProxy.database.getData(testProxy.sessionContext.getDataId(data)!!) ?: return null
         @Suppress("UNCHECKED_CAST")
         return when (stored) {
             is Entity<*> -> (stored as Entity<SyntheticTestData>).value.get()
@@ -95,10 +95,10 @@ class SyncProcessorOwnEchoTest {
      */
     @Test
     fun theEchoOfAnOlderOwnWrite_doesNotWalkBackANewerLocalWrite() = runTest {
-        testProxy.executionContext.saveData(row(2))
+        testProxy.sessionContext.saveData(row(2))
         // The HLC the device's emit path stamps on write 2's block: a local tick after the write.
         val write2BlockHlc = syncManager.hlcManager.tick()
-        testProxy.executionContext.saveData(row(3))
+        testProxy.sessionContext.saveData(row(3))
         assertEquals(3L, storedValue(row(3)), "sanity: the newer local write is stored")
 
         processor.processSyncBlock(blockFor(row(2), write2BlockHlc))
@@ -110,9 +110,9 @@ class SyncProcessorOwnEchoTest {
     @Test
     fun theEchoOfAnOlderOwnWrite_doesNotWalkBack_afterAnEarlierIngest() = runTest {
         processor.processSyncBlock(blockFor(row(1), syncManager.hlcManager.tick()))
-        testProxy.executionContext.saveData(row(2))
+        testProxy.sessionContext.saveData(row(2))
         val write2BlockHlc = syncManager.hlcManager.tick()
-        testProxy.executionContext.saveData(row(3))
+        testProxy.sessionContext.saveData(row(3))
         assertEquals(3L, storedValue(row(3)), "sanity: the newer local write is stored")
 
         processor.processSyncBlock(blockFor(row(2), write2BlockHlc))
@@ -128,8 +128,8 @@ class SyncProcessorOwnEchoTest {
      */
     @Test
     fun theEchoOfABlockStampedAfterTheNextWrite_stillLoses() = runTest {
-        testProxy.executionContext.saveData(row(2))
-        testProxy.executionContext.saveData(row(3))
+        testProxy.sessionContext.saveData(row(2))
+        testProxy.sessionContext.saveData(row(3))
         // The lagging consumer stamps write 2's block now, as SyncObserver does, and records it.
         val write2BlockHlc = syncManager.hlcManager.tick()
         tombstoneRegistry.recordEmittedWrite(row(2), write2BlockHlc)
@@ -142,7 +142,7 @@ class SyncProcessorOwnEchoTest {
     /** ⚠ Not "local always wins": a peer's write stamped after this device's last write still lands. */
     @Test
     fun aPeerWriteNewerThanTheLastLocalWrite_stillApplies() = runTest {
-        testProxy.executionContext.saveData(row(3))
+        testProxy.sessionContext.saveData(row(3))
         val later = syncManager.hlcManager.tick()
         val peer = HybridLogicalClock.create(
             context = testProxy.tContext,
@@ -165,7 +165,7 @@ class SyncProcessorOwnEchoTest {
      */
     @Test
     fun aQueuedWriteOverwrittenByAnIngest_stillConvergesFromItsEcho() = runTest {
-        testProxy.executionContext.saveData(row(2))
+        testProxy.sessionContext.saveData(row(2))
         val peerHlc = HybridLogicalClock.create(
             context = testProxy.tContext,
             physicalTime = syncManager.hlcManager.tick().physicalTime.get() + 1_000,

@@ -5,7 +5,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.number.TInteger
 import org.tenshu.core.trait.ConflictStrategy
@@ -93,7 +93,7 @@ class MailMessageMergerTest {
         answered = answered, forwarded = forwarded,
     )
 
-    private fun ExecutionContext.message(row: Row): MailMessage =
+    private fun SessionContext.message(row: Row): MailMessage =
         MailMessage.create(
             context,
             MailMessageValues(
@@ -138,7 +138,7 @@ class MailMessageMergerTest {
      * Merges [a] and [b] both ways round and asserts the two devices agree; returns what they
      * agree on. Also asserts the result is stable: merging it with either input changes nothing.
      */
-    private fun ExecutionContext.converge(a: Row, b: Row): Row {
+    private fun SessionContext.converge(a: Row, b: Row): Row {
         val merger = MailMessageMerger()
         val ab = merger.merge(this, message(a), message(b)).row()
         val ba = merger.merge(this, message(b), message(a)).row()
@@ -151,7 +151,7 @@ class MailMessageMergerTest {
     }
 
     /** Folds [rows] in every order and asserts all orders agree. */
-    private fun ExecutionContext.convergeAll(vararg rows: Row): Row {
+    private fun SessionContext.convergeAll(vararg rows: Row): Row {
         val merger = MailMessageMerger()
         fun permutations(list: List<Row>): List<List<Row>> =
             if (list.size <= 1) listOf(list)
@@ -174,7 +174,7 @@ class MailMessageMergerTest {
      */
     @Test
     fun syncIsToldToMergeMailMessages() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val trait = ctx.traitResolver.getTrait<Syncable>(MailMessage.ID, Syncable.ID)
         assertEquals(ConflictStrategy.Merge, trait?.conflictStrategy)
     }
@@ -186,7 +186,7 @@ class MailMessageMergerTest {
      */
     @Test
     fun aFreshlyCollectedCopyNeverResetsWhatTheUserDid() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val phone = collected(receivedAt = 500L).copy(folder = MailFolder.ARCHIVE, read = true, folderAt = 600L, readAt = 600L)
         val laptop = collected(receivedAt = 900L) // collected later, by a later clock
 
@@ -200,7 +200,7 @@ class MailMessageMergerTest {
 
     @Test
     fun twoUntouchedCopiesMergeToOne_receivedWhenTheFirstDeviceGotIt() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val merged = ctx.converge(collected(receivedAt = 900L), collected(receivedAt = 500L))
         assertEquals(collected(receivedAt = 500L), merged)
     }
@@ -209,7 +209,7 @@ class MailMessageMergerTest {
 
     @Test
     fun theLaterStateChangeWins_whole() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val archivedUnread = collected(500L).copy(folder = MailFolder.ARCHIVE, read = false, folderAt = 600L, readAt = 600L)
         val inboxRead = collected(500L).copy(folder = MailFolder.INBOX, read = true, folderAt = 700L, readAt = 700L)
 
@@ -224,7 +224,7 @@ class MailMessageMergerTest {
     /** "Mark as unread" and "move back to the inbox" are real changes and must be able to win. */
     @Test
     fun aLaterChangeBackToTheDefaultStateWins() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val trashedAndRead = collected(500L).copy(folder = MailFolder.TRASH, read = true, folderAt = 600L, readAt = 600L)
         val restoredUnread = collected(500L).copy(folder = MailFolder.INBOX, read = false, folderAt = 800L, readAt = 800L)
 
@@ -236,7 +236,7 @@ class MailMessageMergerTest {
 
     @Test
     fun twoDifferentStatesWithTheSameStampStillConverge() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val archived = collected(500L).copy(folder = MailFolder.ARCHIVE, folderAt = 600L, readAt = 600L)
         val trashed = collected(500L).copy(folder = MailFolder.TRASH, folderAt = 600L, readAt = 600L)
         // Which one is arbitrary; that both devices pick the same one is the point (`converge`).
@@ -248,7 +248,7 @@ class MailMessageMergerTest {
 
     @Test
     fun betweenTwoDrafts_theLaterEditWins_whole() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val merged = ctx.converge(draft("first", editedAt = 200L), draft("second", editedAt = 300L))
         // The whole content of the later edit: never one device's subject over the other's body.
         assertEquals("second", merged.subject)
@@ -261,7 +261,7 @@ class MailMessageMergerTest {
      */
     @Test
     fun aSentMessageBeatsALaterEditOfItsDraft() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val sent = draft("as sent", editedAt = 300L).copy(sentAt = 300L, folder = MailFolder.SENT, folderAt = 300L, readAt = 300L)
         val editedAfterwards = draft("edited after sending", editedAt = 900L)
 
@@ -274,7 +274,7 @@ class MailMessageMergerTest {
 
     @Test
     fun twoDifferentDraftsWithTheSameStampStillConverge() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         ctx.converge(draft("alpha", editedAt = 200L), draft("beta", editedAt = 200L))
         val same = draft("alpha", editedAt = 200L)
         ctx.converge(same, same.copy(to = "fp-carol"))
@@ -290,7 +290,7 @@ class MailMessageMergerTest {
      */
     @Test
     fun aStateThatDoesNotFitTheWinningContentIsRepaired() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val sent = draft("as sent", editedAt = 300L).copy(sentAt = 300L, folder = MailFolder.SENT, folderAt = 300L, readAt = 300L)
         val movedBackToDrafts = draft("as sent", editedAt = 200L, folder = MailFolder.DRAFTS, stateChangedAt = 900L)
 
@@ -303,7 +303,7 @@ class MailMessageMergerTest {
 
     @Test
     fun aStateThatDoesFitIsKept_evenFromTheOtherSideThanTheContent() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val sent = draft("as sent", editedAt = 300L).copy(sentAt = 300L, folder = MailFolder.SENT, folderAt = 300L, readAt = 300L)
         val trashedLater = draft("as sent", editedAt = 200L, folder = MailFolder.TRASH, stateChangedAt = 900L)
 
@@ -320,7 +320,7 @@ class MailMessageMergerTest {
      */
     @Test
     fun aFolderFromANewerClientSurvivesTheMerge() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val filedByNewerClient = collected(receivedAt = 500L).copy(folder = "SPAM", read = true, folderAt = 600L, readAt = 600L)
 
         val merged = ctx.converge(filedByNewerClient, collected(receivedAt = 900L))
@@ -331,7 +331,7 @@ class MailMessageMergerTest {
 
     @Test
     fun aMalformedFolderIsStillRepaired() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val malformed = collected(receivedAt = 500L).copy(folder = "inbox", folderAt = 600L, readAt = 600L)
 
         val merged = ctx.converge(malformed, collected(receivedAt = 900L))
@@ -370,7 +370,7 @@ class MailMessageMergerTest {
      */
     @Test
     fun twoDraftsThatDifferInAnyOneContentFieldStillConverge_whole() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val base = MailMessageValues(
             messageId = "m1", threadId = "m1", origin = MailOrigin.OWN, parties = listOf(MailParty.to("fp-bob")),
             subject = "s", preview = "b", body = "b", editedAtEpochMs = 200L,
@@ -414,7 +414,7 @@ class MailMessageMergerTest {
      */
     @Test
     fun aSnoozeOnOneDeviceAndAReadOnAnotherBothSurvive() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val snoozedOnPhone = collected(500L).copy(snoozedUntil = 9_000L, snoozeAt = 600L)
         val readOnLaptop = collected(500L).copy(read = true, readAt = 700L)
 
@@ -427,7 +427,7 @@ class MailMessageMergerTest {
 
     @Test
     fun aMoveOnOneDeviceAndAReadOnAnotherBothSurvive() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val archivedOnPhone = collected(500L).copy(folder = MailFolder.ARCHIVE, folderAt = 800L)
         val readOnLaptop = collected(500L).copy(read = true, readAt = 600L)
 
@@ -440,7 +440,7 @@ class MailMessageMergerTest {
     /** A classifier on another device, later, must not override the category the user chose. */
     @Test
     fun theUsersCategoryBeatsALaterClassifier() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val chosenByUser = collected(500L).copy(category = "PRIMARY", categoryAt = 600L, categoryByUser = true)
         val classifiedLater = collected(500L).copy(category = "PROMOTIONS", categoryAt = 900L)
 
@@ -452,7 +452,7 @@ class MailMessageMergerTest {
 
     @Test
     fun answeredAndForwardedOnlyEverBecomeTrue() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val merged = ctx.converge(
             collected(500L).copy(answered = true),
             collected(500L).copy(forwarded = true, read = true, readAt = 900L),
@@ -465,7 +465,7 @@ class MailMessageMergerTest {
 
     @Test
     fun threeDevicesAgreeWhateverOrderTheirBlocksArriveIn() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
 
         val received = ctx.convergeAll(
             collected(receivedAt = 900L),
@@ -487,7 +487,7 @@ class MailMessageMergerTest {
     /** ⚠ The local side of a real merge is an entity over the store, not a bare composite. */
     @Test
     fun itReadsAnEntityAndABareCompositeAlike() = runTest {
-        val ctx = createMailProxy(backgroundScope).executionContext
+        val ctx = createMailProxy(backgroundScope).sessionContext
         val phone = collected(500L).copy(folder = MailFolder.ARCHIVE, read = true, folderAt = 600L, readAt = 600L)
         val laptop = collected(900L)
         val asEntity = Entity.create<MailMessage>(ctx.context, ctx.message(phone))

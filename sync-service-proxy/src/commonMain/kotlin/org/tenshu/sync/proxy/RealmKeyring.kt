@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.identity.IdentityService
 import org.tenshu.identity.RetainedRealmKey
@@ -27,14 +27,14 @@ import org.tenshu.sync.common.RetiredRealmKeys
  * content), so the common single-rotation case settles on the first candidate.
  */
 internal fun buildRealmKeyring(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     cryptoManager: SyncCryptoManager,
     realmId: String,
     myEncPrivateKey: ByteArray,
 ): List<RetiredRealmKeys> {
     // Derived from the relation's declared spec (§9.2 / D4).
-    val ref = executionContext.relationReference(IdentityService.Relations.RETAINED_REALM_KEYS)
-    return (executionContext.database.getArrayData(ref)?.toList() ?: emptyList())
+    val ref = sessionContext.relationReference(IdentityService.Relations.RETAINED_REALM_KEYS)
+    return (sessionContext.database.getArrayData(ref)?.toList() ?: emptyList())
         .mapNotNull { it as? RetainedRealmKey }
         .filter { it.sharedRealmId.get() == realmId }
         .sortedByDescending { it.retiredAt.get() }

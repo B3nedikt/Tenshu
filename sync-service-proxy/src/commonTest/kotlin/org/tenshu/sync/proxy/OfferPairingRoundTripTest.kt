@@ -92,31 +92,31 @@ class OfferPairingRoundTripTest {
 
     private suspend fun offerPairing(deviceName: String): OfferPairingSession =
         OfferPairingImplementation(offererSM, crypto).execute<OfferPairingSession>(
-            offererProxy.executionContext, null, { null }, null,
+            offererProxy.sessionContext, null, { null }, null,
             mapOf(OfferPairing.Params.DEVICE_NAME to deviceName.toTString(offererProxy.tContext)),
         )!!
 
     private suspend fun respond(uri: String): PairingOfferApprovalPrompt =
         RespondToPairingOfferImplementation(responderSM, crypto, relay).execute<PairingOfferApprovalPrompt>(
-            responderProxy.executionContext, null, { null }, null,
+            responderProxy.sessionContext, null, { null }, null,
             mapOf(RespondToPairingOffer.Params.SCANNED_URI to uri.toTString(responderProxy.tContext)),
         )!!
 
     private suspend fun approve(hash: String) =
         ApprovePairingOfferImplementation(relay, responderSM, crypto).execute<Data>(
-            responderProxy.executionContext, null, { null }, null,
+            responderProxy.sessionContext, null, { null }, null,
             mapOf(ApprovePairingOffer.Params.PAIRING_SECRET_HASH to hash.toTString(responderProxy.tContext)),
         )
 
     private suspend fun deny(hash: String) =
         DenyPairingOfferImplementation(relay, responderSM, crypto).execute<Data>(
-            responderProxy.executionContext, null, { null }, null,
+            responderProxy.sessionContext, null, { null }, null,
             mapOf(DenyPairingOffer.Params.PAIRING_SECRET_HASH to hash.toTString(responderProxy.tContext)),
         )
 
     private suspend fun offerStatus(hash: String): OfferStatus =
         GetOfferStatusImplementation(relay, offererSM, crypto).execute<OfferStatus>(
-            offererProxy.executionContext, null, { null }, null,
+            offererProxy.sessionContext, null, { null }, null,
             mapOf(GetOfferStatus.Params.PAIRING_SECRET_HASH to hash.toTString(offererProxy.tContext)),
         )!!
 
@@ -421,7 +421,7 @@ class OfferPairingRoundTripTest {
         assertNotNull(offererSM.getOfferSession(hash))
 
         CancelPairingOfferImplementation(offererSM).execute<Data>(
-            offererProxy.executionContext, null, { null }, null,
+            offererProxy.sessionContext, null, { null }, null,
             mapOf(CancelPairingOffer.Params.PAIRING_SECRET_HASH to hash.toTString(offererProxy.tContext)),
         )
         assertEquals(null, offererSM.getOfferSession(hash))

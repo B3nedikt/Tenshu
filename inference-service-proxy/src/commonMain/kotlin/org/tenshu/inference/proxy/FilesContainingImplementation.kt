@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -49,7 +49,7 @@ internal class FilesContainingImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -69,17 +69,17 @@ internal class FilesContainingImplementation(
         // send the user to turn on something that changes nothing. Nothing consent governs has
         // happened yet — no index was opened and no text read.
         val components = components ?: unavailable(
-            executionContext,
+            sessionContext,
             ContentSearchUnavailable.Reasons.NO_INDEX,
             "This device has no full-text index.",
         )
         val index = components.index
 
-        if (!executionContext.hasInferenceConsent(CAPABILITY, deviceId)) {
+        if (!sessionContext.hasInferenceConsent(CAPABILITY, deviceId)) {
             // ⚠⚠ An explicit withdrawal deletes the index here too — the other place it would be
             // USED (`DocumentIndexer` is the first). Without this the words of every document
             // stay on disk until a pass runs, on a device whose owner switched the feature off.
-            if (executionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId)) {
+            if (sessionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId)) {
                 // ⚠ A wipe that fails must not turn "switched off" into a generic failure: the
                 // answer is still NO_CONSENT, and the next call or pass tries the wipe again.
                 try {
@@ -89,25 +89,25 @@ internal class FilesContainingImplementation(
                 }
             }
             unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.NO_CONSENT,
                 "Searching inside documents is switched off for this realm or this device.",
             )
         }
         if (storeGate != null && !storeGate.invoke()) {
             unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.INDEX_OUT_OF_STEP,
                 "This device's text index cannot be used right now.",
             )
         }
 
         val matches = try {
-            search(executionContext, components, terms, limit)
+            search(sessionContext, components, terms, limit)
         } catch (outOfStep: TextIndexOutOfStep) {
             // ⚠ Thrown by the index from any read. Never an empty success: the index could not say.
             unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.INDEX_OUT_OF_STEP,
                 "The text index could not be read: ${outOfStep.message}",
             )
@@ -116,7 +116,7 @@ internal class FilesContainingImplementation(
     }
 
     private suspend fun search(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         components: ContentSearchComponents,
         terms: List<String>,
         limit: Int,
@@ -124,12 +124,12 @@ internal class FilesContainingImplementation(
         val index = components.index
         when (val state = index.state()) {
             is TextIndexState.OutOfStep -> unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.INDEX_OUT_OF_STEP,
                 "The text index was built in a form this build does not read (${state.why}); a pass rebuilds it.",
             )
             is TextIndexState.Unavailable -> unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.INDEX_OUT_OF_STEP,
                 "The text index could not be opened: ${state.why}",
             )
@@ -142,7 +142,7 @@ internal class FilesContainingImplementation(
         val looked = index.passCompleted()
         if (!looked && index.indexedCount() == 0) {
             unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.NOT_INDEXED,
                 "No documents have been indexed on this device yet.",
             )
@@ -151,9 +151,9 @@ internal class FilesContainingImplementation(
         // count is not zero, but every hit would be dropped below, and an empty success would say
         // "nothing matched" about a library that was never looked at. ⚠ Not asked after a
         // completed pass: that pass's reconcile is what removes the text of documents that are gone.
-        if (!looked && !anyLiveDocument(executionContext, components)) {
+        if (!looked && !anyLiveDocument(sessionContext, components)) {
             unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.NOT_INDEXED,
                 "None of the documents indexed on this device still exists.",
             )
@@ -162,7 +162,7 @@ internal class FilesContainingImplementation(
         // ⚠⚠ After every "cannot search" answer, so a device that cannot search is told so first.
         if (terms.all { it.codePointCount() < ContentSearchUnavailable.Reasons.MIN_TERM_CHARS }) {
             unavailable(
-                executionContext,
+                sessionContext,
                 ContentSearchUnavailable.Reasons.QUERY_TOO_SHORT,
                 "Every word of the query is shorter than ${ContentSearchUnavailable.Reasons.MIN_TERM_CHARS} characters.",
             )
@@ -170,7 +170,7 @@ internal class FilesContainingImplementation(
 
         // ⚠⚠ Text read out of pixels is shown only while `TEXT_IN_IMAGES` is on (CS5-D6): a switch-off
         // hides it at once, before the pass that deletes it has run.
-        val showOcr = executionContext.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, deviceId)
+        val showOcr = sessionContext.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, deviceId)
         val out = ArrayList<FileTextMatch>(limit)
         var offset = 0
         // ⚠ Asked best-first a page at a time and stopped once the cap is full, so a hit whose
@@ -179,7 +179,7 @@ internal class FilesContainingImplementation(
             val page = index.search(terms, SEARCH_PAGE, offset, FileTextMatch.MAX_SNIPPET_CHARS)
             if (page.isEmpty()) break
             val candidates = page.flatMap { hit -> index.pathsOf(hit.contentId).map { path -> path to hit } }
-            val live = components.liveDocuments.contentIdsAmong(executionContext, candidates.map { it.first })
+            val live = components.liveDocuments.contentIdsAmong(sessionContext, candidates.map { it.first })
             for ((path, hit) in candidates) {
                 // ⚠⚠ Live AND still this content. A path whose file was overwritten since the pass
                 // carries another `contentId`; quoting the old text for it would show words the
@@ -187,7 +187,7 @@ internal class FilesContainingImplementation(
                 if (live[path] != hit.contentId) continue
                 if (hit.source == FileTextMatch.Sources.OCR && !showOcr) continue
                 out += FileTextMatch.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     filePath = path,
                     snippet = hit.snippet,
                     scorePerMille = hit.score?.let { (it * 1_000).toInt() } ?: 0,
@@ -203,12 +203,12 @@ internal class FilesContainingImplementation(
     }
 
     /** Whether any link still names a live file carrying the content it was indexed with. */
-    private suspend fun anyLiveDocument(executionContext: ExecutionContext, components: ContentSearchComponents): Boolean {
+    private suspend fun anyLiveDocument(sessionContext: SessionContext, components: ContentSearchComponents): Boolean {
         var offset = 0
         while (true) {
             val page = components.index.links(LIVE_PATHS_CHUNK, offset)
             if (page.isEmpty()) return false
-            val live = components.liveDocuments.contentIdsAt(executionContext, page.map { it.first })
+            val live = components.liveDocuments.contentIdsAt(sessionContext, page.map { it.first })
             if (page.any { (path, contentId) -> live[path] == contentId }) return true
             if (page.size < LIVE_PATHS_CHUNK) return false
             offset += page.size
@@ -216,12 +216,12 @@ internal class FilesContainingImplementation(
     }
 
     private fun unavailable(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         reason: String,
         message: String,
     ): Nothing = throw TenshuException(
         ContentSearchUnavailable.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             reason = reason,
             message = message,
         ),

@@ -160,20 +160,20 @@ class RelayEdgesMatchTheRowsSystemTest {
     }
 
     private fun edgesOf(device: TestClient, row: Data): List<String> =
-        ContentDeclarations.of(device.executionContext.schemaProvider as SchemaRegistry)
+        ContentDeclarations.of(device.sessionContext.schemaProvider as SchemaRegistry)
             .edgesOf(row).orEmpty().mapNotNull { it.contentId }
 
     private fun contentsOf(device: TestClient, path: String): List<String?> =
         rowAt(device, path)?.let { row ->
-            ContentDeclarations.of(device.executionContext.schemaProvider as SchemaRegistry)
+            ContentDeclarations.of(device.sessionContext.schemaProvider as SchemaRegistry)
                 .edgesOf(row).orEmpty().map { it.contentId }
         }.orEmpty()
 
     private fun idOf(device: TestClient, path: String) =
-        DataId.StringDataId.create(context = device.executionContext.context, type = File.ID, keyValue = path)
+        DataId.StringDataId.create(context = device.sessionContext.context, type = File.ID, keyValue = path)
 
     private fun rowAt(device: TestClient, path: String): Data? =
-        device.executionContext.database.getData(idOf(device, path), asEntity = true)
+        device.sessionContext.database.getData(idOf(device, path), asEntity = true)
 
     // ---- what the client still owes ------------------------------------------------------------
 
@@ -183,7 +183,7 @@ class RelayEdgesMatchTheRowsSystemTest {
 
     /** B3d's durable outbound state: blocks that still owe their edges, and reaps the relay has not taken. */
     private fun durableClientState(device: TestClient): Owed {
-        val ctx = device.executionContext
+        val ctx = device.sessionContext
         val queued = ctx.database.getArrayData(
             org.tenshu.core.common.proxy.ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(

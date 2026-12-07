@@ -1,7 +1,7 @@
 package org.tenshu.health.proxy
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.health.DailyActivity
 import org.tenshu.sync.common.SemanticMerger
 
@@ -24,6 +24,6 @@ class DailyActivityMerger : SemanticMerger {
 
     override val typeId: String = DailyActivity.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data =
-        DailyActivityFold.fold(executionContext.context, existing = existing, incoming = incoming)
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data =
+        DailyActivityFold.fold(sessionContext.context, existing = existing, incoming = incoming)
 }

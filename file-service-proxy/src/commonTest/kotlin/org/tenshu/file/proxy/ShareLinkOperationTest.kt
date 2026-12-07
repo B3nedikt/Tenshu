@@ -51,7 +51,7 @@ class ShareLinkOperationTest {
     fun shareLink_returnsResultAndPersistsShare() = runTest {
         val testProxy = createFileProxy(backgroundScope, deviceId = "device-1")
 
-        val result = testProxy.executionContext.executeAsync<Data>(
+        val result = testProxy.sessionContext.executeAsync<Data>(
             operationId = ShareLink.ID,
             caller = null,
             params = mapOf(
@@ -74,7 +74,7 @@ class ShareLinkOperationTest {
             type = Share.ID,
             keyValue = shareId,
         )
-        val savedShare = testProxy.executionContext.database.getData(shareDataId)
+        val savedShare = testProxy.sessionContext.database.getData(shareDataId)
         assertNotNull(savedShare, "Share entity must be saved by shareId")
     }
 
@@ -83,7 +83,7 @@ class ShareLinkOperationTest {
         val testProxy = createFileProxy(backgroundScope, deviceId = "device-1")
 
         // Mint first.
-        val mintResult = testProxy.executionContext.executeAsync<Data>(
+        val mintResult = testProxy.sessionContext.executeAsync<Data>(
             operationId = ShareLink.ID,
             caller = null,
             params = mapOf(
@@ -95,7 +95,7 @@ class ShareLinkOperationTest {
         val shareId = (mintResult as ShareLinkResult).shareId.get()
 
         // Revoke.
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = RevokeShareLink.ID,
             caller = null,
             params = mapOf(
@@ -111,7 +111,7 @@ class ShareLinkOperationTest {
             type = Share.ID,
             keyValue = shareId,
         )
-        val savedShare = testProxy.executionContext.database.getData(shareDataId)
+        val savedShare = testProxy.sessionContext.database.getData(shareDataId)
         assertNotNull(savedShare, "Share must still be in the DB after revoke")
         val revoked = when (savedShare) {
             is Entity<*> -> savedShare
@@ -126,7 +126,7 @@ class ShareLinkOperationTest {
     fun mintedShareIsVisibleOnRealmWideSharesProjection() = runTest {
         val testProxy = createFileProxy(backgroundScope, deviceId = "device-1")
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = ShareLink.ID,
             caller = null,
             params = mapOf(
@@ -145,7 +145,7 @@ class ShareLinkOperationTest {
             isEntity = false,
             elementSchemaId = Share.ID,
         )
-        val shares = testProxy.executionContext.database.getArrayData(sharesRef)?.toList()
+        val shares = testProxy.sessionContext.database.getArrayData(sharesRef)?.toList()
         assertNotNull(shares, "FileService.SHARES must be populated")
         assertEquals(1, shares.size, "exactly one share landed")
     }
@@ -167,7 +167,7 @@ class ShareLinkOperationTest {
         val bytes = ByteArray(1000) { (it % 251).toByte() }
         testProxy.fileDatabase.writeRawByteArray("/report.pdf", bytes)
 
-        val result = testProxy.executionContext.executeAsync<Data>(
+        val result = testProxy.sessionContext.executeAsync<Data>(
             operationId = ShareLink.ID,
             caller = null,
             params = mapOf(
@@ -209,7 +209,7 @@ class ShareLinkOperationTest {
             type = Share.ID,
             keyValue = shareId,
         )
-        assertNotNull(testProxy.executionContext.database.getData(shareDataId))
+        assertNotNull(testProxy.sessionContext.database.getData(shareDataId))
     }
 
     /**
@@ -233,7 +233,7 @@ class ShareLinkOperationTest {
         relay.onCreate = { testProxy.fileDatabase.writeRawByteArray("/report.pdf", ByteArray(400) { 7 }) }
 
         assertFailsWith<TenshuException> {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = ShareLink.ID,
                 caller = null,
                 params = mapOf(
@@ -252,7 +252,7 @@ class ShareLinkOperationTest {
             type = Share.ID,
             keyValue = shareId,
         )
-        assertNull(testProxy.executionContext.database.getData(shareDataId), "no My-shares row")
+        assertNull(testProxy.sessionContext.database.getData(shareDataId), "no My-shares row")
     }
 
     @Test
@@ -268,7 +268,7 @@ class ShareLinkOperationTest {
         relay.context = testProxy.tContext
         testProxy.fileDatabase.writeRawByteArray("/report.pdf", ByteArray(10))
 
-        val mint = testProxy.executionContext.executeAsync<Data>(
+        val mint = testProxy.sessionContext.executeAsync<Data>(
             operationId = ShareLink.ID,
             caller = null,
             params = mapOf(
@@ -279,7 +279,7 @@ class ShareLinkOperationTest {
         )
         val shareId = (mint as ShareLinkResult).shareId.get()
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = RevokeShareLink.ID,
             caller = null,
             params = mapOf(

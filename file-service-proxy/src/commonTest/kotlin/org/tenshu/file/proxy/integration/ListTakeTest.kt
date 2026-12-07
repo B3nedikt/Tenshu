@@ -42,7 +42,7 @@ class ListTakeTest {
 
         val caller = TListDto(files)
 
-        val result = testProxy.executionContext.execute<TList<File>>(
+        val result = testProxy.sessionContext.execute<TList<File>>(
             operationId = Take.ID,
             caller = caller,
             params = mapOf(
@@ -67,7 +67,7 @@ class ListTakeTest {
 
         val caller = TListDto(files)
 
-        val result = testProxy.executionContext.execute<TList<File>>(
+        val result = testProxy.sessionContext.execute<TList<File>>(
             operationId = Take.ID,
             caller = caller,
             params = mapOf(
@@ -91,7 +91,7 @@ class ListTakeTest {
 
         val caller = TListDto(files)
 
-        val result = testProxy.executionContext.execute<TList<File>>(
+        val result = testProxy.sessionContext.execute<TList<File>>(
             operationId = Take.ID,
             caller = caller,
             params = mapOf(

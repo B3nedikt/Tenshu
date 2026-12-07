@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * Track B Phase B2 (`docs/proposals/core-realm-data.md` §4 Phase 2 + §8): `File` declares the
+ * Phase 2 of `docs/proposals/core-realm-data.md` (§4 + §8): `File` declares the
  * `RealmData` marker and binds `File.CreatedAt` as the newest-first sort key. `Folder` inherits
  * the marker for resolution but folds into File's single entry (§2.4).
  */

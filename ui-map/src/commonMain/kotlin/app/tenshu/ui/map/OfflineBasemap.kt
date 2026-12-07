@@ -1,7 +1,7 @@
 package app.tenshu.ui.map
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import app.tenshu.ui.theme.systemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -249,7 +249,7 @@ internal fun SchematicBasemap(
     seed: Int,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val palette = mapPalette(dark = isSystemInDarkTheme()).forCanvas()
+    val palette = mapPalette(dark = systemInDarkTheme()).forCanvas()
     val shape = RoundedCornerShape(MaterialTheme.spacing.m)
 
     Box(

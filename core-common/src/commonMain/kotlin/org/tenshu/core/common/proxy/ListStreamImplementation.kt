@@ -12,7 +12,7 @@ internal class ListStreamImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -27,7 +27,7 @@ internal class ListStreamImplementation : AsyncOperationImplementation {
 
         val arrayDatabaseReference = operationContext.arrayDatabaseReference
 
-        val initialData = executionContext.setDatabaseListener(
+        val initialData = sessionContext.setDatabaseListener(
             streamId = streamId,
             reference = arrayDatabaseReference,
             executionStack = operationContext.executionStack,

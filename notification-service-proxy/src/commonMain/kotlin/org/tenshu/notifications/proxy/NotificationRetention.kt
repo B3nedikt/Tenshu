@@ -9,7 +9,7 @@ import kotlin.concurrent.atomics.incrementAndFetch
 import org.tenshu.core.Data
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.notifications.DismissedRequest
@@ -40,7 +40,7 @@ import org.tenshu.sync.common.TombstoneEmitterHolder
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class NotificationRetention(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val scope: CoroutineScope,
     /**
      * What makes a prune reach the other devices and the relay. ⚠⚠ `deleteData` alone deletes **here
@@ -94,7 +94,7 @@ internal class NotificationRetention(
             members(NotificationService.Relations.DISMISSED_REQUESTS).filterIsInstance<DismissedRequest>()
                 .filter { it.requestId.get() in markers }
         val targets = rows.mapNotNull { row ->
-            executionContext.getDataId(row)?.let { TombstoneEmitter.Target(it, row.schema.id.get()) }
+            sessionContext.getDataId(row)?.let { TombstoneEmitter.Target(it, row.schema.id.get()) }
         }
 
         if (tombstones != null) {
@@ -104,12 +104,12 @@ internal class NotificationRetention(
             // ids that could tombstone them later, so keep them. `emptyList()` = no realm: local is right.
             emitter.emitAll(targets) ?: return 0
         }
-        targets.forEach { executionContext.deleteData(it.entityId, origin = WriteOrigin.USER) }
+        targets.forEach { sessionContext.deleteData(it.entityId, origin = WriteOrigin.USER) }
         return doomed.size
     }
 
     private fun members(relationId: String): List<Data> =
-        executionContext.getArrayData(executionContext.relationReference(relationId))?.toList().orEmpty()
+        sessionContext.getArrayData(sessionContext.relationReference(relationId))?.toList().orEmpty()
 
     companion object {
         /** `RoutineRun`'s numbers (maintainer, §10 Q2). */

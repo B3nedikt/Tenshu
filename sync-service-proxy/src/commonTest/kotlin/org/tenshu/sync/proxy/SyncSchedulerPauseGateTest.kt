@@ -36,10 +36,10 @@ class SyncSchedulerPauseGateTest {
         var maintenance = 0
         var cycle = 0
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             syncProcessor = SyncProcessor(
-                executionContext = proxy.executionContext,
+                sessionContext = proxy.sessionContext,
                 syncManager = syncManager,
                 cryptoManager = crypto,
                 wireIdResolver = WireIdResolver(syncManager),

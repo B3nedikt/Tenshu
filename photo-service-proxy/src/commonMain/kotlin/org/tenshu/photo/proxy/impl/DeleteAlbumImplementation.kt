@@ -2,7 +2,7 @@ package org.tenshu.photo.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -37,7 +37,7 @@ internal class DeleteAlbumImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -45,12 +45,12 @@ internal class DeleteAlbumImplementation(
     ): T {
         val albumId: TString = params.read(DeleteAlbum.Params.ALBUM_ID)
 
-        val targets = executionContext.allAlbumEntries()
+        val targets = sessionContext.allAlbumEntries()
             .filter { it.albumId.get() == albumId.get() }
             .map { entry ->
                 TombstoneEmitter.Target(
                     entityId = DataId.StringDataId.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         type = AlbumEntry.ID,
                         keyValue = entry.key.get(),
                     ),
@@ -58,7 +58,7 @@ internal class DeleteAlbumImplementation(
                 )
             } + TombstoneEmitter.Target(
                 entityId = DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = Album.ID,
                     keyValue = albumId.get(),
                 ),
@@ -66,7 +66,7 @@ internal class DeleteAlbumImplementation(
             )
 
         tombstoneEmitter?.emitAll(targets)
-        targets.forEach { executionContext.deleteData(it.entityId) }
+        targets.forEach { sessionContext.deleteData(it.entityId) }
         return null as T
     }
 }

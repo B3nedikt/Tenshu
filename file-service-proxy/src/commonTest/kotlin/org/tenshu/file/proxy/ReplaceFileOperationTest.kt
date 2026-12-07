@@ -21,7 +21,7 @@ class ReplaceFileOperationTest {
         val original = byteArrayOf(1, 1, 1)
         val replacement = byteArrayOf(9, 9, 9, 9)
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -32,7 +32,7 @@ class ReplaceFileOperationTest {
         )
 
         // Replace must NOT fail with AlreadyExistsError — it overwrites in place.
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = ReplaceFile.ID,
             caller = null,
             params = mapOf(
@@ -55,7 +55,7 @@ class ReplaceFileOperationTest {
         val fileName = "fresh.txt"
         val data = byteArrayOf(4, 2)
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = ReplaceFile.ID,
             caller = null,
             params = mapOf(

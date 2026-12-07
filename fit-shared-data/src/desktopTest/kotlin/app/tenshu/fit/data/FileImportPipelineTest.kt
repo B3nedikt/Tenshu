@@ -124,7 +124,7 @@ class FileImportPipelineTest {
             schemaRegistry = registry,
             coroutineScope = scope,
             implementationFactoryOverride = { id, proxy -> healthServiceProxyImplementationFactory(id, proxy.fileDatabase) },
-        ).also { it.executionContext.initHealthService() }
+        ).also { it.sessionContext.initHealthService() }
     }
 
     private fun clientOf(proxy: TestProxy): TenshuClient {

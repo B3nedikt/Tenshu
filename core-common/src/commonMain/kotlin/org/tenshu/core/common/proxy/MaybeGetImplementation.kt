@@ -29,7 +29,7 @@ internal class MaybeGetImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -48,7 +48,7 @@ internal class MaybeGetImplementation : SyncOperationImplementation {
         return AsyncReference.create(
             asyncCall = {
                 materialisePendingOnDemandProperties(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     value = value
                 )
             },

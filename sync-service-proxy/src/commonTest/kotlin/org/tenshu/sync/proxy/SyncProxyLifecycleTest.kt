@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 /**
  * "Proxy Background Lifecycle" tech-debt — Phase 1 ownership invariant: the
  * long-lived loops [initSyncService] starts ([SyncScheduler], [ScheduleDrainLoop])
- * must launch on the receiver's [org.tenshu.core.common.proxy.ExecutionContext.sessionScope],
+ * must launch on the receiver's [org.tenshu.core.common.proxy.SessionContext.sessionScope],
  * not a detached `CoroutineScope(Dispatchers.Default)`. That way the
  * `sessionScope.cancel()` `ClientRegistry` already issues on teardown actually
  * cancels them, instead of leaving them ticking against a half-disposed context.
@@ -44,12 +44,12 @@ class SyncProxyLifecycleTest {
         )
         syncManager.initialize("mock phrase")
 
-        val executionContext = proxy.executionContext
-        val sessionJob = executionContext.sessionScope.coroutineContext[Job]!!
+        val sessionContext = proxy.sessionContext
+        val sessionJob = sessionContext.sessionScope.coroutineContext[Job]!!
         val childrenBefore = sessionJob.children.count()
 
         // No `coroutineScope` arg → defaults to the receiver's sessionScope.
-        executionContext.initSyncService(syncManager, crypto, platformScheduler = NoOpPlatformScheduler)
+        sessionContext.initSyncService(syncManager, crypto, platformScheduler = NoOpPlatformScheduler)
 
         assertTrue(
             sessionJob.children.count() > childrenBefore,

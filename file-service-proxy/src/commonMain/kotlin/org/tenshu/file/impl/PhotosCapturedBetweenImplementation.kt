@@ -3,7 +3,7 @@ package org.tenshu.file.impl
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -47,7 +47,7 @@ internal class PhotosCapturedBetweenImplementation : AsyncOperationImplementatio
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -61,11 +61,11 @@ internal class PhotosCapturedBetweenImplementation : AsyncOperationImplementatio
 
         val found = mutableListOf<Match>()
         val rootId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = "/",
         )
-        collectPhotos(executionContext, rootId, startMs, endMs, found)
+        collectPhotos(sessionContext, rootId, startMs, endMs, found)
 
         val photos = found
             // A photograph you took beats an image that merely shares the minute, and newest wins
@@ -75,7 +75,7 @@ internal class PhotosCapturedBetweenImplementation : AsyncOperationImplementatio
             .take(limit.toInt())
             .map {
                 CapturedPhoto.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     path = it.path,
                     capturedAtMs = it.capturedAtMs,
                     backedUp = it.backedUp,
@@ -106,22 +106,22 @@ internal class PhotosCapturedBetweenImplementation : AsyncOperationImplementatio
      * filter guessing which is which and being silently wrong.
      */
     private fun collectPhotos(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         startMs: Long,
         endMs: Long,
         out: MutableList<Match>,
     ) {
-        val data = executionContext.database.getData(dataId, asEntity = true) ?: return
+        val data = sessionContext.database.getData(dataId, asEntity = true) ?: return
         if (data !is Entity<*>) return
-        val isFolder = executionContext.schemaProvider.getSchema(data.type.get())
+        val isFolder = sessionContext.schemaProvider.getSchema(data.type.get())
             ?.isSubtypeOf(Folder.ID) == true
         if (isFolder) {
             val filesField = data.getFieldValue<Data>(Folder.Fields.FILES)
-            val children = executionContext.resolveList(filesField) ?: emptySequence()
+            val children = sessionContext.resolveList(filesField) ?: emptySequence()
             children.forEach { child ->
-                executionContext.getDataId(child)
-                    ?.let { collectPhotos(executionContext, it, startMs, endMs, out) }
+                sessionContext.getDataId(child)
+                    ?.let { collectPhotos(sessionContext, it, startMs, endMs, out) }
             }
             return
         }

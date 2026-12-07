@@ -59,7 +59,7 @@ class ResolveValueChainTest {
             implementationFactoryOverride = { id, proxy ->
                 fileServiceProxyImplementationFactory(id, proxy.fileDatabase)
             },
-        ).also { it.executionContext.initFileService() }
+        ).also { it.sessionContext.initFileService() }
 
         val client: TenshuClient = DefaultTenshuClient(
             TenshuEnvironment(

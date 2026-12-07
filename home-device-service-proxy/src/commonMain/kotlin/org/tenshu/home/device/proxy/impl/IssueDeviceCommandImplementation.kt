@@ -2,7 +2,7 @@ package org.tenshu.home.device.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -27,7 +27,7 @@ internal class IssueDeviceCommandImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,7 +39,7 @@ internal class IssueDeviceCommandImplementation(
         val argValue: TString = params.read(IssueDeviceCommand.Params.ARG_VALUE)
 
         val entity = DeviceCommand.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             commandId = commandId.get(),
             targetDeviceId = targetDeviceId.get(),
             verb = verb.get(),
@@ -48,7 +48,7 @@ internal class IssueDeviceCommandImplementation(
             issuedByDeviceId = issuerDeviceId() ?: "",
         )
 
-        executionContext.saveData(entity)
+        sessionContext.saveData(entity)
 
         return null as T
     }

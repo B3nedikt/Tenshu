@@ -3,7 +3,7 @@ package org.tenshu.ingest.proxy.executor
 import org.tenshu.core.Data
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -17,7 +17,7 @@ internal class PickSecurityScopedFolderImplementation(
 ) : AsyncOperationImplementation {
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -27,13 +27,13 @@ internal class PickSecurityScopedFolderImplementation(
             is SecurityScopedFolderPick.Granted -> pick.grant
             SecurityScopedFolderPick.RefusedOwnDrive -> throw TenshuException(
                 InvalidParameter.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     name = PickSecurityScopedFolder.Refusal.FOLDER,
                     reason = PickSecurityScopedFolder.Refusal.OWN_DRIVE_LOCATION,
                 ),
             )
             SecurityScopedFolderPick.Cancelled, null -> ""
         }
-        return grant.toTString(executionContext.context) as T
+        return grant.toTString(sessionContext.context) as T
     }
 }

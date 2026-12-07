@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -32,7 +32,7 @@ internal class AndroidFileReplaceImplementation(
 ) : AsyncOperationImplementation {
 
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -43,7 +43,7 @@ internal class AndroidFileReplaceImplementation(
         val uri: TString = params.read(ReplaceSourceFile.Params.URI)
 
         // Sender-scoped, and consumed on read — see the twin in AndroidFileUploadImplementation.
-        val clientId = executionContext.clientId
+        val clientId = sessionContext.clientId
             ?: error("Replace has no client identity — refusing to read a descriptor for ${uri.get()}")
         val parcelFileDescriptor = fileDescriptorCache.getFrom(clientId, uri.get())
             ?: error("File descriptor not found for ${uri.get()}")
@@ -59,7 +59,7 @@ internal class AndroidFileReplaceImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
             motionThumbnailRenderer = motionThumbnailRenderer,
         ).uploadFile(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
             data = fileBytes,

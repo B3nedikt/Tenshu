@@ -43,14 +43,14 @@ class DataIdMigratorJournalTest {
             .getDataIdHash().toString()
         val emitter = RecordingTombstoneEmitter()
 
-        DataIdMigrator(testProxy.executionContext, emitter)
+        DataIdMigrator(testProxy.sessionContext, emitter)
             .migrate(oldDataId, newHash, File.ID)
 
         // On success the journal is empty (marker cleared), the old entity is gone, and the
         // tombstone was emitted.
         assertTrue(testProxy.pendingMarkers().isEmpty(), "marker must be cleared after a clean migrate")
         assertNull(
-            testProxy.executionContext.database.getData(oldDataId),
+            testProxy.sessionContext.database.getData(oldDataId),
             "the old-key entity must be retired",
         )
         assertEquals(listOf(oldHash to File.ID), emitter.calls, "the old-key tombstone must be emitted")
@@ -69,18 +69,18 @@ class DataIdMigratorJournalTest {
         // the marker is in the journal and the old entity is still present.
         testProxy.writeMarker(oldDataId, newHash, File.ID)
         assertNotNull(
-            testProxy.executionContext.database.getData(oldDataId),
+            testProxy.sessionContext.database.getData(oldDataId),
             "precondition: the old entity is still present (retirement hadn't run)",
         )
         assertEquals(1, testProxy.pendingMarkers().size, "precondition: one pending marker")
 
         val emitter = RecordingTombstoneEmitter()
-        val resumed = DataIdMigrator(testProxy.executionContext, emitter)
+        val resumed = DataIdMigrator(testProxy.sessionContext, emitter)
             .resumeIncompleteMigrations()
 
         assertEquals(1, resumed, "one migration resumed")
         assertNull(
-            testProxy.executionContext.database.getData(oldDataId),
+            testProxy.sessionContext.database.getData(oldDataId),
             "resume must retire the old-key entity",
         )
         assertEquals(listOf(oldHash to File.ID), emitter.calls, "resume must emit the old-key tombstone")
@@ -104,25 +104,25 @@ class DataIdMigratorJournalTest {
         // The realm is locked / sync is off: the retirement runs locally, the tombstone does not go
         // out, and the retry survives.
         val offline = RecordingTombstoneEmitter(emits = false)
-        val migrator = DataIdMigrator(testProxy.executionContext, offline)
+        val migrator = DataIdMigrator(testProxy.sessionContext, offline)
         migrator.migrate(oldDataId, newHash, File.ID)
         assertNull(
-            testProxy.executionContext.database.getData(oldDataId),
+            testProxy.sessionContext.database.getData(oldDataId),
             "precondition: the local retirement ran — only the tombstone is owed",
         )
         assertEquals(1, testProxy.owedTombstones().size, "precondition: the retry was kept")
 
         // The user creates a new file at the freed-up path while still locked.
         testProxy.upload("/a.txt")
-        val recreated = testProxy.executionContext.database.getData(oldDataId)
+        val recreated = testProxy.sessionContext.database.getData(oldDataId)
         assertNotNull(recreated, "precondition: a new row lives at the old key")
 
         // The realm unlocks and the retry replays.
         val online = RecordingTombstoneEmitter()
-        DataIdMigrator(testProxy.executionContext, online).resumeIncompleteMigrations()
+        DataIdMigrator(testProxy.sessionContext, online).resumeIncompleteMigrations()
 
         assertNotNull(
-            testProxy.executionContext.database.getData(oldDataId),
+            testProxy.sessionContext.database.getData(oldDataId),
             "the recreated row must survive the replay — deleting it is silent data loss",
         )
         assertTrue(
@@ -142,13 +142,13 @@ class DataIdMigratorJournalTest {
         val newHash = DataId.StringDataId.create(type = File.ID, keyValue = "/b.txt")
             .getDataIdHash().toString()
 
-        DataIdMigrator(testProxy.executionContext, RecordingTombstoneEmitter(emits = false))
+        DataIdMigrator(testProxy.sessionContext, RecordingTombstoneEmitter(emits = false))
             .migrate(oldDataId, newHash, File.ID)
         assertEquals(1, testProxy.owedTombstones().size, "precondition: the retry was kept")
         assertTrue(testProxy.pendingMarkers().isEmpty(), "and it left the delete-authorising phase")
 
         val online = RecordingTombstoneEmitter()
-        DataIdMigrator(testProxy.executionContext, online).resumeIncompleteMigrations()
+        DataIdMigrator(testProxy.sessionContext, online).resumeIncompleteMigrations()
 
         assertEquals(listOf(oldHash to File.ID), online.calls, "the owed tombstone must go out")
         assertTrue(testProxy.owedTombstones().isEmpty(), "and the retry is cleared once it did")
@@ -169,12 +169,12 @@ class DataIdMigratorJournalTest {
         val newHash = DataId.StringDataId.create(type = File.ID, keyValue = "/b.txt")
             .getDataIdHash().toString()
 
-        DataIdMigrator(testProxy.executionContext, RecordingTombstoneEmitter(emits = false))
+        DataIdMigrator(testProxy.sessionContext, RecordingTombstoneEmitter(emits = false))
             .migrate(oldDataId, newHash, File.ID)
         assertEquals(1, testProxy.owedTombstones().size, "precondition: a retry is owed")
 
         val online = RecordingTombstoneEmitter()
-        val migrator = DataIdMigrator(testProxy.executionContext, online)
+        val migrator = DataIdMigrator(testProxy.sessionContext, online)
         assertEquals(1, migrator.discardOwedTombstones(), "the owed retry is dropped")
 
         assertTrue(testProxy.owedTombstones().isEmpty(), "and the journal is empty")
@@ -202,13 +202,13 @@ class DataIdMigratorJournalTest {
             .getDataIdHash().toString()
 
         // Realm A, locked: the retirement runs locally and the retry is kept.
-        DataIdMigrator(testProxy.executionContext, RecordingTombstoneEmitter(emits = false))
+        DataIdMigrator(testProxy.sessionContext, RecordingTombstoneEmitter(emits = false))
             .migrate(oldDataId, newHash, File.ID)
         assertEquals(1, testProxy.owedTombstones().size, "precondition: realm A holds the retry")
 
         // The device adopts realm B and unlocks. Its resume must not see A's retry.
         val inRealmB = RecordingTombstoneEmitter(ownerId = "owner-2")
-        DataIdMigrator(testProxy.executionContext, inRealmB).resumeIncompleteMigrations()
+        DataIdMigrator(testProxy.sessionContext, inRealmB).resumeIncompleteMigrations()
 
         assertTrue(
             inRealmB.calls.isEmpty(),
@@ -240,7 +240,7 @@ class DataIdMigratorJournalTest {
             .getDataIdHash().toString()
 
         val emitter = RecordingTombstoneEmitter()
-        DataIdMigrator(testProxy.executionContext, emitter).migrate(
+        DataIdMigrator(testProxy.sessionContext, emitter).migrate(
             oldDataId = oldDataId,
             newHash = newHash,
             entityType = File.ID,
@@ -263,7 +263,7 @@ class DataIdMigratorJournalTest {
     fun resume_isANoOp_whenTheJournalIsEmpty() = runTest {
         val testProxy = createFileProxy(backgroundScope)
         val emitter = RecordingTombstoneEmitter()
-        val resumed = DataIdMigrator(testProxy.executionContext, emitter)
+        val resumed = DataIdMigrator(testProxy.sessionContext, emitter)
             .resumeIncompleteMigrations()
         assertEquals(0, resumed)
         assertTrue(emitter.calls.isEmpty())
@@ -272,7 +272,7 @@ class DataIdMigratorJournalTest {
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
     private suspend fun TestProxy.upload(path: String) {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -303,7 +303,7 @@ class DataIdMigratorJournalTest {
     )
 
     private fun TestProxy.markersIn(ref: ArrayDatabaseReference): List<RekeyMigrationMarker> =
-        executionContext.database.getArrayData(ref)
+        sessionContext.database.getArrayData(ref)
             ?.filterIsInstance<RekeyMigrationMarker>()
             ?.toList()
             ?: emptyList()
@@ -317,8 +317,8 @@ class DataIdMigratorJournalTest {
             newHash = newHash,
             entityType = entityType,
         )
-        executionContext.database.transaction {
-            executionContext.database.addToArray(journalRef(), marker)
+        sessionContext.database.transaction {
+            sessionContext.database.addToArray(journalRef(), marker)
         }
     }
 

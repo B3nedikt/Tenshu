@@ -44,9 +44,9 @@ import org.tenshu.core.trait.TraitResolver
  * types), factored out so any single-process app graph can stand up its services without
  * re-deriving the intricate init order. The circular refs (the schema registry needs a
  * [TContext] whose components include the registry; the task executor needs the not-yet-built
- * [executionContext]) are broken exactly as the proven `TestProxy`/`createTestContext` do it:
+ * [sessionContext]) are broken exactly as the proven `TestProxy`/`createTestContext` do it:
  * a [TContext] over a mutable component map populated in an `init` block, a lazy
- * [executionContext], and providers captured by lambda.
+ * [sessionContext], and providers captured by lambda.
  *
  * @param clientId the client identity the single hosted session is minted under.
  * @param serviceScope the scope proxy machinery (per-session `SupervisorJob`, relation
@@ -59,8 +59,12 @@ import org.tenshu.core.trait.TraitResolver
  *   silently end up on the test stub; production passes `createDefaultSyncCryptoManager()`.
  * @param clientConnectionFactory the inbound-update channel per session; defaults to a
  *   [LocalClientConnection] (no external transport).
- * @param initialization run once against the freshly minted session's [ExecutionContext];
- *   services register their relation-maintainer observers here (`initXService()`).
+ * @param processInitialization the process's work, run once per graph on the proxy caller before
+ *   the first session is built (`ClientRegistry`'s `proxyInitialization`,
+ *   `core-session-proxy-context.md` SC-D6): services register their store-wide observers here
+ *   (`initXService()`).
+ * @param initialization run once against the freshly minted session's [SessionContext]: what is
+ *   genuinely the session's.
  * @param streamScope the scope the session's stream elements are delivered on
  *   ([forwardStreamElementsInOrder]); [serviceScope] unless a test needs to hold delivery alone
  *   (`StreamResubscribeStaleBacklogTest`), as `ProxyModule`'s `clientStreamScope` does.
@@ -78,7 +82,8 @@ class InProcessProxy(
     syncCryptoManager: SyncCryptoManager,
     clock: Clock = SystemClock(),
     clientConnectionFactory: (clientId: String) -> ClientConnection = { LocalClientConnection() },
-    initialization: ExecutionContext.() -> Unit = {},
+    processInitialization: SessionContext.() -> Unit = {},
+    initialization: SessionContext.() -> Unit = {},
     private val streamScope: CoroutineScope = serviceScope,
     clientScope: CoroutineScope? = null,
 ) {
@@ -93,16 +98,16 @@ class InProcessProxy(
 
     private val traitResolver: TraitResolver = TraitResolverImpl { tContext }
 
-    // Refers to `executionContext` (lazy) — resolved on first task, after construction.
+    // Refers to `sessionContext` (lazy) — resolved on first task, after construction.
     val localTaskExecutor: AsyncTaskExecutor = object : CancellableLocalTaskExecutor, CancellableReadTaskExecutor {
         override fun execute(task: TList<Data>): TResult<Data> =
-            LocalTaskExecutor(executionContext).execute(task)
+            LocalTaskExecutor(sessionContext).execute(task)
 
         override suspend fun executeAsync(task: TList<Data>): TResult<Data> =
-            LocalTaskExecutor(executionContext).executeAsync(task)
+            LocalTaskExecutor(sessionContext).executeAsync(task)
 
         override suspend fun executeAsyncCancellable(task: TList<Data>): TResult<Data> =
-            LocalTaskExecutor(executionContext).executeAsyncCancellable(task)
+            LocalTaskExecutor(sessionContext).executeAsyncCancellable(task)
 
         // ⚠⚠ The two-arg (TS-4 sync-lane) variant: its interface default drops the taskId, so
         // omitting it turns `withTask` batching off for everything running over this proxy —
@@ -111,10 +116,10 @@ class InProcessProxy(
             task: TList<Data>,
             taskId: String?,
         ): TResult<Data> =
-            LocalTaskExecutor(executionContext).executeAsyncCancellable(task, taskId)
+            LocalTaskExecutor(sessionContext).executeAsyncCancellable(task, taskId)
 
         override suspend fun executeAsyncCancellableRead(task: TList<Data>): TResult<Data> =
-            LocalTaskExecutor(executionContext).executeAsyncCancellableRead(task)
+            LocalTaskExecutor(sessionContext).executeAsyncCancellableRead(task)
     }
 
     /**
@@ -187,9 +192,10 @@ class InProcessProxy(
         baseContext = tContext,
         serviceScope = serviceScope,
         initialization = initialization,
+        proxyInitialization = { caller.processInitialization() },
     )
 
-    val executionContext: ExecutionContext by lazy { clientRegistry.getExecutionContext(clientId) }
+    val sessionContext: SessionContext by lazy { clientRegistry.getSessionContext(clientId) }
 
     val client: TenshuClient = DefaultTenshuClient(
         TenshuEnvironment(

@@ -2,7 +2,7 @@ package org.tenshu.ingest.proxy.executor
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -32,7 +32,7 @@ internal class UpdateSourceStatusImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -47,14 +47,14 @@ internal class UpdateSourceStatusImplementation(
 
         val key = IngestSource.keyOf(sourceId.get(), deviceId.get())
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = IngestSource.ID,
             keyValue = key
         )
-        val existing = executionContext.database.getData(dataId) as? IngestSource ?: return null as T
+        val existing = sessionContext.database.getData(dataId) as? IngestSource ?: return null as T
 
         val merged = IngestSource.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             sourceId = existing.sourceId.get(),
             appId = existing.appId.get(),
             deviceId = existing.deviceId.get(),
@@ -67,7 +67,7 @@ internal class UpdateSourceStatusImplementation(
             pendingCount = pendingCount.get().takeIf { it > 0L },
             lastError = lastError.get().ifBlank { null },
         )
-        executionContext.saveData(merged)
+        sessionContext.saveData(merged)
         // After the write, so a failed save cannot leave the registry claiming a run that was
         // never recorded.
         runs?.onStatusReported(key = key, status = status.get())

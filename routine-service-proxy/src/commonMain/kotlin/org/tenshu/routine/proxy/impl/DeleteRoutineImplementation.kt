@@ -2,7 +2,7 @@ package org.tenshu.routine.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -30,7 +30,7 @@ internal class DeleteRoutineImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,11 +39,11 @@ internal class DeleteRoutineImplementation(
         val routineId: TString = params.read(DeleteRoutine.Params.ROUTINE_ID)
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Routine.ID,
             keyValue = routineId.get(),
         )
-        executionContext.deleteData(dataId)
+        sessionContext.deleteData(dataId)
         // ⚠ The id form: since EI-1 only the emitter can derive the relay-visible name.
         tombstoneEmitter?.emit(targetEntityId = dataId, targetEntityType = Routine.ID)
 

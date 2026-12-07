@@ -86,7 +86,7 @@ class UploadCancelKeepsRowAndJournalTogetherTest {
         )
         val job = launch {
             // The op ends cancelled; whatever that looks like to the caller is not the question.
-            runCatching { proxy.executionContext.executeAsync<Data>(
+            runCatching { proxy.sessionContext.executeAsync<Data>(
                 operationId = UploadFile.ID,
                 caller = null,
                 params = mapOf(
@@ -102,7 +102,7 @@ class UploadCancelKeepsRowAndJournalTogetherTest {
         withContext(Dispatchers.Default) { withTimeout(10_000) { emitter.journalDone.await() } }
 
         assertTrue(emitter.upload?.isCancelled == true, "the cancel never reached the op — this proves nothing")
-        val row = proxy.executionContext.database.getData(
+        val row = proxy.sessionContext.database.getData(
             DataId.StringDataId.create(context = proxy.tContext, type = File.ID, keyValue = "/photo.jpg"),
         )
         assertNotNull(row, "the row was saved before the cancel, which is the case under test")

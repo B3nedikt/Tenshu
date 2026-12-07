@@ -49,7 +49,7 @@ class WorkoutSortWireTest {
     fun workoutsSortByStartRoundTripsAndOrdersNewestFirst() = runTest {
         val testProxy = createHealthProxy(this)
         val client = serializingClientOf(testProxy)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // Three workouts, out of order by start time.
         fun record(id: String, startMs: Long) = Workout.create(

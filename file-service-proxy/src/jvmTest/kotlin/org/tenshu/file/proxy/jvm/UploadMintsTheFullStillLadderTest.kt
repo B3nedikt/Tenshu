@@ -57,7 +57,7 @@ class UploadMintsTheFullStillLadderTest {
         )
         proxy.additionalImplementations[GetPreview.ID] = JvmGetPreviewImplementation(NoOpPreviewCache)
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -105,8 +105,8 @@ class UploadMintsTheFullStillLadderTest {
 
     private suspend fun contentIdOf(proxy: TestProxy, path: String): String {
         val id = DataId.StringDataId.create(proxy.tContext, File.ID, path)
-        val row = assertNotNull(proxy.executionContext.database.getData(id), "the row for $path")
-        val contentId = proxy.executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString
+        val row = assertNotNull(proxy.sessionContext.database.getData(id), "the row for $path")
+        val contentId = proxy.sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString
         return assertNotNull(contentId?.get()?.takeIf { it.isNotEmpty() }, "the content id of $path")
     }
 

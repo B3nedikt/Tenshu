@@ -208,12 +208,12 @@ class PlaceRoleInferencePassTest {
             coroutineScope = scope,
             implementationFactoryOverride = { id, _ -> timelineServiceProxyImplementationFactory(id) },
         ).also {
-            it.executionContext.initTimelineService(SemanticMergerRegistry())
-            it.executionContext.initPlaceService(SemanticMergerRegistry())
+            it.sessionContext.initTimelineService(SemanticMergerRegistry())
+            it.sessionContext.initPlaceService(SemanticMergerRegistry())
             if (!withPass) {
                 // ⚠ Drop the observers so a test's explicit `inferNow()` is the ONLY actor —
                 // otherwise every `saveData` has already run the pass at production settings.
-                val store = it.executionContext.proxy.observerRegistry
+                val store = it.sessionContext.proxy.observerRegistry
                 store.snapshot()
                     .filter { observer -> observer is PlaceRoleInferencePass || observer is org.tenshu.place.proxy.PlaceReconciler }
                     .forEach(store::remove)
@@ -223,13 +223,13 @@ class PlaceRoleInferencePassTest {
 
     /** Deterministic: UTC, a fixed clock, and a recompute cadence of 1 for the wiring test. */
     private fun pass(proxy: TestProxy) = PlaceRoleInferencePass(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         zone = TimeZone.UTC,
         nowEpochMs = { now },
     )
 
     private fun recordPlace(proxy: TestProxy, placeId: String) =
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Place.create(
                 context = proxy.tContext,
                 placeId = placeId,
@@ -240,7 +240,7 @@ class PlaceRoleInferencePassTest {
         )
 
     private fun recordRole(proxy: TestProxy, placeId: String, role: String, source: String) =
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             PlaceRole.create(
                 context = proxy.tContext,
                 placeId = placeId,
@@ -271,7 +271,7 @@ class PlaceRoleInferencePassTest {
         hours: Long,
         supersededBy: String = "",
     ) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Moment.create(
                 context = proxy.tContext,
                 momentId = "cap-visit:$placeId:$atMs",
@@ -288,8 +288,8 @@ class PlaceRoleInferencePassTest {
 
     /** `placeId → (role, roleSource)`. */
     private fun roles(proxy: TestProxy): Map<String, Pair<String, String>> =
-        proxy.executionContext.database
-            .getArrayData(proxy.executionContext.relationReference(PlaceService.Relations.ROLES))
+        proxy.sessionContext.database
+            .getArrayData(proxy.sessionContext.relationReference(PlaceService.Relations.ROLES))
             ?.toList()
             .orEmpty()
             .filterIsInstance<PlaceRole>()

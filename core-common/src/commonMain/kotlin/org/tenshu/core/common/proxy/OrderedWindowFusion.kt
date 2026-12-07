@@ -52,12 +52,12 @@ internal class OrderedWindowResult(
 )
 
 internal fun tryOrderedWindowFusion(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reference: ArrayDatabaseReference,
     sortOp: Operation,
     remaining: List<Data>,
 ): OrderedWindowResult? {
-    val plan = planOrderedWindow(executionContext, reference, sortOp, remaining) ?: return null
+    val plan = planOrderedWindow(sessionContext, reference, sortOp, remaining) ?: return null
 
     // Widen the select's projection so the sort keys survive the thin read:
     // field keys ride [Projection.keepFields], value-property keys ride
@@ -72,7 +72,7 @@ internal fun tryOrderedWindowFusion(
         keepProperties = plan.selectProjection.keepProperties + plan.keptProperties,
     )
 
-    val rows = executionContext.getArrayData(reference, merged) ?: emptySequence()
+    val rows = sessionContext.getArrayData(reference, merged) ?: emptySequence()
     val topN = BoundedStableTopN(plan.comparator, plan.keep)
     var index = 0
     for (element in rows) {
@@ -125,7 +125,7 @@ internal class OrderedWindowPlan(
 }
 
 internal fun planOrderedWindow(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reference: ArrayDatabaseReference,
     sortOp: Operation,
     remaining: List<Data>,
@@ -136,7 +136,7 @@ internal fun planOrderedWindow(
     // Anything else (dynamic properties, ops on the row, composite keys) falls through.
     val keys = parseSortKeys(sortOp.params) ?: return null
     val accesses = keys.map { (selector, descending) ->
-        val access = classifySortKey(executionContext, reference, selector) ?: return null
+        val access = classifySortKey(sessionContext, reference, selector) ?: return null
         access to descending
     }
 
@@ -327,13 +327,13 @@ private val PURE_SCALAR_TRANSFORMS: Map<String, (Data) -> Data> = mapOf(
  * arbitrarily expensive. Nor is any other op on the row.
  */
 internal fun classifySortKey(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reference: ArrayDatabaseReference,
     selector: List<Data>,
 ): SortKeyAccess? {
     val head = selector.firstOrNull() ?: return null
     val tail = selector.drop(1)
-    val schemaProvider = executionContext.context.schemaProvider()
+    val schemaProvider = sessionContext.context.schemaProvider()
 
     if (head is StaticPropertyRelation) {
         if (tail.isNotEmpty()) return null
@@ -502,7 +502,7 @@ private const val INITIAL_HEAP_CAPACITY = 1024
  * store accesses, so no single access — one write-locked transaction on the iOS replica — holds more
  * than a page (§6.1); a write between pages can make members mutually skewed, never duplicated.
  */
-fun ExecutionContext.readOrderedWindow(
+fun SessionContext.readOrderedWindow(
     reference: ArrayDatabaseReference,
     orderByFieldId: String,
     limit: Int,

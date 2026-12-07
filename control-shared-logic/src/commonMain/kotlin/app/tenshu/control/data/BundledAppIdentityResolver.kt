@@ -5,7 +5,7 @@ import org.tenshu.core.app.AppIdentityResolver
 /**
  * v1 [AppIdentityResolver]: a compiled-in allowlist mapping the transport
  * `clientId` a first-party app presents over IPC to its canonical `appId`
- * (`docs/tracks/track-a-control-apps.md` A4.1). This is the `ReiSource`-shaped
+ * (`docs/proposals/control-app-registration.md`, threat model T-C-14). This is the `ReiSource`-shaped
  * seam the future verifier-backed resolver replaces (it will derive identity
  * from the peer's code-signing publication rather than a static table).
  *

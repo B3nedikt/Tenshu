@@ -335,7 +335,7 @@ class MailMessageMergeSyncSystemTest {
             anArchiveOnThePhoneThenAReadOnTheTablet(phone, tablet)
             system.sync(tablet)
             var ingestWrites = 0
-            phone.executionContext.proxy.observerRegistry.add(object : DataObserver {
+            phone.sessionContext.proxy.observerRegistry.add(object : DataObserver {
                 override fun onDataSaved(data: Data, origin: WriteOrigin) {
                     val isTheMessage = data is MailMessage || (data is Entity<*> && data.type.get() == MailMessage.ID)
                     if (isTheMessage && origin == WriteOrigin.SYNC_INGEST) ingestWrites++
@@ -409,9 +409,9 @@ class MailMessageMergeSyncSystemTest {
      * saved the way `MailExchange` saves it: an ordinary local write, which sync then carries.
      */
     private fun collect(on: TestClient, receivedAtEpochMs: Long) {
-        on.executionContext.saveData(
+        on.sessionContext.saveData(
             MailMessage.create(
-                on.executionContext.context,
+                on.sessionContext.context,
                 MailMessageValues(
                     messageId = MESSAGE,
                     threadId = MESSAGE,
@@ -457,10 +457,10 @@ class MailMessageMergeSyncSystemTest {
     }
 
     private fun messageId(client: TestClient, messageId: String): DataId =
-        DataId.StringDataId.create(context = client.executionContext.context, type = MailMessage.ID, keyValue = messageId)
+        DataId.StringDataId.create(context = client.sessionContext.context, type = MailMessage.ID, keyValue = messageId)
 
     private fun rowOn(client: TestClient, messageId: String): MailMessageValues? =
-        (client.executionContext.database.getData(messageId(client, messageId)) as? MailMessage)?.values()
+        (client.sessionContext.database.getData(messageId(client, messageId)) as? MailMessage)?.values()
 
     private fun messageOn(client: TestClient): MailMessageValues =
         assertNotNull(rowOn(client, MESSAGE), "[${client.deviceId}] holds the message")
@@ -470,11 +470,11 @@ class MailMessageMergeSyncSystemTest {
      * "newer" against for a `ConflictStrategy.Merge` type.
      */
     private fun lastIngested(client: TestClient): HybridLogicalClock? {
-        val executionContext = client.executionContext
+        val sessionContext = client.sessionContext
         val wireId = WireIdResolver(client.syncManager).ofOrNull(messageId(client, MESSAGE)) ?: return null
         return (
-            executionContext.database.getData(
-                DataId.StringDataId.create(context = executionContext.context, type = SyncMetadata.ID, keyValue = wireId)
+            sessionContext.database.getData(
+                DataId.StringDataId.create(context = sessionContext.context, type = SyncMetadata.ID, keyValue = wireId)
             ) as? SyncMetadata
             )?.hlc
     }

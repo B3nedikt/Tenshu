@@ -7,7 +7,7 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.promise
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.RelationMaintainer
 import org.tenshu.photo.AddToAlbum
 import org.tenshu.photo.ClearTrashedPhoto
@@ -67,9 +67,9 @@ class PhotoPluginTest {
         JsRuntime.awaitReady()
         // A context of its own, so the registry read is the plugin's doing alone — the live one
         // holds every plugin's observers.
-        val live = JsRuntime.executionContext
+        val live = JsRuntime.sessionContext
         val session = Job()
-        val fresh = ExecutionContext(
+        val fresh = SessionContext(
             context = live.context,
             database = live.database,
             traitResolver = live.traitResolver,

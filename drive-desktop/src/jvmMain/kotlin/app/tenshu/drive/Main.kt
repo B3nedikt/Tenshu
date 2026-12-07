@@ -36,10 +36,19 @@ import org.tenshu.core.common.app.OpenTargetInbox
 import org.tenshu.core.common.storage.DesktopAppPaths
 import org.tenshu.core.common.util.DesktopSavedStateRegistryOwner
 import org.tenshu.core.common.util.DesktopViewModelStoreOwner
+import app.tenshu.windows.WindowsFolderPicker
+import app.tenshu.windows.WindowsUploadStartDirectory
+import kotlinx.coroutines.withContext
 import java.awt.FileDialog
+import javax.swing.JOptionPane
 import kotlin.system.exitProcess
 
 private const val REMOVE_FINDER_DOMAIN_FLAG = "--remove-finder-domain"
+
+private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+/** The folder the image picker last returned from, so it reopens there this session. */
+private var lastImageDirectory: String? = null
 
 @OptIn(ExperimentalCoroutinesApi::class)
 fun main(args: Array<String>) {
@@ -110,7 +119,29 @@ fun main(args: Array<String>) {
                                     }
                                 }
                             },
-                            onUploadFolder = { parentPath ->
+                            onUploadFolder = onUploadFolder@{ parentPath ->
+                                if (isWindows) {
+                                    scope.launch {
+                                        val outcome = withContext(Dispatchers.IO) {
+                                            WindowsFolderPicker.pickFolder(
+                                                ownerWindowHandle = window.windowHandle,
+                                                title = "Select Folder to Upload",
+                                            )
+                                        }
+                                        when (outcome) {
+                                            is WindowsFolderPicker.Outcome.Picked ->
+                                                addFileActionsViewModel.uploadFolder(outcome.path, parentPath)
+                                            WindowsFolderPicker.Outcome.Cancelled -> Unit
+                                            WindowsFolderPicker.Outcome.Failed -> JOptionPane.showMessageDialog(
+                                                window,
+                                                "The folder picker could not be opened.",
+                                                "Tenshu Drive",
+                                                JOptionPane.ERROR_MESSAGE,
+                                            )
+                                        }
+                                    }
+                                    return@onUploadFolder
+                                }
                                 System.setProperty("apple.awt.fileDialogForDirectories", "true")
                                 val dialog =
                                     FileDialog(window, "Select Folder to Upload", FileDialog.LOAD)
@@ -143,6 +174,12 @@ fun main(args: Array<String>) {
                             onUploadImages = { parentPath ->
                                 val dialog =
                                     FileDialog(window, "Select Images to Upload", FileDialog.LOAD)
+                                if (isWindows) {
+                                    dialog.directory = WindowsUploadStartDirectory.resolve(
+                                        lastUsed = lastImageDirectory,
+                                        home = System.getProperty("user.home"),
+                                    )
+                                }
                                 dialog.setFilenameFilter { _, name ->
                                     val lower = name.lowercase()
                                     lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(
@@ -153,6 +190,7 @@ fun main(args: Array<String>) {
                                 }
                                 dialog.isMultipleMode = true
                                 dialog.isVisible = true
+                                if (dialog.files.isNotEmpty()) lastImageDirectory = dialog.directory
                                 dialog.files.forEach { picked ->
                                     scope.launch {
                                         addFileActionsViewModel.uploadFile(picked.absolutePath, parentPath)

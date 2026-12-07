@@ -1,6 +1,6 @@
 package org.tenshu.file.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.file.ThumbnailPreferences
 import org.tenshu.preference.StringListAdapter
 
@@ -13,10 +13,10 @@ import org.tenshu.preference.StringListAdapter
  * not a boolean — see [ThumbnailPreferences.BackfillMarker] for why, and
  * [ThumbnailClassBackfill] for the one condition under which it is written.
  */
-fun ExecutionContext.readThumbnailBackfillMarker(deviceId: String): String? =
+fun SessionContext.readThumbnailBackfillMarker(deviceId: String): String? =
     StringListAdapter.fromData(readDeviceSettingData(deviceId, THUMBNAIL_MARKER_ID))?.singleOrNull()
 
-suspend fun ExecutionContext.writeThumbnailBackfillMarker(deviceId: String, marker: String) =
+suspend fun SessionContext.writeThumbnailBackfillMarker(deviceId: String, marker: String) =
     writeDeviceSettingValue(
         deviceId = deviceId,
         preferenceId = THUMBNAIL_MARKER_ID,

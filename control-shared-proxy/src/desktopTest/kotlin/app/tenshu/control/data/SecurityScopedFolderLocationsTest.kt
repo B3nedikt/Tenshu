@@ -40,7 +40,15 @@ class SecurityScopedFolderLocationsTest {
             val inside = root.resolve("Library/CloudStorage/TenshuDrive-TenshuDrive/Photos")
             inside.mkdirs()
             val link = root.resolve("Holiday").toPath()
-            Files.createSymbolicLink(link, inside.toPath())
+            // ⚠ Windows lets only an elevated or Developer Mode account create a symlink; without
+            // that the test is skipped, and still runs on macOS and in CI.
+            val made = try {
+                Files.createSymbolicLink(link, inside.toPath())
+                true
+            } catch (_: java.nio.file.FileSystemException) {
+                false
+            }
+            org.junit.Assume.assumeTrue("this account cannot create symbolic links", made)
             assertTrue(SecurityScopedFolderLocations.isOwnDriveLocation(link.toString()))
         } finally {
             root.deleteRecursively()
@@ -55,7 +63,13 @@ class SecurityScopedFolderLocationsTest {
             val inside = root.resolve("Library/CloudStorage/TenshuDrive-TenshuDrive/Photos")
             inside.mkdirs()
             val link = root.resolve("Holiday").toPath()
-            Files.createSymbolicLink(link, inside.toPath())
+            val made = try {
+                Files.createSymbolicLink(link, inside.toPath())
+                true
+            } catch (_: java.nio.file.FileSystemException) {
+                false
+            }
+            org.junit.Assume.assumeTrue("this account cannot create symbolic links", made)
             assertTrue(SecurityScopedFolderLocations.isOwnDriveLocation(link.resolve("not-yet").toString()))
         } finally {
             root.deleteRecursively()

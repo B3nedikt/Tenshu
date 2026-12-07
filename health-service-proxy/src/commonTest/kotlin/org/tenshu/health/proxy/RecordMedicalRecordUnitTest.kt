@@ -22,7 +22,7 @@ class RecordMedicalRecordUnitTest {
     @Test
     fun recordMedicalRecordRoundTrips() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val record = MedicalRecord.create(
             context = context,
@@ -70,7 +70,7 @@ class RecordMedicalRecordUnitTest {
     @Test
     fun reRecordingSameIdFoldsToOneRow() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         testProxy.handleRequest(
             byteArrayOf(

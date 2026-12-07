@@ -52,10 +52,10 @@ class RetiredRealmKeyIngestTest {
         syncManager.initialize("retired-realm-key-ingest-phrase")
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
     }
 
@@ -87,10 +87,10 @@ class RetiredRealmKeyIngestTest {
 
     /** What `SharedRealmGrantManager.adoptNewRealmKey` leaves behind: the old key retired, the new one current. */
     private suspend fun rotate(from: ByteArray, to: ByteArray) {
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             RetainedRealmKey.create(testProxy.tContext, realmId, sha256(from).toHexString(), from, retiredAt = 5_000L),
         )
-        testProxy.executionContext.saveData(membership(to))
+        testProxy.sessionContext.saveData(membership(to))
     }
 
     private val oldWrapped = ByteArray(48) { 1 }
@@ -121,7 +121,7 @@ class RetiredRealmKeyIngestTest {
      *  membership yet must still take the realm, on that key, rather than lose it. */
     @Test
     fun withNoMembershipStored_aRetiredKeyRowStillLetsTheMembershipIn() = syncTest {
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             RetainedRealmKey.create(testProxy.tContext, realmId, sha256(oldWrapped).toHexString(), oldWrapped, retiredAt = 5_000L),
         )
 

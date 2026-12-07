@@ -5,7 +5,7 @@ import org.tenshu.calendar.DeliverDueReminders
 import org.tenshu.calendar.proxy.impl.ReminderActionHandler
 import org.tenshu.calendar.proxy.impl.ReminderRearmObserver
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -20,11 +20,11 @@ import org.tenshu.core.common.relation.installRelationMaintainer
  * would land in the local store but stay invisible to `CalendarService.events`
  * — present but unfindable, which is the confusing half of the failure.
  */
-fun ExecutionContext.initCalendarService(
+fun SessionContext.initCalendarService(
     implementationFactory: OperationImplementationFactory? = null,
     /**
      * Receives the handler for *Snooze* / *Dismiss* buttons, once there is an
-     * `ExecutionContext` to write through (CA-5f).
+     * `SessionContext` to write through (CA-5f).
      *
      * ⚠⚠ A holder rather than a return value or a Koin binding. The handler needs
      * this context, which does not exist when the DI graph is built, and the
@@ -62,7 +62,7 @@ fun ExecutionContext.initCalendarService(
             create = {
                 ReminderRearmObserver(scope = store.scope, planOnStart = planRemindersOnStart) {
                     (factory(DeliverDueReminders.ID) as? SyncOperationImplementation)?.execute<Data?>(
-                        executionContext = store.caller,
+                        sessionContext = store.caller,
                         operationContext = null,
                         implementationFactory = factory,
                         caller = null,
@@ -74,7 +74,7 @@ fun ExecutionContext.initCalendarService(
         if (installed === built) (installed as ReminderRearmObserver).start()
 
         actionHandler?.handler = ReminderActionHandler(
-            executionContext = this,
+            sessionContext = this,
             implementationFactory = factory,
             nowEpochMs = nowEpochMs,
         )

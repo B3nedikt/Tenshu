@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 class LivePhotoPathsTest {
 
     private fun serviceOf(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -57,7 +57,7 @@ class LivePhotoPathsTest {
         assertTrue(service.defaultFileSystem.deleteFile("/deleted.jpg") is TResult.Success)
         assertTrue(service.defaultFileSystem.moveFile("/trashed.jpg", "/Trash/trashed.jpg") is TResult.Success)
 
-        val live = proxy.executionContext.livePathsAmong(
+        val live = proxy.sessionContext.livePathsAmong(
             listOf("/kept.jpg", "/deleted.jpg", "/trashed.jpg", "/Trash/trashed.jpg", "/never-existed.jpg"),
         )
 
@@ -78,12 +78,12 @@ class LivePhotoPathsTest {
         val proxy = createFileProxy(backgroundScope, objectStore = store)
         val service = serviceOf(proxy)
         service.upload("/", "kept.jpg")
-        assertEquals(setOf("/kept.jpg"), proxy.executionContext.livePathsAmong(listOf("/kept.jpg")), "precondition")
+        assertEquals(setOf("/kept.jpg"), proxy.sessionContext.livePathsAmong(listOf("/kept.jpg")), "precondition")
 
         store.clear()
 
         assertFailsWith<LivenessUnanswered> {
-            proxy.executionContext.livePathsAmong(listOf("/kept.jpg"))
+            proxy.sessionContext.livePathsAmong(listOf("/kept.jpg"))
         }
     }
 
@@ -93,6 +93,6 @@ class LivePhotoPathsTest {
         val proxy = createFileProxy(backgroundScope, objectStore = store)
         store.clear()
 
-        assertEquals(emptySet(), proxy.executionContext.livePathsAmong(emptyList()))
+        assertEquals(emptySet(), proxy.sessionContext.livePathsAmong(emptyList()))
     }
 }

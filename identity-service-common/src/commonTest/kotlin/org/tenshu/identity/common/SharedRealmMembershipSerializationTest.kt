@@ -73,7 +73,7 @@ class SharedRealmMembershipSerializationTest {
             context = proxy.tContext,
             composite = membership,
         )
-        val dataId = proxy.executionContext.getDataId(entity)
+        val dataId = proxy.sessionContext.getDataId(entity)
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(SharedRealmMembership.ID, dataId.type.get())
         assertEquals("realm-xyz", dataId.keyValue.get())

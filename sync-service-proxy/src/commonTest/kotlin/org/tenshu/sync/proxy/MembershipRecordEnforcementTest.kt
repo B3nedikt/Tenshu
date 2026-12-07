@@ -71,10 +71,10 @@ class MembershipRecordEnforcementTest {
         wireIds = WireIdResolver(syncManager)
         processor = SyncProcessor(
             wireIdResolver = wireIds,
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             realmKeys = realmKeys,
             realmId = realmId,
         )
@@ -82,7 +82,7 @@ class MembershipRecordEnforcementTest {
 
     private fun syncTest(body: suspend TestScope.() -> Unit): TestResult = runTest { setup(); body() }
 
-    private fun records() = MembershipRecords(testProxy.executionContext, crypto)
+    private fun records() = MembershipRecords(testProxy.sessionContext, crypto)
 
     private fun capability(signature: ByteArray? = null, issuedAt: Long = 1_000L): MembershipRecord {
         val sig = signature ?: crypto.signEd25519(master.privateKey, MembershipCapability.message(realmId, bob, 0L, issuedAt))
@@ -127,7 +127,7 @@ class MembershipRecordEnforcementTest {
         )
     }
 
-    private fun stored(data: Data) = testProxy.database.getData(testProxy.executionContext.getDataId(data)!!)
+    private fun stored(data: Data) = testProxy.database.getData(testProxy.sessionContext.getDataId(data)!!)
 
     private fun bobRowId() = DataId.StringDataId.create(testProxy.tContext, Member.ID, Member.compositeKey(realmId, bobId))
 
@@ -139,7 +139,7 @@ class MembershipRecordEnforcementTest {
     fun aPersonalCopyOfARevocation_revokes_butAPersonalCapabilityIsNoRecord() = syncTest {
         ingest(capability())
         val sig = crypto.signEd25519(master.privateKey, MembershipRevocation.message(realmId, bob, 0L, 2_000L))
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             MembershipRecord.create(
                 testProxy.tContext, realmId, MembershipRecord.Kind.REVOCATION, bobId, bob, 0L, 2_000L, master.publicKey, sig,
                 personal = true,
@@ -190,7 +190,7 @@ class MembershipRecordEnforcementTest {
                     blockId = "delete-record",
                     ownerId = realmId,
                     hlc = HybridLogicalClock.create(testProxy.tContext, 99_000L, 0L, "some-member-device"),
-                    targetEntityIdHash = wireIds.of(testProxy.executionContext.getDataId(record)!!),
+                    targetEntityIdHash = wireIds.of(testProxy.sessionContext.getDataId(record)!!),
                     targetEntityType = MembershipRecord.ID,
                 ),
                 realmKeys.sharedIdentityKey,
@@ -216,17 +216,17 @@ class MembershipRecordEnforcementTest {
     @Test
     fun anArrivingRevocation_takesTheRowOutOfTheStoreAndTheRelation() = syncTest {
         val row = bobRow()
-        testProxy.executionContext.saveData(row)
-        testProxy.executionContext.database.addToArray(testProxy.executionContext.relationReference(IdentityService.Relations.MEMBERS), row)
-        val observer = MembershipRecordObserver(testProxy.executionContext, records())
+        testProxy.sessionContext.saveData(row)
+        testProxy.sessionContext.database.addToArray(testProxy.sessionContext.relationReference(IdentityService.Relations.MEMBERS), row)
+        val observer = MembershipRecordObserver(testProxy.sessionContext, records())
         val record = revocation()
 
-        testProxy.executionContext.saveData(record)
+        testProxy.sessionContext.saveData(record)
         observer.onDataSaved(record, WriteOrigin.SYNC_INGEST)
 
         assertNull(testProxy.database.getData(bobRowId()))
         val listed = testProxy.database
-            .getArrayData(testProxy.executionContext.relationReference(IdentityService.Relations.MEMBERS))
+            .getArrayData(testProxy.sessionContext.relationReference(IdentityService.Relations.MEMBERS))
             ?.toList().orEmpty()
         assertTrue(listed.isEmpty(), "the member list no longer shows Bob")
     }
@@ -234,10 +234,10 @@ class MembershipRecordEnforcementTest {
     @Test
     fun anUnverifiableRevocation_changesNothing() = syncTest {
         val row = bobRow()
-        testProxy.executionContext.saveData(row)
+        testProxy.sessionContext.saveData(row)
         val forged = revocation(signature = ByteArray(64) { 7 })
-        testProxy.executionContext.saveData(forged)
-        MembershipRecordObserver(testProxy.executionContext, records()).onDataSaved(forged, WriteOrigin.SYNC_INGEST)
+        testProxy.sessionContext.saveData(forged)
+        MembershipRecordObserver(testProxy.sessionContext, records()).onDataSaved(forged, WriteOrigin.SYNC_INGEST)
         assertNotNull(testProxy.database.getData(bobRowId()))
     }
 

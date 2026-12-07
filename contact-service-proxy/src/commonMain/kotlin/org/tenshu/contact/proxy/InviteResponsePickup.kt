@@ -5,7 +5,7 @@ import org.tenshu.contact.common.INVITE_ACK_INFO
 import org.tenshu.contact.common.InviteAckPayload
 import org.tenshu.contact.common.encode
 import org.tenshu.contact.common.identityFingerprint
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.util.deriveContactSas
 import org.tenshu.core.time.clock
 
@@ -29,11 +29,11 @@ import org.tenshu.core.time.clock
  * state; every user decision stays in the interactive ops.
  */
 class InviteResponsePickup(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val components: ContactProxyComponents,
 ) {
 
-    private val inviteStore = ContactInviteLocalStore(executionContext)
+    private val inviteStore = ContactInviteLocalStore(sessionContext)
 
     suspend fun checkOnce() {
         val live = inviteStore.all().filter {
@@ -42,7 +42,7 @@ class InviteResponsePickup(
         if (live.isEmpty()) return
         val keyPair = components.identityKeyPair() ?: return
 
-        val now = executionContext.context.clock().nowEpochMillis()
+        val now = sessionContext.context.clock().nowEpochMillis()
         val unexpired = live.filter { row ->
             val expired = now >= row.expiresAtMs
             if (expired && row.status == ContactInvite.Status.PENDING) {

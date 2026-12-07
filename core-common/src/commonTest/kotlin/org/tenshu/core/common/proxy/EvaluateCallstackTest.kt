@@ -47,7 +47,7 @@ class EvaluateCallstackTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = composite,
             callstack = callstack
         )
@@ -68,7 +68,7 @@ class EvaluateCallstackTest {
 
         val e = assertFailsWith<Throwable> {
             evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = list,
                 callstack = callstack
             )
@@ -89,7 +89,7 @@ class EvaluateCallstackTest {
         testProxy.additionalImplementations["test/nonTerminal"] =
             object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -117,7 +117,7 @@ class EvaluateCallstackTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = rootRef,
             callstack = callstack
         )
@@ -144,7 +144,7 @@ class EvaluateCallstackTest {
         testProxy.additionalImplementations["test/terminal"] =
             object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -159,7 +159,7 @@ class EvaluateCallstackTest {
         testProxy.additionalImplementations["test/deferred"] =
             object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -189,7 +189,7 @@ class EvaluateCallstackTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = rootRef,
             callstack = callstack
         )
@@ -223,7 +223,7 @@ class EvaluateCallstackTest {
         testProxy.additionalImplementations["test/requires-name"] =
             object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -246,7 +246,7 @@ class EvaluateCallstackTest {
 
         val ex = assertFailsWith<TenshuException> {
             evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = null,
                 callstack = callstack
             )
@@ -278,7 +278,7 @@ class EvaluateCallstackTest {
         testProxy.additionalImplementations["test/optional-param"] =
             object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -296,7 +296,7 @@ class EvaluateCallstackTest {
         })
 
         evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = null,
             callstack = listOf(OperationDto(params = emptyMap(), schema = op))
         )
@@ -317,12 +317,12 @@ class EvaluateCallstackTest {
 
         // Add data to it
         val item = SyntheticTestData.Factory.create(context, "item1", 123L)
-        testProxy.executionContext.database.addToArray(rootRef, item)
+        testProxy.sessionContext.database.addToArray(rootRef, item)
 
         val callstack = emptyList<Data>()
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = rootRef,
             callstack = callstack
         )

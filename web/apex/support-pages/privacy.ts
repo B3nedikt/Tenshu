@@ -137,6 +137,14 @@
 //     account-deletion page only, and only when the apex build has VITE_TURNSTILE_SITE_KEY
 //     (web/apex/src/lib/turnstileScript.ts; commerce-accounts-and-sessions.md D16); commerce sends
 //     the token + IP to siteverify (TurnstileVerifier). Pre-clearance off (no cf_clearance cookie).
+//   - what stays on a computer after uninstalling ("retention", the closing-the-account subsection's last paragraph): the data
+//     root is ~/.tenshu on Windows and Linux and the App Group container on a packaged Mac
+//     (core-common DesktopAppPaths.kt); nothing removes it — no "Remove Tenshu" action is built
+//     (desktop-windows-port.md §4.3 "Uninstall", desktop-macos-distribution.md §2.10, Linux by
+//     decision: desktop-linux-port.md §13.5). Windows: an MSIX uninstall deletes the online-only
+//     placeholders under %USERPROFILE%\Tenshu Drive but keeps its folders and downloaded copies
+//     (desktop-windows-port.md §7.9, "Uninstall (measured 2026-11-11)"). macOS's File Provider files
+//     after removal are not verified (§2.10), so the text names none; Linux's mount holds no copies.
 //   - mail: Scaleway TEM sends sign-in codes; Cloudflare Email Routing receives support@/privacy@
 //     and forwards to an inbox at our e-mail provider (provider unnamed: maintainer to confirm)
 //
@@ -147,7 +155,7 @@
 import type { LegalPage } from './imprint.ts'
 
 /** The date this version took effect, ISO. Shown at the top of every language. */
-export const PRIVACY_POLICY_DATE = '2026-11-18'
+export const PRIVACY_POLICY_DATE = '2026-12-06'
 
 const PRIVACY_MAIL = '<a href="mailto:privacy@tenshu.app">privacy@tenshu.app</a>'
 export const SUPPORT_MAIL = '<a href="mailto:support@tenshu.app">support@tenshu.app</a>'
@@ -162,7 +170,7 @@ const de: LegalPage = {
   description: 'Wie Tenshu mit deinen Daten umgeht: was wir verarbeiten, was wir wegen der Ende-zu-Ende-Verschlüsselung nicht lesen können, und deine Rechte.',
   reviewed: true,
   html: [
-    `<p><strong>Stand: 18. November 2026</strong> (Version ${PRIVACY_POLICY_DATE})</p>`,
+    `<p><strong>Stand: 6. Dezember 2026</strong> (Version ${PRIVACY_POLICY_DATE})</p>`,
     '<p>Diese Erklärung gilt für die Tenshu-Apps (Control, Drive, Photos, Fit, Timeline, Maps, Calendar, Contacts, Home, Mia) auf Android, iOS, macOS, Windows, Linux und im Browser, für die Website tenshu.app und für die Server, mit denen diese Apps arbeiten. Wir schreiben sie so konkret wie möglich.</p>',
 
     '<h2 id="summary">Das Wichtigste in Kürze</h2>',
@@ -306,7 +314,7 @@ const de: LegalPage = {
     '<li><strong>Mit der Bestätigung</strong> schließen wir dein Konto, löschen seine E-Mail-Adresse und beenden alle Anmeldungen. Ein Abo über Stripe oder Google Play kündigen wir; ein Abo über Apple kündigst du selbst dort. Das lässt sich nicht rückgängig machen. Es bleiben nur die Rechnungen und Nachweise, die wir bis zu zehn Jahre aufbewahren, und ein Kontodatensatz ohne E-Mail-Adresse, auf den sie verweisen (siehe oben).</li>',
     '</ol>',
     '<p>30 Tage nach der Schließung deines Kontos löscht das Relay automatisch alle verbleibenden Daten deines Datenbestands (verschlüsselte Inhalte, Änderungen, Geräteeinträge, Freigabe-Links und alle übrigen Einträge). Meldest du dich vorher auf einem Gerät mit diesem Datenbestand wieder an, bleibt er erhalten: Dein neues Konto übernimmt ihn. Ordner, die du geteilt hast, werden ebenso gelöscht, außer du übernimmst sie vorher, indem du dich auf einem Gerät anmeldest, das sie enthält. Wer einen geteilten Ordner von dir bekommen hat, erfährt, ab wann er nicht mehr verfügbar ist; Kopien, die diese Personen schon geöffnet haben, bleiben auf ihren Geräten, bis sie sie entfernen. Verschlüsselte Bruchstücke eines Uploads, der abbrach, bevor der Server ihn verzeichnet hatte, kann diese Löschung übersehen; sie bleiben dann im Speicher, ohne dass ein Eintrag auf sie verweist. Ausgenommen sind nur der pseudonyme Vermerk über den gelöschten Datenbestand und <strong>die Sicherungskopie der verschlüsselten Inhalte, aus der derzeit nichts gelöscht wird</strong> – beides steht unter „Speicherdauer“. In den Sicherungskopien der Datenbanken bleiben die gelöschten Einträge noch bis zu 30 Tage.</p>',
-    '<p><strong>Gelöschtes kann niemand wiederherstellen</strong>, auch wir nicht: Wir haben keine Schlüssel und keine unverschlüsselte Kopie. Exportiere vorher, was du behalten willst. Daten auf deinen eigenen Geräten löschen wir nicht; sie verschwinden, wenn du sie dort löschst oder die Apps entfernst.</p>',
+    '<p><strong>Gelöschtes kann niemand wiederherstellen</strong>, auch wir nicht: Wir haben keine Schlüssel und keine unverschlüsselte Kopie. Exportiere vorher, was du behalten willst. Daten auf deinen eigenen Geräten löschen wir nicht. Auf dem Smartphone oder Tablet verschwinden sie, wenn du sie dort löschst oder die Apps entfernst. Auf einem Computer (Windows, macOS, Linux) bleibt beim Deinstallieren der Apps der Datenordner von Tenshu zurück: unter Windows und Linux der Ordner .tenshu in deinem Benutzerordner, unter macOS ein Ordner in ~/Library/Group Containers, dessen Name auf app.tenshu.shared endet. Unter Windows bleibt außerdem der Ordner „Tenshu Drive“ in deinem Benutzerordner mit den Dateien, die du heruntergeladen hast. Diese Ordner löschst du selbst.</p>',
 
     '<h2 id="rights">Deine Rechte</h2>',
     '<p>Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch (Art. 21). Eine Einwilligung kannst du jederzeit mit Wirkung für die Zukunft widerrufen (Art. 7 Abs. 3).</p>',
@@ -339,7 +347,7 @@ const en: LegalPage = {
   translationNotice: 'This is a translation; the German version is legally binding.',
   reviewed: false,
   html: [
-    `<p><strong>Effective: 18 November 2026</strong> (version ${PRIVACY_POLICY_DATE})</p>`,
+    `<p><strong>Effective: 6 December 2026</strong> (version ${PRIVACY_POLICY_DATE})</p>`,
     '<p>This policy covers the Tenshu apps (Control, Drive, Photos, Fit, Timeline, Maps, Calendar, Contacts, Home, Mia) on Android, iOS, macOS, Windows, Linux and in the browser, the website tenshu.app, and the servers those apps work with. We have tried to be as specific as possible.</p>',
 
     '<h2 id="summary">The short version</h2>',
@@ -483,7 +491,7 @@ const en: LegalPage = {
     '<li><strong>When you confirm</strong>, we close your account, delete its email address and end all sign-ins. We cancel a subscription through Stripe or Google Play; a subscription through Apple you cancel there yourself. This cannot be undone. All that remains are the invoices and records we keep for up to ten years, and an account record without the email address that they refer to (see above).</li>',
     '</ol>',
     '<p>30 days after your account is closed, the relay automatically deletes all remaining data of your data store (encrypted content, changes, device entries, share links and every other entry). If you sign in again before then on a device that holds this data store, it is kept: your new account takes it over. Folders you shared are erased too, unless you take them back before then by signing in on a device that holds them. People you shared a folder with are told when it stops being available; copies they already opened stay on their devices until they remove them. Encrypted fragments of an upload that broke off before the server had registered it can be missed by this deletion; they then stay in storage with no entry referring to them. The only exceptions are the pseudonymous record of the erased data store and <strong>the backup copy of encrypted content, from which nothing is currently deleted</strong> – both are described under “How long we keep data”. The deleted entries remain in the database backups for up to 30 more days.</p>',
-    '<p><strong>Nobody can restore what has been deleted</strong>, not even us: we hold no keys and no unencrypted copy. Export anything you want to keep first. We do not delete data on your own devices; it goes when you delete it there or remove the apps.</p>',
+    '<p><strong>Nobody can restore what has been deleted</strong>, not even us: we hold no keys and no unencrypted copy. Export anything you want to keep first. We do not delete data on your own devices. On a phone or tablet, it goes when you delete it there or remove the apps. On a computer (Windows, macOS, Linux), uninstalling the apps leaves Tenshu’s data folder behind: on Windows and Linux the folder .tenshu in your user folder, on macOS a folder in ~/Library/Group Containers whose name ends in app.tenshu.shared. On Windows, the Tenshu Drive folder in your user folder also stays, with the files you downloaded. You delete these folders yourself.</p>',
 
     '<h2 id="rights">Your rights</h2>',
     '<p>You have the right of access (Art. 15 GDPR), rectification (Art. 16), erasure (Art. 17), restriction of processing (Art. 18), data portability (Art. 20) and to object (Art. 21). You can withdraw consent at any time with effect for the future (Art. 7(3)).</p>',
@@ -516,7 +524,7 @@ const fr: LegalPage = {
   translationNotice: 'Ceci est une traduction ; seule la version allemande fait foi.',
   reviewed: false,
   html: [
-    `<p><strong>En vigueur : 18 novembre 2026</strong> (version ${PRIVACY_POLICY_DATE})</p>`,
+    `<p><strong>En vigueur : 6 décembre 2026</strong> (version ${PRIVACY_POLICY_DATE})</p>`,
     '<p>Cette politique couvre les applications Tenshu (Control, Drive, Photos, Fit, Timeline, Maps, Calendar, Contacts, Home, Mia) sur Android, iOS, macOS, Windows, Linux et dans le navigateur, le site tenshu.app et les serveurs avec lesquels ces applications fonctionnent. Nous l’avons voulue aussi précise que possible.</p>',
 
     '<h2 id="summary">L’essentiel</h2>',
@@ -660,7 +668,7 @@ const fr: LegalPage = {
     '<li><strong>Dès votre confirmation</strong>, nous clôturons votre compte, supprimons son adresse e-mail et mettons fin à toutes les connexions. Nous résilions un abonnement souscrit via Stripe ou Google Play ; un abonnement via Apple, vous le résiliez vous-même chez Apple. Cela ne peut pas être annulé. Ne subsistent que les factures et traces que nous conservons jusqu’à dix ans, et un enregistrement de compte sans adresse e-mail auquel elles renvoient (voir ci-dessus).</li>',
     '</ol>',
     '<p>30 jours après la clôture de votre compte, le relais supprime automatiquement toutes les données restantes de votre espace de données (contenus chiffrés, modifications, entrées d’appareils, liens de partage et toutes les autres entrées). Si vous vous reconnectez avant ce délai sur un appareil qui contient cet espace de données, il est conservé : votre nouveau compte le reprend. Les dossiers que vous avez partagés sont supprimés eux aussi, sauf si vous les reprenez avant en vous connectant sur un appareil qui les contient. Les personnes avec qui vous avez partagé un dossier sont prévenues de la date à laquelle il cessera d’être disponible ; les copies qu’elles ont déjà ouvertes restent sur leurs appareils jusqu’à ce qu’elles les retirent. Des fragments chiffrés d’un téléversement interrompu avant que le serveur ne l’ait enregistré peuvent échapper à cette suppression ; ils restent alors stockés sans qu’aucune entrée n’y renvoie. Seules font exception la trace pseudonyme de l’espace de données effacé et <strong>la copie de sauvegarde des contenus chiffrés, dont rien n’est actuellement supprimé</strong> – toutes deux décrites sous « Durées de conservation ». Les entrées supprimées restent encore jusqu’à 30 jours dans les sauvegardes des bases de données.</p>',
-    '<p><strong>Personne ne peut restaurer ce qui a été supprimé</strong>, pas même nous : nous ne détenons ni clés ni copie non chiffrée. Exportez au préalable ce que vous souhaitez conserver. Nous ne supprimons pas les données présentes sur vos propres appareils ; elles disparaissent lorsque vous les y supprimez ou désinstallez les applications.</p>',
+    '<p><strong>Personne ne peut restaurer ce qui a été supprimé</strong>, pas même nous : nous ne détenons ni clés ni copie non chiffrée. Exportez au préalable ce que vous souhaitez conserver. Nous ne supprimons pas les données présentes sur vos propres appareils. Sur un téléphone ou une tablette, elles disparaissent lorsque vous les y supprimez ou désinstallez les applications. Sur un ordinateur (Windows, macOS, Linux), la désinstallation des applications laisse en place le dossier de données de Tenshu : sous Windows et Linux, le dossier .tenshu de votre dossier utilisateur ; sous macOS, un dossier de ~/Library/Group Containers dont le nom se termine par app.tenshu.shared. Sous Windows, le dossier « Tenshu Drive » de votre dossier utilisateur reste lui aussi, avec les fichiers que vous avez téléchargés. Ces dossiers, vous les supprimez vous-même.</p>',
 
     '<h2 id="rights">Vos droits</h2>',
     '<p>Vous disposez d’un droit d’accès (art. 15 RGPD), de rectification (art. 16), d’effacement (art. 17), de limitation du traitement (art. 18), à la portabilité (art. 20) et d’opposition (art. 21). Vous pouvez retirer un consentement à tout moment, pour l’avenir (art. 7, par. 3).</p>',

@@ -17,7 +17,7 @@ import org.tenshu.core.trait.TerminalOperation
  * Records (upserts) a [MedicalRecord]. Idempotent by [MedicalRecord.recordId]. The record is
  * read-only *in the Fit UI* (v1 never authors one); this op is the **import** write path — the
  * FHIR / Health-Connect import seam (and the seeder, which stands in for it) calls it. Persists
- * via `ExecutionContext.saveData` → syncs eagerly to every paired device.
+ * via `SessionContext.saveData` → syncs eagerly to every paired device.
  *
  * House Rule #3: the operation method is non-suspend and returns a `RequestObject`; the async
  * gap is crossed only here in the DSL extension via `asTaskInteractor`.

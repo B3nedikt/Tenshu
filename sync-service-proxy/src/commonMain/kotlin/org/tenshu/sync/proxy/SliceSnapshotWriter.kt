@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.TResult
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SliceSnapshotProducer
 import org.tenshu.core.common.proxy.sliceSnapshotProducers
 import org.tenshu.sync.common.ContentBlobStore
@@ -22,7 +22,7 @@ import org.tenshu.sync.common.SyncManager
  * idle+charging maintenance path and abandon a pass whenever it likes.
  */
 class SliceSnapshotWriter(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val contentBlobStore: ContentBlobStore?,
@@ -60,7 +60,7 @@ class SliceSnapshotWriter(
         val asOfSeq = mergedCursor()
         if (asOfSeq <= 0) return skipped("there is no relay sequence to claim yet")
 
-        val producers = executionContext.context.sliceSnapshotProducers()
+        val producers = sessionContext.context.sliceSnapshotProducers()
         if (producers.isEmpty()) return skipped("no service registered a slice producer")
 
         var written = 0
@@ -68,8 +68,8 @@ class SliceSnapshotWriter(
         var unproducible = 0
         producers.forEach { producer ->
             producer.relationIds.forEach { relationId ->
-                producer.sliceKeys(executionContext, relationId).forEach { sliceKey ->
-                    val encoded = producer.encodeSlice(executionContext, relationId, sliceKey)
+                producer.sliceKeys(sessionContext, relationId).forEach { sliceKey ->
+                    val encoded = producer.encodeSlice(sessionContext, relationId, sliceKey)
                     // ⚠⚠ A slice the producer cannot produce now (`null`: a cut day, a folder that
                     // will not read) is withdrawn as well, for the same reason as an over-budget one:
                     // otherwise a seal from an earlier pass stays at its address for good (§11.4.4).

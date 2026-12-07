@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.TString
 import org.tenshu.core.schema.propertyRef
 import org.tenshu.core.collection.list.TList
@@ -44,7 +44,7 @@ class MoveFileOperationTest {
         val testProxy = createFileProxy(backgroundScope)
         val sourcePath = "/parked.bin"
         val targetPath = "/moved_parked.bin"
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -70,7 +70,7 @@ class MoveFileOperationTest {
             isEntity = false,
             elementSchemaId = PendingContentEmit.ID,
         )
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.database.addToArray(
             journalRef,
             PendingContentEmit.create(
                 context = testProxy.tContext,
@@ -84,7 +84,7 @@ class MoveFileOperationTest {
                 contentId = "cid-parked",
             ),
         )
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.database.addToArray(
             journalRef,
             PendingContentEmit.create(
                 context = testProxy.tContext,
@@ -95,7 +95,7 @@ class MoveFileOperationTest {
             ),
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -104,7 +104,7 @@ class MoveFileOperationTest {
             ),
         )
 
-        val entries = testProxy.executionContext.database.getArrayData(journalRef)
+        val entries = testProxy.sessionContext.database.getArrayData(journalRef)
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
             .orEmpty()
@@ -130,7 +130,7 @@ class MoveFileOperationTest {
         // counter is blind to, because the drain and the figures both read the ARRAY. An orphan
         // then reads exactly like a stuck upload that is not stuck.
         assertNull(
-            testProxy.executionContext.database.getData(
+            testProxy.sessionContext.database.getData(
                 DataId.StringDataId.create(
                     context = testProxy.tContext,
                     type = PendingContentEmit.ID,
@@ -150,7 +150,7 @@ class MoveFileOperationTest {
         val fileData = byteArrayOf(1, 2, 3)
 
         // 1. Upload
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -161,7 +161,7 @@ class MoveFileOperationTest {
         )
 
         // 2. Move
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -180,7 +180,7 @@ class MoveFileOperationTest {
             ),
             isEntity = false
         )
-        val filesList = testProxy.executionContext.getArrayData(ref)!!.toList()
+        val filesList = testProxy.sessionContext.getArrayData(ref)!!.toList()
 
         assertEquals(1, filesList.size)
         val movedData = filesList[0]
@@ -205,12 +205,12 @@ class MoveFileOperationTest {
         val expectedChildTargetPath = "$targetPath/child.txt"
 
         // 1. Create structure
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to sourcePath.toTString(testProxy.tContext))
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -221,7 +221,7 @@ class MoveFileOperationTest {
         )
 
         // 2. Move
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -231,7 +231,7 @@ class MoveFileOperationTest {
         )
 
         // 3. Verify folder moved in parent array
-        val rootFiles = testProxy.executionContext.getArrayData(
+        val rootFiles = testProxy.sessionContext.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.EntityFieldDataId.create(
                     type = TList.ID,
@@ -263,7 +263,7 @@ class MoveFileOperationTest {
         assertTrue(!foundSource, "Folder should NOT be at source path")
 
         // 4. Verify child path updated recursively
-        val children = testProxy.executionContext.getArrayData(
+        val children = testProxy.sessionContext.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.EntityFieldDataId.create(
                     type = TList.ID,
@@ -297,7 +297,7 @@ class MoveFileOperationTest {
         val file2 = "file2.txt"
 
         // 1. Upload two files
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -306,7 +306,7 @@ class MoveFileOperationTest {
                 UploadFile.Params.DATA to byteArrayOf(1).toTByteArray(testProxy.tContext)
             )
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -321,7 +321,7 @@ class MoveFileOperationTest {
         // in-process consumers propagate the throw (LocalTaskExecutor's
         // catch-all is on the wire path).
         val ex = kotlin.test.assertFailsWith<org.tenshu.core.TenshuException> {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = MoveFile.ID,
                 caller = null,
                 params = mapOf(
@@ -338,14 +338,14 @@ class MoveFileOperationTest {
     // ─────────────────────────────────────────────────────────────────────────────────────────────
 
     /** The stored property ids of the row at [path] (empty when there is no row). */
-    private fun storedPropertyIds(executionContext: ExecutionContext, path: String): Set<String> {
+    private fun storedPropertyIds(sessionContext: SessionContext, path: String): Set<String> {
         val dataId = DataId.StringDataId.create(type = File.ID, keyValue = path)
-        val row = executionContext.database.getData(dataId, asEntity = true) as? Entity<*> ?: return emptySet()
+        val row = sessionContext.database.getData(dataId, asEntity = true) as? Entity<*> ?: return emptySet()
         return row.properties.keys.map { it.get() }.toSet()
     }
 
     private suspend fun upload(testProxy: org.tenshu.core.common.TestProxy, name: String, bytes: ByteArray = byteArrayOf(1, 2, 3)) {
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -357,7 +357,7 @@ class MoveFileOperationTest {
     }
 
     private suspend fun move(testProxy: org.tenshu.core.common.TestProxy, source: String, target: String) =
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -370,19 +370,19 @@ class MoveFileOperationTest {
     fun uploadMoveAndOverwrite_writeNoReferenceRoot() = runTest {
         val testProxy = createFileProxy(backgroundScope)
         upload(testProxy, "rootless.txt")
-        val afterUpload = storedPropertyIds(testProxy.executionContext, "/rootless.txt")
+        val afterUpload = storedPropertyIds(testProxy.sessionContext, "/rootless.txt")
         // Control: the read sees the row's value properties at all, or the assertions below are vacuous.
         assertTrue(File.ContentId.id in afterUpload, "control: the stored properties must be readable: $afterUpload")
         assertTrue(afterUpload.none { it.endsWith("/referenceRoot") }, "an upload mints no root: $afterUpload")
 
         move(testProxy, "/rootless.txt", "/moved.txt")
-        val afterMove = storedPropertyIds(testProxy.executionContext, "/moved.txt")
+        val afterMove = storedPropertyIds(testProxy.sessionContext, "/moved.txt")
         assertTrue(File.ContentId.id in afterMove, "control: the move carried the content id")
         assertTrue(afterMove.none { it.endsWith("/referenceRoot") }, "a move writes no root: $afterMove")
 
         // ⚠ Different bytes: an unchanged save short-circuits before the entity is rewritten.
-        val contentBefore = readStringProperty(testProxy.executionContext, "/moved.txt", File.ContentId.id)
-        testProxy.executionContext.executeAsync<Data>(
+        val contentBefore = readStringProperty(testProxy.sessionContext, "/moved.txt", File.ContentId.id)
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = ReplaceFile.ID,
             caller = null,
             params = mapOf(
@@ -391,10 +391,10 @@ class MoveFileOperationTest {
                 ReplaceFile.Params.DATA to byteArrayOf(9, 9, 9, 9).toTByteArray(testProxy.tContext),
             )
         )
-        val afterOverwrite = storedPropertyIds(testProxy.executionContext, "/moved.txt")
+        val afterOverwrite = storedPropertyIds(testProxy.sessionContext, "/moved.txt")
         assertNotEquals(
             contentBefore,
-            readStringProperty(testProxy.executionContext, "/moved.txt", File.ContentId.id),
+            readStringProperty(testProxy.sessionContext, "/moved.txt", File.ContentId.id),
             "control: the overwrite minted a new content id, so it rewrote the row",
         )
         assertTrue(afterOverwrite.none { it.endsWith("/referenceRoot") }, "an overwrite writes no root: $afterOverwrite")
@@ -402,14 +402,14 @@ class MoveFileOperationTest {
 
     /** A stored string value property of the row at [path], read the way the emit reads it. */
     private fun readStringProperty(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         path: String,
         propertyId: String,
     ): String? {
         val dataId = DataId.StringDataId.create(type = File.ID, keyValue = path)
-        val row = executionContext.database.getData(dataId) ?: return null
+        val row = sessionContext.database.getData(dataId) ?: return null
         return runCatching {
-            (executionContext.resolveProperty(row, propertyRef(propertyId)) as? TString)?.get()
+            (sessionContext.resolveProperty(row, propertyRef(propertyId)) as? TString)?.get()
         }.getOrNull()
     }
 
@@ -436,8 +436,8 @@ class MoveFileOperationTest {
 
         assertRefusedForLocalBytes(runCatching { move(testProxy, "/remote.bin", "/elsewhere.bin") }, "a file")
 
-        assertTrue(storedPropertyIds(testProxy.executionContext, "/remote.bin").isNotEmpty(), "the source row stays")
-        assertTrue(storedPropertyIds(testProxy.executionContext, "/elsewhere.bin").isEmpty(), "and no target was written")
+        assertTrue(storedPropertyIds(testProxy.sessionContext, "/remote.bin").isNotEmpty(), "the source row stays")
+        assertTrue(storedPropertyIds(testProxy.sessionContext, "/elsewhere.bin").isEmpty(), "and no target was written")
     }
 
     @Test
@@ -447,20 +447,20 @@ class MoveFileOperationTest {
 
         move(testProxy, "/here.bin", "/moved-offline.bin")
 
-        assertTrue(storedPropertyIds(testProxy.executionContext, "/moved-offline.bin").isNotEmpty(), "the move applied")
-        assertNull(testProxy.executionContext.database.getData(DataId.StringDataId.create(type = File.ID, keyValue = "/here.bin")))
+        assertTrue(storedPropertyIds(testProxy.sessionContext, "/moved-offline.bin").isNotEmpty(), "the move applied")
+        assertNull(testProxy.sessionContext.database.getData(DataId.StringDataId.create(type = File.ID, keyValue = "/here.bin")))
     }
 
     @Test
     fun anOfflineFolderMove_isRefused_whenAnyFileInsideHasNoLocalBytes() = runTest {
         val testProxy = createFileProxy(backgroundScope, isOffline = { true })
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/album".toTString(testProxy.tContext))
         )
         for (name in listOf("a.bin", "b.bin")) {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = UploadFile.ID,
                 caller = null,
                 params = mapOf(
@@ -473,7 +473,7 @@ class MoveFileOperationTest {
         testProxy.fileDatabase.deleteFile("/album/b.bin")
 
         assertRefusedForLocalBytes(runCatching { move(testProxy, "/album", "/album2") }, "a folder holding one")
-        assertTrue(storedPropertyIds(testProxy.executionContext, "/album2").isEmpty(), "nothing of the tree moved")
+        assertTrue(storedPropertyIds(testProxy.sessionContext, "/album2").isEmpty(), "nothing of the tree moved")
     }
 
     @Test
@@ -485,7 +485,7 @@ class MoveFileOperationTest {
         upload(online, "remote.bin")
         online.fileDatabase.deleteFile("/remote.bin")
         move(online, "/remote.bin", "/moved.bin")
-        assertTrue(storedPropertyIds(online.executionContext, "/moved.bin").isNotEmpty(), "the online move applied")
+        assertTrue(storedPropertyIds(online.sessionContext, "/moved.bin").isNotEmpty(), "the online move applied")
         assertEquals(1, probes, "the probe is asked once, for the move that lacks bytes")
 
         // The cached verdict says online, the acknowledged round trip says otherwise.
@@ -503,7 +503,7 @@ class MoveFileOperationTest {
 
         move(testProxy, "/here.bin", "/moved.bin")
 
-        assertTrue(storedPropertyIds(testProxy.executionContext, "/moved.bin").isNotEmpty())
+        assertTrue(storedPropertyIds(testProxy.sessionContext, "/moved.bin").isNotEmpty())
         assertEquals(0, probes, "content held here needs no round trip — the walk answers first")
     }
 }

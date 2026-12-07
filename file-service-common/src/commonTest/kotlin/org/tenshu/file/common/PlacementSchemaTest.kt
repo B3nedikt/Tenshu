@@ -51,7 +51,7 @@ class PlacementSchemaTest {
         )
         val entity = Entity.create<Placement>(context = p.tContext, composite = placement)
 
-        val dataId = p.executionContext.getDataId(entity)
+        val dataId = p.sessionContext.getDataId(entity)
 
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(Placement.ID, dataId.type.get())

@@ -2,7 +2,7 @@ package org.tenshu.systemtest
 
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 
@@ -83,7 +83,7 @@ class DeletionWitness(
         val body = render(if (markLabel == null) all else after)
         return header + body.ifEmpty {
             "  (no deletion after '${markLabel.orEmpty()}' — so nothing removed the row through " +
-                "ExecutionContext.deleteData, which rules out every candidate that does)"
+                "SessionContext.deleteData, which rules out every candidate that does)"
         }
     }
 
@@ -99,7 +99,7 @@ class DeletionWitness(
 
     companion object {
         /** Attach to a client's context. Returns the witness so the test can read it back. */
-        fun watch(executionContext: ExecutionContext, path: String): DeletionWitness =
-            DeletionWitness(path).also { executionContext.proxy.observerRegistry.add(it) }
+        fun watch(sessionContext: SessionContext, path: String): DeletionWitness =
+            DeletionWitness(path).also { sessionContext.proxy.observerRegistry.add(it) }
     }
 }

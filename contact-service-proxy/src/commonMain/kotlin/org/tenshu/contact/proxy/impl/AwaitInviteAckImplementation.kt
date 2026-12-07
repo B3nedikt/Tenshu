@@ -17,7 +17,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.common.util.deriveGrantSeed
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -43,7 +43,7 @@ internal class AwaitInviteAckImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -55,7 +55,7 @@ internal class AwaitInviteAckImplementation(
 
         fun result(value: InviteAckResult): T = value as T
         fun status(value: String): T =
-            result(InviteAckResult.create(executionContext.context, status = value))
+            result(InviteAckResult.create(sessionContext.context, status = value))
 
         val redemption = components.redemptionStore.get(inviteId.get())
             ?: return status(AwaitInviteAck.Result.GONE)
@@ -65,7 +65,7 @@ internal class AwaitInviteAckImplementation(
             when (val poll = components.relayClient.fetchAck(inviteId.get())) {
                 is InviteRelayClient.AckPoll.Found ->
                     return result(
-                        handleAck(executionContext, redemption, poll.sealedAck, sasConfirmed)
+                        handleAck(sessionContext, redemption, poll.sealedAck, sasConfirmed)
                     )
 
                 InviteRelayClient.AckPoll.Gone -> {
@@ -84,13 +84,13 @@ internal class AwaitInviteAckImplementation(
     }
 
     private suspend fun handleAck(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         redemption: PendingRedemptionStore.PendingRedemption,
         sealedAck: ByteArray,
         sasConfirmed: Boolean,
     ): InviteAckResult {
         fun status(value: String): InviteAckResult =
-            InviteAckResult.create(executionContext.context, status = value)
+            InviteAckResult.create(sessionContext.context, status = value)
 
         val keyPair = components.identityKeyPair()
             ?: return status(AwaitInviteAck.Result.PENDING) // locked — retry next session
@@ -118,10 +118,10 @@ internal class AwaitInviteAckImplementation(
 
         return when (payload.status) {
             InviteAckPayload.STATUS_ACCEPTED -> {
-                createInviterRecords(executionContext, redemption, payload, sasConfirmed)
+                createInviterRecords(sessionContext, redemption, payload, sasConfirmed)
                 closeOut(redemption.inviteId)
                 InviteAckResult.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     status = AwaitInviteAck.Result.ACCEPTED,
                     peerName = payload.selfAssertedName,
                     peerFingerprint = identityFingerprint(redemption.peerA13PublicKey),
@@ -142,21 +142,21 @@ internal class AwaitInviteAckImplementation(
     }
 
     private fun createInviterRecords(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         redemption: PendingRedemptionStore.PendingRedemption,
         payload: InviteAckPayload,
         sasConfirmed: Boolean,
     ) {
-        val now = executionContext.context.clock().nowEpochMillis()
+        val now = sessionContext.context.clock().nowEpochMillis()
         // The proxy emits no display copy (ADR 0016): an empty self-asserted
         // name stays empty and the UI substitutes its localised "unnamed".
         val person = Person.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             personId = generateId(),
             displayName = payload.selfAssertedName,
         )
         val identity = TenshuIdentity.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             fingerprint = identityFingerprint(redemption.peerA13PublicKey),
             publicKey = redemption.peerA13PublicKey,
             personId = person.personId.get(),
@@ -175,8 +175,8 @@ internal class AwaitInviteAckImplementation(
             // Persist the grant seed while the redeemed K_link is in hand (`shared-realm-membership-grant.md` D8).
             grantSeed = deriveGrantSeed(redemption.inviteSecret),
         )
-        executionContext.saveData(person)
-        executionContext.saveData(identity)
+        sessionContext.saveData(person)
+        sessionContext.saveData(identity)
     }
 
     private suspend fun closeOut(inviteId: String) {

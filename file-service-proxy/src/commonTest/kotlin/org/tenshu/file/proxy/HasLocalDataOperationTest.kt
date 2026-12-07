@@ -33,7 +33,7 @@ class HasLocalDataOperationTest {
             "a never-written path has no local bytes"
         )
 
-        testProxy.executionContext.executeAsync<TBoolean>(
+        testProxy.sessionContext.executeAsync<TBoolean>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -49,7 +49,7 @@ class HasLocalDataOperationTest {
             "bytes are on disk after upload"
         )
 
-        testProxy.executionContext.executeAsync<TBoolean>(
+        testProxy.sessionContext.executeAsync<TBoolean>(
             operationId = EvictFileBytes.ID,
             caller = null,
             params = mapOf(EvictFileBytes.Params.PATH to path.toTString())
@@ -66,7 +66,7 @@ class HasLocalDataOperationTest {
     private suspend fun probe(
         testProxy: TestProxy,
         path: String
-    ): Boolean = testProxy.executionContext.executeAsync<TBoolean>(
+    ): Boolean = testProxy.sessionContext.executeAsync<TBoolean>(
         operationId = HasLocalData.ID,
         caller = null,
         params = mapOf(HasLocalData.Params.PATH to path.toTString())

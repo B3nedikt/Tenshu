@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy.impl
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 
 /**
@@ -24,5 +24,5 @@ import org.tenshu.core.entity.DataId
  * excepted), because a bookkeeping hook must never fail the fetch it observed.
  */
 fun interface OnDemandPullObserver {
-    suspend fun onPull(executionContext: ExecutionContext, entityId: DataId, propertyId: String)
+    suspend fun onPull(sessionContext: SessionContext, entityId: DataId, propertyId: String)
 }

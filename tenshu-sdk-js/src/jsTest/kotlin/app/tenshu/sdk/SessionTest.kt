@@ -63,7 +63,7 @@ class SessionTest : SdkRuntimeTest() {
     //
     // ⚠⚠ The op's step ORDER is the whole implementation and a `clearAll()` reproduces none of
     // it: retire the device row while the key that signs its tombstone still exists; purge the
-    // outbound queues before custody goes (afterwards, minting an ExecutionContext silently
+    // outbound queues before custody goes (afterwards, minting an SessionContext silently
     // yields nothing — iOS, 2026-08-19); drop the local store before the identity, because
     // custody-gone-store-present is the half-state D3 forbids — a fresh device id, 401 on every
     // push, and an app that still looks signed in to the realm it just left.

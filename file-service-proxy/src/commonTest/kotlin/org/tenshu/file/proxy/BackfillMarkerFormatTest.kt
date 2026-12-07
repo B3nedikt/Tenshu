@@ -24,7 +24,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun aMarkerFromTheOldFormatDoesNotReadAsComplete() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         // Latched, under a superseded format.
         ctx.writeDeviceSettingValue(
@@ -42,7 +42,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun aMarkerWrittenNowReadsAsComplete() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.writeBackfillComplete(deviceId, complete = true)
 
@@ -52,7 +52,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun clearingTheMarkerReopensThePass() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.writeBackfillComplete(deviceId, complete = true)
         ctx.writeBackfillComplete(deviceId, complete = false)
@@ -68,7 +68,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun aDeviceThatHasRunSeveralFormatsStillReadsComplete() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.writeDeviceSettingValue(
             deviceId = deviceId,
@@ -99,7 +99,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun aDeviceLatchedAtV7RunsThePassAgain() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.writeDeviceSettingValue(
             deviceId = deviceId,
             preferenceId = ContentBackfillMarker.BackfillComplete.id,
@@ -116,7 +116,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun aDeviceLatchedAtV6RunsThePassAgain() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.writeDeviceSettingValue(
             deviceId = deviceId,
             preferenceId = ContentBackfillMarker.BackfillComplete.id,
@@ -133,7 +133,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun aDeviceLatchedAtV5RunsThePassAgain() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.writeDeviceSettingValue(
             deviceId = deviceId,
             preferenceId = ContentBackfillMarker.BackfillComplete.id,
@@ -150,7 +150,7 @@ class BackfillMarkerFormatTest {
     @Test
     fun aDeviceLatchedAtV4RunsThePassAgain() = runTest {
         val proxy = createFileProxy(backgroundScope, deviceId = deviceId)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.writeDeviceSettingValue(
             deviceId = deviceId,

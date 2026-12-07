@@ -76,9 +76,9 @@ class RenamePersonSyncSystemTest {
     // ── harness ─────────────────────────────────────────────────────────────
 
     private fun labelOn(client: TestClient, path: String, name: String) =
-        client.executionContext.database.getData(
+        client.sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = client.executionContext.context,
+                context = client.sessionContext.context,
                 type = MediaLabel.ID,
                 keyValue = MediaLabel.labelKey(path, InferenceCapability.FACE_CLUSTERING, name),
             )

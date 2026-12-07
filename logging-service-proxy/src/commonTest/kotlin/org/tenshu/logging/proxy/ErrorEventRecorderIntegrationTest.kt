@@ -13,7 +13,7 @@ import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.proxy.ErrorEventRecorder
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -77,7 +77,7 @@ class ErrorEventRecorderIntegrationTest {
 
     private fun throwingImpl() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: org.tenshu.core.common.proxy.OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -85,7 +85,7 @@ class ErrorEventRecorderIntegrationTest {
         ): T {
             throw TenshuException(
                 NotFoundError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "synthetic-not-found"
                 )
             )
@@ -96,11 +96,11 @@ class ErrorEventRecorderIntegrationTest {
     fun typedThrow_firesRecorder_andStillReturnsWireFailure() = runTest {
         val (proxy, recorder) = setupProxy()
 
-        // Build an ExecutionContext wrapper that exposes our recorder. The
-        // catch-all reads it off `executionContext.errorEventRecorder` and
+        // Build an SessionContext wrapper that exposes our recorder. The
+        // catch-all reads it off `sessionContext.errorEventRecorder` and
         // calls back synchronously inside `wrapException`.
         val executor = LocalTaskExecutor(
-            proxy.executionContext.withEvaluationScopeAndRecorder(
+            proxy.sessionContext.withEvaluationScopeAndRecorder(
                 scope = proxy.coroutineScope,
                 recorder = recorder,
             )
@@ -134,7 +134,7 @@ class ErrorEventRecorderIntegrationTest {
         }
 
         val executor = LocalTaskExecutor(
-            proxy.executionContext.withEvaluationScopeAndRecorder(
+            proxy.sessionContext.withEvaluationScopeAndRecorder(
                 scope = proxy.coroutineScope,
                 recorder = misbehavingRecorder,
             )
@@ -159,11 +159,11 @@ class ErrorEventRecorderIntegrationTest {
 }
 
 /** Test-only convenience: clone with both a scope and a recorder forwarded. */
-private fun ExecutionContext.withEvaluationScopeAndRecorder(
+private fun SessionContext.withEvaluationScopeAndRecorder(
     scope: kotlinx.coroutines.CoroutineScope,
     recorder: ErrorEventRecorder,
-): ExecutionContext {
-    return ExecutionContext(
+): SessionContext {
+    return SessionContext(
         context = context,
         database = database,
         traitResolver = traitResolver,

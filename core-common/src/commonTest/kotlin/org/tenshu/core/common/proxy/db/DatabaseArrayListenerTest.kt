@@ -69,7 +69,7 @@ class DatabaseArrayListenerTest {
 
         val item = SyntheticTestData.Factory.create(proxy.tContext, "first", 1L)
         proxy.database.addToArray(ref, item)
-        val itemId = proxy.executionContext.getDataId(item)!!
+        val itemId = proxy.sessionContext.getDataId(item)!!
 
         val removed = mutableListOf<Pair<DataId, WriteOrigin>>()
         proxy.database.setArrayListener(
@@ -84,7 +84,7 @@ class DatabaseArrayListenerTest {
 
         // Removing an entry that isn't in the array fires nothing (mirrors the
         // diff path's "no change ⇒ no event").
-        val absentId = proxy.executionContext.getDataId(
+        val absentId = proxy.sessionContext.getDataId(
             SyntheticTestData.Factory.create(proxy.tContext, "absent", 99L)
         )!!
         proxy.database.removeFromArray(ref, absentId, WriteOrigin.USER)
@@ -165,8 +165,8 @@ class DatabaseArrayListenerTest {
 
         val items = (1..5).map { SyntheticTestData.Factory.create(proxy.tContext, "b$it", it.toLong()) }
         items.forEach { proxy.database.addToArray(ref, it) }
-        val ids = items.map { proxy.executionContext.getDataId(it)!! }
-        val absentId = proxy.executionContext.getDataId(
+        val ids = items.map { proxy.sessionContext.getDataId(it)!! }
+        val absentId = proxy.sessionContext.getDataId(
             SyntheticTestData.Factory.create(proxy.tContext, "absent", 99L)
         )!!
 

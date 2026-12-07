@@ -71,8 +71,8 @@ class OrphanedBytesTickHookTest {
             context = proxy.tContext,
         )
         syncManager.initialize("orphaned-bytes-tick-hook-realm")
-        proxy.executionContext.initIdentityService()
-        return proxy.executionContext.initSyncService(
+        proxy.sessionContext.initIdentityService()
+        return proxy.sessionContext.initSyncService(
             syncManager = syncManager,
             cryptoManager = crypto,
             coroutineScope = scope,

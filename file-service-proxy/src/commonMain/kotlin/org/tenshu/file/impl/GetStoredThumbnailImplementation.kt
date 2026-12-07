@@ -3,7 +3,7 @@ package org.tenshu.file.impl
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -38,7 +38,7 @@ internal class GetStoredThumbnailImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -54,7 +54,7 @@ internal class GetStoredThumbnailImplementation(
         // `contentId` is a value property, so it is read through the property resolver
         // rather than off the composite — the same path `FileBytesPropertyWriter` uses,
         // which is what keeps the read and the write addressing the same blob.
-        val contentId = (executionContext.resolveProperty(file, propertyRef(File.ContentId.id)) as? TString)
+        val contentId = (sessionContext.resolveProperty(file, propertyRef(File.ContentId.id)) as? TString)
             ?.get()?.takeIf { it.isNotEmpty() } ?: return null as T
 
         val path = FileBytesPropertyWriter.thumbnailPath(contentId, thumbnailClass)
@@ -68,7 +68,7 @@ internal class GetStoredThumbnailImplementation(
             fileDatabase = fileDatabase,
             fileContentId = contentId,
             thumbnailClass = thumbnailClass,
-            nowMs = executionContext.context.clock().nowEpochMillis(),
+            nowMs = sessionContext.context.clock().nowEpochMillis(),
         )
         return bytes as T
     }

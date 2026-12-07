@@ -5,7 +5,7 @@ import app.tenshu.vectortile.LonLatPolyline
 import app.tenshu.vectortile.RailTileReader
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.toTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -38,13 +38,13 @@ internal class RailLinesInImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        val context = executionContext.context
+        val context = sessionContext.context
         val decompress = decompressor
             // No platform gzip binding ⇒ we cannot look. Empty is the honest answer here; the app
             // treats a failure/empty from this op as `RailEvidence.Unavailable`, never as evidence.

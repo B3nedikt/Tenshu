@@ -18,7 +18,7 @@ import org.tenshu.core.trait.TerminalOperation
 /**
  * Records (upserts) a [Workout]. Idempotent by [Workout.workoutId] (the
  * `WorkoutDataIdProvider` folds re-imports to one row). Persists via
- * `ExecutionContext.saveData` on the proxy side → the workout syncs eagerly to every paired
+ * `SessionContext.saveData` on the proxy side → the workout syncs eagerly to every paired
  * device.
  *
  * House Rule #3: the operation method is non-suspend and returns a `RequestObject`; the async

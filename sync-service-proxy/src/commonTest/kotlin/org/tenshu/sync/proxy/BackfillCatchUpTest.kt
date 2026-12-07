@@ -6,7 +6,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -64,7 +64,7 @@ class BackfillCatchUpTest {
 
         proxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -76,7 +76,7 @@ class BackfillCatchUpTest {
         }
         proxy.additionalImplementations[GetSyncLog.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -85,7 +85,7 @@ class BackfillCatchUpTest {
                 forwardAsks += (params?.get(GetSyncLog.Params.SINCE_TIMESTAMP) as TInteger).get()
                 @Suppress("UNCHECKED_CAST")
                 return SyncLogResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     blocks = emptyList(),
                     tombstones = emptyList(),
                     peerTips = emptyList(),
@@ -97,7 +97,7 @@ class BackfillCatchUpTest {
         }
         proxy.additionalImplementations[GetSyncLogBefore.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -108,7 +108,7 @@ class BackfillCatchUpTest {
                 val (cursor, hasMore) = pages.getOrElse(backfillAsks.size - 1) { 0L to false }
                 @Suppress("UNCHECKED_CAST")
                 return SyncLogResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     blocks = emptyList(),
                     tombstones = emptyList(),
                     peerTips = emptyList(),
@@ -126,7 +126,7 @@ class BackfillCatchUpTest {
         )
         syncManager.initialize("mock phrase")
         syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }?.let { deviceId ->
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 DeviceSchemaVersion.create(
                     context = proxy.tContext,
                     deviceId = deviceId,
@@ -136,7 +136,7 @@ class BackfillCatchUpTest {
             )
         }
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Stepped by hand via `tickOnce`, so the loops are never started rather than started

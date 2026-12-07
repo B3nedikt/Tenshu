@@ -8,7 +8,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -33,7 +33,7 @@ internal class DeleteOccurrenceImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -42,9 +42,9 @@ internal class DeleteOccurrenceImplementation(
         val eventId: TString = params.read(DeleteOccurrence.Params.EVENT_ID)
         val recurrenceId: TString = params.read(DeleteOccurrence.Params.RECURRENCE_ID)
 
-        val event = executionContext.eventById(eventId.get())
+        val event = sessionContext.eventById(eventId.get())
             ?: throw TenshuException(
-                GenericError.create(executionContext.context, "No such event: ${eventId.get()}")
+                GenericError.create(sessionContext.context, "No such event: ${eventId.get()}")
             )
 
         val date = recurrenceId.get().substringBefore('T')
@@ -54,9 +54,9 @@ internal class DeleteOccurrenceImplementation(
             .filter { it.isNotEmpty() }
         val merged = (existing + date).distinct().sorted().joinToString(",")
 
-        executionContext.saveData(
+        sessionContext.saveData(
             Event.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 eventId = event.eventId.get(),
                 calendarId = event.calendarId.get(),
                 title = event.title.get(),
@@ -75,7 +75,7 @@ internal class DeleteOccurrenceImplementation(
         // no longer exists, and would resurrect it if the exception were lifted.
         // ⚠ Tombstoned even when this device holds none: a peer may have moved the occurrence before
         // this device pulled the move, and its override must not outlive the skip.
-        executionContext.deleteRow(
+        sessionContext.deleteRow(
             EventOverride.ID,
             EventOverride.keyOf(eventId.get(), recurrenceId.get()),
             tombstoneEmitter,

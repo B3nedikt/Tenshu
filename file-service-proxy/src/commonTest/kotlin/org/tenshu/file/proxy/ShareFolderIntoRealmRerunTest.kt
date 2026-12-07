@@ -50,7 +50,7 @@ class ShareFolderIntoRealmRerunTest {
     private data class Row(val parent: String, val name: String, val isFolder: Boolean, val contentId: String)
 
     private fun fileSystem(proxy: TestProxy): FileSystem {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val tenshu = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -78,7 +78,7 @@ class ShareFolderIntoRealmRerunTest {
     }
 
     private fun stored(proxy: TestProxy, fileId: String): Row? {
-        val row = proxy.executionContext.database.getData(rowId(proxy, fileId), asEntity = true) ?: return null
+        val row = proxy.sessionContext.database.getData(rowId(proxy, fileId), asEntity = true) ?: return null
         return Row(
             parent = text(row, SharedFile.Field.PARENT_FILE_ID),
             name = text(row, SharedFile.Field.NAME),
@@ -108,7 +108,7 @@ class ShareFolderIntoRealmRerunTest {
                 isEntity = false,
                 elementSchemaId = SharedFile.ID,
             )
-            for (member in proxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()) {
+            for (member in proxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()) {
                 val id = text(member, SharedFile.Field.FILE_ID)
                 if (id in out) continue
                 out[id] = stored(proxy, id) ?: continue
@@ -142,7 +142,7 @@ class ShareFolderIntoRealmRerunTest {
     }
 
     private fun save(proxy: TestProxy, fileId: String, row: Row, origin: WriteOrigin = WriteOrigin.USER) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = proxy.tContext,
                 composite = SharedFile.create(
@@ -165,7 +165,7 @@ class ShareFolderIntoRealmRerunTest {
         var failAt: Int? = null
 
         override fun onDataSaved(data: Data, origin: WriteOrigin) {
-            if (proxy.executionContext.getDataId(data)?.type?.get() != SharedFile.ID) return
+            if (proxy.sessionContext.getDataId(data)?.type?.get() != SharedFile.ID) return
             seen++
             if (seen == failAt) throw IllegalStateException("the process died while the share's rows were being saved")
         }
@@ -195,7 +195,7 @@ class ShareFolderIntoRealmRerunTest {
             val proxy = createFileProxy(backgroundScope, deviceId = "device-A")
             val fs = fileSystem(proxy)
             tree(fs)
-            val saves = RowSaves(proxy).also { proxy.executionContext.proxy.observerRegistry.add(it) }
+            val saves = RowSaves(proxy).also { proxy.sessionContext.proxy.observerRegistry.add(it) }
 
             saves.failAt = savedBeforeTheStop
             val stopped = fs.shareFolderIntoRealm("/shared", realm)
@@ -239,7 +239,7 @@ class ShareFolderIntoRealmRerunTest {
 
     /** A personal file row with a given content id, as a device holds one that another device uploaded. */
     private fun personalFile(proxy: TestProxy, path: String, contentId: String) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<File>(
                 context = proxy.tContext,
                 composite = File.create(proxy.tContext, path),
@@ -349,7 +349,7 @@ class ShareFolderIntoRealmRerunTest {
         tree(fs)
         assertTrue(fs.shareFolderIntoRealm("/shared", realm) is TResult.Success)
         val first = rows(proxy)
-        val saves = RowSaves(proxy).also { proxy.executionContext.proxy.observerRegistry.add(it) }
+        val saves = RowSaves(proxy).also { proxy.sessionContext.proxy.observerRegistry.add(it) }
 
         consumerGone = false
         assertTrue(fs.shareFolderIntoRealm("/shared", realm) is TResult.Success)

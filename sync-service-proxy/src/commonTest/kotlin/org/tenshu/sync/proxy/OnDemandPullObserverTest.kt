@@ -30,8 +30,8 @@ class OnDemandPullObserverTest {
         )
         val entity = DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, "row-1")
 
-        resolver.resolve(proxy.executionContext, entity, "test/onDemandProperty", null)
-        resolver.resolve(proxy.executionContext, entity, "test/otherProperty", null)
+        resolver.resolve(proxy.sessionContext, entity, "test/onDemandProperty", null)
+        resolver.resolve(proxy.sessionContext, entity, "test/otherProperty", null)
 
         assertEquals(listOf("row-1" to "test/onDemandProperty", "row-1" to "test/otherProperty"), seen)
     }
@@ -46,7 +46,7 @@ class OnDemandPullObserverTest {
         )
         val entity = DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, "row-1")
 
-        val result = resolver.resolve(proxy.executionContext, entity, "test/onDemandProperty", null)
+        val result = resolver.resolve(proxy.sessionContext, entity, "test/onDemandProperty", null)
 
         assertTrue(result is TResult.Success, "the fetch's outcome is the fetch's, not the hook's")
     }

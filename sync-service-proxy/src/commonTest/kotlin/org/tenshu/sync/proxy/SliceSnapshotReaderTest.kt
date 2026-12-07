@@ -5,7 +5,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.EncodedSlice
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SliceSnapshotProducer
 import org.tenshu.core.common.proxy.SliceSnapshotProducerRegistry
 import org.tenshu.core.entity.DataId
@@ -37,19 +37,19 @@ class SliceSnapshotReaderTest {
         override val relationIds: Set<String> = setOf("tenshu/file/folder/files")
         val applied = mutableListOf<Pair<String, ByteArray>>()
 
-        override fun sliceKeys(executionContext: ExecutionContext, relationId: String) = seeds
+        override fun sliceKeys(sessionContext: SessionContext, relationId: String) = seeds
 
-        override fun bootstrapSliceKeys(executionContext: ExecutionContext, relationId: String) =
+        override fun bootstrapSliceKeys(sessionContext: SessionContext, relationId: String) =
             if (relationId in relationIds) seeds else emptyList()
 
         override fun encodeSlice(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             relationId: String,
             sliceKey: String,
         ): EncodedSlice? = EncodedSlice(entryCount = 2, entries = payloads[sliceKey] ?: payload)
 
         override fun applySlice(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             relationId: String,
             sliceKey: String,
             entries: ByteArray,
@@ -93,8 +93,8 @@ class SliceSnapshotReaderTest {
         val store = InMemoryContentBlobStore(proxy.tContext)
 
         return Fixture(
-            reader = SliceSnapshotReader(proxy.executionContext, syncManager, crypto, store, isDeleted = { false }),
-            writer = SliceSnapshotWriter(proxy.executionContext, syncManager, crypto, store, maxEncodedBytes),
+            reader = SliceSnapshotReader(proxy.sessionContext, syncManager, crypto, store, isDeleted = { false }),
+            writer = SliceSnapshotWriter(proxy.sessionContext, syncManager, crypto, store, maxEncodedBytes),
             producer = producer,
             store = store,
             syncManager = syncManager,

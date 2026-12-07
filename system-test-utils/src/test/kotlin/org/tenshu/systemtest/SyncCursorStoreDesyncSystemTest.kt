@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -77,7 +77,7 @@ class SyncCursorStoreDesyncSystemTest {
             //    rows were visible first: captured 2026-10-10 with the cursor at 0 and the first-pull
             //    marker at STARTED, 11 ms before the same tick wrote 13 and COMPLETED.
             system.syncUntil("the joiner holds the host's folder and file") {
-                joiner.executionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
+                joiner.sessionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
             }
             assertTrue(
                 joiner.syncManager.lastSyncTimestamp > 0L,
@@ -101,7 +101,7 @@ class SyncCursorStoreDesyncSystemTest {
                         "one-way-sync bug)"
                 )
                 assertFalse(
-                    folderPath in joiner.executionContext.rootFilePaths(),
+                    folderPath in joiner.sessionContext.rootFilePaths(),
                     "wiped joiner should no longer see the folder"
                 )
             }
@@ -112,9 +112,9 @@ class SyncCursorStoreDesyncSystemTest {
             //    2026-11-16: with the old cursor written back inside the wipe (the pre-A1 state), the
             //    joiner still back-fills here, so a regression of A1 passes this step.
             system.syncUntil("the wiped joiner back-filled the folder and file") {
-                joiner.executionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
+                joiner.sessionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
             }
-            val backFilled = joiner.executionContext.rootFilePaths()
+            val backFilled = joiner.sessionContext.rootFilePaths()
             assertTrue(folderPath in backFilled, "joiner should re-see the folder; got $backFilled")
             assertTrue(filePath in backFilled, "joiner should re-see the file; got $backFilled")
         } finally {
@@ -143,7 +143,7 @@ class SyncCursorStoreDesyncSystemTest {
         }
     }
 
-    private fun ExecutionContext.rootFilePaths(): Set<String> {
+    private fun SessionContext.rootFilePaths(): Set<String> {
         val rootId = DataId.StringDataId.create(type = File.ID, keyValue = "/")
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(

@@ -7,7 +7,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.entity.DataId
@@ -98,13 +98,13 @@ class TombstoneIndexBackfillTest {
         private var hiding: TombstoneRegistryHiddenFrom? = null
 
         /** The session that builds the runtime; its context is the one ingest and the walk use. */
-        val control: ExecutionContext = session("control")
+        val control: SessionContext = session("control")
         val components: SyncProxyComponents get() = requireNotNull(runtime.engine).components
         val registry: TombstoneRegistry get() = components.tombstoneRegistry
         val processor: SyncProcessor get() = requireNotNull(processorHolder.processor)
 
-        fun session(clientId: String): ExecutionContext =
-            proxy.clientRegistry.getExecutionContext(clientId).also {
+        fun session(clientId: String): SessionContext =
+            proxy.clientRegistry.getSessionContext(clientId).also {
                 observers[clientId] = it.initSyncService(
                     syncManager,
                     crypto,
@@ -126,19 +126,19 @@ class TombstoneIndexBackfillTest {
          * [TombstoneRegistryHiddenFrom] in its place, and a delete through this session goes inside
          * [unobserved].
          */
-        fun sessionTheRegistryDoesNotObserve(clientId: String): ExecutionContext = session(clientId).also { hidden ->
+        fun sessionTheRegistryDoesNotObserve(clientId: String): SessionContext = session(clientId).also { hidden ->
             hiding = TombstoneRegistryHiddenFrom.install(proxy.clientRegistry.proxy, registry) { hidden.session }
         }
 
         /** Runs [block] with its deletes hidden from the registry, as a delete through the hidden session was. */
         fun <T> unobserved(block: () -> T): T = requireNotNull(hiding) { "no session is hidden" }.unobserved(block)
 
-        suspend fun save(context: ExecutionContext, clientId: String, path: String) {
+        suspend fun save(context: SessionContext, clientId: String, path: String) {
             context.saveData(File.create(proxy.tContext, path))
             requireNotNull(observers[clientId]).awaitEmitIdle()
         }
 
-        suspend fun saveFolder(context: ExecutionContext, clientId: String, path: String): DataId {
+        suspend fun saveFolder(context: SessionContext, clientId: String, path: String): DataId {
             val folder = Folder.create(proxy.tContext, path, emptyList())
             context.saveData(folder)
             requireNotNull(observers[clientId]).awaitEmitIdle()
@@ -170,7 +170,7 @@ class TombstoneIndexBackfillTest {
 
         fun backfill(pageRows: Int = TombstoneIndexBackfill.PAGE, typesPerPass: Int = TombstoneIndexBackfill.TYPES_PER_PASS) =
             TombstoneIndexBackfill(
-                executionContext = control,
+                sessionContext = control,
                 syncManager = syncManager,
                 tombstoneRegistry = registry,
                 wireIds = WireIdResolver(syncManager) { components.realmRegistry },
@@ -218,7 +218,7 @@ class TombstoneIndexBackfillTest {
                     ?.toList().orEmpty().filterIsInstance<DeleteBlock>().map { "tombstone:" + it.blockId.get() }
 
         /** A row saved before the registry observed its session, then deleted by a peer: stranded. */
-        suspend fun strand(mail: ExecutionContext, path: String): DeleteBlock {
+        suspend fun strand(mail: SessionContext, path: String): DeleteBlock {
             save(mail, "mail", path)
             val tombstone = ingestTombstoneFor(fileId(path))
             assertNotNull(row(path), "the fixture must reproduce the stranded row")

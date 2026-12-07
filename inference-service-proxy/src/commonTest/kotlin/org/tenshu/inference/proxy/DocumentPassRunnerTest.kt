@@ -9,7 +9,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.inference.IndexingPaused
 import org.tenshu.inference.common.inferenceServiceCommonModule
 import org.tenshu.preference.common.preferenceServiceCommonModule
@@ -58,7 +58,7 @@ class DocumentPassRunnerTest {
             }
         }
 
-        val source = DocumentSource { _: ExecutionContext ->
+        val source = DocumentSource { _: SessionContext ->
             walks++
             fake.completeWalk()
         }
@@ -94,7 +94,7 @@ class DocumentPassRunnerTest {
     fun aPress_withTheFeatureOff_isRefusedAsNoConsent_andWalksNothing() = runTest {
         val w = world()
 
-        assertEquals(DocumentPassStart.NO_CONSENT, w.runner.start(proxy().executionContext))
+        assertEquals(DocumentPassStart.NO_CONSENT, w.runner.start(proxy().sessionContext))
         runCurrent()
         assertEquals(0, w.library.walks)
     }
@@ -107,7 +107,7 @@ class DocumentPassRunnerTest {
         }
         val w = world()
 
-        assertEquals(DocumentPassStart.PAUSED, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.PAUSED, w.runner.start(proxy.sessionContext))
         runCurrent()
         assertEquals(0, w.library.walks)
     }
@@ -117,7 +117,7 @@ class DocumentPassRunnerTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val w = world(device = Device(batteryNotLow = false))
 
-        assertEquals(DocumentPassStart.NOT_READY, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.NOT_READY, w.runner.start(proxy.sessionContext))
         runCurrent()
         assertEquals(0, w.library.walks)
     }
@@ -127,7 +127,7 @@ class DocumentPassRunnerTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val w = world(index = null)
 
-        assertEquals(DocumentPassStart.NO_INDEX, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.NO_INDEX, w.runner.start(proxy.sessionContext))
     }
 
     // ── the bar ─────────────────────────────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ class DocumentPassRunnerTest {
         w.library.fake.put("/a.txt", "c1", "apricots")
         w.library.fake.put("/b.txt", "c2", "quinces")
 
-        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.sessionContext))
         runCurrent()
 
         val result = assertNotNull(w.runner.lastResult.value)
@@ -162,11 +162,11 @@ class DocumentPassRunnerTest {
         w.library.fake.put("/a.txt", "c1", "apricots")
         w.library.hold = CompletableDeferred()
 
-        val scheduled = async { w.runner.runScheduled(proxy.executionContext) }
+        val scheduled = async { w.runner.runScheduled(proxy.sessionContext) }
         runCurrent()
         assertEquals(1, w.library.inside, "precondition: the scheduled pass is reading")
 
-        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.sessionContext))
         runCurrent()
         w.library.hold!!.complete(Unit)
         runCurrent()
@@ -185,9 +185,9 @@ class DocumentPassRunnerTest {
         w.library.fake.put("/a.txt", "c1", "apricots")
         w.library.hold = CompletableDeferred()
 
-        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.sessionContext))
         runCurrent()
-        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.sessionContext))
         w.library.hold!!.complete(Unit)
         runCurrent()
 
@@ -202,9 +202,9 @@ class DocumentPassRunnerTest {
         w.library.fake.put("/a.txt", "c1", "apricots")
         w.library.hold = CompletableDeferred()
 
-        w.runner.start(proxy.executionContext)
+        w.runner.start(proxy.sessionContext)
         runCurrent()
-        val scheduled = async { w.runner.runScheduled(proxy.executionContext) }
+        val scheduled = async { w.runner.runScheduled(proxy.sessionContext) }
         runCurrent()
         w.library.hold!!.complete(Unit)
         runCurrent()
@@ -229,7 +229,7 @@ class DocumentPassRunnerTest {
         val photoPass = launch { slot.around { photoPassMayEnd.await() } }
         runCurrent()
 
-        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.executionContext))
+        assertEquals(DocumentPassStart.STARTED, w.runner.start(proxy.sessionContext))
         runCurrent()
 
         assertEquals(IndexProgressSnapshot(done = 0, total = 0), w.progress.progress.value)
@@ -253,7 +253,7 @@ class DocumentPassRunnerTest {
         var seenAtThird: IndexProgressSnapshot? = null
         w.library.fake.onRead = { path -> if (path == "/c.txt") seenAtThird = w.progress.progress.value }
 
-        w.runner.start(proxy.executionContext)
+        w.runner.start(proxy.sessionContext)
         runCurrent()
 
         assertEquals(IndexProgressSnapshot(done = 2, total = 3), seenAtThird)

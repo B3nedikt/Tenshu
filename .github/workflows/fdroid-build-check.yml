@@ -1,0 +1,102 @@
+name: F-Droid build check
+
+# Builds one app's F-Droid recipe the way fdroiddata's own CI job does, in F-Droid's build image,
+# so a recipe is known to build there before a merge request is opened:
+#
+#   apksigcopier compare <the signed APK of the same commit> --unsigned <this run's APK>
+#
+# ⚠ A check, not a release: the APK is unsigned and must never be published.
+# ⚠ Started by hand only. The recipe is written by this ref's scripts/fdroid-metadata.py and names
+# the public repository's commit given as input; the source F-Droid builds is cloned from there,
+# not from this checkout.
+# ⚠ The recipe is built without its `Binaries:` line, so F-Droid's own comparison with the signed
+# APK does not run here. Compare the artifact by hand, as above.
+# Background and measurements: docs/how-to/android-release.md "The F-Droid recipe".
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App to build
+        type: choice
+        default: home
+        options: [control, drive, maps, timeline, calendar, contacts, fit, photos, home, mia]
+      commit:
+        description: Commit of the public fdroid-release branch (40 hex digits)
+        required: true
+      version_code:
+        description: versionCode of the release (a number)
+        required: true
+      version_name:
+        description: versionName of the release (like 1.0.2)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      APP: ${{ inputs.app }}
+      COMMIT: ${{ inputs.commit }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      VERSION_NAME: ${{ inputs.version_name }}
+      IMAGE: registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie
+    steps:
+      - name: Check the inputs
+        run: |
+          echo "$COMMIT" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::commit must be 40 hex digits, got '$COMMIT'"; exit 1; }
+          echo "$VERSION_CODE" | grep -Eq '^[1-9][0-9]*$' \
+            || { echo "::error::version_code must be a number, got '$VERSION_CODE'"; exit 1; }
+          echo "$VERSION_NAME" | grep -Eq '^[0-9]+(\.[0-9]+)*$' \
+            || { echo "::error::version_name must look like 1.0.2, got '$VERSION_NAME'"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      # The build image, the SDK it installs and one app's Gradle build do not fit beside the
+      # runner's preinstalled toolchains.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Clone fdroiddata and write the recipe
+        run: |
+          git clone --depth 1 https://gitlab.com/fdroid/fdroiddata.git "$RUNNER_TEMP/fdroiddata"
+          git -C "$RUNNER_TEMP/fdroiddata" log -1 --format='fdroiddata %H %cs'
+          python3 scripts/fdroid-metadata.py --app "$APP" --commit "$COMMIT" \
+            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+            --binaries 'https://example.invalid/%v/tenshu-{app}-%c.apk' \
+            --out "$RUNNER_TEMP/fdroiddata/metadata"
+          recipe="$RUNNER_TEMP/fdroiddata/metadata/app.tenshu.$APP.android.yml"
+          # No signed APK is published yet, so there is nothing for F-Droid to download.
+          sed -i '/^Binaries:/d' "$recipe"
+          ! grep -q '^Binaries:' "$recipe"
+          cat "$recipe"
+
+      - name: Build in F-Droid's build image
+        run: |
+          docker pull --quiet "$IMAGE"
+          docker image inspect "$IMAGE" --format 'image {{index .RepoDigests 0}} created {{.Created}}'
+          docker run --rm \
+            -v "$RUNNER_TEMP/fdroiddata:/builds/fdroid/fdroiddata" \
+            -v "$GITHUB_WORKSPACE/scripts/fdroid-build-check.sh:/fdroid-build-check.sh:ro" \
+            -w /builds/fdroid/fdroiddata \
+            "$IMAGE" bash /fdroid-build-check.sh "app.tenshu.$APP.android:$VERSION_CODE"
+
+      - name: Checksum
+        run: |
+          cd "$RUNNER_TEMP/fdroiddata/tmp"
+          sha256sum ./*.apk | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: fdroid-build-${{ inputs.app }}-${{ inputs.version_code }}
+          path: |
+            ${{ runner.temp }}/fdroiddata/tmp/*.apk
+            ${{ runner.temp }}/fdroiddata/metadata/app.tenshu.${{ inputs.app }}.android.yml
+          if-no-files-found: error
+          retention-days: 14

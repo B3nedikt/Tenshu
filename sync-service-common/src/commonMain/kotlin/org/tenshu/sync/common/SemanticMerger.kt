@@ -2,7 +2,7 @@ package org.tenshu.sync.common
 
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.time.HybridLogicalClock
@@ -19,12 +19,12 @@ interface SemanticMerger {
     /**
      * Merges two instances of the data type.
      * 
-     * @param executionContext The ExecutionContext for resolving lazy references and creating objects.
+     * @param sessionContext The SessionContext for resolving lazy references and creating objects.
      * @param existing The current local state of the data (often contains lazy database references).
      * @param incoming The incoming remote state of the data (usually fully materialized from wire).
      * @return The merged result.
      */
-    fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data
+    fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data
 
     /**
      * Whether [merge] may be handed an `incoming` state that is **older** than the stored one.
@@ -92,7 +92,7 @@ interface SemanticMerger {
      * never look tombstones up themselves.
      */
     fun purgeDeadMembers(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         isDead: (DataId) -> Boolean,
     ): Data = data
@@ -115,7 +115,7 @@ interface SemanticMerger {
      * reap point before a member's delete, exactly as for a deleted container's subtree.
      */
     fun reapMembersDeletedAt(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         point: HybridLogicalClock,
         ordering: SubtreeReapOrdering,
@@ -138,14 +138,14 @@ interface SemanticMerger {
      * Default: the whole of [reapMembersDeletedAt] in one slice.
      */
     fun reapMembersDeletedAtSlice(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         data: Data,
         point: HybridLogicalClock,
         ordering: SubtreeReapOrdering,
         maxRows: Int,
         cursor: Any?,
     ): Any? {
-        reapMembersDeletedAt(executionContext, data, point, ordering)
+        reapMembersDeletedAt(sessionContext, data, point, ordering)
         return null
     }
 }
@@ -169,7 +169,7 @@ class SemanticMergerRegistry {
 /**
  * Utility to resolve a list field that might be either a [TList] or a database reference.
  */
-fun ExecutionContext.resolveListField(data: Data, fieldId: String): List<Data> {
+fun SessionContext.resolveListField(data: Data, fieldId: String): List<Data> {
     val raw = when (data) {
         is Entity<*> -> data.getFieldValue<Data>(fieldId)
         is Composite -> data.getField<Data>(fieldId)

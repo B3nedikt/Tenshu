@@ -1,7 +1,7 @@
 package org.tenshu.mapregion.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -37,7 +37,7 @@ internal class NearestTransitStopImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -52,6 +52,6 @@ internal class NearestTransitStopImplementation(
 
         val stop = tileStops?.nearestStop(lat, lng, within)?.takeIf { it.isNotBlank() }
             ?: geocoder?.transitStop(lat, lng, within).orEmpty()
-        return stop.toTString(executionContext.context) as T
+        return stop.toTString(sessionContext.context) as T
     }
 }

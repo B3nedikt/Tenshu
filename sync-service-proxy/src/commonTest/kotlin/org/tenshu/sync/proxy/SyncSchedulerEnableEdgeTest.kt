@@ -27,13 +27,13 @@ class SyncSchedulerEnableEdgeTest {
             storageDelegate = InMemorySecureStorageDelegate(),
             context = proxy.tContext,
         )
-        val processor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
+        val processor = SyncProcessor(sessionContext = proxy.sessionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
 
         var enabledCount = 0
         // Drive tickOnce() directly (no start()) so the transitions are deterministic; the
         // drain/pull inside is a no-op here (empty queues; the pull's missing relay op is caught).
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             syncProcessor = processor,
             cryptoManager = crypto,
@@ -69,12 +69,12 @@ class SyncSchedulerEnableEdgeTest {
             storageDelegate = InMemorySecureStorageDelegate(),
             context = proxy.tContext,
         )
-        val processor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
+        val processor = SyncProcessor(sessionContext = proxy.sessionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
 
         var asked = 0
         var contentDrains = 0
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             syncProcessor = processor,
             cryptoManager = crypto,
@@ -112,12 +112,12 @@ class SyncSchedulerEnableEdgeTest {
             storageDelegate = InMemorySecureStorageDelegate(),
             context = proxy.tContext,
         )
-        val processor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
+        val processor = SyncProcessor(sessionContext = proxy.sessionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager))
 
         var consumed = false
         val drains = mutableListOf<Boolean>()
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             syncProcessor = processor,
             cryptoManager = crypto,
@@ -162,9 +162,9 @@ class SyncSchedulerEnableEdgeTest {
             context = proxy.tContext,
         )
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
-            syncProcessor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
+            syncProcessor = SyncProcessor(sessionContext = proxy.sessionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
             cryptoManager = crypto,
             coroutineScope = this,
         )

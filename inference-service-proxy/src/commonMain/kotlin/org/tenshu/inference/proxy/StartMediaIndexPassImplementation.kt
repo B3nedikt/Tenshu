@@ -2,7 +2,7 @@ package org.tenshu.inference.proxy
 
 import org.tenshu.core.Data
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -31,7 +31,7 @@ internal class StartMediaIndexPassImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,9 +39,9 @@ internal class StartMediaIndexPassImplementation(
     ): T {
         // ⚠ Pause first: it is the user's own "not right now", and the screen's answer to it is
         // Resume. Reporting a model or consent problem to someone who simply paused would be noise.
-        if (executionContext.isIndexingPaused(deviceId)) {
+        if (sessionContext.isIndexingPaused(deviceId)) {
             refuse(
-                executionContext,
+                sessionContext,
                 IndexPassRefused.Reasons.PAUSED,
                 "Indexing is paused on this device.",
             )
@@ -56,7 +56,7 @@ internal class StartMediaIndexPassImplementation(
         val petsRunnable = indexer.petsRunHere()
         if (runnable.isEmpty() && !petsRunnable) {
             refuse(
-                executionContext,
+                sessionContext,
                 IndexPassRefused.Reasons.NO_BACKEND,
                 "No model on this device can index photos.",
             )
@@ -64,11 +64,11 @@ internal class StartMediaIndexPassImplementation(
 
         // ⚠ Asked of the capabilities this device can actually run, so the reason the user is
         // given names the switch that would change the answer.
-        val consented = runnable.any { executionContext.hasInferenceConsent(it, deviceId) } ||
-            (petsRunnable && executionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId))
+        val consented = runnable.any { sessionContext.hasInferenceConsent(it, deviceId) } ||
+            (petsRunnable && sessionContext.hasInferenceConsent(InferenceCapability.PET_RECOGNITION, deviceId))
         if (!consented) {
             refuse(
-                executionContext,
+                sessionContext,
                 IndexPassRefused.Reasons.NO_CONSENT,
                 "Indexing is switched off for this realm or this device.",
             )
@@ -78,7 +78,7 @@ internal class StartMediaIndexPassImplementation(
         // pass the user asked for — see `IndexingConditions.allowManualIndexing`.
         if (!indexer.allowed(manual = true)) {
             refuse(
-                executionContext,
+                sessionContext,
                 IndexPassRefused.Reasons.NOT_READY,
                 "This device is not in a state to index photos right now.",
             )
@@ -86,17 +86,17 @@ internal class StartMediaIndexPassImplementation(
 
         // ⚠ Every refusal above is asked HERE, so the screen still hears "paused" or "no model" at the
         // tap, whichever runs the pass.
-        if (manualIndexLauncher != null) manualIndexLauncher.launch() else runner.start(executionContext, manual = true)
+        if (manualIndexLauncher != null) manualIndexLauncher.launch() else runner.start(sessionContext, manual = true)
         return null as T
     }
 
     private fun refuse(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         reason: String,
         message: String,
     ): Nothing = throw TenshuException(
         IndexPassRefused.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             reason = reason,
             message = message,
         ),

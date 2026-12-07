@@ -32,7 +32,7 @@ class InferenceConsentTest {
     )
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -66,7 +66,7 @@ class InferenceConsentTest {
         // defaults on because reading was already the shipped behaviour; nothing here has ever
         // run, so silence means "the user has not asked for this".
         InferenceCapability.entries.forEach {
-            assertFalse(proxy.executionContext.hasInferenceConsent(it, thisDevice), it.id)
+            assertFalse(proxy.sessionContext.hasInferenceConsent(it, thisDevice), it.id)
         }
     }
 
@@ -77,12 +77,12 @@ class InferenceConsentTest {
 
         proxy.write(capability.realmConsent, true)
         assertFalse(
-            proxy.executionContext.hasInferenceConsent(capability, thisDevice),
+            proxy.sessionContext.hasInferenceConsent(capability, thisDevice),
             "the realm may be indexable while THIS device is not the one to do it",
         )
 
         proxy.write(capability.deviceConsent, true, deviceId = thisDevice)
-        assertTrue(proxy.executionContext.hasInferenceConsent(capability, thisDevice))
+        assertTrue(proxy.sessionContext.hasInferenceConsent(capability, thisDevice))
     }
 
     @Test
@@ -91,13 +91,13 @@ class InferenceConsentTest {
         val proxy = proxy()
         proxy.write(capability.realmConsent, true)
         proxy.write(capability.deviceConsent, true, deviceId = thisDevice)
-        assertTrue(proxy.executionContext.hasInferenceConsent(capability, thisDevice))
+        assertTrue(proxy.sessionContext.hasInferenceConsent(capability, thisDevice))
 
         proxy.write(capability.realmConsent, false)
 
         // ⚠ The realm answer is the one that follows the user around; a device-level yes cannot
         // outvote it.
-        assertFalse(proxy.executionContext.hasInferenceConsent(capability, thisDevice))
+        assertFalse(proxy.sessionContext.hasInferenceConsent(capability, thisDevice))
     }
 
     @Test
@@ -110,8 +110,8 @@ class InferenceConsentTest {
         // ⚠⚠ The bug this test exists for: a `DeviceSetting`'s key is "$deviceId/$preferenceId",
         // so a read that ignores the device half finds either everyone's row or nobody's. Here the
         // plugged-in hub said yes; the phone on battery did not.
-        assertFalse(proxy.executionContext.hasInferenceConsent(capability, thisDevice))
-        assertTrue(proxy.executionContext.hasInferenceConsent(capability, "device-b"))
+        assertFalse(proxy.sessionContext.hasInferenceConsent(capability, thisDevice))
+        assertTrue(proxy.sessionContext.hasInferenceConsent(capability, "device-b"))
     }
 
     @Test
@@ -122,9 +122,9 @@ class InferenceConsentTest {
 
         // ⚠⚠ Never a blanket "AI" switch (IN-D3): saying yes to finding text in screenshots is not
         // saying yes to clustering the faces of everyone in the library.
-        assertTrue(proxy.executionContext.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, thisDevice))
+        assertTrue(proxy.sessionContext.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, thisDevice))
         assertFalse(
-            proxy.executionContext.hasInferenceConsent(InferenceCapability.FACE_CLUSTERING, thisDevice),
+            proxy.sessionContext.hasInferenceConsent(InferenceCapability.FACE_CLUSTERING, thisDevice),
         )
     }
 
@@ -134,13 +134,13 @@ class InferenceConsentTest {
         val proxy = proxy()
         proxy.write(capability.realmConsent, true)
         proxy.write(capability.deviceConsent, true, deviceId = thisDevice)
-        assertTrue(proxy.executionContext.hasInferenceConsent(capability, thisDevice))
+        assertTrue(proxy.sessionContext.hasInferenceConsent(capability, thisDevice))
 
         proxy.write(capability.deviceConsent, false, deviceId = thisDevice)
 
         // ⚠ An indexing pass that cached this at the top would keep grinding through a library the
         // user just switched off.
-        assertFalse(proxy.executionContext.hasInferenceConsent(capability, thisDevice))
+        assertFalse(proxy.sessionContext.hasInferenceConsent(capability, thisDevice))
     }
 
     // ---- the registry ----------------------------------------------------------
@@ -174,13 +174,13 @@ class InferenceConsentTest {
         // Consented, nothing to run it: the honest answer is not "permitted".
         assertEquals(
             emptySet(),
-            proxy.executionContext.permittedInference(InferenceBackendRegistry.Empty, thisDevice),
+            proxy.sessionContext.permittedInference(InferenceBackendRegistry.Empty, thisDevice),
         )
         // Able, not consented: also not permitted — and a caller that conflated the two would tell
         // the user the wrong one of "you said no" and "we cannot".
         assertEquals(
             emptySet(),
-            proxy.executionContext.permittedInference(registry, thisDevice),
+            proxy.sessionContext.permittedInference(registry, thisDevice),
         )
 
         proxy.write(capability.realmConsent, true)
@@ -188,7 +188,7 @@ class InferenceConsentTest {
 
         assertEquals(
             setOf(capability),
-            proxy.executionContext.permittedInference(registry, thisDevice),
+            proxy.sessionContext.permittedInference(registry, thisDevice),
         )
     }
 

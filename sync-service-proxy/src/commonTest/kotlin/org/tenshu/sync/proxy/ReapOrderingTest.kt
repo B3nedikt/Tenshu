@@ -68,7 +68,7 @@ class ReapOrderingTest {
     private val serializer = BinarySerializer()
 
     private fun newRegistry() = TombstoneRegistry(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         wireIdFor = WireIdResolver(syncManager)::ofOrNull,
         localEventHlc = { syncManager.hlcManager.tick() },
     )
@@ -78,13 +78,13 @@ class ReapOrderingTest {
      * none, or every save and delete would reach both.
      */
     private fun restartedRegistry(): TombstoneRegistry {
-        testProxy.executionContext.proxy.observerRegistry.remove(registry)
+        testProxy.sessionContext.proxy.observerRegistry.remove(registry)
         return newRegistry()
     }
 
     private fun newProcessor(registry: TombstoneRegistry) = SyncProcessor(
         wireIdResolver = WireIdResolver(syncManager),
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = crypto,
         tombstoneRegistry = registry,
@@ -101,7 +101,7 @@ class ReapOrderingTest {
     private val holder = TombstoneEmitterHolder()
     private var registry = newRegistry().also {
         holder.emitter = emitterFor(it)
-        testProxy.executionContext.initFileService(tombstoneEmitterHolder = holder)
+        testProxy.sessionContext.initFileService(tombstoneEmitterHolder = holder)
     }
     private var processor = newProcessor(registry)
 

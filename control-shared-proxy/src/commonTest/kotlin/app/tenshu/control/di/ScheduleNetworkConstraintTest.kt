@@ -4,7 +4,7 @@ import kotlinx.coroutines.test.runTest
 import org.tenshu.calendar.proxy.registerSubscriptionRefreshSchedule
 import org.tenshu.core.Data
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -35,13 +35,13 @@ import kotlin.test.assertEquals
  */
 class ScheduleNetworkConstraintTest {
 
-    private suspend fun requirementOf(register: suspend ExecutionContext.() -> Unit): NetworkRequirement {
+    private suspend fun requirementOf(register: suspend SessionContext.() -> Unit): NetworkRequirement {
         val recorded = mutableListOf<Map<String, Data>>()
         val proxy = TestProxy(
             implementationFactoryOverride = { id, _ -> if (id == Schedule.ID) RecordingSchedule(recorded) else null },
         ).apply { schemaRegistry.registerConfig(syncServiceCommonModule) }
 
-        proxy.executionContext.register()
+        proxy.sessionContext.register()
 
         // ⚠ Anti-vacuity: every register* swallows its own failure (best-effort at proxy init), so a
         // registration that threw would otherwise read as "no constraint".
@@ -83,7 +83,7 @@ class ScheduleNetworkConstraintTest {
     ) : AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

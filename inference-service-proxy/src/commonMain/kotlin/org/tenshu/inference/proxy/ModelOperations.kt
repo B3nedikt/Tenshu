@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -36,12 +36,12 @@ import org.tenshu.inference.proxy.catalog.UnknownModelException
  * what a model costs first.
  */
 private fun unavailable(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reason: String,
     message: String,
 ): Nothing = throw TenshuException(
     ModelUnavailable.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         reason = reason,
         message = message,
     )
@@ -51,9 +51,9 @@ private fun unavailable(
  * ⚠ The two refusals keep two reasons: only one of them is about another Control, and a screen that
  * tells someone to quit a process that does not exist has sent them nowhere.
  */
-private fun storeRefused(executionContext: ExecutionContext, e: ModelStoreNotOwnedException): Nothing =
+private fun storeRefused(sessionContext: SessionContext, e: ModelStoreNotOwnedException): Nothing =
     unavailable(
-        executionContext,
+        sessionContext,
         when (e.refusal) {
             is ModelStoreRefusal.OwnedElsewhere -> ModelUnavailable.Reasons.STORE_NOT_OWNED
             is ModelStoreRefusal.LockUnavailable -> ModelUnavailable.Reasons.STORE_LOCK_UNAVAILABLE
@@ -88,7 +88,7 @@ private fun storeRefused(executionContext: ExecutionContext, e: ModelStoreNotOwn
  * button that would have worked. ⚠ Some of them deserve a reason of their own, and adding one
  * is a wire-vocabulary change that has not been made (`tech-debt.md`).
  */
-private inline fun <T> typed(executionContext: ExecutionContext, whatDidNotHappen: String, fallible: () -> T): T =
+private inline fun <T> typed(sessionContext: SessionContext, whatDidNotHappen: String, fallible: () -> T): T =
     try {
         fallible()
     } catch (e: CancellationException) {
@@ -96,15 +96,15 @@ private inline fun <T> typed(executionContext: ExecutionContext, whatDidNotHappe
     } catch (e: TenshuException) {
         throw e
     } catch (e: ModelCatalogUnavailableException) {
-        unavailable(executionContext, ModelUnavailable.Reasons.NO_CATALOG, e.message.orEmpty())
+        unavailable(sessionContext, ModelUnavailable.Reasons.NO_CATALOG, e.message.orEmpty())
     } catch (e: UnknownModelException) {
-        unavailable(executionContext, ModelUnavailable.Reasons.UNKNOWN_MODEL, e.message.orEmpty())
+        unavailable(sessionContext, ModelUnavailable.Reasons.UNKNOWN_MODEL, e.message.orEmpty())
     } catch (e: ModelIntegrityException) {
-        unavailable(executionContext, ModelUnavailable.Reasons.INTEGRITY_FAILED, e.message.orEmpty())
+        unavailable(sessionContext, ModelUnavailable.Reasons.INTEGRITY_FAILED, e.message.orEmpty())
     } catch (e: ModelStoreNotOwnedException) {
-        storeRefused(executionContext, e)
+        storeRefused(sessionContext, e)
     } catch (e: Exception) {
-        unavailable(executionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, e.message ?: whatDidNotHappen)
+        unavailable(sessionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, e.message ?: whatDidNotHappen)
     }
 
 private const val INSTALLED_NOT_READ = "The installed models could not be read."
@@ -133,7 +133,7 @@ internal class AvailableModelsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -141,14 +141,14 @@ internal class AvailableModelsImplementation(
     ): T {
         val catalog = catalogSource.load()
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 ModelUnavailable.Reasons.NO_CATALOG,
                 "No model catalog this device can trust: none published, or no signing key pinned.",
             )
 
         val rows = catalog.models.map { entry ->
             AvailableModel.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 modelId = entry.modelId,
                 // ⚠ A nameless entry is still installable; refusing one would let a missing display
                 // string cost a user their model.
@@ -181,23 +181,23 @@ internal class InstalledModelsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         // ⚠ Decided here and not inside [typed]'s lambda: `ios-on-device-inference.md` §14.18.10.
-        val held = when (val index = typed(executionContext, INSTALLED_NOT_READ) { store.read() }) {
+        val held = when (val index = typed(sessionContext, INSTALLED_NOT_READ) { store.read() }) {
             is InstalledIndex.Records -> index.models
             is InstalledIndex.NotAnIndex ->
-                unavailable(executionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, INSTALLED_NOT_AN_INDEX)
+                unavailable(sessionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, INSTALLED_NOT_AN_INDEX)
             is InstalledIndex.Unreadable ->
-                unavailable(executionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, index.why.ifBlank { INSTALLED_NOT_READ })
+                unavailable(sessionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, index.why.ifBlank { INSTALLED_NOT_READ })
         }
         val rows = held.map { installed ->
             InstalledModel.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 modelId = installed.modelId,
                 modelVersion = installed.modelVersion,
                 byteSize = installed.byteSize,
@@ -223,7 +223,7 @@ internal class DownloadModelImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -232,16 +232,16 @@ internal class DownloadModelImplementation(
         val modelId = modelIdOf(params, DownloadModel.Params.MODEL_ID)
         if (modelId.isBlank()) {
             unavailable(
-                executionContext,
+                sessionContext,
                 ModelUnavailable.Reasons.UNKNOWN_MODEL,
                 "No model id was given.",
             )
         }
 
-        val installed = typed(executionContext, "The download did not complete.") { downloader.download(modelId) }
+        val installed = typed(sessionContext, "The download did not complete.") { downloader.download(modelId) }
 
         return InstalledModel.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             modelId = installed.modelId,
             modelVersion = installed.modelVersion,
             byteSize = installed.byteSize,
@@ -283,7 +283,7 @@ internal class DeleteModelImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -291,15 +291,15 @@ internal class DeleteModelImplementation(
     ): T {
         val modelId = modelIdOf(params, DeleteModel.Params.MODEL_ID)
         // ⚠ All of it inside [typed]: the index read, the downloader's part, the removal.
-        typed(executionContext, "The model was not removed.") {
+        typed(sessionContext, "The model was not removed.") {
             if (store.installed().none { it.modelId == modelId }) {
                 // ⚠⚠ *No record* from bytes that are not an index is not *not installed*: it was
                 // NOT_INSTALLED, which the Models screen shows as "Removed" — on Android and iOS
                 // alike — over a model that may well be there. ⚠ Not [ModelStore.read]: that
                 // answers a refused store as unreadable, and this keeps its own reason.
-                if (!store.holdsAnIndex()) unavailable(executionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, INSTALLED_NOT_AN_INDEX)
+                if (!store.holdsAnIndex()) unavailable(sessionContext, ModelUnavailable.Reasons.TRANSPORT_FAILED, INSTALLED_NOT_AN_INDEX)
                 unavailable(
-                    executionContext,
+                    sessionContext,
                     ModelUnavailable.Reasons.NOT_INSTALLED,
                     "No model '$modelId' is installed on this device.",
                 )

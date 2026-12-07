@@ -12,7 +12,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.HlcStamp
@@ -72,7 +72,7 @@ class ShareReconciler internal constructor(
      * must reach the engine's `SyncObserver`, which is on this context's proxy registry, the one this
      * observer registers itself on.
      */
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val realmRegistry: RealmRegistry,
     private val files: SharedRealmFiles,
     private val publications: SharePublications,
@@ -94,7 +94,7 @@ class ShareReconciler internal constructor(
     private val maxWritesPerPass: Int = MAX_WRITES_PER_PASS,
 ) : DataObserver {
 
-    private val reclaims = RealmReclaims(executionContext)
+    private val reclaims = RealmReclaims(sessionContext)
     private val passLock = Mutex()
     private val stateLock = reentrantLock()
     private var running: Job? = null
@@ -138,7 +138,7 @@ class ShareReconciler internal constructor(
         // owner changed a shared folder from an app, and the members waited for an ingest or a
         // restart. On the proxy every save reaches it, for as long as the engine's [scope] runs.
         // Sync core: after relation maintenance, before feature policy.
-        executionContext.proxy.addStoreWideObserver(this, ObserverPhase.SYNC_CORE, scope)
+        sessionContext.proxy.addStoreWideObserver(this, ObserverPhase.SYNC_CORE, scope)
     }
 
     /** Whether the last pass over [realmId] found its shared folder gone, and so wrote nothing (§3.5). */
@@ -185,7 +185,7 @@ class ShareReconciler internal constructor(
     // ---- DataObserver: what dirties a realm ----------------------------------------------------------------------
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
-        val dataId = executionContext.getDataId(data) ?: return
+        val dataId = sessionContext.getDataId(data) ?: return
         dirty(dataId)
     }
 
@@ -225,13 +225,13 @@ class ShareReconciler internal constructor(
 
     /** Guard 4: this device's current key of [realmId] has already been retired by a rotation it is behind. */
     private fun behindRotation(realmId: String): Boolean = runCatching {
-        val membership = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        val membership = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? SharedRealmMembership ?: return true
         val keyId = sha256(membership.wrappedMasterKey.get()).toHexLower()
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                executionContext.context, RetainedRealmKey.ID, RetainedRealmKey.compositeKey(realmId, keyId),
+                sessionContext.context, RetainedRealmKey.ID, RetainedRealmKey.compositeKey(realmId, keyId),
             ),
         ) != null
     }.getOrDefault(true)
@@ -423,11 +423,11 @@ class ShareReconciler internal constructor(
             // ⚠⚠ And a new row's id must still be free: another owner device adding the same file writes the same derived
             // id, and its write (or a later rename of it) can land while this pass copies content. The next pass reads it.
             if (before == null && publications.versionOf(id) != null) return false
-            executionContext.saveData(
+            sessionContext.saveData(
                 Entity.create<SharedFile>(
-                    executionContext.context,
+                    sessionContext.context,
                     composite = SharedFile.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         realmId = realmId,
                         fileId = fileId,
                         parentFileId = parentId,
@@ -692,8 +692,8 @@ class ShareReconciler internal constructor(
     private fun placementPath(realmId: String): String? {
         // ⚠⚠ A read that fails throws: the pass fails and the realm stays dirty. Only an answered "no Placement" pauses.
         onSourceRead?.invoke(realmId)
-        val placement = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, Placement.ID, realmId),
+        val placement = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, Placement.ID, realmId),
         ) ?: return null
         val parentPath = text(placement, Placement.Field.PARENT_PATH) ?: return null
         val name = text(placement, Placement.Field.NAME)?.takeIf { it.isNotEmpty() } ?: return null
@@ -702,9 +702,9 @@ class ShareReconciler internal constructor(
 
     /** Whether the personal folder at [root]'s path is still a folder, and the same one (its `CreatedAt`). One read. */
     private fun sameFolderAt(root: PNode): Boolean {
-        val entity = executionContext.database.getData(personalId(root.path), asEntity = true) as? Entity<*> ?: return false
-        if (executionContext.schemaProvider.getSchema(entity.type.get())?.isSubtypeOf(Folder.ID) != true) return false
-        val createdAt = (executionContext.resolveProperty(entity, propertyRef(File.CreatedAt.id)) as? UnixInstant)
+        val entity = sessionContext.database.getData(personalId(root.path), asEntity = true) as? Entity<*> ?: return false
+        if (sessionContext.schemaProvider.getSchema(entity.type.get())?.isSubtypeOf(Folder.ID) != true) return false
+        val createdAt = (sessionContext.resolveProperty(entity, propertyRef(File.CreatedAt.id)) as? UnixInstant)
             ?.toEpochMilliseconds()
         if (root.createdAt != null) return createdAt == root.createdAt
         // ⚠⚠ No identity on the folder (from before `CreatedAt`): the same row, unchanged since the walk, or not the
@@ -714,22 +714,22 @@ class ShareReconciler internal constructor(
     }
 
     private fun walk(path: String): PNode? {
-        val entity = executionContext.database.getData(personalId(path), asEntity = true) as? Entity<*> ?: return null
-        val isFolder = executionContext.schemaProvider.getSchema(entity.type.get())?.isSubtypeOf(Folder.ID) == true
+        val entity = sessionContext.database.getData(personalId(path), asEntity = true) as? Entity<*> ?: return null
+        val isFolder = sessionContext.schemaProvider.getSchema(entity.type.get())?.isSubtypeOf(Folder.ID) == true
         val version = personalVersion(personalId(path))?.toStamp()
         val name = path.substringAfterLast('/')
         if (!isFolder) {
             // ⚠ Not stamped yet (an upload still running) is null; a read that fails throws, and the pass is tried again.
-            val contentId = (executionContext.resolveProperty(entity, propertyRef(File.ContentId.id)) as? TString)?.get()
+            val contentId = (sessionContext.resolveProperty(entity, propertyRef(File.ContentId.id)) as? TString)?.get()
             return PNode(path, name, isFolder = false, contentId = contentId.orEmpty(), version = version)
         }
-        val createdAt = (executionContext.resolveProperty(entity, propertyRef(File.CreatedAt.id)) as? UnixInstant)
+        val createdAt = (sessionContext.resolveProperty(entity, propertyRef(File.CreatedAt.id)) as? UnixInstant)
             ?.toEpochMilliseconds()
         val node = PNode(path, name, isFolder = true, contentId = "", version = version, createdAt = createdAt)
         // ⚠ No array stored is a folder nothing was ever added to; a read that fails throws.
-        val children = executionContext.resolveList(entity.getFieldValue<Data>(Folder.Fields.FILES)) ?: emptySequence()
+        val children = sessionContext.resolveList(entity.getFieldValue<Data>(Folder.Fields.FILES)) ?: emptySequence()
         for (child in children) {
-            val childPath = executionContext.getDataId(child)?.let { (it as? DataId.StringDataId)?.keyValue?.get() }
+            val childPath = sessionContext.getDataId(child)?.let { (it as? DataId.StringDataId)?.keyValue?.get() }
                 ?: pathOf(child)
                 ?: continue
             val childName = childPath.substringAfterLast('/')
@@ -761,15 +761,15 @@ class ShareReconciler internal constructor(
     )
 
     private fun owns(realmId: String): Boolean = runCatching {
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, OwnedRealmMaster.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, OwnedRealmMaster.ID, realmId),
         ) != null
     }.getOrDefault(false)
 
     private fun rowId(realmId: String, fileId: String): DataId =
-        DataId.StringDataId.create(executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
+        DataId.StringDataId.create(sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
 
-    private fun personalId(path: String): DataId = DataId.StringDataId.create(executionContext.context, File.ID, path)
+    private fun personalId(path: String): DataId = DataId.StringDataId.create(sessionContext.context, File.ID, path)
 
     private fun pathOf(data: Data): String? = when (data) {
         is Entity<*> -> runCatching { data.optionalFieldValue<TString>(File.Field.PATH)?.get() }.getOrNull()

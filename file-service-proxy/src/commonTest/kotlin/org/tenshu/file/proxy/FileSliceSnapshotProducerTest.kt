@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.file.Folder
 import org.tenshu.core.file.system.CreateFolder
 import org.tenshu.core.file.system.UploadFile
@@ -29,12 +29,12 @@ class FileSliceSnapshotProducerTest {
     @Test
     fun sliceKeys_walksTheWholeFolderTreeAndListsOnlyFolders() = runTest {
         val proxy = createFileProxy(backgroundScope)
-        proxy.executionContext.createFolder("/photos")
-        proxy.executionContext.createFolder("/photos/2026")
-        proxy.executionContext.createFolder("/docs")
-        proxy.executionContext.upload("/photos", "a.jpg")
+        proxy.sessionContext.createFolder("/photos")
+        proxy.sessionContext.createFolder("/photos/2026")
+        proxy.sessionContext.createFolder("/docs")
+        proxy.sessionContext.upload("/photos", "a.jpg")
 
-        val keys = producer.sliceKeys(proxy.executionContext, Folder.Fields.FILES)
+        val keys = producer.sliceKeys(proxy.sessionContext, Folder.Fields.FILES)
 
         assertTrue("/" in keys, "root is a slice")
         assertTrue("/photos" in keys)
@@ -51,7 +51,7 @@ class FileSliceSnapshotProducerTest {
         val proxy = createFileProxy(backgroundScope)
         assertEquals(
             emptyList(),
-            producer.sliceKeys(proxy.executionContext, "tenshu/timeline/moments"),
+            producer.sliceKeys(proxy.sessionContext, "tenshu/timeline/moments"),
             "a producer must never answer for a relation it does not declare",
         )
     }
@@ -59,11 +59,11 @@ class FileSliceSnapshotProducerTest {
     @Test
     fun encodeSlice_carriesEveryChildWithTheMetadataARowNeeds() = runTest {
         val proxy = createFileProxy(backgroundScope)
-        proxy.executionContext.createFolder("/photos")
-        proxy.executionContext.createFolder("/photos/2026")
-        proxy.executionContext.upload("/photos", "a.jpg", bytes = ByteArray(1234) { 7 })
+        proxy.sessionContext.createFolder("/photos")
+        proxy.sessionContext.createFolder("/photos/2026")
+        proxy.sessionContext.upload("/photos", "a.jpg", bytes = ByteArray(1234) { 7 })
 
-        val slice = producer.encodeSlice(proxy.executionContext, Folder.Fields.FILES, "/photos")
+        val slice = producer.encodeSlice(proxy.sessionContext, Folder.Fields.FILES, "/photos")
         val entries = FileSliceEntry.decode(assertNotNull(slice).entries)
 
         assertEquals(2, slice.entryCount, "entryCount must agree with what entries encodes")
@@ -94,9 +94,9 @@ class FileSliceSnapshotProducerTest {
         // empty", a null one falls back to a relation read. Conflating them would make every
         // empty folder pay the fallback.
         val proxy = createFileProxy(backgroundScope)
-        proxy.executionContext.createFolder("/empty")
+        proxy.sessionContext.createFolder("/empty")
 
-        val slice = assertNotNull(producer.encodeSlice(proxy.executionContext, Folder.Fields.FILES, "/empty"))
+        val slice = assertNotNull(producer.encodeSlice(proxy.sessionContext, Folder.Fields.FILES, "/empty"))
 
         assertEquals(0, slice.entryCount)
         assertContentEquals(emptyList(), FileSliceEntry.decode(slice.entries))
@@ -107,7 +107,7 @@ class FileSliceSnapshotProducerTest {
         // ⚠ Null, not an empty slice: "I cannot produce this" must be distinguishable from
         // "this folder is empty", or a joiner would render a deleted folder as an empty one.
         val proxy = createFileProxy(backgroundScope)
-        assertNull(producer.encodeSlice(proxy.executionContext, Folder.Fields.FILES, "/nope"))
+        assertNull(producer.encodeSlice(proxy.sessionContext, Folder.Fields.FILES, "/nope"))
     }
 
     @Test
@@ -116,11 +116,11 @@ class FileSliceSnapshotProducerTest {
         // If these ever diverge, a joiner renders a folder that silently omits files — worse
         // than no snapshot at all, and invisible without this assertion.
         val proxy = createFileProxy(backgroundScope)
-        proxy.executionContext.createFolder("/mixed")
-        repeat(5) { proxy.executionContext.upload("/mixed", "f$it.txt") }
-        proxy.executionContext.createFolder("/mixed/sub")
+        proxy.sessionContext.createFolder("/mixed")
+        repeat(5) { proxy.sessionContext.upload("/mixed", "f$it.txt") }
+        proxy.sessionContext.createFolder("/mixed/sub")
 
-        val slice = assertNotNull(producer.encodeSlice(proxy.executionContext, Folder.Fields.FILES, "/mixed"))
+        val slice = assertNotNull(producer.encodeSlice(proxy.sessionContext, Folder.Fields.FILES, "/mixed"))
         val fromSlice = FileSliceEntry.decode(slice.entries)!!.map { it.entityId }.sorted()
 
         val expected = (0 until 5).map { "/mixed/f$it.txt" } + "/mixed/sub"
@@ -135,11 +135,11 @@ class FileSliceSnapshotProducerTest {
         val proxy = createFileProxy(backgroundScope)
         assertEquals(
             listOf("/"),
-            producer.bootstrapSliceKeys(proxy.executionContext, Folder.Fields.FILES),
+            producer.bootstrapSliceKeys(proxy.sessionContext, Folder.Fields.FILES),
         )
         assertEquals(
             emptyList(),
-            producer.bootstrapSliceKeys(proxy.executionContext, "tenshu/timeline/moments"),
+            producer.bootstrapSliceKeys(proxy.sessionContext, "tenshu/timeline/moments"),
         )
     }
 
@@ -151,21 +151,21 @@ class FileSliceSnapshotProducerTest {
         // producer reads it through `resolveListField`, so an entry that failed to land in the
         // relation would simply be missing here.
         val source = createFileProxy(backgroundScope)
-        source.executionContext.createFolder("/photos")
-        source.executionContext.createFolder("/photos/2026")
-        source.executionContext.upload("/photos", "a.jpg", bytes = ByteArray(1234) { 7 })
+        source.sessionContext.createFolder("/photos")
+        source.sessionContext.createFolder("/photos/2026")
+        source.sessionContext.upload("/photos", "a.jpg", bytes = ByteArray(1234) { 7 })
         val slice = assertNotNull(
-            producer.encodeSlice(source.executionContext, Folder.Fields.FILES, "/photos")
+            producer.encodeSlice(source.sessionContext, Folder.Fields.FILES, "/photos")
         )
 
         val joiner = createFileProxy(backgroundScope)
         val created = producer.applySlice(
-            joiner.executionContext, Folder.Fields.FILES, "/photos", slice.entries, isDeleted = { false }
+            joiner.sessionContext, Folder.Fields.FILES, "/photos", slice.entries, isDeleted = { false }
         )
 
         assertEquals(3, created, "the folder itself, plus its two children")
         val rebuilt = assertNotNull(
-            producer.encodeSlice(joiner.executionContext, Folder.Fields.FILES, "/photos")
+            producer.encodeSlice(joiner.sessionContext, Folder.Fields.FILES, "/photos")
         )
         assertContentEquals(
             FileSliceEntry.decode(slice.entries)!!.map { it.entityId }.sorted(),
@@ -183,8 +183,8 @@ class FileSliceSnapshotProducerTest {
         // applying it over an existing entity would silently discard them. A stale local row is
         // the log's problem to fix; a truncated one is nobody's.
         val joiner = createFileProxy(backgroundScope)
-        joiner.executionContext.createFolder("/photos")
-        joiner.executionContext.upload("/photos", "a.jpg", bytes = ByteArray(16))
+        joiner.sessionContext.createFolder("/photos")
+        joiner.sessionContext.upload("/photos", "a.jpg", bytes = ByteArray(16))
 
         val entries = FileSliceEntry.encode(
             listOf(
@@ -203,11 +203,11 @@ class FileSliceSnapshotProducerTest {
 
         assertEquals(
             0,
-            producer.applySlice(joiner.executionContext, Folder.Fields.FILES, "/photos", entries, isDeleted = { false }),
+            producer.applySlice(joiner.sessionContext, Folder.Fields.FILES, "/photos", entries, isDeleted = { false }),
             "every row already existed, so nothing may be written",
         )
         val after = assertNotNull(
-            producer.encodeSlice(joiner.executionContext, Folder.Fields.FILES, "/photos")
+            producer.encodeSlice(joiner.sessionContext, Folder.Fields.FILES, "/photos")
         )
         val file = FileSliceEntry.decode(after.entries)!!.single()
         assertEquals(16, file.size, "the real row's size, not the snapshot's claim")
@@ -222,11 +222,11 @@ class FileSliceSnapshotProducerTest {
         assertEquals(
             0,
             producer.applySlice(
-                joiner.executionContext, Folder.Fields.FILES, "/photos", byteArrayOf(9, 9, 9), isDeleted = { false }
+                joiner.sessionContext, Folder.Fields.FILES, "/photos", byteArrayOf(9, 9, 9), isDeleted = { false }
             ),
         )
         assertNull(
-            producer.encodeSlice(joiner.executionContext, Folder.Fields.FILES, "/photos"),
+            producer.encodeSlice(joiner.sessionContext, Folder.Fields.FILES, "/photos"),
             "not even the slice's own folder may be created from bytes that did not parse",
         )
     }
@@ -237,7 +237,7 @@ class FileSliceSnapshotProducerTest {
         assertEquals(
             0,
             producer.applySlice(
-                joiner.executionContext,
+                joiner.sessionContext,
                 "tenshu/timeline/moments",
                 "2026-08",
                 FileSliceEntry.encode(emptyList()), isDeleted = { false },
@@ -245,7 +245,7 @@ class FileSliceSnapshotProducerTest {
         )
     }
 
-    private suspend fun ExecutionContext.createFolder(path: String) {
+    private suspend fun SessionContext.createFolder(path: String) {
         executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
@@ -253,7 +253,7 @@ class FileSliceSnapshotProducerTest {
         )
     }
 
-    private suspend fun ExecutionContext.upload(
+    private suspend fun SessionContext.upload(
         parent: String,
         name: String,
         bytes: ByteArray = ByteArray(16),

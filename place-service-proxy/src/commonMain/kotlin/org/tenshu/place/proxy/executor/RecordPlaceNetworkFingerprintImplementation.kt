@@ -1,7 +1,7 @@
 package org.tenshu.place.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -13,7 +13,7 @@ internal class RecordPlaceNetworkFingerprintImplementation : SyncOperationImplem
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -21,9 +21,9 @@ internal class RecordPlaceNetworkFingerprintImplementation : SyncOperationImplem
     ): T {
         val fingerprint: PlaceNetworkFingerprint = params.read(RecordPlaceNetworkFingerprint.Params.FINGERPRINT)
 
-        // `ExecutionContext.saveData` — fires the SyncObserver (outbound SyncBlock) and the generic
+        // `SessionContext.saveData` — fires the SyncObserver (outbound SyncBlock) and the generic
         // RelationMaintainer. Never `Database.saveData`, which bypasses both.
-        executionContext.saveData(fingerprint)
+        sessionContext.saveData(fingerprint)
 
         return null as T
     }

@@ -34,7 +34,7 @@ class ReclamationChildrenTest {
     fun aFolderThatWillNotLoad_reportsFailure_notAnEmptyFolder() = runTest {
         val proxy = createFileProxy()
         assertNull(
-            proxy.executionContext.reclamationChildren("/no-such-folder"),
+            proxy.sessionContext.reclamationChildren("/no-such-folder"),
             "an unreadable folder must be distinguishable from an empty one",
         )
     }
@@ -47,26 +47,26 @@ class ReclamationChildrenTest {
     @Test
     fun anEmptyFolder_isEmpty_notAFailure() = runTest {
         val proxy = createFileProxy()
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/empty".toTString()),
         )
 
-        assertEquals(emptyList(), proxy.executionContext.reclamationChildren("/empty"))
+        assertEquals(emptyList(), proxy.sessionContext.reclamationChildren("/empty"))
     }
 
     /** A folder's children are reported with their paths, so the walk can descend. */
     @Test
     fun aFolderReportsItsChildren() = runTest {
         val proxy = createFileProxy()
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/docs".toTString()),
         )
 
-        val children = proxy.executionContext.reclamationChildren("/")
+        val children = proxy.sessionContext.reclamationChildren("/")
         assertTrue(
             children?.any { it is LiveContentIds.Node.Folder && it.path == "/docs" } == true,
             "the root must report the folder that was just created; got $children",

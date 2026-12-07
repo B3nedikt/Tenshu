@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -28,7 +28,7 @@ internal class PushTombstoneImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,18 +39,18 @@ internal class PushTombstoneImplementation(
         // ⭐ CR-2 B3d: the subtree this delete removed, from B3b's persisted cascade, rides the same
         // request (`content-plane-cr2-b3-wire-spec.md` §3.2). Read from the store by `blockId`, so a
         // tombstone queued before a restart still names its descendants.
-        val cascade = TombstoneCascades(DatabaseTombstoneCascadeStore(executionContext)).holdersOf(block.blockId.get())
+        val cascade = TombstoneCascades(DatabaseTombstoneCascadeStore(sessionContext)).holdersOf(block.blockId.get())
         val identityKey = identityKeyFor(block.ownerId.get())?.takeIf { it.isNotEmpty() }
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "No realm key to authenticate tombstone ${block.blockId.get()} under",
                 )
             )
         // ⭐ EI-4 (sync-entity-identity.md §5b): the type narrows to device-or-not HERE, at drain time,
         // so a tombstone queued before the upgrade does not name its concrete type after it — and the
         // tag is computed over exactly that wire form, which exists nowhere else.
-        val result = relay.pushTombstone(TombstoneWireType.forWire(executionContext.context, block, identityKey), cascade)
+        val result = relay.pushTombstone(TombstoneWireType.forWire(sessionContext.context, block, identityKey), cascade)
         if (result is TResult.Failure<*>) {
             throw TenshuException(result.error)
         }

@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -27,7 +27,7 @@ internal class DownloadRegionImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -43,14 +43,14 @@ internal class DownloadRegionImplementation(
         // refused. This is about *starting* one.
         if (!allowMetered && meteredNetwork.isMetered()) {
             throw TenshuException(
-                MeteredNetworkRefusedError.create(executionContext.context, regionId.get()),
+                MeteredNetworkRefusedError.create(sessionContext.context, regionId.get()),
             )
         }
 
         val landed = downloader.download(regionId.get())
 
         return InstalledRegion.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             regionId = landed.regionId,
             name = landed.name,
             localPath = landed.localPath,

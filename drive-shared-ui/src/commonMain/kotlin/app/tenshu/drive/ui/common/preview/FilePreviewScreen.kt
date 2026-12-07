@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.tenshu.drive.data.formatByteSize
 import app.tenshu.drive.data.DriveErrorKeys
 import app.tenshu.drive.data.SharedFileKind
 import app.tenshu.drive.data.toFileIcon
@@ -54,6 +55,8 @@ import app.tenshu.drive.shared.resources.image_preview_more_actions
 import app.tenshu.drive.shared.resources.pdf_preview_page_indicator
 import app.tenshu.drive.shared.resources.preview_open_externally
 import app.tenshu.drive.shared.resources.preview_open_externally_failed
+import app.tenshu.drive.shared.resources.preview_fetch_progress
+import app.tenshu.drive.shared.resources.preview_still_downloading
 import app.tenshu.drive.shared.resources.preview_text_truncated
 import app.tenshu.drive.shared.resources.preview_unavailable
 import app.tenshu.drive.shared.resources.shared_file_no_preview
@@ -301,13 +304,39 @@ private fun NoViewer(state: FilePreviewUiState, canOpen: Boolean, onOpenExternal
 @Composable
 private fun LoadingView(state: FilePreviewUiState) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        if (state.totalBytes > 0L && state.bytesRead > 0L) {
-            CircularProgressIndicator(
-                progress = { (state.bytesRead.toFloat() / state.totalBytes).coerceIn(0f, 1f) },
-                modifier = Modifier.size(48.dp),
-            )
-        } else {
-            CircularProgressIndicator(Modifier.size(48.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (state.totalBytes > 0L && state.bytesRead > 0L) {
+                CircularProgressIndicator(
+                    progress = { (state.bytesRead.toFloat() / state.totalBytes).coerceIn(0f, 1f) },
+                    modifier = Modifier.size(48.dp),
+                )
+            } else {
+                CircularProgressIndicator(Modifier.size(48.dp))
+            }
+            // How far the download has got, once its size is known (drive-content-preview.md §2.2). After the same
+            // moment as the sentence below, so a file already here never flashes a figure.
+            if (state.slow && state.totalBytes > 0L) {
+                Text(
+                    stringResource(
+                        Res.string.preview_fetch_progress,
+                        formatByteSize(state.bytesRead),
+                        formatByteSize(state.totalBytes),
+                    ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+            // A load still running after a moment is a download, said as one: a bare spinner reads as a hang.
+            if (state.slow) {
+                Text(
+                    stringResource(Res.string.preview_still_downloading),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
         }
     }
 }

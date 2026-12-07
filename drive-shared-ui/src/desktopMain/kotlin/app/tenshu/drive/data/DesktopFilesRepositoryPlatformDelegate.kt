@@ -1,6 +1,7 @@
 package app.tenshu.drive.data
 
 import org.tenshu.core.ingest.TenshuDriveLocation
+import org.tenshu.core.ingest.containsOnThisMachine
 import app.tenshu.macos.MacDatalessProbe
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
@@ -23,8 +24,9 @@ import org.tenshu.file.client.fileService
 class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
 
     override fun getPlatformFileName(uriString: String): String {
-        // For desktop/tests, we assume the uriString is just the file name or a path
-        return uriString.substringAfterLast("/")
+        // On desktop the uriString is a file name or this OS's path. `File` splits on the OS's own
+        // separator: `\` is a separator on Windows, and a legal file-name character on macOS.
+        return java.io.File(uriString).name
     }
 
     /** ⚠ On desktop a "uri" is a path — the same assumption [getPlatformFileName] makes. */
@@ -70,9 +72,10 @@ class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
         }
 
     private fun isOwnDriveLocation(file: java.io.File): Boolean =
-        TenshuDriveLocation.contains(file.path) ||
+        TenshuDriveLocation.containsOnThisMachine(file.path) ||
             // `toRealPath`, not `canonicalPath`: on Windows the latter does not resolve links.
-            runCatching { TenshuDriveLocation.contains(file.toPath().toRealPath().toString()) }.getOrDefault(false)
+            runCatching { TenshuDriveLocation.containsOnThisMachine(file.toPath().toRealPath().toString()) }
+                .getOrDefault(false)
 
     override suspend fun uploadPlatformFile(
         client: TenshuClient,

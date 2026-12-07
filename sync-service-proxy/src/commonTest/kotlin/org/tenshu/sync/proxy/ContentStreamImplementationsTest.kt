@@ -10,7 +10,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.proxy.ContentStreamOpening
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.get
@@ -54,7 +54,7 @@ class ContentStreamImplementationsTest {
         ).also { it.schemaRegistry.registerConfig(syncServiceCommonModule) }
     }
 
-    private val ctx get() = testProxy.executionContext
+    private val ctx get() = testProxy.sessionContext
 
     // ---- OpenContentStream -------------------------------------------------
 
@@ -63,7 +63,7 @@ class ContentStreamImplementationsTest {
         fake.openResult = ContentStreamOpening(handle = "cs-7", totalSize = 9_001L)
 
         val handle = OpenContentStreamImplementation().execute<ContentStreamHandle>(
-            executionContext = ctx,
+            sessionContext = ctx,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -89,7 +89,7 @@ class ContentStreamImplementationsTest {
         fake.openResult = null
         assertFailsWith<TenshuException> {
             OpenContentStreamImplementation().execute<ContentStreamHandle>(
-                executionContext = ctx,
+                sessionContext = ctx,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -109,7 +109,7 @@ class ContentStreamImplementationsTest {
         fake.readResult = byteArrayOf(9, 8, 7, 6)
 
         val bytes = ReadContentRangeImplementation().execute<TByteArray>(
-            executionContext = ctx,
+            sessionContext = ctx,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -129,7 +129,7 @@ class ContentStreamImplementationsTest {
         fake.readResult = null
         assertFailsWith<TenshuException> {
             ReadContentRangeImplementation().execute<TByteArray>(
-                executionContext = ctx,
+                sessionContext = ctx,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -147,7 +147,7 @@ class ContentStreamImplementationsTest {
     @Test
     fun close_readsHandle_andDelegates() {
         val result = CloseContentStreamImplementation().execute<Data?>(
-            executionContext = ctx,
+            sessionContext = ctx,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -165,7 +165,7 @@ class ContentStreamImplementationsTest {
         val noResolver = TestProxy(schemaRegistry = createCoreTestRegistry())
             .also { it.schemaRegistry.registerConfig(syncServiceCommonModule) }
         val result = CloseContentStreamImplementation().execute<Data?>(
-            executionContext = noResolver.executionContext,
+            sessionContext = noResolver.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -190,14 +190,14 @@ private class FakeOnDemandResolution : OnDemandResolution {
     val closed = mutableListOf<String>()
 
     override suspend fun resolve(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         entityId: DataId,
         propertyId: String,
         params: TList<Data>?,
-    ): TResult<Data?> = TResult.Success.create(executionContext.context, null)
+    ): TResult<Data?> = TResult.Success.create(sessionContext.context, null)
 
     override suspend fun openContentStream(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         entityId: DataId,
         propertyId: String,
     ): ContentStreamOpening? {

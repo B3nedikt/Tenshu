@@ -48,7 +48,7 @@ class ShareSchemaTest {
             composite = share,
         )
 
-        val dataId = p.executionContext.getDataId(entity)
+        val dataId = p.sessionContext.getDataId(entity)
 
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(Share.ID, dataId.type.get())

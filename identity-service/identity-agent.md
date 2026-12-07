@@ -89,7 +89,7 @@ the accident of English pluralisation.
   (local or sync-arriving) save by the generic maintainer — no bespoke write path per relation.
 * **DTOs & ROs**: standard `-common` / `-client` / `-proxy` separation. The proxy module holds only
   the three `Get*Implementation` executors plus the `identityProxyImplementationFactory(id)` and
-  `ExecutionContext.initIdentityService()` functions (⚠ lowercase functions; the file names are
+  `SessionContext.initIdentityService()` functions (⚠ lowercase functions; the file names are
   `IdentityProxyImplementationFactory.kt` / `IdentityProxyInitialization.kt`).
 * **Schema version**: `service(id, version = 2)`. v2 added `Device.admissionPublicKey` — optional
   and appended **last**, so v1 rows parse unchanged and the registered migration keeps a v1 store

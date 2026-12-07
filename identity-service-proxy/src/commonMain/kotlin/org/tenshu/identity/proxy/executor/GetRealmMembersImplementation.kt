@@ -3,7 +3,7 @@ package org.tenshu.identity.proxy.executor
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -31,7 +31,7 @@ internal class GetRealmMembersImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -41,13 +41,13 @@ internal class GetRealmMembersImplementation : AsyncOperationImplementation {
             ?: error("GetRealmMembers requires realmId")
         // Derived from the relation's declared spec — reader and writer can no
         // longer disagree about `isEntity` / `elementSchemaId` (§9.2 / D4).
-        val membersRef = executionContext.relationReference(IdentityService.Relations.MEMBERS)
-        val members = executionContext.getArrayData(membersRef)?.toList().orEmpty()
+        val membersRef = sessionContext.relationReference(IdentityService.Relations.MEMBERS)
+        val members = sessionContext.getArrayData(membersRef)?.toList().orEmpty()
             .filter { (it as? Member)?.realmId?.get() == realmId }
-        val vouched = vouchedMemberIds(executionContext, realmId)
+        val vouched = vouchedMemberIds(sessionContext, realmId)
         // MR-3: and the row itself must be the owner's — signed by the realm master (`MemberRowAttestation`),
         // so a member can neither rename another nor plant a row for someone granted.
-        val verify = Ed25519SignatureVerifier(executionContext.context.syncCryptoManager()::verifyEd25519)
+        val verify = Ed25519SignatureVerifier(sessionContext.context.syncCryptoManager()::verifyEd25519)
         return SimpleTList(
             members.filter { (it as Member).memberId.get() in vouched && MemberRowAttestation.isValid(it, verify) },
         ) as T
@@ -65,22 +65,22 @@ internal class GetRealmMembersImplementation : AsyncOperationImplementation {
      * The owner is proven by any valid record's signer (records are master-signed), or — before this realm
      * has any record — by this device holding the realm master itself.
      */
-    private fun vouchedMemberIds(executionContext: ExecutionContext, realmId: String): Set<String> {
-        val verify = Ed25519SignatureVerifier(executionContext.context.syncCryptoManager()::verifyEd25519)
-        val records = executionContext
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.MEMBERSHIP_RECORDS))
+    private fun vouchedMemberIds(sessionContext: SessionContext, realmId: String): Set<String> {
+        val verify = Ed25519SignatureVerifier(sessionContext.context.syncCryptoManager()::verifyEd25519)
+        val records = sessionContext
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.MEMBERSHIP_RECORDS))
             ?.toList().orEmpty()
             .mapNotNull { it as? MembershipRecord }
             .filter { it.realmId.get() == realmId }
             .mapNotNull { MembershipRecordVerifier.fromRow(it) }
         val owner = MembershipRecordVerifier.ownerMemberId(realmId, records, verify)
-            ?: heldMasterMemberId(executionContext, realmId)
+            ?: heldMasterMemberId(sessionContext, realmId)
         return MembershipRecordVerifier.members(realmId, records, verify).keys + listOfNotNull(owner)
     }
 
-    private fun heldMasterMemberId(executionContext: ExecutionContext, realmId: String): String? {
-        val owned = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, OwnedRealmMaster.ID, realmId),
+    private fun heldMasterMemberId(sessionContext: SessionContext, realmId: String): String? {
+        val owned = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, OwnedRealmMaster.ID, realmId),
         ) as? OwnedRealmMaster ?: return null
         val masterPub = owned.masterPublicKey.get()
         // Only a master that really is this realm's — the row is synced, so check the binding.

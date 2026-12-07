@@ -10,7 +10,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.UnixInstantDto
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.readOrderedWindow
 import org.tenshu.core.common.relation.relationReference
@@ -68,7 +68,7 @@ import kotlin.time.Clock
  */
 @OptIn(ExperimentalAtomicApi::class)
 class PlaceRoleInferencePass(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     /**
      * How many recent moments to read. Bounds the *cost* of the pass — it is **not** what bounds
      * recency; see [maxAgeDays] for that.
@@ -143,7 +143,7 @@ class PlaceRoleInferencePass(
      */
     private fun scheduleInference() {
         if (!pendingFlush.compareAndSet(expectedValue = false, newValue = true)) return
-        executionContext.sessionScope.launch {
+        sessionContext.sessionScope.launch {
             delay(COALESCE_MS)
             // ⚠ Cleared BEFORE the work, so a visit arriving during a run arms the next flush.
             pendingFlush.store(false)
@@ -190,9 +190,9 @@ class PlaceRoleInferencePass(
             // place the user ever visited would eventually carry one.
             if (current == null && role == PlaceRoles.NONE) return@forEach
 
-            executionContext.saveData(
+            sessionContext.saveData(
                 PlaceRole.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     placeId = placeId,
                     role = role,
                     roleSource = RoleSource.INFERRED,
@@ -210,8 +210,8 @@ class PlaceRoleInferencePass(
      * zero downstream.
      */
     private fun readRecentVisits(): List<PlaceRoleDetector.VisitDwell> =
-        executionContext.readOrderedWindow(
-            reference = executionContext.relationReference(TimelineService.Relations.MOMENTS),
+        sessionContext.readOrderedWindow(
+            reference = sessionContext.relationReference(TimelineService.Relations.MOMENTS),
             orderByFieldId = Moment.Fields.TIMESTAMP,
             limit = windowSize,
             descending = true,
@@ -272,8 +272,8 @@ class PlaceRoleInferencePass(
      * the same way), rather than mistaking "cannot read" for "no user has answered".
      */
     private fun readExistingRoles(): Map<String, StoredRole> = runCatching {
-        executionContext.database
-            .getArrayData(executionContext.relationReference(PlaceService.Relations.ROLES))
+        sessionContext.database
+            .getArrayData(sessionContext.relationReference(PlaceService.Relations.ROLES))
             ?.toList()
             .orEmpty()
             .mapNotNull { row ->

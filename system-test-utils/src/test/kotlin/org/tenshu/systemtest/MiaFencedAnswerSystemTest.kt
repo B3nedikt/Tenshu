@@ -64,7 +64,7 @@ class MiaFencedAnswerSystemTest {
      * half, Mia reading the row through the real client and proxy.
      */
     private fun Fixture.fence() {
-        val execution = phone.executionContext
+        val execution = phone.sessionContext
         val context = execution.context
         val status = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(

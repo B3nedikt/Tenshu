@@ -28,7 +28,7 @@ for conventions on defining Request Objects (ROs).
 
 * **Granular Invalidation**: `TenshuPagingSource` (in **`:core-paging`**, not `:core-client`)
   should open a specific reactive `flow()` for each requested page range (`drop(n).take(m)`).
-* **Proxy Efficiency**: The `ExecutionContext` on the proxy side is responsible for diffing and only
+* **Proxy Efficiency**: The `SessionContext` on the proxy side is responsible for diffing and only
   emitting if that specific range changes.
 * **Lifecycle**: `PagingSource` manages its own `CoroutineScope`. Use `registerInvalidatedCallback`
   to cancel background jobs immediately.

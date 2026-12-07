@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.getDataIdHash
@@ -54,7 +54,7 @@ import org.tenshu.sync.SyncService
  * single-sourced with G1 rather than being restated here.
  */
 class RetiredBlockSweeper internal constructor(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val realmRegistry: RealmRegistry?,
     private val objectStore: ObjectStore?,
     /** Rows examined per pass; overridable so tests can exercise a budgeted stop cheaply. */
@@ -91,7 +91,7 @@ class RetiredBlockSweeper internal constructor(
         // other row access: `SqliteObjectStore`'s row cache is an access-ordered map that every
         // `get` restructures, and this runs on the sync tick beside locked writers. (The page scan
         // needs no lock here — each store serialises its own scan.)
-        val from = cursor ?: executionContext.database.transaction { store.loadRetiredBlockSweepCursor() }?.also {
+        val from = cursor ?: sessionContext.database.transaction { store.loadRetiredBlockSweepCursor() }?.also {
             // ⚠⚠ A device that already finished must never scan again — that is the entire point
             // of persisting this. Recomputing it per process is what made a swept store pay a
             // full read of every row at every launch.
@@ -130,14 +130,14 @@ class RetiredBlockSweeper internal constructor(
                 ?.value
                 ?: return@forEach
             val dataId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncBlock.ID,
                 keyValue = blockId,
             )
             // Re-read through the ordinary path so the delete sees exactly what a live caller
             // would — and so `deleteRetiredBlock` can walk the schema for owned children.
-            val block = executionContext.database.getData(dataId) ?: return@forEach
-            executionContext.deleteRetiredBlock(block)
+            val block = sessionContext.database.getData(dataId) ?: return@forEach
+            sessionContext.deleteRetiredBlock(block)
             deleted++
         }
 
@@ -157,7 +157,7 @@ class RetiredBlockSweeper internal constructor(
             page.nextCursor
         }
         // ⚠ Under the lock for the same reason as the load in [sweepOnce].
-        executionContext.database.transaction { store.storeRetiredBlockSweepCursor(next) }
+        sessionContext.database.transaction { store.storeRetiredBlockSweepCursor(next) }
     }
 
     /**
@@ -192,7 +192,7 @@ class RetiredBlockSweeper internal constructor(
         // read the old queue and delete an unsent write.
         // Only these few rows, never the page's scan or deletes, so the lock is held for a handful
         // of reads.
-        return executionContext.database.transaction { keepSetUnderLock(refs, store) }
+        return sessionContext.database.transaction { keepSetUnderLock(refs, store) }
     }
 
     /** [queuedBlockHashes]'s reads; ⚠ the caller holds the DatabaseLock. */
@@ -213,7 +213,7 @@ class RetiredBlockSweeper internal constructor(
 
     private fun personalQueue(relationId: String) = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SyncBlock.ID,
             relationId = relationId,
         ),
@@ -227,7 +227,7 @@ class RetiredBlockSweeper internal constructor(
      * to decide.
      */
     private fun blockIdFieldIndex(): Int? {
-        val schema = executionContext.schemaProvider.getSchema(SyncBlock.ID) as? CompositeSchema
+        val schema = sessionContext.schemaProvider.getSchema(SyncBlock.ID) as? CompositeSchema
             ?: return null
         val index = schema.values.toList()
             .indexOfFirst { field: Field -> field.id.get() == SyncBlock.Fields.BLOCK_ID }

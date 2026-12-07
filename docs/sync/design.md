@@ -426,7 +426,7 @@ for each row of each Syncable type, paged by hash, read again under the lock:
   marker above T; the recorded tombstone stays, so the row's own older block, served again, is
   refused by the merge-time short-circuit.
 - ⚠⚠ **The stamp must be the last write, and a save is not atomic with its record.**
-  `ExecutionContext.saveData` writes the row, releases the lock, and only then tells its
+  `SessionContext.saveData` writes the row, releases the lock, and only then tells its
   observers, so for a moment the row is new while its stamp and index entry are old.
   `TombstoneRegistry` therefore marks a row in the pre-write hook of every session
   (`prepareSave`) and clears the mark in the transaction that records the save; the pass reads

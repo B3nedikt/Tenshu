@@ -42,7 +42,7 @@ internal class SelectImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -57,7 +57,7 @@ internal class SelectImplementation : SyncOperationImplementation {
         val selectorList = selectors.toList()
 
         return when (caller) {
-            is Maybe<*> -> selectFromMaybe(executionContext, caller, selectorList) as T
+            is Maybe<*> -> selectFromMaybe(sessionContext, caller, selectorList) as T
 
             // Entity caller: project the wrapped composite in place, return
             // a new Entity carrying the same id with the projected
@@ -65,36 +65,36 @@ internal class SelectImplementation : SyncOperationImplementation {
             // funnel this through `resolveList` (Entity isn't a list →
             // returns null → empty TList), losing the value entirely;
             // dispatch explicitly here. See chain-DSL redesign §2.2 follow-up.
-            is Entity<*> -> selectItem(executionContext, caller as Data, selectorList) as T
+            is Entity<*> -> selectItem(sessionContext, caller as Data, selectorList) as T
 
             else -> {
-                val sequence = executionContext.resolveList(caller)
-                    ?: return emptyList<Data>().toTList(executionContext.context) as T
+                val sequence = sessionContext.resolveList(caller)
+                    ?: return emptyList<Data>().toTList(sessionContext.context) as T
 
                 sequence.map { item ->
-                    selectItem(executionContext, item, selectorList)
-                }.toList().toTList(executionContext.context) as T
+                    selectItem(sessionContext, item, selectorList)
+                }.toList().toTList(sessionContext.context) as T
             }
         }
     }
 
     private fun <T : Data> selectFromMaybe(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         caller: Maybe<*>,
         selectors: List<Selector<T>>
     ): Maybe<Data> {
         return when (caller) {
             is Maybe.Some<*> -> {
-                val item = selectItem(executionContext, caller.value as Data, selectors)
-                Maybe.Some.create(executionContext.context, item)
+                val item = selectItem(sessionContext, caller.value as Data, selectors)
+                Maybe.Some.create(sessionContext.context, item)
             }
 
-            else -> Maybe.Empty.create(executionContext.context)
+            else -> Maybe.Empty.create(sessionContext.context)
         }
     }
 
     private fun <T : Data> selectItem(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         item: Data,
         selectors: List<Selector<T>>
     ): Data {
@@ -114,7 +114,7 @@ internal class SelectImplementation : SyncOperationImplementation {
         val propertySelectors = selectors.filterIsInstance<Selector.PropertySelector<*>>()
         val propertyValues: List<Data?> =
             if (propertySelectors.isEmpty()) emptyList()
-            else executionContext.resolveProperties(item, propertySelectors.map { it.propertyReference })
+            else sessionContext.resolveProperties(item, propertySelectors.map { it.propertyReference })
         // Consumed in selector order below — the order [propertySelectors] was built in.
         var nextPropertyValue = 0
 
@@ -143,10 +143,10 @@ internal class SelectImplementation : SyncOperationImplementation {
                     if (value != null) {
                         if (value is ArrayDatabaseReference) {
                             // Only resolve database references if we need to
-                            val nestedArray = executionContext.resolveList(value)
+                            val nestedArray = sessionContext.resolveList(value)
                             if (nestedArray != null) {
                                 fields[fieldRef] =
-                                    nestedArray.toList().toTList(executionContext.context)
+                                    nestedArray.toList().toTList(sessionContext.context)
                             } else {
                                 fields[fieldRef] = value
                             }
@@ -155,7 +155,7 @@ internal class SelectImplementation : SyncOperationImplementation {
                             // materialise it now. A field left out of the
                             // projection keeps its deferred reference unread —
                             // that is the over-fetch the lazy seam removes.
-                            executionContext.getComposite(value)?.let { fields[fieldRef] = it }
+                            sessionContext.getComposite(value)?.let { fields[fieldRef] = it }
                         } else {
                             fields[fieldRef] = value
                         }
@@ -169,7 +169,7 @@ internal class SelectImplementation : SyncOperationImplementation {
                         val nestedSelectors = selector.nested
                         properties[propRef.get()] = when {
                             nestedSelectors != null ->
-                                applyNested(executionContext, value, nestedSelectors.toList())
+                                applyNested(sessionContext, value, nestedSelectors.toList())
 
                             // A bare array-valued relation (an `entityRelation`,
                             // e.g. `relations(File.FileHistory)` with no nested block)
@@ -177,8 +177,8 @@ internal class SelectImplementation : SyncOperationImplementation {
                             // mirroring the `FieldSelector` arm for list fields. With a
                             // nested block `applyNested` already does this per element.
                             value is ArrayDatabaseReference ->
-                                executionContext.resolveList(value)
-                                    ?.toList()?.toTList(executionContext.context)
+                                sessionContext.resolveList(value)
+                                    ?.toList()?.toTList(sessionContext.context)
                                     ?: value
 
                             else -> value
@@ -195,7 +195,7 @@ internal class SelectImplementation : SyncOperationImplementation {
                     // skipped. Without this guard the relation's chain would
                     // evaluate against a receiver that lacks its fields and
                     // throw, failing the whole projection.
-                    if (!dynamicRelationAppliesTo(executionContext, item, dynRef.get())) {
+                    if (!dynamicRelationAppliesTo(sessionContext, item, dynRef.get())) {
                         continue
                     }
                     // Deferred resolution (`core-deferred-properties.md`): the
@@ -206,12 +206,12 @@ internal class SelectImplementation : SyncOperationImplementation {
                     // means. Rows without a stable DataId have nothing to patch
                     // against and fall through to inline resolution.
                     val isDeferred = selector.deferred?.get()
-                        ?: relationDeferredByDefault(executionContext, dynRef.get())
+                        ?: relationDeferredByDefault(sessionContext, dynRef.get())
                     if (isDeferred) {
-                        val entityId = executionContext.getDataId(item)
+                        val entityId = sessionContext.getDataId(item)
                         if (entityId != null) {
                             properties[dynRef.get()] = PendingDeferredProperty.create(
-                                context = executionContext.context,
+                                context = sessionContext.context,
                                 entityId = entityId,
                                 propertyId = dynRef.get(),
                                 params = selector.params
@@ -219,7 +219,7 @@ internal class SelectImplementation : SyncOperationImplementation {
                             continue
                         }
                     }
-                    val value = executionContext.resolveProperty(item, dynRef, selector.params)
+                    val value = sessionContext.resolveProperty(item, dynRef, selector.params)
                     if (value != null) {
                         properties[dynRef.get()] = value
                     } else {
@@ -228,7 +228,7 @@ internal class SelectImplementation : SyncOperationImplementation {
                         // stable id, record a [PendingOnDemandProperty] so the
                         // terminal can fetch the bytes — see class docs.
                         val pending = buildPendingMarker(
-                            executionContext = executionContext,
+                            sessionContext = sessionContext,
                             item = item,
                             dynRef = dynRef,
                             params = selector.params
@@ -242,7 +242,7 @@ internal class SelectImplementation : SyncOperationImplementation {
         }
 
         val type = (item as? Entity<*>)?.type?.get() ?: item.id
-        return executionContext.context.dataFactory().createEntity<Composite>(
+        return sessionContext.context.dataFactory().createEntity<Composite>(
             type = type,
             fields = fields,
             relations = properties
@@ -259,34 +259,34 @@ internal class SelectImplementation : SyncOperationImplementation {
      */
     @Suppress("UNCHECKED_CAST")
     private fun applyNested(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         value: Data,
         nested: List<Selector<*>>,
     ): Data {
-        val elements = executionContext.resolveList(value)
+        val elements = sessionContext.resolveList(value)
         return if (elements != null) {
             elements
-                .map { selectItem(executionContext, it, nested as List<Selector<Data>>) }
+                .map { selectItem(sessionContext, it, nested as List<Selector<Data>>) }
                 .toList()
-                .toTList(executionContext.context)
+                .toTList(sessionContext.context)
         } else {
-            selectItem(executionContext, value, nested as List<Selector<Data>>)
+            selectItem(sessionContext, value, nested as List<Selector<Data>>)
         }
     }
 
     private fun buildPendingMarker(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         item: Data,
         dynRef: org.tenshu.core.reference.DynamicPropertyTypeReference,
         params: TList<Data>?
     ): PendingOnDemandProperty? {
         val relationId = dynRef.get()
-        val relationSchema = executionContext.context.schemaProvider()
+        val relationSchema = sessionContext.context.schemaProvider()
             .getSchema(relationId) as? CompositeSchema ?: return null
 
         val syncable = relationSchema.traits.toList()
             .firstNotNullOfOrNull { trait ->
-                executionContext.traitResolver.getTrait<Syncable>(
+                sessionContext.traitResolver.getTrait<Syncable>(
                     typeId = relationId,
                     traitId = Syncable.ID
                 )
@@ -294,9 +294,9 @@ internal class SelectImplementation : SyncOperationImplementation {
 
         if (syncable.strategy != SyncStrategy.OnDemand) return null
 
-        val entityId = executionContext.getDataId(item) ?: return null
+        val entityId = sessionContext.getDataId(item) ?: return null
         return PendingOnDemandProperty.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             entityId = entityId,
             propertyId = relationId,
             params = params
@@ -311,9 +311,9 @@ internal class SelectImplementation : SyncOperationImplementation {
      * wire-deserialised copy).
      */
     private fun relationDeferredByDefault(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relationId: String,
-    ): Boolean = (executionContext.context.schemaProvider().getSchema(relationId)
+    ): Boolean = (sessionContext.context.schemaProvider().getSchema(relationId)
             as? org.tenshu.core.schema.RelationSchema.DynamicPropertyRelationSchema)
         ?.deferredByDefault ?: false
 
@@ -324,12 +324,12 @@ internal class SelectImplementation : SyncOperationImplementation {
      * inherited relations, e.g. `File.Preview` on a `Folder` row).
      */
     private fun dynamicRelationAppliesTo(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         item: Data,
         relationId: String,
     ): Boolean {
         val typeId = (item as? Entity<*>)?.type?.get() ?: item.id
-        val provider = executionContext.context.schemaProvider()
+        val provider = sessionContext.context.schemaProvider()
         var schema = provider.getSchema(typeId)
         while (schema != null) {
             if (provider.getServiceRelation(listOf(schema.id.get(), relationId)) != null) {

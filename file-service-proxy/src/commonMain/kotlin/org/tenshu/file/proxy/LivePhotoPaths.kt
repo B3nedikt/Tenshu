@@ -1,6 +1,6 @@
 package org.tenshu.file.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
 import org.tenshu.core.file.isTrashedPath
@@ -32,7 +32,7 @@ import org.tenshu.core.file.isTrashedPath
  * drops nothing that pass. ⚠ Asked once per call, after the per-path reads, so a store that goes
  * away mid-chunk is caught too.
  */
-fun ExecutionContext.livePathsAmong(paths: Collection<String>): Set<String> {
+fun SessionContext.livePathsAmong(paths: Collection<String>): Set<String> {
     if (paths.isEmpty()) return emptySet()
     val live = paths.filterTo(LinkedHashSet()) { path ->
         !isTrashedPath(path) &&

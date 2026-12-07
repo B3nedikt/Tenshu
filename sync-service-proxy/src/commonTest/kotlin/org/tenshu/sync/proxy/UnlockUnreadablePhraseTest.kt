@@ -113,7 +113,7 @@ class UnlockUnreadablePhraseTest {
 
     private fun unlock(impl: UnlockLocalImplementation, passphrase: String): Data? =
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,

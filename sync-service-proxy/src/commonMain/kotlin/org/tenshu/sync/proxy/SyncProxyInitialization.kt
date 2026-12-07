@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.tenshu.core.common.proxy.BackgroundLiveness
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -133,7 +133,7 @@ class SyncProxyComponents(
  * peer's row always wins), and no tombstone names this device (a revoked device must not resurrect
  * itself). Idempotent; returns `true` only when a row was written.
  */
-fun ExecutionContext.reconcileOwnDeviceRow(
+fun SessionContext.reconcileOwnDeviceRow(
     syncManager: SyncManager,
     tombstoneRegistry: TombstoneRegistry,
     /** EI-1: the same resolver the registry was keyed with — see the probe below. */
@@ -177,12 +177,12 @@ fun ExecutionContext.reconcileOwnDeviceRow(
     return true
 }
 
-fun ExecutionContext.initSyncService(
+fun SessionContext.initSyncService(
     syncManager: SyncManager,
     cryptoManager: SyncCryptoManager,
     mergerRegistry: SemanticMergerRegistry = SemanticMergerRegistry(),
     /**
-     * Scope for the per-session work. Defaults to the receiver's [ExecutionContext.sessionScope], so
+     * Scope for the per-session work. Defaults to the receiver's [SessionContext.sessionScope], so
      * the `sessionScope.cancel()` that `ClientRegistry` issues on unregister / shutdown cancels it
      * too — a detached scope left loops ticking after teardown. JS passes its `serviceScope`.
      */
@@ -363,9 +363,9 @@ fun ExecutionContext.initSyncService(
      * context's own registry, which is right when the building session is also the one an app
      * streams through.
      *
-     * ⚠ A host that mints a system session must pass the sum over its client sessions
-     * (`ClientRegistry.clientStreamCount`): the runtime is built on the system context, which no
-     * app streams through, so its own count stays at zero and the fast interval is never taken.
+     * ⚠ Every host passes the sum over its client sessions (`ClientRegistry.clientStreamCount`):
+     * the runtime is built on the proxy caller, which no app streams through, so its own count
+     * stays at zero and the fast interval is never taken.
      */
     activeStreamCount: StateFlow<Int>? = null,
 ): SyncProxyComponents {
@@ -388,8 +388,8 @@ fun ExecutionContext.initSyncService(
             return existing.components.copyForSession(sessionEmitter)
         }
 
-        // ⚠⚠ Throws unless this context may build: it owns the process's work, and a runtime
-        // already published is dead and was built on a system session since torn down.
+        // ⚠⚠ Throws unless this context may build: nothing is published, or what is published is dead
+        // and the proxy caller built it (a failed attempt at the proxy's initialisation).
         engineHolder?.checkMayBuild(this)
 
         // Realm schema epoch max-merge (`core-schema-evolution.md` §7.1). ⚠ Registered HERE, the one
@@ -398,8 +398,8 @@ fun ExecutionContext.initSyncService(
         mergerRegistry.register(RealmSchemaEpochMerger())
 
         // The runtime's loops and its observer's emit consumer share one scope: the building
-        // session's, which on a host that mints a system session is that session's and ends only
-        // with the proxy graph. JS passes its runtime's service scope as [coroutineScope].
+        // context's, which for the proxy caller is the proxy's and ends only with the proxy graph
+        // (or with a failed attempt at its initialisation).
         val runtimeScope = coroutineScope ?: sessionScope
 
         // EI-1 (`sync-entity-identity.md`): filled in below, once `realmRegistry` exists.
@@ -418,7 +418,7 @@ fun ExecutionContext.initSyncService(
         var realmRegistryRef: RealmRegistry? = null
         val wireIds = WireIdResolver(syncManager) { realmRegistryRef }
         val tombstoneRegistry = TombstoneRegistry(
-            executionContext = this,
+            sessionContext = this,
             // ⚠⚠ The reverse index resolves hashes that ARRIVED from the relay, so it must be keyed by
             // the same name the wire uses. Without this the registry falls back to the local
             // hash and every inbound tombstone misses — silently. `WireIdWiringTest` pins it.
@@ -439,18 +439,18 @@ fun ExecutionContext.initSyncService(
 
         // HLC-piggyback divergence tracker (`sync-backend-relay-plan.md` §5.1). A public key still
         // missing because the peer's `Device` row has not synced yet is transient, not a warning.
-        val executionContext = this
+        val sessionContext = this
         val divergenceTracker = HlcDivergenceTracker(
             cryptoManager = cryptoManager,
             publicKeyLookup = { deviceId ->
                 val deviceDataId = DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = Device.ID,
                     keyValue = deviceId
                 )
-                (executionContext.database.getData(deviceDataId) as? Device)?.publicKey?.get()
+                (sessionContext.database.getData(deviceDataId) as? Device)?.publicKey?.get()
             },
-            isRemoved = DeviceRecords(executionContext, syncManager, cryptoManager)::isRemoved,
+            isRemoved = DeviceRecords(sessionContext, syncManager, cryptoManager)::isRemoved,
             nowMs = nowMs,
         )
         @Suppress("UNCHECKED_CAST")
@@ -476,7 +476,7 @@ fun ExecutionContext.initSyncService(
         val contentRepairHolder = ContentRepairHolder()
 
         val syncProcessor = SyncProcessor(
-            executionContext = this,
+            sessionContext = this,
             syncManager = syncManager,
             wireIdResolver = wireIds,
             cryptoManager = cryptoManager,
@@ -524,7 +524,7 @@ fun ExecutionContext.initSyncService(
                         null
                     }
                 SyncProcessor(
-                    executionContext = this,
+                    sessionContext = this,
                     syncManager = syncManager,
                     wireIdResolver = wireIds,
                     cryptoManager = cryptoManager,
@@ -536,12 +536,12 @@ fun ExecutionContext.initSyncService(
                     realmRetiredKeys = realm.retiredKeys,
                     // ⚠⚠ The runtime's clock, the one `SyncObserver` stamps this realm's blocks with
                     // (T-GR-05): one clock per realm, so emit sees what ingest saw.
-                    realmHlcManager = realmClock ?: HLCManager(realm.deviceId, executionContext.context),
+                    realmHlcManager = realmClock ?: HLCManager(realm.deviceId, sessionContext.context),
                     // GR-7: a block no key opens may mean a re-key never reached us — ask for the current key.
                     onUnopenableBlock = { at -> realmRegistryRef?.keyRequests?.markBehind(realm.ownerId, at) },
                 )
             },
-            clockFactory = { realm -> HLCManager(realm.deviceId, executionContext.context) },
+            clockFactory = { realm -> HLCManager(realm.deviceId, sessionContext.context) },
             // ⚠ D10: the per-realm relay, for owners and members alike (no personal-key fallback).
             relayFactory = grantedRelayFactory,
             contentBlobStoreFactory = sharedRealmContentBlobStoreFactory,
@@ -671,7 +671,7 @@ fun ExecutionContext.initSyncService(
             val walkRegistry = schemaProvider as? org.tenshu.core.common.proxy.SchemaRegistry
             if (objectStore != null && walkRegistry != null) {
                 SchemaDrivenContentWalk(
-                    executionContext = this,
+                    sessionContext = this,
                     objectStore = objectStore,
                     mapper = org.tenshu.core.common.proxy.db.DbEntryMapper(
                         context,
@@ -732,7 +732,7 @@ fun ExecutionContext.initSyncService(
         }
 
         val scheduler = SyncScheduler(
-            executionContext = this,
+            sessionContext = this,
             syncManager = syncManager,
             syncProcessor = syncProcessor,
             cryptoManager = cryptoManager,
@@ -754,7 +754,7 @@ fun ExecutionContext.initSyncService(
             // G3: the sweeper refuses on a store that cannot enumerate, or when the registry cannot
             // prove which blocks are still queued.
             retiredBlockSweeper = RetiredBlockSweeper(
-                executionContext = this,
+                sessionContext = this,
                 realmRegistry = realmRegistry,
                 objectStore = objectStore,
             ),
@@ -788,7 +788,7 @@ fun ExecutionContext.initSyncService(
                 // A cold start into the lock screen had no realm to publish under at init.
                 runCatching {
                     val deviceId = syncManager.currentRealmContext()?.deviceId.orEmpty()
-                    DeviceHardwarePublisher(executionContext).publishIfChanged(deviceId)
+                    DeviceHardwarePublisher(sessionContext).publishIfChanged(deviceId)
                 }.onFailure { println("SyncProxy -> device hardware publish failed on unlock: $it") }
                 // ⚠⚠ And rekey markers, for the same reason. `resumeIncompleteMigrations` runs once at
                 // init, so a cold start into the lock screen attempts it with no realm: the old row is
@@ -802,7 +802,7 @@ fun ExecutionContext.initSyncService(
                     // ⚠⚠ The OWED journal only. Phase 1 deletes unconditionally, and its safety rests
                     // on running before anything could recreate the retired path — true at proxy init,
                     // false here, after arbitrary user activity during the lock.
-                    val resumed = DataIdMigrator(executionContext, syncObserver).resumeOwedTombstones()
+                    val resumed = DataIdMigrator(sessionContext, syncObserver).resumeOwedTombstones()
                     if (resumed > 0) println("SyncProxy -> resumed $resumed rekey migration(s) on unlock")
                 }.onFailure { println("SyncProxy -> rekey-migration resume failed on unlock: $it") }
                 true
@@ -856,7 +856,7 @@ fun ExecutionContext.initSyncService(
         // `core-background-processing.md` §3.2(b): the in-process `ScheduleService` registry drain — its own loop,
         // not a `SyncScheduler` repurpose.
         val scheduleDrainLoop = ScheduleDrainLoop(
-            executionContext = this,
+            sessionContext = this,
             coroutineScope = runtimeScope,
             platformScheduler = platformScheduler,
         )
@@ -890,6 +890,29 @@ fun ExecutionContext.initSyncService(
 }
 
 /**
+ * This session's part in its proxy's sync engine (`core-session-proxy-context.md` SC-D4, SC-D6): the
+ * session hook of every host calls it, once per session, after the proxy's initialisation built the
+ * engine on the proxy caller. The part holds this session's emit queue (its consumer on this
+ * session's scope), its held saves and its task lanes; everything else of the engine is the proxy's.
+ *
+ * The engine is found as the one `SyncObserver` on this context's proxy registry, so a host needs no
+ * holder for it. Returns `false`, attaching nothing, when there is none: the proxy's initialisation
+ * met a fenced store and built no engine (the store refuses every write for good, so there is nothing
+ * to seal), or a host that runs no sync. A context with no [SessionContext.session] (the proxy
+ * caller, a context built outside a registry) has no part: its saves are the engine part's.
+ */
+fun SessionContext.attachToSyncEngine(): Boolean {
+    val session = session ?: return false
+    val observer = proxy.observerRegistry.snapshot().filterIsInstance<SyncObserver>().singleOrNull()
+    if (observer == null) {
+        println("SyncProxy -> session '$clientId' has no sync engine to attach to on ${proxyName(proxy)}; its saves are not sealed")
+        return false
+    }
+    observer.attachSession(session, sessionScope)
+    return true
+}
+
+/**
  * A later session's part in the engine it reuses (`core-session-proxy-context.md` SC-D4), returned
  * as the emitter its operations wait on and open task lanes on.
  *
@@ -906,7 +929,7 @@ fun ExecutionContext.initSyncService(
  * never reaches this path. A host that one day shares an engine across proxies needs the engine on
  * a registry both reach, not a copy per session.
  */
-private fun ExecutionContext.attachSessionToEngine(
+private fun SessionContext.attachSessionToEngine(
     components: SyncProxyComponents,
     backgroundScope: CoroutineScope,
 ): SyncBlockEmitter {
@@ -936,7 +959,7 @@ private fun ExecutionContext.attachSessionToEngine(
  * would seal each save twice; two admission observers would each mint a grant for one announcement)
  * and it is the copy that holds this engine's realm registry.
  */
-private fun ExecutionContext.buildEngineObserver(
+private fun SessionContext.buildEngineObserver(
     syncManager: SyncManager,
     cryptoManager: SyncCryptoManager,
     tombstoneRegistry: TombstoneRegistry,
@@ -955,7 +978,7 @@ private fun ExecutionContext.buildEngineObserver(
     engineHolder: SyncEngineHolder?,
 ): SyncObserver {
     val syncObserver = SyncObserver(
-        executionContext = this,
+        sessionContext = this,
         syncManager = syncManager,
         wireIdResolver = wireIds,
         cryptoManager = cryptoManager,
@@ -1014,7 +1037,7 @@ private fun isStoreWideSyncObserver(observer: DataObserver): Boolean =
  * `SyncObserver` is on the proxy registry, so their `USER` saves are sealed by the engine's part, and
  * a delete they make reaches its pre-delete hook, like any session's.
  */
-private fun ExecutionContext.installStoreWideSyncObservers(
+private fun SessionContext.installStoreWideSyncObservers(
     syncManager: SyncManager,
     cryptoManager: SyncCryptoManager,
     realmRegistry: RealmRegistry,
@@ -1053,7 +1076,7 @@ private fun ExecutionContext.installStoreWideSyncObservers(
     // above cannot admit a cross-user member. Its relay admission launches on the engine's scope.
     val selfBindObserver = grantedRelayFactory?.let { relayFactory ->
         MemberSelfBindObserver(
-            executionContext = writer,
+            sessionContext = writer,
             syncManager = syncManager,
             cryptoManager = cryptoManager,
             realmRegistry = realmRegistry,
@@ -1081,19 +1104,19 @@ private fun ExecutionContext.installStoreWideSyncObservers(
  * ⚠ Out of `initSyncService` on purpose: that function is at the size D8 will not dex (`tech-debt.md`).
  */
 internal fun freedContentResolverFor(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     syncProcessor: SyncProcessor,
     syncObserver: SyncObserver,
     onChangeLost: ((fileName: String, path: String) -> Unit)?,
 ): () -> FreedContentResolver? {
     val resolver = FreedContentResolver(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         rowOf = syncProcessor::rowOfOwnBlock,
         reupload = syncObserver::reuploadForRevive,
         notifyChangeLost = { holder, row ->
             val path = FreedContentResolver.pathOf(holder, row)
             val fileName = path.substringAfterLast('/').ifEmpty { path }
-            sendChangeLostNotification(executionContext, fileName, path)
+            sendChangeLostNotification(sessionContext, fileName, path)
             onChangeLost?.invoke(fileName, path)
         },
     )
@@ -1105,22 +1128,22 @@ internal fun freedContentResolverFor(
  * directly in a wiring that registers no notification service (the op is exactly that save).
  */
 @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
-internal fun sendChangeLostNotification(executionContext: ExecutionContext, fileName: String, path: String) {
+internal fun sendChangeLostNotification(sessionContext: SessionContext, fileName: String, path: String) {
     val notification = org.tenshu.core.file.notifications.ChangeLostNotification.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         uuid = kotlin.uuid.Uuid.random().toString(),
-        timestamp = executionContext.context.clock().nowEpochMillis(),
+        timestamp = sessionContext.context.clock().nowEpochMillis(),
         fileName = fileName,
         path = path,
     )
     val sent = runCatching {
-        executionContext.execute<Data?>(
+        sessionContext.execute<Data?>(
             operationId = org.tenshu.core.notifications.SendNotification.ID,
             caller = null,
             params = mapOf(org.tenshu.core.notifications.SendNotification.Params.NOTIFICATION to notification),
         )
     }.isSuccess
-    if (!sent) executionContext.saveData(notification)
+    if (!sent) sessionContext.saveData(notification)
 }
 
 

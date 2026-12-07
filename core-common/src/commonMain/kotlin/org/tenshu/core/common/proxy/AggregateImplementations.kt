@@ -32,26 +32,26 @@ import org.tenshu.core.number.toTInteger
 internal class SumOfImplementation : SyncOperationImplementation {
 
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val selector = selectorOf(params, SumOf.Params.SELECTOR)
-        val list = executionContext.resolveList(caller)
+        val list = sessionContext.resolveList(caller)
             ?: error("sumOf must be called on a list. Caller: $caller")
 
         var total = 0L
         for (element in list) {
-            val key = extractListKey(executionContext, element, selector) ?: continue
+            val key = extractListKey(sessionContext, element, selector) ?: continue
             val value = (key as? TInteger)?.get()
                 ?: error("sumOf selector must yield a TInteger; got ${key::class.simpleName}")
             total = addExactly(total, value)
         }
 
         @Suppress("UNCHECKED_CAST")
-        return total.toTInteger(executionContext.context) as T
+        return total.toTInteger(sessionContext.context) as T
     }
 
     private fun addExactly(a: Long, b: Long): Long {
@@ -75,7 +75,7 @@ internal class SumOfImplementation : SyncOperationImplementation {
 internal class ExtremumOfImplementation : SyncOperationImplementation {
 
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -84,12 +84,12 @@ internal class ExtremumOfImplementation : SyncOperationImplementation {
         val selector = selectorOf(params, ExtremumOf.Params.SELECTOR)
         // ⚠ No default: a missing flag that quietly meant "min" would answer the other question.
         val max = (params?.get(ExtremumOf.Params.MAX) as? TBoolean)?.get() ?: error("No max flag provided")
-        val list = executionContext.resolveList(caller)
+        val list = sessionContext.resolveList(caller)
             ?: error("${if (max) "maxOf" else "minOf"} must be called on a list. Caller: $caller")
 
         var best: Data? = null
         for (element in list) {
-            val key = extractListKey(executionContext, element, selector) ?: continue
+            val key = extractListKey(sessionContext, element, selector) ?: continue
             val current = best
             // ⚠ Compared even for the first key, so an incomparable key fails on a one-element
             // list exactly as on a longer one, rather than coming back as the answer.
@@ -97,7 +97,7 @@ internal class ExtremumOfImplementation : SyncOperationImplementation {
             if (current == null || (if (max) order > 0 else order < 0)) best = key
         }
 
-        val context = executionContext.context
+        val context = sessionContext.context
         @Suppress("UNCHECKED_CAST")
         return (best?.let { Maybe.Some.create(context, it) } ?: Maybe.Empty.create<Data>(context)) as T
     }

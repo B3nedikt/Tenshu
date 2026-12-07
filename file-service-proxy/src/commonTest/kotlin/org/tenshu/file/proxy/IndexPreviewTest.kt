@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -39,14 +39,14 @@ class IndexPreviewTest {
         val calls = mutableListOf<String>()
         var onResolve: (String) -> Unit = {}
         override suspend fun resolve(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: DataId,
             propertyId: String,
             params: TList<Data>?,
         ): TResult<Data?> {
             calls += propertyId
             onResolve(propertyId)
-            return TResult.Success.create(executionContext.context, null)
+            return TResult.Success.create(sessionContext.context, null)
         }
     }
 
@@ -57,7 +57,7 @@ class IndexPreviewTest {
             set(File.ContentId, contentId)
             orientation?.let { set(File.Orientation, it) }
         }
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
         return proxy to resolver
     }
 
@@ -70,7 +70,7 @@ class IndexPreviewTest {
         proxy.writeRung(GetStoredThumbnail.CLASS_XLARGE, xlarge)
         proxy.writeRung(GetStoredThumbnail.CLASS_XXLARGE, xxlarge)
 
-        val preview = assertNotNull(proxy.executionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = true))
+        val preview = assertNotNull(proxy.sessionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = true))
 
         assertContentEquals(xlarge, preview.bytes, "xlarge first: it is enough, and the smaller read")
         assertEquals(0, resolver.calls.size, "nothing is pulled when a preview is already here")
@@ -81,7 +81,7 @@ class IndexPreviewTest {
         val (proxy, _) = setUp()
         proxy.writeRung(GetStoredThumbnail.CLASS_XXLARGE, xxlarge)
 
-        assertContentEquals(xxlarge, proxy.executionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = false)?.bytes)
+        assertContentEquals(xxlarge, proxy.sessionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = false)?.bytes)
     }
 
     /** ⚠ `large` is 256 px: a group photo's faces would be a handful of pixels. Never used. */
@@ -90,7 +90,7 @@ class IndexPreviewTest {
         val (proxy, _) = setUp()
         proxy.writeRung(GetStoredThumbnail.CLASS_LARGE, ByteArray(300) { 3 })
 
-        assertNull(proxy.executionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = false))
+        assertNull(proxy.sessionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = false))
     }
 
     /** ⚠⚠ A metered connection must never pull: that is a whole library of previews on mobile data. */
@@ -98,7 +98,7 @@ class IndexPreviewTest {
     fun withoutPermissionToPullNothingIsFetched() = runTest {
         val (proxy, resolver) = setUp()
 
-        assertNull(proxy.executionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = false))
+        assertNull(proxy.sessionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = false))
         assertEquals(0, resolver.calls.size)
     }
 
@@ -109,7 +109,7 @@ class IndexPreviewTest {
             if (propertyId == File.ThumbnailXLarge.id) proxy.writeRung(GetStoredThumbnail.CLASS_XLARGE, xlarge)
         }
 
-        val preview = proxy.executionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = true)
+        val preview = proxy.sessionContext.previewForIndex(proxy.fileDatabase, photo, mayPull = true)
 
         assertEquals(listOf(File.ThumbnailXLarge.id), resolver.calls)
         assertContentEquals(xlarge, preview?.bytes)

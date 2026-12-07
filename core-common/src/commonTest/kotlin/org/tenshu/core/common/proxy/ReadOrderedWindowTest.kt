@@ -36,7 +36,7 @@ class ReadOrderedWindowTest {
     fun returnsTheNewestNByTheKey() = runTest {
         val ref = populate(listOf("A" to 3L, "B" to 7L, "C" to 1L, "D" to 5L, "E" to 6L))
 
-        val rows = testProxy.executionContext.readOrderedWindow(
+        val rows = testProxy.sessionContext.readOrderedWindow(
             reference = ref,
             orderByFieldId = SyntheticTestData.Companion.Field.VALUE,
             limit = 3,
@@ -49,7 +49,7 @@ class ReadOrderedWindowTest {
     @Test
     fun ascendingIsTheSameOrderReversed() = runTest {
         val ref = populate(listOf("A" to 3L, "B" to 7L, "C" to 1L, "D" to 5L, "E" to 6L))
-        val rows = testProxy.executionContext.readOrderedWindow(
+        val rows = testProxy.sessionContext.readOrderedWindow(
             reference = ref,
             orderByFieldId = SyntheticTestData.Companion.Field.VALUE,
             limit = 2,
@@ -62,7 +62,7 @@ class ReadOrderedWindowTest {
     fun equalKeysKeepEncounterOrder() = runTest {
         // Stability is what makes a bounded selection reproducible across devices.
         val ref = populate(listOf("first" to 1L, "second" to 1L, "third" to 1L, "fourth" to 1L))
-        val rows = testProxy.executionContext.readOrderedWindow(
+        val rows = testProxy.sessionContext.readOrderedWindow(
             reference = ref,
             orderByFieldId = SyntheticTestData.Companion.Field.VALUE,
             limit = 2,
@@ -73,7 +73,7 @@ class ReadOrderedWindowTest {
     @Test
     fun aWindowLargerThanTheRelationReturnsEverything() = runTest {
         val ref = populate(listOf("A" to 3L, "B" to 7L))
-        assertEquals(2, testProxy.executionContext.readOrderedWindow(
+        assertEquals(2, testProxy.sessionContext.readOrderedWindow(
             reference = ref,
             orderByFieldId = SyntheticTestData.Companion.Field.VALUE,
             limit = 100,
@@ -85,7 +85,7 @@ class ReadOrderedWindowTest {
         // ⚠ The caller's guard, not a silent "everything": a bounded read that quietly degrades to
         // unbounded is precisely the failure this entry point exists to prevent.
         val ref = populate(listOf("A" to 3L, "B" to 7L))
-        assertTrue(testProxy.executionContext.readOrderedWindow(
+        assertTrue(testProxy.sessionContext.readOrderedWindow(
             reference = ref,
             orderByFieldId = SyntheticTestData.Companion.Field.VALUE,
             limit = 0,
@@ -103,7 +103,7 @@ class ReadOrderedWindowTest {
             isEntity = false,
             elementSchemaId = SyntheticTestData.ID,
         )
-        assertTrue(testProxy.executionContext.readOrderedWindow(
+        assertTrue(testProxy.sessionContext.readOrderedWindow(
             reference = ref,
             orderByFieldId = SyntheticTestData.Companion.Field.VALUE,
             limit = 5,
@@ -114,7 +114,7 @@ class ReadOrderedWindowTest {
     fun theKeyFieldSurvivesTheThinReadEvenWhenNotAskedFor() = runTest {
         // The projection is the caller's, but the key must be added to it or the sort reads null.
         val ref = populate(listOf("A" to 3L, "B" to 7L, "C" to 1L))
-        val rows = testProxy.executionContext.readOrderedWindow(
+        val rows = testProxy.sessionContext.readOrderedWindow(
             reference = ref,
             orderByFieldId = SyntheticTestData.Companion.Field.VALUE,
             limit = 2,

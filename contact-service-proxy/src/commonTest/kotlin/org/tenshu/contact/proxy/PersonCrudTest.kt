@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class PersonCrudTest {
 
     private fun serviceFor(harness: ContactTestHarness): ContactService {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -55,7 +55,7 @@ class PersonCrudTest {
         fingerprint: String,
         personId: String,
     ) {
-        harness.proxy.executionContext.saveData(
+        harness.proxy.sessionContext.saveData(
             TenshuIdentity.create(
                 context = harness.proxy.tContext,
                 fingerprint = fingerprint,

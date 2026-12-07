@@ -106,27 +106,27 @@ class DerivedDataOfDeletedPhotosTest {
 
         /** `walkImageLibrary`'s rule: every image, trashed ones skipped, and whether it saw it all. */
         val source = object : MediaSource {
-            override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
+            override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
                 content.filterKeys { !it.startsWith("/Trash/") && it !in unlinked }.map { (path, shows) ->
                     IndexableMedia(path) { shows.encodeToByteArray() }
                 }
 
-            override suspend fun walk(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
+            override suspend fun walk(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
                 if (walkComplete) {
-                    MediaWalk.complete(media(executionContext), livePaths)
+                    MediaWalk.complete(media(sessionContext), livePaths)
                 } else {
-                    MediaWalk.partial(media(executionContext))
+                    MediaWalk.partial(media(sessionContext))
                 }
         }
     }
 
     /** [source]'s list, vouched for as complete, with [stillLive] as the reconcile's second proof. */
     private fun vouching(source: MediaSource, stillLive: LivePaths) = object : MediaSource {
-        override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
-            source.media(executionContext)
+        override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
+            source.media(sessionContext)
 
-        override suspend fun walk(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
-            MediaWalk.complete(media(executionContext), stillLive)
+        override suspend fun walk(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
+            MediaWalk.complete(media(sessionContext), stillLive)
     }
 
     private val files = InMemoryFileDatabase()
@@ -180,7 +180,7 @@ class DerivedDataOfDeletedPhotosTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -197,7 +197,7 @@ class DerivedDataOfDeletedPhotosTest {
             .mapValues { it.value.toSet() }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -227,7 +227,7 @@ class DerivedDataOfDeletedPhotosTest {
     }
 
     private fun TestProxy.storedName(filePath: String, name: String): Any? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = tContext,
                 type = MediaLabel.ID,
@@ -246,7 +246,7 @@ class DerivedDataOfDeletedPhotosTest {
     fun aDeletedPhotoStopsShapingPeopleWithNoNewPass() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
         val service = service(proxy)
         assertEquals(
             setOf(setOf("/photos/a1.jpg", "/photos/a2.jpg"), setOf("/photos/b1.jpg", "/photos/b2.jpg")),
@@ -267,7 +267,7 @@ class DerivedDataOfDeletedPhotosTest {
     fun aTrashedPhotoStopsShapingPeopleWithNoNewPass() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
         val service = service(proxy)
 
         realm.trash("/photos/b2.jpg")
@@ -294,7 +294,7 @@ class DerivedDataOfDeletedPhotosTest {
     fun aDeletedPhotoIsNotRankedBySearch() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
         val service = service(proxy)
 
         realm.delete("/photos/a1.jpg")
@@ -315,12 +315,12 @@ class DerivedDataOfDeletedPhotosTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
         val runner = runner(realm)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         assertTrue(log(FACES).contains("/photos/b2.jpg"), "precondition")
 
         // A peer deleted it: the row simply vanished from this realm. Nothing local called anything.
         realm.delete("/photos/b2.jpg")
-        val result = runner.runToCompletion(proxy.executionContext)
+        val result = runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(1, result.staleFacesRemoved)
         assertEquals(1, result.staleVectorsRemoved)
@@ -344,10 +344,10 @@ class DerivedDataOfDeletedPhotosTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
         val runner = runner(realm)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         realm.trash("/photos/b2.jpg")
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         assertFalse(faces.visited("/photos/b2.jpg"))
         assertFalse(embeddings.visited("/photos/b2.jpg"))
@@ -358,14 +358,14 @@ class DerivedDataOfDeletedPhotosTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
         val runner = runner(realm)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         realm.delete("/photos/b2.jpg")
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         // ⚠ A removal changes no length, so the append offset still names the end of the log — an
         // append landing anywhere else would be lost, or would overwrite a live row, on the next start.
         realm.content["/photos/c1.jpg"] = "bob"
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         assertTrue(DefaultFaceTemplateStore(files, FACES).visited("/photos/c1.jpg"))
         assertTrue(DefaultEmbeddingStore(files, VECTORS).visited("/photos/c1.jpg"))
@@ -375,10 +375,10 @@ class DerivedDataOfDeletedPhotosTest {
     fun aWalkThatThrowsRemovesNothing() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
 
         val broken = MediaSource { _ -> throw IllegalStateException("store unreadable") }
-        assertFailsWith<IllegalStateException> { runner(realm, broken).runToCompletion(proxy.executionContext) }
+        assertFailsWith<IllegalStateException> { runner(realm, broken).runToCompletion(proxy.sessionContext) }
 
         // ⚠⚠ A failed read is not "the library is empty".
         assertEquals(4, faces.rows().size)
@@ -395,17 +395,17 @@ class DerivedDataOfDeletedPhotosTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
         val runner = runner(realm)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         realm.delete("/photos/b2.jpg")
         realm.walkComplete = false
-        val result = runner.runToCompletion(proxy.executionContext)
+        val result = runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(0, result.staleFacesRemoved)
         assertTrue(faces.visited("/photos/b2.jpg") && embeddings.visited("/photos/b2.jpg"))
 
         realm.walkComplete = true
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         assertFalse(faces.visited("/photos/b2.jpg"), "the next complete walk removes it")
     }
 
@@ -414,11 +414,11 @@ class DerivedDataOfDeletedPhotosTest {
     fun aSourceThatCannotVouchForCompletenessRemovesNothing() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
         realm.delete("/photos/b2.jpg")
 
         val unvouched = MediaSource { context -> realm.source.media(context) }
-        runner(realm, unvouched).runToCompletion(proxy.executionContext)
+        runner(realm, unvouched).runToCompletion(proxy.sessionContext)
 
         assertTrue(faces.visited("/photos/b2.jpg"))
     }
@@ -427,10 +427,10 @@ class DerivedDataOfDeletedPhotosTest {
     fun aPartialListNeverReconciles() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
 
         // ⚠⚠ A caller indexing one file must not be read as "the library is now one file".
-        indexer().index(proxy.executionContext, listOf(IndexableMedia("/photos/a1.jpg") { "anna".encodeToByteArray() }))
+        indexer().index(proxy.sessionContext, listOf(IndexableMedia("/photos/a1.jpg") { "anna".encodeToByteArray() }))
 
         assertEquals(4, faces.rows().size)
         assertEquals(4, embeddings.size())
@@ -443,14 +443,14 @@ class DerivedDataOfDeletedPhotosTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
         val runner = runner(realm)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         val service = service(proxy)
         service.nameFaceGroup(listOf("/photos/a1.jpg", "/photos/a2.jpg"), "Anna")
         service.nameFaceGroup(listOf("/photos/b1.jpg", "/photos/b2.jpg"), "Bob")
 
         realm.delete("/photos/b2.jpg")
         service.people()
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         assertNotNull(proxy.storedName("/photos/a1.jpg", "Anna"), "a remaining person's name")
         assertNotNull(proxy.storedName("/photos/a2.jpg", "Anna"))
@@ -484,13 +484,13 @@ class DerivedDataOfDeletedPhotosTest {
         val realm = Realm("/photos/a1.jpg" to "anna", BROKEN to UNREADABLE)
         val proxy = proxy(realm)
         val runner = runner(realm, indexer = indexer(Picky()))
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         assertTrue(embeddings.visited(BROKEN), "precondition: remembered")
         assertFalse(embeddings.entries().any { it.first == BROKEN }, "precondition: as a visit, with no vector")
         assertTrue(faces.visited(BROKEN) && faces.facesOf(BROKEN).isEmpty(), "precondition: an empty face row")
 
         realm.delete(BROKEN)
-        val result = runner.runToCompletion(proxy.executionContext)
+        val result = runner.runToCompletion(proxy.sessionContext)
 
         assertFalse(embeddings.visited(BROKEN), "the vectorless visit outlived its file")
         assertFalse(faces.visited(BROKEN), "the empty face row outlived its file")
@@ -513,16 +513,16 @@ class DerivedDataOfDeletedPhotosTest {
         val proxy = proxy(realm)
         val picky = Picky()
         val runner = runner(realm, indexer = indexer(picky))
-        runner.runToCompletion(proxy.executionContext)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
+        runner.runToCompletion(proxy.sessionContext)
         assertEquals(1, picky.asked.count { it == UNREADABLE }, "precondition: a remembered visit is not re-read")
 
         realm.trash(BROKEN)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         assertFalse(embeddings.visited(BROKEN) || faces.visited(BROKEN), "trashed: the visit goes")
 
         realm.restore(BROKEN)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(2, picky.asked.count { it == UNREADABLE }, "the restored photograph was never looked at again")
         assertTrue(embeddings.visited(BROKEN) && faces.visited(BROKEN))
@@ -540,10 +540,10 @@ class DerivedDataOfDeletedPhotosTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
         val runner = runner(realm)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         realm.unlinked += "/photos/b2.jpg"
-        val during = runner.runToCompletion(proxy.executionContext)
+        val during = runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(0, during.staleFacesRemoved)
         assertEquals(0, during.staleVectorsRemoved)
@@ -553,7 +553,7 @@ class DerivedDataOfDeletedPhotosTest {
         realm.unlinked -= "/photos/b2.jpg"
         realm.delete("/photos/b2.jpg")
         realm.content["/album/b2.jpg"] = "bob"
-        val after = runner.runToCompletion(proxy.executionContext)
+        val after = runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(1, after.staleFacesRemoved)
         assertFalse(faces.visited("/photos/b2.jpg"))
@@ -565,11 +565,11 @@ class DerivedDataOfDeletedPhotosTest {
     fun aLivenessReadThatFailsRemovesNothing() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
         realm.delete("/photos/b2.jpg")
 
         val cannotRead = vouching(realm.source) { _, _ -> error("store locked") }
-        val result = runner(realm, cannotRead).runToCompletion(proxy.executionContext)
+        val result = runner(realm, cannotRead).runToCompletion(proxy.sessionContext)
 
         assertEquals(0, result.staleFacesRemoved)
         assertEquals(0, result.staleVectorsRemoved)
@@ -585,14 +585,14 @@ class DerivedDataOfDeletedPhotosTest {
     fun aLivenessReadThatFindsNothingCannotTouchWhatTheWalkReturned() = runTest {
         val realm = twoPeople()
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
 
         var asked = 0
         val blind = vouching(realm.source) { _, _ ->
             asked++
             emptySet()
         }
-        val result = runner(realm, blind).runToCompletion(proxy.executionContext)
+        val result = runner(realm, blind).runToCompletion(proxy.sessionContext)
 
         assertEquals(0, result.staleFacesRemoved)
         assertEquals(0, asked, "nothing was absent, so there was nothing to ask about")
@@ -619,20 +619,20 @@ class DerivedDataOfDeletedPhotosTest {
             conditions = IndexingConditions { true },
         )
         val runner = runner(realm, indexer = indexer)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         realm.delete("/photos/b1.jpg")
         realm.delete("/photos/b2.jpg")
 
         // The first dead photograph is struck; the second strike fails, and so does every write after.
         disk.arm(call = 1, CrashingFiles.Kill.FAILS, thenWritesFail = true)
-        val result = runner.runToCompletion(proxy.executionContext)
+        val result = runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(1, result.staleFacesRemoved, "a removed row was reported as not removed")
         assertEquals(1, flakyFaces.recordsNotErased(), "its bytes are still owed, and still queued")
         assertEquals(1, listOf("/photos/b1.jpg", "/photos/b2.jpg").count { flakyFaces.visited(it) }, "the refused one stays")
 
         disk.watch()
-        val next = runner.runToCompletion(proxy.executionContext)
+        val next = runner.runToCompletion(proxy.sessionContext)
         assertEquals(1, next.staleFacesRemoved)
         assertEquals(0, flakyFaces.recordsNotErased())
     }
@@ -657,9 +657,9 @@ class DerivedDataOfDeletedPhotosTest {
             conditions = IndexingConditions { true },
         )
         suspend fun pass(): IndexPassResult {
-            val walk = realm.source.walk(proxy.executionContext)
+            val walk = realm.source.walk(proxy.sessionContext)
             return tagging.index(
-                proxy.executionContext,
+                proxy.sessionContext,
                 walk.media,
                 InferenceCapability.CONTENT_TAGGING,
                 wholeLibrary = walk.wholeLibrary,
@@ -667,7 +667,7 @@ class DerivedDataOfDeletedPhotosTest {
         }
         val tagged = pass()
         assertTrue(faces.visited("/photos/b2.jpg") && embeddings.visited("/photos/b2.jpg"), "precondition: $tagged")
-        fun label(name: String) = proxy.executionContext.database.getData(
+        fun label(name: String) = proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext,
                 type = MediaLabel.ID,
@@ -678,7 +678,7 @@ class DerivedDataOfDeletedPhotosTest {
         assertNotNull(label(INDEX_MARKER_LABEL), "precondition: its marker")
 
         val deleted = mutableListOf<DataId>()
-        proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
+        proxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
                 deleted += dataId
@@ -701,7 +701,7 @@ class DerivedDataOfDeletedPhotosTest {
     fun searchOverOnlyDeletedPhotosIsNotIndexedRatherThanNothingMatched() = runTest {
         val realm = Realm("/photos/a1.jpg" to "anna")
         val proxy = proxy(realm)
-        runner(realm).runToCompletion(proxy.executionContext)
+        runner(realm).runToCompletion(proxy.sessionContext)
         realm.delete("/photos/a1.jpg")
 
         val result = service(proxy).photosLike("anna", limit = 10)

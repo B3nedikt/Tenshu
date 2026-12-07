@@ -1568,3 +1568,49 @@ Things that cost a run to learn:
   is none. ⚠ A corner reaching under the Dock gets its height clamped by macOS (820 for 800).
 - **A busy app (Drive mid-upload) can miss an AX request** — `desktop_shots` retries the window
   lookup for 10 s; `store-screenshots-desktop.sh` waits for the upload banner to clear before a shot.
+
+### 10.4 Linux — the installed apps in the Lima VM
+
+```bash
+MY_SHARES_EMPTY=1 scripts/store-screenshots-linux.sh drive --lang both --backup   # en + de, light + dark
+scripts/store-screenshots-linux.sh photos contacts fit
+CALENDAR_FEED_LANG=de scripts/store-screenshots-linux.sh calendar --lang de       # the feed subscribed now
+```
+
+⚠ A failed run says on the way out what it left in the realm (a live share link, backup still on).
+`MY_SHARES_EMPTY=1` is your word that Drive → Shared → My shares is empty: Revoke presses its first
+row. Calendar's holiday feed is swapped **by hand** between languages (the walk refuses otherwise),
+since the same ⋮ on an owned calendar holds Delete.
+
+The Mac set's frames again, from the installed `.deb`s in the `tenshu-linux` VM (Ubuntu, GNOME on
+**Xorg**, scaling factor 2), signed in to the same capture realm, keyed
+`store/<app>/screenshots/desktop/linuxlanding/<lang>/[dark/]NN-<screen>.png`. The site shows them on
+each app page's Linux view (`LINUX_STORY_DEVICE`, `appShotSet`). The script copies
+`scripts/lib/linux_shots.py` into the VM and drives it over `limactl shell`: Compose exposes no
+accessibility tree to GNOME, so every press is a **window point** (the 1280 × 800 frame's own
+coordinates), and input and captures go through GNOME Shell's `Eval` and `Screenshot` D-Bus calls.
+
+- **Language is per launch** (`LANG`/`LC_ALL`/`LANGUAGE` on a `systemd-run --user` unit);
+  **appearance is the desktop's** colour scheme, which the apps follow live (`linux_shots.py scheme`).
+  ⚠ Never `JAVA_TOOL_OPTIONS`: Control's peer gate refuses an app launched with it.
+- **Point maps shift per app.** Fit draws an in-window *File* menu bar (the only import route desktop
+  Fit has), which moves its rail about 46 points down. A press that misses usually means this.
+- **Photos' grouping resets to *by day* on every launch**: the walk presses the control twice.
+  **People shows no faces on Linux** (no face backend), so `02-people` is the cover photos.
+  Search needs the realm's indexing on for the VM (Control → Settings → Models).
+- **`03-backup` (`--backup`)** generates 120 distinct JPEGs (`scripts/lib/gen_holiday_photos.py`)
+  into `~/Pictures/Holiday photos`, backs them up mid-pass, then deletes the local copies. ⚠ The
+  realm keeps the uploaded *Backup* folder: delete it by hand afterwards.
+- **`04-share-link`** creates a real link and revokes it right after; the proof of the revoke lands
+  in `build/store-shots/linux/drive-<lang>-my-shares.png`.
+- **`06-share-folder`** comes from two throwaway realms, both in the VM, against
+  `local-commerce-stack.sh` on ports 28080–28083 (`TENSHU_LOCAL_*_PORT`; the VM reaches the Mac at
+  `host.lima.internal`). `scripts/lib/linux_share_realm.sh owner|member <app> [locale]` launches the
+  installed app with a data root and socket directory of its own. ⚠ Only the `/opt` launchers: the
+  Linux peer gate admits nothing else, so a copied Control is refused. ⚠ One role's apps at a time
+  (they share a window class); the handshake and the grant wait in the relay mailbox. ⚠ After the
+  owner saves the contact, the member is listed but holds no grant yet: press **Grant access to a
+  contact** before the member's *Accept*.
+- **Fit's dated fixture** goes in through *File → Import activity file…*; that GTK chooser can open
+  **behind** the window, so raise it (by title) before typing the path, and count
+  `importFiles: COMPLETE` in the unit's journal to see each import land.

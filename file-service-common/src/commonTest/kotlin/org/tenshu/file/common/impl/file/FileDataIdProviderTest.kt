@@ -27,7 +27,7 @@ class FileDataIdProviderTest {
             composite = file
         )
 
-        val dataId = testProxy.executionContext.getDataId(entity)
+        val dataId = testProxy.sessionContext.getDataId(entity)
 
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(File.ID, dataId.type.get())

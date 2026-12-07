@@ -1,6 +1,6 @@
 package org.tenshu.ingest.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.ingest.IngestService
 import org.tenshu.core.ingest.IngestSource
@@ -21,6 +21,6 @@ import org.tenshu.core.id
  * `RelationMaintainer` this installs (`core-relation-system.md` §9.2.1, R2) —
  * it was the local `IngestSourceRelationMaintainer`.
  */
-fun ExecutionContext.initIngestService() {
+fun SessionContext.initIngestService() {
     installRelationMaintainer()
 }

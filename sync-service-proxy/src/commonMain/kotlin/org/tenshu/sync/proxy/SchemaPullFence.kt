@@ -4,7 +4,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.schema.VersionVector
 import org.tenshu.core.common.schema.currentVersionVector
 import org.tenshu.core.common.schema.toMap
@@ -86,7 +86,7 @@ import org.tenshu.sync.common.decodeVersions
  * realms — see [publish].
  */
 internal class SchemaPullFence(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /**
      * The shared realms to evaluate alongside the personal one, by `ownerId`. Read
      * once per [evaluate] (a realm can be registered mid-session). `null`/empty —
@@ -114,15 +114,15 @@ internal class SchemaPullFence(
      * fixed for the process, so it is walked once — the tick path must stay cheap.
      */
     private val declaredVersions: Map<String, Int> by lazy {
-        executionContext.schemaProvider
-            .currentVersionVector(executionContext.context)
+        sessionContext.schemaProvider
+            .currentVersionVector(sessionContext.context)
             .toMap()
     }
 
     private val parser: BinaryParser by lazy {
         BinaryParser(
-            executionContext.context.schemaProvider(),
-            executionContext.context.dataFactory(),
+            sessionContext.context.schemaProvider(),
+            sessionContext.context.dataFactory(),
         )
     }
 
@@ -132,7 +132,7 @@ internal class SchemaPullFence(
     private fun epochDataId(realmId: String?): DataId.StringDataId =
         epochDataIds.getOrPut(realmId) {
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = RealmSchemaEpoch.ID,
                 keyValue = RealmRegistry.epochKeyFor(realmId),
             )
@@ -141,7 +141,7 @@ internal class SchemaPullFence(
     private val statusRef: ArrayDatabaseReference by lazy {
         ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = SyncService.Relations.SCHEMA_FENCE,
             ),
@@ -152,7 +152,7 @@ internal class SchemaPullFence(
 
     private val statusDataId: DataId.StringDataId by lazy {
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SchemaFenceStatus.ID,
             keyValue = SchemaFenceStatus.SINGLETON_KEY,
         )
@@ -203,7 +203,7 @@ internal class SchemaPullFence(
     private fun verdict(realmId: String?): Verdict {
         // No epoch row ⇒ no device in this realm has ever written at a version worth
         // recording (§7.2's self-scoping) ⇒ nothing to fence on.
-        val epoch = executionContext.database.getData(epochDataId(realmId)) as? RealmSchemaEpoch
+        val epoch = sessionContext.database.getData(epochDataId(realmId)) as? RealmSchemaEpoch
             ?: return Verdict(emptyList())
         // Unreadable bytes mean a corrupted row, not a skew (the shape is frozen) —
         // treated as absent, exactly as `RealmSchemaEpochWriter` does, so a corrupt
@@ -251,12 +251,12 @@ internal class SchemaPullFence(
         val previous = published
         published = verdict
         statusWrites++
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(statusRef, statusDataId)
-            executionContext.database.addToArray(
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(statusRef, statusDataId)
+            sessionContext.database.addToArray(
                 statusRef,
                 SchemaFenceStatus.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     fenced = verdict.fenced,
                     fencedServiceIds = verdict.fencedServiceIds,
                 ),

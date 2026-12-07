@@ -232,13 +232,14 @@ class ControlSharedReplica internal constructor(
         private const val FINISHED = "finished"
 
         /**
-         * One step of a wait for Control's system session mint (`ClientRegistry.systemMintWait`):
-         * the process's binding's ([SharedReplicaBinding.systemMintWaitStep], which has the main
-         * thread ask for the store's protection). A process that made no binding (a test's
-         * graph) has no gate to reopen and only pauses.
+         * One step of a wait for an attempt at the proxy's initialisation
+         * (`ClientRegistry.proxyInitWait`), in Control's graph and every route-1 app's: the
+         * process's binding's ([SharedReplicaBinding.proxyInitWaitStep], which has the main thread
+         * ask for the store's protection). A process that made no binding (a test's graph) has no
+         * gate to reopen and only pauses.
          */
-        fun systemMintWaitStep() {
-            SharedReplicaBinding.processOrNull()?.systemMintWaitStep()
+        fun proxyInitWaitStep() {
+            SharedReplicaBinding.processOrNull()?.proxyInitWaitStep()
                 ?: platform.Foundation.NSThread.sleepForTimeInterval(MINT_WAIT_MS / 1000.0)
         }
 

@@ -18,7 +18,7 @@ class ErrorEventRecorderDeviceIdTest {
     fun anUnreadableDeviceId_isRecordedAsUnknown_neverThrown() = runTest {
         val proxy = TestProxy(schemaRegistry = createLoggingServiceCommonTestRegistry())
         val recorder = loggingServiceProxyImplementationFactory(
-            sessionExecutionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             deviceId = { error("made up: the new device key could not be saved") },
             appId = "control",
         )

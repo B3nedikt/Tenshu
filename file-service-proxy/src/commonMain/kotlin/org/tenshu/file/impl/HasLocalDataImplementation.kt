@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -28,7 +28,7 @@ internal class HasLocalDataImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -36,6 +36,6 @@ internal class HasLocalDataImplementation(
     ): T {
         val path: TString = params.read(HasLocalData.Params.PATH)
         val present = fileDatabase.fileSize(path.get()) != null
-        return present.toTBoolean(executionContext.context) as T
+        return present.toTBoolean(sessionContext.context) as T
     }
 }

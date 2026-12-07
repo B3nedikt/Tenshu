@@ -16,17 +16,17 @@ internal class TraverseImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
-        val array = executionContext.resolveList(caller)
+        val array = sessionContext.resolveList(caller)
             ?: error("traverse must be called on a list. Caller: $caller")
 
-        val all = recursivelyWalk(array.toList(), executionContext)
+        val all = recursivelyWalk(array.toList(), sessionContext)
 
-        return all.toTList(executionContext.context) as T
+        return all.toTList(sessionContext.context) as T
     }
 }

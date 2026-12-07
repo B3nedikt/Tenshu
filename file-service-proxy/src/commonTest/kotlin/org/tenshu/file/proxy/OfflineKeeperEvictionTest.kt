@@ -178,7 +178,7 @@ class OfflineKeeperEvictionTest {
     }
 
     private suspend fun TestProxy.upload(name: String) {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -190,7 +190,7 @@ class OfflineKeeperEvictionTest {
     }
 
     private suspend fun TestProxy.runKeeper() {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = OfflineKeeper.ID,
             caller = null,
             params = null,
@@ -201,7 +201,7 @@ class OfflineKeeperEvictionTest {
         preference: Preference<T>,
         value: T,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<DeviceSetting>(
                 context = tContext,
                 composite = DeviceSetting.create(
@@ -243,10 +243,10 @@ class OfflineKeeperEvictionTest {
     }
 
     private fun TestProxy.contentIdOf(path: String): String {
-        val row = executionContext.database.getData(
+        val row = sessionContext.database.getData(
             DataId.StringDataId.create(context = tContext, type = File.ID, keyValue = path)
         )!!
-        return (executionContext.resolveProperty(
+        return (sessionContext.resolveProperty(
             row,
             propertyRef(File.FileContentIdProperty.id),
         ) as TString).get()

@@ -34,7 +34,7 @@ class DismissPendingRequestUnitTest {
             byteArrayOf(
                 *idToUuid(NotificationService.ID),
                 *idToUuid(DismissPendingRequest.ID),
-                *testProxy.serializer.serialize(requestId.toTString(testProxy.executionContext.context))
+                *testProxy.serializer.serialize(requestId.toTString(testProxy.sessionContext.context))
             )
         )
 

@@ -16,7 +16,7 @@ import org.tenshu.core.trait.TerminalOperation
 /**
  * Records (upserts) a [MovementTrace] — the path of a captured movement (M2,
  * `docs/proposals/timeline-movement-capture.md` §6). Idempotent by [MovementTrace.traceId]. Same
- * shape as [RecordMoment]/[RecordTrip]; persists via `ExecutionContext.saveData` → syncs eagerly.
+ * shape as [RecordMoment]/[RecordTrip]; persists via `SessionContext.saveData` → syncs eagerly.
  */
 suspend fun TimelineService.recordMovementTrace(trace: MovementTrace): TResult<Data?> =
     findOperation<RecordMovementTrace>(RecordMovementTrace.ID)

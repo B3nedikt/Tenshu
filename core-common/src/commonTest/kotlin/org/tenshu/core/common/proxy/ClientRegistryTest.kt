@@ -5,8 +5,6 @@ import org.tenshu.core.PureOperationRunner
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.relation.RelationMaintainer
 import org.tenshu.core.common.createTestContext
-import org.tenshu.core.common.proxy.db.RetryableStoreRefusal
-import org.tenshu.core.common.proxy.db.StoreHandleFenced
 import org.tenshu.core.entity.DataId
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.runTest
@@ -16,23 +14,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
-import kotlin.test.assertNull
-import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ClientRegistryTest {
 
     @Test
-    fun getExecutionContext_returnsSameInstanceForSameIdentity() {
+    fun getSessionContext_returnsSameInstanceForSameIdentity() {
         val registry = createRegistry()
-        val context1 = registry.getExecutionContext("client1", "session1")
-        val context2 = registry.getExecutionContext("client1", "session1")
+        val context1 = registry.getSessionContext("client1", "session1")
+        val context2 = registry.getSessionContext("client1", "session1")
         assertSame(context1, context2)
     }
 
     @Test
-    fun getExecutionContext_returnsDifferentInstanceAndDestroysOldOneForNewIdentity() {
+    fun getSessionContext_returnsDifferentInstanceAndDestroysOldOneForNewIdentity() {
         var destroyCalled = false
         val registry = createRegistry(
             connectionFactory = {
@@ -46,8 +42,8 @@ class ClientRegistryTest {
             }
         )
 
-        val context1 = registry.getExecutionContext("client1", "session1")
-        val context2 = registry.getExecutionContext("client1", "session2")
+        val context1 = registry.getSessionContext("client1", "session1")
+        val context2 = registry.getSessionContext("client1", "session2")
 
         assertNotSame(context1, context2)
         assertEquals(true, destroyCalled, "Old context should be destroyed")
@@ -68,7 +64,7 @@ class ClientRegistryTest {
             }
         )
 
-        registry.getExecutionContext("client1", "session1")
+        registry.getSessionContext("client1", "session1")
         registry.unregisterClient("client1")
 
         assertEquals(true, destroyCalled)
@@ -95,18 +91,18 @@ class ClientRegistryTest {
             }
         )
 
-        val bound = registry.getExecutionContext("app.tenshu.drive.android", "pid-1")
-        val inProcess = registry.getExecutionContext("app.tenshu.control.android", "local")
-        val epc = registry.getExecutionContext("epc-peer-1", "epc-session")
+        val bound = registry.getSessionContext("app.tenshu.drive.android", "pid-1")
+        val inProcess = registry.getSessionContext("app.tenshu.control.android", "local")
+        val epc = registry.getSessionContext("epc-peer-1", "epc-session")
 
         registry.unregisterClient("app.tenshu.drive.android")
 
         assertEquals(listOf("app.tenshu.drive.android"), destroyed)
         // Still the *same* live sessions, not freshly minted replacements.
-        assertSame(inProcess, registry.getExecutionContext("app.tenshu.control.android", "local"))
-        assertSame(epc, registry.getExecutionContext("epc-peer-1", "epc-session"))
+        assertSame(inProcess, registry.getSessionContext("app.tenshu.control.android", "local"))
+        assertSame(epc, registry.getSessionContext("epc-peer-1", "epc-session"))
         // And the released one really was released: a re-bind mints a new context.
-        assertNotSame(bound, registry.getExecutionContext("app.tenshu.drive.android", "pid-1"))
+        assertNotSame(bound, registry.getSessionContext("app.tenshu.drive.android", "pid-1"))
     }
 
     /**
@@ -119,7 +115,7 @@ class ClientRegistryTest {
     fun clientId_reachesTheSessionContextAndSurvivesWithEvaluationScope() = runTest {
         val registry = createRegistry()
 
-        val session = registry.getExecutionContext("app.tenshu.drive.android", "pid-1")
+        val session = registry.getSessionContext("app.tenshu.drive.android", "pid-1")
         assertEquals("app.tenshu.drive.android", session.clientId)
 
         val perRequest = session.withEvaluationScope(this)
@@ -142,13 +138,13 @@ class ClientRegistryTest {
             }
         )
 
-        registry.getExecutionContext("client1", "session1")
+        registry.getSessionContext("client1", "session1")
         assertEquals(1, initCount)
 
-        registry.getExecutionContext("client1", "session1")
+        registry.getSessionContext("client1", "session1")
         assertEquals(1, initCount, "Should not re-init for same session")
 
-        registry.getExecutionContext("client1", "session2")
+        registry.getSessionContext("client1", "session2")
         assertEquals(2, initCount, "Should init for new session")
     }
 
@@ -160,101 +156,86 @@ class ClientRegistryTest {
         )
 
         // New session → fires.
-        registry.getExecutionContext("client1", "session1")
+        registry.getSessionContext("client1", "session1")
         assertEquals(listOf("client1"), established)
 
         // Same identity (cache hit) → does not fire again.
-        registry.getExecutionContext("client1", "session1")
+        registry.getSessionContext("client1", "session1")
         assertEquals(listOf("client1"), established, "cache hit must not re-fire the hook")
 
         // Identity change (e.g. new PID) mints a fresh session → fires again.
-        registry.getExecutionContext("client1", "session2")
+        registry.getSessionContext("client1", "session2")
         assertEquals(listOf("client1", "client1"), established)
 
         // A distinct client → fires for it too.
-        registry.getExecutionContext("client2", "session1")
+        registry.getSessionContext("client2", "session1")
         assertEquals(listOf("client1", "client1", "client2"), established)
     }
 
     @Test
     fun quiesceSessionsAndJoin_keepsTheRegistryOpen_forFreshSessions() = runTest {
         val registry = createRegistry()
-        val before = registry.getExecutionContext("client1")
+        val before = registry.getSessionContext("client1")
 
         // The Android ProxyService.onDestroy path: sessions quiesced, process
         // (and registry) live on.
         registry.quiesceSessionsAndJoin()
 
-        val after = registry.getExecutionContext("client1")
+        val after = registry.getSessionContext("client1")
         assertNotSame(before, after, "a fresh session is minted after a quiesce")
     }
 
     /**
-     * Android's `ProxyService.onDestroy` on a host that mints a system session
-     * (`sync-runtime-process-owner.md`, "As built (P2b)"): the service's sessions end, and the two
-     * that are not the service's stay. The system session carries the sync engine, which is not
-     * rebuilt. The host's own in-process session is what the system session's collectors read the
-     * realm's preferences through, and an in-process stream is not opened again on a new session.
+     * Android's `ProxyService.onDestroy` (`core-session-proxy-context.md`, "As built (SC3b)"): the
+     * service's sessions end, and what is not the service's stays. The proxy carries the sync
+     * engine, which is not rebuilt. The host's own in-process session is what the constraint gate
+     * and the background-sync registration read the realm's preferences through, as streams, and
+     * an in-process stream is not opened again on a new session.
      */
     @Test
-    fun quiesceSessionsAndJoin_onAHostWithASystemSession_endsTheServicesSessionsAndKeepsTheProcesssOwn() = runTest {
-        val registry = createRegistry(mintSystemSession = true)
-        val system = assertNotNull(registry.systemContext())
-        val control = registry.getExecutionContext("app.tenshu.control")
-        val drive = registry.getExecutionContext("app.tenshu.drive", "pid-1")
-
-        registry.quiesceSessionsAndJoin(processClientId = "app.tenshu.control")
-
-        assertTrue(system.sessionScope.isActive, "the service's teardown ended the system session, and the runtime with it")
-        assertSame(system, registry.systemContext())
-        assertTrue(control.sessionScope.isActive, "the host's own in-process session was ended by the service's teardown")
-        assertSame(control, registry.getExecutionContext("app.tenshu.control"), "the in-process session was replaced")
-        assertTrue(!drive.sessionScope.isActive, "an app's session outlived the service that served it")
-        assertNotSame(drive, registry.getExecutionContext("app.tenshu.drive", "pid-1"), "a re-bind is served by a fresh session")
-    }
-
-    /**
-     * Without a system session the runtime sits on whichever session built it, the host's own
-     * included, and the service's teardown is what stops it: nothing is kept.
-     */
-    @Test
-    fun quiesceSessionsAndJoin_onAHostWithoutASystemSession_endsTheProcesssOwnSessionToo() = runTest {
+    fun quiesceSessionsAndJoin_endsTheServicesSessions_andKeepsTheProxyAndTheProcesssOwnSession() = runTest {
         val registry = createRegistry()
-        val control = registry.getExecutionContext("app.tenshu.control")
+        val proxy = registry.proxy
+        val control = registry.getSessionContext("app.tenshu.control")
+        val drive = registry.getSessionContext("app.tenshu.drive", "pid-1")
 
         registry.quiesceSessionsAndJoin(processClientId = "app.tenshu.control")
 
-        assertTrue(!control.sessionScope.isActive)
-        assertNotSame(control, registry.getExecutionContext("app.tenshu.control"))
+        assertTrue(proxy.scope.isActive, "the service's teardown ended the proxy, and the sync engine with it")
+        assertSame(proxy, registry.proxy)
+        assertTrue(control.sessionScope.isActive, "the host's own in-process session was ended by the service's teardown")
+        assertSame(control, registry.getSessionContext("app.tenshu.control"), "the in-process session was replaced")
+        assertTrue(!drive.sessionScope.isActive, "an app's session outlived the service that served it")
+        assertNotSame(drive, registry.getSessionContext("app.tenshu.drive", "pid-1"), "a re-bind is served by a fresh session")
     }
 
     @Test
     fun shutdownAndJoin_closesTheRegistry_againstNewSessions() = runTest {
         val registry = createRegistry()
-        registry.getExecutionContext("client1")
+        registry.getSessionContext("client1")
 
         registry.shutdownAndJoin()
 
         assertFailsWith<IllegalStateException>("a final shutdown must refuse to resurrect sessions") {
-            registry.getExecutionContext("client1")
+            registry.getSessionContext("client1")
         }
     }
 
     @Test
     fun shutdown_closesTheRegistry_againstNewSessions() {
         val registry = createRegistry()
-        registry.getExecutionContext("client1")
+        registry.getSessionContext("client1")
 
         registry.shutdown()
 
         assertFailsWith<IllegalStateException> {
-            registry.getExecutionContext("client1")
+            registry.getSessionContext("client1")
         }
     }
 
     /**
      * The `initialization` hook starts background work that re-enters
-     * [ClientRegistry.getExecutionContext] for the same clientId — the
+     * [ClientRegistry.getSessionContext] for the same clientId — the
      * in-process `SessionAwareLocalTaskExecutor` session provider does exactly
      * this. That re-entry must find the session being built, not mint a second
      * one: each extra session carries a full set of background loops (sync
@@ -263,23 +244,20 @@ class ClientRegistryTest {
      * DI singletons that shutdown has already dropped.
      */
     @Test
-    fun getExecutionContext_reentrantLookupDuringInitialization_reusesTheSameSession() {
-        val seen = mutableListOf<ExecutionContext>()
+    fun getSessionContext_reentrantLookupDuringInitialization_reusesTheSameSession() {
+        val seen = mutableListOf<SessionContext>()
         lateinit var registry: ClientRegistry
         registry = createRegistry(
             initialization = {
                 // Re-enter exactly as the in-process executor's sessionProvider does.
-                seen += registry.getExecutionContext("client1")
+                seen += registry.getSessionContext("client1")
             }
         )
 
-        val context = registry.getExecutionContext("client1")
+        val context = registry.getSessionContext("client1")
 
-        // ⚠ `seen` has TWO entries since P7 (`drive-upload-progress.md`): initialisation runs for
-        // the proxy's own system session as well as for client1, and both re-enter. The claim this
-        // test protects is unchanged and is about identity, not count — every re-entrant lookup
-        // must land on the SAME session rather than minting a parallel one, because each extra
-        // session carries a full set of background loops that nothing can reach for teardown.
+        // The claim is about identity: every re-entrant lookup must land on the SAME session
+        // rather than minting a parallel one, which nothing could reach for teardown.
         assertEquals(
             1,
             seen.distinct().size,
@@ -289,196 +267,28 @@ class ClientRegistryTest {
     }
 
     /**
-     * P7 (`drive-upload-progress.md`): the proxy's own session, for subsystems whose lifetime is
-     * the process rather than any app's binding — today the sync engine.
+     * The proxy carries the process's work (the sync engine, `core-session-proxy-context.md` SC-D6):
+     * no app's session ending, nor the service's teardown, may end it; a final shutdown does.
      */
     @Test
-    fun systemContext_isStableAcrossClientSessionsAndTheirTeardown() {
-        val registry = createRegistry(mintSystemSession = true)
-
-        val system = registry.systemContext()
-        assertNotNull(system, "the proxy's own session must exist")
-
-        registry.getExecutionContext("client1")
-        assertSame(system, registry.systemContext(), "minting a client must not replace it")
+    fun theProxy_outlivesEveryClientsTeardown_butNotShutdown() {
+        val registry = createRegistry()
+        val proxy = registry.proxy
+        registry.getSessionContext("client1")
 
         registry.unregisterClient("client1")
-        assertSame(
-            system,
-            registry.systemContext(),
-            "a client disconnecting must not take the proxy's session with it — that is the whole " +
-                "point: the sync engine used to die exactly here",
-        )
-    }
-
-    @Test
-    fun systemContext_survivesQuiesceButNotShutdown() {
-        val registry = createRegistry(mintSystemSession = true)
-        val system = registry.systemContext()
-        registry.getExecutionContext("client1")
-
         registry.clear()
-        assertSame(
-            system,
-            registry.systemContext(),
-            "quiescing sessions keeps the process alive (Android onDestroy), so the proxy's own " +
-                "session must survive it",
-        )
+        assertTrue(proxy.scope.isActive, "a client disconnecting took the proxy, and the sync engine, with it")
+        assertSame(proxy, registry.proxy)
 
         registry.shutdown()
-        assertNull(
-            registry.systemContext(),
-            "after a final shutdown nothing may resurrect proxy loops against dropped collaborators",
-        )
-    }
-
-    /**
-     * `sync-runtime-process-owner.md`, "As built (P2c)": a fenced store (iOS's not-ready stand-in,
-     * a fenced handle) fails the system session's initialisation at its first save. That graph is
-     * stopped and rebuilt, and until then its ops must be answered, so the registry serves client
-     * sessions as a host without a system session instead of refusing every request.
-     */
-    @Test
-    fun aSystemInitialisationThatMetAFence_isNotFinal_theRegistryServesClientSessionsWithoutOne() {
-        val hooks = mutableListOf<String?>()
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                hooks += clientId
-                throw StoreHandleFenced("the shared store is not ready")
-            },
-        )
-
-        // The first caller meets the refusal, from its own session's initialisation.
-        assertFailsWith<StoreHandleFenced> { registry.getExecutionContext("client1") }
-        assertEquals(listOf<String?>(ClientRegistry.SYSTEM_CLIENT_ID, "client1"), hooks)
-        assertNull(registry.systemContext(), "the half-built system session must not be handed out")
-
-        // Every caller after it is served by the session that stayed published.
-        val served = registry.getExecutionContext("client1")
-        assertSame(served, registry.getExecutionContext("client1"))
-        // The system initialisation is not tried again, and no second client hook ran.
-        assertEquals(listOf<String?>(ClientRegistry.SYSTEM_CLIENT_ID, "client1"), hooks)
-    }
-
-    /**
-     * The fallback rests on a fence being for good. This is the case where it would not be: the
-     * store serves again, so a client's initialisation runs to its end. Its context must then be
-     * one that owns the process's work, as on a host without a system session, so that
-     * `initSyncService` builds the runtime on it. A context that still said "the host mints a
-     * system session" would be refused the runtime and stay published with no sync observer.
-     *
-     * Also: the fence is recognised as a cause of another throw.
-     */
-    @Test
-    fun afterAFence_aClientSessionIsMintedAsOnAHostWithoutASystemSession() {
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) {
-                    throw IllegalStateException("seeding the root folder failed", StoreHandleFenced("fenced"))
-                }
-            },
-        )
-
-        val served = registry.getExecutionContext("client1")
-
-        assertNull(registry.systemContext())
-        assertFalse(served.hostMintsSystemSession)
-        assertTrue(served.ownsProcessWork, "the session would be refused a sync engine and left without an observer")
-    }
-
-    /** After the fallback there is no system session whose collectors read through the host's own. */
-    @Test
-    fun afterAFence_theServicesTeardownEndsTheProcesssOwnSessionToo() = runTest {
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = { if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) throw StoreHandleFenced("fenced") },
-        )
-        val own = registry.getExecutionContext("control")
-
-        registry.quiesceSessionsAndJoin(processClientId = "control")
-
-        assertFalse(own.sessionScope.isActive, "the host's own session was kept for a system session that does not exist")
-    }
-
-    /** A refusal of the store that may lift (iOS: an admission deferred, an unverified `-wal` reset). */
-    private class NotNow : RuntimeException("the access was deferred"), RetryableStoreRefusal
-
-    /**
-     * Nothing was fenced, so no rebuild follows: only another attempt recovers. The call that met
-     * the refusal throws it, no client session is minted on a registry that could give it no
-     * runtime, and the next call mints the system session again on a new context.
-     */
-    @Test
-    fun aSystemInitialisationTheStoreRefusedForNow_throwsThatCall_andIsTriedAgainOnTheNext() {
-        val hooks = mutableListOf<ExecutionContext>()
-        var refuse = true
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                hooks += this
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID && refuse) throw NotNow()
-            },
-        )
-
-        assertFailsWith<NotNow> { registry.getExecutionContext("client1") }
-        assertEquals(listOf<String?>(ClientRegistry.SYSTEM_CLIENT_ID), hooks.map { it.clientId }, "a client session was minted with no system session")
-        assertFalse(hooks.single().sessionScope.isActive, "the half-built system session was left running")
-        // Still refused: that call throws too, and it is the system initialisation that ran again.
-        assertFailsWith<NotNow> { registry.getExecutionContext("client1") }
-        assertEquals(2, hooks.size)
-
-        refuse = false
-        val served = registry.getExecutionContext("client1")
-
-        assertEquals(
-            listOf<String?>(ClientRegistry.SYSTEM_CLIENT_ID, ClientRegistry.SYSTEM_CLIENT_ID, ClientRegistry.SYSTEM_CLIENT_ID, "client1"),
-            hooks.map { it.clientId },
-        )
-        val system = assertNotNull(registry.systemContext())
-        assertSame(hooks[2], system, "the system session is the one whose initialisation ran through")
-        assertNotSame(hooks[0], system)
-        assertFalse(served.ownsProcessWork)
-        assertTrue(system.ownsProcessWork)
-    }
-
-    /** A statement that failed fenced its handle, so the attempt after a refusal can meet a fence. */
-    @Test
-    fun aRefusalForNow_thenAFence_endsInTheFallback() {
-        var attempt = 0
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) {
-                    attempt++
-                    if (attempt == 1) throw IllegalStateException("wrapped", NotNow()) else throw StoreHandleFenced("fenced")
-                }
-            },
-        )
-
-        assertFailsWith<IllegalStateException> { registry.getExecutionContext("client1") }
-        assertNotNull(registry.getExecutionContext("client1"))
-        assertNull(registry.systemContext())
-        assertEquals(2, attempt)
-    }
-
-    @Test
-    fun aSystemInitialisationThatThrowsAnythingElse_staysFinal() {
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = { error("not the store") },
-        )
-
-        assertFailsWith<IllegalStateException> { registry.getExecutionContext("client1") }
-        val second = assertFailsWith<IllegalStateException> { registry.getExecutionContext("client1") }
-        assertTrue("failed to initialise" in second.message.orEmpty(), second.message)
+        assertFalse(proxy.scope.isActive, "after a final shutdown nothing may keep proxy loops running")
     }
 
     /**
      * ⚠⚠ **The session-init window.** `mintSession` publishes a session's context — making it
      * reachable and able to serve ops — **before** `runInitialization()`, and that ordering is
-     * load-bearing (the hook re-enters `getExecutionContext`). But `runInitialization()` is what
+     * load-bearing (the hook re-enters `getSessionContext`). But `runInitialization()` is what
      * used to run every `init<X>Service()` and therefore `installRelationMaintainer()`.
      *
      * So a save served in that window fanned out to an observer registry with **no**
@@ -501,7 +311,7 @@ class ClientRegistryTest {
             },
         )
 
-        val context = registry.getExecutionContext("client1", "session1")
+        val context = registry.getSessionContext("client1", "session1")
 
         // Store-wide: every save through the session dispatches its proxy's registry.
         assertTrue(
@@ -525,9 +335,8 @@ class ClientRegistryTest {
                 override fun destroy() {}
             }
         },
-        onSessionEstablished: (clientId: String, context: ExecutionContext) -> Unit = { _, _ -> },
-        initialization: ExecutionContext.() -> Unit = {},
-        mintSystemSession: Boolean = false,
+        onSessionEstablished: (clientId: String, context: SessionContext) -> Unit = { _, _ -> },
+        initialization: SessionContext.() -> Unit = {},
     ): ClientRegistry {
         val schemaRegistry = createCoreTestRegistry()
         val tContext = createTestContext(schemaRegistry)
@@ -557,7 +366,6 @@ class ClientRegistryTest {
             baseContext = tContext,
             initialization = initialization,
             onSessionEstablished = onSessionEstablished,
-            mintSystemSession = mintSystemSession,
         )
     }
 }

@@ -44,7 +44,7 @@ class ReferenceResolverMissingRowTest {
 
         // A property id that is neither a reference property nor an entity relation, so
         // `resolveProperty` falls through to the static path under test.
-        val resolved: Data? = proxy.executionContext.resolveProperty(
+        val resolved: Data? = proxy.sessionContext.resolveProperty(
             absent,
             propertyRef("test/synthetic/valueProperty"),
         )

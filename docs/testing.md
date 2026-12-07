@@ -45,10 +45,10 @@ work across the full stack without a device.
 ## 3. Operation Tests (e.g., `CreateFolderOperationTest`)
 
 Unit-level tests for a single `OperationImplementation` running against a `TestProxy` (real
-`ExecutionContext`, in-memory database, no transport).
+`SessionContext`, in-memory database, no transport).
 
 `TestProxy` (in `:core-test-utils`) is the test-side simulator for the proxy process — it owns
-its own database, `SchemaRegistry`, and `ProxyGateway` and exposes an `executionContext` for
+its own database, `SchemaRegistry`, and `ProxyGateway` and exposes an `sessionContext` for
 direct operation invocation. App-integration tests construct the equivalent of a "TestClient"
 inline today via `startAppIntegrationKoin(...)` plus `InProcessTaskTransport`; extracting that
 into a first-class `TestClient` is sized in [`docs/tech-debt.md`](tech-debt.md) §"`TestClient`
@@ -56,11 +56,11 @@ Counterpart Not Yet Introduced".
 
 * **Setup**: `createFileProxy()` (or the analogous factory in the relevant `*-test-utils` module)
   builds a `TestProxy` with the service's schema registry pre-registered.
-* **Invocation**: call `testProxy.executionContext.execute<T>(operationId, caller, params)` with
+* **Invocation**: call `testProxy.sessionContext.execute<T>(operationId, caller, params)` with
   the exact DTO parameters the operation expects. Wrap raw values with
   `toTString(testProxy.tContext)` / equivalents so `TContext` is threaded correctly.
 * **Assertions**: check both the `TResult.Success` / `TResult.Failure` variant *and* the database
-  side-effect (e.g., read back via `executionContext.getArrayData(ref)`). Never assert only on
+  side-effect (e.g., read back via `sessionContext.getArrayData(ref)`). Never assert only on
   the return value — the operation must also leave the database in the expected state.
 * **Error Cases**: use typed errors (`is AlreadyExistsError`). Do not match error strings.
 * **Location**: `*-service-proxy/src/commonTest/kotlin/.../<Operation>Test.kt`.

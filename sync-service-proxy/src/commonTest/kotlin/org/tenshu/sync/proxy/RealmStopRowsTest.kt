@@ -37,11 +37,11 @@ class RealmStopRowsTest {
         val erased = stop(100L, RealmStop.State.ERASED)
         val newer = stop(200L, RealmStop.State.HOLDING)
 
-        assertEquals(cancelled, merger.merge(proxy.executionContext, existing = cancelled, incoming = holding))
-        assertEquals(cancelled, merger.merge(proxy.executionContext, existing = holding, incoming = cancelled))
-        assertEquals(erased, merger.merge(proxy.executionContext, existing = erased, incoming = cancelled))
-        assertEquals(newer, merger.merge(proxy.executionContext, existing = cancelled, incoming = newer))
-        assertEquals(newer, merger.merge(proxy.executionContext, existing = newer, incoming = cancelled))
+        assertEquals(cancelled, merger.merge(proxy.sessionContext, existing = cancelled, incoming = holding))
+        assertEquals(cancelled, merger.merge(proxy.sessionContext, existing = holding, incoming = cancelled))
+        assertEquals(erased, merger.merge(proxy.sessionContext, existing = erased, incoming = cancelled))
+        assertEquals(newer, merger.merge(proxy.sessionContext, existing = cancelled, incoming = newer))
+        assertEquals(newer, merger.merge(proxy.sessionContext, existing = newer, incoming = cancelled))
     }
 
     @Test
@@ -62,15 +62,15 @@ class RealmStopRowsTest {
             EntitlementSignature.SignedEntitlement(realmId, "p", org.tenshu.core.common.entitlement.StorageTiers.sharedRealmAllowance(bytes), 0L, Long.MAX_VALUE, ByteArray(64))
         }
         val entitlements = SharedRealmEntitlements(issuer, nowMs = { 1_000L })
-        entitlements.bind(proxy.executionContext)
+        entitlements.bind(proxy.sessionContext)
         val master = SyncCryptoManager.KeyPair(ByteArray(32) { 1 }, ByteArray(32) { 2 })
-        proxy.executionContext.saveData(OwnedRealmMaster.create(proxy.tContext, realm, master.publicKey, master.privateKey))
-        proxy.executionContext.saveData(stop(100L, RealmStop.State.HOLDING))
+        proxy.sessionContext.saveData(OwnedRealmMaster.create(proxy.tContext, realm, master.publicKey, master.privateKey))
+        proxy.sessionContext.saveData(stop(100L, RealmStop.State.HOLDING))
 
         assertEquals(false, entitlements.growAfterStorageRejection(realm, observedBytes = 0L))
         assertEquals(0, asked, "commerce was never asked")
 
-        proxy.executionContext.saveData(stop(100L, RealmStop.State.CANCELLED))
+        proxy.sessionContext.saveData(stop(100L, RealmStop.State.CANCELLED))
         assertTrue(entitlements.growAfterStorageRejection(realm, observedBytes = 0L), "a cancelled stop renews again")
         assertTrue(asked > 0)
     }

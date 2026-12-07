@@ -4,8 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * [mintWaitStep]: one step of a wait for the system session's mint
- * (`sync-runtime-process-owner.md`, "As built (P2c)"). The thread inside that initialisation may
+ * [mintWaitStep]: one step of a wait for an attempt at the proxy's initialisation
+ * (`core-session-proxy-context.md` SC-D6). The thread inside that attempt may
  * be parked at the shared store's gate, which only the main thread reopens, so the main thread's
  * step asks for the store's protection itself, as its own refused access would.
  */

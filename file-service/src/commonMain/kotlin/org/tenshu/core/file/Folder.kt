@@ -72,7 +72,7 @@ val <T : File> Entity<T>.files: TList<File>
             @Suppress("UNCHECKED_CAST")
             return value as TList<File>
         }
-        error("Accessing .files on a non-materialized entity. Use executionContext.resolveList() instead.")
+        error("Accessing .files on a non-materialized entity. Use sessionContext.resolveList() instead.")
     }
 
 val Folder.files: TList<File>
@@ -82,5 +82,5 @@ val Folder.files: TList<File>
             @Suppress("UNCHECKED_CAST")
             return value as TList<File>
         }
-        error("Accessing .files on a non-materialized snapshot. Use executionContext.resolveList() instead.")
+        error("Accessing .files on a non-materialized snapshot. Use sessionContext.resolveList() instead.")
     }
