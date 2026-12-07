@@ -610,8 +610,8 @@ Still open, by reading only. None has a test, and none has been seen on a device
 - **Fixed: the emitter holders no longer name whichever session initialised last**
   (`SessionEmittersTest`). `SyncProxyComponents` hands every session the runtime's emitters, so
   each host's overwrite of `TombstoneEmitterHolder` / `SyncBlockEmitterHolder` stores the same
-  thing; a wait or a task lane through the holder reaches every live session
-  (`RuntimeSyncBlockEmitter`), an operation waits for its own
+  thing; a wait or a task lane through the holder reaches every live session's part of the one
+  `SyncObserver` (`SyncObserver.anySessionEmitter`), an operation waits for its own
   (`SyncBlockEmitterHolder.awaitEmitIdle(executionContext)`), `RegisterTask`/`TransitionTask` and
   the lease sweep find the lane on the session that staged into it, and nothing waits on a consumer
   whose session has ended. What that left:
@@ -641,7 +641,7 @@ Still open, by reading only. None has a test, and none has been seen on a device
     row reaches peers only at its next save, while its content is still published on the next
     unlock. The same holds for any save that races a lock, replayed or not. And a session whose
     consumer is alive but never gets a turn no longer holds the unlock tick: the tick waits for it
-    for 1 s (`SessionSyncObservers.SEAL_HELD_SAVES_BOUND_MS`) and asks again on the next tick, on
+    for 1 s (`SyncObserver.SEAL_HELD_SAVES_BOUND_MS`) and asks again on the next tick, on
     the same barrier, so a session that is only slow or busy is waited out. What remains: while a
     session is alive and can never answer, the edge is never consumed, every tick pays that
     second, and the held content and the tick's content-journal drain wait, for every app

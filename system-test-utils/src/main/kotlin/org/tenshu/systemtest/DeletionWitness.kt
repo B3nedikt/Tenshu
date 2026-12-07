@@ -100,6 +100,6 @@ class DeletionWitness(
     companion object {
         /** Attach to a client's context. Returns the witness so the test can read it back. */
         fun watch(executionContext: ExecutionContext, path: String): DeletionWitness =
-            DeletionWitness(path).also { executionContext.addDataObserver(it) }
+            DeletionWitness(path).also { executionContext.proxy.observerRegistry.add(it) }
     }
 }

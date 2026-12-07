@@ -264,7 +264,7 @@ class SyncScheduler(
      * Run once on each locked→enabled edge (the realm just unlocked / finished autoloading its
      * keys), before the tick's drain/pull. Production wiring (`initSyncService`) replays what was
      * held while the realm was locked (`!isEnabled()`), across every client session: the held
-     * Syncable saves are sealed first ([SessionSyncObservers.sealHeldSaves]), then the held
+     * Syncable saves are sealed first ([SyncObserver.sealHeldSaves]), then the held
      * file-content emits go ([SyncObserver.replayHeldContent]). Without it a file saved during the
      * startup/lock window is stranded local forever. Serialised under [tickMutex] (it runs inside
      * [tickOnce]). Default no-op for test/legacy wirings.

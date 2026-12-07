@@ -158,7 +158,7 @@ class SystemSessionRuntimeOwnerTest {
             pollingIntervalMs = pollingIntervalMs,
             startBackgroundLoops = startLoops,
             platformScheduler = NoOpPlatformScheduler,
-            activeStreamCount = proxy.clientRegistry.clientStreamCount.takeIf { passClientStreams },
+            activeStreamCount = this@Fixture.proxy.clientRegistry.clientStreamCount.takeIf { passClientStreams },
         )
 
         val runtime: SyncEngine get() = assertNotNull(holder.engine, "no runtime was built")
@@ -206,10 +206,11 @@ class SystemSessionRuntimeOwnerTest {
                     "round $round: the runtime was built on an app's session",
                 )
                 assertEquals(1, fixture.built.map { it.second.scheduler }.distinct().size, "round $round: one scheduler")
+                assertEquals(1, fixture.built.map { it.second.syncObserver }.distinct().size, "round $round: one observer")
                 assertEquals(
                     SESSIONS + 1,
-                    fixture.built.map { it.second.syncObserver }.distinct().size,
-                    "round $round: the system session and each app have their own observer",
+                    fixture.built.map { it.second.sessionEmitter }.distinct().size,
+                    "round $round: the system session and each app have their own part",
                 )
             } finally {
                 pool.shutdownNow()

@@ -21,10 +21,13 @@ class NoPlaceRoleInferenceTest {
     @Test
     fun theBrowserRuntimeInstallsNoPlaceRoleInference() = GlobalScope.promise {
         JsRuntime.awaitReady()
-        val observers = JsRuntime.executionContext.observerRegistry
+        val observers = JsRuntime.executionContext.proxy.observerRegistry
         assertFalse(observers.any { it is PlaceRoleInferencePass }, "a tab must not infer place roles")
-        // Control: the timeline plugin's other observer IS installed, so the registry this reads is
-        // the live one and the absence above is a decision, not an empty registry.
-        assertTrue(observers.any { it is MomentReconciliationPass }, "timeline's moment reconciliation is installed")
+        // Control: the timeline plugin's other observer IS installed (store-wide, on the proxy's
+        // registry), so the absence above is a decision, not an unwired plugin.
+        assertTrue(
+            JsRuntime.executionContext.proxy.observerRegistry.any { it is MomentReconciliationPass },
+            "timeline's moment reconciliation is installed",
+        )
     }
 }

@@ -331,13 +331,16 @@ everywhere* block. The hero waits on the `desktop/macoslanding` frame 1 of all f
 
 ## 5a. As built: the app pages' platform switch (2026-11-22)
 
-Every app page (`/apps/<app>/<lang>`) now shows **Mac | Android | iOS | Windows | Web**, and below
+Every app page (`/apps/<app>/<lang>`) now shows **Mac | Android | iOS | Windows | Linux | Web**, and below
 the switch that platform's one way to get the app: Platform first, Distribution second.
 
 - **One table:** `web/apex/support-pages/platforms.ts`. The panels and the *Every device* row are
   derived from it, so availability can no longer drift per app and language.
 - **URLs:** `/apps/<app>/<lang>/<platform>` is a static page, canonical to the language page. The
-  language page selects the visitor's system before first paint; Linux and unknown systems get Web.
+  language page selects the visitor's system before first paint; ChromeOS and unknown systems get Web.
+- **Linux** (added 2026-12-05) follows the committed `store/linux-release.json`: available exactly when
+  the release lists the app's package, linking its APT download page (`desktop-linux-port.md` §15).
+  No Linux captures exist, so the tab shows the Android story, like Windows.
 - **iOS** stays `soon` until App Review lets the apps through.
 - **Windows** goes through the Microsoft Store (`desktop-windows-port.md` D7). ⚠ An app turns
   available only by setting `published: true` in `MICROSOFT_STORE`, after its listing is live.

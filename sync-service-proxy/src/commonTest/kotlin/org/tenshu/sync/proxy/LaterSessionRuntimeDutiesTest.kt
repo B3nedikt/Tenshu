@@ -12,6 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
+import org.tenshu.core.common.storeWideCopiesOf
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.ExecutionContext
@@ -109,7 +110,7 @@ class LaterSessionRuntimeDutiesTest {
         // The other session's replay runs on that session's scope, not inside the tick.
         testScheduler.runCurrent()
         control.syncObserver.awaitEmitIdle()
-        appComponents.syncObserver.awaitEmitIdle()
+        appComponents.sessionEmitter.awaitEmitIdle()
 
         assertTrue(fixture.pendingBlocks() > before, "a later session's locked-window save was never emitted")
     }
@@ -126,10 +127,15 @@ class LaterSessionRuntimeDutiesTest {
         val (app, appComponents) = fixture.session("drive")
         control.scheduler.tickOnce()
 
+        // The session is cancelled and its Job held open: still listed, nobody consuming.
+        val release = CompletableDeferred<Unit>()
+        app.sessionScope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { release.await() } }
         app.sessionScope.cancel()
         testScheduler.runCurrent()
-        // The session ended after the unlock edge had read the list: still listed, nobody consuming.
-        control.realmRegistry.sessionObservers.add(appComponents.syncObserver, app.sessionScope)
+        assertTrue(
+            control.syncObserver.sessionParts().any { it === appComponents.sessionEmitter },
+            "the fixture no longer keeps the ended session's part listed",
+        )
 
         fixture.syncManager.lock()
         control.scheduler.tickOnce()
@@ -137,6 +143,7 @@ class LaterSessionRuntimeDutiesTest {
         val returned = withTimeoutOrNull(60_000) { control.scheduler.tickOnce() }
         assertNotNull(returned, "the tick after an unlock waited on a session that had ended")
         assertNotNull(withTimeoutOrNull(60_000) { control.scheduler.tickOnce() }, "a later tick never started")
+        release.complete(Unit)
     }
 
     /**
@@ -155,10 +162,8 @@ class LaterSessionRuntimeDutiesTest {
         testScheduler.runCurrent()
 
         assertTrue(app.sessionScope.coroutineContext[Job]?.isCompleted == false, "the fixture must hold the session's Job open")
-        assertTrue(
-            control.realmRegistry.sessionObservers.answering().none { it.observer === appComponents.syncObserver },
-            "a session with no consumer left is still asked",
-        )
+        val part = control.syncObserver.sessionParts().single { it === appComponents.sessionEmitter }
+        assertTrue(!part.answering, "a session with no consumer left is still asked")
         release.complete(Unit)
     }
 
@@ -186,20 +191,26 @@ class LaterSessionRuntimeDutiesTest {
         assertNotNull(withTimeoutOrNull(60_000) { runtime.syncObserver.awaitEmitIdle() }, "the wait never returned")
 
         assertEquals(before + 1, fixture.pendingBlocks(), "the runtime's emit consumer ended with an app's session")
-        assertTrue(
-            runtime.realmRegistry.sessionObservers.answering().any { it.observer === runtime.syncObserver },
-            "the runtime's observer is listed as not answering while the runtime's scope lives",
-        )
+        assertTrue(runtime.syncObserver.enginePart.answering, "the engine's part does not answer while the runtime's scope lives")
     }
 
-    /** The share reconciler learns that a realm changed only from the saves and deletes it observes. */
+    /**
+     * The share reconciler learns that a realm changed only from the saves and deletes it observes,
+     * so every save must reach it once: one store-wide copy, on the proxy, on no session (a copy on
+     * a session as well would see that session's saves twice).
+     */
     @Test
     fun theShareReconcilerObservesALaterSession() = runTest {
         val fixture = Fixture(this)
-        val (_, control) = fixture.session("control")
+        val (controlContext, control) = fixture.session("control")
         val (app, _) = fixture.session("drive")
         val reconciler = assertNotNull(control.realmRegistry.shareReconciler, "the fixture builds no reconciler")
+        val store = fixture.proxy.clientRegistry.proxy
 
-        assertTrue(app.observerRegistry.any { it === reconciler }, "a save through an app's session never reaches the reconciler")
+        assertEquals(
+            listOf("proxy"),
+            storeWideCopiesOf(store, listOf(controlContext, app, store.caller)) { it === reconciler },
+            "a save through an app's session, or the proxy caller, must reach the reconciler once",
+        )
     }
 }

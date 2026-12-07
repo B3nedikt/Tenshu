@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import {
   APEX_DIR,
   REQUIRED_SECTIONS,
+  STORE_DIR,
   SUPPORT_DEVICE,
   buildSupportSite,
   loadContent,
@@ -31,13 +32,16 @@ import { TERMS, TERMS_DATE } from './terms.ts'
 import { ROADMAP, ROADMAP_DATE } from './roadmap.ts'
 import { PRICING, START_HREF, planStorage } from './pricing.ts'
 import { APP_PAGES } from './appPages.ts'
-import { MICROSOFT_STORE, PLATFORMS as APP_PLATFORMS, PLATFORM_COPY, everyDeviceLine, platformOffer } from './platforms.ts'
+import { MICROSOFT_STORE, PLATFORMS as APP_PLATFORMS, PLATFORM_COPY, everyDeviceLine, platformOffer, type Releases } from './platforms.ts'
+import { linuxAppReleased, loadLinuxRelease } from './linuxDownload.ts'
 import { HUB_SCRIPT_BODY } from './hub.ts'
 import { PLANS, formatEuro } from '../src/control/services/plans.ts'
 
 const REPO_ROOT = join(APEX_DIR, '..', '..')
 // The chrome loaded exactly as the build loads it (Vite's module runner), not a test double.
 const chrome = await loadSupportChrome('test')
+/** The release manifests the site below is built from: the committed ones. */
+const RELEASES: Releases = { linux: loadLinuxRelease(STORE_DIR) }
 const site = await buildSupportSite({ chrome })
 
 /**
@@ -526,7 +530,7 @@ describe('support pages', () => {
         expect(html, where).toContain('<h1 id="app-heading"')
         // Every platform's offer once; one that is not there yet links nowhere.
         for (const platform of APP_PLATFORMS) {
-          const offer = platformOffer(set.app, platform)
+          const offer = platformOffer(set.app, platform, RELEASES)
           const panel = html.slice(html.indexOf(`data-platform-panel="${platform}"`), html.indexOf('</div>', html.indexOf(`data-platform-panel="${platform}"`)))
           if (offer.href) expect(panel, `${where} ${platform}`).toContain(`href="${offer.href}"`)
           else expect(panel, `${where} ${platform}`).not.toContain('<a class="inline-flex min-h-12')
@@ -589,10 +593,11 @@ describe('support pages', () => {
     const html = site.files.find((f) => f.file === 'apps/drive/en/index.html')!.content
     const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((body) => body.includes('data-platform-auto'))!
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>') + '</main>'.length)
-    const run = (userAgent: string, touch = 0) => {
+    const run = (userAgent: string, touch = 0, hint?: string) => {
       const dom = new JSDOM(`<!doctype html><body>${main}</body>`, { runScripts: 'outside-only' })
       Object.defineProperty(dom.window.navigator, 'userAgent', { get: () => userAgent })
       Object.defineProperty(dom.window.navigator, 'maxTouchPoints', { get: () => touch })
+      if (hint) Object.defineProperty(dom.window.navigator, 'userAgentData', { get: () => ({ platform: hint }) })
       dom.window.eval(script)
       const document = dom.window.document
       const shown = [...document.querySelectorAll('[data-platform-panel]')].filter((e) => !(e as HTMLElement).hidden).map((e) => e.getAttribute('data-platform-panel'))
@@ -606,8 +611,12 @@ describe('support pages', () => {
     expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toEqual(on('ios'))
     expect(run('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toEqual(on('macos'))
     expect(run('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toEqual(on('windows'))
-    // No native app for Linux: the web.
-    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toEqual(on('web'))
+    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toEqual(on('linux'))
+    // ChromeOS reads as Linux to `detect`, but has no apt outside its Linux container: the web.
+    expect(run('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)')).toEqual(on('web'))
+    // Chrome on an Android tablet sends a desktop Linux user agent; its client hint still says Android.
+    expect(run('Mozilla/5.0 (X11; Linux x86_64)', 5, 'Android')).toEqual(on('android'))
+    expect(run('Mozilla/5.0 (X11; Linux x86_64)', 0, 'Linux')).toEqual(on('linux'))
 
     for (const set of APP_PAGES) {
       for (const lang of ['en', 'de', 'fr']) {
@@ -743,24 +752,41 @@ describe('support pages', () => {
     expect(run('Mozilla/5.0 (Linux; Android 15; Pixel 8)')).toBe('android')
     expect(run('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe('ios')
     expect(run('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('android')
-    // Linux and unknown systems get the Web platform, and with it the browser captures.
-    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toBe('web')
+    // No Linux captures yet: the Android story, like Windows. ChromeOS gets the Web platform and its captures.
+    expect(run('Mozilla/5.0 (X11; Linux x86_64)')).toBe('android')
+    expect(run('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)')).toBe('web')
   })
 
   it('the availability table: iOS and unpublished Windows link nowhere, the web is limited and says how', () => {
     for (const set of APP_PAGES) {
-      expect(platformOffer(set.app, 'ios'), set.app).toMatchObject({ status: 'soon', href: null })
-      expect(platformOffer(set.app, 'web').status, set.app).toBe('limited')
+      expect(platformOffer(set.app, 'ios', RELEASES), set.app).toMatchObject({ status: 'soon', href: null })
+      expect(platformOffer(set.app, 'web', RELEASES).status, set.app).toBe('limited')
       const store = MICROSOFT_STORE[set.app]
-      expect(platformOffer(set.app, 'windows').href, set.app).toBe(store.published && store.storeId ? `https://apps.microsoft.com/detail/${store.storeId}` : null)
+      expect(platformOffer(set.app, 'windows', RELEASES).href, set.app).toBe(store.published && store.storeId ? `https://apps.microsoft.com/detail/${store.storeId}` : null)
       for (const lang of ['en', 'de', 'fr']) {
         expect(PLATFORM_COPY[lang]!.webNotes[set.app], `${set.app} ${lang}`).not.toContain('—')
-        const line = everyDeviceLine(set.app, lang)
+        const line = everyDeviceLine(set.app, lang, RELEASES)
         expect(line, `${set.app} ${lang}`).toContain('Mac')
         expect(line, `${set.app} ${lang}`).toContain('Windows')
       }
     }
-    expect(everyDeviceLine('drive', 'en')).toBe('On Mac, Android, and the web today. iPhone, iPad, and Windows coming soon.')
+    expect(everyDeviceLine('drive', 'en', RELEASES)).toBe('On Mac, Android, Linux, and the web today. iPhone, iPad, and Windows coming soon.')
+  })
+
+  it('Linux follows the release manifest: its download page when the package is out, nowhere before', () => {
+    for (const set of APP_PAGES) {
+      const offer = platformOffer(set.app, 'linux', RELEASES)
+      if (linuxAppReleased(RELEASES.linux, set.app)) expect(offer, set.app).toMatchObject({ status: 'available', href: `/apps/${set.app}/download/linux` })
+      else expect(offer, set.app).toMatchObject({ status: 'soon', href: null })
+      expect(platformOffer(set.app, 'linux', { linux: null }), set.app).toMatchObject({ status: 'soon', href: null })
+    }
+    expect(RELEASES.linux, 'the committed manifest').not.toBeNull()
+    expect(everyDeviceLine('drive', 'en', { linux: null })).toBe('On Mac, Android, and the web today. iPhone, iPad, Windows, and Linux coming soon.')
+    // apt brings Control with any app, so the Linux panel does not send the reader to install it first.
+    const html = site.files.find((f) => f.file === 'apps/drive/en/linux/index.html')!.content
+    const panel = html.slice(html.indexOf('data-platform-panel="linux"'), html.indexOf('</div>', html.indexOf('data-platform-panel="linux"')))
+    expect(panel).toContain('Install on Linux')
+    expect(panel).not.toContain('Tenshu Control')
   })
 
   it('an app page translation keeps every row and question; the translations are unreviewed', () => {

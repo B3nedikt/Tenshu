@@ -380,6 +380,8 @@ jobs:
           python3 scripts/lib/data_safety.py check
           python3 scripts/test_data_safety.py
           python3 scripts/test_public_export.py
+          python3 scripts/test_fdroid_metadata.py
+          python3 scripts/test_fdroid_listing.py
 
       # The Windows direct release's publish checks (scripts/lib/windows_publish.py): they run on the Mac that
       # publishes, so nothing else would ever execute them. Real openssl, fake git HEAD; no network.

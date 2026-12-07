@@ -33,6 +33,8 @@ import org.tenshu.core.id
 import org.tenshu.core.schema.CompositeSchema
 import org.tenshu.core.schema.isSubtypeOf
 import org.tenshu.core.file.ContentChangedFileModification
+import org.tenshu.core.file.CreatedFileModification
+import org.tenshu.core.common.storeWideCopiesOf
 import org.tenshu.core.file.FileModification
 import org.tenshu.file.proxy.fileServiceProxyImplementationFactory
 import org.tenshu.file.proxy.initFileService
@@ -186,7 +188,7 @@ class NewArrivalsIndexingTest {
     fun anUploadedPhotographIsAnArrival_aTextFileAndATrashingAreNot() = runTest {
         val device = Device(this).apply { folders() }
         val seen = Counting()
-        device.proxy.executionContext.installNewArrivalsIndexing(seen)
+        device.proxy.executionContext.installNewArrivalsIndexing { seen }
 
         device.upload("a.jpg")
         assertTrue("/photos/a.jpg" in seen.paths, "an uploaded photograph is an arrival, by its path")
@@ -217,7 +219,7 @@ class NewArrivalsIndexingTest {
         val device = Device(this).apply { folders() }
         val rows = mutableListOf<Data>()
         val context = device.proxy.executionContext
-        context.addDataObserver(object : DataObserver {
+        context.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 val type = (data as? Entity<*>)?.type?.get() ?: data.id
                 if ((context.schemaProvider.getSchema(type) as? CompositeSchema)?.isSubtypeOf(FileModification.ID) == true) rows += data
@@ -230,6 +232,36 @@ class NewArrivalsIndexingTest {
         val seen = Counting()
         NewArrivalsObserver(context, seen).onDataSaved(rows.first(), WriteOrigin.SYNC_INGEST)
         assertEquals(1, seen.arrivals)
+    }
+
+    /**
+     * `core-session-proxy-context.md` SC1b: the watch is one store-wide copy on the proxy, so a
+     * photograph saved through any app's session or the proxy caller (as ingest saves) is one
+     * arrival, and two sessions installing it install it once.
+     */
+    @Test
+    fun theWatchIsOneCopyOnTheProxy_andAnArrivalThroughTheProxyCallerIsNoticedOnce() = runTest {
+        val device = Device(this).apply { folders() }
+        val seen = Counting()
+        val photos = device.proxy.clientRegistry.getExecutionContext("app.photos")
+        device.proxy.executionContext.installNewArrivalsIndexing { seen }
+        photos.installNewArrivalsIndexing { seen }
+        val store = device.proxy.clientRegistry.proxy
+        assertEquals(
+            listOf("proxy"),
+            storeWideCopiesOf(store, listOf(device.proxy.executionContext, photos, store.caller)) { it is NewArrivalsObserver },
+        )
+
+        store.caller.saveData(
+            CreatedFileModification.create(
+                context = device.proxy.tContext,
+                fileId = "/photos/synced.jpg",
+                timestamp = 1L,
+                deviceId = "device-b",
+            ),
+            WriteOrigin.SYNC_INGEST,
+        )
+        assertEquals(listOf("/photos/synced.jpg"), seen.paths)
     }
 
     // ---- debouncing (desktop) ----------------------------------------------------------------------
@@ -354,14 +386,16 @@ class NewArrivalsIndexingTest {
         repeat(200) { device.upload("old$it.jpg") }
         var batches = 0
         val context = device.proxy.executionContext
-        context.installNewArrivalsIndexing(
-            InProcessArrivalScheduler(backgroundScope, device.queue, now = clock()) {
+        val testScope = backgroundScope
+        context.installNewArrivalsIndexing {
+            InProcessArrivalScheduler(testScope, device.queue, now = clock()) {
                 batches++
                 val before = device.objectStore.reads
-                device.runner.runArrivalsBatch(context, device.queue, NEW_ARRIVALS_BATCH_CAP)
+                // As desktop wires it: the batch reads through the proxy caller.
+                device.runner.runArrivalsBatch(caller, device.queue, NEW_ARRIVALS_BATCH_CAP)
                 batchReads += device.objectStore.reads - before
-            },
-        )
+            }
+        }
         runCurrent()
 
         device.upload("new.jpg")
@@ -431,10 +465,10 @@ class NewArrivalsIndexingTest {
         val desktop = File("src/desktopMain/kotlin/app/tenshu/control/di/PlatformProxyModule.kt").readText()
         val common = File("src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt").readText()
 
-        assertTrue("installNewArrivalsIndexing(" in android && "ThrottledArrivalScheduler(" in android, "Android installs no arrival watch")
+        assertTrue("installNewArrivalsIndexing {" in android && "ThrottledArrivalScheduler(" in android, "Android installs no arrival watch")
         assertTrue("NewArrivalsIndexWorker.enqueue(" in android, "Android's watch arms no WorkManager job")
         assertTrue("NewArrivalsIndexWorker.jobState(" in android, "Android arms without asking whether a batch is running")
-        assertTrue("installNewArrivalsIndexing(" in desktop && "InProcessArrivalScheduler(" in desktop, "desktop installs no arrival watch")
+        assertTrue("installNewArrivalsIndexing {" in desktop && "InProcessArrivalScheduler(" in desktop, "desktop installs no arrival watch")
         assertTrue(
             Regex("""MediaIndexRunner>\(\)\s*\.runArrivalsBatch\(""").containsMatchIn(desktop),
             "desktop's batch does not go through the one runner",

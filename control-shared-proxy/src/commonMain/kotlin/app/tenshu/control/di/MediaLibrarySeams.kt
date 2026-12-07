@@ -220,6 +220,7 @@ fun controlDocumentSource(
                         truncated = read.truncated,
                         mentionText = read.mentionText ?: read.text,
                         mentionsFromPixels = read.kind == TextKind.OCR && read.mentionText == null,
+                        mentionsNeedATotal = read.mentionsNeedATotal,
                     )
                     read is IndexText.Failed -> DocumentText.Failed(read.reason)
                     read is IndexText.ReadFailed -> DocumentText.ReadFailed(read.reason)

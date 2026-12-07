@@ -1,6 +1,7 @@
 package org.tenshu.place.proxy
 
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.place.Place
 import org.tenshu.core.place.PlaceCorroboration
@@ -47,14 +48,22 @@ fun ExecutionContext.initPlaceService(
     // in the app only ever sees what its own device knows, so it cannot converge two devices that
     // captured the same venue before either pulled the other. Runs on local writes AND on inbound
     // sync applies, because a duplicate is created by the second device and discovered by the first.
-    if (!observerRegistry.any { it is PlaceReconciler }) {
-        val reconciler = PlaceReconciler(this, nowEpochMs, corroboration)
-        addDataObserver(reconciler)
-        // ⚠⚠ One-shot repair of rows written before this pass existed. Load-bearing: a repeat visit
-        // to an already-named place writes NO `Place` row (the §4.4 clobber guard skips it), so the
-        // duplicates that most need merging are exactly the ones that stop firing the observer.
-        reconciler.reconcileAll()
-    }
+    // Store-wide, one copy per proxy (`core-session-proxy-context.md` SC2b): a place saved through any
+    // session, the proxy caller or ingest arms it once. Its coalesced flush launches on the proxy
+    // scope and its merges are USER saves through the proxy caller, which the engine's `SyncObserver`
+    // (on the proxy registry) emits. The first installer's clock and corroboration are the ones it uses.
+    val store = proxy
+    var built: PlaceReconciler? = null
+    val installed = store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is PlaceReconciler },
+        create = { PlaceReconciler(store.caller, nowEpochMs, corroboration).also { built = it } },
+    )
+    // ⚠⚠ One-shot repair of rows written before this pass existed, run by the call that installed it
+    // only. Load-bearing: a repeat visit to an already-named place writes NO `Place` row (the §4.4
+    // clobber guard skips it), so the duplicates that most need merging are exactly the ones that stop
+    // firing the observer.
+    if (installed === built) (installed as PlaceReconciler).reconcileAll()
 
     // Without these, `Place` and `PlaceNetworkFingerprint` conflicts fall back to last-writer-wins —
     // which for `Place` means a peer's blank capture erasing a user's rename (§9.1a). Registration is

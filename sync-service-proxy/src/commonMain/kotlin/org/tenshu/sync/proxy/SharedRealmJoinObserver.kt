@@ -6,6 +6,8 @@ import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.security.SyncCryptoManager
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.tenshu.core.TResult
@@ -46,9 +48,12 @@ import org.tenshu.sync.common.SyncManager
  *
  * Note: actually *syncing* the joined realm's stream additionally needs relay-side
  * device admission (SR-3b.4 part 2) — this observer only registers it locally.
+ *
+ * One copy per sync engine, on the proxy's store-wide registry (`core-session-proxy-context.md`
+ * SC1b), built on the proxy caller, which its saves go through; [coroutineScope] is the engine's.
  */
 class SharedRealmJoinObserver(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val realmRegistry: RealmRegistry,
@@ -56,8 +61,11 @@ class SharedRealmJoinObserver(
     private val coroutineScope: CoroutineScope? = null,
 ) : DataObserver {
 
-    // Realms whose self-admission is done or in flight this session; a failure releases it.
+    // Realms whose self-admission is done or in flight for this engine; a failure releases it.
+    // ⚠ Reached from every session's saving threads, ingest's and the admission's coroutine:
+    // touched only under [admittingLock], which is never held across a call out.
     private val admitting = mutableSetOf<String>()
+    private val admittingLock = reentrantLock()
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
         val realmId = when (data) {
@@ -163,7 +171,7 @@ class SharedRealmJoinObserver(
     private fun admitSelf(realm: RealmContext) {
         val scope = coroutineScope ?: return
         val relay = realmRegistry.runtimeFor(realm.ownerId)?.relay ?: return
-        if (!admitting.add(realm.ownerId)) return
+        if (!admittingLock.withLock { admitting.add(realm.ownerId) }) return
         scope.launch {
             val ok = try {
                 OwnerRealmDevice.admitSelf(
@@ -176,10 +184,10 @@ class SharedRealmJoinObserver(
                 false
             }
             // A failure (offline) releases the guard, so the next membership or master save retries.
-            if (!ok) admitting.remove(realm.ownerId)
+            if (!ok) admittingLock.withLock { admitting.remove(realm.ownerId) }
             // MR-1 §3.5: an owner device registered this realm for the session — re-send its membership
             // records (relay body GC; members granted after a rotation hold only the current key).
-            // ⚠ Once per session per realm, by the `admitting` guard above.
+            // ⚠ Once per engine per realm, by the `admitting` guard above.
             if (ok) runCatching { MembershipRecords(executionContext, cryptoManager).reEmit(realm.ownerId) }
                 .onFailure { println("SharedRealmJoinObserver -> membership-record re-emit failed: $it") }
         }

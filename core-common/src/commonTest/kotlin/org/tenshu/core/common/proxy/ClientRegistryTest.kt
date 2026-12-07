@@ -489,22 +489,23 @@ class ClientRegistryTest {
      * (`docs/tech-debt.md`, "a save during the session-init window loses its relation").
      *
      * ⚠ This harness installs nothing of its own — the default `initialization` is empty — so
-     * without the install in `mintSession` there is no maintainer here at all, and both assertions
-     * below fail.
+     * without the registry's own install (on its proxy, before any session is built) there is no
+     * maintainer here at all, and both assertions below fail.
      */
     @Test
     fun aMintedSessionCanMaintainRelationsBeforeItsInitialisationHookRuns() {
         var presentWhenTheHookRan: Boolean? = null
         val registry = createRegistry(
             initialization = {
-                presentWhenTheHookRan = observerRegistry.any { it is RelationMaintainer }
+                presentWhenTheHookRan = proxy.observerRegistry.any { it is RelationMaintainer }
             },
         )
 
         val context = registry.getExecutionContext("client1", "session1")
 
+        // Store-wide: every save through the session dispatches its proxy's registry.
         assertTrue(
-            context.observerRegistry.any { it is RelationMaintainer },
+            context.proxy.observerRegistry.any { it is RelationMaintainer },
             "a reachable session must be able to maintain relations",
         )
         // ⚠ The ordering, not just the presence: installed BEFORE the initialisation hook, so the

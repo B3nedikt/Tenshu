@@ -228,7 +228,7 @@ class RealmSchemaEpochBumpTest {
         }
 
         val observer = SyncObserver(executionContext, syncManager, crypto, realmRegistry = registry)
-        executionContext.addDataObserver(observer)
+        executionContext.proxy.observerRegistry.add(observer)
         return Fixture(this, observer)
     }
 

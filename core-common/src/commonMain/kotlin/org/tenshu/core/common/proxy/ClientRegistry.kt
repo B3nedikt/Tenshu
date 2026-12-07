@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,6 +93,33 @@ class ClientRegistry(
      * whose initialisation never waits on another thread.
      */
     val systemMintWait: (() -> Unit)? = null,
+    /**
+     * Runs once on [proxy], before the first session of this registry is published
+     * (`core-session-proxy-context.md` SC0's install point). No host binds it yet; it is where
+     * store-wide observers go once the proxy has an observer registry (the design doc's SC1).
+     *
+     * ⚠ It runs lazily, on the first mint, never at construction: like [initialization], a host's
+     * hook resolves DI collaborators, and running it while this registry's own singleton is still
+     * being built is a re-entrancy trap.
+     *
+     * ⚠⚠ It must not reach a session of this registry: no session exists yet, and minting one from
+     * inside it would publish that session before the install point has finished. Such a re-entry
+     * throws. Work it needs to execute runs on [ProxyContext.caller].
+     *
+     * ⚠ A throw is not remembered: the lookup that ran it fails with that throw, nothing is
+     * published, and the next lookup runs it again, on a host with a system session too (it is kept
+     * out of that session's failure latch and its store-refusal handling). It is never
+     * [systemMintWait]-aware either, so a hook that waits on another thread is not supported here.
+     *
+     * ⚠⚠ **So a failed run is not a unit yet, and a hook must not launch work on
+     * [ProxyContext.scope].** The scope is the registry's, not the run's: what a failed run launched
+     * stays alive, and the next run installs on top of it. Nor is there a stale-waiter rule like the
+     * system mint's: a thread waiting on the install point while it throws runs it again at once,
+     * and leftovers that re-enter this registry would drive run after run with no request behind
+     * them. Both are owed (the design doc's SC-D6) before any host binds a hook that launches or can
+     * fail.
+     */
+    private val proxyInitialization: ProxyContext.() -> Unit = {},
 ) {
     companion object {
         /**
@@ -164,6 +192,72 @@ class ClientRegistry(
         CoroutineScope(SupervisorJob())
     }
     val detachScope: CoroutineScope get() = serviceScope ?: fallbackDetachScope
+
+    /**
+     * What every context this registry mints shares (`core-session-proxy-context.md` SC-D1), one
+     * per registry. Its scope (SC-D5) is a child of [serviceScope] when there is one, and an orphan
+     * this registry owns otherwise; either way no session's end touches it, and [shutdown] /
+     * [shutdownAndJoin] cancel it after every session, the system session included.
+     */
+    val proxy: ProxyContext = ProxyContext(
+        context = baseContext,
+        database = database,
+        traitResolver = traitResolver,
+        implementationFactory = implementationFactory,
+        pureOperationRunner = pureOperationRunner,
+        materializer = materializer,
+        scope = serviceScope?.let { parent ->
+            CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+        } ?: CoroutineScope(SupervisorJob()),
+        errorEventRecorder = errorEventRecorder,
+    )
+
+    /** Held while [proxyInitialization] runs; see [ensureProxyInitialised]. */
+    private val proxyInitLock = reentrantLock()
+
+    /** Set once [proxyInitialization] has returned; the lock-free path of [ensureProxyInitialised]. */
+    private val proxyInitialised = AtomicReference(false)
+
+    /** Whether [proxyInitialization] is running; read under [proxyInitLock] to refuse a re-entry. */
+    private var proxyInitRunning = false
+
+    /**
+     * Runs [proxyInitialization] on [proxy] if it has not run, once per registry. Called first
+     * thing in [mintSession], so it has returned before any session is built, let alone published.
+     * A caller on another thread waits for it.
+     *
+     * ⚠ [systemContext] calls it too, before it takes [systemMintLock]: inside the system mint its
+     * throw would be caught and latched as the system session's failure, for good.
+     */
+    private fun ensureProxyInitialised() {
+        if (proxyInitialised.load()) return
+        proxyInitLock.withLock {
+            if (proxyInitialised.load()) return
+            check(!proxyInitRunning) {
+                "The proxy's initialisation reached a session of its own registry; it runs before any session exists"
+            }
+            proxyInitRunning = true
+            try {
+                // ⚠⚠ Before any session is built, let alone published, and before the host's hook.
+                // A session is reachable to callers from `publish` on, while its own hook has not
+                // run yet; a save served in that window must still be added to its relation, or the
+                // row is written and stays invisible for good, since nothing re-observes it
+                // (`ContactsLocalRuntimeTest` loses rows exactly this way). Store-wide, so every
+                // session's saves, the proxy caller's and ingest's reach this one copy.
+                proxy.installRelationMaintainer()
+                proxy.proxyInitialization()
+            } finally {
+                proxyInitRunning = false
+            }
+            proxyInitialised.store(true)
+        }
+    }
+
+    /** Cancels [proxy]'s scope and disposes its caller: the last step of a final teardown. */
+    private fun endProxy() {
+        proxy.scope.cancel("Registry shutdown")
+        proxy.destroy()
+    }
 
     /**
      * Copy-on-write helpers over the session maps. Each retries its CAS until it
@@ -345,6 +439,10 @@ class ClientRegistry(
     fun systemContext(): ExecutionContext? {
         if (!mintSystemSession || closed.load() || systemRefusedByStore.load()) return null
         if (systemInitialised.load()) return systemSession.load()?.context
+        // The install point first, outside the mint's lock and its catch: a throw from it is the
+        // install point's, which the next lookup runs again, and must not be latched below as the
+        // system session's failure. Under its own lock, so it never runs twice at once.
+        ensureProxyInitialised()
         // Read before the wait: an attempt that fails while this caller waits is not its to repeat.
         val refusedBefore = lastRefusedAttempt.load()
         return holdingSystemMint {
@@ -578,6 +676,7 @@ class ClientRegistry(
         /** Whether the session's open streams count towards [clientStreamCount]: a client's do. */
         countStreams: Boolean = false,
     ): Minted {
+        ensureProxyInitialised()
         val clientConnection = connectionFactory()
         // SupervisorJob is *parented* to the serviceScope's Job so a
         // `serviceScope.cancel()` cascades into every launch made on this
@@ -594,14 +693,11 @@ class ClientRegistry(
         } ?: CoroutineScope(SupervisorJob())
 
         val context = ExecutionContext(
-            context = baseContext,
-            database = database,
-            traitResolver = traitResolver,
+            proxy = proxy,
             clientConnection = clientConnection,
-            implementationFactory = implementationFactory,
-            materializer = materializer,
-            pureOperationRunner = pureOperationRunner,
             sessionScope = sessionScope,
+            // One handle per minted session, shared by its per-request contexts.
+            session = Session(clientId),
             // The attested identity this session belongs to — see ExecutionContext.clientId.
             clientId = clientId,
             errorEventRecorder = errorEventRecorder,
@@ -609,21 +705,6 @@ class ClientRegistry(
             hostMintsSystemSession = hostsSystemSession,
         )
         context.init()
-        // ⚠⚠ BEFORE `publish`, and that is the whole point. `publish` makes this context reachable
-        // to callers while `runInitialization()` — which is what runs every `init<X>Service()` and
-        // therefore `installRelationMaintainer()` — has not started yet. A save served in that
-        // window would fan out to an observer registry with NO `RelationMaintainer`, so the entity
-        // is written and never added to its service relation, and nothing ever retries: the save is
-        // not re-observed, so the row stays on disk and invisible FOREVER.
-        //
-        // ⚠ Not theoretical: `ContactsLocalRuntimeTest` loses rows exactly this way without it.
-        //
-        // ⚠ Safe here, and it does NOT undo the publish-before-init ordering that the KDoc below
-        // calls load-bearing: this only ADDS an observer. It dispatches nothing, starts no
-        // background work and re-enters no session lookup, so the recursion that forced that
-        // ordering cannot arise from it. The per-service calls stay and become no-ops — the
-        // installer is idempotent per context by construction.
-        context.installRelationMaintainer()
         val session = ClientSession(context, sessionIdentity, sessionScope)
         // Register BEFORE running the initialization hook. The hook starts
         // background work that re-enters this method for the same clientId (the
@@ -677,7 +758,7 @@ class ClientRegistry(
         if (inFlightProbe?.invoke(clientId) == true) {
             // Option A: a detached Layer-2 task for this client is still
             // running and references this session's ExecutionContext
-            // (observerRegistry / clientConnection). Re-parenting the job is
+            // (streamRegistry / clientConnection). Re-parenting the job is
             // not enough — cancelling the sessionScope or destroying the
             // context here would tear those resources out from under the
             // running task. Defer both until the task drains
@@ -743,6 +824,8 @@ class ClientRegistry(
             it.sessionScope.cancel("Registry shutdown")
             it.context.destroy()
         }
+        // The proxy's scope after every session: it is the graph's lifetime (SC-D5).
+        endProxy()
         fallbackDetachScope.cancel("Registry shutdown")
     }
 
@@ -814,6 +897,9 @@ class ClientRegistry(
             systemMintLock.unlock()
         }
         system?.context?.quiesce()
+        // The proxy's scope after every session, joined like theirs.
+        proxy.scope.coroutineContext[Job]?.cancelAndJoin()
+        endProxy()
         fallbackDetachScope.cancel("Registry shutdown")
     }
 }

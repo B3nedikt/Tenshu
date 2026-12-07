@@ -78,9 +78,9 @@ backfill, runtime-building session only.
   2. *A save recorded without realm keys is remembered* (`savedUnnamed`, in memory, capped at
      4 096, the pass refusing past it): it could be neither stamped nor indexed, and its write sits
      in a held-saves queue nothing outside the observer can read. Kept for the life of the process.
-  3. *Every live session's emit consumer is idle*: `awaitEmitIdle()` per session in
-     `RealmRegistry.sessionObservers`, each on its own scope, all under one second; a session that
-     does not answer refuses the page.
+  3. *Every live session's emit consumer is idle*: `awaitEmitIdle()` on the engine's part and on
+     each session's part of the one `SyncObserver` (`SyncObserver.everyPartIsIdle`), each on its own
+     scope, all under one second; a session that does not answer refuses the page.
 - ⚠⚠ **All of that is per process, so the pass is off on iOS**, where the first-party apps are
   sibling processes over one shared store (`control-shared-proxy` iosMain builds its
   `SyncEngineHolder` with `strandApplyEnabled = false`). Desktop and Android open the store from

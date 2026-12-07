@@ -436,12 +436,17 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
         }
         listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor())
     }
-    // CS-5a (`drive-content-search.md` §18): on macOS the same reader also reads a scan's pages with
-    // Vision, used by the walk only while `TEXT_IN_IMAGES` is on. ⚠ Empty off macOS, and on a JDK
-    // without FFM: there every read would fail, and the switch must not be offered.
+    // CS-5a/5b (`drive-content-search.md` §18, §19): on macOS the same reader also reads a scan's
+    // pages with Vision, and images are read as one page each, used by the walk only while
+    // `TEXT_IN_IMAGES` is on. ⚠ Empty off macOS, and on a JDK without FFM: there every read would
+    // fail, and the switch must not be offered.
     single<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
         val vision = org.tenshu.file.proxy.jvm.VisionPageOcr
-        if (vision.isAvailable) listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = vision)) else emptyList()
+        if (vision.isAvailable) {
+            listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = vision), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(vision))
+        } else {
+            emptyList()
+        }
     }
 
     single<org.tenshu.inference.proxy.TextIndex> {
@@ -1045,14 +1050,15 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 // through the same runner about two minutes after the last arrival. ⚠ No WorkManager on
                 // desktop: Control is long-lived, so the debounce is in-process, and the batch's own bar
                 // (`allowArrivalIndexing`, battery not low) is its only constraint.
-                val arrivalsContext: ExecutionContext = this
+                // Store-wide, once per proxy: the scheduler is built on the proxy and runs on its scope,
+                // and a batch reads through the proxy caller.
                 val arrivals = get<org.tenshu.inference.proxy.ArrivalQueue>()
-                installNewArrivalsIndexing(
-                    app.tenshu.control.inference.InProcessArrivalScheduler(sessionScope, arrivals) {
+                installNewArrivalsIndexing {
+                    app.tenshu.control.inference.InProcessArrivalScheduler(scope, arrivals) {
                         get<org.tenshu.inference.proxy.MediaIndexRunner>()
-                            .runArrivalsBatch(arrivalsContext, arrivals, org.tenshu.inference.proxy.NEW_ARRIVALS_BATCH_CAP)
-                    },
-                )
+                            .runArrivalsBatch(caller, arrivals, org.tenshu.inference.proxy.NEW_ARRIVALS_BATCH_CAP)
+                    }
+                }
                 initIdentityService()
                 initNotificationService(tombstoneEmitterHolder = emitterHolder)
                 initTimelineService(mergerRegistry)
@@ -1101,7 +1107,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     provider = get<EntitlementStorageProvider>(),
                     isRelease = get<BuildVariant>().isRelease,
                     ownerId = { syncManager.currentOwnerId },
-                    scope = sessionScope,
+                    // The proxy's: one reader per proxy, its backstop outliving every session.
+                    scope = proxy.scope,
                     now = { System.currentTimeMillis() },
                     // Feed the record-credential fallback the current signed record.
                     recordCredentialProvider = get<EntitlementRecordCredentialProvider>(),

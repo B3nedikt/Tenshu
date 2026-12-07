@@ -380,7 +380,8 @@ file manager and clipboard on both an Ubuntu Wayland and an Xorg session.
 
 Linux has no counterpart to File Provider or the Cloud Files API. A FUSE mount served by Control is the
 likely route and is a separate track like Windows §7, with its own threat-model entry, since it puts
-plaintext behind a mount point other processes can read. Not part of the first release.
+plaintext behind a mount point other processes can read. Not part of the first release. The design, phases
+F0 to F4, is [`desktop-linux-file-manager.md`](desktop-linux-file-manager.md).
 
 ---
 
@@ -1791,9 +1792,13 @@ and the repository served by a local HTTP server. Nothing was published.
   `store/linux-release.json` (schema 1) that the publish step owes. Without it every page says "not
   available yet"; a malformed one fails the apex build. ⚠ The page pastes the manifest's keyring and
   source URLs into a root shell, so the loader admits only `https://releases.tenshu.app/` and plain path
-  characters. ⚠ The app pages' platform switch has no Linux entry yet: it needs the manifest threaded
-  into `platforms.ts platformOffer`, a sixth tab on a 375px phone, and a decision on where the switch's
-  auto-detect sends a Linux visitor (the web today).
+  characters. The app pages' platform switch has a Linux tab (2026-12-05): `platforms.ts platformOffer`
+  reads the same manifest (`Releases`, threaded from the generator), so an app is "Install on Linux"
+  exactly when its package is listed and "Coming soon" otherwise; the button opens this download page.
+  The tab carries no "install Control first" note, since apt brings `tenshu-control` as a dependency.
+  Auto-detect sends a Linux visitor to the Linux tab, but ChromeOS (which `detect` counts as Linux) to
+  the web, and a browser whose client hint says Android (Chrome on a tablet sends a desktop Linux user
+  agent) to Android. The six tabs fit one row on a 375px phone (measured in German, the widest).
 
 ### 15.4 The keyring package
 

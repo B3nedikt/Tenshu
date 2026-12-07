@@ -47,6 +47,9 @@ interface DataObserver {
  * [DataObserver]s are untouched. `SyncObserver` is the intended (and v1 only)
  * implementor: a lane-tagged save stages into the lane's delta batch instead
  * of emitting a per-save `SyncBlock`.
+ *
+ * It is also the contract that carries a save's originating [Session] (SC-D3): `SyncObserver` keeps a
+ * part per session and needs the session, the lane and the prepared token of one save together.
  */
 interface LaneAwareDataObserver : DataObserver {
 
@@ -63,9 +66,12 @@ interface LaneAwareDataObserver : DataObserver {
      * or clears content the stored row named, must reach the relay standalone with its edges, never
      * inside an opaque `DeltaBatchPayload` (`content-plane-cr2-quorumless.md` §10.12).
      *
+     * [source] is the session that made the save, `null` for a write no app made (the proxy caller,
+     * and the sync engine's own writes); see [onDataSaved].
+     *
      * Default: yes — lanes stage exactly as before.
      */
-    fun admitsToLane(data: Data, origin: WriteOrigin, syncLaneId: String): Boolean = true
+    fun admitsToLane(data: Data, origin: WriteOrigin, syncLaneId: String, source: Session?): Boolean = true
 
     /**
      * Asked on the **saving thread, before [data] is written**, for every save: what this observer
@@ -77,10 +83,18 @@ interface LaneAwareDataObserver : DataObserver {
      *
      * Default: nothing to observe.
      */
-    fun prepareSave(data: Data, origin: WriteOrigin): Any? = null
+    fun prepareSave(data: Data, origin: WriteOrigin, source: Session?): Any? = null
 
-    /** [onDataSaved] with the [prepared] token [prepareSave] returned for this save. */
-    fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?) =
+    /**
+     * [onDataSaved] with the [prepared] token [prepareSave] returned for this save, and the [source]
+     * session that made it (`core-session-proxy-context.md` SC-D3).
+     *
+     * ⚠⚠ [source] is the [Session], never the saving [ExecutionContext]: an operation saves through a
+     * per-request context, a new object per request, while the [Session] is shared by all of them.
+     * `null` is a write no app made: the proxy caller, and the sync engine's own writes. A
+     * context built outside a registry without a client id has no [Session] either.
+     */
+    fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?, source: Session?) =
         onDataSaved(data, origin, syncLaneId)
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) =

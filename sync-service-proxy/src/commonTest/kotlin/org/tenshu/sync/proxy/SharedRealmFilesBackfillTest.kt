@@ -119,7 +119,7 @@ class SharedRealmFilesBackfillTest {
         /** The `fileId` of every `SharedFile` saved from now on. */
         fun recordSaves(): List<String> {
             val saved = mutableListOf<String>()
-            ctx.addDataObserver(object : org.tenshu.core.common.proxy.DataObserver {
+            ctx.proxy.observerRegistry.add(object : org.tenshu.core.common.proxy.DataObserver {
                 override fun onDataSaved(data: org.tenshu.core.Data, origin: org.tenshu.core.common.proxy.WriteOrigin) {
                     val entity = data as? Entity<*> ?: return
                     if (entity.type.get() == SharedFile.ID) saved += entity.getFieldValue<TString>(SharedFile.Field.FILE_ID).get()
@@ -249,7 +249,7 @@ class SharedRealmFilesBackfillTest {
         f.save("doc", "root", contentId = "c1")
         f.save("hidden", "root", contentId = "sealed-away")
         val saved = mutableListOf<String>()
-        f.ctx.addDataObserver(object : org.tenshu.core.common.proxy.DataObserver {
+        f.ctx.proxy.observerRegistry.add(object : org.tenshu.core.common.proxy.DataObserver {
             override fun onDataSaved(data: org.tenshu.core.Data, origin: org.tenshu.core.common.proxy.WriteOrigin) {
                 val entity = data as? Entity<*>
                 val fileId = if (entity != null && entity.type.get() == SharedFile.ID) {

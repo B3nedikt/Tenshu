@@ -34,10 +34,12 @@ import org.tenshu.core.entity.Entity
  * work.
  */
 internal class ReminderRearmObserver(
-    scope: CoroutineScope,
+    /** Where [start]'s loop runs. */
+    private val scope: CoroutineScope,
     private val debounceMs: Long = DEFAULT_DEBOUNCE_MS,
     /**
-     * Plan once as soon as the session starts, before any calendar data changes.
+     * Plan once as soon as [start] runs, before any calendar data changes: once per proxy, since
+     * one copy is installed per proxy.
      *
      * ⚠ Opt-in, for hosts whose presenter only hands the plan over (`SchedulingNotificationPresenter`, desktop):
      * otherwise their plan stays empty after a restart until the first calendar change. Not for hosts whose
@@ -55,6 +57,13 @@ internal class ReminderRearmObserver(
 
     init {
         if (planOnStart) signals.trySend(Unit)
+    }
+
+    /**
+     * Starts the loop that turns signals into plans. Separate from construction so that building one
+     * launches nothing: an idempotent install may build a copy and throw it away.
+     */
+    fun start() {
         scope.launch {
             for (ignored in signals) {
                 delay(debounceMs)

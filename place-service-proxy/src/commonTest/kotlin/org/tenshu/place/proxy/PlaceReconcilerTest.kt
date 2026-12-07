@@ -7,7 +7,6 @@ import kotlinx.coroutines.test.runTest
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.UnixInstantDto
 import org.tenshu.core.common.proxy.WriteOrigin
-import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.place.LabelSource
 import org.tenshu.core.place.Place
@@ -112,12 +111,9 @@ class PlaceReconcilerTest {
         val ctx = proxy.executionContext
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
 
-        // What `SyncProcessor` does when a peer's block lands.
-        ctx.database.saveData(place(proxy, officeB, lngE7 = 209_040_000))
-        ctx.observerRegistry.onDataSaved(
-            place(proxy, officeB, lngE7 = 209_040_000),
-            WriteOrigin.SYNC_INGEST,
-        )
+        // What `SyncProcessor` does when a peer's block lands: a save with the ingest origin, which
+        // reaches the proxy's store-wide observers (the relation maintainer) and the session's.
+        ctx.saveData(place(proxy, officeB, lngE7 = 209_040_000), WriteOrigin.SYNC_INGEST)
         settle()
 
         assertEquals(mapOf(officeB to officeA), merges(proxy))
@@ -135,8 +131,7 @@ class PlaceReconcilerTest {
         // reconciler did not. Dropping the observer reproduces that without a bare `database.saveData`,
         // which would bypass the maintainer and leave the sweep nothing to read.
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
-        ctx.observerRegistry.clear()
-        ctx.installRelationMaintainer()
+        ctx.removeTheReconciler()
         ctx.saveData(
             place(proxy, officeB, lngE7 = 209_040_000, label = "Office", labelSource = LabelSource.USER),
         )
@@ -172,9 +167,8 @@ class PlaceReconcilerTest {
         // the geocoder, names disagreeing. Before §10.12 this folded on adjacency alone.
         val proxy = createPlaceProxy(this)
         val ctx = proxy.executionContext
-        ctx.observerRegistry.clear()
-        ctx.installRelationMaintainer()
-        ctx.addDataObserver(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> false }))
+        ctx.removeTheReconciler()
+        ctx.proxy.observerRegistry.add(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> false }))
 
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000, label = "Corner café"))
         ctx.saveData(place(proxy, officeB, lngE7 = 209_040_000, label = "Bookshop"))
@@ -188,9 +182,8 @@ class PlaceReconcilerTest {
         // …and the converse, so the test above cannot be passing because the pass stopped working.
         val proxy = createPlaceProxy(this)
         val ctx = proxy.executionContext
-        ctx.observerRegistry.clear()
-        ctx.installRelationMaintainer()
-        ctx.addDataObserver(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> true }))
+        ctx.removeTheReconciler()
+        ctx.proxy.observerRegistry.add(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> true }))
 
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000, label = "Town hall"))
         ctx.saveData(place(proxy, officeB, lngE7 = 209_040_000, label = "Ice cream shop"))
@@ -206,9 +199,8 @@ class PlaceReconcilerTest {
         // the ambiguous bucket and repeat visits to one venue will re-fragment.
         val proxy = createPlaceProxy(this)
         val ctx = proxy.executionContext
-        ctx.observerRegistry.clear()
-        ctx.installRelationMaintainer()
-        ctx.addDataObserver(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> false }))
+        ctx.removeTheReconciler()
+        ctx.proxy.observerRegistry.add(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> false }))
 
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000, label = "Office"))
         ctx.saveData(place(proxy, officeB, lngE7 = 209_040_000, label = "Office"))
@@ -232,9 +224,8 @@ class PlaceReconcilerTest {
         var inIngestTransaction = false
         var consultedInside = 0
         var consultedOutside = 0
-        ctx.observerRegistry.clear()
-        ctx.installRelationMaintainer()
-        ctx.addDataObserver(
+        ctx.removeTheReconciler()
+        ctx.proxy.observerRegistry.add(
             PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ ->
                 if (inIngestTransaction) consultedInside++ else consultedOutside++
                 true
@@ -272,10 +263,9 @@ class PlaceReconcilerTest {
         // A sync page of places reads PLACES/MERGES once per flush, not once per row.
         val proxy = createPlaceProxy(this)
         val ctx = proxy.executionContext
-        ctx.observerRegistry.clear()
-        ctx.installRelationMaintainer()
+        ctx.removeTheReconciler()
         val reconciler = PlaceReconciler(ctx, { 42L })
-        ctx.addDataObserver(reconciler)
+        ctx.proxy.observerRegistry.add(reconciler)
 
         repeat(5) { i -> ctx.saveData(place(proxy, "cap:far:$i", latE7 = 400_000_000L + i * 10_000_000L)) }
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
@@ -290,6 +280,11 @@ class PlaceReconcilerTest {
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────
+
+    /** Takes the store-wide reconciler `initPlaceService` installed off the proxy, leaving the rest. */
+    private fun org.tenshu.core.common.proxy.ExecutionContext.removeTheReconciler() {
+        proxy.observerRegistry.snapshot().filterIsInstance<PlaceReconciler>().forEach(proxy.observerRegistry::remove)
+    }
 
     /** Let the coalesced flush run — virtual time, so this is instant. */
     private fun TestScope.settle() {

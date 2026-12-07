@@ -46,7 +46,7 @@ class RootFolderAfterWipeTest {
         assertNull(proxy.database.getData(proxy.rootId()), "the wipe takes the root with every other row")
 
         val origins = mutableListOf<WriteOrigin>()
-        proxy.executionContext.addDataObserver(object : DataObserver {
+        proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) { origins += origin }
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
         })

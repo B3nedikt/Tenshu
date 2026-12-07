@@ -55,7 +55,7 @@ class SyncLaneNoRealmTest {
     fun aLaneTaggedSaveOnAnUnopenedLaneWithNoRealmQueuesNothingAndJournalsNothing() = runTest {
         val (proxy, manager) = process(org.tenshu.core.common.proxy.db.InMemoryObjectStore(), this)
         val observer = SyncObserver(proxy.executionContext, manager, proxy.tContext.syncCryptoManager())
-        proxy.executionContext.addDataObserver(observer)
+        proxy.executionContext.proxy.observerRegistry.add(observer)
 
         // Enqueued while enabled, with an id nobody opened (every L2 op's taskId reaches here)…
         proxy.executionContext.saveData(entity(proxy, "laned.txt"), WriteOrigin.USER, syncLaneId = "never-opened")
@@ -71,7 +71,7 @@ class SyncLaneNoRealmTest {
     fun aLaneCheckpointWithNoRealmKeepsTheJournal() = runTest {
         val (proxy, manager) = process(org.tenshu.core.common.proxy.db.InMemoryObjectStore(), this)
         val observer = SyncObserver(proxy.executionContext, manager, proxy.tContext.syncCryptoManager())
-        proxy.executionContext.addDataObserver(observer)
+        proxy.executionContext.proxy.observerRegistry.add(observer)
 
         observer.openSyncLane("lane")
         proxy.executionContext.saveData(entity(proxy, "staged.txt"), WriteOrigin.USER, syncLaneId = "lane")
@@ -101,7 +101,7 @@ class SyncLaneNoRealmTest {
         )
         val logged = ArrayList<String>()
         observer.laneLog = { logged += it }
-        proxy.executionContext.addDataObserver(observer)
+        proxy.executionContext.proxy.observerRegistry.add(observer)
 
         observer.openSyncLane("lane")
         observer.openSyncLane("other") // another task's lane, open throughout

@@ -664,8 +664,10 @@ internal fun ExecutionContext.installSharedRealmFiles(
     scheduler.addSyncCycleHook { files.onSyncCycle() }
     if (!liveFolders) return
     // ⭐ SL-5: the live folder (`shared-realm-lifecycle.md` §3).
+    // Writes through the proxy caller: its `SharedFile` rows are USER saves the engine's `SyncObserver`,
+    // on the proxy registry, seals on the engine's part.
     val reconciler = ShareReconciler(
-        executionContext = this,
+        executionContext = proxy.caller,
         realmRegistry = realmRegistry,
         files = files,
         publications = publications,

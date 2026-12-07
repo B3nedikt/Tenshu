@@ -72,7 +72,9 @@ struct FilesView: View {
             if search.isSearching {
                 // Search owns the surface while active — the listing's own empty state would
                 // otherwise claim "No files yet" over a perfectly full drive.
-                if search.state.files.isEmpty {
+                // ⚠ Not while the document search may still answer: "no files" over hits that
+                // arrive a moment later would be false for that moment.
+                if search.foundNothing {
                     VStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
                             .font(.largeTitle)
@@ -80,6 +82,14 @@ struct FilesView: View {
                         Text("No files matching \u{201C}\(search.state.query)\u{201D}")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
+                        // ⚠⚠ Said here too: a search that did not look inside documents must not
+                        // read as one that looked and found nothing.
+                        if let line = search.documentLine {
+                            DocumentSearchLineText(line: line)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
                     }
                     .padding()
                 }
@@ -351,17 +361,42 @@ struct FilesView: View {
     // routing through `FilesRouter`, same `overflowButton` — so a hit behaves exactly like the
     // file does in its folder (§23). Always a list, never the grid: results span folders, where a
     // thumbnail wall without parent context reads as a pile of unrelated tiles.
+    //
+    // Documents whose text contains the query follow, each row's second line the passage that does
+    // (`drive-content-search.md` §22). A file both named and mentioned is one row, under its name.
     private var searchResults: some View {
         List {
             ForEach(search.state.files, id: \.path) { file in
-                HStack(spacing: 8) {
-                    rowButton(for: file) { FileRow(file: file) }
-                    overflowButton(file)
+                searchRow(file)
+            }
+            let documents = search.state.documentHits
+            if !documents.isEmpty {
+                Section {
+                    ForEach(documents, id: \.path) { file in
+                        searchRow(file)
+                    }
+                } header: {
+                    Text("Documents that mention this")
                 }
-                .contextMenu { rowMenu(file) }
+            }
+            // ⚠⚠ A search that did not look inside documents says so, in one quiet line: nothing at
+            // all would make a switched-off feature look like a working one that found nothing.
+            if !search.foundNothing, let line = search.documentLine {
+                DocumentSearchLineText(line: line)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
+    }
+
+    private func searchRow(_ file: FileUiModel) -> some View {
+        HStack(spacing: 8) {
+            rowButton(for: file) { FileRow(file: file) }
+            overflowButton(file)
+        }
+        .contextMenu { rowMenu(file) }
     }
 
     // Folder rows push a child `FilesView`; file rows push the preview route — the same
@@ -700,6 +735,16 @@ final class SearchModel: ObservableObject {
     /// view, and an empty query has nothing to show anyway (the VM emits no results for one).
     var isSearching: Bool { !state.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// Nothing by name and nothing inside documents, and no document search still out.
+    var foundNothing: Bool {
+        state.files.isEmpty && state.documentHits.isEmpty && !(state.documentSearch is PictureSearchPhaseSearching)
+    }
+
+    /// Why the search did not look inside documents, or `nil` when it did (or never asks here).
+    var documentLine: DocumentSearchLine? {
+        DriveSearchSurface.shared.documentLine(phase: state.documentSearch)
+    }
+
     func observe() async {
         for await s in vm.uiState { state = s }
     }
@@ -946,6 +991,24 @@ final class MoveUndoModel: ObservableObject {
             guard failures != nil else { continue }
             vm.undoFailureShown()
             notice = Notice(text: "Couldn't move everything back.", undoable: nil)
+        }
+    }
+}
+
+/// The line under the results when the document search did not run (`DriveSearchSurface.documentLine`).
+private struct DocumentSearchLineText: View {
+    let line: DocumentSearchLine
+
+    var body: some View {
+        switch line {
+        case .off:
+            Text("Searching inside documents is off for this device. Turn it on in Drive's Settings, under Search inside documents.")
+        case .notIndexed:
+            Text("Nothing has been indexed on this device yet. Drive reads text files and PDFs while it's open.")
+        case .unavailable:
+            Text("Searching inside documents isn't available on this device right now.")
+        case .failed:
+            Text("Searching inside documents didn't work this time.")
         }
     }
 }

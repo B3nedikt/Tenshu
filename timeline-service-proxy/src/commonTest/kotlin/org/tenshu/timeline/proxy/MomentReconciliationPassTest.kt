@@ -24,7 +24,6 @@ import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.Data
 import org.tenshu.core.id
 import org.tenshu.core.entity.DataId
-import org.tenshu.core.common.relation.installRelationMaintainer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -69,7 +68,8 @@ class MomentReconciliationPassTest {
         recordPlace(proxy, place)
 
         var runs = 0
-        proxy.executionContext.addDataObserver(object : DataObserver {
+        // On the proxy's registry: the store-wide pass writes through the proxy caller.
+        proxy.clientRegistry.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 // The pass's own DERIVED write is the observable side effect of a run.
                 val typeId = (data as? org.tenshu.core.entity.Entity<*>)?.type?.get() ?: data.id
@@ -112,7 +112,7 @@ class MomentReconciliationPassTest {
         recordVisit(proxy, "cap-visit:$place:${t0 + 120_000}", t0 + 120_000)
 
         val origins = mutableListOf<WriteOrigin>()
-        ctx.addDataObserver(object : DataObserver {
+        ctx.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 val typeId = (data as? org.tenshu.core.entity.Entity<*>)?.type?.get() ?: data.id
                 if (typeId == Moment.ID) origins += origin
@@ -283,8 +283,13 @@ class MomentReconciliationPassTest {
                 // ⚠ Drop the observer so a test's explicit `reconcileRecent()` is the ONLY actor.
                 // With it installed every `saveData` already reconciles at the default window, which
                 // would make an explicit call — and a `windowSize` override — untestable.
-                it.executionContext.observerRegistry.clear()
-                it.executionContext.installRelationMaintainer()
+                val store = it.executionContext.proxy.observerRegistry
+                store.snapshot()
+                    .filter { observer ->
+                        observer is MomentReconciliationPass || observer is PlaceRoleInferencePass ||
+                            observer is org.tenshu.place.proxy.PlaceReconciler
+                    }
+                    .forEach(store::remove)
             }
         }
     }

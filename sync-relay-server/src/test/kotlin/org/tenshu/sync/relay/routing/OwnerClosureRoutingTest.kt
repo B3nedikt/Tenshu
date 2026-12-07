@@ -166,9 +166,11 @@ class OwnerClosureRoutingTest {
     @Test
     fun itIsOnlyEverRaised() = testApplication {
         relay()
-        usage("alice", "alice-phone", ENTITLEMENT_HEADER to token("alice", nowSec - 3))
-        usage("alice", "alice-phone", ENTITLEMENT_HEADER to token("alice", nowSec - 600))
-        assertEquals((nowSec - 3) * 1_000, issuance.latest("alice"))
+        // Read once: the expectation must name the same second the token carries.
+        val issuedAt = nowSec - 3
+        usage("alice", "alice-phone", ENTITLEMENT_HEADER to token("alice", issuedAt))
+        usage("alice", "alice-phone", ENTITLEMENT_HEADER to token("alice", issuedAt - 597))
+        assertEquals(issuedAt * 1_000, issuance.latest("alice"))
     }
 
     /** A credential for someone else's owner says nothing about this realm. */

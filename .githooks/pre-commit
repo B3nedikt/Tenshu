@@ -14,4 +14,7 @@ python3 "$root/scripts/check-test-koin.py" > /dev/null || python3 "$root/scripts
 # listing copy inside App Store Connect's limits and the copy rules (scripts/store-listing.py check).
 git diff --cached --name-only -- store | grep -q . || exit 0
 python3 "$root/scripts/check-store-assets.py" || exit 1
-exec python3 "$root/scripts/store-listing.py" check
+python3 "$root/scripts/store-listing.py" check || exit 1
+# The F-Droid listings are written from the Play copy when a release branch is cut, from a tag that
+# can no longer be changed. So a copy the generator would refuse is refused here.
+exec python3 "$root/scripts/fdroid-listing.py" validate

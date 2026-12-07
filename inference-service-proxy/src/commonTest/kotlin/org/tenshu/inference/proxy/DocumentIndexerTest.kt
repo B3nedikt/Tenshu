@@ -10,6 +10,7 @@ import org.tenshu.preference.common.preferenceServiceCommonModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -706,4 +707,54 @@ class DocumentIndexerTest {
         assertEquals(DocumentPassReadiness.NO_CONSENT, indexer(index).readiness(proxy.executionContext))
         assertEquals(false, index.passCompleted())
     }
+
+    /** Counts what touches the index's storage: what opens (and so creates) its file. */
+    private class Touches(private val inner: TextIndex = InMemoryTextIndex()) : TextIndex by inner {
+        var count = 0
+        override suspend fun contentIdsFrom(source: String): List<String> { count++; return inner.contentIdsFrom(source) }
+        override suspend fun forgetContents(contentIds: Collection<String>): Int { count++; return inner.forgetContents(contentIds) }
+        override suspend fun clear() { count++; inner.clear() }
+    }
+
+    /**
+     * ⚠⚠ A closed store gate keeps every withdrawal step off the index (`drive-content-search.md`
+     * §21): on iOS it is a realm custody, closed with no realm or when its directory would be backed
+     * up, and touching the index there creates its file.
+     */
+    @Test
+    fun aClosedGate_keepsWithdrawalsOffTheIndex() = runTest {
+        val proxy = proxy().apply {
+            consentToDocumentText()
+            write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
+            write(capability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
+        }
+        val closed = Touches()
+        assertEquals(DocumentPassReadiness.NO_CONSENT, indexer(closed, gate = { false }).readiness(proxy.executionContext))
+        indexer(closed, gate = { false }).index(proxy.executionContext, FakeLibrary().completeWalk())
+        assertEquals(0, closed.count, "a closed gate's index was touched")
+
+        // Anti-vacuity: an open gate takes the same withdrawals to the index.
+        val open = Touches()
+        indexer(open).readiness(proxy.executionContext)
+        assertTrue(open.count >= 2, "the withdrawals never reach an open index (${open.count})")
+        val before = open.count
+        indexer(open).index(proxy.executionContext, FakeLibrary().completeWalk())
+        assertTrue(open.count > before, "the pass's withdrawal never clears an open index")
+    }
+
+    /** ⚠⚠ The status asks the gate too: reading the state opens the index and makes its file. */
+    @Test
+    fun aClosedGate_keepsTheStatusOffTheIndex() = runTest {
+        var opened = 0
+        val counted = object : TextIndex by InMemoryTextIndex() {
+            override suspend fun state(): TextIndexState { opened++; return TextIndexState.Ready }
+        }
+        assertNull(indexer(counted, gate = { false }).indexStatus())
+        assertEquals(0, opened, "a closed gate's index was opened for its status")
+
+        // Anti-vacuity: an open gate reads it.
+        assertNotNull(indexer(counted).indexStatus())
+        assertTrue(opened > 0)
+    }
 }
+

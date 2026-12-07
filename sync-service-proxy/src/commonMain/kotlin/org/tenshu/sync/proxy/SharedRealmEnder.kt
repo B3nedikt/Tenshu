@@ -681,9 +681,14 @@ internal class SharedRealmEnder(
     }
 }
 
-/** Per session, because an observer sees only its own context's writes. */
+/**
+ * Journals that access to a member realm ended when a membership is deleted by ingest. One copy per
+ * sync engine, on the proxy's store-wide registry (`core-session-proxy-context.md` SC1b), built on
+ * the proxy caller, which the journal is written through inside the delete's transaction; the
+ * engine's `SyncObserver` is on the same registry, so it sees the journal row.
+ */
 internal class SharedRealmEndObserver(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     private val realmRegistry: RealmRegistry,
 ) : DataObserver {
     override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit

@@ -136,7 +136,6 @@ class BigFolderTombstoneSlicesTest {
     )
 
     init {
-        testProxy.executionContext.addDataObserver(registry)
         val holder = TombstoneEmitterHolder().apply {
             emitter = object : TombstoneEmitter {
                 // The registry, counting the reaper's version reads: one per member it examines.
@@ -151,7 +150,9 @@ class BigFolderTombstoneSlicesTest {
             }
         }
         testProxy.executionContext.initFileService(tombstoneEmitterHolder = holder)
-        testProxy.executionContext.addDataObserver(object : DataObserver {
+        // On the proxy's registry: the reaper deletes through the proxy caller, whose deletes reach
+        // only that one.
+        testProxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: org.tenshu.core.Data, origin: WriteOrigin) = Unit
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
                 if ((dataId as? DataId.StringDataId)?.type?.get() == File.ID) holds.fileDeleted()

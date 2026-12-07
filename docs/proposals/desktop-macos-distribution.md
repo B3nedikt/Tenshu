@@ -746,6 +746,10 @@ cask does not open for a normal user (§2.1).
   ⚠ **Same exception, 1.0.5 (2026-11-28):** it carries Mia service v3, and App Store Connect still
   showed every Mac store app as 1.0 `PREPARE_FOR_SUBMISSION`. The number skips 1.0.3 and 1.0.4 to
   match the Android release of the same day.
+  ⚠ **Same exception, 1.0.6 (2026-12-05):** it carries inference service v8 (v3 in 1.0.5). The Linux
+  1.0.5 packages, built from master on 2026-12-03, already carry v8, and a Linux device that joined a
+  realm fenced that realm's macOS 1.0.5 Control ("Update Control to keep syncing"). The Mac store
+  apps were still not live.
 - **H7. Built 2026-11-06: the download page.** `/apps/<app>/download/macos/<lang>`
   (`web/apex/support-pages/macosDownload.ts`): the `.dmg`, version, size, sha256, macOS 14+, Apple
   silicon, the `brew install` line, how to check the signer, and "keep a Mac App Store Control".

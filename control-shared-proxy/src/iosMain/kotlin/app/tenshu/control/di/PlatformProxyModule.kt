@@ -294,9 +294,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     embeddings = get(),
                     faces = get(),
                     arrivals = get(),
-                    // No iOS graph binds a document text index (`drive-content-search.md` §10.7), so
-                    // this is `null` today. ⚠ Resolved rather than written as `null`: the day one is
-                    // bound, the realm wipe takes it without this line changing.
+                    // Drive's graph binds the document text index (`drive-content-search.md` §21);
+                    // every other app's binds none, so `null` there.
                     textIndex = getOrNull<org.tenshu.inference.proxy.TextIndex>(),
                     // Pets, where this graph runs them (Photos with the pets flag); none elsewhere.
                     pets = petTemplatesIfPetsRunHere(),
@@ -760,7 +759,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     provider = get<EntitlementStorageProvider>(),
                     isRelease = iosIsRelease(),
                     ownerId = { syncManager.currentOwnerId },
-                    scope = sessionScope,
+                    // The proxy's: one reader per proxy, its backstop outliving every session.
+                    scope = proxy.scope,
                     now = { nowMillis() },
                     // Feed the record-credential fallback the current signed record.
                     recordCredentialProvider = get<EntitlementRecordCredentialProvider>(),
@@ -1241,6 +1241,11 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // ⚠ Resolved per query: open everywhere but in the graph that owns the stores,
                     // where it is the realm-stamp check.
                     storeGate = { get<InferenceStoreGate>().open(fromPass = false) },
+                    // `drive-content-search.md` §21: search inside documents and its pass, in the
+                    // graph that binds a text index (Drive's, `ownedTextIndexModule`); `null`, so
+                    // `noIndex`, in every other app's.
+                    contentSearch = contentSearchIfIndexedHere(),
+                    documentPass = documentPassIfIndexedHere(),
                 )
                 ?: calendarServiceProxyImplementationFactory(
                     id = operationType,

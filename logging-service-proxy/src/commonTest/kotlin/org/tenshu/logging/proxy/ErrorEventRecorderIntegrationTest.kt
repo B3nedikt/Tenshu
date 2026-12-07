@@ -174,7 +174,6 @@ private fun ExecutionContext.withEvaluationScopeAndRecorder(
         sessionScope = sessionScope,
         referenceResolver = referenceResolver,
         streamRegistry = streamRegistry,
-        observerRegistry = observerRegistry,
         evaluationScope = scope,
         errorEventRecorder = recorder,
         initialization = {},

@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "version": "1.0.5",
+  "published": "2026-12-04",
+  "repository": "https://releases.tenshu.app/apt",
+  "suite": "stable",
+  "component": "main",
+  "architectures": [
+    "arm64",
+    "amd64"
+  ],
+  "keyring": {
+    "url": "https://releases.tenshu.app/apt/tenshu-archive-keyring.gpg",
+    "sha256": "c7733235a42492cee721e16b14eed513f5195b14a0d8fcc6b5ef600c8bcd1895",
+    "fingerprint": "959E7123ED14766CB3AEB53AA1AA56B261F8D126"
+  },
+  "sources": {
+    "url": "https://releases.tenshu.app/apt/tenshu.sources",
+    "sha256": "f6b94f2230db2a4fcecadf5412bc9b84b8cef2f54fa61e5088cc1747db93c824"
+  },
+  "packages": [
+    {
+      "name": "tenshu-calendar",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 2990458,
+      "sha256": "0373f10150b5ff379ac013520d3ce33846cf9739448c95c5359861abe3832ea8"
+    },
+    {
+      "name": "tenshu-contacts",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 2457326,
+      "sha256": "8f3831231547a7b42fa129ec5c647e3775b6011a621697c37ff7604a154130f2"
+    },
+    {
+      "name": "tenshu-control",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 144074852,
+      "sha256": "6ba8cd270b6b8996be638adc066d3204cfd1a784942e85b807116a799473a884"
+    },
+    {
+      "name": "tenshu-drive",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 11142802,
+      "sha256": "133ef69b93b253003f2afdc16a381d5fe3410c17764ace86f56c0a8c6830f447"
+    },
+    {
+      "name": "tenshu-fit",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 6375012,
+      "sha256": "381d6e6731d8acf54638763054894714ef46f85f07cb88f66f1b79dc462f34f6"
+    },
+    {
+      "name": "tenshu-home",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 4210202,
+      "sha256": "7584fb447a24c631d8490dd98a55ac067a0389163560b773feda460ed87f603c"
+    },
+    {
+      "name": "tenshu-maps",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 6676834,
+      "sha256": "40d4730aaf0225957646c0b692edb03a0c1a8404940a436239ea9a4ddf415b89"
+    },
+    {
+      "name": "tenshu-mia",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 3366794,
+      "sha256": "a30d46991a1a31852684065866751abfd4a458358a38c1160335810f33300fd3"
+    },
+    {
+      "name": "tenshu-photos",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 6958826,
+      "sha256": "1930e9afbead29b0c4da79215ffb7e312d1bc0e67ec9aeadc332cd0e1f93278c"
+    },
+    {
+      "name": "tenshu-timeline",
+      "architecture": "amd64",
+      "version": "1.0.5",
+      "bytes": 8760030,
+      "sha256": "cd69b77724c50a2588a133c13aeeaf509342afc47a64bdcb68ec1c462f5335e2"
+    },
+    {
+      "name": "tenshu-calendar",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 2606274,
+      "sha256": "d4a196fe23b13270b7aa6190067f694166e76aa9dc00bd79d7a63a30aaf4ebbc"
+    },
+    {
+      "name": "tenshu-contacts",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 2072742,
+      "sha256": "4d7070ee7b5f966744bd9d5e826fa63a1fa87ff689327c928b59effb271dd49f"
+    },
+    {
+      "name": "tenshu-control",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 140299934,
+      "sha256": "49b55352fe4a6a3c9088d0ba2f6041c2d860bbf22ad72cee87fd19eec9ea2092"
+    },
+    {
+      "name": "tenshu-drive",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 10758578,
+      "sha256": "d972dd1d5c14e3b8c1bbdb145d73bafeacdab4316b39688ab34f9c6201191721"
+    },
+    {
+      "name": "tenshu-fit",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 5990790,
+      "sha256": "f88ad7faaf83263c45c809879a7361d33967d8edf81d25807044fa61c6d018e9"
+    },
+    {
+      "name": "tenshu-home",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 3826758,
+      "sha256": "1e20ddb239e2bc585c56f1269575e4463ead39c99a13d88e06d1f3a534aa3df0"
+    },
+    {
+      "name": "tenshu-maps",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 6291996,
+      "sha256": "4165dd811ed7a3003ef73fd359715fa308db3f9f6cb813ed3668da5249777d97"
+    },
+    {
+      "name": "tenshu-mia",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 2983104,
+      "sha256": "58ae6f9a74978feaa6bc966bd0237ccda97574991e2d255d41fc5baf54fa6655"
+    },
+    {
+      "name": "tenshu-photos",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 6575262,
+      "sha256": "217b6fe9ac01ee8c6af2da5c19960e98951aec79afefb3dbdaec202f96b6fa6a"
+    },
+    {
+      "name": "tenshu-timeline",
+      "architecture": "arm64",
+      "version": "1.0.5",
+      "bytes": 8376788,
+      "sha256": "994afd9f83730d9e64eef9b8bf85e66c7c43e8ee3d0c456f1d44238e432ee243"
+    }
+  ],
+  "keyringPackage": {
+    "name": "tenshu-archive-keyring",
+    "version": "1.0.5",
+    "bytes": 1756,
+    "sha256": "4d3e520476ac3e4068e1356976adf9696f8273e6334d8d940c3d65efa23d79af"
+  }
+}

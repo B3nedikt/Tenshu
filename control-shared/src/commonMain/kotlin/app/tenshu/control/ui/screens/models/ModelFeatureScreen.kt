@@ -252,14 +252,14 @@ internal fun turnOffText(capability: InferenceCapability, everywhere: Boolean): 
         "Its ${deletedData(capability)} is deleted. The names you typed are kept, and other devices are not changed."
     // ⚠ Documents' index goes at the next search or scheduled pass, which the wording allows.
     capability == InferenceCapability.TEXT_IN_DOCUMENTS && everywhere ->
-        "Every device stops indexing and deletes its index, and searching inside documents stops working."
+        "Every device stops indexing and deletes its index and the amounts found in documents, and searching inside documents stops working."
     capability == InferenceCapability.TEXT_IN_DOCUMENTS ->
         "It stops indexing and deletes its index. Other devices are not changed."
     // ⚠ CS5-D6: the text read from scans goes, and its amounts only when it is off everywhere.
     capability == InferenceCapability.TEXT_IN_IMAGES && everywhere ->
-        "Every device stops reading scans and deletes the text it read from them, and the amounts found in them."
+        "Every device stops reading scans and images and deletes the text it read from them, and the amounts found in them."
     capability == InferenceCapability.TEXT_IN_IMAGES ->
-        "It stops reading scans and deletes the text it read from them. Other devices are not changed."
+        "It stops reading scans and images and deletes the text it read from them. Other devices are not changed."
     everywhere -> "Every device stops indexing, and searching by description stops working."
     else -> "It stops indexing. Other devices are not changed."
 }

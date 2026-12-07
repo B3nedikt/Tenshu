@@ -64,12 +64,13 @@ import org.tenshu.core.time.UnixInstant
  * (`VisitTimeCorroboration`) reads the MOMENTS relation, and paging cannot bound a read that re-enters
  * a held lock (`core-ordered-window-fusion.md` §6.1), so a synced `Place` used to fence a phone with
  * thousands of moments `COMMIT_FAILED`. [onDataSaved] therefore only records the anchor; the
- * reconciliation runs coalesced on `sessionScope`, after the saving transaction has committed — the
+ * reconciliation runs coalesced on its context's `sessionScope` (the proxy scope: it is built on the
+ * proxy caller), after the saving transaction has committed — the
  * same shape as `MomentReconciliationPass` and `PlaceRoleInferencePass`.
  */
 @OptIn(ExperimentalAtomicApi::class)
 class PlaceReconciler(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     /** Injected so tests are deterministic; production passes a real clock. */
     private val nowEpochMs: () -> Long,
     /**

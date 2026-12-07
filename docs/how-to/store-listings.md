@@ -393,6 +393,11 @@ do more (Calendar's week view and widget, Contacts' editing and import, Timeline
 Each was checked against the Android code, not the iOS copy. Shared sentences are kept word for word,
 so they share a claim.
 
+The F-Droid listings are made from this copy when the `fdroid-release` branch is cut
+(`docs/how-to/android-release.md` *The F-Droid listing*). Nothing is committed for them here; the
+pre-commit hook only checks that the copy can still be turned into one (`fdroid-listing.py validate`:
+the sentence naming Google Play is there exactly once, no other Play wording, a known locale).
+
 **`play-check`** (also run by `check`, so by the pre-commit hook and web CI): Play's limits; the D6
 word lists; no iOS fact (*App Store*, *Face ID*, *iPhone*, *Apple Health*…); the title is "Tenshu
 <App>"; every app but Control names **Tenshu Control** in its description; `listing.json`'s package is

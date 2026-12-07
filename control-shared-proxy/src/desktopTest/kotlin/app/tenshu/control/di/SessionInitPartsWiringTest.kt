@@ -444,9 +444,8 @@ class SessionInitPartsWiringTest {
             process | sessionScope.launch { registerThumbnailBackfillSchedule() }
             process | sessionScope.launch { registerMediaIndexSchedule() }
             process | sessionScope.launch { registerDocumentIndexSchedule() }
-            context | val arrivalsContext: ExecutionContext = this
             context | val arrivals = get<org.tenshu.inference.proxy.ArrivalQueue>()
-            context | installNewArrivalsIndexing(
+            context | installNewArrivalsIndexing {
             context | initIdentityService()
             context | initNotificationService(tombstoneEmitterHolder = emitterHolder)
             context | initTimelineService(mergerRegistry)
@@ -500,7 +499,7 @@ class SessionInitPartsWiringTest {
             process | sessionScope.launch { registerMediaIndexSchedule() }
             process | sessionScope.launch { registerDocumentIndexSchedule() }
             context | val arrivalsContext = androidContext()
-            context | installNewArrivalsIndexing(
+            context | installNewArrivalsIndexing {
             context | initIdentityService()
             context | initNotificationService(tombstoneEmitterHolder = emitterHolder)
             context | initTimelineService(mergerRegistry)

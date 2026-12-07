@@ -88,7 +88,9 @@ internal interface JvmImageDecoder {
         }
 
         private fun readImageIo(bytes: ByteArray): BufferedImage? = try {
-            ImageIO.read(ByteArrayInputStream(bytes))
+            // ⚠ In memory: `ImageIO.read(InputStream)` caches to a temporary FILE by default, and these
+            // are decrypted bytes.
+            ImageIO.read(javax.imageio.stream.MemoryCacheImageInputStream(ByteArrayInputStream(bytes)))
         } catch (e: Exception) {
             // A malformed payload can throw out of the reader rather than returning
             // null; treat both as "ImageIO can't read this" so the ImageIO-bridge

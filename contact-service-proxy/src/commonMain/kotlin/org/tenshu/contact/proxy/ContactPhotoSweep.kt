@@ -4,10 +4,11 @@ import kotlinx.coroutines.sync.withLock
 import org.tenshu.contact.ContactSource
 import org.tenshu.contact.proxy.impl.sourceRows
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.LaneAwareDataObserver
+import org.tenshu.core.common.proxy.Session
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -69,13 +70,13 @@ internal class ContactPhotoSupersededRecorder(
     private val candidates: ContactPhotoCandidates,
 ) : LaneAwareDataObserver {
 
-    override fun prepareSave(data: Data, origin: WriteOrigin): Any? {
+    override fun prepareSave(data: Data, origin: WriteOrigin, source: Session?): Any? {
         val dataId = runCatching { executionContext.getDataId(data) }.getOrNull() as? DataId.StringDataId ?: return null
         if (dataId.type.get() != ContactSource.ID) return null
         return storedContentIdOf(executionContext.database.getData(dataId, asEntity = true))
     }
 
-    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?) {
+    override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?, source: Session?) {
         val previous = prepared as? String ?: return
         // A bare composite keeps the stored id (`saveData`'s content rule), so only an entity says.
         val now = if (data is Entity<*>) storedContentIdOf(data) else previous
@@ -156,7 +157,17 @@ internal suspend fun sweepSupersededContactPhotos(
 suspend fun ExecutionContext.sweepContactPhotos(components: ContactProxyComponents): Int =
     sweepSupersededContactPhotos(this, components)
 
-/** Installs the [ContactPhotoSupersededRecorder]. Part of `initContactService`. */
+/**
+ * Installs the [ContactPhotoSupersededRecorder], once per proxy, store-wide
+ * (`core-session-proxy-context.md` SC1b): a card saved or deleted through any session, the proxy
+ * caller or ingest is noted once. It reads through the proxy caller and writes only the device-local
+ * candidate file, so it needs no session's. Part of `initContactService`.
+ */
 internal fun ExecutionContext.installContactPhotoRecorder(photoStore: () -> FileDatabase) {
-    addDataObserver(ContactPhotoSupersededRecorder(this, ContactPhotoCandidates(photoStore)) as DataObserver)
+    val store = proxy
+    store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is ContactPhotoSupersededRecorder },
+        create = { ContactPhotoSupersededRecorder(store.caller, ContactPhotoCandidates(photoStore)) },
+    )
 }

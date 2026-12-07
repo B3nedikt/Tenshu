@@ -115,7 +115,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuMaps"
-            packageVersion = "1.0.5"
+            packageVersion = "1.0.6"
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/maps.ico")) }
             // The 1024 px tile scripts/linux-package.sh cuts the hicolor set from (see drive-desktop).

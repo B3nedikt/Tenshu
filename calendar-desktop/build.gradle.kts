@@ -100,7 +100,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuCalendar"
-            packageVersion = "1.0.5"
+            packageVersion = "1.0.6"
 
             // ⚠⚠ `CalendarDateFormat` needs `jdk.localedata` in the jlinked runtime, or a German launch
             // of the packaged app reads "Nov 2026" (CLDR root). The root build script adds it to every

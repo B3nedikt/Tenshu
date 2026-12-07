@@ -10,6 +10,7 @@ import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.StagedDeleteCascade
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.proxy.WriteOrigin
+import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.optionalFieldValue
@@ -43,6 +44,8 @@ import org.tenshu.core.file.Size
 import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.core.schema.isSubtypeOf
 import org.tenshu.file.common.FileHistoryMembership
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Initialises the file service's proxy-side observers.
@@ -100,13 +103,47 @@ fun ExecutionContext.initFileService(
 ): OrphanedFileSweeper? {
     ensureRootFolder()
     installRelationMaintainer()
-    addDataObserver(FileHistoryPolicyObserver(this, tombstoneEmitterHolder))
-    addDataObserver(DeletedFolderSubtreeReaper(this, fileDatabase, objectStore, tombstoneEmitterHolder))
-    addDataObserver(FileSyncSettingsRelationMaintainer(this))
+    val store = proxy
+    // The history policy dispatches before the reaper.
+    // Store-wide, one copy per proxy: a history row saved or a file deleted through any session, the
+    // proxy caller or ingest reaches it once. It deletes through the proxy caller; the engine's
+    // `SyncObserver` is on the proxy registry, so those deletes reach it like any session's. The first
+    // installer's tombstone emitter holder is the one it reads (hosts pass one singleton).
+    store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is FileHistoryPolicyObserver },
+        create = { FileHistoryPolicyObserver(store.caller, tombstoneEmitterHolder) },
+    )
+    // Store-wide, one copy per proxy: a folder deleted through any session, the proxy caller or ingest
+    // is reaped once, and every context's `drainDeleteCascade` finds this one cascade. It deletes the
+    // subtree's content-referencing rows through the proxy caller at USER origin, and the engine's
+    // `SyncObserver` (on the proxy registry) records the content each delete releases. The first
+    // installer's file database, object store and emitter holder are the ones it uses (hosts pass
+    // one of each per graph).
+    store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.POLICY,
+        present = { it is DeletedFolderSubtreeReaper },
+        create = { DeletedFolderSubtreeReaper(store.caller, fileDatabase, objectStore, tombstoneEmitterHolder) },
+    )
+    // Store-wide, one copy per proxy: it reads through the proxy caller and writes the store
+    // directly, so it belongs to no session, and every session's saves and ingest's reach it.
+    store.observerRegistry.addIfAbsent(
+        phase = ObserverPhase.RELATION_MAINTENANCE,
+        present = { it is FileSyncSettingsRelationMaintainer },
+        create = { FileSyncSettingsRelationMaintainer(store.caller) },
+    )
     // Records the paths an INGESTED delete leaves plaintext behind at — `docs/tech-debt.md` "A
     // delete frees the deleting device's disk and no one else's". ⚠ Null recorder (the default)
     // records nothing: the bytes stay for ever.
-    orphanedBytesRecorder?.let { addDataObserver(IngestedDeleteRecorder(it)) }
+    // Store-wide, one copy per proxy: it writes nothing through a context, and an ingested delete
+    // and a session's local delete of a dot-segment row reach it once, whoever made them.
+    orphanedBytesRecorder?.let { recorder ->
+        store.observerRegistry.addIfAbsent(
+            phase = ObserverPhase.POLICY,
+            present = { it is IngestedDeleteRecorder },
+            create = { IngestedDeleteRecorder(recorder) },
+        )
+    }
 
     // ⚠⚠ One-shot re-arm for rows a reaper stranded without re-arming the sweep. Such a store already
     // reads `SWEEP_COMPLETE`, which is terminal, so without this it keeps its orphans forever — and orphans occupy destination paths, so the affected Synced Folders bucket can never be
@@ -205,8 +242,9 @@ fun ExecutionContext.initFileService(
  * same rows by the same rules, deepest first, a bounded slice per transaction, while the folder row
  * is still there. [onDataDeleted] then finds only what the slices kept.
  */
-private class DeletedFolderSubtreeReaper(
-    private val executionContext: ExecutionContext,
+@OptIn(ExperimentalAtomicApi::class)
+internal class DeletedFolderSubtreeReaper(
+    internal val executionContext: ExecutionContext,
     private val fileDatabase: FileDatabase?,
     /**
      * Store handle used **only** to re-arm the orphaned-file sweep when this cascade degrades — see
@@ -222,12 +260,12 @@ private class DeletedFolderSubtreeReaper(
      * list: the delete then reads the list again, the old way. Only a lookup while a drain is pending.
      */
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
-        if (drains.isEmpty()) return
+        if (drains.load().isEmpty()) return
         val id = executionContext.getDataId(data) as? DataId.StringDataId ?: return
         if (id.type.get() != File.ID) return
         val path = id.keyValue.get()
-        drains.remove(path)
-        drains.remove(path.substringBeforeLast('/', missingDelimiterValue = "").ifEmpty { "/" })
+        removeDrain(path)
+        removeDrain(path.substringBeforeLast('/', missingDelimiterValue = "").ifEmpty { "/" })
     }
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
@@ -238,7 +276,7 @@ private class DeletedFolderSubtreeReaper(
         if (isStructuralFolderId(fileId)) return
 
         val arrayId = filesArrayOf(fileId)
-        val drained = drains.remove(fileId.keyValue.get())
+        val drained = removeDrain(fileId.keyValue.get())
         if (drained != null && drained.complete) {
             // ⭐ The drain already judged every member, and the list is exactly the members it left: no
             // need to read and judge them all again inside this transaction.
@@ -324,8 +362,8 @@ private class DeletedFolderSubtreeReaper(
     }
 
     /**
-     * What a drain knows about one folder's list, by path, until the folder's own delete. Touched only
-     * under the database lock (inside a slice's transaction or the delete's).
+     * What a drain knows about one folder's list, by path, until the folder's own delete. Its fields
+     * are touched only under the database lock (inside a slice's transaction or the delete's).
      *
      * [survivors] counts the members it left in place (kept, dangling, unresolvable) and [kept] the
      * kept ones among them; [complete] is set once it has judged the list to the end, against [point].
@@ -339,7 +377,27 @@ private class DeletedFolderSubtreeReaper(
         var complete = false
     }
 
-    private val drains = mutableMapOf<String, DrainState>()
+    /**
+     * The drains pending, by path. ⚠ Copy-on-write, because [onDataSaved] voids an entry on the saving
+     * thread with the database lock released, while a slice or a delete on another thread reads and
+     * adds entries under it: one app's requests arrive on several threads, and ingest on another.
+     */
+    private val drains = AtomicReference<Map<String, DrainState>>(emptyMap())
+
+    private fun putDrain(path: String, state: DrainState) {
+        while (true) {
+            val current = drains.load()
+            if (drains.compareAndSet(current, current + (path to state))) return
+        }
+    }
+
+    private fun removeDrain(path: String): DrainState? {
+        while (true) {
+            val current = drains.load()
+            val state = current[path] ?: return null
+            if (drains.compareAndSet(current, current - path)) return state
+        }
+    }
 
     private class Slice(var left: Int, val ordering: SubtreeReapOrdering?)
 
@@ -363,7 +421,7 @@ private class DeletedFolderSubtreeReaper(
             if (slice.left == 0) return Below.MORE
             val hashes = runCatching { executionContext.database.getArrayMemberHashes(reference) }.getOrNull()
                 ?: return Below.DONE
-            val state = drains[path]?.takeIf { it.point == point } ?: DrainState(point).also { drains[path] = it }
+            val state = drains.load()[path]?.takeIf { it.point == point } ?: DrainState(point).also { putDrain(path, it) }
             val start = state.anchor.resumeIndex(hashes)
             if (state.anchor.restarted) {
                 state.survivors = 0
@@ -378,7 +436,7 @@ private class DeletedFolderSubtreeReaper(
             val window = readChildrenWindow(arrayId, offset = start, limit = covered) ?: run {
                 // ⚠⚠ A failed read is not "all dangling": counting it as survivors would let the delete
                 // skip re-reading members nobody judged. Forget the list, and leave it to the delete.
-                drains.remove(path)
+                removeDrain(path)
                 return Below.DONE
             }
             if (window.isEmpty()) {
@@ -401,7 +459,7 @@ private class DeletedFolderSubtreeReaper(
                     // ⚠ Cannot place it, so cannot step past it: leave the rest to the delete's own
                     // cascade (unbounded, as before) rather than loop.
                     println("WARN DeletedFolderSubtreeReaper: cannot place a member of $path; left to the delete")
-                    drains.remove(path)
+                    removeDrain(path)
                     return Below.DONE
                 }
                 if (raw > from) {
@@ -547,8 +605,8 @@ private class DeletedFolderSubtreeReaper(
  * row from `MODIFICATIONS` *and* from that file's `File.FileHistory` array. So
  * this observer never touches an array itself; it only decides *which rows die*.
  */
-private class FileHistoryPolicyObserver(
-    private val executionContext: ExecutionContext,
+internal class FileHistoryPolicyObserver(
+    internal val executionContext: ExecutionContext,
     private val tombstoneEmitterHolder: TombstoneEmitterHolder? = null,
 ) : DataObserver {
 
@@ -720,9 +778,10 @@ private class FileHistoryPolicyObserver(
  * remove-then-add. When a device has *no* file-sync rows left (both deleted), the
  * projection row is removed rather than left as a synthetic all-defaults entry.
  *
- * This observer is registered by [initFileService]; the `DeviceSetting` writes it
- * reacts to flow through the same [ExecutionContext], so no extra wiring against
- * the preference service is needed.
+ * This observer is installed once per proxy, store-wide, by [initFileService]: a
+ * `DeviceSetting` saved through any session, or by ingest, reaches it, so no extra
+ * wiring against the preference service is needed. It reads through the proxy
+ * caller and writes the store directly.
  */
 private class FileSyncSettingsRelationMaintainer(
     private val executionContext: ExecutionContext,

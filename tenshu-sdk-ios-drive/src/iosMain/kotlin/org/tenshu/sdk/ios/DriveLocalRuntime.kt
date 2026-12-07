@@ -15,6 +15,7 @@ import kotlinx.cinterop.memScoped
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import platform.Foundation.create
@@ -130,7 +131,12 @@ object DriveLocalRuntime {
         // store's host stops the graph. The journal and the staged chunks are files, so the
         // rebuilt graph's manager re-drives whatever was left (`resumeIncomplete` at its install).
         val uploadScope = CoroutineScope(kotlinx.coroutines.Dispatchers.Default + SupervisorJob())
+        // `drive-content-search.md` §21: the document pass runs on the graph's own scope.
+        val indexScope = CoroutineScope(kotlinx.coroutines.Dispatchers.Default + SupervisorJob())
+        app.tenshu.control.di.DriveForeground.observe()
         val appOverrides = module {
+            // §21: Drive owns the document text index on iOS, in its own container.
+            includes(app.tenshu.control.di.ownedTextIndexModule())
             // D6 (`ios-per-app-frameworks.md`): the base binds the `file://`-only reader, because
             // the base is in every app's framework. Drive is the app whose uploads carry
             // `phasset://` sources, so Drive binds the PhotoKit-capable reader over it.
@@ -200,8 +206,12 @@ object DriveLocalRuntime {
         )
         val client = base.tenshuClient
         base.stopsWithTestGraph(uploadScope)
+        base.stopsWithTestGraph(indexScope)
         // B.16 (228): the backup loop built over this client and the upload scope end with it.
         runtime.onCurrentGraphStop {
+            indexScope.cancel()
+            // §21: the pass runs in the runner's own scope, so it is stopped by name.
+            app.tenshu.control.di.OwnedTextIndex.stopPass(base.koin)
             uploadScope.cancel()
             DriveBackupSurface.detachIfOver(client)
         }
@@ -209,6 +219,19 @@ object DriveLocalRuntime {
         runtime.onCurrentGraphAbandoned { DriveBackupSurface.dropKeptAnswers() }
         // B.17 (265): a kept answer is replayed at each foreground while this graph serves.
         runtime.onCurrentGraphForeground { DriveBackupSurface.replayKeptAnswers() }
+        // §21: a document pass each time Drive comes to the front. ⚠ Never at assembly: a launch is
+        // not active yet (the runner refuses), and an ask left running from an assembly reaches
+        // into that graph after the next one is installed.
+        val koin = base.koin
+        fun indexDocuments() {
+            indexScope.launch {
+                runCatching { app.tenshu.control.di.OwnedTextIndex.startPass(koin) }
+                    .onFailure { println("DriveLocalRuntime -> the document pass did not start: $it") }
+            }
+        }
+        runtime.onCurrentGraphForeground { indexDocuments() }
+        // And when UIKit says Drive is active: the one that comes at a cold launch.
+        app.tenshu.control.di.DriveForeground.onActive = { indexDocuments() }
         val filesRepository = TenshuFilesRepository(
             client,
             FileMapper(),
@@ -277,6 +300,22 @@ object DriveLocalRuntime {
         DriveReadSurface.installSharingRepositories(
             assembly.client.contactsRepository,
             assembly.client.membershipRepository,
+        )
+        // `drive-content-search.md` §22: documents by their words, from the index this graph holds
+        // (§21), and the Settings screen that switches it on. ⚠ Over this assembly's client and graph:
+        // a rebuilt graph installs its own here.
+        val tenshuClient = assembly.client.tenshuClient
+        val documentIndex = assembly.koin.get<app.tenshu.control.inference.DocumentIndexSource>()
+        DriveReadSurface.installDocumentSearch(
+            app.tenshu.drive.data.TenshuDocumentTextSearch(tenshuClient, assembly.client.filesRepository),
+            settings = {
+                DriveDocumentSearchBinding(
+                    app.tenshu.control.ui.screens.models.ModelsViewModel(
+                        app.tenshu.control.ui.screens.models.DocumentSearchRepository.over(tenshuClient, documentIndex),
+                        forTheModelsScreen = false,
+                    ),
+                )
+            },
         )
         // A removed share's decrypted temp files go even if the user never opens Shared again.
         DriveShareSurface.startEndedShareChecks()
@@ -408,9 +447,12 @@ object DriveLocalRuntime {
         installed = null
         DriveReadSurface.installFakes()
         if (assembly != null) {
+            // §21: the realm's document index goes with it.
+            app.tenshu.control.di.OwnedTextIndex.relinquish(assembly.koin)
             runCatching { assembly.koin.get<SyncManager>().lock() }
             runtime.purgeCustody(assembly.koin.get<SecureStorageDelegate>())
         } else {
+            app.tenshu.control.di.OwnedTextIndex.relinquish(koin = null)
             // Vanish detected at launch, before any runtime booted: purge through a standalone
             // delegate on the SAME Keychain bucket (no proxy graph needed).
             runtime.purgeCustody(runtime.standaloneDelegate())

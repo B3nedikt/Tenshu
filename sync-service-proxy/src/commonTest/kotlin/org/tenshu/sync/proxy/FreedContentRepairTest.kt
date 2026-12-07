@@ -122,7 +122,7 @@ class FreedContentRepairTest {
         proxy.additionalImplementations[PushBlock.ID] =
             requireNotNull(syncProxyImplementationFactory(PushBlock.ID, relay, syncManager, crypto))
         val notices = mutableListOf<ChangeLostNotification>()
-        proxy.executionContext.addDataObserver(object : DataObserver {
+        proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 if (data is ChangeLostNotification) notices += data
             }

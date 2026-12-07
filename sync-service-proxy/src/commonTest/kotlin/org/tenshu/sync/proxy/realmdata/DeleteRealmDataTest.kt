@@ -582,7 +582,7 @@ class DeleteRealmDataTest {
         // point is that only the OPERATION emits, never the delete itself
         // (SyncObserver.onDataDeleted is a no-op by design, §3).
         f.seedPlain("a-child")
-        f.proxy.executionContext.addDataObserver(
+        f.proxy.executionContext.proxy.observerRegistry.add(
             object : DataObserver {
                 override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
 

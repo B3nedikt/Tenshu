@@ -124,7 +124,7 @@ class LocalDeleteIngestRaceTest {
         val echoedCreate = syncBlockFor(data, physicalTime = 1L)
 
         var ingestThread: Thread? = null
-        testProxy.executionContext.addDataObserver(
+        testProxy.executionContext.proxy.observerRegistry.add(
             InterleavingObserver { deleted ->
                 if (deleted != dataId || ingestThread != null) return@InterleavingObserver
                 ingestThread = thread { processor.processSyncBlock(echoedCreate) }

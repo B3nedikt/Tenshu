@@ -15,6 +15,10 @@ kotlin {
 
         withHostTest {
         }
+        // §20: the PDF reader runs against the framework's own engine, which only a device has.
+        withDeviceTest {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
 
     jvm()
@@ -83,6 +87,14 @@ kotlin {
             dependencies {
                 implementation(project(":core-aidl"))
                 implementation(libs.core.ktx)
+            }
+        }
+        getByName("androidDeviceTest") {
+            dependencies {
+                implementation(libs.runner)
+                implementation(libs.androidxTestCore)
+                implementation(libs.ext.junit)
+                implementation(kotlin("test"))
             }
         }
         getByName("jvmMain") {

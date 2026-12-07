@@ -57,14 +57,19 @@ class AmountMentionWriter(
          *
          * @param fromPixels [text] was read out of pixels: every row's producer carries [FROM_PIXELS],
          *   which is how [deleteFromPixels] finds them (CS5-D6).
+         * @param onlyWithATotal write nothing unless a total is among the amounts found: an image's
+         *   text, where only a receipt's amounts are money spent (CS5-D13). ⚠ Then the content's
+         *   rows are FORGOTTEN, not left: an earlier rules version may have found a total in it.
          * @return how many rows were written. ⚠ Rows that could not be tombstoned are kept and
          *   counted in [Outcome.kept].
          */
-        fun replace(contentId: String, text: String, fromPixels: Boolean = false): Outcome {
+        fun replace(contentId: String, text: String, fromPixels: Boolean = false, onlyWithATotal: Boolean = false): Outcome {
             val context = executionContext.context
             val found = AmountRules.find(text)
+            if (onlyWithATotal && found.none { it.role == AmountMention.Roles.TOTAL }) return forget(listOf(contentId))
             val written = HashSet<String>()
-            for (amount in found) {
+            val positions = keyPositions(text, found)
+            for ((index, amount) in found.withIndex()) {
                 val currency = amount.currency?.let { code ->
                     runCatching { CurrencyCode.create(context, code) }.getOrNull()
                 }
@@ -72,7 +77,7 @@ class AmountMentionWriter(
                     context = context,
                     contentId = contentId,
                     amount = Amount.create(context, amount.minor, currency),
-                    position = amount.position,
+                    position = positions[index],
                     line = amount.line,
                     role = amount.role,
                     producedBy = if (fromPixels) AmountRules.PRODUCER + FROM_PIXELS else AmountRules.PRODUCER,
@@ -213,6 +218,32 @@ class AmountMentionWriter(
     }
 
     companion object {
+        /**
+         * Each of [found]'s positions as the number of letters and digits in [text] before it: the
+         * row's [AmountMention.position], and so part of its key.
+         *
+         * ⚠⚠ **Never the character offset.** Two readers of one PDF give the same letters and digits
+         * and different whitespace (`drive-content-search.md` §20.2), so offsets differ by device.
+         * Two devices that read a document before either synced the other's rows would then each
+         * keep their own set, and a sum would count every amount twice. Counted this way, an amount
+         * both find has one key, whichever device wrote it last.
+         */
+        fun keyPositions(text: String, found: List<FoundAmount>): IntArray {
+            val out = IntArray(found.size)
+            val order = found.indices.sortedBy { found[it].position }
+            var counted = 0
+            var at = 0
+            for (index in order) {
+                val until = found[index].position.coerceIn(0, text.length)
+                while (at < until) {
+                    if (text[at].isLetterOrDigit()) counted++
+                    at++
+                }
+                out[index] = counted
+            }
+            return out
+        }
+
         /** [DocumentFacts.producedBy]. */
         val FACTS_PRODUCER: String = "${DocumentDates.ID}/${DocumentDates.VERSION}"
 

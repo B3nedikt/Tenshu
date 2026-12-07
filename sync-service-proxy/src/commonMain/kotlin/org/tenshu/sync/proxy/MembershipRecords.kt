@@ -154,7 +154,7 @@ internal class MembershipRecords(
  * gone (the other half is `SyncProcessor`'s ingest guard, which drops a revoked member's row).
  */
 internal class MembershipRecordObserver(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     private val records: MembershipRecords,
 ) : org.tenshu.core.common.proxy.DataObserver {
 

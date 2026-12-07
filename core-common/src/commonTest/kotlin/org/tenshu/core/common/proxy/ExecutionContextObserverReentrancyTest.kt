@@ -11,12 +11,12 @@ import kotlin.test.assertTrue
 /**
  * Pins down `ExecutionContext.saveData`/`deleteData` against
  * `ConcurrentModificationException` when an observer's callback
- * transitively calls [ExecutionContext.addDataObserver]. The production
+ * transitively registers an observer ([ObserverRegistry.add]). The production
  * shape: stream emissions route through
  * [materialisePendingOnDemandProperties] → `OnDemandResolutionImpl.resolve`,
  * and a `SyncProcessor`/`TombstoneRegistry` constructed there calls
- * `addDataObserver(this)` from its init block mid-iteration. `saveData` /
- * `deleteData` snapshot `observerRegistry` before iterating; per-call
+ * registers itself from its init block mid-iteration. `saveData` /
+ * `deleteData` snapshot the registry before iterating; per-call
  * `TombstoneRegistry` construction is avoided separately by
  * `org.tenshu.sync.proxy.SyncProcessorHolder`.
  *
@@ -38,12 +38,12 @@ class ExecutionContextObserverReentrancyTest {
                     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {}
                 }
                 addedObservers += inner
-                testProxy.executionContext.addDataObserver(inner)
+                testProxy.executionContext.proxy.observerRegistry.add(inner)
             }
 
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {}
         }
-        testProxy.executionContext.addDataObserver(outer)
+        testProxy.executionContext.proxy.observerRegistry.add(outer)
 
         // Without the snapshot in `saveData` this throws CME on the
         // `observerRegistry.forEach`.
@@ -65,13 +65,13 @@ class ExecutionContextObserverReentrancyTest {
         val outer = object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {}
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
-                testProxy.executionContext.addDataObserver(object : DataObserver {
+                testProxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
                     override fun onDataSaved(data: Data, origin: WriteOrigin) {}
                     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {}
                 })
             }
         }
-        testProxy.executionContext.addDataObserver(outer)
+        testProxy.executionContext.proxy.observerRegistry.add(outer)
 
         val dataId = DataId.StringDataId.create(
             context = context,

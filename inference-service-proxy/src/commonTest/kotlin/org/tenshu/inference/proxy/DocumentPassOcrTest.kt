@@ -308,4 +308,79 @@ class DocumentPassOcrTest {
         assertEquals(listOf("/a.pdf"), index.pathsOf("a"))
         assertEquals(ocrStamp, index.stampOf("b"))
     }
+
+    // ── CS-5b: images (`drive-content-search.md` §19) ─────────────────────────────────────────────
+
+    private fun photo(text: String) = DocumentText.Extracted(text, FileTextMatch.Sources.OCR, mentionsNeedATotal = true)
+
+    /**
+     * ⚠⚠ CS5-D13: every image's text is searchable, but only a receipt's amounts are written, marked
+     * as read from pixels; a price on a sign in a holiday photo is not money spent.
+     */
+    @Test
+    fun aPhotosAmounts_areWrittenOnlyWhenItHasATotal() = runTest {
+        val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
+        val index = InMemoryTextIndex()
+        val photos = FakeLibrary().apply {
+            put("/receipt.jpg", "receipt", photo("CAFE ROMA\nCappuccino  3,80\nSumme  3,80 EUR"))
+            put("/holiday.jpg", "holiday", photo("SALE\nSandals  19,99 EUR"))
+        }
+
+        indexer(index).index(proxy.executionContext, photos.completeWalk(ExtractorStamp("imageOcr-fake1", 1)))
+
+        assertEquals(listOf("holiday"), index.find("Sandals"))
+        assertFalse(proxy.mentionLines().any { "19,99" in it }, "${proxy.mentionLines()}")
+        assertTrue(proxy.mentionLines().any { "3,80" in it }, "${proxy.mentionLines()}")
+        assertTrue(proxy.mentionProducers().all { it.endsWith(AmountMentionWriter.FROM_PIXELS) }, "${proxy.mentionProducers()}")
+        assertEquals(1, proxy.factsProducers().size, "no date row for a photo that is not a receipt")
+    }
+
+    /** ⚠ A photo read again that no longer has a total loses the rows an earlier read wrote. */
+    @Test
+    fun aPhotoThatNoLongerReadsAsAReceipt_losesItsEarlierRows() = runTest {
+        val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
+        val index = InMemoryTextIndex()
+        val indexer = indexer(index)
+        indexer.index(
+            proxy.executionContext,
+            FakeLibrary().apply { put("/r.jpg", "r", photo("Summe  3,80 EUR")) }.completeWalk(ExtractorStamp("imageOcr-fake1", 1)),
+        )
+        assertTrue(proxy.mentionLines().any { "3,80" in it })
+
+        indexer.index(
+            proxy.executionContext,
+            FakeLibrary().apply { put("/r.jpg", "r", photo("Cappuccino  3,80 EUR")) }.completeWalk(ExtractorStamp("imageOcr-fake2", 1)),
+        )
+
+        assertEquals(emptyList(), proxy.mentionLines())
+        assertEquals(emptyList(), proxy.factsProducers())
+    }
+
+    /**
+     * ⚠⚠ A receipt photo switched off on this device only, then deleted: no plain reader walks
+     * images, so only the index still knows its content, and the reconcile must forget its rows.
+     */
+    @Test
+    fun aReceiptSwitchedOffHere_thenDeleted_hasItsRowsForgotten() = runTest {
+        val proxy = proxy().apply { consentToDocumentText(); consentToOcr() }
+        val index = InMemoryTextIndex()
+        val indexer = indexer(index)
+        val photos = FakeLibrary().apply {
+            put("/receipt.jpg", "receipt", photo("Summe  3,80 EUR"))
+            put("/typed.pdf", "typed", DocumentText.Extracted("Invoice\nTotal due  12.00 EUR", FileTextMatch.Sources.TEXT_LAYER))
+        }
+        indexer.index(proxy.executionContext, photos.completeWalk(ExtractorStamp("imageOcr-fake1", 1)))
+        proxy.write(ocrCapability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
+        indexer.hasWork(proxy.executionContext)
+        assertTrue(proxy.mentionLines().any { "3,80" in it }, "a device-only off keeps the realm's rows")
+
+        // The image is deleted; the walk without OCR never listed it anyway.
+        val plain = FakeLibrary().apply {
+            put("/typed.pdf", "typed", DocumentText.Extracted("Invoice\nTotal due  12.00 EUR", FileTextMatch.Sources.TEXT_LAYER))
+        }
+        indexer.index(proxy.executionContext, plain.completeWalk(ExtractorStamp("pdfTextLayer", 2)))
+
+        assertFalse(proxy.mentionLines().any { "3,80" in it }, "${proxy.mentionLines()}")
+        assertTrue(proxy.mentionLines().any { "12.00" in it }, "${proxy.mentionLines()}")
+    }
 }

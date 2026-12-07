@@ -1,5 +1,7 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -37,11 +39,14 @@ import org.tenshu.sync.common.membershipCapabilityFromStored
  * re-bind. Fires on either the authority key or the membership row arriving and
  * proceeds once **both** are present (arrival order is non-deterministic). Registers
  * the realm with the per-realm key this device keeps at rest, then admits it unless the
- * relay already has. A once-per-realm in-memory guard avoids re-binding within a session.
+ * relay already has. A once-per-realm in-memory guard avoids re-binding within an engine's life.
+ *
+ * One copy per sync engine, on the proxy's store-wide registry (`core-session-proxy-context.md`
+ * SC1b), built on the proxy caller, which its saves go through; [coroutineScope] is the engine's.
  */
 @OptIn(ExperimentalStdlibApi::class)
 class MemberSelfBindObserver(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val realmRegistry: RealmRegistry,
@@ -51,9 +56,12 @@ class MemberSelfBindObserver(
     private val coroutineScope: CoroutineScope,
 ) : DataObserver {
 
+    // ⚠ Reached from every session's saving threads, ingest's, the restorer's and the admission's
+    // coroutine: touched only under [boundLock], which is never held across a call out.
     private val boundRealms = mutableSetOf<String>()
     private val boundAuthority = HashMap<String, ByteArray>()
     private val boundAtEnd = HashMap<String, Long>()
+    private val boundLock = reentrantLock()
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
         if (origin != WriteOrigin.SYNC_INGEST) return
@@ -75,23 +83,25 @@ class MemberSelfBindObserver(
         // ⚠ A binding from before an end says nothing about the access that follows it: a re-invitation accepted on
         // this device must not look like another device's new key, or it would be rebound under a fresh device key.
         val endCount = realmRegistry.endCount(realmId)
-        if (boundAtEnd[realmId] != endCount) {
-            boundRealms.remove(realmId)
-            boundAuthority.remove(realmId)
-            boundAtEnd[realmId] = endCount
+        boundLock.withLock {
+            if (boundAtEnd[realmId] != endCount) {
+                boundRealms.remove(realmId)
+                boundAuthority.remove(realmId)
+                boundAtEnd[realmId] = endCount
+            }
         }
         val authority = readAuthority(realmId) ?: return
         // A new key got past the check above, so any notice about the old one no longer applies here.
         realmRegistry.sharedRealmEnder?.onRejoined(realmId)
         // ⚠⚠ Another of this user's devices accepted a new invitation. The relay ties a device id to the
         // authority that admitted it, so this device joins again under a new per-realm key.
-        val previous = boundAuthority[realmId]
+        val previous = boundLock.withLock { boundAuthority[realmId] }
         if (previous != null && !previous.contentEquals(authority.publicKey.get())) {
             realmRegistry.unregister(realmId)
             syncManager.removeRealmDeviceKey(realmId)
-            boundRealms.remove(realmId)
+            boundLock.withLock { boundRealms.remove(realmId) }
         }
-        if (realmId in boundRealms && realmRegistry.isRegistered(realmId)) return
+        if (boundLock.withLock { realmId in boundRealms } && realmRegistry.isRegistered(realmId)) return
 
         val membership = readMembership(realmId) ?: return
         val myEnc = syncManager.getRealmEncryptionKeyPair() ?: return
@@ -101,8 +111,10 @@ class MemberSelfBindObserver(
         } catch (_: Exception) {
             return // wrapped to a different member — not for us
         }
-        boundRealms.add(realmId)
-        boundAuthority[realmId] = authority.publicKey.get()
+        boundLock.withLock {
+            boundRealms.add(realmId)
+            boundAuthority[realmId] = authority.publicKey.get()
+        }
 
         val stored = syncManager.realmDeviceKeyOrMint(
             cryptoManager,
@@ -171,7 +183,7 @@ class MemberSelfBindObserver(
                     syncManager.markRealmDeviceKeyAdmitted(realmId, realm.deviceSigningKeyPair.publicKey)
                 }
             } else {
-                boundRealms.remove(realmId)
+                boundLock.withLock { boundRealms.remove(realmId) }
             }
         }
     }

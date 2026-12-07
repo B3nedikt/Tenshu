@@ -26,18 +26,13 @@ import org.tenshu.core.common.proxy.ExecutionContext
  * **defaults** before its first tick corrects them, which is why the status banner flickered and
  * dropped correct verdicts with no bug in the derivation itself.
  *
- * ## Why the observers stay per-session
+ * ## One SyncObserver, a part per session
  *
- * `ExecutionContext.observerRegistry` is a per-context default, not a shared instance, so a
- * `DataObserver` only ever sees saves made through **its own** context. A single process-wide
- * `SyncObserver` would therefore stop observing six of the seven apps' writes — silently. The
- * observers are the one genuinely per-session part of the sync service; everything else (scheduler,
- * processor, registries, health/status writers, the one-shot startup repairs) is process work that
- * was only per-session because it was bundled into the same function.
- *
- * So the split is: **N observers, one runtime.** This holder carries the runtime plus the shared
- * pieces a later session needs in order to build its own observer against the same queues
- * ([wakeSignal], and the registries on [components]).
+ * Every observer sits on the proxy's registry, which every save reaches whichever context made it.
+ * The `SyncObserver` is one too, and keeps what is genuinely per session (held saves, emit waits,
+ * task lanes; `core-session-proxy-context.md` §3) in a part per session inside it. A later session
+ * that reuses the runtime attaches its part ([SyncEngine.components]); everything else (scheduler, processor,
+ * registries, health/status writers, the one-shot startup repairs) is process work, one per runtime.
  */
 class SyncEngineHolder {
 

@@ -10,6 +10,7 @@ import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.AfterTest
+import org.tenshu.core.common.proxy.ExecutionContext
 import kotlin.test.Test
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
@@ -25,8 +26,8 @@ import kotlin.test.assertTrue
  * `SyncHealthFigures()` defaults before its first tick — and, since the plane split, all drained
  * the same `PENDING_CONTENT_EMITS` journal, so one deferred file could upload several times.
  *
- * The observers are the one part that must stay per-session: `ExecutionContext.observerRegistry`
- * is a per-context default, so an observer only sees saves made through its own context.
+ * The observers are store-wide: one copy on the proxy's registry, which a save through any
+ * session reaches (`core-session-proxy-context.md` §2).
  */
 class SyncEngineElectionTest {
 
@@ -66,7 +67,7 @@ class SyncEngineElectionTest {
     private val holder = SyncEngineHolder()
     private val built = mutableListOf<SyncProxyComponents>()
 
-    private fun initSession(): SyncProxyComponents {
+    private fun initSession(context: ExecutionContext = proxy.executionContext): SyncProxyComponents {
         val crypto = proxy.tContext.syncCryptoManager()
         val syncManager = SyncManagerImpl(
             cryptoManager = crypto,
@@ -74,7 +75,7 @@ class SyncEngineElectionTest {
             context = proxy.tContext,
         )
         syncManager.initialize("mock phrase")
-        return proxy.executionContext.initSyncService(
+        return context.initSyncService(
             syncManager,
             crypto,
             engineHolder = holder,
@@ -128,20 +129,18 @@ class SyncEngineElectionTest {
     }
 
     /**
-     * The counterpart claim, and the reason this is a split rather than a hoist: each session still
-     * gets its **own** observer. A shared one would only ever see saves made through whichever
-     * context happened to build it, silently dropping every other app's writes.
+     * The counterpart claim: the engine has **one** observer, on the proxy's registry, so it sees
+     * every session's saves; what stays per session is its part of it (the emit queue a session's
+     * waits and task lanes are on). The session that built the engine uses the engine's own part.
      */
     @Test
-    fun eachSessionStillGetsItsOwnObserver() = syncTest {
-        val first = initSession()
-        val second = initSession()
+    fun theSessionsShareOneObserver_eachLaterSessionWithAPartOfItsOwn() = syncTest {
+        val first = initSession(proxy.clientRegistry.getExecutionContext("first"))
+        val second = initSession(proxy.clientRegistry.getExecutionContext("second"))
 
-        assertNotSame(
-            first.syncObserver,
-            second.syncObserver,
-            "an observer only sees its own context's saves — it cannot be shared",
-        )
+        assertSame(first.syncObserver, second.syncObserver, "the engine's observer is not one")
+        assertSame(first.syncObserver.enginePart, first.sessionEmitter, "the building session has a part beside the engine's")
+        assertNotSame(first.sessionEmitter, second.sessionEmitter, "a later session has no part of its own")
     }
 
     @Test

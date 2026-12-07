@@ -412,12 +412,16 @@ class ModelsScreenTextTest {
         assertTrue(docs in ControlModelsCapabilities.features)
         assertEquals("Search inside documents", consentHeadline(docs))
         val description = featureDescription(docs)
-        assertTrue("never leaves that device" in description, description)
+        assertTrue("the index never leaves that device" in description, description)
+        // ⚠⚠ The amounts are realm rows (A48): the copy must not say that nothing leaves.
+        assertTrue("Amounts found in documents sync" in description, description)
+        assertTrue("Android 15" in description, description)
         assertTrue("Nothing is downloaded" in description, description)
         assertTrue("Turning this off deletes the index" in description, description)
         assertTrue("documents" in thisDeviceSupportingText(CapabilityConsent(docs)))
         // The confirmation says what the description promised, in this feature's words.
         assertTrue("deletes its index" in turnOffText(docs, everywhere = true), turnOffText(docs, everywhere = true))
+        assertTrue("amounts" in turnOffText(docs, everywhere = true), turnOffText(docs, everywhere = true))
         assertTrue("description" !in turnOffText(docs, everywhere = true), "the photo-search sentence")
         assertTrue("deletes its index" in turnOffText(docs, everywhere = false))
     }
@@ -429,13 +433,13 @@ class ModelsScreenTextTest {
     @Test
     fun readScannedDocuments_saysWhatItDoes_andIsNotAPhotoFeature() {
         val scans = InferenceCapability.TEXT_IN_IMAGES
-        assertEquals("Read scanned documents", consentHeadline(scans))
+        assertEquals("Read text in scans and images", consentHeadline(scans))
         val description = featureDescription(scans)
-        for (claim in listOf("scanned PDFs", "Needs Search inside documents", "Amounts found in them sync", "Nothing is downloaded", "deletes the text read from scans")) {
+        for (claim in listOf("scanned PDFs", "photographed receipts", "Needs Search inside documents", "in images that show a total, such as receipts, sync", "Nothing is downloaded", "deletes the text read from scans and images")) {
             assertTrue(claim in description, "$claim: $description")
         }
         assertFalse("—" in description, "no em dash in public copy")
-        assertTrue("scanned documents" in thisDeviceSupportingText(CapabilityConsent(scans)))
+        assertTrue("scans and images" in thisDeviceSupportingText(CapabilityConsent(scans)))
         assertTrue("amounts" in turnOffText(scans, everywhere = true), turnOffText(scans, everywhere = true))
         assertFalse("amounts" in turnOffText(scans, everywhere = false), turnOffText(scans, everywhere = false))
         assertTrue("deletes the text it read" in turnOffText(scans, everywhere = false))

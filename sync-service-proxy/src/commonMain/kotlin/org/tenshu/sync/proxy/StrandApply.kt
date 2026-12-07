@@ -1,15 +1,11 @@
 package org.tenshu.sync.proxy
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.core.common.proxy.ExecutionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.db.DbEntryMapper
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.util.compare
-import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.schema.hasTrait
 import org.tenshu.core.time.HybridLogicalClock
@@ -191,7 +187,8 @@ internal class StrandApply(
     private val syncManager: SyncManager,
     private val tombstoneRegistry: TombstoneRegistry,
     private val wireIds: WireIdResolver,
-    private val sessions: SessionSyncObservers,
+    /** The engine's sync observer, asked whether every session's part is idle (condition 4). */
+    private val syncObserver: SyncObserver,
     private val objectStore: ObjectStore?,
     /** Whether the store has pulled its realm's whole history: `SyncScheduler.storeHistoryPulled`. */
     private val historyPulled: () -> Boolean,
@@ -325,24 +322,11 @@ internal class StrandApply(
     }
 
     /**
-     * Whether every live session's emit consumer has handled everything queued before this call.
-     *
-     * ⚠⚠ Each wait runs on its session's own scope and is never awaited directly: this is called
-     * under the scheduler's tick lock, and a session that ended while still listed has no consumer
-     * to answer. On its own scope the wait ends with the session, and reads here as "not idle".
+     * Whether every session's emit consumer has handled everything queued before this call: the
+     * engine's sync observer answers for all its parts ([SyncObserver.everyPartIsIdle]), each wait on
+     * its part's own scope.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun everySessionIsIdle(): Boolean {
-        val waits = sessions.all().map { session ->
-            session.scope.async {
-                runCatchingCancellable { session.observer.awaitEmitIdleResult() }.getOrNull() == org.tenshu.sync.common.EmitWaitResult.Sealed
-            }
-        }
-        withTimeoutOrNull(EMIT_IDLE_TIMEOUT_MS) { waits.forEach { it.join() } }
-        val idle = waits.all { it.isCompleted && !it.isCancelled && it.getCompleted() }
-        waits.forEach { if (!it.isCompleted) it.cancel() }
-        return idle
-    }
+    private suspend fun everySessionIsIdle(): Boolean = syncObserver.everyPartIsIdle(EMIT_IDLE_TIMEOUT_MS)
 
     /** Puts [row] to the strand test if it is stranded, and does what the test says. One transaction. */
     private fun judge(row: ObjectStore.DbEntry, store: ObjectStore, mapper: DbEntryMapper, counts: Counts) {
@@ -456,7 +440,7 @@ internal fun ExecutionContext.installStrandApply(
     syncManager: SyncManager,
     tombstoneRegistry: TombstoneRegistry,
     wireIds: WireIdResolver,
-    realmRegistry: RealmRegistry,
+    syncObserver: SyncObserver,
     objectStore: ObjectStore?,
     enabled: Boolean,
 ) {
@@ -466,7 +450,7 @@ internal fun ExecutionContext.installStrandApply(
         syncManager = syncManager,
         tombstoneRegistry = tombstoneRegistry,
         wireIds = wireIds,
-        sessions = realmRegistry.sessionObservers,
+        syncObserver = syncObserver,
         objectStore = objectStore,
         historyPulled = scheduler::storeHistoryPulled,
     )

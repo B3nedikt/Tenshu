@@ -220,8 +220,12 @@ class PhotosOwnedInferenceStoresTest {
     /**
      * What a graph that is not Photos' must be: no backend, no conditions, no runtime, stores that
      * hold no database, and nothing written under the shared container whatever is asked of it.
+     *
+     * @param ownsTextIndex Drive's graph (`drive-content-search.md` §21): it holds the document text
+     *   index behind its own custody, which is its gate, and its own indexing bar, for documents
+     *   only. Every image-side lock above still holds there.
      */
-    private suspend fun assertOwnsNoInference(koin: Koin, client: TenshuClient, who: String) {
+    private suspend fun assertOwnsNoInference(koin: Koin, client: TenshuClient, who: String, ownsTextIndex: Boolean = false) {
         files.removeItemAtPath("$sharedInference/embeddings.log", error = null)
         files.removeItemAtPath("$sharedInference/faces.log", error = null)
 
@@ -234,10 +238,18 @@ class PhotosOwnedInferenceStoresTest {
         assertNull(koin.getOrNull<org.tenshu.inference.proxy.AiReadiness>(named(app.tenshu.control.di.PhotosOnDeviceAi.FACE_READINESS)), "$who binds a face readiness")
         assertNull(koin.getOrNull<org.tenshu.inference.proxy.FaceTemplateCustody>(), "$who binds a face custody")
         assertNull(koin.getOrNull<List<InferenceBackend>>(named("inferenceBackends")))
-        assertNull(koin.getOrNull<IndexingConditions>(named("indexingConditions")), "$who may index")
         assertNull(koin.getOrNull<Set<String>>(named("supportedModelRuntimes")), "$who is offered models")
-        assertNull(koin.getOrNull<InferenceStoreCustody>())
-        assertSame(InferenceStoreGate.Unstamped, koin.get<InferenceStoreGate>())
+        if (ownsTextIndex) {
+            val custody = assertNotNull(koin.getOrNull<InferenceStoreCustody>(), "$who holds its text index behind no custody")
+            assertSame<Any>(custody, koin.get<InferenceStoreGate>(), "$who's search and pass ask another gate")
+            assertNotNull(koin.getOrNull<IndexingConditions>(named("indexingConditions")), "$who has no bar for its document pass")
+            assertNotNull(koin.getOrNull<org.tenshu.inference.proxy.TextIndex>(), "$who binds no text index")
+        } else {
+            assertNull(koin.getOrNull<IndexingConditions>(named("indexingConditions")), "$who may index")
+            assertNull(koin.getOrNull<InferenceStoreCustody>())
+            assertSame(InferenceStoreGate.Unstamped, koin.get<InferenceStoreGate>())
+            assertNull(koin.getOrNull<org.tenshu.inference.proxy.TextIndex>(), "$who binds a text index")
+        }
         // The model store stays where it was, over the shared database; with no runtime nothing
         // can be committed to it.
         assertSame(koin.get<FileDatabase>(), koin.get<FileDatabase>(named(INFERENCE_FILE_DATABASE)))
@@ -260,9 +272,9 @@ class PhotosOwnedInferenceStoresTest {
     }
 
     @Test
-    fun drivesRuntimeOwnsNoInference() = runBlocking {
+    fun drivesRuntimeOwnsOnlyItsTextIndex() = runBlocking {
         val drive = DriveLocalRuntime.assemble(temp("drive-owns-no-inference"), InMemorySecureStorageDelegate())
-        assertOwnsNoInference(drive.koin, drive.koin.get(), "Drive")
+        assertOwnsNoInference(drive.koin, drive.koin.get(), "Drive", ownsTextIndex = true)
     }
 
     /**

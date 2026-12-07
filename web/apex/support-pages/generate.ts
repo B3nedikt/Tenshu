@@ -102,7 +102,7 @@ import {
   loadLinuxRelease,
   type LinuxRelease,
 } from './linuxDownload.ts'
-import { PLATFORMS as APP_PLATFORMS, type AppPlatform } from './platforms.ts'
+import { PLATFORMS as APP_PLATFORMS, type AppPlatform, type Releases } from './platforms.ts'
 import { APP_PAGES, APP_PAGE_LANGUAGES, DEFAULT_PLATFORM, appPageHtml, appPageNeutralUrl, appPageUrl, type AppPageSet } from './appPages.ts'
 import {
   GETTING_STARTED_ICON,
@@ -1084,8 +1084,9 @@ export async function buildSupportSite({
   files.push(...buildAndroidDownloads(renderChrome, cssHref, storeDir))
   files.push(...buildMacosDownloads(renderChrome, cssHref, storeDir))
   files.push(...buildWindowsDownloads(renderChrome, cssHref, loadWindowsRelease(storeDir)))
-  files.push(...buildLinuxDownloads(renderChrome, cssHref, loadLinuxRelease(storeDir)))
-  for (const set of APP_PAGES) files.push(...buildAppPages(renderChrome, cssHref, set, manifests))
+  const linuxRelease = loadLinuxRelease(storeDir)
+  files.push(...buildLinuxDownloads(renderChrome, cssHref, linuxRelease))
+  for (const set of APP_PAGES) files.push(...buildAppPages(renderChrome, cssHref, set, manifests, { linux: linuxRelease }))
 
   // The hub lists every app; its switch and the content must agree (hub.ts HubApp.support).
   for (const entry of HUB_APPS) {
@@ -1293,14 +1294,17 @@ function buildLinuxDownloads(renderChrome: ChromeRenderer, cssHref: string, rele
  * switch and the carousel, appPages.ts appPageHtml) so it runs before the first paint:
  * [REDIRECT_LOGIC]'s `detect` selects the visitor's own system, its download panel and its
  * screenshot set (the carousel panel's `data-hub-set`, appShotSet). A system without its own entry
- * (Linux, anything unknown) gets the web. Without JavaScript the page stays on the default.
+ * gets the web: anything unknown, and ChromeOS, which `detect` counts as Linux but which has no apt
+ * outside its Linux container. ⚠ Chrome on an Android tablet (and "desktop site" on a phone) sends a
+ * desktop Linux user agent; its client hint `userAgentData.platform` still says Android, so it gets
+ * Android, not apt. Without JavaScript the page stays on the default.
  */
 function appPlatformScript(has: ReadonlySet<ShotPlatform>): string {
   const sets = Object.fromEntries(APP_PLATFORMS.map((p) => [p, storySet(p, has)]))
   return `(function(){` +
   REDIRECT_LOGIC +
   `var r=document.querySelector('[data-platform-auto]');if(!r)return;` +
-  `var p=detect(navigator.userAgent,navigator.maxTouchPoints||0);if(!p||p==='linux')p='web';` +
+  `var p=detect(navigator.userAgent,navigator.maxTouchPoints||0);if(p==='linux'){var h=navigator.userAgentData&&navigator.userAgentData.platform;if(h==='Android')p='android';else if(/CrOS/.test(navigator.userAgent)||h==='Chrome OS')p='web'}if(!p)p='web';` +
   `if(p===${scriptJson(DEFAULT_PLATFORM)})return;` +
   `var S=${scriptJson(sets)};` +
   `Array.prototype.forEach.call(document.querySelectorAll('[data-hub-set]'),function(e){e.setAttribute('data-hub-set',S[p])});` +
@@ -1312,7 +1316,7 @@ function appPlatformScript(has: ReadonlySet<ShotPlatform>): string {
 /**
  * The screenshot set an app page shows for [platform] (store-screenshot-stories.md §5c, §5g): the Mac
  * story's window captures on Mac, the iPhone story's captures on iOS, the browser captures on Web, the
- * Android story everywhere else, since Windows story captures do not exist yet. An app without the named set shows
+ * Android story everywhere else, since Windows and Linux story captures do not exist yet. An app without the named set shows
  * its first one instead (carouselModel.ts shownPlatform, hub.ts `shown`); one with neither a Mac nor an
  * iPhone set gets no `shotSet` at all (buildAppPages).
  */
@@ -1334,11 +1338,11 @@ function storySet(platform: AppPlatform, has: ReadonlySet<ShotPlatform>): ShotPl
  * `/apps/<app>` that Caddy 302s past. The landing page's header and footer, no header entry
  * current. The hero shows three captures from [AppPageSet.device], falling back to English.
  */
-function buildAppPages(renderChrome: ChromeRenderer, cssHref: string, set: AppPageSet, manifests: ShotManifests): Output[] {
+function buildAppPages(renderChrome: ChromeRenderer, cssHref: string, set: AppPageSet, manifests: ShotManifests, releases: Releases): Output[] {
   const urlOf = (lang: string) => appPageUrl(set.app, lang)
   const neutralUrl = appPageNeutralUrl(set.app)
   // The language page (platform null), then one page per platform: the same page with that platform
-  // selected, canonical to the language page so search engines see one page, not six.
+  // selected, canonical to the language page so search engines see one page, not seven.
   const pages = APP_PAGE_LANGUAGES.flatMap((lang) => [null, ...APP_PLATFORMS].map((platform) => {
     const page = set.pages[lang]!
     const chrome = CHROME[lang]!
@@ -1403,7 +1407,7 @@ function buildAppPages(renderChrome: ChromeRenderer, cssHref: string, set: AppPa
       `<body class="${shared.bodyClass}">`,
       siteHeader(chrome, shared),
       `<main id="main" class="${APP_MAIN_CLASSES}">`,
-      `<article class="app-page">\n${appPageHtml(set, page, lang, { carousel, icon: appIcon(set.app), frameNote: copy.frameNote }, platform, appPlatformScript(story ? storySets : new Set(['android'])))}\n</article>`,
+      `<article class="app-page">\n${appPageHtml(set, page, lang, { carousel, icon: appIcon(set.app), frameNote: copy.frameNote }, platform, appPlatformScript(story ? storySets : new Set(['android'])), releases)}\n</article>`,
       '</main>',
       siteFooter(shared),
       `<script>${carouselScript}</script>`,

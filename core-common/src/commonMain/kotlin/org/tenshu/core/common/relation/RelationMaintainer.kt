@@ -4,6 +4,8 @@ import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ObserverPhase
+import org.tenshu.core.common.proxy.ProxyContext
 import org.tenshu.core.common.proxy.SaveOutcomeAwareDataObserver
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
@@ -44,16 +46,29 @@ import org.tenshu.core.entity.getDataIdHash
 @OptIn(ExperimentalAtomicApi::class)
 class RelationMaintainer(
     private val executionContext: ExecutionContext,
-    private val registry: RelationRegistry,
+    /**
+     * The relations to maintain, asked on every save and delete. The store-wide copy
+     * ([installRelationMaintainer]) reads [ProxyContext.relationRegistry], which is rebuilt when a
+     * schema module registers late (the JS runtime's plugins), so a relation declared after install
+     * is maintained from its next save on.
+     */
+    private val registryOf: () -> RelationRegistry,
 ) : SaveOutcomeAwareDataObserver {
 
+    /** Maintains exactly [registry]'s relations, whatever is registered later. */
+    constructor(executionContext: ExecutionContext, registry: RelationRegistry) :
+        this(executionContext, { registry })
+
+    private class Resolved(val registry: RelationRegistry, val specs: Map<String, List<RelationSpec>>)
+
     /**
-     * `concreteTypeId → matching specs`, filled lazily. Lock-free CAS for the
+     * `concreteTypeId → matching specs` for one registry, filled lazily, and started again when
+     * [registryOf] answers a different registry. Lock-free CAS for the
      * same reason `ObserverRegistry` uses one: observer fanout runs on
      * `Dispatchers.Default` workers, and a racing miss costs one redundant
      * subtype scan, never a wrong answer (the scan is pure).
      */
-    private val resolved = AtomicReference<Map<String, List<RelationSpec>>>(emptyMap())
+    private val resolved = AtomicReference<Resolved?>(null)
 
     /**
      * Only a type some relation keys on can reach the notification [redundant] gates, so only its
@@ -149,7 +164,7 @@ class RelationMaintainer(
             is RelationScope.EntityProperty -> scope.parentOf(executionContext, element)
                 ?: return null
         }
-        return registry.referenceFor(spec, executionContext.context, parent)
+        return registryOf().referenceFor(spec, executionContext.context, parent)
     }
 
     /**
@@ -167,7 +182,8 @@ class RelationMaintainer(
     }
 
     private fun specsFor(typeId: String): List<RelationSpec> {
-        resolved.load()[typeId]?.let { return it }
+        val registry = registryOf()
+        resolved.load()?.takeIf { it.registry === registry }?.specs?.get(typeId)?.let { return it }
         val schema = executionContext.schemaProvider.getSchema(typeId)
         val matches = if (schema == null) {
             emptyList()
@@ -176,21 +192,36 @@ class RelationMaintainer(
         }
         while (true) {
             val current = resolved.load()
-            current[typeId]?.let { return it }
-            if (resolved.compareAndSet(current, current + (typeId to matches))) return matches
+            val known = current?.takeIf { it.registry === registry }?.specs ?: emptyMap()
+            known[typeId]?.let { return it }
+            if (resolved.compareAndSet(current, Resolved(registry, known + (typeId to matches)))) return matches
         }
     }
 }
 
 /**
- * Installs the single [RelationMaintainer] for this context, idempotently — the
- * "one observer, registered once" of §9.2. Every migrated `init<X>Service()`
- * calls it; the second and later calls are no-ops, so a proxy wiring several
- * migrated services still dispatches through exactly one observer.
+ * Installs the single store-wide [RelationMaintainer] on this context's proxy, idempotently: the
+ * "one observer, registered once" of §9.2. `ClientRegistry` installs it before any session exists;
+ * every migrated `init<X>Service()` still calls this and finds that copy, so a save through any
+ * session, through the proxy caller, or by ingest reaches exactly one maintainer.
  */
 fun ExecutionContext.installRelationMaintainer() {
-    if (observerRegistry.any { it is RelationMaintainer }) return
-    addDataObserver(RelationMaintainer(this, relationRegistry))
+    proxy.installRelationMaintainer()
+}
+
+/**
+ * Installs the single store-wide [RelationMaintainer] on this proxy, first in dispatch order
+ * ([ObserverPhase.RELATION_MAINTENANCE]), unless one is there. It reads through [ProxyContext.caller]
+ * and asks [ProxyContext.relationRegistry] per save, so it outlives every session and sees relations
+ * registered after it was installed.
+ */
+fun ProxyContext.installRelationMaintainer() {
+    val proxy = this
+    observerRegistry.addIfAbsent(
+        phase = ObserverPhase.RELATION_MAINTENANCE,
+        present = { it is RelationMaintainer },
+        create = { RelationMaintainer(proxy.caller) { proxy.relationRegistry } },
+    )
 }
 
 /**

@@ -335,7 +335,7 @@ class MailMessageMergeSyncSystemTest {
             anArchiveOnThePhoneThenAReadOnTheTablet(phone, tablet)
             system.sync(tablet)
             var ingestWrites = 0
-            phone.executionContext.addDataObserver(object : DataObserver {
+            phone.executionContext.proxy.observerRegistry.add(object : DataObserver {
                 override fun onDataSaved(data: Data, origin: WriteOrigin) {
                     val isTheMessage = data is MailMessage || (data is Entity<*> && data.type.get() == MailMessage.ID)
                     if (isTheMessage && origin == WriteOrigin.SYNC_INGEST) ingestWrites++

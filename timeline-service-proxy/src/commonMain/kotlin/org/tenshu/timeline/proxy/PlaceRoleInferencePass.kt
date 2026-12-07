@@ -31,6 +31,8 @@ import org.tenshu.core.timeline.TimelineService
 import org.tenshu.timeline.common.PlaceRoleDetector
 import org.tenshu.timeline.common.PlaceRoleNames
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
 
@@ -66,7 +68,7 @@ import kotlin.time.Clock
  */
 @OptIn(ExperimentalAtomicApi::class)
 class PlaceRoleInferencePass(
-    private val executionContext: ExecutionContext,
+    internal val executionContext: ExecutionContext,
     /**
      * How many recent moments to read. Bounds the *cost* of the pass — it is **not** what bounds
      * recency; see [maxAgeDays] for that.
@@ -111,17 +113,17 @@ class PlaceRoleInferencePass(
     /**
      * Visits seen since the last run. ⚠ Deliberately in-memory and **not** a stored row: a proxy
      * restart runs the pass anyway (`initTimelineService`), so persisting the counter would add a row
-     * whose only effect is to *delay* a recompute that is already cheap and idempotent.
+     * whose only effect is to *delay* a recompute that is already cheap and idempotent. Atomic: the
+     * one copy on the proxy hears every session's saving threads and ingest's.
      */
-    private var visitsSinceRun: Int = 0
+    private val visitsSinceRun = AtomicInt(0)
 
     override fun onDataSaved(data: Data, origin: WriteOrigin) {
         val typeId = (data as? Entity<*>)?.type?.get() ?: data.id
         if (typeId != Moment.ID) return
         if (string(data, Moment.Fields.KIND) != MomentKind.VISIT) return
 
-        visitsSinceRun++
-        if (visitsSinceRun < recomputeEvery) return
+        if (visitsSinceRun.incrementAndFetch() < recomputeEvery) return
         scheduleInference()
     }
 
@@ -163,7 +165,7 @@ class PlaceRoleInferencePass(
      * `PlaceReconciler.reconcileAll`.
      */
     fun inferNow() {
-        visitsSinceRun = 0
+        visitsSinceRun.store(0)
 
         val existing = readExistingRoles()
         val candidates = PlaceRoleDetector.detect(readRecentVisits(), config)

@@ -10,8 +10,8 @@ import org.tenshu.core.common.schema.VersionVector
  * Owned by the session [ExecutionContext] and **shared** with every
  * per-request context derived via [ExecutionContext.withEvaluationScope]
  * (the announce op executes on a per-request context, but the state is a
- * property of the session — same sharing rationale as `streamRegistry` /
- * `observerRegistry`). A proxy update that kills the binding also drops the
+ * property of the session — same sharing rationale as `streamRegistry`).
+ * A proxy update that kills the binding also drops the
  * session and this state with it, which is exactly the §6.4 semantics:
  * re-announce on every reconnect.
  *

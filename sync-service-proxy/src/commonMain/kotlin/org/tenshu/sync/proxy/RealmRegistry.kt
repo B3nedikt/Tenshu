@@ -372,15 +372,6 @@ class RealmRegistry(
     var shareReconciler: ShareReconciler? = null
         internal set
 
-    /**
-     * Every live client session's [SyncObserver], for the work the one runtime owes all of them.
-     *
-     * ⚠⚠ Each observer holds its own queue of saves made while the realm was locked, and the
-     * scheduler's unlock edge is one place: replaying only the observer of the session that built
-     * the runtime leaves every other app's locked-window saves on this device for good.
-     */
-    internal val sessionObservers = SessionSyncObservers()
-
     /** Test seam: called between cleanup steps, so a test can crash at each one. */
     var cleanupCheckpoint: ((SharedRealmCleanupStep) -> Unit)? = null
 

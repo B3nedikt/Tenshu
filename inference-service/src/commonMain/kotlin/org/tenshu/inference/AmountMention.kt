@@ -32,8 +32,9 @@ import org.tenshu.core.trait.Syncable
  * - **Keyed by content, never a path** ([contentId]): a rename moves nothing, a copy shares its
  *   mentions, an overwrite is new content. ⚠ The same bytes uploaded twice are two contents, so a
  *   sum counts a document once per `File.ContentHash` (§5.2).
- * - **[mentionKey] = content + producer + [position]**, so the same extractor finds the same keys
- *   again, and a better one ([producedBy]) replaces only its own rows.
+ * - **[mentionKey] = content + producer + [position]**, so the same rules find the same keys
+ *   again, on any device and through any reader of the format, and a better producer
+ *   ([producedBy]) replaces only its own rows.
  * - ⚠ A flat row, not a list inside a document row: the chain has no `flatMap`, and small
  *   independent rows sync and tombstone one by one, as [MediaLabel] does.
  */
@@ -52,7 +53,10 @@ interface AmountMention : Composite {
     val amount: Amount
         get() = getField(Fields.AMOUNT)
 
-    /** Where in the document's extracted text the amount starts, in characters. */
+    /**
+     * Where in the document the amount starts: the letters and digits of its extracted text before
+     * it. ⚠ Not a character offset: whitespace differs between readers, and this is in the key.
+     */
     val position: TInteger
         get() = getField(Fields.POSITION)
 

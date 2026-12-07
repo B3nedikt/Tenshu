@@ -48,7 +48,9 @@ internal class RegisterTaskImplementation(
         val spec = params[RegisterTask.Params.SPEC] as Composite
         val specType = spec.schema.id.get()
 
-        val row = taskRegistry.register(taskId, specType)
+        // The task's lane lives on this session's part of the sync observer, so the lease sweep
+        // closes it there: the row records the session.
+        val row = taskRegistry.register(taskId, specType, executionContext.session)
         // Open the task's sync lane so withTask-tagged constituent saves stage
         // (an unopened lane id falls through to the per-save path — the gate).
         laneEmitters(executionContext, laneEmitter).forEach { it.openSyncLane(taskId) }
@@ -110,8 +112,9 @@ internal class TransitionTaskImplementation(
 }
 
 /**
- * Where a task's lane lives: on the emitters of the session the task's operations execute on,
- * because that session's saves are what stage into it. [fallback] where that session has none.
+ * Where a task's lane lives: on the part of the sync observer of the session the task's operations
+ * execute on, because that session's saves are what stage into it. [fallback] where no emitter is
+ * registered.
  */
 private fun laneEmitters(executionContext: ExecutionContext, fallback: () -> SyncBlockEmitter?): List<SyncBlockEmitter> =
     executionContext.sessionSyncBlockEmitters().ifEmpty { listOfNotNull(fallback()) }

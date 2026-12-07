@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Makes the `fdroid-release` branch in a clone of the PUBLIC repository: one release commit plus one
-# commit that builds with a newer R8 than the Android Gradle plugin bundles. Why a newer R8, and
-# when this branch can go: docs/how-to/android-release.md "Reproducible builds".
+# commit that builds with a newer R8 than the Android Gradle plugin bundles and carries the F-Droid
+# listings. Why a newer R8, and when this branch can go: docs/how-to/android-release.md
+# "Reproducible builds". The listings: the same file, "The F-Droid listing".
 #
 #   scripts/fdroid-release-branch.sh v1.0.2          # run INSIDE the public clone; base: a tag or commit
 #   scripts/fdroid-release-branch.sh --r8 9.6.0-alpha17 v1.0.2
@@ -19,6 +20,10 @@
 # here is a pre-release. Run scripts/android-r8-repeat.sh --r8 <version> before changing it.
 
 set -euo pipefail
+
+# One block, so bash has read the whole script before the checkout below can swap this file for the
+# base commit's copy of it.
+{
 
 BRANCH=fdroid-release
 R8_VERSION=9.6.0-alpha16     # measured: one output for all ten apps (android-release.md)
@@ -67,16 +72,31 @@ EOF
 git add gradle.properties
 commit_failed() {
   git reset --quiet --hard "$COMMIT"
-  die "the commit failed; $BRANCH is at $BASE without the R8 line${OLD:+ (it was $OLD)}"
+  die "${1:-the commit failed}; $BRANCH is at $BASE without the R8 line${OLD:+ (it was $OLD)}"
 }
+# The listings F-Droid shows are read from the commit it builds, so they are written here, from the
+# base's own Play copy, and nowhere else: master ignores these folders, hence `add --force`.
+LISTINGS="no F-Droid listings"
+if [[ -f scripts/fdroid-listing.py ]]; then
+  python3 scripts/fdroid-listing.py write > /dev/null || commit_failed "the listings could not be written"
+  # Only what `write` makes: forcing a whole folder would also commit a .DS_Store lying in it.
+  git add --force -- ':(glob)*/src/main/play/listings/*/*.txt' \
+    || commit_failed "the listings could not be added"
+  LISTINGS="$(git ls-files -- ':(glob)*/src/main/play/listings/*/*.txt' | wc -l | tr -d ' ') listing files"
+fi
 git commit --quiet -m "F-Droid build: R8 $R8_VERSION
 
-Based on $BASE ($(git rev-parse --short "$COMMIT")). The only change is android.r8.versionOverride in
+Based on $BASE ($(git rev-parse --short "$COMMIT")). Two changes. android.r8.versionOverride in
 gradle.properties: the R8 bundled with the Android Gradle plugin does not write the same dex twice
-for Control and Photos, so their builds cannot be reproduced." || commit_failed
+for Control and Photos, so their builds cannot be reproduced. And the F-Droid listings under
+<module>/src/main/play, written by scripts/fdroid-listing.py from the Play copy ($LISTINGS)." || commit_failed
 
-echo "✓ $BRANCH is $(git rev-parse --short HEAD): $BASE plus R8 $R8_VERSION. Not pushed."
+echo "✓ $BRANCH is $(git rev-parse --short HEAD): $BASE plus R8 $R8_VERSION, $LISTINGS. Not pushed."
+[[ -f scripts/fdroid-listing.py ]] \
+  || echo "⚠ $BASE has no scripts/fdroid-listing.py, so F-Droid would show no name, summary or description from this commit."
 git cat-file -e "HEAD:.github/workflows/android-reproducible.yml" 2>/dev/null \
   || echo "⚠ $BASE has no Android reproducible build workflow, so that check cannot run on this branch."
 echo "  Build the APKs F-Droid is to equal from this commit, then:"
 echo "  git push --force-with-lease origin $BRANCH"
+exit 0
+}

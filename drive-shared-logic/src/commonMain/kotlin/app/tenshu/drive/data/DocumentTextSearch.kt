@@ -1,6 +1,9 @@
 package app.tenshu.drive.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
@@ -67,9 +70,17 @@ private fun String.codePointCount(): Int {
 class TenshuDocumentTextSearch(
     private val client: TenshuClient,
     private val filesRepository: FilesRepository,
+    /**
+     * Where the search runs. ⚠⚠ Off the caller's thread: the caller is the search bar's
+     * `viewModelScope`, which is the main thread on iOS, and an in-process client (iOS route 1)
+     * switches no dispatcher, so the op and every `filesAt` read would otherwise run there.
+     */
+    private val work: CoroutineContext = Dispatchers.Default,
 ) : DocumentTextSource {
 
-    override suspend fun search(query: String, limit: Int): DocumentTextResult {
+    override suspend fun search(query: String, limit: Int): DocumentTextResult = withContext(work) { searchHere(query, limit) }
+
+    private suspend fun searchHere(query: String, limit: Int): DocumentTextResult {
         val text = query.trim()
         if (text.isEmpty()) return DocumentTextResult.Found(emptyList())
         return try {

@@ -46,7 +46,7 @@ import org.tenshu.core.schema.isSubtypeOf
  * `docs/adr/0008-execution-context-decomposition.md`: each session's
  * [ExecutionContext] holds a `StreamRegistry` instance, and
  * [ExecutionContext.withEvaluationScope] shares it with per-request derived
- * contexts (mirroring the `referenceResolver` and `observerRegistry` propagation).
+ * contexts (mirroring the `referenceResolver` propagation).
  *
  * `setDatabaseListener` takes [ExecutionContext] as a parameter because its
  * inner `onUpdate` closure recurses into [evaluateCallstack] (which requires

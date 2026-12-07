@@ -1,10 +1,5 @@
 package org.tenshu.inference.proxy.fts
 
-import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteStatement
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.sqlite.execSQL
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,7 +11,6 @@ import org.tenshu.inference.proxy.TextIndexState
 import org.tenshu.inference.proxy.TextIndexWriteFailed
 import org.tenshu.inference.proxy.snippetAround
 import org.tenshu.inference.proxy.snippetWindow
-import java.io.File
 
 /**
  * **The one place the tokenizer is chosen** (`drive-content-search.md` §4).
@@ -56,9 +50,9 @@ internal const val TEXT_INDEX_FORMAT: Int = 1
  * Sharing a database would put a plaintext index inside the file whose integrity the sync engine
  * depends on, and make "clear the index" a delete from a store that must never lose a row.
  *
- * ⚠⚠ **JVM and Android only.** Both get their SQLite from `androidx.sqlite:sqlite-bundled`, whose
- * build has FTS5 and the trigram tokenizer (`BundledSqliteFts5Test` — desktop JVM evidence). iOS
- * compiles its own amalgamation and has no implementation of this interface; it binds none.
+ * ⚠⚠ **Over [IndexSqlDriver]**: `androidx.sqlite:sqlite-bundled` on the JVM and Android, the
+ * vendored amalgamation on iOS (`drive-content-search.md` §21). Both must have FTS5 and the trigram
+ * tokenizer compiled in.
  *
  * Three tables and one FTS table:
  * - `content(id, content_id, extractor, has_text, source, truncated)` — one row per `File.contentId`
@@ -80,10 +74,11 @@ internal const val TEXT_INDEX_FORMAT: Int = 1
 class Fts5TextIndex(
     private val path: String,
     private val tokenizer: String = TEXT_INDEX_TOKENIZER,
+    private val driver: IndexSqlDriver = platformIndexSqlDriver,
 ) : TextIndex {
 
     private val lock = Mutex()
-    private var connection: SQLiteConnection? = null
+    private var connection: IndexSql? = null
 
     /** Why the index cannot be used as it stands, or `null`. Set at open, reset by a drop. */
     private var outOfStep: String? = null
@@ -94,7 +89,7 @@ class Fts5TextIndex(
     /** ⚠ In memory: no pass outlives the process, so a restart needs no stored generation. */
     private var current = 0L
 
-    private suspend fun <T> locked(block: () -> T): T = lock.withLock { withContext(Dispatchers.IO) { block() } }
+    private suspend fun <T> locked(block: () -> T): T = lock.withLock { withContext(driver.dispatcher) { block() } }
 
     override suspend fun state(): TextIndexState = locked {
         val opened = open()
@@ -192,7 +187,7 @@ class Fts5TextIndex(
         read { db ->
             if (terms.isEmpty() || limit <= 0) return@read emptyList()
             val minimum = indexedTermMinimum(tokenizer)
-            val (indexed, short) = terms.partition { it.codePointCount(0, it.length) >= minimum }
+            val (indexed, short) = terms.partition { codePoints(it) >= minimum }
             val likes = short.joinToString("") { " AND body.text LIKE ? ESCAPE '\\'" }
             if (indexed.isNotEmpty()) {
                 db.prepare(
@@ -275,11 +270,11 @@ class Fts5TextIndex(
         val db = usable() ?: return@locked 0
         mutate(db) {
             // ⚠ The text first, by the ids the second statement is about to drop.
-            db.execSQL(
+            db.exec(
                 "DELETE FROM body WHERE rowid IN " +
                     "(SELECT id FROM content WHERE content_id NOT IN (SELECT content_id FROM paths))",
             )
-            db.execSQL("DELETE FROM content WHERE content_id NOT IN (SELECT content_id FROM paths)")
+            db.exec("DELETE FROM content WHERE content_id NOT IN (SELECT content_id FROM paths)")
             changes(db)
         } ?: 0
     }
@@ -295,9 +290,10 @@ class Fts5TextIndex(
         val db = usable() ?: return@locked 0
         mutate(db) {
             var removed = 0
-            // ⚠ The text first, by the row the second statement is about to drop.
+            // ⚠ The text, then the row EMPTIED, never dropped: see the interface note. An empty
+            // extractor is no stamp, so the next pass reads it again.
             db.prepare("DELETE FROM body WHERE rowid IN (SELECT id FROM content WHERE content_id = ?)").use { body ->
-                db.prepare("DELETE FROM content WHERE content_id = ?").use { content ->
+                db.prepare("UPDATE content SET extractor = '', has_text = 0, source = '', truncated = 0 WHERE content_id = ?").use { content ->
                     contentIds.toSet().forEach { id ->
                         body.reset()
                         body.bindText(1, id)
@@ -335,16 +331,16 @@ class Fts5TextIndex(
      * one, is the out-of-step state; any other failure to open is [unavailable], asked again at
      * the next call.
      */
-    private fun open(): SQLiteConnection? {
+    private fun open(): IndexSql? {
         connection?.let { return it }
         if (outOfStep != null) return null
-        var opened: SQLiteConnection? = null
+        var opened: IndexSql? = null
         try {
-            File(path).absoluteFile.parentFile?.mkdirs()
-            opened = BundledSQLiteDriver().open(path)
+            driver.makeParentDirectories(path)
+            opened = driver.open(path)
             // ⚠ Freed pages are overwritten: a forgotten document's words do not sit on a free list.
-            opened.execSQL("PRAGMA secure_delete = ON")
-            opened.execSQL("PRAGMA synchronous = NORMAL")
+            opened.exec("PRAGMA secure_delete = ON")
+            opened.exec("PRAGMA synchronous = NORMAL")
             val stamped = readMeta(opened)
             when {
                 stamped == null -> create(opened)
@@ -378,7 +374,7 @@ class Fts5TextIndex(
     private fun stampOfThisBuild(): String = "$TEXT_INDEX_FORMAT/$tokenizer"
 
     /** `format/tokenizer` as stored, or `null` for a database with no `meta` table — a new file. */
-    private fun readMeta(db: SQLiteConnection): String? {
+    private fun readMeta(db: IndexSql): String? {
         val hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").use { it.step() }
         if (!hasMeta) return null
         val values = HashMap<String, String>()
@@ -389,20 +385,20 @@ class Fts5TextIndex(
         return "${values["format"]}/${values["tokenizer"]}"
     }
 
-    private fun create(db: SQLiteConnection) {
-        db.execSQL("BEGIN IMMEDIATE")
+    private fun create(db: IndexSql) {
+        db.exec("BEGIN IMMEDIATE")
         try {
-            db.execSQL("CREATE TABLE content(id INTEGER PRIMARY KEY, content_id TEXT NOT NULL UNIQUE, " +
+            db.exec("CREATE TABLE content(id INTEGER PRIMARY KEY, content_id TEXT NOT NULL UNIQUE, " +
                 "extractor TEXT NOT NULL, has_text INTEGER NOT NULL, source TEXT NOT NULL, truncated INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE paths(path TEXT PRIMARY KEY, content_id TEXT NOT NULL)")
-            db.execSQL("CREATE INDEX paths_by_content ON paths(content_id)")
-            db.execSQL("CREATE VIRTUAL TABLE body USING fts5(text, tokenize = '$tokenizer')")
+            db.exec("CREATE TABLE paths(path TEXT PRIMARY KEY, content_id TEXT NOT NULL)")
+            db.exec("CREATE INDEX paths_by_content ON paths(content_id)")
+            db.exec("CREATE VIRTUAL TABLE body USING fts5(text, tokenize = '$tokenizer')")
             // ⚠ FTS5 keeps deleted text in its segments until a merge unless told otherwise.
-            db.execSQL("INSERT INTO body(body, rank) VALUES ('secure-delete', 1)")
+            db.exec("INSERT INTO body(body, rank) VALUES ('secure-delete', 1)")
             // ⚠ LAST: `meta` is what says the file is whole, so a kill before here leaves a file
             // the next open reads as new and re-creates over (every CREATE above would then fail,
             // which is the out-of-step answer, cleared by a rebuild).
-            db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.exec("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.prepare("INSERT INTO meta(key, value) VALUES (?, ?)").use { statement ->
                 for ((key, value) in listOf("format" to TEXT_INDEX_FORMAT.toString(), "tokenizer" to tokenizer)) {
                     statement.reset()
@@ -411,9 +407,9 @@ class Fts5TextIndex(
                     statement.step()
                 }
             }
-            db.execSQL("COMMIT")
+            db.exec("COMMIT")
         } catch (failure: Throwable) {
-            runCatching { db.execSQL("ROLLBACK") }
+            runCatching { db.exec("ROLLBACK") }
             throw failure
         }
     }
@@ -430,9 +426,9 @@ class Fts5TextIndex(
         current++
         closeQuietly()
         outOfStep = null
-        val left = SIDECARS.map { File(path + it) }.filter { it.exists() && !it.delete() && it.exists() }
+        val left = SIDECARS.map { path + it }.filter { !driver.delete(it) }
         if (left.isNotEmpty()) {
-            outOfStep = "could not be removed: ${left.joinToString { it.name }}"
+            outOfStep = "could not be removed: ${left.joinToString { it.substringAfterLast('/') }}"
             throw TextIndexOutOfStep("the text index $outOfStep")
         }
     }
@@ -444,10 +440,10 @@ class Fts5TextIndex(
 
     // ── read, write ─────────────────────────────────────────────────────────────────────────
 
-    private fun usable(): SQLiteConnection? = open()
+    private fun usable(): IndexSql? = open()
 
     /** A read. ⚠ Throws [TextIndexOutOfStep] rather than answering from an index it cannot use. */
-    private suspend fun <T> read(block: (SQLiteConnection) -> T): T = locked {
+    private suspend fun <T> read(block: (IndexSql) -> T): T = locked {
         val db = usable() ?: throw TextIndexOutOfStep(outOfStep ?: unavailable ?: "the text index is not open")
         try {
             block(db)
@@ -466,7 +462,7 @@ class Fts5TextIndex(
      * ⚠ a write that was tried and failed, or an index that would not open, throws
      * [TextIndexWriteFailed] instead — see that class for why the two must not be one answer.
      */
-    private suspend fun write(generation: Long, block: (SQLiteConnection) -> Unit): Boolean = locked {
+    private suspend fun write(generation: Long, block: (IndexSql) -> Unit): Boolean = locked {
         if (generation != current) return@locked false
         val db = usable()
         if (db == null) {
@@ -478,13 +474,13 @@ class Fts5TextIndex(
     }
 
     /** [block] in a transaction; `null` when it failed (rolled back, the connection closed, and said so). */
-    private fun <T : Any> mutate(db: SQLiteConnection, block: () -> T): T? = try {
-        db.execSQL("BEGIN IMMEDIATE")
+    private fun <T : Any> mutate(db: IndexSql, block: () -> T): T? = try {
+        db.exec("BEGIN IMMEDIATE")
         val result = block()
-        db.execSQL("COMMIT")
+        db.exec("COMMIT")
         result
     } catch (failure: Throwable) {
-        runCatching { db.execSQL("ROLLBACK") }
+        runCatching { db.exec("ROLLBACK") }
         closeQuietly()
         if (saysTheFileIsNotAnIndex(failure)) outOfStep = "write failed: ${failure.message}"
         println("Fts5TextIndex -> write failed, nothing stored: ${failure.message ?: failure::class.simpleName}")
@@ -493,7 +489,7 @@ class Fts5TextIndex(
 
     /** Inserts or re-stamps the content row, dropping any text it had, and answers its id. */
     private fun upsertContent(
-        db: SQLiteConnection,
+        db: IndexSql,
         contentId: String,
         extractor: ExtractorStamp,
         hasText: Boolean,
@@ -527,14 +523,14 @@ class Fts5TextIndex(
         }
     }
 
-    private fun SQLiteStatement.bindContent(extractor: ExtractorStamp, hasText: Boolean, source: String, truncated: Boolean) {
+    private fun IndexStatement.bindContent(extractor: ExtractorStamp, hasText: Boolean, source: String, truncated: Boolean) {
         bindText(1, extractor.token)
         bindLong(2, if (hasText) 1 else 0)
         bindText(3, source)
         bindLong(4, if (truncated) 1 else 0)
     }
 
-    private fun changes(db: SQLiteConnection): Int = db.prepare("SELECT changes()").use { statement ->
+    private fun changes(db: IndexSql): Int = db.prepare("SELECT changes()").use { statement ->
         statement.step()
         statement.getLong(0).toInt()
     }
@@ -562,6 +558,17 @@ class Fts5TextIndex(
 
         const val MATCH_OPEN = '\u0002'
         const val MATCH_CLOSE = '\u0003'
+
+        /** How many characters [text] has as FTS5 counts them: a surrogate pair is one. */
+        fun codePoints(text: String): Int {
+            var count = 0
+            var at = 0
+            while (at < text.length) {
+                at += if (text[at].isHighSurrogate() && at + 1 < text.length && text[at + 1].isLowSurrogate()) 2 else 1
+                count++
+            }
+            return count
+        }
 
         /** [term] as one FTS5 string: nothing inside it is an operator, a column or a prefix. */
         fun quoted(term: String): String = "\"" + term.replace("\"", "\"\"") + "\""

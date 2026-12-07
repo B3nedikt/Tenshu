@@ -101,6 +101,8 @@ sealed interface DocumentText {
      *   scanned pages gives its text layer alone (CS5-D10).
      * @property mentionsFromPixels [mentionText] was read out of pixels: its rows are marked so, and
      *   a realm-wide `TEXT_IN_IMAGES` off finds them by that mark (CS5-D6).
+     * @property mentionsNeedATotal an image's text: its amounts are written only when the rules find
+     *   a total among them, a receipt (CS5-D13).
      */
     data class Extracted(
         val text: String,
@@ -108,6 +110,7 @@ sealed interface DocumentText {
         val truncated: Boolean = false,
         val mentionText: String = text,
         val mentionsFromPixels: Boolean = source == FileTextMatch.Sources.OCR,
+        val mentionsNeedATotal: Boolean = false,
     ) : DocumentText
 
     /**
@@ -295,8 +298,12 @@ class DocumentIndexer(
      */
     suspend fun readiness(executionContext: ExecutionContext): DocumentPassReadiness {
         val index = index ?: return DocumentPassReadiness.NO_INDEX
+        // ⚠ The index is touched only behind the store gate: where it is a realm custody (iOS,
+        // `drive-content-search.md` §21) a closed gate means no realm, or a directory that would be
+        // backed up, and opening the index there would create its file. Open everywhere else.
+        val usable = storeGate.open(fromPass = false)
         // ⚠ Under the pass's own lock, and skipped while a pass holds it: that pass does the same first.
-        if (single.tryLock()) {
+        if (usable && single.tryLock()) {
             try {
                 forgetWithdrawnOcrText(executionContext, index)
             } finally {
@@ -308,7 +315,7 @@ class DocumentIndexer(
             return if (executionContext.isIndexingPaused(deviceId())) DocumentPassReadiness.PAUSED else DocumentPassReadiness.READY
         }
         if (executionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId())) {
-            try {
+            if (usable) try {
                 index.clear()
             } catch (failure: TextIndexOutOfStep) {
                 println("DocumentIndexPass -> the withdrawn index could not be deleted: ${failure.message}")
@@ -325,6 +332,10 @@ class DocumentIndexer(
      */
     suspend fun indexStatus(): DocumentIndexStatus? {
         val index = index ?: return null
+        // ⚠⚠ The gate first, as every other step that touches the index: reading the state opens it,
+        // and opening it makes its file. A custody of another realm answers no status here and
+        // clears before the next read (`drive-content-search.md` §21, CS3-D4).
+        if (!storeGate.open(fromPass = false)) return null
         return try {
             if (index.state() != TextIndexState.Ready) return null
             DocumentIndexStatus(searchable = index.indexedCount(), passCompleted = index.passCompleted())
@@ -358,7 +369,8 @@ class DocumentIndexer(
         // stop growing. Only an explicit `false` deletes — a row that is merely absent is not a
         // user's act (`inferenceConsentWithdrawn`).
         if (executionContext.inferenceConsentWithdrawn(CAPABILITY, deviceId())) {
-            index.clear()
+            // ⚠ Behind the gate, as in [readiness]: a closed custody holds no index to delete.
+            if (storeGate.open(fromPass = true)) index.clear()
             return DocumentPassResult(
                 documentsWalked = documents.size,
                 skippedNoConsent = documents.size,
@@ -475,7 +487,7 @@ class DocumentIndexer(
             // are right, and a delete here would tombstone them realm-wide.
             var textStamp = stamp
             if (mentionSession != null && outcome is DocumentText.Extracted && outcome.mentionText.isNotBlank()) {
-                val written = writeMentions { mentionSession.replace(contentId, outcome.mentionText, outcome.mentionsFromPixels) }
+                val written = writeMentions { mentionSession.replace(contentId, outcome.mentionText, outcome.mentionsFromPixels, outcome.mentionsNeedATotal) }
                 if (written != null) result = result.copy(mentions = result.mentions + written)
                 if (written == null || written.kept > 0) textStamp = document.extractor
             }

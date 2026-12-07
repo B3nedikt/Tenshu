@@ -4332,9 +4332,12 @@ device-local by design (IN-D5) and every half works perfectly on its own.
   realm's vectors, which is the cross-realm answer the clear exists to prevent. Cancellation lands at
   the pass's next suspension point and every store write goes through a `Mutex`, so a cancelled pass
   cannot complete one afterwards.
-- ⚠⚠ **iOS route-1 does not go through this hook.** `ControlSurface.wipeLocalObjectStore` is its own
-  reset and calls the store directly, never `SyncManagerImpl.wipeLocalStore`. Harmless today — iOS
-  registers no inference backend, so it holds no vectors to inherit — and a trap the day one ships.
+- ⚠⚠ **iOS route-1 does not go through this hook.** Control's reset there
+  (`ControlSurface.wipeDeviceState`, `ControlSharedReplica.wipeThenPurgeCustody`) never calls
+  `SyncManagerImpl.wipeLocalStore` and never reaches another app's container. The stores an app
+  owns on iOS (Photos' vectors, Drive's text index) are each behind an `InferenceStoreCustody`
+  whose stamp names the shared store's epoch, so the next pass or query in the owning app clears
+  them (`drive-content-search.md` §21.3).
 - ⚠ A cancellation is **not** swallowed: `runCatching` would eat `CancellationException` with
   everything else and report a wipe that cleared nothing, from a coroutine no longer running.
 
