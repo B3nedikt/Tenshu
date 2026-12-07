@@ -36,7 +36,7 @@ class MediaIndexerFacesTest {
     )
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -92,7 +92,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         val result = indexer(store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna,~cat", "/b.jpg" to "bob"),
             capability = faceCapability,
         )
@@ -115,7 +115,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         val result = indexer(store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna,^cat,^dog", "/b.jpg" to "bob"),
             capability = faceCapability,
         )
@@ -134,7 +134,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         val result = indexer(store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna", "/b.jpg" to "anna,bob"),
             capability = faceCapability,
         )
@@ -155,7 +155,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         val result = indexer(store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/landscape.jpg" to ""),
             capability = faceCapability,
         )
@@ -175,9 +175,9 @@ class MediaIndexerFacesTest {
             IndexableMedia("/landscape.jpg") { reads += "/landscape.jpg"; "".encodeToByteArray() },
         )
 
-        indexer(store).index(proxy.executionContext, once, capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, once, capability = faceCapability)
         val afterFirst = reads.size
-        indexer(store).index(proxy.executionContext, once, capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, once, capability = faceCapability)
 
         assertEquals(1, afterFirst)
         assertEquals(1, reads.size, "the second pass must not re-read a photograph it has seen")
@@ -200,7 +200,7 @@ class MediaIndexerFacesTest {
                 InferenceCapability.FACE_CLUSTERING,
                 InferenceCapability.SEMANTIC_IMAGE_SEARCH,
             ),
-        ).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        ).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(0, result.facesFound, "faces were not consented to")
         assertEquals(0, store.size())
@@ -222,7 +222,7 @@ class MediaIndexerFacesTest {
                 InferenceCapability.FACE_CLUSTERING,
                 InferenceCapability.SEMANTIC_IMAGE_SEARCH,
             ),
-        ).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        ).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(1, result.facesEmbedded)
         assertEquals(0, result.embedded)
@@ -246,7 +246,7 @@ class MediaIndexerFacesTest {
             store,
             embeddings,
             capabilities = setOf(InferenceCapability.SEMANTIC_IMAGE_SEARCH),
-        ).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        ).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(1, result.embedded, "search has a backend and consent, so it runs")
         assertEquals(0, result.facesFound, "faces have consent and no backend, so they do not")
@@ -269,7 +269,7 @@ class MediaIndexerFacesTest {
                 InferenceCapability.FACE_CLUSTERING,
                 InferenceCapability.SEMANTIC_IMAGE_SEARCH,
             ),
-        ).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        ).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(0, result.facesFound)
         assertEquals(0, result.photosSearchedForFaces)
@@ -298,7 +298,7 @@ class MediaIndexerFacesTest {
                 InferenceCapability.FACE_CLUSTERING,
                 InferenceCapability.SEMANTIC_IMAGE_SEARCH,
             ),
-        ).index(proxy.executionContext, item, capability = faceCapability)
+        ).index(proxy.sessionContext, item, capability = faceCapability)
 
         assertEquals(1, reads.size, "one read, not one per half")
         assertEquals(1, result.facesEmbedded)
@@ -351,7 +351,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         val result = indexerWith(FailingDetector(FaceDetectionOutcome.Failed), store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna"),
             capability = faceCapability,
         )
@@ -368,7 +368,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         indexerWith(FailingDetector(FaceDetectionOutcome.Unreadable), store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/broken.jpg" to "anna"),
             capability = faceCapability,
         )
@@ -388,7 +388,7 @@ class MediaIndexerFacesTest {
         val detector = FailingDetector(FaceDetectionOutcome.Failed)
 
         val result = indexerWith(detector, store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna", "/b.jpg" to "bob", "/c.jpg" to "cara"),
             capability = faceCapability,
         )
@@ -459,7 +459,7 @@ class MediaIndexerFacesTest {
         val backend = HalfWorkingBackend(faces = 2, embedsBeforeFailing = 1)
 
         val result = indexerWith(backend, store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna"),
             capability = faceCapability,
         )
@@ -477,7 +477,7 @@ class MediaIndexerFacesTest {
         val backend = HalfWorkingBackend(faces = 2, embedsBeforeFailing = 2)
 
         val result = indexerWith(backend, store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna"),
             capability = faceCapability,
         )
@@ -504,7 +504,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         val result = indexerWith(FailingDetector(FaceDetectionOutcome.Failed), store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna", "/b.jpg" to "bob", "/c.jpg" to "cara"),
             capability = InferenceCapability.CONTENT_TAGGING,
         )
@@ -538,7 +538,7 @@ class MediaIndexerFacesTest {
         )
 
         val result = indexer.index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna", "/b.jpg" to "bob", "/c.jpg" to "cara"),
             capability = InferenceCapability.CONTENT_TAGGING,
         )
@@ -563,7 +563,7 @@ class MediaIndexerFacesTest {
         val backend = HalfWorkingBackend(faces = 1, embedsBeforeFailing = 0)
 
         indexerWith(backend, store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna", "/b.jpg" to "bob", "/c.jpg" to "cara"),
             capability = InferenceCapability.CONTENT_TAGGING,
         )
@@ -610,7 +610,7 @@ class MediaIndexerFacesTest {
         val backend = HalfWorkingBackend(faces = 1, embedsBeforeFailing = 99)
 
         val result = indexerWith(backend, RefusingFaceStore()).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna", "/b.jpg" to "bob", "/c.jpg" to "cara"),
             capability = InferenceCapability.CONTENT_TAGGING,
         )
@@ -632,7 +632,7 @@ class MediaIndexerFacesTest {
         val store = RefusingFaceStore()
 
         val result = indexerWith(FailingDetector(FaceDetectionOutcome.Unreadable), store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "anna", "/b.jpg" to "bob", "/c.jpg" to "cara"),
             capability = InferenceCapability.CONTENT_TAGGING,
         )
@@ -669,7 +669,7 @@ class MediaIndexerFacesTest {
             conditions = IndexingConditions { true },
         )
 
-        indexer.index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer.index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(model, store.provenance())
     }
@@ -682,11 +682,11 @@ class MediaIndexerFacesTest {
     fun withdrawingThisDevicesConsentDeletesTheTemplates() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
         assertEquals(1, store.size())
 
         proxy.write(faceCapability.deviceConsent, false, deviceId = thisDevice)
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(0, store.size())
         assertEquals(null, store.provenance(), "the stamp goes too — nothing of the old store remains")
@@ -698,10 +698,10 @@ class MediaIndexerFacesTest {
     fun withdrawingTheRealmConsentDeletesTheTemplates() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         proxy.write(faceCapability.realmConsent, false)
-        indexer(store).index(proxy.executionContext, media("/b.jpg" to "bob"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/b.jpg" to "bob"), capability = faceCapability)
 
         assertEquals(0, store.size())
         assertEquals(null, store.provenance())
@@ -712,11 +712,11 @@ class MediaIndexerFacesTest {
     fun withdrawalDeletesTheTemplatesEvenWithNoFaceBackend() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         proxy.write(faceCapability.deviceConsent, false, deviceId = thisDevice)
         indexer(store, capabilities = emptySet())
-            .index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(0, store.size())
     }
@@ -726,8 +726,8 @@ class MediaIndexerFacesTest {
     fun aPassWithConsentKeepsTheTemplates() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
-        indexer(store).index(proxy.executionContext, media("/b.jpg" to "bob"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/b.jpg" to "bob"), capability = faceCapability)
 
         assertEquals(2, store.size())
     }
@@ -751,7 +751,7 @@ class MediaIndexerFacesTest {
             conditions = IndexingConditions { true },
         )
 
-        val result = indexer.index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        val result = indexer.index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(current, store.provenance())
         assertEquals(1, result.facesEmbedded, "the photograph was re-read under the new model, not skipped")
@@ -763,10 +763,10 @@ class MediaIndexerFacesTest {
     fun theSameModelsTemplatesSurviveAPass() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
         val reads = mutableListOf<String>()
         indexer(store).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             listOf(IndexableMedia("/a.jpg") { reads += "/a.jpg"; "anna".encodeToByteArray() }),
             capability = faceCapability,
         )
@@ -793,7 +793,7 @@ class MediaIndexerFacesTest {
             IndexableMedia("/c.jpg") { "carl".encodeToByteArray() },
         )
 
-        indexer(store).index(proxy.executionContext, library, capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, library, capability = faceCapability)
 
         assertEquals(0, store.size(), "templates made before the switch-off must not survive the pass")
         assertEquals(null, store.provenance())
@@ -818,7 +818,7 @@ class MediaIndexerFacesTest {
         }
 
         val result = indexerWith(withdrawnWhileDetecting, store)
-            .index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(1, result.faceRecordsWritten, "the write itself did land")
         assertEquals(null, store.provenance(), "and the re-check after it deleted it again")
@@ -856,7 +856,7 @@ class MediaIndexerFacesTest {
             preview = { PreviewBytes("anna".encodeToByteArray()) },
         )
 
-        val result = indexerWith(backend, store).index(proxy.executionContext, listOf(remote), capability = faceCapability)
+        val result = indexerWith(backend, store).index(proxy.sessionContext, listOf(remote), capability = faceCapability)
 
         assertEquals(1, result.fromPreview)
         assertEquals(0, result.notOnDevice)
@@ -877,7 +877,7 @@ class MediaIndexerFacesTest {
             preview = { previewAsked = true; null },
         )
 
-        val result = indexerWith(backend, store).index(proxy.executionContext, listOf(here), capability = faceCapability)
+        val result = indexerWith(backend, store).index(proxy.sessionContext, listOf(here), capability = faceCapability)
 
         assertFalse(previewAsked)
         assertEquals(0, result.fromPreview)
@@ -892,7 +892,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
         val nowhere = IndexableMedia(filePath = "/nowhere.jpg", bytes = { null }, preview = { null })
 
-        val result = indexer(store).index(proxy.executionContext, listOf(nowhere), capability = faceCapability)
+        val result = indexer(store).index(proxy.sessionContext, listOf(nowhere), capability = faceCapability)
 
         assertEquals(1, result.notOnDevice)
         assertFalse(store.visited("/nowhere.jpg"), "a later pass must be able to try again")
@@ -907,7 +907,7 @@ class MediaIndexerFacesTest {
     fun aConsentRowThatVanishesMidPassDeletesNothing() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
         assertEquals(1, store.size())
 
         val deviceRow = org.tenshu.core.entity.DataId.StringDataId.create(
@@ -918,12 +918,12 @@ class MediaIndexerFacesTest {
         val library = listOf(
             IndexableMedia("/b.jpg") {
                 // The row disappears between this photo and the next, as a glitch would make it.
-                proxy.executionContext.deleteData(deviceRow)
+                proxy.sessionContext.deleteData(deviceRow)
                 "bob".encodeToByteArray()
             },
             IndexableMedia("/c.jpg") { "carl".encodeToByteArray() },
         )
-        indexer(store).index(proxy.executionContext, library, capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, library, capability = faceCapability)
 
         assertTrue(store.size() >= 1, "Anna's template survives a read that merely found nothing")
         assertTrue(store.visited("/a.jpg"))
@@ -940,7 +940,7 @@ class MediaIndexerFacesTest {
         }
         val proxy = proxy() // ⚠ no consent written
 
-        indexer(store).index(proxy.executionContext, media("/b.jpg" to "bob"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/b.jpg" to "bob"), capability = faceCapability)
 
         assertEquals(1, store.size())
     }
@@ -962,10 +962,10 @@ class MediaIndexerFacesTest {
             consentTo(InferenceCapability.SEMANTIC_IMAGE_SEARCH)
         }
         val searchOnly = setOf(InferenceCapability.SEMANTIC_IMAGE_SEARCH)
-        indexer(store, embeddings, searchOnly).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store, embeddings, searchOnly).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         val second = indexer(store, embeddings, searchOnly)
-            .index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(1, second.alreadyCurrent, "the vector is current")
         assertEquals(FaceHalf.NO_BACKEND, second.faceHalf)
@@ -978,7 +978,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(InferenceCapability.SEMANTIC_IMAGE_SEARCH) }
 
         val result = indexer(InMemoryFaceTemplateStore(), InMemoryEmbeddingStore(), both)
-            .index(proxy.executionContext, media("/a.jpg" to "anna", "/b.jpg" to "bob"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna", "/b.jpg" to "bob"), capability = faceCapability)
 
         assertEquals(FaceHalf.NO_CONSENT, result.faceHalf)
         val line = result.summaryLine()
@@ -993,7 +993,7 @@ class MediaIndexerFacesTest {
         }
 
         val result = indexer(store = null, embeddings = InMemoryEmbeddingStore(), capabilities = both)
-            .index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(FaceHalf.NO_STORE, result.faceHalf)
         val line = result.summaryLine()
@@ -1009,7 +1009,7 @@ class MediaIndexerFacesTest {
         }
 
         val result = indexer(InMemoryFaceTemplateStore(), InMemoryEmbeddingStore(), both)
-            .index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(FaceHalf.ON, result.faceHalf)
         val line = result.summaryLine()
@@ -1022,7 +1022,7 @@ class MediaIndexerFacesTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
 
         val result = indexer(InMemoryFaceTemplateStore(), capabilities = emptySet())
-            .index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(1, result.skippedNoBackend)
         assertTrue(" faces=off(noBackend) facesSkipped=1 " in result.summaryLine(), result.summaryLine())
@@ -1034,7 +1034,7 @@ class MediaIndexerFacesTest {
     fun aPassThatEmbeddedFacesMayHaveChangedPeople() = runTest {
         val proxy = proxy().apply { consentTo(faceCapability) }
         val result = indexer(InMemoryFaceTemplateStore())
-            .index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+            .index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
         assertTrue(result.mayHaveChangedFaces)
     }
 
@@ -1043,9 +1043,9 @@ class MediaIndexerFacesTest {
     fun aPassOverACurrentLibraryChangedNothing() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
-        val second = indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        val second = indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertFalse(second.mayHaveChangedFaces)
     }
@@ -1063,7 +1063,7 @@ class MediaIndexerFacesTest {
             IndexableMedia("/b.jpg") { "bob".encodeToByteArray() },
         )
 
-        val result = indexer(store).index(proxy.executionContext, items, capability = faceCapability)
+        val result = indexer(store).index(proxy.sessionContext, items, capability = faceCapability)
 
         assertEquals(0, store.size(), "the withdrawal deleted what the pass had written")
         assertTrue(result.facesCleared)
@@ -1074,10 +1074,10 @@ class MediaIndexerFacesTest {
     fun aPassThatDeletedTheTemplatesMayHaveChangedPeople() = runTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(faceCapability) }
-        indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
         proxy.write(faceCapability.deviceConsent, false, deviceId = thisDevice)
 
-        val second = indexer(store).index(proxy.executionContext, media("/a.jpg" to "anna"), capability = faceCapability)
+        val second = indexer(store).index(proxy.sessionContext, media("/a.jpg" to "anna"), capability = faceCapability)
 
         assertEquals(0, second.facesEmbedded)
         assertTrue(second.facesCleared)

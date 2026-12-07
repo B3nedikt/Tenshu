@@ -68,7 +68,7 @@ class EntitlementWriterTest {
     fun mintEntitlement_writesThenIsIdempotent() = runTest {
         val proxy = newProxy()
 
-        val wrote = proxy.executionContext.mintEntitlement(
+        val wrote = proxy.sessionContext.mintEntitlement(
             ownerId = "owner-1",
             productId = EntitlementProducts.FREE,
             email = null,
@@ -82,7 +82,7 @@ class EntitlementWriterTest {
         assertEquals(EntitlementProducts.FREE, saved.productId.get())
 
         // Same product, still well within its window (t=0 of a [0,10_000] record) → no churn.
-        val again = proxy.executionContext.mintEntitlement(
+        val again = proxy.sessionContext.mintEntitlement(
             ownerId = "owner-1",
             productId = EntitlementProducts.FREE,
             email = null,
@@ -112,7 +112,7 @@ class EntitlementWriterTest {
                 )
         }
 
-        val wrote = proxy.executionContext.mintEntitlement(
+        val wrote = proxy.sessionContext.mintEntitlement(
             ownerId = "superseded-owner",
             productId = EntitlementProducts.FREE,
             email = null,
@@ -129,7 +129,7 @@ class EntitlementWriterTest {
     fun mintEntitlement_nullMint_neverWrites() = runTest {
         val proxy = newProxy()
 
-        val wrote = proxy.executionContext.mintEntitlement(
+        val wrote = proxy.sessionContext.mintEntitlement(
             ownerId = "owner-2",
             productId = EntitlementProducts.FREE,
             email = null,
@@ -148,14 +148,14 @@ class EntitlementWriterTest {
 
         // First mint at t=0 → window [0, 10_000].
         assertTrue(
-            proxy.executionContext.mintEntitlement("owner-r", EntitlementProducts.FREE, null, mint, nowMs = 0L),
+            proxy.sessionContext.mintEntitlement("owner-r", EntitlementProducts.FREE, null, mint, nowMs = 0L),
         )
         assertEquals(10_000L, (proxy.database.getData(proxy.entitlementId("owner-r")) as Entitlement).validUntil.get())
 
         // t=3_000 (7_000 remaining > half) → not yet due → no-op, window unchanged.
         serverNow = 3_000L
         assertFalse(
-            proxy.executionContext.mintEntitlement("owner-r", EntitlementProducts.FREE, null, mint, nowMs = 3_000L),
+            proxy.sessionContext.mintEntitlement("owner-r", EntitlementProducts.FREE, null, mint, nowMs = 3_000L),
             "still in the first half of the window → no renewal",
         )
         assertEquals(10_000L, (proxy.database.getData(proxy.entitlementId("owner-r")) as Entitlement).validUntil.get())
@@ -163,7 +163,7 @@ class EntitlementWriterTest {
         // t=6_000 (4_000 remaining < half) → renew → commerce stamps [6_000, 16_000] → writes.
         serverNow = 6_000L
         assertTrue(
-            proxy.executionContext.mintEntitlement("owner-r", EntitlementProducts.FREE, null, mint, nowMs = 6_000L),
+            proxy.sessionContext.mintEntitlement("owner-r", EntitlementProducts.FREE, null, mint, nowMs = 6_000L),
             "past the halfway point → renew",
         )
         assertEquals(16_000L, (proxy.database.getData(proxy.entitlementId("owner-r")) as Entitlement).validUntil.get())
@@ -188,7 +188,7 @@ class EntitlementWriterTest {
             EntitlementMintIntent(productId = EntitlementProducts.FREE, email = null),
         )
 
-        proxy.executionContext.initEntitlementWriter(
+        proxy.sessionContext.initEntitlementWriter(
             intents = intents,
             ownerId = { owner },
             scope = backgroundScope,
@@ -226,14 +226,14 @@ class EntitlementWriterTest {
             signature = byteArrayOf(1, 2, 3),
         )
 
-        proxy.executionContext.saveSignedEntitlement(grant)
+        proxy.sessionContext.saveSignedEntitlement(grant)
 
         val saved = proxy.database.getData(proxy.entitlementId("owner-3")) as? Entitlement
         assertNotNull(saved, "the redeemed entitlement is persisted directly (no minting)")
         assertEquals(EntitlementProducts.PREMIUM, saved.productId.get())
 
         // Re-applying the same product is a no-op (idempotent against sync churn).
-        proxy.executionContext.saveSignedEntitlement(grant)
+        proxy.sessionContext.saveSignedEntitlement(grant)
         val still = proxy.database.getData(proxy.entitlementId("owner-3")) as? Entitlement
         assertEquals(EntitlementProducts.PREMIUM, still?.productId?.get())
     }
@@ -250,10 +250,10 @@ class EntitlementWriterTest {
             signature = byteArrayOf(1),
         )
 
-        assertTrue(proxy.executionContext.saveSignedEntitlement(grant(100L)), "first write")
-        assertFalse(proxy.executionContext.saveSignedEntitlement(grant(100L)), "same validUntil → no churn")
-        assertFalse(proxy.executionContext.saveSignedEntitlement(grant(50L)), "older validUntil → skip")
-        assertTrue(proxy.executionContext.saveSignedEntitlement(grant(200L)), "later validUntil → renewal writes")
+        assertTrue(proxy.sessionContext.saveSignedEntitlement(grant(100L)), "first write")
+        assertFalse(proxy.sessionContext.saveSignedEntitlement(grant(100L)), "same validUntil → no churn")
+        assertFalse(proxy.sessionContext.saveSignedEntitlement(grant(50L)), "older validUntil → skip")
+        assertTrue(proxy.sessionContext.saveSignedEntitlement(grant(200L)), "later validUntil → renewal writes")
         assertEquals(
             200L,
             (proxy.database.getData(proxy.entitlementId("owner-s")) as Entitlement).validUntil.get(),
@@ -278,7 +278,7 @@ class EntitlementWriterTest {
         val owner = "owner-redeemed"
 
         // The user redeems Premium — the identity-light path, written verbatim.
-        proxy.executionContext.saveSignedEntitlement(
+        proxy.sessionContext.saveSignedEntitlement(
             EntitlementSignature.SignedEntitlement(
                 ownerId = owner,
                 publisherId = "tenshu.dev",
@@ -291,7 +291,7 @@ class EntitlementWriterTest {
 
         // The account-driven writer then re-drives its mint. The account's plan is Free — it has no
         // way to express Premium at all — so without the guard this silently overwrote the grant.
-        val wrote = proxy.executionContext.mintEntitlement(
+        val wrote = proxy.sessionContext.mintEntitlement(
             ownerId = owner,
             productId = EntitlementProducts.FREE,
             email = null,
@@ -317,7 +317,7 @@ class EntitlementWriterTest {
     fun onceTheHigherGrantExpires_theAutomaticMintTakesOver() = runTest {
         val proxy = newProxy()
         val owner = "owner-expired"
-        proxy.executionContext.saveSignedEntitlement(
+        proxy.sessionContext.saveSignedEntitlement(
             EntitlementSignature.SignedEntitlement(
                 ownerId = owner,
                 publisherId = "tenshu.dev",
@@ -328,7 +328,7 @@ class EntitlementWriterTest {
             ),
         )
 
-        val wrote = proxy.executionContext.mintEntitlement(
+        val wrote = proxy.sessionContext.mintEntitlement(
             ownerId = owner,
             productId = EntitlementProducts.FREE,
             email = null,
@@ -350,7 +350,7 @@ class EntitlementWriterTest {
     fun anExplicitRedeemMayStillLowerTheTier() = runTest {
         val proxy = newProxy()
         val owner = "owner-explicit"
-        proxy.executionContext.saveSignedEntitlement(
+        proxy.sessionContext.saveSignedEntitlement(
             EntitlementSignature.SignedEntitlement(
                 ownerId = owner, publisherId = "tenshu.dev",
                 productId = EntitlementProducts.PREMIUM,
@@ -358,7 +358,7 @@ class EntitlementWriterTest {
             ),
         )
 
-        proxy.executionContext.saveSignedEntitlement(
+        proxy.sessionContext.saveSignedEntitlement(
             EntitlementSignature.SignedEntitlement(
                 ownerId = owner, publisherId = "tenshu.dev",
                 productId = EntitlementProducts.BASIC,
@@ -395,7 +395,7 @@ class EntitlementWriterTest {
 
     /** A paid Basic record over [0, 10_000]: its renewal point is t=5_000. */
     private suspend fun TestProxy.seedBasic(owner: String) {
-        executionContext.saveSignedEntitlement(
+        sessionContext.saveSignedEntitlement(
             EntitlementSignature.SignedEntitlement(
                 ownerId = owner, publisherId = "tenshu.commerce",
                 productId = EntitlementProducts.BASIC,
@@ -411,7 +411,7 @@ class EntitlementWriterTest {
         proxy.seedBasic(owner)
         val mint = RecordingMint(EntitlementProducts.BASIC, validUntil = 16_000L)
 
-        val wrote = proxy.executionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 3_000L)
+        val wrote = proxy.sessionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 3_000L)
 
         assertFalse(wrote)
         assertTrue(mint.requested.isEmpty(), "a fresh higher record never reaches the minter")
@@ -431,7 +431,7 @@ class EntitlementWriterTest {
         proxy.seedBasic(owner)
         val mint = RecordingMint(EntitlementProducts.BASIC, validUntil = 16_000L)
 
-        val wrote = proxy.executionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 6_000L)
+        val wrote = proxy.sessionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 6_000L)
 
         assertTrue(wrote, "a paid record past its renewal point is renewed")
         assertEquals(listOf(EntitlementProducts.FREE), mint.requested)
@@ -448,7 +448,7 @@ class EntitlementWriterTest {
         proxy.seedBasic(owner)
         val mint = RecordingMint(EntitlementProducts.FREE, validUntil = 16_000L)
 
-        val wrote = proxy.executionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 6_000L)
+        val wrote = proxy.sessionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 6_000L)
 
         assertFalse(wrote, "a lower answer never replaces a still-valid higher record")
         assertEquals(1, mint.requested.size)
@@ -474,7 +474,7 @@ class EntitlementWriterTest {
             proxy.seedBasic(owner)
             val mint = RecordingMint(answeredProduct, validUntil = answeredUntil)
 
-            val wrote = proxy.executionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 6_000L)
+            val wrote = proxy.sessionContext.mintEntitlement(owner, EntitlementProducts.FREE, null, mint, nowMs = 6_000L)
 
             assertFalse(wrote, "$answeredProduct until $answeredUntil does not extend the record")
             assertEquals(1, mint.requested.size)
@@ -497,7 +497,7 @@ class EntitlementWriterTest {
         val day = 24L * 60 * 60 * 1000
         val genesis = DevSeedEntitlementMintClient(sign = { byteArrayOf(9) }, now = { 0L })
             .mint(owner, email = null, productId = EntitlementProducts.FREE)
-        assertTrue(proxy.executionContext.saveSignedEntitlement(genesis), "genesis record written")
+        assertTrue(proxy.sessionContext.saveSignedEntitlement(genesis), "genesis record written")
         assertEquals(30 * day, genesis.validUntil, "precondition: the dev record outlives the commerce one")
 
         val commerce = EntitlementSignature.SignedEntitlement(
@@ -508,11 +508,11 @@ class EntitlementWriterTest {
             validUntil = 7 * day,
             signature = byteArrayOf(1),
         )
-        assertTrue(proxy.executionContext.saveSignedEntitlement(commerce), "a different signer always writes")
+        assertTrue(proxy.sessionContext.saveSignedEntitlement(commerce), "a different signer always writes")
 
         val row = proxy.database.getData(proxy.entitlementId(owner)) as Entitlement
         assertEquals(EntitlementSignature.COMMERCE_PUBLISHER_ID, row.publisherId.get())
         assertEquals(7 * day, row.validUntil.get())
-        assertFalse(proxy.executionContext.saveSignedEntitlement(commerce), "the same signer and window stays idempotent")
+        assertFalse(proxy.sessionContext.saveSignedEntitlement(commerce), "the same signer and window stays idempotent")
     }
 }

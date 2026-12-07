@@ -19,7 +19,7 @@ import org.tenshu.core.toTString
  * interrupted mid-flight, and [DataIdMigrator.resumeIncompleteMigrations] re-runs the (idempotent)
  * retirement to completion.
  *
- * Written **below** `ExecutionContext.saveData` (via `database.addToArray`/`removeFromArray` on the
+ * Written **below** `SessionContext.saveData` (via `database.addToArray`/`removeFromArray` on the
  * [org.tenshu.sync.SyncService.Collections.PENDING_REKEY_MIGRATIONS] array) so it never re-fires
  * observers — mirroring [ResolvedDataId] / [TombstoneRegistry]'s durable-sidecar pattern.
  *

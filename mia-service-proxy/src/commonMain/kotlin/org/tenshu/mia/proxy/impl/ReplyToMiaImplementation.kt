@@ -3,7 +3,7 @@ package org.tenshu.mia.proxy.impl
 import kotlinx.datetime.TimeZone
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -41,7 +41,7 @@ internal class ReplyToMiaImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -55,7 +55,7 @@ internal class ReplyToMiaImplementation(
         // An open question, or a card's alternative (CL-D6), which lives under the card's token.
         val clarify = actions.takeClarification(token) ?: actions.takeAlternative(token)
             ?: return MiaAnswer.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 verdict = MiaAnswer.VERDICT_NO_MATCH,
                 explanation = "That question is no longer open. Ask me again.",
             ) as T
@@ -69,28 +69,28 @@ internal class ReplyToMiaImplementation(
         // nothing was looked up, and `answered` with no hits renders "— nothing matched".
         if (QueryPlanner.isDismissal(utterance)) {
             return MiaAnswer.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 verdict = MiaAnswer.VERDICT_NO_MATCH,
                 explanation = "OK, I've left it.",
             ) as T
         }
 
-        val granted = executionContext.readMiaGrants()
+        val granted = sessionContext.readMiaGrants()
 
         // ⭐ CL-3: a which-one question is answered from its candidates, never from the realm.
         if (MiaFrames.of(clarify.op).param(clarify.param).slot == MiaFrames.Slot.ENTITY_REFERENCE) {
             return when (val pick = QueryPlanner.answerCandidate(clarify, utterance)) {
-                null -> answerOrAskAgain(executionContext, implementationFactory, clarify, utterance, nowMs, zoneId, granted)
-                is QueryPlanner.Pick.Fewer -> ask.answerPlan(executionContext, implementationFactory, pick.clarify, granted, zoneId)
-                is QueryPlanner.Pick.One -> ask.confirmCandidate(executionContext, clarify, pick.choice, granted)
+                null -> answerOrAskAgain(sessionContext, implementationFactory, clarify, utterance, nowMs, zoneId, granted)
+                is QueryPlanner.Pick.Fewer -> ask.answerPlan(sessionContext, implementationFactory, pick.clarify, granted, zoneId)
+                is QueryPlanner.Pick.One -> ask.confirmCandidate(sessionContext, clarify, pick.choice, granted)
             } as T
         }
 
         val zone = runCatching { TimeZone.of(zoneId) }.getOrDefault(TimeZone.UTC)
         val answered = QueryPlanner.answerClarification(clarify, utterance, nowMs, zone)
-            ?: return answerOrAskAgain(executionContext, implementationFactory, clarify, utterance, nowMs, zoneId, granted) as T
+            ?: return answerOrAskAgain(sessionContext, implementationFactory, clarify, utterance, nowMs, zoneId, granted) as T
 
-        return ask.answerPlan(executionContext, implementationFactory, answered, granted, zoneId) as T
+        return ask.answerPlan(sessionContext, implementationFactory, answered, granted, zoneId) as T
     }
 
     /**
@@ -101,7 +101,7 @@ internal class ReplyToMiaImplementation(
      * spent and the new one's chips work.
      */
     private suspend fun answerOrAskAgain(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         clarify: QueryPlan.Clarify,
         utterance: String,
@@ -110,7 +110,7 @@ internal class ReplyToMiaImplementation(
         granted: Set<MiaSource>,
     ): MiaAnswer {
         if (ask.readsAsANewQuestion(utterance, nowMs, zoneId)) {
-            return ask.answerUtterance(executionContext, implementationFactory, utterance, nowMs, zoneId)
+            return ask.answerUtterance(sessionContext, implementationFactory, utterance, nowMs, zoneId)
         }
         val heard = utterance.trim()
         val missed = when (MiaFrames.of(clarify.op).param(clarify.param).slot) {
@@ -119,7 +119,7 @@ internal class ReplyToMiaImplementation(
             else -> "I didn't catch that."
         }
         return ask.answerPlan(
-            executionContext,
+            sessionContext,
             implementationFactory,
             clarify.copy(explanation = "$missed ${clarify.explanation}"),
             granted,

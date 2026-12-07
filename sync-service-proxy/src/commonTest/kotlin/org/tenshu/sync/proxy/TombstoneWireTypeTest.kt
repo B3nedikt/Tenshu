@@ -75,7 +75,7 @@ class TombstoneWireTypeTest {
         val relay = MockSyncRelay(context)
         val drain = PushTombstoneImplementation(relay) { null }
         assertFailsWith<org.tenshu.core.TenshuException> {
-            drain.execute<Data?>(proxy.executionContext, null, { null }, null, mapOf(PushTombstone.Params.BLOCK to tombstone("x")))
+            drain.execute<Data?>(proxy.sessionContext, null, { null }, null, mapOf(PushTombstone.Params.BLOCK to tombstone("x")))
         }
         assertEquals(0, (relay.getTombstones(0) as TResult.Success).value!!.tombstones.toList().size)
     }
@@ -96,7 +96,7 @@ class TombstoneWireTypeTest {
 
         for (block in listOf(tombstone("tenshu/file/system/file"), tombstone(Device.ID, revoked = "device-b"))) {
             drain.execute<Data?>(
-                executionContext = proxy.executionContext,
+                sessionContext = proxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,

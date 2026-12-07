@@ -35,7 +35,7 @@ class TrashedPhotosAreNotServedTest {
     private val munichLngE7 = 116_760_000L
 
     private fun fileService(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

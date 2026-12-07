@@ -52,7 +52,7 @@ class DeltaBatchPayloadIngestTest {
 
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto
         )
@@ -108,7 +108,7 @@ class DeltaBatchPayloadIngestTest {
         )
 
     private fun readValue(key: String): Long? {
-        val dataId = testProxy.executionContext.getDataId(entity(key, 0)) ?: return null
+        val dataId = testProxy.sessionContext.getDataId(entity(key, 0)) ?: return null
         val data = testProxy.database.getData(dataId) as? SyntheticTestData ?: return null
         return data.value.get()
     }

@@ -1,8 +1,13 @@
 # Drive in the Linux file manager: a FUSE mount served by Control
 
-**Status:** Draft v0.2, 2026-12-06 (v0.2: a review's findings: the authenticated cache, "last served at" for rename-over saves, grouped deletes, lazy hydration, thumbnails' plaintext and sizes, libfuse 3.17's soname). **Design only; nothing is built.** Every decision in §0 is a
-recommendation awaiting the maintainer. The threat-model entry in §7 is a draft for the PR that builds F1,
-not an amendment yet (House Rule #2 binds the code change, not this doc).
+**Status:** v0.6, 2026-12-06 (v0.6: **F3 built**, as-built in §12: the mount is writable, through authenticated
+staging, with the conflict rule, grouped deletes to `/Trash` and crash recovery; pinning is not built; the threat
+model's T-C-21 carries §7 (c) and staging under (b); v0.5: **F2 built**, as-built in §11: thumbnails written into the freedesktop cache
+while a folder opens, thumbnailers refused; v0.4: **F1 built**, as-built in §10: the read-only mount behind Control's
+Settings switch, the authenticated cache, invalidation, crash recovery; the threat model's T-C-21 carries §7 (a) and (b);
+v0.3: **F0 done**, findings in §9; v0.2: a review's findings: the authenticated cache, "last served at" for
+rename-over saves, grouped deletes, lazy hydration, thumbnails' plaintext and sizes, libfuse 3.17's soname).
+**F4 is design only**, and so is F3's pinning (§12.5).
 
 **Scope:** how Tenshu Drive's realm shows up in Nautilus (GNOME Files) and the other Linux file managers, so
 that any program can open, save, rename and delete realm files the way Finder and File Explorer already can.
@@ -16,7 +21,7 @@ Control), §13 (packaging); [`threat-model.md`](../sync/threat-model.md) A14, A2
 
 **How to read the evidence.** *Read*: taken from the cited file at `d22bd798e`. *External*: general knowledge of
 Linux, libfuse and GNOME, not checked against a source for this doc. *Not verified*: an inference that a spike
-must measure; each names the phase that does. Nothing here is *Measured*.
+must measure; each names the phase that does. *Measured*: seen in F0 on the Ubuntu 24.04 VM (§9).
 
 ---
 
@@ -85,8 +90,8 @@ registered under Drive's name (folder icon, sidebar bookmark, §5.2) because tha
 ### 3.2 Where it mounts
 
 `~/Tenshu Drive`, created by Control if absent. Not under `/media` or `/run/media`, which are for removable
-volumes. ⚠ GLib's unix-mount code shows a non-hidden mount inside `$HOME` as a volume (*External*), so expect it
-under *Other Locations* with an eject button; a hidden mount path avoids that (§8 Q1). Ejecting must read as the user switching the integration
+volumes. ⚠ GLib's unix-mount code shows a non-hidden mount inside `$HOME` as a volume: *Measured* (§9.4), the
+UDisks2 volume monitor lists it and Nautilus' sidebar shows it with an eject button; a hidden mount path avoids that (§8 Q1). Ejecting must read as the user switching the integration
 off for this session, not as a crash to recover from by remounting at once.
 
 Mounted **without `allow_other`**, so only this user's processes see it, and root does not either
@@ -118,8 +123,9 @@ it (*External*).
 ### 3.5 The cache
 
 A directory in Control's private data (`DesktopAppPaths`, mode `0700`), holding each downloaded file by
-`contentId`, whole or in part, with an LRU budget (default to be decided at F1; Windows has none because the
-user frees space by hand). *Keep on this device* pins a file or folder out of eviction.
+content identity, whole or in part, with an LRU budget (5 GiB, or a quarter of the free space where that is less,
+§8 Q3; Windows has none because the user frees space by hand). *Keep on this device* pins a file or folder out of
+eviction (F3). As built in F1: §10.2.
 
 ⚠⚠ **The cache and the staging files are encrypted and authenticated** (AES-GCM per chunk, the chunk's index and
 the file's `contentId` or staging id as associated data), with a key wrapped by the A21 wrapping key Control
@@ -156,7 +162,7 @@ A FUSE file system sees every write as it happens, so the Windows folder-scan ma
 over the original. By then the target holds whatever the realm holds now, so checking against it would always
 pass and silently overwrite a change made on another device meanwhile. Windows needed `ExplorerJournal` for the
 same reason. So Control records, per path, the realm version it last served there (on `open` or on the first
-`read`), keeps that record across restarts in the cache, and checks every replace against it. ⚠ `replaceFile` has
+`read`), keeps that record across restarts in the cache (as built: in staging, §12.2), and checks every replace against it. ⚠ `replaceFile` has
 no expected-version precondition (*Read*, `ExplorerSyncRoot.kt` around line 656), so a window remains between the
 check and the write, as on Windows.
 
@@ -188,18 +194,26 @@ Nautilus watches folders through inotify, which does not see changes inside FUSE
 system itself (*External*); `notify_delete` may raise an inotify delete event (*Not verified*, X1), which would
 cover removals. Otherwise an open Nautilus window may show a stale listing until it is refreshed. GIO falls
 back to polling for some file system types, not necessarily for FUSE ones (*Not verified*, X1). This is a known
-limit of every FUSE client and is noted, not solved.
+limit of every FUSE client and is noted, not solved. ⚠ *Measured* (§10.3): `notify_delete` does **not** refresh
+an open Nautilus 46 window; F5 does, and a window opened afterwards is right.
 
 ### 3.8 Start, stop and crash
 
-- **Start**: when the switch is on and the realm is open. If `~/Tenshu Drive` is already a dead mount (a previous
-  Control crashed), unmount it lazily first (`fusermount3 -uz`).
+- **Start**: when the switch is on and the realm is open. Control reads the mount point's state from
+  `/proc/self/mounts` and the directory (`LinuxFuseMount.inspect`, §9.6): a dead mount of ours (a previous Control
+  crashed) is unmounted lazily first (`fusermount3 -uz`); a live one of ours, another file system's mount, or a
+  non-empty directory is refused, and said so in the status. As built (§10.4): the switch **stays on** through a
+  refusal, the status names the reason, and the start is retried every 30 s, because each reason is the user's to
+  clear.
+- **Eject** (the sidebar button, or `fusermount3 -u`): the user switching it off for this session. Nothing remounts
+  until Control's next start, or until the switch is turned off and on.
 - **Stop**: on quit, on switch-off, on logout. Open files with unsaved staging are uploaded first, with a bound on
   the wait; anything left stays in staging and is uploaded at the next start (as Windows' journal does).
-- **Crash**: a dead mount reports *Transport endpoint is not connected* until the next start. libfuse's
-  `-o auto_unmount` makes `fusermount3` unmount it when Control dies, which leaves the bare directory underneath
-  instead, where a program may then write files that are never uploaded (next bullet). A trade-off to decide in F1:
-  this doc leans to `auto_unmount`, because an error in every program is worse than an empty folder.
+- **Crash**: a dead mount reports *Transport endpoint is not connected* until the next start (*Measured*, §9.6).
+  libfuse's `-o auto_unmount` should make `fusermount3` unmount it when Control dies, but ⚠ **on libfuse 3.14 it
+  did not**, in four set-ups (§9.6), so the trade-off v0.2 left to F1 is settled by measurement for now: the dead
+  mount stays until Control's next start clears it. That is also the safer side: nothing can be written into the
+  bare directory while a dead mount covers it. F1 retries `auto_unmount` on 3.17 before relying on either.
 - ⚠ The empty folder under the mount point is an ordinary user directory while nothing is mounted. Files a program
   writes there are hidden by the next mount, and **never uploaded** (§7, (b)). Control notices a non-empty mount
   point at start and says so in its status, rather than mounting silently over the user's files.
@@ -228,7 +242,9 @@ the CfAPI lesson (Windows §7.5) applies unchanged.
 
 `tenshu-control` gains `Depends: fuse3` and the library: `libfuse3-3` on Ubuntu 24.04. ⚠ libfuse 3.17 changed
 the soname to `libfuse3.so.4` (package `libfuse3-4`) and versioned `fuse_session_new`, so 26.04 is likely to need
-`libfuse3-4 | libfuse3-3`, and the binding must load either soname and call the right symbol (*Not verified*, F0).
+`libfuse3-4 | libfuse3-3`, and the binding must load either soname and call the right symbol. ⚠ F0 measured only
+3.14 (`libfuse3.so.3`, §9.1); `LinuxFuse` tries `.so.3` then `.so.4` but calls the unversioned symbol, so 3.17 is
+**unverified** and F1's gate on 26.04.
 `fusermount3` is the setuid helper that lets a user mount. No change to D4's install layout: nothing new is setuid
 of ours.
 
@@ -263,7 +279,11 @@ Nautilus, Dolphin, Thunar, Nemo, the GTK and KDE file pickers, and the terminal.
   sidebar, which is the Linux answer to Explorer's navigation-pane entry. Written on switch-on, removed on
   switch-off, leaving other bookmarks alone.
 - The folder's icon: GIO's `metadata::custom-icon` on the mount point (*Not verified* that it shows on a mount
-  point rather than the folder under it).
+  point rather than the folder under it; F1).
+- Without the bookmark the mount already shows in the sidebar, as a volume named by `fsname`, truncated to
+  *Tenshu Dr…* at the default width (*Measured*, §9.4). The bookmark and the volume entry would then both show.
+  **Decided in F1: no bookmark.** The volume entry is the sidebar entry, and its eject button is the session's
+  off switch (§3.8, §10.4).
 
 ### 5.3 Thumbnails
 
@@ -275,28 +295,38 @@ both needed:
   (128 and 256 px) when a folder is listed, and `x-large` and `xx-large` (512, 1024) upscaled from `large`, because
   Nautilus asks for those at high zoom and on HiDPI, and a miss runs a thumbnailer. ⚠ **Never `File.Preview`**, as
   on every other platform.
+- ⚠⚠ **Measured** (§9.5): opening a folder of 13 photos had `gdk-pixbuf-thumbnailer` read **every byte of every
+  one** (53,442,869 bytes, exactly the folder), and write only `x-large`, the size Nautilus' default zoom asks
+  for on that display. A second visit with the cache warm read nothing through the thumbnailer. So the cache works
+  as a defence, and the `x-large` entries are not optional.
+- ⚠ Nautilus itself reads the **first 32 KiB** of each file on **every** visit, cache or not, to sniff its type
+  (§9.5). For an online-only folder that is one ranged fetch per file per visit. F1 serves file heads from the
+  cache (or sets `keep_cache` so the kernel's page cache answers the second visit), and measures which.
 - **A file with no stored thumbnail gets a `fail/` entry**, the specification's way of saying a thumbnail was tried
   and cannot be made, so the thumbnailer is never run on it.
 - Reporting the mount as remote would let Nautilus' default *thumbnails for local files only* skip it, but GLib
   decides that from a fixed list of mount types (`fuse.sshfs` and the like), so a mount of our own type is very
   likely local (*External*). The cache and the `fail/` entries carry it alone. X2's gate is that a folder of
   online-only photos stays online-only when opened.
+- As built (§11): written while the folder's open is held, so they are there when GLib looks; a thumbnailer is
+  refused the file (`EACCES`), so no race can download a photo to draw it.
 - ⚠ Those thumbnails are plaintext in a user folder and outlive the mount; Control deletes the ones it wrote when
   the switch goes off (§7 (a)).
 
 ### 5.4 Trash
 
 *Move to Trash* in Nautilus, on a file system other than the home one, tries to create `.Trash-<uid>` at the mount's
-top (*External*, the freedesktop trash specification). Control refuses that `mkdir`. GIO then reports trash as not
-supported and Nautilus asks whether to delete the file permanently (*Not verified*, X3). Saying yes is an `unlink`,
+top (*External*, the freedesktop trash specification). Control refuses that `mkdir`: on the read-only F0 mount
+`gio trash` failed with *Unable to find or create trash directory …/.Trash-501* (*Measured*, §9.7). Nautilus
+then asks whether to delete the file permanently (*Not verified* that its dialog says so on this error; F3). Saying yes is an `unlink`,
 which Control turns into a move to the realm's `/Trash` (D-X3-1). So the wording overstates the loss, as Windows'
 own dialog does for an online-only file, and the realm's `/Trash` is the safety net. The F4 extension can do better
 only by replacing the menu item, which Nautilus extensions cannot (*Not verified*).
 
 ### 5.5 Indexers
 
-GNOME's localsearch indexes the home folder **non-recursively** by default, plus the XDG folders (*External*), so
-it lists the mount's top level and goes no deeper. It reads names and metadata, which §3.4 serves without a
+GNOME's localsearch indexes the home folder **non-recursively** by default, plus the XDG folders, so it lists the
+mount's top level and goes no deeper: *Measured* (§9.7), it recorded `~/Tenshu Drive` itself and opened no file. It reads names and metadata, which §3.4 serves without a
 download. A user who adds the mount to its locations would have it extract text from every file, downloading the
 realm. Control serves a **synthetic** `.trackerignore` at the mount's top: an entry of the file system only, never
 a realm file, never uploaded (*Not verified* that localsearch still honours it). F1 measures what an indexer walk
@@ -322,10 +352,10 @@ threat-model change of its own, made in F4. Dolphin needs a separate KIO plugin,
 
 | Phase | Content | Gate |
 |---|---|---|
-| **F0** | Spike: mount from the JVM over FFM, one read-only file served from the content stream; answer §8's unknowns that need a machine. | A file in a realm opens in a text editor on the Ubuntu VM, and `cmp` matches the bytes; this doc's *Not verified* marks that F0 answers are replaced. |
-| **F1** | Read path: the tree from the realm listing, ranged reads into the authenticated cache (§3.5), invalidation on change, start/stop/crash recovery, the switch, the bookmark. Threat-model amendment (§7 (a), (b)). | A realm browses in Nautilus; open downloads only what is read; a change on another device appears after refresh; `kill -9` of Control and a restart leave a working mount. |
-| **F2** | Thumbnails into the freedesktop cache (§5.3). | A folder of 200 online-only photos shows thumbnails and the cache holds no photo's bytes afterwards. |
-| **F3** | Write path (§3.6), Trash (§5.4), pinning by Drive's UI and xattr. Threat-model amendment (§7 (c)). | Create, edit (LibreOffice and gedit saves), rename, delete round-trip to another device; a concurrent edit makes a conflict copy. |
+| **F0** ✅ | Spike: mount from the JVM over FFM, one read-only file served from the content stream; answer §8's unknowns that need a machine. | A file in a realm opens in a text editor on the Ubuntu VM, and `cmp` matches the bytes; this doc's *Not verified* marks that F0 answers are replaced. **Met** (§9). |
+| **F1** ✅ | Read path: the tree from the realm listing, ranged reads into the authenticated cache (§3.5), invalidation on change, start/stop/crash recovery, the switch, the bookmark. Threat-model amendment (§7 (a), (b)). | A realm browses in Nautilus; open downloads only what is read; a change on another device appears after refresh; `kill -9` of Control and a restart leave a working mount. **Met** (§10), on arm64 and libfuse 3.14; no bookmark (§5.2). |
+| **F2** ✅ | Thumbnails into the freedesktop cache (§5.3). | A folder of 200 online-only photos shows thumbnails and the cache holds no photo's bytes afterwards. **Met** (§11), with the stills local; a pull of stills from the relay was not measured (§11.4). |
+| **F3** ✅ | Write path (§3.6), Trash (§5.4), pinning by Drive's UI and xattr. Threat-model amendment (§7 (c)). | Create, edit (LibreOffice and gedit saves), rename, delete round-trip to another device; a concurrent edit makes a conflict copy. **Met** (§12) for everything but pinning (not built, §12.5), with the round-trip seen reaching the relay, not pulled on a second device (§12.4). |
 | **F4** | Nautilus extension (§5.6), with its gate arm and threat-model change. | Emblems and the two menu items, with a test that an unattested peer gets no bytes. |
 
 F0 can run now. F1 onwards needs L3 (an installed, resident Control) and L5's autostart, because the mount needs
@@ -333,14 +363,17 @@ Control running, as Windows X1 needed W2 and W3.
 
 ---
 
-## 7. Security posture (draft for F1 and F3)
+## 7. Security posture (amended through F3)
 
 A draft amendment to **T-C-21**, generalising it from *Windows Explorer integration* to *the desktop file-manager
 integrations*, with a Linux paragraph. Actors: AD3 (same-user process). Applies only while the switch is on.
+(a) and (b) are in [`threat-model.md`](../sync/threat-model.md) under T-C-21 as of F1 (the *Linux file manager
+sub-amendment*), and (c) and staging under (b) since F3 (§12).
 
 - **(a) Any same-user process can have Control decrypt any realm file**, by opening it under `~/Tenshu Drive`. As on
-  Windows, this path does not pass the A14 gate; the kernel tells Control the opener's pid (`fuse_req_ctx`), which
-  Control may log and does not check. **Different from Windows:** downloaded copies live in Control's private
+  Windows, this path does not pass the A14 gate; the kernel tells Control the opener (`fuse_req_ctx`), which
+  Control may log and does not check. ⚠ Its `pid` is the opening **thread**'s id; the process is the `Tgid` in
+  `/proc/<pid>/status` (*Measured*, §9.3), so a log keyed on it names threads that `ps` does not list. **Different from Windows:** downloaded copies live in Control's private
   cache, encrypted (§3.5), not in the folder, so with Control stopped (or the switch off) nothing of the realm's
   content is readable through the mount point or from the cache, short of taking the wrapping key from an unlocked
   keyring (T-C-17, Linux). ⚠ **Thumbnails are the exception**: the ones Control writes into
@@ -372,14 +405,331 @@ Rule #1).
 
 - **Q1.** Mount point name and place: `~/Tenshu Drive` (visible, like `~/Dropbox`, found from a terminal, but shown
   as an ejectable volume and walked by backups) or a hidden one (`~/.local/share/tenshu/drive`, reached through the
-  sidebar bookmark, no eject button, skipped by more backup tools). This doc leans to the visible one; F1 should
-  look at both in Nautilus before deciding.
+  sidebar bookmark, no eject button, skipped by more backup tools). **Decided in F1: `~/Tenshu Drive`, no
+  bookmark** (§5.2). `TENSHU_DRIVE_MOUNT` overrides it, for a second Control on one machine.
 - **Q2.** What §3.5's authenticated cache costs in read throughput. It is required for §7 (b) either way; the
-  question is only whether it needs optimising.
+  question is only whether it needs optimising. **Measured in F1** (§10.2): 20 MB from the cache in 303 ms, from
+  the network in 824 ms; 1249 ms from the cache before the decrypted chunks were kept in memory.
 - **Q3.** Cache budget: a fixed default (e.g. 10 GiB), a share of free space, or none (Windows: none, the user
-  frees by hand).
+  frees by hand). **Decided in F1:** 5 GiB, or a quarter of the free space where that is less, never under 64 MiB.
 - **Q4.** Whether shared realms (folder sharing, `drive-shared-realm-file-model.md`) appear under the mount, as
   placements, or only the default file system's realm, as Windows shows. Windows' answer (only the default realm)
   is the recommended start.
 - **Q5.** KDE. The mount works in Dolphin from F1; emblems there are a KIO overlay plugin, a separate phase not
   listed above.
+
+---
+
+## 9. F0 findings
+
+Measured 2026-12-06 on the Lima VM: Ubuntu 24.04 arm64, GNOME on Wayland, Nautilus 46.4, `fuse3` and `libfuse3-3`
+3.14.0, JDK 25. Control ran from source against the local stack, with a realm of 15 seeded files (a 20 MB one
+among them, and a folder of 13 photos).
+
+What was built: `LinuxFuse.kt` in `:linux-helpers` (the low-level libfuse3 session over FFM: lookup, getattr,
+open, read, release, opendir, readdir, releasedir, the three invalidation calls, and mount-point inspection), its
+tests (`LinuxFuseTest`, run in the VM: 96 tests in the module, 0 failures), and `LinuxDriveMount` in
+`:control-shared`, a spike mount of the default realm that Control starts only when `TENSHU_DRIVE_MOUNT` names a
+mount point. It is read-only and serves no thumbnails; F1 replaces it.
+
+### 9.1 The binding
+
+- The own binding is about 600 lines of Kotlin, well inside §4.1's "more than about a week, jfuse instead"
+  threshold, so jfuse is not needed.
+- Struct layouts, read with a C probe against the 3.14 headers on aarch64: `struct stat` is 128 bytes (dev 0, ino 8,
+  mode 16, nlink 20 as u32, uid 24, gid 28, size 48, blksize 56 as i32, blocks 64, atim 72, mtim 88, ctim 104);
+  `fuse_entry_param` puts the attributes at 16 and the two timeouts after them; `fuse_file_info` is 40 bytes with
+  `flags` at 0 and `fh` at 16; `fuse_ctx` has uid 0, gid 4, pid 8; the operations table is 352 bytes.
+- ⚠ The **x86-64** `stat` layout in `LinuxFuse.kt` (144 bytes, nlink 16 as u64, mode 24) is from the kernel ABI,
+  **not measured**. F1's gate includes a run on an x86-64 machine before shipping there.
+- Reads are answered asynchronously: the upcall keeps the request and returns, and `fuse_reply_buf` is called
+  from Control's IO scope. The single-threaded `fuse_session_loop` was enough for the spike; §4.1's
+  `fuse_session_loop_mt` is for F1, when slow ranged fetches must not hold up lookups.
+
+### 9.2 Content
+
+- Every seeded file read back through the mount matched its source hash, and so did a 64-byte read from the middle
+  of the 20 MB file. Writes fail with *Read-only file system*.
+- With sync off (the relay refusing), every read was served from the local copy. With sync on, all 15 were served
+  through `SyncService.openContentStream` / `readContentRange` (58 content `GET`s at the relay). The gate's
+  `cmp` is met on both paths.
+
+### 9.3 The caller
+
+`fuse_ctx.pid` is the opening **thread** (55696 for a `cat` whose process was 55690); `/proc/<pid>/status`'s
+`Tgid` gives the process. `FuseCaller.processId()` does that lookup. §7 (a) carries the consequence.
+
+### 9.4 What GIO and Nautilus see
+
+- `gio info -f`: `filesystem::type` *fuse*, `filesystem::remote` FALSE. So §5.3's expectation holds: Nautilus
+  treats the mount as local and thumbnails it.
+- The UDisks2 volume monitor lists the mount, and Nautilus' sidebar shows it under its `fsname` with an eject
+  button (§3.2, §5.2).
+- `statfs` is not implemented, so free space reads as 0; F1 answers it from the cache budget (§8 Q3).
+- The root showed a 1970 modification time, because the spike's root has none. F1 gives the root the newest child's
+  time, or the mount's start time.
+
+### 9.5 Thumbnails
+
+Opening the 13-photo folder for the first time: `gdk-pixbuf-thumbnailer` opened all 13 and read 53,442,869 bytes
+in 415 reads, the folder's exact size, and wrote 13 entries into `~/.cache/thumbnails/x-large` and nothing into
+`normal` or `large`. Nautilus itself read the first 32 KiB of 10 of them. On a second visit the thumbnailer read
+nothing; Nautilus read the same 32 KiB of the same 10 again. §5.3 carries both.
+
+### 9.6 Start, stop and crash
+
+- `kill -9` of Control leaves a dead mount: every access fails with *Transport endpoint is not connected*. A
+  restarted Control found it in `/proc/self/mounts` with our subtype, saw the directory fail to open, unmounted it
+  lazily and mounted again.
+- ⚠ `stat` of a dead mount's root still **succeeds** for a while, answered from the kernel's attribute cache, so
+  liveness is tested by opening the directory, not by `stat`.
+- A file planted in the bare directory made Control refuse to mount (*not empty*), as §3.8 says it must.
+- ⚠ `auto_unmount` did not unmount after `kill -9` with Control under a systemd user unit, under the same with
+  `KillMode=process`, as a plain child JVM, or with no `subtype`. The cause was not isolated (the setuid
+  `fusermount3` helper that should notice the closed `/dev/fuse` descriptor may not be getting it from a JVM).
+  `FuseMountOptions.autoUnmount` stays, off by default.
+- An external `fusermount3 -u` ends the session cleanly. ⚠ Right after mounting it can fail with *EBUSY* for a
+  moment, while the file manager's volume monitor is still looking at the new mount; the tests retry for up to 5 s,
+  and F1's stop must too.
+
+### 9.7 Trash and the indexer
+
+- `gio trash` on the read-only mount: *Unable to find or create trash directory …/.Trash-501*. The dialog
+  Nautilus shows for it is F3's to see, on the writable mount.
+- localsearch, with its default configuration, recorded the mount point as an entry of `$HOME` and opened no file.
+
+### 9.8 Not answered by F0
+
+- Whether `notify_delete` refreshes an open Nautilus window (§3.7): **no** (§10.3).
+- x86-64 layouts (§9.1) and libfuse 3.17's `.so.4` (§4.2): still open after F1 (§10.6).
+- Déjà Dup's behaviour on the mount (§5.5), and the icon on a mount point (§5.2): still open; the icon is moot
+  without a bookmark.
+
+---
+
+## 10. F1 as built
+
+Measured 2026-12-06 on the same VM as §9, Control from source against the local stack, the same 15-file realm.
+
+### 10.1 What was built
+
+- `LinuxDriveMount` (`:control-shared`, desktop): the default realm as a **read-only** mount. The tree, sizes and
+  dates come from the realm listing in memory; the root's time is the mount's start. `statfs` reports the realm's
+  total size and no free space, read-only (`LinuxFuse` gained `statfs`, its measured layout in the code).
+- `LinuxDriveCache`: the authenticated cache (§10.2).
+- `LinuxDriveIntegration`: the switch, the status, the retries and eject (§10.4). Control's Settings shows *Show
+  Drive in the file manager* on Linux when libfuse3 loads; it is off by default (F-D3), and its line says what the
+  mount is doing or why it is not mounted.
+- `LinuxFuse.mount` gained `onEnded(closedByUs)`, so Control can tell an eject from its own stop.
+- The threat-model amendment (§7 (a), (b)).
+
+### 10.2 The cache
+
+- Chunks of 1 MiB, each AES-256-GCM with a fresh 12-byte nonce; associated data is the content identity, the file
+  size and the chunk index, so a chunk copied to another place or file does not open there (`LinuxDriveCacheTest`).
+  A chunk that fails to open, or opens to the wrong length, is deleted and fetched again.
+- The key is 32 random bytes in the device's secret store (`LINUX_DRIVE_CACHE_KEY`, A21), not wrapped by a second
+  key: the secret store is the wrapping. A key made at start means any chunks on disk were made under a lost one,
+  so the cache is deleted first.
+- File and folder names are an HMAC of the identity, so the directory does not list what the user has.
+- **Identity** is the row's content hash, else its content id, else its path and content version, so a change of
+  bytes is a change of identity; a **blank** hash or id counts as none (rows from before content addressing carry
+  an empty id, and "" would be one identity for all of them). ⚠ The content stream is opened by **path**, and the
+  listing can lag the replica, so the open is bracketed by two fresh reads of the row: the same identity on both
+  sides (content ids are minted anew on every overwrite) ties the stream to that content, and its size must match
+  too. A file whose content moved on fails its read and the program opens it again. The bytes themselves are checked by the content stream's
+  own per-chunk integrity gate, not again by the cache.
+- The last 8 decrypted chunks stay in Control's heap: the kernel reads 128 KiB at a time, and decrypting each 1 MiB
+  chunk eight times cost 1249 ms for 20 MB; with them, 303 ms (about 66 MB/s). A cold read of the same file took
+  824 ms and 11 content `GET`s.
+- A 64-byte read from the middle of the 20 MB file cost 2 `GET`s and left one chunk (1,048,605 bytes on disk). All
+  15 files read back with matching hashes; a repeat with the page cache dropped made no `GET`.
+- Switching off deletes the cache; quitting keeps it.
+
+### 10.3 Changes
+
+- A folder made in Drive desktop appeared in the mount within a second (`listing changed: 0 gone, 1 new`).
+- A file deleted in Drive went from the mount, and its cached chunks were dropped (3 cache folders to 2). An
+  identity no row names and no open file holds is dropped.
+- ⚠ An open Nautilus window kept showing the deleted file (still after 10 s); F5 refreshed it. So §3.7's limit is
+  real for removals too.
+
+### 10.4 Start, stop, crash, eject
+
+- After `kill -9` of Control the mount read *Transport endpoint is not connected*; the restarted Control cleared it
+  and mounted again, and the cache survived (the key persisted): the 20 MB file came back with no `GET`.
+- Nautilus shows the mount as the volume *Tenshu Dr…* with an eject button, and draws thumbnails (still by reading
+  the files, F2). Eject ended the session (`onEnded(false)`); Control logged it and did not remount.
+- Off unmounts, deletes the cache, and removes the mount point if it is empty, so no empty *Tenshu Drive* folder
+  is left to look like Drive with nothing in it. Clicked in the VM after an eject: the status line read *Ejected*,
+  off removed the cache and `~/Tenshu Drive`, and on mounted again within seconds (*Shown at …*).
+
+### 10.5 Not built in F1
+
+- The synthetic `.trackerignore` (§5.5): localsearch's default walk does not go below the mount's top (§9.7), so
+  it waits for a measurement that needs it.
+- `keep_cache` for Nautilus' 32 KiB sniffs (§5.3): the first chunk of each sniffed file is in the cache after the
+  first visit, so later visits make no `GET`. F2 measures whether the kernel's page cache is still worth it.
+- `fuse_session_loop_mt` (§9.1): reads are answered off the loop thread, so a slow fetch does not hold up lookups.
+- Shared realms (§8 Q4): only the default realm is mounted, as on Windows.
+- Ranged reads of a file that is only on this machine (not synced yet): the file service reads it whole, so such a
+  file is served only up to 256 MiB, and a larger one fails its reads until it has synced.
+
+### 10.6 Not verified in F1
+
+- **x86-64** (§9.1's `stat` layout, and `statvfs`) and **libfuse 3.17** (`.so.4`): F1 ran only on arm64 with 3.14.
+  Both are a gate before the switch ships on those machines.
+- Déjà Dup on the mount (§5.5).
+
+---
+
+## 11. F2 as built
+
+Measured 2026-12-06 on the same VM, with 200 generated 3000×2000 JPEGs uploaded through Control (so their still
+classes were minted on this device and are local).
+
+### 11.1 What was built
+
+- `LinuxThumbnails` (`:control-shared`, desktop): writes `normal`, `large`, `x-large` and `xx-large` entries from the
+  stored `LARGE` class (256 px, `LIST` where there is no `LARGE`), scaled down only where a size is smaller, PNG with
+  `Thumb::URI`, `Thumb::MTime` and `Thumb::Size`, mode `0600`, written to a temporary name and renamed. A file with no
+  still gets a failed entry in GNOME's `fail/gnome-thumbnail-factory`, marked as Control's, and is asked again after an
+  hour (a still can arrive after its file). The URI is spelled as GLib
+  spells it (`g_filename_to_uri`, measured: `A-Z a-z 0-9 !$&'()*+,-.:=@_~ /` stay, every other byte is `%XX`).
+- `LinuxFuse`: `FuseFileSystem.listingOpened` lets a directory open wait, off the loop thread, for at most
+  `LISTING_WAIT_MILLIS` (5 s); the listing is still the one taken when the open arrived.
+- `LinuxDriveMount`: opening a folder writes the entries of its photos, videos and PDFs that are not current, 8 stills
+  at a time, and holds the open until they are written. A file settled this run is not looked at again until its
+  version changes. A file that leaves the realm or changes loses its entries, and so, at the next start, does one that
+  left while Control was not running; a file that changes while its still is being fetched does not get them back.
+- A thumbnailer is refused the file (`EACCES`). ⚠ It is recognised by its **program name** from
+  `/proc/<pid>/cmdline`: `/proc/<pid>/comm` is cut to 15 characters (`gdk-pixbuf-thum`, `totem-video-thu`, measured),
+  which the first build matched against and missed.
+- Switching off, and Control starting with the switch off, deletes every entry whose URI is under the mount, whoever
+  wrote it.
+
+### 11.2 The gate
+
+- First visit of the 200-photo folder in Nautilus: every photo drew its thumbnail at once, Nautilus **opened no file**
+  (not even its 32 KiB type sniff, §5.3), there were 0 content `GET`s, and the mount's cache did not grow. Control wrote
+  800 entries in 0.4 s.
+- A cold listing (no entries at all) answered in 342 ms; after a restart, with every entry current, 82 ms; a repeat,
+  3 ms.
+
+### 11.3 The race guard
+
+- `gdk-pixbuf-thumbnailer` run by hand on a mount file: *Permission denied*, and Control logged the refusal.
+- With one photo's entries deleted while Control still counted it as done, Nautilus ran the thumbnailer in its sandbox:
+  refused, and GNOME wrote a failed entry. Control's next settling of that file wrote the real entries and deleted
+  GNOME's failed one (a failed entry Control did not mark is never taken as settled).
+- Switching off deleted 813 entries, including 13 the system thumbnailer had written in F0.
+
+### 11.4 Not verified in F2
+
+- **Stills that must be pulled from the relay** (a realm filled from another device): every still was local. Each
+  missing still is one small pull, the same path Finder's and Explorer's thumbnails take; past the 5 s hold the folder
+  shows generic icons for the rest until it is opened again, and still downloads no original.
+- Videos and PDFs: built on the same stored classes, not opened in Nautilus.
+- GTK's file chooser and other file managers (Dolphin, Thunar): they read the same cache, not checked.
+- ⚠ Any program that lists a folder of photos, `ls` included, has their stills fetched. On a metered connection that is
+  small per file but not nothing; nothing distinguishes a file manager from `ls`.
+
+---
+
+## 12. F3 as built
+
+Measured 2026-12-06 on the same VM (Ubuntu 24.04, libfuse 3.14, GLib 2.80, LibreOffice Writer from the Ubuntu archive), against the local stack.
+
+### 12.1 What was built
+
+- `LinuxFuse`: the change upcalls (`create`, `write`, `setattr`, `mkdir`, `unlink`, `rmdir`, `rename`, `flush`, `fsync`;
+  `symlink` and `link` answer `EPERM`), each answered through a `FuseReply` from any thread, with libfuse's write buffer
+  and `fuse_file_info` copied before the upcall returns. `FuseMountOptions.readOnly` (default on) keeps F1's `ro` mount;
+  off, files are `0644` and folders `0755`. `RENAME_EXCHANGE` is refused (`EINVAL`), `RENAME_NOREPLACE` honoured.
+- `LinuxDriveStaging` (`:control-shared`, desktop): a written file's new bytes in 1 MiB chunks under the staging key,
+  sealed with a record once its last writer closes it (§12.2, §7 (b)).
+- `LinuxDriveMount` takes the writes:
+  - **Open for write** fetches nothing; the first write that keeps old bytes copies the file into staging whole (from
+    the cache, else the content stream). `O_TRUNC`, or a truncate to 0, starts empty.
+  - **The upload** goes 1 s after the last writer closes: `uploadFile` where the realm has nothing, `replaceFile` where
+    it still holds the version last served at that path, else a conflict copy `name (conflict, <hostname>).ext` beside
+    it, while the path keeps the realm's version. A truncate by name (`truncate -s`), with nothing open, is a change of
+    its own and goes the same way.
+  - **Temp names** (`LinuxDriveWrites.isTemporary`: Windows' list plus `.goutputstream-*`, `.#*`, `*~`, Vim's `.*.sw?`)
+    are never uploaded; renamed to a real name they are, and a rename over an existing file is checked against what
+    was last served at the **target** (§3.6). A file only this mount has is dropped from staging when deleted.
+  - **Renames, folders and deletes** go to the realm when they happen, one realm write at a time in the order they
+    came. A delete outside `/Trash` is held until the mount has been quiet for 3 s (at most a minute from the first),
+    then moved to `/Trash/<contentId>-<name>`; a folder removed in that time moves whole, an empty one too (the
+    listing lags, so "empty" is not proof). A held delete under a folder that is renamed follows the folder.
+    Inside `/Trash` a delete is for good.
+  - Each such change is laid over every listing as a patch until a listing shows it (2 min at most), because the
+    listing lags the replica. ⚠⚠ A folder move's patch carries the moved rows and is laid down **before** the realm
+    move: a listing during the move held the folder at neither path, and one arriving before the inodes were carried
+    gave the new path a fresh inode while the kernel held the old one (measured: the renamed folder read as missing,
+    then as *Not a directory*).
+  - ⚠⚠ No kernel notification is sent while a change the kernel asked for is unanswered, nor under the tree lock or
+    the realm-write lock: the kernel holds the folder's lock across `unlink` and `rename`, and a notification about
+    that folder waits for the same lock.
+  - `statfs` reports the staging volume's free space (F1's 0 free would make file managers refuse every copy).
+  - `.Trash` and `.Trash-<uid>` are refused at the top (`EPERM`, §5.4).
+- `LinuxDriveIntegration` mounts writable with staging at `drive-mount-staging`, next to the cache. Switching off
+  deletes the cache, **not** staging: an edit not uploaded yet waits there, encrypted, for the next start.
+- ⚠ **The write limit is a third of Control's heap**, not 2 GiB (§3.6): the upload holds the whole file in the heap,
+  so a file past `min(2 GiB, heap / 3)` fails its crossing write with `EFBIG`, and one already larger cannot be opened
+  for writing unless emptied. With a 3 GiB heap (the JVM default on the VM), that is 1 GiB.
+
+### 12.2 Staging and "last served at"
+
+- Chunks as the cache's, keyed by a random id per staged file; Control remembers each chunk's GCM tag, so a chunk
+  swapped for another (an older one of the same file included) or removed fails before upload
+  (`LinuxDriveStagingTest`). A record names the path, the version the edit was made from and the size, and lets the
+  next start upload it under the conflict rule. A file still open when Control stops is not sealed, and goes.
+- The version served at each path (20,000 paths, most recent kept) is one sealed file in staging, saved 5 s after a
+  change and at stop. A read open records it; an upload through the mount records its own result. A write open does
+  **not**, so `O_TRUNC` over a file another device changed meanwhile still meets the check.
+- Where nothing was ever served at a path (a `cp` over a file never opened, an rsync), the check is against the
+  version the path held when the edit began: a blind overwrite is what the user asked for.
+- ⚠⚠ **What the check does not cover.** "Last served" is per path, not per program: an editor reads v1, another device
+  makes v2, anything else (a preview, an indexer) reads the file, and the editor's save replaces v2. Two moves skip it
+  outright and send the realm's version to `/Trash` instead: renaming a file that is already in the realm over another (an
+  editor whose temp name is not on the temp list, uploaded before its rename), and a delete then create of the same
+  name. Windows has the same limits (its journal is per path too); the Trash is the net.
+- After a conflict copy, an edit that began during that upload has no version of its own and becomes a conflict copy
+  too. A write open of a file sealed at its last close unseals it, so a crash mid-write drops that edit rather than
+  leaving a record whose chunks changed.
+
+### 12.3 The gate
+
+- **gedit's save**, by the GLib call it makes (`gio save`: a `.goutputstream-*` temp, written, synced, renamed over):
+  only the target was uploaded, the temp never; `cat` showed the new text.
+- **LibreOffice** (`soffice --headless --convert-to odt`, twice over the same name): it writes `lu*.tmp`, holds a
+  `.~lock.lo.odt#`, and renames the temp over the document. Only `lo.odt` was uploaded, both times, and read back with
+  the second text; the temp and the lock were dropped from staging, never uploaded.
+- **Create, append, `cp`, `mv`, nested `mkdir`**: each reached the realm, and read back from the realm after a restart.
+- **Conflict**: a file read at v1, then replaced in the realm by bytes this mount never served, then saved over by the
+  editor: the edit became `note (conflict, lima-tenshu-linux).txt`, and `note.txt` kept the realm's.
+- **Deletes**: `rm` moved the file to `/Trash/<contentId>-renamed.txt`; `rm -r sub` (four unlinks and rmdirs) moved
+  `sub` to `/Trash` **whole**, as one folder.
+- **Crash**: `kill -9` of Control 0.4 s after a save, with another file held open mid-write. At the next start the
+  saved file uploaded (*"was written before Control stopped; uploading it"*); the open one was dropped as never
+  completed.
+- **Refusals**: `ln -s` *Operation not permitted*; `mkdir ~/Tenshu Drive/.Trash-501` *Operation not permitted*; a
+  `pwrite` at 5 GiB *File too large*.
+- **Sizes**: `cp -r` of 50 photos (65 MB) returned in 1.2 s, uploads following; a 60 MB `cp` in 0.7 s, `cmp` equal; an
+  append to a photo with no local copy hydrated it and uploaded 4 bytes more.
+- The relay saw the edits leave the device: 24 content `PUT`s, 73 pushes and 9 tombstone pushes over the run.
+
+### 12.4 Not verified in F3
+
+- **Another device pulling the edits**: the relay received them (§12.3), but no second device was paired to read them back.
+- **Nautilus' own UI**: its *Move to Trash* dialog after the refused `.Trash-<uid>` (§5.4), drag and drop, and its
+  *New Folder* naming; and gedit and LibreOffice as GUI programs rather than the calls they make.
+- A concurrent edit made **on another device** while the file was open here (the conflict was made through the mount,
+  §12.3); the rule only compares versions, so the source should not matter.
+- `fallocate` and `copy_file_range`, which this mount leaves to the kernel's fallbacks.
+
+### 12.5 Not built
+
+- **Pinning** (keep on this device, by Drive's UI and `user.tenshu.pinned=1`): left for a later phase. The cache's LRU
+  is the only residency today.

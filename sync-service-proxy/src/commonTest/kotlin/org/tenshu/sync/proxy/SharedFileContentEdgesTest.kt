@@ -57,12 +57,12 @@ class SharedFileContentEdgesTest {
             storageDelegate = InMemorySecureStorageDelegate(),
         ).apply { initialize("mock phrase") }
         observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
-        proxy.executionContext.proxy.observerRegistry.add(observer)
+        proxy.sessionContext.proxy.observerRegistry.add(observer)
     }
 
     private fun row(fileId: String, contentId: String, parent: String = "root", isFolder: Boolean = false) =
@@ -71,11 +71,11 @@ class SharedFileContentEdgesTest {
             composite = SharedFile.create(proxy.tContext, realm, fileId, parent, "$fileId.bin", isFolder, contentId),
         )
 
-    private fun reclaim(state: String) = proxy.executionContext.saveData(RealmReclaim.create(proxy.tContext, realm, state))
+    private fun reclaim(state: String) = proxy.sessionContext.saveData(RealmReclaim.create(proxy.tContext, realm, state))
 
     private fun <T> array(relationId: String, type: String): List<T> =
         @Suppress("UNCHECKED_CAST")
-        (proxy.executionContext.database.getArrayData(
+        (proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(context = proxy.tContext, type = type, relationId = relationId),
                 isEntity = false,
@@ -87,13 +87,13 @@ class SharedFileContentEdgesTest {
 
     /** The edges of every queued block that carries a shared file, in queue order. */
     private fun sharedFileEdges() = array<SyncBlock>(SyncService.Collections.PENDING_BLOCKS, SyncBlock.ID)
-        .map { PendingBlockEdgeStore(proxy.executionContext).edgesOf(it.blockId.get()) }
+        .map { PendingBlockEdgeStore(proxy.sessionContext).edgesOf(it.blockId.get()) }
         .filter { edges -> edges.any { it.propertyId == SharedFile.DATA_PROPERTY_ID } }
 
     @Test
     fun anOffRealm_pushesNoEdge_andMayBatch() = runTest {
         observer.openSyncLane("lane")
-        proxy.executionContext.saveData(row("a", "cid-1"), WriteOrigin.USER, syncLaneId = "lane")
+        proxy.sessionContext.saveData(row("a", "cid-1"), WriteOrigin.USER, syncLaneId = "lane")
         observer.awaitEmitIdle()
 
         assertTrue(sharedFileEdges().isEmpty(), "no edge before the realm reclaims")
@@ -105,7 +105,7 @@ class SharedFileContentEdgesTest {
     fun aReclaimingRealm_pushesTheRowsContent_standalone() = runTest {
         reclaim(RealmReclaim.State.WRITING)
         observer.openSyncLane("lane")
-        proxy.executionContext.saveData(row("a", "cid-1"), WriteOrigin.USER, syncLaneId = "lane")
+        proxy.sessionContext.saveData(row("a", "cid-1"), WriteOrigin.USER, syncLaneId = "lane")
         observer.awaitEmitIdle()
 
         assertTrue(journal().isEmpty(), "⚠⚠ a row with an edge needs a holder, so it may not batch")
@@ -118,7 +118,7 @@ class SharedFileContentEdgesTest {
     @Test
     fun aDeletedRowWithItsContentCleared_pushesNone() = runTest {
         reclaim(RealmReclaim.State.COMPLETE)
-        proxy.executionContext.saveData(row("a", "", parent = SharedFile.REMOVED_PARENT))
+        proxy.sessionContext.saveData(row("a", "", parent = SharedFile.REMOVED_PARENT))
         observer.awaitEmitIdle()
 
         val edge = sharedFileEdges().single().single()
@@ -128,7 +128,7 @@ class SharedFileContentEdgesTest {
     @Test
     fun aFolder_pushesNothing() = runTest {
         reclaim(RealmReclaim.State.COMPLETE)
-        proxy.executionContext.saveData(row("f", "", isFolder = true))
+        proxy.sessionContext.saveData(row("f", "", isFolder = true))
         observer.awaitEmitIdle()
 
         assertTrue(sharedFileEdges().isEmpty())
@@ -136,7 +136,7 @@ class SharedFileContentEdgesTest {
 
     @Test
     fun theMarker_neverMovesBack() {
-        val reclaims = RealmReclaims(proxy.executionContext)
+        val reclaims = RealmReclaims(proxy.sessionContext)
         assertEquals(RealmReclaim.State.OFF, reclaims.stateOf(realm), "absent reads as OFF")
         assertTrue(reclaims.advance(realm, RealmReclaim.State.COMPLETE))
         assertFalse(reclaims.advance(realm, RealmReclaim.State.WRITING), "a device behind cannot write an earlier state")
@@ -145,8 +145,8 @@ class SharedFileContentEdgesTest {
         val merger = RealmReclaimMerger()
         val complete = RealmReclaim.create(proxy.tContext, realm, RealmReclaim.State.COMPLETE)
         val off = RealmReclaim.create(proxy.tContext, realm, RealmReclaim.State.OFF)
-        assertEquals(complete, merger.merge(proxy.executionContext, existing = complete, incoming = off))
-        assertEquals(complete, merger.merge(proxy.executionContext, existing = off, incoming = complete))
+        assertEquals(complete, merger.merge(proxy.sessionContext, existing = complete, incoming = off))
+        assertEquals(complete, merger.merge(proxy.sessionContext, existing = off, incoming = complete))
     }
 
     /**
@@ -167,7 +167,7 @@ class SharedFileContentEdgesTest {
                 registerConfig(fileServiceCommonModule)
             },
         )
-        val parser = BinaryParser(old.executionContext.schemaProvider, old.tContext.dataFactory())
+        val parser = BinaryParser(old.sessionContext.schemaProvider, old.tContext.dataFactory())
         val parsed = parser.parse<Data>(bytes) as SharedFile
         assertEquals(SharedFile.REMOVED_PARENT, parsed.parentFileId.get())
         assertEquals("", parsed.contentId.get())

@@ -190,7 +190,7 @@ class HealthImportTest {
             coroutineScope = scope,
             implementationFactoryOverride = { id, proxy -> healthServiceProxyImplementationFactory(id, proxy.fileDatabase) },
         ).also {
-            it.executionContext.initHealthService()
+            it.sessionContext.initHealthService()
         }
     }
 

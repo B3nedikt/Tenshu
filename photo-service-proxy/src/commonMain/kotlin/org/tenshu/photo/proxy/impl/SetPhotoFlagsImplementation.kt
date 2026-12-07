@@ -3,7 +3,7 @@ package org.tenshu.photo.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -16,7 +16,7 @@ internal class SetPhotoFlagsImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -26,9 +26,9 @@ internal class SetPhotoFlagsImplementation : SyncOperationImplementation {
         val favourite: TBoolean = params.read(SetPhotoFlags.Params.FAVOURITE)
         val hidden: TBoolean = params.read(SetPhotoFlags.Params.HIDDEN)
 
-        executionContext.saveData(
+        sessionContext.saveData(
             PhotoFlags.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 contentId = contentId.get(),
                 favourite = favourite.get(),
                 hidden = hidden.get(),

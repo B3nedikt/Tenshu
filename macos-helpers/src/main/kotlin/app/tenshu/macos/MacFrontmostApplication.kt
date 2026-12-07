@@ -14,7 +14,7 @@ import app.tenshu.macos.ffi.ObjC
  * app, or a call that did not return within [BoundedNativeCall]'s bound.
  *
  * ⚠ The identifier is the bundle's `CFBundleIdentifier`. It matches the code-signing identifier
- * the IPC gate attests (`ExecutionContext.clientId`) for every signed first-party app, because the
+ * the IPC gate attests (`SessionContext.clientId`) for every signed first-party app, because the
  * signature is stamped from the bundle id. An unsigned developer build has no such pairing and is
  * refused, which is the safe direction.
  */

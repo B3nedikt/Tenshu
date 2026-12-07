@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -33,7 +33,7 @@ internal class GetRecoveryPhraseImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -42,11 +42,11 @@ internal class GetRecoveryPhraseImplementation(
         val phrase = syncManager.getRecoveryPhrase()
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "No recovery phrase available — create or unlock a realm first.",
                 )
             )
 
-        return phrase.toTString(executionContext.context) as T
+        return phrase.toTString(sessionContext.context) as T
     }
 }

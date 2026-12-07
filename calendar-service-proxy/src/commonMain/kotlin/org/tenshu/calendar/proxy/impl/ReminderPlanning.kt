@@ -18,7 +18,7 @@ import org.tenshu.calendar.common.reminder.ReminderPlanner
 import org.tenshu.calendar.common.reminder.ReminderStateInput
 import org.tenshu.core.common.impl.reference.EntityListReferenceDto
 import org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 
 /**
  * Reads the stored rows and asks `ReminderPlanner` what is due.
@@ -27,7 +27,7 @@ import org.tenshu.core.common.proxy.ExecutionContext
  * *decision* left to the pure planner one layer down. The op above this does no
  * reading and the planner below does no I/O.
  */
-internal fun ExecutionContext.planReminders(
+internal fun SessionContext.planReminders(
     from: Instant,
     until: Instant,
     zoneId: String,
@@ -113,7 +113,7 @@ private fun kotlin.time.Duration.absoluteValue(): kotlin.time.Duration =
 
 private fun Instant.civilDate(zone: TimeZone): LocalDate = toLocalDateTime(zone).date
 
-internal fun ExecutionContext.allCalendars(): List<Calendar> {
+internal fun SessionContext.allCalendars(): List<Calendar> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.CALENDARS),
@@ -121,7 +121,7 @@ internal fun ExecutionContext.allCalendars(): List<Calendar> {
     return resolveList(arrayRef)?.filterIsInstance<Calendar>()?.toList().orEmpty()
 }
 
-internal fun ExecutionContext.allEventOverrides(): List<EventOverride> {
+internal fun SessionContext.allEventOverrides(): List<EventOverride> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.EVENT_OVERRIDES),

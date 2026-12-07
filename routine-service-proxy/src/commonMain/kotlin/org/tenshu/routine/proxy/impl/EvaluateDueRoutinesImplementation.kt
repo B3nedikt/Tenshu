@@ -1,7 +1,7 @@
 package org.tenshu.routine.proxy.impl
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -22,20 +22,20 @@ internal class EvaluateDueRoutinesImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
         RoutineEngineFactory.create(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             implementationFactory = implementationFactory,
             nowEpochMs = nowEpochMs,
             thisDeviceId = thisDeviceId,
-            // RE-3: the real roster, read from the ExecutionContext the
+            // RE-3: the real roster, read from the SessionContext the
             // dispatcher hands us — the only place it is actually available.
-            roster = RoutineEngineFactory.realmRoster(executionContext, thisDeviceId),
+            roster = RoutineEngineFactory.realmRoster(sessionContext, thisDeviceId),
             hostsDeviceBridge = hostsDeviceBridge,
         ).evaluateDue()
 

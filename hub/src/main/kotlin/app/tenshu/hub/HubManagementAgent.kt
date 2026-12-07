@@ -149,7 +149,7 @@ class HubManagementAgent(
         if (!force && snapshot == lastPublished && !heartbeatDue) return
 
         val entity = HubStatus.create(
-            context = executionContext().context,
+            context = sessionContext().context,
             deviceId = deviceId,
             name = snapshot.name,
             version = snapshot.version,
@@ -164,7 +164,7 @@ class HubManagementAgent(
             lastCommandId = snapshot.lastCommandId,
             lastCommandOutcome = snapshot.lastCommandOutcome,
         )
-        executionContext().saveData(entity)
+        sessionContext().saveData(entity)
         lastPublished = snapshot
         lastPublishedAtMs = now
     }
@@ -230,8 +230,8 @@ class HubManagementAgent(
         }
     }
 
-    private fun executionContext() =
-        runtime.koin.get<ClientRegistry>().getExecutionContext(HubRuntime.PACKAGE_NAME)
+    private fun sessionContext() =
+        runtime.koin.get<ClientRegistry>().getSessionContext(HubRuntime.PACKAGE_NAME)
 
     /** Replica figures straight off the H3 content dir (cheap local walk). */
     private fun replicaStats(): ReplicaStats {

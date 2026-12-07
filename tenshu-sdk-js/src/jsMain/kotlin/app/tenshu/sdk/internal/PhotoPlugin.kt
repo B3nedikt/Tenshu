@@ -1,6 +1,6 @@
 package app.tenshu.sdk.internal
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.photo.client.photoServiceClientModule
 import org.tenshu.photo.common.photoServiceCommonModule
@@ -56,7 +56,7 @@ internal object PhotoPlugin : JsRuntimePlugin {
             )
         }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
-        executionContext.initPhotoService()
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
+        sessionContext.initPhotoService()
     }
 }

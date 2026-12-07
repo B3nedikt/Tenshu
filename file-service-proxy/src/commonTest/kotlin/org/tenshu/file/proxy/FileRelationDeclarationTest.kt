@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class FileRelationDeclarationTest {
 
     private fun registry(): SchemaRegistry =
-        createFileProxy().executionContext.schemaProvider as SchemaRegistry
+        createFileProxy().sessionContext.schemaProvider as SchemaRegistry
 
     @Test
     fun placementsIsMaintainedButNotChainReadable() {

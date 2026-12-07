@@ -53,7 +53,7 @@ class OwnDeviceRowSelfHealTest {
         syncManager.initialize("mock phrase")
         tombstoneRegistry = TombstoneRegistry(
             wireIdFor = { WireIdResolver(syncManager).ofOrNull(it) },
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             localEventHlc = { syncManager.hlcManager.tick() }
         )
     }
@@ -67,7 +67,7 @@ class OwnDeviceRowSelfHealTest {
     private fun ownRow(): Device? = testProxy.database.getData(ownDataId()) as? Device
 
     private fun reconcile(): Boolean =
-        testProxy.executionContext.reconcileOwnDeviceRow(syncManager, tombstoneRegistry)
+        testProxy.sessionContext.reconcileOwnDeviceRow(syncManager, tombstoneRegistry)
 
     @Test
     fun missingRow_isSelfHealedFromLocallyHeldIdentity() {
@@ -97,7 +97,7 @@ class OwnDeviceRowSelfHealTest {
     @Test
     fun existingRow_isNeverOverwritten() {
         // A row that arrived from a peer carries true lineage + epoch. The repair must lose to it.
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             Device.create(
                 context = testProxy.tContext,
                 deviceId = syncManager.currentDeviceId,
@@ -121,7 +121,7 @@ class OwnDeviceRowSelfHealTest {
     fun revokedDevice_doesNotResurrectItself() {
         // Model a revocation: the row exists, then is deleted with the tombstone registry
         // observing — exactly the path `RevokeDevice`/`SyncProcessor.processDeleteBlock` drive.
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             Device.create(
                 context = testProxy.tContext,
                 deviceId = syncManager.currentDeviceId,
@@ -129,7 +129,7 @@ class OwnDeviceRowSelfHealTest {
                 publicKey = byteArrayOf(0x01),
             )
         )
-        testProxy.executionContext.deleteData(ownDataId())
+        testProxy.sessionContext.deleteData(ownDataId())
         assertNull(ownRow(), "precondition: the revoked row is gone")
 
         assertFalse(reconcile(), "a tombstoned device must not resurrect itself")
@@ -168,7 +168,7 @@ class OwnDeviceRowSelfHealTest {
         val dataId = DataId.StringDataId.create(testProxy.tContext, Device.ID, manager.currentDeviceId)
         assertNull(testProxy.database.getData(dataId), "precondition: wiped store, no own row")
 
-        testProxy.executionContext.initSyncService(manager, crypto, platformScheduler = NoOpPlatformScheduler)
+        testProxy.sessionContext.initSyncService(manager, crypto, platformScheduler = NoOpPlatformScheduler)
 
         assertNotNull(
             testProxy.database.getData(dataId) as? Device,
@@ -190,7 +190,7 @@ class OwnDeviceRowSelfHealTest {
         assertTrue(locked.getUnlockStatus().isLocked, "precondition: realm reports locked")
 
         assertFalse(
-            testProxy.executionContext.reconcileOwnDeviceRow(locked, tombstoneRegistry),
+            testProxy.sessionContext.reconcileOwnDeviceRow(locked, tombstoneRegistry),
             "a locked realm has no keys to reconstruct from; the unlock edge repairs instead"
         )
         assertNull(ownRow())
@@ -216,7 +216,7 @@ class OwnDeviceRowSelfHealTest {
         assertNull(unpaired.currentOwnerId, "precondition: but it belongs to no realm")
 
         assertFalse(
-            testProxy.executionContext.reconcileOwnDeviceRow(unpaired, tombstoneRegistry),
+            testProxy.sessionContext.reconcileOwnDeviceRow(unpaired, tombstoneRegistry),
             "a device that never joined a realm must not write itself an authorised Device row"
         )
         val dataId = DataId.StringDataId.create(testProxy.tContext, Device.ID, unpaired.currentDeviceId)

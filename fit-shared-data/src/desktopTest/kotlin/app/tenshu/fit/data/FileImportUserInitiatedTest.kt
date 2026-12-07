@@ -33,7 +33,7 @@ class FileImportUserInitiatedTest {
             schemaRegistry = registry,
             coroutineScope = this,
             implementationFactoryOverride = { id, p -> healthServiceProxyImplementationFactory(id, p.fileDatabase) },
-        ).also { it.executionContext.initHealthService() }
+        ).also { it.sessionContext.initHealthService() }
         val client: TenshuClient = DefaultTenshuClient(
             TenshuEnvironment(
                 taskExecutor = proxy.localTaskExecutor,

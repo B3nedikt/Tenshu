@@ -74,6 +74,14 @@ class DesktopControlSettings(
 
     fun setExplorerCleanupPending(value: Boolean) = write(KEY_EXPLORER_CLEANUP_PENDING, value.toString())
 
+    /**
+     * Whether Drive shows in the Linux file manager, as a FUSE mount (desktop-linux-file-manager.md F-D3). Off by
+     * default: with it on, any process of this user can read the realm through the mount.
+     */
+    fun linuxDriveMount(): Boolean = read().getProperty(KEY_LINUX_DRIVE_MOUNT)?.toBooleanStrictOrNull() ?: false
+
+    fun setLinuxDriveMount(value: Boolean) = write(KEY_LINUX_DRIVE_MOUNT, value.toString())
+
     private fun read(): Properties {
         val props = Properties()
         if (file.exists()) {
@@ -97,6 +105,7 @@ class DesktopControlSettings(
         const val KEY_SYNC_PAUSED = "syncPaused"
         const val KEY_EXPLORER_INTEGRATION = "explorerIntegration"
         const val KEY_EXPLORER_CLEANUP_PENDING = "explorerCleanupPending"
+        const val KEY_LINUX_DRIVE_MOUNT = "linuxDriveMount"
 
         private fun defaultFile(): File =
             DesktopAppPaths.sharedFile("control.settings.properties")

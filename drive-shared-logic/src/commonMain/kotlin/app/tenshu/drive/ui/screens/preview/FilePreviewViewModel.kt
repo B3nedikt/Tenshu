@@ -22,6 +22,7 @@ import app.tenshu.drive.data.sharedFileKindFor
 import app.tenshu.drive.data.utf8SafeLength
 import app.tenshu.error.ErrorCopyKey
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -33,6 +34,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapLatest
@@ -148,8 +150,42 @@ class FilePreviewViewModel(
     // ⚠ Last: on iOS `viewModelScope` is `Main.immediate`, so this runs during construction and
     // every field it touches must already be initialised.
     init {
-        viewModelScope.launch { load() }
+        viewModelScope.launch { loadOrFail() }
+        viewModelScope.launch { markSlowIfStillLoading() }
         if (source is FileSource.Shared) viewModelScope.launch { closeWhenAccessEnds(source.realmId) }
+    }
+
+    /**
+     * [load], with a failure shown rather than lost. ⚠⚠ Without this a throw ends the coroutine and the screen stays
+     * on its spinner for good, indistinguishable from a download that is still running. Cancellation is not a
+     * failure: the screen is going away.
+     */
+    private suspend fun loadOrFail() {
+        try {
+            load()
+        } catch (failure: Throwable) {
+            // Only this screen going away is a cancellation to pass on. One from inside the load (an inner timeout,
+            // a cancelled call) while the screen is still here is a failure like any other.
+            currentCoroutineContext().ensureActive()
+            println("FilePreview -> loading '${_uiState.value.name}' failed: $failure")
+            _uiState.update {
+                when {
+                    it.phase != FilePreviewPhase.LOADING -> it
+                    // A shared file's unavailability has a sentence of its own ([FilePreviewUiState.error]).
+                    source is FileSource.Shared -> it.copy(phase = FilePreviewPhase.UNAVAILABLE)
+                    else -> it.copy(phase = FilePreviewPhase.UNAVAILABLE, error = it.error ?: ErrorCopyKey.UNEXPECTED)
+                }
+            }
+        }
+    }
+
+    /**
+     * Says a load is slow once it has run [SLOW_LOAD_MS], so a download on a busy connection reads as one. A file
+     * already on the device opens before then and shows nothing.
+     */
+    private suspend fun markSlowIfStillLoading() {
+        delay(SLOW_LOAD_MS)
+        _uiState.update { if (it.phase == FilePreviewPhase.LOADING) it.copy(slow = true) else it }
     }
 
     /**
@@ -217,8 +253,9 @@ class FilePreviewViewModel(
             _uiState.update { it.copy(phase = FilePreviewPhase.UNAVAILABLE) }
             return
         }
-        _uiState.update { it.copy(totalBytes = handle.totalSize) }
         val kind = _uiState.value.kind
+        // ⚠ Not for text: it reads only a prefix and reports no bytes read, so a size would show "0 B of …".
+        if (kind != SharedFileKind.TEXT) _uiState.update { it.copy(totalBytes = handle.totalSize) }
         if (kind == SharedFileKind.VIDEO && support.streamVideo) {
             // The player owns this handle from here; onCleared is the backstop.
             _uiState.update { it.copy(videoStream = handle, phase = FilePreviewPhase.READY) }
@@ -264,7 +301,7 @@ class FilePreviewViewModel(
                 val handle = openStream()
                 if (handle != null) {
                     try {
-                        _uiState.update { it.copy(totalBytes = handle.totalSize) }
+                        // ⚠ No size here, as for a shared text file: the prefix read reports no bytes read.
                         loadText(handle)
                     } finally {
                         withContext(NonCancellable) { handle.close() }
@@ -338,7 +375,7 @@ class FilePreviewViewModel(
      */
     private suspend fun readWhole(forViewer: Boolean): ByteArray? {
         val path = (source as? FileSource.Personal)?.path ?: return null
-        return when (val result = filesRepository.getRemoteFile(path)) {
+        return when (val result = watchingFetch(path) { filesRepository.getRemoteFile(path) }) {
             is RepositoryResult.Success -> result.value
             is RepositoryResult.Error -> {
                 if (forViewer) {
@@ -346,6 +383,34 @@ class FilePreviewViewModel(
                 }
                 null
             }
+        }
+    }
+
+    /**
+     * Runs [read] while showing how far Control has got fetching [path] (`drive-content-preview.md` §2.2). The fetch
+     * is [read]'s own; this only watches it, and stops watching when [read] returns.
+     *
+     * ⚠ Subscribed before [read] starts, so the first chunk is not missed. ⚠ Nothing to report (the bytes were here,
+     * or an older Control) leaves the screen as it was: the spinner, then *still downloading*. A watch that fails
+     * never fails the read.
+     *
+     * ⚠⚠ The watch is not a child of the read, and is cancelled without waiting for it: ending it asks Control to end
+     * the stream, a round trip a slow or wedged connection would otherwise put between the bytes and the picture.
+     */
+    private suspend fun <T> watchingFetch(path: String, read: suspend () -> T): T {
+        val watcher = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            filesRepository.remoteFileFetchProgress(path)
+                .catch { failure -> println("FilePreview -> fetch progress for '$storeName' unavailable: $failure") }
+                .collect { progress ->
+                    _uiState.update {
+                        it.copy(bytesRead = progress.writtenBytes, totalBytes = progress.totalBytes ?: 0L)
+                    }
+                }
+        }
+        try {
+            return read()
+        } finally {
+            watcher.cancel()
         }
     }
 
@@ -357,26 +422,28 @@ class FilePreviewViewModel(
     /** Write a personal file's whole bytes to a private file. A failure leaves no file behind. */
     private suspend fun materialiseWhole(forViewer: Boolean = true): String? {
         val bytes = readWhole(forViewer) ?: return null
-        return writePrivateFile(bytes.size.toLong()) { writer ->
+        // ⚠ The fetch drove the progress; this copy is from memory and quick, so it leaves what was shown as it is
+        // rather than running the bar back to zero.
+        return writePrivateFile(totalSize = null) { writer ->
             var offset = 0
             while (offset < bytes.size) {
                 val end = minOf(bytes.size, offset + SHARED_FILE_READ_BYTES)
                 if (!writer.write(bytes.copyOfRange(offset, end))) return@writePrivateFile false
                 offset = end
-                _uiState.update { it.copy(bytesRead = offset.toLong()) }
             }
             true
         }
     }
 
+    /** [totalSize] restarts the progress for a copy that reports its own; `null` leaves the progress alone. */
     private suspend fun writePrivateFile(
-        totalSize: Long,
+        totalSize: Long?,
         fill: suspend (SharedFileWriter) -> Boolean,
     ): String? = withContext(ioContext) {
         val writer = store.create(storeName, source.realmId) ?: return@withContext null
         var complete = false
         try {
-            _uiState.update { it.copy(bytesRead = 0L, totalBytes = totalSize) }
+            if (totalSize != null) _uiState.update { it.copy(bytesRead = 0L, totalBytes = totalSize) }
             complete = fill(writer) && writer.close()
             if (!complete) return@withContext null
             // ⚠ Recorded here, not by the caller: `withContext` throws on a cancelled job even after
@@ -538,6 +605,11 @@ data class FilePreviewUiState(
     /** Access to this folder ended: the host leaves this screen. */
     val accessEnded: Boolean = false,
     val error: ErrorCopyKey? = null,
+    /** Still loading after [SLOW_LOAD_MS]: the screen says it is downloading rather than only spinning. */
+    val slow: Boolean = false,
 )
 
 private const val END_RECHECK_MS = 5_000L
+
+/** How long a load runs before the screen says it is still downloading. */
+const val SLOW_LOAD_MS = 2_000L

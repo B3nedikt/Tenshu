@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.identity.Entitlement
 import org.tenshu.identity.EntitlementSignature
@@ -51,7 +51,7 @@ import org.tenshu.sync.common.SyncRelay
  * most one extra relay request per 2 minutes, and needs no timer of its own.
  */
 internal class EntitlementRecovery(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val syncProcessor: SyncProcessor,
     private val relay: SyncRelay?,
@@ -103,7 +103,7 @@ internal class EntitlementRecovery(
      * both apply, so "usable" here means "would actually be presented and accepted".
      */
     private fun localRecordUsable(owner: String): Boolean {
-        val row = executionContext.database.getData(entitlementId(owner)) as? Entitlement ?: return false
+        val row = sessionContext.database.getData(entitlementId(owner)) as? Entitlement ?: return false
         val signed = EntitlementSignature.fieldsOf(row) ?: return false
         val now = nowMs()
         return now >= signed.validFrom && now <= signed.validUntil
@@ -111,7 +111,7 @@ internal class EntitlementRecovery(
 
     private fun entitlementId(owner: String): DataId.StringDataId =
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Entitlement.ID,
             keyValue = owner,
         )

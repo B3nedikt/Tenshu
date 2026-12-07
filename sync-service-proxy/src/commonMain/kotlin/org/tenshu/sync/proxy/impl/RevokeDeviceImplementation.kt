@@ -8,7 +8,7 @@ import org.tenshu.core.TenshuException
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -93,7 +93,7 @@ internal class RevokeDeviceImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -111,11 +111,11 @@ internal class RevokeDeviceImplementation(
         }
         val realm = syncManager?.currentRealmContext()
         if (realm != null && masterKeyPair == null && deviceId != realm.deviceId) {
-            throw TenshuException(RecoveryPhraseRequiredError.create(executionContext.context))
+            throw TenshuException(RecoveryPhraseRequiredError.create(sessionContext.context))
         }
 
         val deviceDataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Device.ID,
             keyValue = deviceId
         )
@@ -133,12 +133,12 @@ internal class RevokeDeviceImplementation(
         // (Admission capabilities no longer follow the epoch: since F5b a revocation names the
         // A33 key.) Require independent local
         // evidence that the id is (or was) a real realm member instead — see [wasRealmMember].
-        val localRow = executionContext.database.getData(deviceDataId)
+        val localRow = sessionContext.database.getData(deviceDataId)
         if (localRow == null) {
-            if (!wasRealmMember(executionContext, deviceId)) {
+            if (!wasRealmMember(sessionContext, deviceId)) {
                 throw TenshuException(
                     NotFoundError.create(
-                        executionContext.context,
+                        sessionContext.context,
                         "No local Device row for $deviceId and no evidence it was a realm member; " +
                             "nothing to revoke"
                     )
@@ -154,7 +154,7 @@ internal class RevokeDeviceImplementation(
 
         // F1′: read the A33 keys HERE — step 2 below deletes the revoked device's row, and its
         // captured key would be gone by the time the revocations are minted.
-        val capabilityKeys: List<ByteArray> = admissionKeysOf(executionContext, deviceId)
+        val capabilityKeys: List<ByteArray> = admissionKeysOf(sessionContext, deviceId)
 
         // 2b. Retire the rows this device published ABOUT ITSELF — its hardware model and its
         // schema-version statement. Nothing else ever deletes them (the device was their only
@@ -163,32 +163,32 @@ internal class RevokeDeviceImplementation(
         // ⚠⚠ Plain tombstones (no `revokedDeviceId`): only the `Device` one is the revocation the
         // relay acts on, and the realm epoch counts `Device` tombstones alone, so these move
         // neither. Emitted even with no local row — a peer may hold one this replica never got.
-        retireSelfPublishedRows(executionContext, deviceId)
+        retireSelfPublishedRows(sessionContext, deviceId)
 
         // ⚠⚠ Signed and durably queued BEFORE the roster changes. The other way round, a crash (or a throw from
         // the clock, the signer or the store) between the two left the device gone from Manage devices, absent
         // from Removed, and its relay access intact — with nothing left to tap to retry. After 2b, so the
         // `Device` tombstone's authored stamp stays the latest of this removal's blocks.
-        val authoredAt = queueAccessRevocation(executionContext, deviceId, masterKeyPair)
+        val authoredAt = queueAccessRevocation(sessionContext, deviceId, masterKeyPair)
 
         // 1. Remove from the synced DEVICES relation array so observers see the device
         // disappear from `IdentityService.Relations.DEVICES` immediately.
         val devicesRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = IdentityService.Relations.DEVICES
             ),
             isEntity = true,
             elementSchemaId = Device.ID
         )
-        executionContext.database.removeFromArray(reference = devicesRef, dataId = deviceDataId)
+        sessionContext.database.removeFromArray(reference = devicesRef, dataId = deviceDataId)
 
         // 2. Delete the entity from the local DB. SyncObserver.onDataDeleted is a no-op
         // by design — tombstones are emitted explicitly below.
         // ⚠ The removal record saved above has already dropped it locally (`DeviceRecordObserver`) when the
         // record could be written; this covers the wirings without one.
-        if (executionContext.database.getData(deviceDataId) != null) executionContext.deleteData(deviceDataId)
+        if (sessionContext.database.getData(deviceDataId) != null) sessionContext.deleteData(deviceDataId)
 
         // 3. Emit a DeleteBlock so other realm devices reject any future stale
         // SyncBlocks for this entity at HLC ≤ tombstone.hlc (docs/adr/0006-sync-tombstones.md).
@@ -271,7 +271,7 @@ internal class RevokeDeviceImplementation(
      * ⚠ Queued before the tombstone, and drained before it: the access cut goes first (§5b).
      */
     private fun queueAccessRevocation(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         deviceId: String,
         masterKeyPair: SyncCryptoManager.KeyPair?,
     ): HybridLogicalClock? {
@@ -289,7 +289,7 @@ internal class RevokeDeviceImplementation(
             signingKey,
             DeviceAccessRevocation.message(authority, realm.ownerId, deviceId, authoredAt.toStamp()),
         )
-        DeviceAccessRevocationOutbox(executionContext).enqueue(
+        DeviceAccessRevocationOutbox(sessionContext).enqueue(
             ownerId = realm.ownerId,
             deviceId = deviceId,
             authority = authority,
@@ -298,7 +298,7 @@ internal class RevokeDeviceImplementation(
         )
         // ⭐ §5b R6a: the same signed bytes, synced as the realm's record of the removal — the peers'
         // authority for "removed" (the relay never sees it as anything but ciphertext, HR #1).
-        DeviceRecords(executionContext, syncManager, cryptoManager).saveRemoval(
+        DeviceRecords(sessionContext, syncManager, cryptoManager).saveRemoval(
             deviceId = deviceId,
             authority = authority,
             authoredAt = authoredAt.toStamp().encode(),
@@ -364,22 +364,22 @@ internal class RevokeDeviceImplementation(
      * tracked in `docs/tech-debt.md` → *"`Device` rows have no regeneration path"*.
      */
     private fun wasRealmMember(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         deviceId: String,
     ): Boolean = listOf(
         AdmissionKeyAnnouncement.ID,
         AdmissionCertGrant.ID,
         DeviceLastSeen.ID,
     ).any { type ->
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, type, deviceId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, type, deviceId),
         ) != null
     }
 
-    private fun retireSelfPublishedRows(executionContext: ExecutionContext, deviceId: String) {
-        val context = executionContext.context
+    private fun retireSelfPublishedRows(sessionContext: SessionContext, deviceId: String) {
+        val context = sessionContext.context
         val hardwareId = DataId.StringDataId.create(context, DeviceHardware.ID, deviceId)
-        executionContext.database.removeFromArray(
+        sessionContext.database.removeFromArray(
             reference = ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = context,
@@ -395,7 +395,7 @@ internal class RevokeDeviceImplementation(
             hardwareId to DeviceHardware.ID,
             DataId.StringDataId.create(context, DeviceSchemaVersion.ID, deviceId) to DeviceSchemaVersion.ID,
         )) {
-            if (executionContext.database.getData(rowId) != null) executionContext.deleteData(rowId)
+            if (sessionContext.database.getData(rowId) != null) sessionContext.deleteData(rowId)
             tombstoneEmitter?.emit(targetEntityId = rowId, targetEntityType = type, revokedDeviceId = null)
         }
     }
@@ -416,11 +416,11 @@ internal class RevokeDeviceImplementation(
      * certs. Before F5b a missing key fell back to the epoch rule; now it means fewer revocations.
      */
     private fun admissionKeysOf(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         deviceId: String,
     ): List<ByteArray> {
-        fun read(type: String) = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, type, deviceId),
+        fun read(type: String) = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, type, deviceId),
         )
         val captured = (read(Device.ID) as? Device)?.admissionPublicKey?.get()
         val announced = (read(AdmissionKeyAnnouncement.ID) as? AdmissionKeyAnnouncement)?.publicKey?.get()

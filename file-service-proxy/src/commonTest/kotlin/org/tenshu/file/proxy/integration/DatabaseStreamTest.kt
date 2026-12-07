@@ -22,15 +22,15 @@ class DatabaseStreamTest {
     @Test
     fun testNestedFolderStreaming() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val executionContext = testProxy.executionContext
+        val sessionContext = testProxy.sessionContext
 
         // 1. Create /A/B
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             CreateFolder.ID,
             null,
             mapOf(CreateFolder.Params.PATH to "/A".toTString(testProxy.tContext))
         )
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             CreateFolder.ID,
             null,
             mapOf(CreateFolder.Params.PATH to "/A/B".toTString(testProxy.tContext))
@@ -56,14 +56,14 @@ class DatabaseStreamTest {
         val results = mutableListOf<Data>()
         testProxy.testClientConnection.addListener { results.add(it) }
 
-        executionContext.setDatabaseListener(streamId, arrayRef, emptyList())
+        sessionContext.setDatabaseListener(streamId, arrayRef, emptyList())
 
         // Initial emission: empty list
         assertEquals(1, results.size, "Should have received initial emission")
         assertTrue(results.last() is StreamElementValueDto)
 
         // 3. Upload file to /A/B
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             UploadFile.ID, null, mapOf(
                 UploadFile.Params.PARENT_PATH to "/A/B".toTString(testProxy.tContext),
                 UploadFile.Params.FILE_NAME to "test.txt".toTString(testProxy.tContext),

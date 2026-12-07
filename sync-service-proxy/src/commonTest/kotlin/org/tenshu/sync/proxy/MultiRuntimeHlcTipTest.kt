@@ -58,9 +58,9 @@ class MultiRuntimeHlcTipTest {
             objectStore = store,
         )
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
-            syncProcessor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
+            syncProcessor = SyncProcessor(sessionContext = proxy.sessionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
             cryptoManager = crypto,
             coroutineScope = scope,
             hlcWatermarkStore = watermark,

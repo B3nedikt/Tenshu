@@ -107,7 +107,7 @@ class ContactPhotoConcurrencyTest {
     )
 
     private fun serviceOf(harness: org.tenshu.contact.test.ContactTestHarness): ContactService {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -122,8 +122,8 @@ class ContactPhotoConcurrencyTest {
     }
 
     private fun stored(harness: org.tenshu.contact.test.ContactTestHarness, sourceKey: String): Entity<*>? =
-        harness.proxy.executionContext.database.getData(
-            contactSourceDataId(harness.proxy.executionContext, sourceKey),
+        harness.proxy.sessionContext.database.getData(
+            contactSourceDataId(harness.proxy.sessionContext, sourceKey),
             asEntity = true,
         ) as? Entity<*>
 
@@ -143,7 +143,7 @@ class ContactPhotoConcurrencyTest {
         val blocks = Blocks(hold = true)
         val content = Content()
         val harness = harnessWith(blocks, content)
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
 
         val job = launch { writeContactSource(ctx, harness.components, "vcard:k1", "p-1", bigCard()) }
         blocks.entered.await()
@@ -165,8 +165,8 @@ class ContactPhotoConcurrencyTest {
         val service = serviceOf(harness)
         val card = bigCard()
         val personId = service.importContact(card).expect("importContact").get()
-        val sourceKey = harness.proxy.executionContext.database
-            .let { org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.executionContext).single().sourceKey.get() }
+        val sourceKey = harness.proxy.sessionContext.database
+            .let { org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.sessionContext).single().sourceKey.get() }
         val contentId = contentIdOf(harness, sourceKey)!!
         assertEquals(1, content.uploaded.size)
 
@@ -186,7 +186,7 @@ class ContactPhotoConcurrencyTest {
     fun `a superseded blob a peer names again survives the sweep`() = runTest {
         val harness = harnessWith()
         val service = serviceOf(harness)
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
         val files = harness.components.fileDatabase
         val c1Card = bigCard(seed = 1)
         val personId = service.importContact(c1Card).expect("importContact").get()
@@ -215,7 +215,7 @@ class ContactPhotoConcurrencyTest {
     fun `an offline edit of a card just under the budget is not refused for the re-fold`() = runTest {
         val harness = harnessWith()
         val service = serviceOf(harness)
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
         // One big photo that moves, and five unfolded medium ones (~50 KiB of line each) that stay:
         // the stored card sits just under 256 KiB, and the merge's 75-octet re-fold pushes it over.
         val mediums = (1..5).map { "PHOTO;ENCODING=b;TYPE=JPEG:" + Base64.encode(ContactPhotoFixtures.image(38_000, seed = it)) }
@@ -236,14 +236,14 @@ class ContactPhotoConcurrencyTest {
     // ── the journal guard, and the candidate recorded between the sweep's two reads ──
 
     private suspend fun importOne(harness: org.tenshu.contact.test.ContactTestHarness, service: ContactService, seed: Int): Pair<String, String> {
-        val before = org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.executionContext).map { it.sourceKey.get() }.toSet()
+        val before = org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.sessionContext).map { it.sourceKey.get() }.toSet()
         service.importContact(bigCard(seed = seed, name = "Person $seed")).expect("importContact")
-        val key = org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.executionContext).map { it.sourceKey.get() }.single { it !in before }
+        val key = org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.sessionContext).map { it.sourceKey.get() }.single { it !in before }
         return key to contentIdOf(harness, key)!!
     }
 
     private fun peerTombstone(harness: org.tenshu.contact.test.ContactTestHarness, sourceKey: String) =
-        harness.proxy.executionContext.deleteData(contactSourceDataId(harness.proxy.executionContext, sourceKey), WriteOrigin.SYNC_INGEST)
+        harness.proxy.sessionContext.deleteData(contactSourceDataId(harness.proxy.sessionContext, sourceKey), WriteOrigin.SYNC_INGEST)
 
     @Test
     fun `a candidate whose upload is still journalled survives the sweep`() = runTest {
@@ -253,10 +253,10 @@ class ContactPhotoConcurrencyTest {
         val (key, c1) = importOne(harness, service, seed = 1)
         content.queued += contactPhotosPath(c1) // offline: journalled, never drained
         // A fresh blob is a candidate until a sweep sees a row naming it: start from a clean list.
-        sweepSupersededContactPhotos(harness.proxy.executionContext, harness.components)
+        sweepSupersededContactPhotos(harness.proxy.sessionContext, harness.components)
         peerTombstone(harness, key)
 
-        sweepSupersededContactPhotos(harness.proxy.executionContext, harness.components)
+        sweepSupersededContactPhotos(harness.proxy.sessionContext, harness.components)
 
         assertNotNull(harness.components.fileDatabase.readBytes(contactPhotosPath(c1)), "owed to the relay: kept")
     }
@@ -270,16 +270,16 @@ class ContactPhotoConcurrencyTest {
         val (keyB, cB) = importOne(harness, service, seed = 2)
         content.queued += contactPhotosPath(cB) // B's upload is journalled, not yet drained
         // A fresh blob is a candidate until a sweep sees a row naming it: start from a clean list.
-        sweepSupersededContactPhotos(harness.proxy.executionContext, harness.components)
+        sweepSupersededContactPhotos(harness.proxy.sessionContext, harness.components)
         peerTombstone(harness, keyA) // A's blob: the one candidate in the snapshot
         // B's delete lands while the sweep asks the journal about A — after the snapshot, before the
         // transaction, as a delete or a peer's tombstone can (neither takes the source write lock).
         content.onFirstQueuedQuery = { peerTombstone(harness, keyB) }
 
-        sweepSupersededContactPhotos(harness.proxy.executionContext, harness.components)
+        sweepSupersededContactPhotos(harness.proxy.sessionContext, harness.components)
 
         assertNotNull(harness.components.fileDatabase.readBytes(contactPhotosPath(cB)), "never asked about: not deleted this run")
-        sweepSupersededContactPhotos(harness.proxy.executionContext, harness.components)
+        sweepSupersededContactPhotos(harness.proxy.sessionContext, harness.components)
         assertNotNull(harness.components.fileDatabase.readBytes(contactPhotosPath(cB)), "the next run asks, and it is owed")
     }
 
@@ -294,7 +294,7 @@ class ContactPhotoConcurrencyTest {
         assertEquals(64_027, inline.encodeToByteArray().size)
         val card = ContactPhotoFixtures.card(ContactPhotoFixtures.photoLine(ContactPhotoFixtures.image(600 * 1024)), inline)
         val personId = service.importContact(card).expect("importContact").get()
-        val sourceKey = org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.executionContext).single().sourceKey.get()
+        val sourceKey = org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.sessionContext).single().sourceKey.get()
         val storedCard = cardOf(harness, sourceKey)!!
         assertTrue(inline in storedCard, "the medium photo stayed inline")
         harness.components.fileDatabase.deleteFile(contactPhotosPath(contentIdOf(harness, sourceKey)!!))
@@ -329,7 +329,7 @@ class ContactPhotoConcurrencyTest {
         val files = HookedFiles()
         val harness = harnessWith(fileDatabase = files)
         val service = serviceOf(harness)
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
         val (key, c1) = importOne(harness, service, seed = 1)
         val personId = storedPersonIdOf(stored(harness, key))!!
         val c1Card = cardOf(harness, key)!!
@@ -407,7 +407,7 @@ class ContactPhotoConcurrencyTest {
         harness.components.syncBlockEmitterHolder!!.fileContentEmitter = content
         val key = "vcard:overlap"
         content.currentId = { contentIdOf(harness, key) }
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
 
         // A commits its photos and parks in the entity-before-bytes wait, holding the source lock…
         // In `backgroundScope`: under a cycle these never finish, and the test must still end.
@@ -431,7 +431,7 @@ class ContactPhotoConcurrencyTest {
         val harness = harnessWith(blocks = blocks, content = Content())
         harness.components.syncBlockEmitterHolder!!.fileContentEmitter = content
         val service = serviceOf(harness)
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
         val key = "vcard:bound"
         content.currentId = { contentIdOf(harness, key) }
         val card = bigCard(seed = 4)
@@ -462,7 +462,7 @@ class ContactPhotoConcurrencyTest {
         val key = "vcard:hashed"
         content.currentId = { contentIdOf(harness, key) }
 
-        writeContactSource(harness.proxy.executionContext, harness.components, key, "p-1", bigCard(seed = 5))
+        writeContactSource(harness.proxy.sessionContext, harness.components, key, "p-1", bigCard(seed = 5))
 
         val blob = harness.components.fileDatabase.readBytes(contactPhotosPath(contentIdOf(harness, key)!!))!!.get()
         // Without it the drain retires a journalled-only photo as soon as a peer's row names other
@@ -475,7 +475,7 @@ class ContactPhotoConcurrencyTest {
     @Test
     fun `an import cancelled at the source lock leaves no name-only person`() = runTest {
         val harness = harnessWith()
-        val ctx = harness.proxy.executionContext
+        val ctx = harness.proxy.sessionContext
         // Another photo save holds the lock (it waits for its row's block with it held).
         harness.components.sourceWriteLock.lock()
         val import = launch {
@@ -512,7 +512,7 @@ class ContactPhotoConcurrencyTest {
     private fun importJob(scope: kotlinx.coroutines.CoroutineScope, harness: org.tenshu.contact.test.ContactTestHarness, card: String) =
         scope.launch {
             org.tenshu.contact.proxy.impl.ImportContactImplementation(harness.components).execute<Data?>(
-                harness.proxy.executionContext,
+                harness.proxy.sessionContext,
                 null,
                 org.tenshu.core.common.proxy.executor.OperationImplementationFactory { null },
                 null,
@@ -521,7 +521,7 @@ class ContactPhotoConcurrencyTest {
         }
 
     private fun rowsOf(harness: org.tenshu.contact.test.ContactTestHarness, relation: String, type: String) =
-        harness.proxy.executionContext.database.getArrayData(
+        harness.proxy.sessionContext.database.getArrayData(
             org.tenshu.core.common.proxy.ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = harness.proxy.tContext,
@@ -549,7 +549,7 @@ class ContactPhotoConcurrencyTest {
         import.join()
 
         assertEquals(1, rowsOf(harness, ContactService.Relations.PERSONS, org.tenshu.contact.Person.ID).size, "the person")
-        assertEquals(1, org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.executionContext).size, "its record")
+        assertEquals(1, org.tenshu.contact.proxy.impl.sourceRows(harness.proxy.sessionContext).size, "its record")
         assertEquals(1, rowsOf(harness, ContactService.Relations.AVATARS, org.tenshu.contact.PersonAvatar.ID).size, "and its avatar")
         assertEquals(1, content.journaled.size, "the upload is journalled: the drain finishes it after a restart")
     }

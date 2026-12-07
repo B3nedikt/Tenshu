@@ -17,7 +17,7 @@ import org.tenshu.core.common.proxy.CallstackMaterializer
 import org.tenshu.core.common.proxy.ClientConnection
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.Database
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LocalClientConnection
 import org.tenshu.core.common.proxy.forwardStreamElementsInOrder
 import org.tenshu.core.common.proxy.LocalTaskExecutor
@@ -195,7 +195,12 @@ fun systemTestProxyModule() = module {
             baseContext = get(),
             serviceScope = get(named("clientScope")),
             clientConnectionFactory = get<(String) -> ClientConnection>(named("platformClientConnectionFactory")),
-            initialization = get<ExecutionContext.() -> Unit>(named("platformProxyInitialization"))
+            initialization = get<SessionContext.() -> Unit>(named("platformProxyInitialization")),
+            // The device's process work, once per graph on the proxy caller (SC-D6).
+            proxyInitialization = {
+                val processInitialization = get<SessionContext.() -> Unit>(named(PROCESS_INITIALIZATION))
+                caller.processInitialization()
+            },
         )
     }
 
@@ -211,18 +216,18 @@ fun systemTestProxyModule() = module {
         // TaskHandle.await() instantly to a bogus Success(null).
         object : CancellableLocalTaskExecutor, CancellableReadTaskExecutor {
             private val delegate by lazy {
-                val executionContext = clientRegistry.getExecutionContext(clientId)
+                val sessionContext = clientRegistry.getSessionContext(clientId)
                 val dispatcher = get<StreamElementDispatcher>()
 
-                val connection = executionContext.clientConnection
+                val connection = sessionContext.clientConnection
                 if (connection is LocalClientConnection) {
                     // In wire order, on one consumer (mirrors Control's ProxyModule) — see
                     // `forwardStreamElementsInOrder`.
                     connection.forwardStreamElementsInOrder(scope, dispatcher)
                 }
 
-                executionContext.init()
-                LocalTaskExecutor(executionContext)
+                sessionContext.init()
+                LocalTaskExecutor(sessionContext)
             }
 
             override fun execute(task: TList<Data>) =

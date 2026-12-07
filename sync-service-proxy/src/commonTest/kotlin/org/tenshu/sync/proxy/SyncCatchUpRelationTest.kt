@@ -32,7 +32,7 @@ class SyncCatchUpRelationTest {
     @Test
     fun theClientChain_readsThisWritersRow_andFollowsIt() = runTest {
         val proxy = proxy()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
         val service = proxy.service()
 
         assertFalse(service.catchUp("app.a").first(), "no row reads as not catching up")
@@ -47,7 +47,7 @@ class SyncCatchUpRelationTest {
     @Test
     fun aRaise_hasLandedWhenItReturns_withNoCollectorHavingRun() = runTest {
         val proxy = proxy()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
 
         catchUp.raise() // nothing has yielded to the collector
 
@@ -57,7 +57,7 @@ class SyncCatchUpRelationTest {
     @Test
     fun aStaleFalse_deliveredLate_doesNotOverwriteANewerTrue() = runTest {
         val proxy = proxy()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
         catchUp.raise()
         runCurrent()
 
@@ -76,7 +76,7 @@ class SyncCatchUpRelationTest {
         // One tick: raise, apply, settle, and only then does anything else get to run. The flag
         // went false -> true -> false, which a conflating collector sees as "no change".
         val proxy = proxy()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
         runCurrent() // the collector has seen the initial `false`
 
         catchUp.raise()
@@ -113,11 +113,11 @@ class SyncCatchUpRelationTest {
     @Test
     fun aRowLeftTrueByAKilledProcess_isReplacedAtStart_beforeAnyCollectorRuns() = runTest {
         val proxy = proxy()
-        proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a").raise()
+        proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a").raise()
         assertEquals(true, proxy.row("app.a"))
 
         // The same app starts again over the same store. Nothing yields between these lines.
-        proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
+        proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
 
         assertEquals(false, proxy.row("app.a"))
     }
@@ -126,7 +126,7 @@ class SyncCatchUpRelationTest {
     fun anOrdinaryStart_writesNothing() = runTest {
         val proxy = proxy()
 
-        proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
+        proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
         runCurrent()
 
         assertEquals(null, proxy.row("app.a"), "absent already reads false; a launch costs no store write")
@@ -135,7 +135,7 @@ class SyncCatchUpRelationTest {
     @Test
     fun onceStopped_nothingIsAccepted_untilResumed() = runTest {
         val proxy = proxy()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
         catchUp.raise()
 
         catchUp.stop()
@@ -153,7 +153,7 @@ class SyncCatchUpRelationTest {
     @Test
     fun aRuntimeWithNoHostId_stillHasARowOfItsOwn() = runTest {
         val proxy = proxy()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, writerId = null)
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, writerId = null)
 
         catchUp.raise()
 
@@ -206,8 +206,8 @@ class SyncCatchUpRelationTest {
     @Test
     fun twoRuntimesOverOneStore_bothCatchingUp_eachClearsOnlyItsOwn() = runTest {
         val proxy = proxy()
-        val a = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a")
-        val b = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.b")
+        val a = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a")
+        val b = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.b")
         a.raise()
         b.raise()
 
@@ -226,7 +226,7 @@ class SyncCatchUpRelationTest {
     }
 
     private fun TestProxy.service(): SyncService {
-        val executor = LocalTaskExecutor(executionContext)
+        val executor = LocalTaskExecutor(sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = schemaRegistry,

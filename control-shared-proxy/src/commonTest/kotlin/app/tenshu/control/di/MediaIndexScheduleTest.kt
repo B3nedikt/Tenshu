@@ -4,7 +4,7 @@ import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -46,14 +46,14 @@ class MediaIndexScheduleTest {
     private inner class Recording(private val id: String) : AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             if (id == ListScheduled.ID) {
-                val context = executionContext.context
+                val context = sessionContext.context
                 return scheduled.map { key ->
                     ScheduleItem.create(
                         context = context,
@@ -76,7 +76,7 @@ class MediaIndexScheduleTest {
 
     @Test
     fun registeringSchedulesTheMediaIndexKeyAndCancelsNothing() = runTest {
-        proxy().executionContext.registerMediaIndexSchedule()
+        proxy().sessionContext.registerMediaIndexSchedule()
 
         val (operation, params) = calls.single()
         assertEquals(Schedule.ID, operation)
@@ -96,7 +96,7 @@ class MediaIndexScheduleTest {
                         deviceId = "device-a",
                         indexer = MediaIndexer(registry = registry, deviceId = { "device-a" }, embeddings = embeddings, conditions = IndexingConditions { true }),
                         mediaSource = object : MediaSource {
-                            override suspend fun media(executionContext: ExecutionContext): List<IndexableMedia> {
+                            override suspend fun media(sessionContext: SessionContext): List<IndexableMedia> {
                                 walked += "library"
                                 return emptyList()
                             }
@@ -119,7 +119,7 @@ class MediaIndexScheduleTest {
         val walked = mutableListOf<String>()
         val proxy = proxyDispatching(walked)
 
-        proxy.executionContext.executeAsync<Data?>(MediaIndexPass.ID, caller = null)
+        proxy.sessionContext.executeAsync<Data?>(MediaIndexPass.ID, caller = null)
 
         assertEquals(listOf("library"), walked)
         assertEquals(emptyList(), calls)

@@ -63,24 +63,24 @@ class SharedRealmStreamSyncSystemTest {
             // shared realm's keys + queue). A Notification is the simplest registered
             // Syncable; its uuid IS the DataId key.
             val probeKey = "$sharedOwnerId::probe-greeting"
-            val probe = host.executionContext.context.create<Notification>(
+            val probe = host.sessionContext.context.create<Notification>(
                 type = Notification.ID,
-                fields = listOf(probeKey.toTString(host.executionContext.context), UnixInstantDto(0L)),
+                fields = listOf(probeKey.toTString(host.sessionContext.context), UnixInstantDto(0L)),
             )
-            host.executionContext.saveData(probe)
+            host.sessionContext.saveData(probe)
 
             // The joiner must auto-join the shared realm and pull the entity off the shared
             // stream — read it back by its namespaced DataId.
             val probeDataId = DataId.StringDataId.create(
-                context = joiner.executionContext.context,
+                context = joiner.sessionContext.context,
                 type = Notification.ID,
                 keyValue = probeKey,
             )
             system.advanceUntil(timeout = 20.seconds) {
-                joiner.executionContext.database.getData(probeDataId) != null
+                joiner.sessionContext.database.getData(probeDataId) != null
             }
 
-            val received = joiner.executionContext.database.getData(probeDataId)
+            val received = joiner.sessionContext.database.getData(probeDataId)
             assertNotNull(
                 received,
                 "joiner should receive the host's shared-realm entity over the shared stream",
@@ -93,14 +93,14 @@ class SharedRealmStreamSyncSystemTest {
     private fun TestClient.deviceCount(): Int {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = IdentityService.Relations.DEVICES,
             ),
             isEntity = true,
             elementSchemaId = Device.ID,
         )
-        return executionContext.database.getArrayData(ref)?.toList()?.size ?: 0
+        return sessionContext.database.getArrayData(ref)?.toList()?.size ?: 0
     }
 
     private suspend fun pairHostAndJoiner(system: TestSystem): Pair<TestClient, TestClient> {

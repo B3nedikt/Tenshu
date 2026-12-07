@@ -1,18 +1,23 @@
 package org.tenshu.sync.proxy.impl
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
+import org.tenshu.core.common.proxy.ContentFetchProgressSnapshot
 import org.tenshu.core.common.proxy.ContentStreamOpening
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.common.proxy.externalPropertyWriter
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.common.SyncRelay
+import org.tenshu.sync.proxy.ContentFetchProgressElement
+import org.tenshu.sync.proxy.ContentFetchProgressHolder
 import org.tenshu.sync.proxy.RealmRegistry
 import org.tenshu.sync.proxy.RealmRegistryHolder
 import org.tenshu.sync.proxy.StreamingContentRegistry
@@ -44,7 +49,7 @@ import org.tenshu.sync.proxy.VerifiedCopyTarget
  *
  * ⚠ The processor is the session's, never one constructed per
  * `resolve()`: a fresh `SyncProcessor` defaults its `TombstoneRegistry`
- * to `TombstoneRegistry(executionContext)`, whose init block registers
+ * to `TombstoneRegistry(sessionContext)`, whose init block registers
  * itself as a `DataObserver`. Stream emissions go through the same
  * materialiser, so resolution fires inside stream `onUpdate` coroutines —
  * concurrent with the `saveData` that triggered the stream — and that
@@ -89,6 +94,19 @@ class OnDemandResolutionImpl(
     private val contentStreams = StreamingContentRegistry()
 
     /**
+     * The fetches [resolve] is running, read by the `contentFetchProgress` stream op (`drive-content-preview.md`
+     * §2.2). Per process, like this resolver: the per-realm processors and appliers only report into it.
+     */
+    val fetchProgress = ContentFetchProgressHolder()
+
+    override fun contentFetchProgress(
+        entityType: String,
+        entityKey: String,
+        propertyId: String,
+    ): Flow<ContentFetchProgressSnapshot?> =
+        fetchProgress.observe(ContentFetchProgressHolder.Key(entityType, entityKey, propertyId))
+
+    /**
      * Resolve the (relay, processor) runtime for [entityId]: a shared-realm entity routes to
      * its own runtime (realm relay + realm-key-aware processor), everything else to the personal
      * relay + processor. `null` when no processor is available. Shared by [resolve] (reassemble)
@@ -126,19 +144,39 @@ class OnDemandResolutionImpl(
     }
 
     override suspend fun resolve(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         entityId: DataId,
         propertyId: String,
         params: TList<Data>?
     ): TResult<Data?> {
         // ⚠ Before routing, so the observer sees the pull whether or not a processor exists yet:
         // what it records is that this device *asked*, which is true either way.
-        notifyPull(executionContext, entityId, propertyId)
+        notifyPull(sessionContext, entityId, propertyId)
 
+        // ⚠ Finished in `finally`: an absent manifest, a refused write and a failed gate all return without throwing,
+        // and an entry left behind would hold its progress stream open for good.
+        val key = (entityId as? DataId.StringDataId)?.keyValue?.get()
+            ?.let { ContentFetchProgressHolder.Key(entityId.type.get(), it, propertyId) }
+            ?: return fetchAndApply(sessionContext, entityId, propertyId)
+        val fetch = fetchProgress.start(key)
+        return try {
+            withContext(ContentFetchProgressElement(propertyId, fetch)) {
+                fetchAndApply(sessionContext, entityId, propertyId)
+            }
+        } finally {
+            fetchProgress.finish(fetch)
+        }
+    }
+
+    private suspend fun fetchAndApply(
+        sessionContext: SessionContext,
+        entityId: DataId,
+        propertyId: String,
+    ): TResult<Data?> {
         // Route by the entity's realm (shared vs personal); no processor ⇒ clean no-op success.
         val (effectiveRelay, processor) = routeRuntime(entityId)
             ?: return TResult.Success.create<Data?>(
-                context = executionContext.context,
+                context = sessionContext.context,
                 value = null
             )
 
@@ -160,15 +198,15 @@ class OnDemandResolutionImpl(
         // move — via the ExternalPropertyWriter port. A null contentId (shared-realm
         // file, whose id is already stable; a legacy/other OnDemand property) falls back
         // to the entity-id block fetch below.
-        val contentId = executionContext.context.externalPropertyWriter()
-            ?.resolveContentId(executionContext, entityId, propertyId)
+        val contentId = sessionContext.context.externalPropertyWriter()
+            ?.resolveContentId(sessionContext, entityId, propertyId)
         if (contentId != null) {
             // ⚠ `propertyId` is threaded so content repair can re-emit the *same* property if the manifest
             // turns out to be missing. This is the only place that holds it alongside the entity,
             // which is why the repair hangs off this call rather than off the ingest path.
             processor.resolveContentManifest(entityId, contentId, propertyId)
             return TResult.Success.create<Data?>(
-                context = executionContext.context,
+                context = sessionContext.context,
                 value = null
             )
         }
@@ -176,7 +214,7 @@ class OnDemandResolutionImpl(
         // ⚠ By the entity's wire id under the routed realm (B3 wire spec §11.3) — never its `DataId`,
         // which carried the path. No realm key ⇒ nothing the relay could match: a clean no-op.
         val wireId = processor.wireIdOf(entityId)
-            ?: return TResult.Success.create<Data?>(context = executionContext.context, value = null)
+            ?: return TResult.Success.create<Data?>(context = sessionContext.context, value = null)
         val result = effectiveRelay.fetchEntityBlocks(wireId)
         if (result is TResult.Success) {
             // Suspend ingest: a DataBlockPayload applies exactly as on
@@ -197,15 +235,15 @@ class OnDemandResolutionImpl(
             return result as TResult<Data?>
         }
         return TResult.Success.create<Data?>(
-            context = executionContext.context,
+            context = sessionContext.context,
             value = null
         )
     }
 
-    private suspend fun notifyPull(executionContext: ExecutionContext, entityId: DataId, propertyId: String) {
+    private suspend fun notifyPull(sessionContext: SessionContext, entityId: DataId, propertyId: String) {
         val observer = onPull ?: return
         try {
-            observer.onPull(executionContext, entityId, propertyId)
+            observer.onPull(sessionContext, entityId, propertyId)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -214,7 +252,7 @@ class OnDemandResolutionImpl(
     }
 
     override suspend fun openContentStream(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         entityId: DataId,
         propertyId: String,
     ): ContentStreamOpening? {
@@ -227,11 +265,11 @@ class OnDemandResolutionImpl(
         // Content addressing: stream from the content-plane manifest by contentId
         // (stable across a move); fall back to the entity-id block fetch for a
         // non-content-addressed (shared-realm / legacy) file.
-        val writer = executionContext.context.externalPropertyWriter()
-        val contentId = writer?.resolveContentId(executionContext, entityId, propertyId)
+        val writer = sessionContext.context.externalPropertyWriter()
+        val contentId = writer?.resolveContentId(sessionContext, entityId, propertyId)
         // ⭐ A verified copy on this device first, so the file opens with no relay; the relay stream is the
         // fallback, and keeps a copy when it is read whole (drive-streaming-preview.md §3.6).
-        val keepAt = if (route.ownRealm) verifiedCopyTarget(executionContext, writer, entityId, propertyId, contentId) else null
+        val keepAt = if (route.ownRealm) verifiedCopyTarget(sessionContext, writer, entityId, propertyId, contentId) else null
         keepAt?.let(processor::openVerifiedCopy)?.let { local ->
             return ContentStreamOpening(handle = contentStreams.open(local), totalSize = local.totalSize)
         }
@@ -250,20 +288,20 @@ class OnDemandResolutionImpl(
     }
 
     private fun verifiedCopyTarget(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         writer: ExternalPropertyWriter?,
         entityId: DataId,
         propertyId: String,
         contentId: String?,
     ): VerifiedCopyTarget? {
         if (writer == null || contentId == null) return null
-        val recordPath = writer.verifiedCopyRecordPath(executionContext, entityId, propertyId) ?: return null
-        val path = writer.resolveExternalPath(executionContext, entityId, propertyId) ?: return null
+        val recordPath = writer.verifiedCopyRecordPath(sessionContext, entityId, propertyId) ?: return null
+        val path = writer.resolveExternalPath(sessionContext, entityId, propertyId) ?: return null
         return VerifiedCopyTarget(
             path = path,
             recordPath = recordPath,
             contentId = contentId,
-            isCurrent = { writer.resolveContentId(executionContext, entityId, propertyId) == contentId },
+            isCurrent = { writer.resolveContentId(sessionContext, entityId, propertyId) == contentId },
         )
     }
 

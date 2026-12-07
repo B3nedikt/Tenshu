@@ -563,8 +563,13 @@ on this build (`tech-debt.md`). **Re-cut 2026-12-06:** the public `fdroid-releas
 the Mac (Stripe rail, throwaway key) pass the APK scanner with 0 problems. The same day all ten were
 built from it on the Debian runner (workflow *Android reproducible build*, runs 47655562052 to
 47655588305): each equals the Mac build apart from the signature (`android-apk-compare.py`), and
-`apksigcopier compare` passes for all ten pairs and refuses a wrong pair. ⚠ The unsigned
-F-Droid-style builds (Home, Control) were measured on the older commit `46e5581b` only.
+`apksigcopier compare` passes for all ten pairs and refuses a wrong pair. **Re-cut 2026-12-07:**
+the branch is now `d000df23f69a0efc315ab4d302f024d9ca45cfe0` (public master `cf1dd562` plus the R8
+line and, for the first time, the 60 listing files). The same three checks were repeated on it with
+the same result: 0 scanner problems for all ten Mac builds, and all ten Debian runner builds (runs
+47792613313 to 47792760733) equal the Mac builds apart from the signature, with
+`apksigcopier compare` passing for each pair. ⚠ The unsigned F-Droid-style builds (Home, Control)
+were measured on the older commit `46e5581b` only.
 
 ⚠⚠ **Not done:**
 - **No recipe was built by F-Droid**, on its server or in its build container. Debian's JDK 17
@@ -575,7 +580,7 @@ F-Droid-style builds (Home, Control) were measured on the older commit `46e5581b
   commit signed with the side-channel key, at an address that carries the version. The release
   bucket names files by their SHA-256, which F-Droid's `%c`/`%v` template cannot express; where
   these ten files live is not decided.
-- **Listing images in fdroiddata, and four English screenshot sets.** See *The F-Droid listing*.
+- **Listing images in fdroiddata, and Maps' screenshots.** See *The F-Droid listing*.
 - **Anti-features.** The recipes declare none. The apps sync through the relay at tenshu.app and
   sell storage over Stripe; whether that is `NonFreeNet` or `TetheredNet` is for the merge request.
 - ⚠ Play Billing is on no Stripe-rail classpath, but its coordinate is in
@@ -625,13 +630,18 @@ request.
 recipes: name, summary and description are read for all ten apps in both locales, and icon,
 feature graphic and screenshots are indexed from the `images` output. The cut itself was run in a
 throwaway repository made from this tree: one commit, `gradle.properties` plus the 60 files.
-⚠ No APK was built from a commit that has the files; nothing packages `src/main/play`, so the
-equal-builds check at the next cut is where that shows.
+The first real cut with the files is `d000df23` (2026-12-07): the ten APKs built from it have the
+same entry counts as those from the cut before it, which had no listing files, so nothing
+packages `src/main/play`.
 
 ⚠⚠ **Not done:**
-- **No English screenshots for Calendar, Contacts, Fit and Maps, none at all for Calendar and
-  Maps, and no feature graphic for Maps and Photos.** Their captures are local folders that were
-  never published (`store/<app>/play/listing.json`), so a fresh clone assembles nothing for them.
+- **No screenshots and no feature graphic for Maps.** Its captures are a local folder that was
+  never published (`store/maps/play/listing.json`), so a fresh clone assembles nothing for it.
+  Calendar, Contacts and Fit were in the same state until 2026-12-07 and now name their published
+  captures: five screenshots and a feature graphic in each locale, assembled and run through
+  `fdroid-listing.py images` that day.
+- **No feature graphic for Photos.** Its screenshots are framed renders, and the graphic is drawn
+  from unframed captures only.
 - Nothing was sent to fdroiddata, and F-Droid's reviewers may prefer images in the source
   repository.
 - ⚠ The copy says what the Play build does. That every sentence holds for the build without Play

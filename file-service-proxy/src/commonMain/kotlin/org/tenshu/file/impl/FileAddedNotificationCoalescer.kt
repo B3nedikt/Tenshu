@@ -1,6 +1,6 @@
 package org.tenshu.file.impl
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.notifications.FileAddedBurst
 import org.tenshu.core.file.notifications.FileAddedNotification
@@ -50,12 +50,12 @@ internal object FileAddedNotificationCoalescer {
 
     @OptIn(ExperimentalUuidApi::class)
     fun recordFileAdded(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         path: String,
         nowMillis: Long,
     ) {
-        executionContext.database.transaction {
-            val previous = loadBurst(executionContext)
+        sessionContext.database.transaction {
+            val previous = loadBurst(sessionContext)
             val elapsed = previous?.let { nowMillis - it.lastTimestamp.get() }
             val sameBurst = elapsed != null && elapsed in 0..BURST_WINDOW_MS
 
@@ -65,21 +65,21 @@ internal object FileAddedNotificationCoalescer {
             // The visible row: syncs (Notification is Syncable(Eager)) and joins
             // the NOTIFICATIONS relation via the maintainer. Same-uuid re-save =
             // in-place bump.
-            executionContext.saveData(
+            sessionContext.saveData(
                 FileAddedNotification.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     uuid = uuid,
                     timestamp = nowMillis,
                     path = path,
                     count = count,
                 )
             )
-            // The pointer: Database-level write (not ExecutionContext.saveData) —
+            // The pointer: Database-level write (not SessionContext.saveData) —
             // local bookkeeping only, no observers, no sync. Same shape as
             // ResolvedDataId (TombstoneRegistry.rememberDataId).
-            executionContext.database.saveData(
+            sessionContext.database.saveData(
                 FileAddedBurst.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     uuid = uuid,
                     lastTimestamp = nowMillis,
                     count = count,
@@ -88,12 +88,12 @@ internal object FileAddedNotificationCoalescer {
         }
     }
 
-    private fun loadBurst(executionContext: ExecutionContext): FileAddedBurst? {
+    private fun loadBurst(sessionContext: SessionContext): FileAddedBurst? {
         val recordId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = FileAddedBurst.ID,
             keyValue = FileAddedBurst.KEY_CURRENT
         )
-        return executionContext.database.getData(recordId) as? FileAddedBurst
+        return sessionContext.database.getData(recordId) as? FileAddedBurst
     }
 }

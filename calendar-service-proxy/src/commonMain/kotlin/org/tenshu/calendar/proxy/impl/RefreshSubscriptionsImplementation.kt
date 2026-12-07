@@ -1,7 +1,7 @@
 package org.tenshu.calendar.proxy.impl
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -19,13 +19,13 @@ internal class RefreshSubscriptionsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        refresher.refreshAll(executionContext, implementationFactory)
+        refresher.refreshAll(sessionContext, implementationFactory)
         return null as T
     }
 }

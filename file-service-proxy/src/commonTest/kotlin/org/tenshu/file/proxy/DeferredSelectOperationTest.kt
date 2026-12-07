@@ -12,7 +12,7 @@ import org.tenshu.core.common.impl.array.TListDto
 import org.tenshu.core.common.impl.reference.DynamicPropertyTypeReferenceDto
 import org.tenshu.core.common.module.dynamicPropertyRelation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.PendingDeferredProperty
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -48,7 +48,7 @@ class DeferredSelectOperationTest {
             private set
 
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -90,7 +90,7 @@ class DeferredSelectOperationTest {
         fun select(selector: Selector<File>): Entity<*> {
             val testFile = File.create(context = context, path = "/test")
             testProxy.database.saveData(testFile)
-            val result = testProxy.executionContext.execute<TList<Entity<File>>>(
+            val result = testProxy.sessionContext.execute<TList<Entity<File>>>(
                 operationId = Select.ID,
                 caller = TListDto(listOf(testFile)),
                 params = mapOf(Select.Params.SELECTORS to TListDto(listOf(selector)))

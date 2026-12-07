@@ -4,7 +4,7 @@ import kotlinx.coroutines.sync.withLock
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -32,7 +32,7 @@ internal class AcceptSharedRealmGrantImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -44,7 +44,7 @@ internal class AcceptSharedRealmGrantImplementation(
 
         val realmId = realmRegistry.grantOps.withLock {
             SharedRealmGrantManager(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 syncManager = syncManager,
                 cryptoManager = cryptoManager,
                 relay = relay,
@@ -54,6 +54,6 @@ internal class AcceptSharedRealmGrantImplementation(
             ).accept(grantorFingerprint)
         }
 
-        return realmId.toTString(executionContext.context) as T
+        return realmId.toTString(sessionContext.context) as T
     }
 }

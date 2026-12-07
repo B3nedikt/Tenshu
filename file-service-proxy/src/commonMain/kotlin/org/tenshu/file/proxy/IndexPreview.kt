@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.onDemandResolution
 import org.tenshu.core.entity.DataId
@@ -38,7 +38,7 @@ class IndexPreview(val bytes: ByteArray)
  * ⚠ A pull is a network fetch: [mayPull] must be false on a metered connection. It is best-effort —
  * a relay that does not have the rung simply leaves it absent.
  */
-suspend fun ExecutionContext.previewForIndex(
+suspend fun SessionContext.previewForIndex(
     fileDatabase: FileDatabase,
     filePath: String,
     mayPull: Boolean,
@@ -62,7 +62,7 @@ suspend fun ExecutionContext.previewForIndex(
     val resolver = context.onDemandResolution() ?: return null
     try {
         resolver.resolve(
-            executionContext = this,
+            sessionContext = this,
             entityId = dataId,
             propertyId = File.ThumbnailXLarge.id,
             params = null,

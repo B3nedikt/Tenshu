@@ -1,7 +1,7 @@
 package org.tenshu.core.common
 
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ProxyContext
 
 /**
@@ -16,10 +16,10 @@ import org.tenshu.core.common.proxy.ProxyContext
  */
 fun storeWideCopiesOf(
     proxy: ProxyContext,
-    contexts: List<ExecutionContext>,
+    contexts: List<SessionContext>,
     matches: (DataObserver) -> Boolean,
 ): List<String> {
-    val others = mutableListOf<Pair<ProxyContext, ExecutionContext>>()
+    val others = mutableListOf<Pair<ProxyContext, SessionContext>>()
     for (context in contexts) {
         if (context.proxy !== proxy && others.none { it.first === context.proxy }) others += context.proxy to context
     }

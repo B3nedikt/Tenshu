@@ -1,7 +1,7 @@
 package org.tenshu.mapregion.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -30,7 +30,7 @@ internal class LinesServingImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -52,6 +52,6 @@ internal class LinesServingImplementation(
 
         // ⚠ Sorted, so the same pair renders identically on every device — the same reason
         // `TransitLineIndex.label` sorts.
-        return lines.sorted().joinToString(",").toTString(executionContext.context) as T
+        return lines.sorted().joinToString(",").toTString(sessionContext.context) as T
     }
 }

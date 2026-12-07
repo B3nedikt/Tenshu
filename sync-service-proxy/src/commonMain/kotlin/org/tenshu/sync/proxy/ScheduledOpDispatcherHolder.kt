@@ -9,7 +9,7 @@ import kotlinx.coroutines.isActive
  * built, so the platform init hook assigns [dispatch] after `initSyncService`,
  * and the framework-instantiated worker reads it lazily via Koin.
  *
- * `dispatch` runs the op through the same `ExecutionContext.executeAsync`
+ * `dispatch` runs the op through the same `SessionContext.executeAsync`
  * (op id, no params) that [ScheduleDrainLoop] uses — so the OS-woken path and
  * the in-process loop dispatch identically. `null` (cold-boot race before the
  * hook runs) ⇒ the worker no-ops and WorkManager retries.
@@ -25,7 +25,7 @@ class ScheduledOpDispatcherHolder {
  * Runs the scheduled op [opId] **as a child of the caller**, so stopping the caller stops the op —
  * what an OS-woken worker's `dispatch` must be (`control-background-work-off-fgs.md` §5.6).
  *
- * ⚠⚠ Not plain [ExecutionContext.executeAsync]: that starts an async op on the *session's* scope
+ * ⚠⚠ Not plain [SessionContext.executeAsync]: that starts an async op on the *session's* scope
  * and only awaits it, so cancelling the awaiter abandons the op rather than stopping it. Under a
  * WorkManager job that is the wrong half to lose. When the OS stops the job (its 10-minute limit,
  * a constraint lost, quota), the job ends and takes Control's network with it, while the pass it
@@ -40,7 +40,7 @@ class ScheduledOpDispatcherHolder {
  * So the op is cancelled when either ends, and a session that ended under it is answered as
  * [ScheduledRunDeferred]: the worker retries, and the next attempt runs in a live session.
  */
-suspend fun org.tenshu.core.common.proxy.ExecutionContext.dispatchScheduledOp(opId: String) {
+suspend fun org.tenshu.core.common.proxy.SessionContext.dispatchScheduledOp(opId: String) {
     val session = sessionScope.coroutineContext[kotlinx.coroutines.Job]
     try {
         kotlinx.coroutines.coroutineScope {
@@ -71,7 +71,7 @@ const val SESSION_ENDED_RETRY_MS: Long = 30_000L
  * so `PlatformScheduleDispatchTest` pins what production installs.
  * ⚠⚠ Through [dispatchScheduledOp], never plain `executeAsync`: see its KDoc.
  */
-fun ScheduledOpDispatcherHolder.install(ctx: org.tenshu.core.common.proxy.ExecutionContext) {
+fun ScheduledOpDispatcherHolder.install(ctx: org.tenshu.core.common.proxy.SessionContext) {
     dispatch = { opId -> ctx.dispatchScheduledOp(opId) }
 }
 

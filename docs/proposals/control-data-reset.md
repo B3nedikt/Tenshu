@@ -18,9 +18,9 @@ Control, not by clearing app data. There is no delete verb anywhere in the stack
 
 | Capability | State |
 |---|---|
-| Deregister an app (`RemoveApp`, per-device or all devices) | **Built** (Track A) |
+| Deregister an app (`RemoveApp`, per-device or all devices) | **Built** (`control-app-registration.md`) |
 | Revoke an app's permission grants | **Built** (`SetAppGrant`; removal purges grants) |
-| Enumerate the realm's data types (`realmDataTypeIds()`) + Control's Data section | **Built** (Track B) |
+| Enumerate the realm's data types (`realmDataTypeIds()`) + Control's Data section | **Built** (`core-realm-data.md`) |
 | Delete a *file* (`deleteFile` + tombstone) | **Built** |
 | Delete **any other** realm data — one row or all rows | **Absent** |
 | `:health-service` delete of any kind | **Absent** (record + read ops only) |

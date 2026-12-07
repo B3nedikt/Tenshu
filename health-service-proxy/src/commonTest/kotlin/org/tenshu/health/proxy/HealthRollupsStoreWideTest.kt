@@ -3,7 +3,7 @@ package org.tenshu.health.proxy
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Composite
 import org.tenshu.core.common.impl.UnixInstantDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.storeWideCopiesOf
 import org.tenshu.core.entity.DataId
@@ -33,9 +33,9 @@ class HealthRollupsStoreWideTest {
     @Test
     fun eachRollupIsOneCopyOnTheProxy_andOnNoSession() = runTest {
         val proxy = createHealthProxy(this)
-        val fit = proxy.clientRegistry.getExecutionContext("app.fit").apply { initHealthService() }
+        val fit = proxy.clientRegistry.getSessionContext("app.fit").apply { initHealthService() }
         val store = proxy.clientRegistry.proxy
-        val sessions = listOf(proxy.executionContext, fit, store.caller)
+        val sessions = listOf(proxy.sessionContext, fit, store.caller)
 
         for (name in listOf("LatestSampleMaintainer", "WorkoutActivityRollupMaintainer")) {
             assertEquals(listOf("proxy"), storeWideCopiesOf(store, sessions) { it::class.simpleName == name }, name)
@@ -46,11 +46,11 @@ class HealthRollupsStoreWideTest {
     @Test
     fun theImportRunRetentionIsOneCopyOnTheProxy_andOnNoSession() = runTest {
         val proxy = createHealthProxy(this)
-        val fit = proxy.clientRegistry.getExecutionContext("app.fit").apply { initHealthService() }
+        val fit = proxy.clientRegistry.getSessionContext("app.fit").apply { initHealthService() }
         val store = proxy.clientRegistry.proxy
         assertEquals(
             listOf("proxy"),
-            storeWideCopiesOf(store, listOf(proxy.executionContext, fit, store.caller)) {
+            storeWideCopiesOf(store, listOf(proxy.sessionContext, fit, store.caller)) {
                 it::class.simpleName == "ImportRunRetentionObserver"
             },
         )
@@ -60,7 +60,7 @@ class HealthRollupsStoreWideTest {
     @Test
     fun runsSavedThroughTheProxyCaller_areCapped() = runTest {
         val proxy = createHealthProxy(this)
-        proxy.clientRegistry.getExecutionContext("app.fit").apply { initHealthService() }
+        proxy.clientRegistry.getSessionContext("app.fit").apply { initHealthService() }
         val caller = proxy.clientRegistry.proxy.caller
         repeat(HealthImportRun.RETENTION_CAP + 3) { i ->
             caller.saveData(
@@ -84,10 +84,10 @@ class HealthRollupsStoreWideTest {
     @Test
     fun aWorkoutSavedThroughEitherSessionOrByIngest_isCounted() = runTest {
         val proxy = createHealthProxy(this)
-        val fit = proxy.clientRegistry.getExecutionContext("app.fit").apply { initHealthService() }
+        val fit = proxy.clientRegistry.getSessionContext("app.fit").apply { initHealthService() }
         val store = proxy.clientRegistry.proxy
 
-        proxy.executionContext.saveWorkout("w1")
+        proxy.sessionContext.saveWorkout("w1")
         fit.saveWorkout("w2")
         // An ingest-origin write through a context with no observers of its own: the proxy caller.
         // Real ingest saves through the context that built the engine (a session like the two
@@ -98,7 +98,7 @@ class HealthRollupsStoreWideTest {
         assertEquals(3L, fit.rollupCount("Running"))
     }
 
-    private fun ExecutionContext.saveWorkout(id: String, origin: WriteOrigin = WriteOrigin.USER) {
+    private fun SessionContext.saveWorkout(id: String, origin: WriteOrigin = WriteOrigin.USER) {
         saveData(
             Workout.create(
                 context = context,
@@ -117,7 +117,7 @@ class HealthRollupsStoreWideTest {
         )
     }
 
-    private fun ExecutionContext.rollupCount(activityType: String): Long? {
+    private fun SessionContext.rollupCount(activityType: String): Long? {
         val id = DataId.StringDataId.create(context = context, type = WorkoutActivityRollup.ID, keyValue = activityType)
         val stored = database.getData(id, asEntity = false) ?: return null
         return (stored as Composite).getField<TInteger>(WorkoutActivityRollup.Fields.COUNT).get()

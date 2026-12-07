@@ -7,7 +7,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.EncodedSlice
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SliceSnapshotProducer
 import org.tenshu.core.common.proxy.SliceSnapshotProducerRegistry
 import org.tenshu.core.entity.DataId
@@ -32,18 +32,18 @@ class SliceSnapshotWriterTest {
         override val relationIds: Set<String> = setOf("tenshu/file/folder/files"),
         val slices: Map<String, EncodedSlice?> = mapOf("/" to EncodedSlice(2, byteArrayOf(1, 2))),
     ) : SliceSnapshotProducer {
-        override fun sliceKeys(executionContext: ExecutionContext, relationId: String) =
+        override fun sliceKeys(sessionContext: SessionContext, relationId: String) =
             slices.keys.toList()
 
         override fun encodeSlice(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             relationId: String,
             sliceKey: String,
         ): EncodedSlice? = slices[sliceKey]
 
         /** The writer never reads; the ingest half is [SliceSnapshotReaderTest]'s subject. */
         override fun applySlice(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             relationId: String,
             sliceKey: String,
             entries: ByteArray,
@@ -90,7 +90,7 @@ class SliceSnapshotWriterTest {
         val store = InMemoryContentBlobStore(proxy.tContext)
         return Fixture(
             crypto = crypto,
-            writer = SliceSnapshotWriter(proxy.executionContext, syncManager, crypto, store, maxEncodedBytes),
+            writer = SliceSnapshotWriter(proxy.sessionContext, syncManager, crypto, store, maxEncodedBytes),
             store = store,
             syncManager = syncManager,
         )

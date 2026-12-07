@@ -16,7 +16,7 @@ import org.tenshu.core.trait.TerminalOperation
 /**
  * Records (upserts) a canonical [Place]. Idempotent by [Place.placeId] (the
  * `PlaceDataIdProvider` folds re-records to one row). Persists via
- * `ExecutionContext.saveData` on the proxy side → the place syncs eagerly to every
+ * `SessionContext.saveData` on the proxy side → the place syncs eagerly to every
  * paired device.
  *
  * House Rule #3: the operation method is non-suspend and returns a `RequestObject`;

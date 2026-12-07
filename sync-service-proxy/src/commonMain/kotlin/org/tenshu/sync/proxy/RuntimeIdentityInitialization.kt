@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.collection.list.TList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.RuntimeIdentity
@@ -30,7 +30,7 @@ import org.tenshu.sync.SyncService
  * ⚠ Skipped entirely when the host declares no [appId]. Such a wiring publishes nothing rather than a placeholder, so a client reads `null` — *"I do not know who hosts
  * this runtime"* — instead of a confident wrong answer about which app to update.
  */
-fun ExecutionContext.initRuntimeIdentity(
+fun SessionContext.initRuntimeIdentity(
     appId: String?,
     appVersion: String = RuntimeIdentity.UNKNOWN_VERSION,
 ) {

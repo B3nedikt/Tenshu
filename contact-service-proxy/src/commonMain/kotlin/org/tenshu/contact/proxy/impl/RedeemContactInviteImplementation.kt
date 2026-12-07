@@ -12,7 +12,7 @@ import org.tenshu.core.GenericError
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -36,7 +36,7 @@ internal class RedeemContactInviteImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -49,12 +49,12 @@ internal class RedeemContactInviteImplementation(
             InviteLinkPayload.parse(linkPayload.get())
         } catch (t: IllegalArgumentException) {
             throw TenshuException(
-                GenericError.create(executionContext.context, "Not a valid Tenshu invite link.")
+                GenericError.create(sessionContext.context, "Not a valid Tenshu invite link.")
             )
         } catch (t: RuntimeException) {
             throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     t.message ?: "Could not read the invite link.",
                 )
             )
@@ -63,7 +63,7 @@ internal class RedeemContactInviteImplementation(
         val keyPair = components.identityKeyPair()
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Identity key (A13) unavailable — unlock this device to accept an invite.",
                 )
             )
@@ -85,7 +85,7 @@ internal class RedeemContactInviteImplementation(
         } catch (e: InviteConflictException) {
             throw TenshuException(
                 InvalidParameter.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     name = RedeemContactInvite.Params.LINK_PAYLOAD,
                     reason = InvalidParameter.Reasons.ALREADY_CONSUMED,
                 )
@@ -93,7 +93,7 @@ internal class RedeemContactInviteImplementation(
         } catch (e: InviteGoneException) {
             throw TenshuException(
                 InvalidParameter.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     name = RedeemContactInvite.Params.LINK_PAYLOAD,
                     reason = InvalidParameter.Reasons.GONE,
                 )
@@ -101,7 +101,7 @@ internal class RedeemContactInviteImplementation(
         } catch (e: InviteUnknownException) {
             throw TenshuException(
                 InvalidParameter.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     name = RedeemContactInvite.Params.LINK_PAYLOAD,
                     reason = InvalidParameter.Reasons.GONE,
                 )
@@ -113,10 +113,10 @@ internal class RedeemContactInviteImplementation(
                 inviteId = link.inviteIdHex,
                 inviteSecret = link.inviteSecret,
                 peerA13PublicKey = link.inviterPublicKey,
-                redeemedAtMs = executionContext.context.clock().nowEpochMillis(),
+                redeemedAtMs = sessionContext.context.clock().nowEpochMillis(),
             )
         )
 
-        return link.inviteIdHex.toTString(executionContext.context) as T
+        return link.inviteIdHex.toTString(sessionContext.context) as T
     }
 }

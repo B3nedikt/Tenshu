@@ -6,7 +6,7 @@ import org.tenshu.core.common.proxy.LaneAwareDataObserver
 import org.tenshu.core.common.proxy.Session
 import org.tenshu.core.common.proxy.ObserverPhase
 import kotlinx.coroutines.CoroutineScope
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.compare
 import org.tenshu.core.entity.DataId
@@ -52,7 +52,7 @@ import org.tenshu.sync.common.SyncMetadata
  * manifest apply silently no-op'd.
  */
 class TombstoneRegistry(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /**
      * EI-1: an entity's relay-visible name (`sync-entity-identity.md`).
      *
@@ -84,7 +84,7 @@ class TombstoneRegistry(
      * Job completes. `initSyncService` passes the sync engine's scope, so an engine that dies takes
      * its registry off with it and a rebuilt one's never sits beside it.
      */
-    lifetime: CoroutineScope = executionContext.sessionScope,
+    lifetime: CoroutineScope = sessionContext.sessionScope,
 ) : LaneAwareDataObserver, SubtreeReapOrdering {
 
     private val tombstones = mutableMapOf<String, HybridLogicalClock>()
@@ -131,7 +131,7 @@ class TombstoneRegistry(
     // All mutating + reading methods enter [Database.transaction] so the
     // in-memory maps stay consistent with each other and with the durable
     // per-key rows behind them. Observer fanout is unlocked
-    // ([ExecutionContext.saveData] releases the DB lock before invoking
+    // ([SessionContext.saveData] releases the DB lock before invoking
     // observers), so without this two `Dispatchers.Default` workers could
     // race on a plain `mutableMapOf` and corrupt internals. Using the
     // existing reentrant DB lock (rather than a private one) keeps the
@@ -146,7 +146,7 @@ class TombstoneRegistry(
      * Rows whose save has been announced ([prepareSave]) and not yet recorded ([onDataSaved]), by
      * the hash of their `DataId`, with how many such saves are open.
      *
-     * ⚠⚠ `ExecutionContext.saveData` writes the row, releases the database lock, and only then
+     * ⚠⚠ `SessionContext.saveData` writes the row, releases the database lock, and only then
      * tells its observers. In that gap the row already holds the new content while its stamp and
      * index entry are still the old ones, so anything that judges a row by them would judge the
      * write before this one. The mark is set before the write and cleared in the transaction that
@@ -173,15 +173,15 @@ class TombstoneRegistry(
 
     /** Whether a save of [dataId] is between its write and its record; see [savesInFlight]. */
     fun saveInFlight(dataId: DataId): Boolean =
-        executionContext.database.transaction { dataId.getDataIdHash() in savesInFlight }
+        sessionContext.database.transaction { dataId.getDataIdHash() in savesInFlight }
 
     /** Called on the saving thread before the row is written, for every origin: marks the row in flight. */
     override fun prepareSave(data: Data, origin: WriteOrigin, source: Session?): Any? {
         if (!trackSavesInFlight) return null
-        val dataId = executionContext.getDataId(data) ?: return null
+        val dataId = sessionContext.getDataId(data) ?: return null
         if (dataId.type.get() in SIDECAR_TYPES) return null
         val hash = dataId.getDataIdHash()
-        return executionContext.database.transaction {
+        return sessionContext.database.transaction {
             if (hash !in savesInFlight && savesInFlight.size >= IN_FLIGHT_LIMIT) {
                 savesInFlightUnknown = true
                 null
@@ -197,7 +197,7 @@ class TombstoneRegistry(
 
     /** Records the save and clears its mark in ONE transaction: see [savesInFlight]. */
     override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?, source: Session?) {
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             recordSave(data, origin)
             val hash = (prepared as? InFlight)?.hash ?: return@transaction
             val open = (savesInFlight[hash] ?: 0) - 1
@@ -208,12 +208,12 @@ class TombstoneRegistry(
     override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?) = recordSave(data, origin)
 
     private fun recordSave(data: Data, origin: WriteOrigin) {
-        val dataId = executionContext.getDataId(data) ?: return
+        val dataId = sessionContext.getDataId(data) ?: return
         // Don't index our own durable sidecars (they have DataIds too) — avoids churn and any
         // chance of re-entrancy. ⚠ They are written at the `Database` level, which does not fire
         // observers, so this is belt-and-braces rather than the only guard.
         if (dataId.type.get() in SIDECAR_TYPES) return
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val idHash = wireIdFor(dataId)
             if (idHash == null) {
                 if (origin != WriteOrigin.SYNC_INGEST) noteUnnamedSave(dataId)
@@ -223,10 +223,10 @@ class TombstoneRegistry(
             // A reaped entity saved again is a recreate; its next local delete is an ordinary one.
             reapsInFlight.remove(idHash)
             // Persist the mapping so it survives a restart. Written at the [Database] level
-            // (not [ExecutionContext.saveData]) so it does not re-fire observers — no
+            // (not [SessionContext.saveData]) so it does not re-fire observers — no
             // recursion back into this hook.
-            executionContext.database.saveData(
-                ResolvedDataId.create(executionContext.context, idHash, dataId)
+            sessionContext.database.saveData(
+                ResolvedDataId.create(sessionContext.context, idHash, dataId)
             )
 
             // ⚠⚠ The tombstone guard's other half. `SyncMetadata` records the last *ingested*
@@ -271,7 +271,7 @@ class TombstoneRegistry(
 
     /** Whether [dataId] was saved in this process without a name; see [unnamedSaves]. */
     fun savedUnnamed(dataId: DataId): Boolean =
-        executionContext.database.transaction { dataId.getDataIdHash() in unnamedSaves }
+        sessionContext.database.transaction { dataId.getDataIdHash() in unnamedSaves }
 
     /** True once more rows were saved unnamed than [unnamedSaves] holds: [savedUnnamed] can then miss one. */
     var unnamedSavesUnknown: Boolean = false
@@ -289,7 +289,7 @@ class TombstoneRegistry(
      */
     private fun isSyncable(data: Data): Boolean {
         val type = if (data is Entity<*>) data.type.get() else data.id
-        val schema = executionContext.schemaProvider.getSchema(type) ?: data.schema
+        val schema = sessionContext.schemaProvider.getSchema(type) ?: data.schema
         return schema.hasTrait(Syncable.ID)
     }
 
@@ -313,9 +313,9 @@ class TombstoneRegistry(
      * (`SyncProcessorOwnEchoTest.aQueuedWriteOverwrittenByAnIngest_stillConvergesFromItsEcho`).
      */
     fun recordEmittedWrite(data: Data, emittedHlc: HybridLogicalClock): Unit =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             if (!isSyncable(data)) return@transaction
-            val dataId = executionContext.getDataId(data) ?: return@transaction
+            val dataId = sessionContext.getDataId(data) ?: return@transaction
             val idHash = wireIdFor(dataId) ?: return@transaction
             val ingested = ingestedHlc(idHash)
             val local = localWriteHlc(idHash)
@@ -326,9 +326,9 @@ class TombstoneRegistry(
     /** The row's last ingested HLC ([SyncMetadata]), or null if nothing was ever ingested for it. */
     internal fun ingestedHlc(idHash: String): HybridLogicalClock? =
         (
-            executionContext.database.getData(
+            sessionContext.database.getData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = SyncMetadata.ID,
                     keyValue = idHash,
                 )
@@ -348,9 +348,9 @@ class TombstoneRegistry(
     private fun recordLocalWrite(idHash: String, clockHlc: HybridLogicalClock) {
         val existing = localWriteHlc(idHash)
         if (existing != null && existing.compare(clockHlc) >= 0) return
-        executionContext.database.saveData(
+        sessionContext.database.saveData(
             LocalWriteMetadata.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 targetEntityIdHash = idHash,
                 hlc = clockHlc,
             )
@@ -368,24 +368,24 @@ class TombstoneRegistry(
      * [PersistedTombstone] exists to avoid. Reads land on the tombstone path only, which is rare.
      */
     fun localWriteHlc(idHash: String): HybridLogicalClock? =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val recordId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = LocalWriteMetadata.ID,
                 keyValue = idHash,
             )
-            (executionContext.database.getData(recordId) as? LocalWriteMetadata)?.hlc
+            (sessionContext.database.getData(recordId) as? LocalWriteMetadata)?.hlc
         }
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
         if (dataId.type.get() in SIDECAR_TYPES) return
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val idHash = wireIdFor(dataId) ?: return@transaction
             idHashToDataId.remove(idHash)
             // Drop the durable mapping too (Database-level delete: no observer re-fire).
-            executionContext.database.deleteData(
+            sessionContext.database.deleteData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = ResolvedDataId.ID,
                     keyValue = idHash
                 )
@@ -393,9 +393,9 @@ class TombstoneRegistry(
             // The entity is gone, so its last-local-write stamp is meaningless — and a
             // recreate writes a fresh one through [onDataSaved]. Dropping it keeps the sidecar
             // population proportional to live entities rather than to every id ever written.
-            executionContext.database.deleteData(
+            sessionContext.database.deleteData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = LocalWriteMetadata.ID,
                     keyValue = idHash
                 )
@@ -429,11 +429,11 @@ class TombstoneRegistry(
      */
     private fun recordLocalDelete(idHash: String, clockHlc: HybridLogicalClock) {
         val metadataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SyncMetadata.ID,
             keyValue = idHash
         )
-        val metadataHlc = (executionContext.database.getData(metadataId) as? SyncMetadata)?.hlc
+        val metadataHlc = (sessionContext.database.getData(metadataId) as? SyncMetadata)?.hlc
         val recordHlc =
             if (metadataHlc != null && metadataHlc.compare(clockHlc) > 0) metadataHlc else clockHlc
 
@@ -449,7 +449,7 @@ class TombstoneRegistry(
      * If the registry already holds a tombstone for this entity at an HLC ≥ the
      * incoming one, the call is a no-op.
      */
-    fun record(block: DeleteBlock): Unit = executionContext.database.transaction {
+    fun record(block: DeleteBlock): Unit = sessionContext.database.transaction {
         ensureCountsLoaded()
         val idHash = block.targetEntityIdHash.get()
         val current = persistedTombstoneHlc(idHash)
@@ -468,11 +468,11 @@ class TombstoneRegistry(
         }
         // ⚠ One small per-key row, never a list: a resident array of every tombstone grew to
         // 10,523 members and cost 6.3 s to resolve at launch. Database-level write (not
-        // `ExecutionContext.saveData`) so it does not re-fire observers — same as the
+        // `SessionContext.saveData`) so it does not re-fire observers — same as the
         // `ResolvedDataId` sidecar above.
-        executionContext.database.saveData(
+        sessionContext.database.saveData(
             PersistedTombstone.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 targetEntityIdHash = idHash,
                 hlc = block.hlc,
                 targetEntityType = block.targetEntityType.get(),
@@ -487,7 +487,7 @@ class TombstoneRegistry(
      * still protected from resurrection by a re-pulled create.
      */
     fun tombstoneHlcFor(idHash: String): HybridLogicalClock? =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             // ⭐ CR-2 B3b: the reap watermark counts too, so a reaped descendant refuses blocks at or
             // below T after a restart as well as before it (audit gap 11).
             latest(durablePoint(idHash), localTombstones[idHash])
@@ -526,7 +526,7 @@ class TombstoneRegistry(
      * tombstone alone: neither a reap point nor a local-delete marker, which name other events.
      */
     fun recordedTombstoneHlc(idHash: String): HybridLogicalClock? =
-        executionContext.database.transaction { persistedTombstoneHlc(idHash) }
+        sessionContext.database.transaction { persistedTombstoneHlc(idHash) }
 
     // ---- SubtreeReapOrdering (CR-2 B3b, §10.12 Q4 revised and accepted 2026-10-02) ----
 
@@ -535,7 +535,7 @@ class TombstoneRegistry(
         // tombstone naming it at ingest, but one can be here all the same: recorded by a build without
         // that drop, or by this device at emit. The root is an ancestor of every file, so honouring
         // it would make the container gate refuse every older file block for good.
-        if (isStructuralFolderId(dataId)) null else executionContext.database.transaction {
+        if (isStructuralFolderId(dataId)) null else sessionContext.database.transaction {
             val idHash = wireIdFor(dataId) ?: return@transaction null
             // ⚠ The real tombstone or the reap point, never the local "now" marker: only those two are
             // the same on every device. A subfolder reaped in a cascade passes its T to its children.
@@ -543,12 +543,12 @@ class TombstoneRegistry(
         }
 
     override fun versionOf(dataId: DataId): HybridLogicalClock? =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val idHash = wireIdFor(dataId) ?: return@transaction null
             val ingested = (
-                executionContext.database.getData(
+                sessionContext.database.getData(
                     DataId.StringDataId.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         type = SyncMetadata.ID,
                         keyValue = idHash,
                     )
@@ -558,7 +558,7 @@ class TombstoneRegistry(
         }
 
     override fun recordReap(dataId: DataId, point: HybridLogicalClock): Unit =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val idHash = wireIdFor(dataId) ?: return@transaction
             reapsInFlight += idHash
             recordReapPoint(idHash, point)
@@ -571,26 +571,26 @@ class TombstoneRegistry(
      * tombstone — redundant there, and idempotent at the relay.
      */
     fun recordReapPoint(idHash: String, point: HybridLogicalClock): Unit =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val existing = reapWatermarkHlc(idHash)
             if (existing != null && existing.compare(point) >= 0) return@transaction
             refreshDurablePoint(idHash, point)
             // Database-level write, like [PersistedTombstone]: no observer re-fire, never synced.
-            executionContext.database.saveData(
-                ReapWatermark.create(context = executionContext.context, targetEntityIdHash = idHash, hlc = point)
+            sessionContext.database.saveData(
+                ReapWatermark.create(context = sessionContext.context, targetEntityIdHash = idHash, hlc = point)
             )
             // ⭐ CR-2 B3d (wire spec §3.3): the relay owes the same ordering point. Enqueued in THIS
             // transaction, so a watermark never exists without its removal owed; only when the point
             // moved, because an earlier enqueue already covers an equal or older one.
-            ReapRemovalOutbox(executionContext).enqueue(idHash, point)
+            ReapRemovalOutbox(sessionContext).enqueue(idHash, point)
         }
 
     /** The durable reap point for [idHash], or null. ⚠ A miss is not cached, as [persistedTombstoneHlc]. */
     private fun reapWatermarkHlc(idHash: String): HybridLogicalClock? =
         (
-            executionContext.database.getData(
+            sessionContext.database.getData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = ReapWatermark.ID,
                     keyValue = idHash,
                 )
@@ -612,11 +612,11 @@ class TombstoneRegistry(
 
     private fun loadPersistedTombstone(idHash: String): HybridLogicalClock? {
         val recordId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PersistedTombstone.ID,
             keyValue = idHash,
         )
-        return (executionContext.database.getData(recordId) as? PersistedTombstone)?.hlc
+        return (sessionContext.database.getData(recordId) as? PersistedTombstone)?.hlc
     }
 
     /** Loads [typeCounts] from its durable row on first use — off the launch path. */
@@ -628,9 +628,9 @@ class TombstoneRegistry(
 
     private fun loadTypeCounts(): Map<String, Int>? =
         (
-            executionContext.database.getData(
+            sessionContext.database.getData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TombstoneTypeCounts.ID,
                     keyValue = TombstoneTypeCounts.SINGLETON_KEY,
                 )
@@ -638,8 +638,8 @@ class TombstoneRegistry(
             )?.let { TombstoneTypeCounts.decode(it.counts.get()) }
 
     private fun writeTypeCounts() {
-        executionContext.database.saveData(
-            TombstoneTypeCounts.create(executionContext.context, typeCounts)
+        sessionContext.database.saveData(
+            TombstoneTypeCounts.create(sessionContext.context, typeCounts)
         )
     }
 
@@ -649,7 +649,7 @@ class TombstoneRegistry(
      * to derive the realm epoch.
      */
     fun tombstoneCountForType(typeId: String): Int =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             ensureCountsLoaded()
             typeCounts[typeId] ?: 0
         }
@@ -663,7 +663,7 @@ class TombstoneRegistry(
      * false on every peer, which is where the answer is needed.
      */
     fun anyTombstoneCouldTarget(typeId: String): Boolean =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             ensureCountsLoaded()
             (typeCounts[typeId] ?: 0) > 0 || (typeCounts[TombstoneWireType.of(typeId)] ?: 0) > 0
         }
@@ -676,7 +676,7 @@ class TombstoneRegistry(
      * so a mapping learned in a prior session still resolves.
      */
     fun resolveDataId(idHash: String): DataId? =
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             idHashToDataId[idHash]
                 ?: loadResolvedDataId(idHash)?.also { idHashToDataId[idHash] = it }
         }
@@ -700,27 +700,27 @@ class TombstoneRegistry(
      * write-only index that can silently drift from the entities it indexes into one that
      * heals on demand.
      */
-    fun rememberDataId(dataId: DataId): Unit = executionContext.database.transaction {
+    fun rememberDataId(dataId: DataId): Unit = sessionContext.database.transaction {
         if (dataId.type.get() == ResolvedDataId.ID) return@transaction
         val idHash = wireIdFor(dataId) ?: return@transaction
         // resolveDataId checks the cache and the durable record (and warms the cache on a
         // durable hit), so this writes only when the mapping is genuinely missing.
         if (resolveDataId(idHash) != null) return@transaction
         idHashToDataId[idHash] = dataId
-        // Database-level write (not ExecutionContext.saveData): no observer re-fire, exactly
+        // Database-level write (not SessionContext.saveData): no observer re-fire, exactly
         // as onDataSaved persists the mapping.
-        executionContext.database.saveData(
-            ResolvedDataId.create(executionContext.context, idHash, dataId)
+        sessionContext.database.saveData(
+            ResolvedDataId.create(sessionContext.context, idHash, dataId)
         )
     }
 
     private fun loadResolvedDataId(idHash: String): DataId? {
         val recordId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = ResolvedDataId.ID,
             keyValue = idHash
         )
-        return (executionContext.database.getData(recordId) as? ResolvedDataId)?.targetDataId
+        return (sessionContext.database.getData(recordId) as? ResolvedDataId)?.targetDataId
     }
 
 
@@ -755,8 +755,8 @@ class TombstoneRegistry(
         // (`TombstoneForALaterSessionsRowTest`). On the proxy every save reaches it, whichever
         // context made it, ingest and the proxy caller included. Sync core: after relation
         // maintenance, before feature policy (`core-session-proxy-context.md` §2).
-        executionContext.database.transaction {
-            executionContext.proxy.addStoreWideObserver(this, ObserverPhase.SYNC_CORE, lifetime)
+        sessionContext.database.transaction {
+            sessionContext.proxy.addStoreWideObserver(this, ObserverPhase.SYNC_CORE, lifetime)
         }
     }
 }

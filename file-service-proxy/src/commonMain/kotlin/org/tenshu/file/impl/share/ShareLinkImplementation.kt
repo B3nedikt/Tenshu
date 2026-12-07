@@ -10,7 +10,7 @@ import org.tenshu.core.NotFoundError
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -94,7 +94,7 @@ internal class ShareLinkImplementation(
     @OptIn(ExperimentalEncodingApi::class)
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -117,7 +117,7 @@ internal class ShareLinkImplementation(
         val crypto = cryptoManager
         if (relay != null && crypto != null) {
             uploadShare(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 relay = relay,
                 crypto = crypto,
                 shareId = shareId,
@@ -128,15 +128,15 @@ internal class ShareLinkImplementation(
             )
         }
 
-        val createdAtMillis = executionContext.context.clock().nowEpochMillis()
+        val createdAtMillis = sessionContext.context.clock().nowEpochMillis()
 
         // Persist the local Share entity. `ShareRelationMaintainer` watches for
         // these saves and adds them to `FileService.SHARES`. `Syncable(Eager)`
         // replicates the entity to every other realm device on the next drain.
         val shareEntity = Entity.create<Share>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = Share.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 shareId = shareId,
                 fileId = filePath,
                 createdAtMillis = createdAtMillis,
@@ -146,10 +146,10 @@ internal class ShareLinkImplementation(
                 revoked = false,
             )
         )
-        executionContext.saveData(shareEntity)
+        sessionContext.saveData(shareEntity)
 
         return ShareLinkResult.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             shareId = shareId,
             urlFragment = urlFragment,
         ) as T
@@ -167,7 +167,7 @@ internal class ShareLinkImplementation(
      */
     @OptIn(ExperimentalEncodingApi::class)
     private suspend fun uploadShare(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relay: ShareRelayClient,
         crypto: SyncCryptoManager,
         shareId: String,
@@ -176,13 +176,13 @@ internal class ShareLinkImplementation(
         expiresAtMillis: Long,
         maxOpens: Long,
     ) {
-        val totalSize = materialiseBytes(executionContext, filePath)
+        val totalSize = materialiseBytes(sessionContext, filePath)
 
         // Tier-2 storage gate (storage-capacity-gating.md §2): a share re-encrypts
         // + uploads a copy to the relay, so it consumes the owner's storage. The
         // authoritative check, on the proxy with the size in hand. No-op when
         // storage isn't wired/known.
-        storageCapacityHolder.ensureCapacity(executionContext, totalSize)
+        storageCapacityHolder.ensureCapacity(sessionContext, totalSize)
         val chunkCount =
             if (totalSize == 0L) 0
             else ((totalSize + SHARE_CHUNK_SIZE - 1) / SHARE_CHUNK_SIZE).toInt()
@@ -265,7 +265,7 @@ internal class ShareLinkImplementation(
             }
             throw TenshuException(
                 GenericError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Cannot share '$filePath': the file changed while it was being shared",
                 )
             )
@@ -293,21 +293,21 @@ internal class ShareLinkImplementation(
      * content couldn't be fetched (offline / not yet synced).
      */
     private suspend fun materialiseBytes(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         filePath: String,
     ): Long {
         fileDatabase.fileSize(filePath)?.let { return it }
 
         val fileId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = filePath,
         )
-        val entity = executionContext.database.getData(fileId, asEntity = true)
+        val entity = sessionContext.database.getData(fileId, asEntity = true)
         if (entity == null) {
             throw TenshuException(
                 NotFoundError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Cannot share '$filePath': file not found"
                 )
             )
@@ -318,13 +318,13 @@ internal class ShareLinkImplementation(
         // as "file not found", which is what sent this bug hunting in the content
         // plane. Reject it here (the Drive sheet also hides *Link* on folders; the
         // op is reachable from multi-select, the SDK and web too).
-        val isFolder = entity is Entity<*> && executionContext.schemaProvider
+        val isFolder = entity is Entity<*> && sessionContext.schemaProvider
             .getSchema(entity.type.get())
             ?.isSubtypeOf(Folder.ID) == true
         if (isFolder) {
             throw TenshuException(
                 InvalidCallerError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Cannot create a link for '$filePath': it's a folder. " +
                         "Share a folder with Share / Manage access instead."
                 )
@@ -333,11 +333,11 @@ internal class ShareLinkImplementation(
 
         // No resolver (test / pre-sync wirings) falls through to the same
         // "contents aren't here" error as a fetch that came back empty.
-        val resolver = executionContext.context.onDemandResolution()
+        val resolver = sessionContext.context.onDemandResolution()
         if (resolver != null) {
             try {
                 resolver.resolve(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     entityId = fileId,
                     propertyId = File.Data.id,
                     params = null,
@@ -356,7 +356,7 @@ internal class ShareLinkImplementation(
         if (fetched == null) {
             throw TenshuException(
                 NotFoundError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Cannot share '$filePath': this file's contents aren't on " +
                         "this device and couldn't be downloaded. Open the file once " +
                         "while online, then share it."

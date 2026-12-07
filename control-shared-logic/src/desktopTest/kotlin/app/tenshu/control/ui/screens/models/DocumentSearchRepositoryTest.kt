@@ -50,7 +50,7 @@ class DocumentSearchRepositoryTest {
         }
     }
 
-    private class Index(override val indexedHere: Boolean = true) : DocumentIndexSource {
+    private class Index(override val indexedHere: Boolean = true, override val readsTextInImages: Boolean = false) : DocumentIndexSource {
         override val progress = MutableStateFlow<IndexPassPosition?>(null)
         override val lastPass = MutableStateFlow<LastDocumentPass?>(null)
         override suspend fun standing() = DocumentIndexStanding(searchable = 4, passCompleted = true)
@@ -68,6 +68,21 @@ class DocumentSearchRepositoryTest {
         pause: Pause = Pause(),
         start: suspend () -> IndexStartOutcome = { IndexStartOutcome.Started },
     ) = DocumentSearchRepository(consents, index, pause, start)
+
+    /** §23: the scans switch after the document one, only where this graph's pass reads scans. */
+    @Test
+    fun theScansSwitch_isOfferedOnlyWhereThePassReadsScans() {
+        assertEquals(
+            listOf(InferenceCapability.TEXT_IN_DOCUMENTS, InferenceCapability.TEXT_IN_IMAGES),
+            repository(index = Index(readsTextInImages = true)).capabilities.features,
+        )
+        assertEquals(listOf(InferenceCapability.TEXT_IN_DOCUMENTS), repository(index = Index()).capabilities.features)
+        assertEquals(
+            listOf(InferenceCapability.TEXT_IN_DOCUMENTS),
+            repository(index = Index(indexedHere = false, readsTextInImages = true)).capabilities.features,
+            "no index here, nothing to read scans into",
+        )
+    }
 
     @Test
     fun itOffersTheDocumentSwitchAlone_andNoModelOrPhotoSection() = runTest(dispatcher) {

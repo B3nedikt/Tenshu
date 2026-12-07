@@ -331,7 +331,7 @@ class MailAttachmentTest {
      * of one person. ⚠ Rows only: attachment bytes do not sync (§3.8, *Owed*).
      */
     private fun MailTestUser.syncRowsTo(other: MailTestUser) {
-        val ctx = other.proxy.executionContext
+        val ctx = other.proxy.sessionContext
         proxy.attachmentRows().forEach { ctx.saveData(MailAttachment.create(ctx.context, it.values())) }
         proxy.mailMessages().forEach { ctx.saveData(MailMessage.create(ctx.context, it.values())) }
         proxy.outbox().forEach {
@@ -640,7 +640,7 @@ class MailAttachmentTest {
     // ---- a set that is not all here ---------------------------------------------------------------
 
     private fun MailTestUser.dropRow(row: MailAttachment) {
-        proxy.executionContext.deleteData(
+        proxy.sessionContext.deleteData(
             DataId.StringDataId.create(context = proxy.tContext, type = MailAttachment.ID, keyValue = row.attachmentId.get())
         )
     }
@@ -699,7 +699,7 @@ class MailAttachmentTest {
         assertEquals(0, world.relay.queued(), "a message was posted with one of its two attachments")
         assertEquals(1, alice.proxy.outbox().size)
 
-        alice.proxy.executionContext.saveData(MailAttachment.create(alice.proxy.tContext, values))
+        alice.proxy.sessionContext.saveData(MailAttachment.create(alice.proxy.tContext, values))
         assertEquals(1L, alice.sync().delivered.get())
         bob.sync()
         assertEquals(listOf("a.bin", "b.bin"), bob.receivedAttachments(alice, "m1").map { it.fileName.get() })
@@ -725,8 +725,8 @@ class MailAttachmentTest {
         )
 
         // As sync delivers them: one for the sent message, one for a draft still being edited.
-        alice.proxy.executionContext.saveData(late("m1"))
-        alice.proxy.executionContext.saveData(late("d1").let { MailAttachment.create(alice.proxy.tContext, it.values().copy(contentId = "other-draft-edit")) })
+        alice.proxy.sessionContext.saveData(late("m1"))
+        alice.proxy.sessionContext.saveData(late("d1").let { MailAttachment.create(alice.proxy.tContext, it.values().copy(contentId = "other-draft-edit")) })
         alice.sync()
 
         assertEquals(listOf(kept.attachmentId.get()), alice.proxy.attachmentRows().filter { it.messageId.get() == "m1" }.map { it.attachmentId.get() })

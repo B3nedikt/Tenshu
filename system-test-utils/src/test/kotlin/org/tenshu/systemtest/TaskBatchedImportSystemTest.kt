@@ -63,14 +63,14 @@ class TaskBatchedImportSystemTest {
             // ---- The Fit-shaped bulk import: one task, N constituent writes. ----
             val count = 30
             val task = host.tenshuClient.taskService.register(
-                GenericTaskSpec.create(host.executionContext.context, "fit/health-import")
+                GenericTaskSpec.create(host.sessionContext.context, "fit/health-import")
             )
             assertNotNull(task, "TaskService must be available on the host")
 
             withTask(task) {
                 repeat(count) { i ->
                     val workout = Workout.create(
-                        context = host.executionContext.context,
+                        context = host.sessionContext.context,
                         workoutId = "import-$i",
                         activityType = "Running",
                         source = "system-test",
@@ -86,7 +86,7 @@ class TaskBatchedImportSystemTest {
             assertTrue(done is TResult.Success, "complete should succeed; got $done")
 
             // ---- Joiner converges on every workout via the batch block(s). ----
-            fun joinerHas(i: Int): Boolean = joiner.executionContext.database.getData(
+            fun joinerHas(i: Int): Boolean = joiner.sessionContext.database.getData(
                 org.tenshu.core.entity.DataId.StringDataId.create(
                     type = Workout.ID,
                     keyValue = "import-$i"

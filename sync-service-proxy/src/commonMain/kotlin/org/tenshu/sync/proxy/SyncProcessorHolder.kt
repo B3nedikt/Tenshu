@@ -2,13 +2,13 @@ package org.tenshu.sync.proxy
 
 /**
  * Mutable holder for the session's [SyncProcessor]. Populated by
- * [initSyncService] once the per-`ExecutionContext` `TombstoneRegistry`
+ * [initSyncService] once the per-`SessionContext` `TombstoneRegistry`
  * + `SemanticMergerRegistry` are built; read by [impl.OnDemandResolutionImpl]
  * at resolve-time so OnDemand fetches reuse the canonical processor
  * instead of constructing a fresh `SyncProcessor` (whose default
  * `TombstoneRegistry` re-registers itself as a `DataObserver` on every
  * call — accumulating observers across calls and racing with in-flight
- * `ObserverRegistry` dispatches in `ExecutionContext.saveData`).
+ * `ObserverRegistry` dispatches in `SessionContext.saveData`).
  *
  * Same shape as [org.tenshu.sync.common.TombstoneEmitterHolder] — the
  * Koin singleton for `OnDemandResolutionImpl` is constructed before

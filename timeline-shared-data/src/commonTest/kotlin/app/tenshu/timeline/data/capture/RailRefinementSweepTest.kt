@@ -412,7 +412,7 @@ class RailRefinementSweepTest {
                 timelineServiceProxyImplementationFactory(id)
                     ?: if (id == RailLinesIn.ID) StubRailLinesIn(railLines, railKind) else null
             },
-        ).also { it.executionContext.initTimelineService(SemanticMergerRegistry()) }
+        ).also { it.sessionContext.initTimelineService(SemanticMergerRegistry()) }
     }
 
     private fun clientOf(proxy: TestProxy): TenshuClient = DefaultTenshuClient(
@@ -430,13 +430,13 @@ class RailRefinementSweepTest {
     ) : org.tenshu.core.common.proxy.executor.AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : org.tenshu.core.Data?> execute(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             operationContext: org.tenshu.core.common.proxy.OperationContext?,
             implementationFactory: org.tenshu.core.common.proxy.executor.OperationImplementationFactory,
             caller: Any?,
             params: Map<String, org.tenshu.core.Data>?,
         ): T {
-            val ctx = executionContext.context
+            val ctx = sessionContext.context
             val rows = if (points.size < 2) emptyList() else listOf(
                 RailLineGeometry.create(ctx, kind = kind, polyline = LonLatPolyline.encode(points)),
             )

@@ -25,7 +25,7 @@ class RecordMomentUnitTest {
     @Test
     fun recordMomentWithSubjectRoundTrips() = runTest {
         val testProxy = createTimelineProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // A Visit moment whose subject points at a Place in :place-service (Option A ref).
         val subject = SubjectRef.create(context, kind = SubjectKind.PLACE, id = "place-123")

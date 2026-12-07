@@ -27,5 +27,5 @@ fun createIngestProxy(
         // DataObserver that maintains `IngestService.Relations.SOURCES` on every
         // saved `IngestSource`. Without it the upsert `saveData` lands the row in
         // the DB but never in the relation, so `ingestService.sources` is empty.
-        it.executionContext.initIngestService()
+        it.sessionContext.initIngestService()
     }

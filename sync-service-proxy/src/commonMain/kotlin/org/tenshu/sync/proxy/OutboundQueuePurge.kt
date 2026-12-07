@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.entity.DataId
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.sync.DeleteBlock
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncDelta
@@ -46,7 +46,7 @@ import org.tenshu.sync.common.RekeyMigrationMarker
  * ⚠ The distinction is "addressed outward" vs "describes local state", not "is a queue". The one
  * above is a queue.
  */
-fun ExecutionContext.purgeOutboundQueues(residentOwnerId: String? = null): Int {
+fun SessionContext.purgeOutboundQueues(residentOwnerId: String? = null): Int {
     var purged = 0
     // ⚠⚠ The rekey retry journal is **owner-scoped** (`…/<ownerId>`, see `DataIdMigrator`), so the
     // bare relation names an array nothing ever writes. Purging that one silently purged nothing:

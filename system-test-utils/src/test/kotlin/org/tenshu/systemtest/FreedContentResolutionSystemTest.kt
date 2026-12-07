@@ -156,19 +156,19 @@ class FreedContentResolutionSystemTest {
         }
 
         fun rowAt(device: TestClient, path: String): Data? =
-            device.executionContext.database.getData(idOf(device, path), asEntity = true)
+            device.sessionContext.database.getData(idOf(device, path), asEntity = true)
 
         /** The row's Primary content id (`File.Data`), from the schema's declaration. */
         fun contentIdAt(device: TestClient, path: String): String? =
             rowAt(device, path)?.let { row ->
-                ContentDeclarations.of(device.executionContext.schemaProvider as SchemaRegistry)
+                ContentDeclarations.of(device.sessionContext.schemaProvider as SchemaRegistry)
                     .edgesOf(row).orEmpty().firstOrNull { !it.regenerable }?.contentId
             }
 
         fun moverHoldsTheBytes(path: String): Boolean = mover.fileDatabase.fileSize(path) != null
 
         fun changeLostPaths(device: TestClient): Set<String> {
-            val ctx = device.executionContext
+            val ctx = device.sessionContext
             val entries = ctx.database.getArrayData(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
@@ -240,10 +240,10 @@ class FreedContentResolutionSystemTest {
             }
 
             private fun idOf(device: TestClient, path: String) =
-                DataId.StringDataId.create(context = device.executionContext.context, type = File.ID, keyValue = path)
+                DataId.StringDataId.create(context = device.sessionContext.context, type = File.ID, keyValue = path)
         }
 
         private fun idOf(device: TestClient, path: String) =
-            DataId.StringDataId.create(context = device.executionContext.context, type = File.ID, keyValue = path)
+            DataId.StringDataId.create(context = device.sessionContext.context, type = File.ID, keyValue = path)
     }
 }

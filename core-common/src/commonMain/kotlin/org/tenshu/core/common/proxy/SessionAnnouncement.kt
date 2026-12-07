@@ -7,8 +7,8 @@ import org.tenshu.core.common.schema.VersionVector
  * vector the client announced on this session, recorded by
  * `AnnounceSessionImplementation`.
  *
- * Owned by the session [ExecutionContext] and **shared** with every
- * per-request context derived via [ExecutionContext.withEvaluationScope]
+ * Owned by the session [SessionContext] and **shared** with every
+ * per-request context derived via [SessionContext.withEvaluationScope]
  * (the announce op executes on a per-request context, but the state is a
  * property of the session — same sharing rationale as `streamRegistry`).
  * A proxy update that kills the binding also drops the

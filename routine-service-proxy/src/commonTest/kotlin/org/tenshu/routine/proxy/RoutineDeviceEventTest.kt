@@ -54,11 +54,11 @@ class RoutineDeviceEventTest {
         // The relation maintainer production wires at init — without it the run
         // rows exist as entities but never join RoutineService.routineRuns, and
         // an assertion over that relation would silently read empty.
-        proxy.executionContext.initRoutineService()
+        proxy.sessionContext.initRoutineService()
     }
 
     private fun engine(safetyGate: DefaultSafetyGate = DefaultSafetyGate()) = RoutineEngine(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         implementationFactory = OperationImplementationFactory { null },
         nowEpochMs = { now },
         thisDeviceId = { deviceId },
@@ -82,8 +82,8 @@ class RoutineDeviceEventTest {
                 actions = listOf(Action.SetPower(lampId, on = true)),
             )
         )
-        proxy.executionContext.database.transaction {
-            proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.transaction {
+            proxy.sessionContext.database.addToArray(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
                         context = proxy.tContext, type = TList.ID,
@@ -118,7 +118,7 @@ class RoutineDeviceEventTest {
     )
 
     private fun commandFor(firingId: String, index: Int): DeviceCommand? =
-        proxy.executionContext.database.getData(
+        proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext, type = DeviceCommand.ID,
                 keyValue = "firing:$firingId:$index",
@@ -251,7 +251,7 @@ class RoutineDeviceEventTest {
             engine.onDeviceEvent(motion(at = now))
         }
 
-        val throttledRows = proxy.executionContext.database.getArrayData(
+        val throttledRows = proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext, type = TList.ID,
@@ -276,7 +276,7 @@ class RoutineDeviceEventTest {
     fun a_process_without_a_bridge_never_fires_a_device_event_routine() {
         motionLightsRoutine()
         val phone = RoutineEngine(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             implementationFactory = OperationImplementationFactory { null },
             nowEpochMs = { now },
             thisDeviceId = { "phone-1" },
@@ -291,7 +291,7 @@ class RoutineDeviceEventTest {
     @Test
     fun a_disabled_routine_ignores_device_events() {
         motionLightsRoutine()
-        proxy.executionContext.database.getArrayData(
+        proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext, type = TList.ID,
@@ -300,7 +300,7 @@ class RoutineDeviceEventTest {
                 isEntity = false, elementSchemaId = Routine.ID,
             )
         )?.toList().orEmpty().filterIsInstance<Routine>().forEach { routine ->
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 Routine.create(
                     context = proxy.tContext,
                     routineId = routine.routineId.get(),

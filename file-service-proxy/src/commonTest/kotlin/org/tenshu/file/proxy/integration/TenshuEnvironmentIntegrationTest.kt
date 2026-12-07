@@ -21,7 +21,7 @@ class TenshuEnvironmentIntegrationTest {
     @Test
     fun localEnvironment_ExecutesServiceOperationsCorrectly() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val env = TenshuEnvironment(
             taskExecutor = executor,

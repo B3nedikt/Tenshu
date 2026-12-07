@@ -8,7 +8,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.mail.MailSyncResult
@@ -129,7 +129,7 @@ class MailSyncTick(
     private val exchange: suspend () -> MailSyncResult?,
 ) {
     constructor(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         gate: MailSyncGate,
         nowMs: () -> Long,
         scope: CoroutineScope,
@@ -137,7 +137,7 @@ class MailSyncTick(
         gate = gate,
         nowMs = nowMs,
         scope = scope,
-        exchange = { executionContext.executeAsync<Data?>(operationId = SyncMail.ID, caller = null, params = null) as? MailSyncResult },
+        exchange = { sessionContext.executeAsync<Data?>(operationId = SyncMail.ID, caller = null, params = null) as? MailSyncResult },
     )
 
     fun onSyncCycle() {

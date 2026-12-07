@@ -165,7 +165,7 @@ class FitTimelineBridgeTest {
                     ?: healthServiceProxyImplementationFactory(id, proxy.fileDatabase)
             },
         ).also {
-            it.executionContext.initHealthService()
+            it.sessionContext.initHealthService()
         }
     }
 

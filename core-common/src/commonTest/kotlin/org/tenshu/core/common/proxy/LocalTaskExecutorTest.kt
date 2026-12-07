@@ -44,7 +44,7 @@ class LocalTaskExecutorTest {
                 if (id == "typed-error-op") {
                     object : SyncOperationImplementation {
                         override fun <T : Data?> execute(
-                            executionContext: ExecutionContext,
+                            sessionContext: SessionContext,
                             operationContext: OperationContext?,
                             implementationFactory: OperationImplementationFactory,
                             caller: Any?,
@@ -52,7 +52,7 @@ class LocalTaskExecutorTest {
                         ): T {
                             throw TenshuException(
                                 NotFoundError.create(
-                                    context = executionContext.context,
+                                    context = sessionContext.context,
                                     message = "thing missing"
                                 )
                             )
@@ -71,7 +71,7 @@ class LocalTaskExecutorTest {
             )
         }
 
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
         val task = listOf<Data>(
             OperationDto(params = emptyMap(), schema = typedOpSchema)
         ).toTList(testProxy.tContext)
@@ -95,7 +95,7 @@ class LocalTaskExecutorTest {
                 if (id == "error-op") {
                     object : SyncOperationImplementation {
                         override fun <T : Data?> execute(
-                            executionContext: ExecutionContext,
+                            sessionContext: SessionContext,
                             operationContext: OperationContext?,
                             implementationFactory: OperationImplementationFactory,
                             caller: Any?,
@@ -117,7 +117,7 @@ class LocalTaskExecutorTest {
             )
         }
 
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
         val task = listOf<Data>(
             OperationDto(params = emptyMap(), schema = errorOpSchema)
         ).toTList(testProxy.tContext)
@@ -140,7 +140,7 @@ class LocalTaskExecutorTest {
      * ⚠ The two halves are separate failure modes, and only the second one was
      * broken. [executeAsync]'s catch-all always produced the right `TResult`;
      * what killed the process was the request scope failing *anyway* once the
-     * block returned, because `ExecutionContext` runs the impl as
+     * block returned, because `SessionContext` runs the impl as
      * `evaluationScope.async { … }` and an ordinary `async` also reports failure
      * upward to its parent job. So a test that only asserted on the returned
      * value passed throughout — this one has to assert the call *returns at all*,
@@ -165,7 +165,7 @@ class LocalTaskExecutorTest {
                 if (id == "async-typed-error-op") {
                     object : AsyncOperationImplementation {
                         override suspend fun <T : Data?> execute(
-                            executionContext: ExecutionContext,
+                            sessionContext: SessionContext,
                             operationContext: OperationContext?,
                             implementationFactory: OperationImplementationFactory,
                             caller: Any?,
@@ -173,7 +173,7 @@ class LocalTaskExecutorTest {
                         ): T {
                             throw TenshuException(
                                 NotFoundError.create(
-                                    context = executionContext.context,
+                                    context = sessionContext.context,
                                     message = "thing missing"
                                 )
                             )
@@ -192,7 +192,7 @@ class LocalTaskExecutorTest {
             )
         }
 
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
         val task = listOf<Data>(
             OperationDto(params = emptyMap(), schema = asyncOpSchema)
         ).toTList(testProxy.tContext)

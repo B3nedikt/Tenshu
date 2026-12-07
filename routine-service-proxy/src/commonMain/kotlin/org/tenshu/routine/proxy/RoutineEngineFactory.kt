@@ -1,6 +1,6 @@
 package org.tenshu.routine.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.routine.common.engine.CapabilityTier
 import org.tenshu.routine.common.engine.DefaultSafetyGate
@@ -38,14 +38,14 @@ internal object RoutineEngineFactory {
     private val processSafetyGate = DefaultSafetyGate()
 
     fun create(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         nowEpochMs: () -> Long,
         thisDeviceId: () -> String?,
         roster: () -> List<RosterDevice>,
         hostsDeviceBridge: Boolean,
     ): RoutineEngine = RoutineEngine(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         implementationFactory = implementationFactory,
         nowEpochMs = nowEpochMs,
         thisDeviceId = thisDeviceId,
@@ -54,7 +54,7 @@ internal object RoutineEngineFactory {
         safetyGate = processSafetyGate,
     ).also { engine ->
         engine.armer = RoutineScheduleArmer(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             implementationFactory = implementationFactory,
             nowEpochMs = nowEpochMs,
         )::invoke
@@ -67,10 +67,10 @@ internal object RoutineEngineFactory {
      * own routines rather than standing down forever.
      */
     fun realmRoster(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         thisDeviceId: () -> String?,
     ): () -> List<RosterDevice> = {
-        RoutineRosterSource(executionContext).roster()
+        RoutineRosterSource(sessionContext).roster()
             .takeIf { it.isNotEmpty() }
             ?: singleDeviceRoster(thisDeviceId)()
     }

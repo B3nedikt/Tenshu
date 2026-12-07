@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 /**
  * Pins the contract of `ReferenceResolver` — the "what shapes can a list-valued field
  * carry and how do I read each" question that used to live as three near-duplicate
- * `when`-blocks in `ExecutionContext` and `DbEntryMapper`.
+ * `when`-blocks in `SessionContext` and `DbEntryMapper`.
  *
  * Each shape branch (ArrayDatabaseReference, DatabaseReference + ArrayOperationContext,
  * DatabaseReference + non-array context, TList, Sequence, anything else) is exercised
@@ -252,49 +252,49 @@ class ReferenceResolverTest {
     }
 
     @Test
-    fun executionContext_delegatesResolveProperty_toReferenceResolver_passingItself() {
-        // Pins the Phase 1b wiring: ExecutionContext.resolveProperty must (a) call
-        // the injected resolver and (b) pass `this` as the executionContext
+    fun sessionContext_delegatesResolveProperty_toReferenceResolver_passingItself() {
+        // Pins the Phase 1b wiring: SessionContext.resolveProperty must (a) call
+        // the injected resolver and (b) pass `this` as the sessionContext
         // parameter. If either regresses, the static-path's `getDataId` callback
-        // or the dynamic-path's `evaluateCallstack(executionContext = …)` recursion
+        // or the dynamic-path's `evaluateCallstack(sessionContext = …)` recursion
         // would silently get the wrong context (or none) at runtime.
         val recordedCalls = mutableListOf<RecordedProperty>()
         val resolver = recordingResolver(recordedCalls)
-        val context = createExecutionContextWith(resolver)
+        val context = createSessionContextWith(resolver)
 
         val target = makeFakeData("target")
         val propRef = org.tenshu.core.schema.propertyRef("tenshu/file/data")
         val result = context.resolveProperty(target, propRef, params = null)
 
         assertEquals(1, recordedCalls.size)
-        assertSame(context, recordedCalls.single().executionContext)
+        assertSame(context, recordedCalls.single().sessionContext)
         assertSame(target, recordedCalls.single().data)
         assertSame(propRef, recordedCalls.single().propertyReference)
         assertEquals(null, result, "fake resolver always returns null")
     }
 
     @Test
-    fun executionContext_delegatesResolveDynamicProperty_toReferenceResolver_passingItself() {
+    fun sessionContext_delegatesResolveDynamicProperty_toReferenceResolver_passingItself() {
         val recordedCalls = mutableListOf<RecordedDynamicProperty>()
         val resolver = recordingResolver(dynamicSink = recordedCalls)
-        val context = createExecutionContextWith(resolver)
+        val context = createSessionContextWith(resolver)
 
         val target = makeFakeData("target")
         val dynRef = org.tenshu.core.schema.dynamicPropertyRef("tenshu/file/preview")
         context.resolveDynamicProperty(target, dynRef, params = null)
 
         assertEquals(1, recordedCalls.size)
-        assertSame(context, recordedCalls.single().executionContext)
+        assertSame(context, recordedCalls.single().sessionContext)
         assertSame(target, recordedCalls.single().data)
         assertSame(dynRef, recordedCalls.single().propertyReference)
     }
 
     @Test
-    fun executionContext_delegatesResolveListToReferenceResolver() {
-        // Doubles as wiring-check: ExecutionContext.resolveList is now a thin
-        // delegate, and ExecutionContext.referenceResolver must be the same
+    fun sessionContext_delegatesResolveListToReferenceResolver() {
+        // Doubles as wiring-check: SessionContext.resolveList is now a thin
+        // delegate, and SessionContext.referenceResolver must be the same
         // instance that does the work. If the wiring regresses (e.g. someone
-        // constructs a fresh ReferenceResolverImpl inside ExecutionContext),
+        // constructs a fresh ReferenceResolverImpl inside SessionContext),
         // this test catches it.
         val arrayRef = makeArrayRef("/folder")
         val payload: List<Data> = listOf(makeFakeData("z"))
@@ -303,14 +303,14 @@ class ReferenceResolverTest {
                 if (ref == arrayRef) payload.asSequence() else null
             }
         )
-        val context = createExecutionContextWith(resolver)
+        val context = createSessionContextWith(resolver)
 
         val viaContext = context.resolveList(arrayRef)?.toList()
         val viaResolver = resolver.resolveList(arrayRef)?.toList()
 
         assertEquals(payload, viaContext)
         assertEquals(payload, viaResolver)
-        assertSame(resolver, context.referenceResolver, "ExecutionContext must hold the injected resolver")
+        assertSame(resolver, context.referenceResolver, "SessionContext must hold the injected resolver")
     }
 
     // --- Fixtures ---------------------------------------------------------------
@@ -328,11 +328,11 @@ class ReferenceResolverTest {
         )
     }
 
-    private fun createExecutionContextWith(resolver: ReferenceResolver): ExecutionContext {
+    private fun createSessionContextWith(resolver: ReferenceResolver): SessionContext {
         val schemaRegistry = createCoreTestRegistry()
         val tContext = createTestContext(schemaRegistry)
         val sessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
-        return ExecutionContext(
+        return SessionContext(
             context = tContext,
             database = stubDatabase(),
             traitResolver = tContext.traitResolver(),
@@ -385,14 +385,14 @@ class ReferenceResolverTest {
     // --- Recording resolver fixture (for wiring tests) -------------------------
 
     private data class RecordedProperty(
-        val executionContext: ExecutionContext,
+        val sessionContext: SessionContext,
         val data: Data,
         val propertyReference: org.tenshu.core.reference.PropertyTypeReference,
         val params: TList<Data>?,
     )
 
     private data class RecordedDynamicProperty(
-        val executionContext: ExecutionContext,
+        val sessionContext: SessionContext,
         val data: Data,
         val propertyReference: org.tenshu.core.reference.DynamicPropertyTypeReference,
         val params: TList<Data>?,
@@ -419,21 +419,21 @@ class ReferenceResolverTest {
             block: () -> T,
         ): T = block()
         override fun resolveProperty(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             data: Data,
             propertyReference: org.tenshu.core.reference.PropertyTypeReference,
             params: TList<Data>?,
         ): Data? {
-            propertySink.add(RecordedProperty(executionContext, data, propertyReference, params))
+            propertySink.add(RecordedProperty(sessionContext, data, propertyReference, params))
             return null
         }
         override fun resolveDynamicProperty(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             data: Data,
             propertyReference: org.tenshu.core.reference.DynamicPropertyTypeReference,
             params: TList<Data>?,
         ): Data? {
-            dynamicSink.add(RecordedDynamicProperty(executionContext, data, propertyReference, params))
+            dynamicSink.add(RecordedDynamicProperty(sessionContext, data, propertyReference, params))
             return null
         }
     }

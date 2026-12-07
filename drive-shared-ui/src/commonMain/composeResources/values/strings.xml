@@ -140,6 +140,8 @@
     <string name="error_drive_preview_pdf_unreadable">This PDF can't be opened. It may be damaged.</string>
     <string name="error_drive_preview_video_unplayable">This video can't be played on this device.</string>
     <string name="preview_unavailable">No preview available for this file type yet</string>
+    <string name="preview_still_downloading">Still downloading. Large files can take a while on a slow connection.</string>
+    <string name="preview_fetch_progress">%1$s of %2$s</string>
     <!-- Action on the fallback preview to open the file in a third-party app (D3) -->
     <string name="preview_open_externally">Open in another app</string>
     <string name="preview_open_externally_failed">Couldn't open this file</string>

@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -29,7 +29,7 @@ internal class GetSyncLogImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -44,11 +44,11 @@ internal class GetSyncLogImplementation(
             // Typed, so the caller can tell "your relay is older than you" from "the network
             // is down" — see the class KDoc.
             SyncRelay.SyncLogFetch.RelayUnsupported -> throw TenshuException(
-                RelayRouteUnsupportedError.create(executionContext.context, "/sync/log")
+                RelayRouteUnsupportedError.create(sessionContext.context, "/sync/log")
             )
 
             is SyncRelay.SyncLogFetch.Error -> throw TenshuException(
-                GenericError.create(executionContext.context, result.message)
+                GenericError.create(sessionContext.context, result.message)
             )
         }
     }

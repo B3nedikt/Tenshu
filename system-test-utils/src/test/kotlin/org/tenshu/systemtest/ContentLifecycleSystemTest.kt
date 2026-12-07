@@ -69,14 +69,14 @@ class ContentLifecycleSystemTest {
 
     private fun dataIdOf(host: TestClient, path: String): DataId =
         DataId.StringDataId.create(
-            context = host.executionContext.context,
+            context = host.sessionContext.context,
             type = File.ID,
             keyValue = path,
         )
 
     private fun contentIdOf(host: TestClient, path: String): String? =
-        host.executionContext.database.getData(dataIdOf(host, path))?.let { row ->
-            (host.executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+        host.sessionContext.database.getData(dataIdOf(host, path))?.let { row ->
+            (host.sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
         }
 
     /** Every blob the ref index names for [contentId] is held — the content is whole on the relay. */

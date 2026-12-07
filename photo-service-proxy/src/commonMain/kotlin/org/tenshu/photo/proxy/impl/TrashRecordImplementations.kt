@@ -2,7 +2,7 @@ package org.tenshu.photo.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -20,7 +20,7 @@ internal class RecordTrashedPhotoImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -30,9 +30,9 @@ internal class RecordTrashedPhotoImplementation(
         val originalPath: TString = params.read(RecordTrashedPhoto.Params.ORIGINAL_PATH)
         val trashPath: TString = params.read(RecordTrashedPhoto.Params.TRASH_PATH)
 
-        executionContext.saveData(
+        sessionContext.saveData(
             TrashedPhoto.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 contentId = contentId.get(),
                 originalPath = originalPath.get(),
                 trashPath = trashPath.get(),
@@ -55,7 +55,7 @@ internal class ClearTrashedPhotoImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -63,11 +63,11 @@ internal class ClearTrashedPhotoImplementation(
     ): T {
         val contentId: TString = params.read(ClearTrashedPhoto.Params.CONTENT_ID)
         val recordId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TrashedPhoto.ID,
             keyValue = contentId.get(),
         )
-        executionContext.deleteData(recordId)
+        sessionContext.deleteData(recordId)
         tombstoneEmitter?.emit(targetEntityId = recordId, targetEntityType = TrashedPhoto.ID)
         return null as T
     }

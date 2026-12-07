@@ -186,15 +186,15 @@ class ContentSweepSystemTest {
     // ---- helpers (the shape of FreedContentResolutionSystemTest's world) ------------------------------
 
     private fun idOf(device: TestClient, path: String) =
-        DataId.StringDataId.create(context = device.executionContext.context, type = File.ID, keyValue = path)
+        DataId.StringDataId.create(context = device.sessionContext.context, type = File.ID, keyValue = path)
 
     private fun rowAt(device: TestClient, path: String): Data? =
-        device.executionContext.database.getData(idOf(device, path), asEntity = true)
+        device.sessionContext.database.getData(idOf(device, path), asEntity = true)
 
     /** The row's Primary content id (`File.Data`), from the schema's declaration. */
     private fun contentIdAt(device: TestClient, path: String): String? =
         rowAt(device, path)?.let { row ->
-            ContentDeclarations.of(device.executionContext.schemaProvider as SchemaRegistry)
+            ContentDeclarations.of(device.sessionContext.schemaProvider as SchemaRegistry)
                 .edgesOf(row).orEmpty().firstOrNull { !it.regenerable }?.contentId
         }
 

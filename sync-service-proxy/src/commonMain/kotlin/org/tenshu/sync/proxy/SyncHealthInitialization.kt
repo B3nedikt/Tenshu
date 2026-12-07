@@ -4,7 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.SyncHealthStatus
 import org.tenshu.sync.SyncService
@@ -20,7 +20,7 @@ import org.tenshu.sync.SyncService
  * `StateFlow`) collected on [scope], remove-then-add upsert inside a transaction.
  * The row is a local derivation, never synced off-device.
  */
-fun ExecutionContext.initSyncHealth(
+fun SessionContext.initSyncHealth(
     scope: CoroutineScope,
     holder: SyncHealthHolder,
 ) {

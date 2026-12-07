@@ -14,7 +14,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
@@ -58,8 +58,8 @@ class EndedSessionLeftoversTest {
         private val runtime = SyncEngineHolder()
         private val processorHolder = SyncProcessorHolder()
 
-        fun session(clientId: String): Pair<ExecutionContext, SyncProxyComponents> {
-            val context = proxy.clientRegistry.getExecutionContext(clientId)
+        fun session(clientId: String): Pair<SessionContext, SyncProxyComponents> {
+            val context = proxy.clientRegistry.getSessionContext(clientId)
             return context to context.initSyncService(
                 syncManager,
                 crypto,
@@ -90,7 +90,7 @@ class EndedSessionLeftoversTest {
 
         /** Queued blocks that carry [path]'s row as a whole (a lane batch names no target). */
         fun blocksFor(path: String): Int {
-            val wireName = checkNotNull(proxy.executionContext.getDataId(file(path))).wireIdIn(syncManager)
+            val wireName = checkNotNull(proxy.sessionContext.getDataId(file(path))).wireIdIn(syncManager)
             return proxy.database.getArrayData(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(

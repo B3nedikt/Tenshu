@@ -566,6 +566,7 @@ tenshu/sync/catchUpStatus/dataIdProvider|tenshu/sync/service|1|traitRequirements
 tenshu/sync/changesResponse|tenshu/sync/service|1|tenshu/sync/changesResponse/blocks@tenshu/core/list,tenshu/sync/changesResponse/peerTips@tenshu/core/list,tenshu/sync/changesResponse/nextCursor@tenshu/core/number/integer
 tenshu/sync/compactionReceipt|tenshu/sync/service|1|tenshu/sync/compactionReceipt/receiptId@tenshu/core/string,tenshu/sync/compactionReceipt/serviceId@tenshu/core/string,tenshu/sync/compactionReceipt/compactedToVersion@tenshu/core/number/integer,tenshu/sync/compactionReceipt/compactedBy@tenshu/core/string
 tenshu/sync/compactionReceipt/dataIdProvider|tenshu/sync/service|1|traitRequirements@tenshu/core/list,tenshu/core/composite/dataIdProvider/fieldRef@tenshu/core/string
+tenshu/sync/contentFetchProgressValue|tenshu/sync/service|1|tenshu/sync/contentFetchProgressValue/writtenBytes@tenshu/core/number/integer,tenshu/sync/contentFetchProgressValue/totalBytes@tenshu/core/number/integer
 tenshu/sync/contentStreamHandle|tenshu/sync/service|1|tenshu/sync/contentStreamHandle/handle@tenshu/core/string,tenshu/sync/contentStreamHandle/totalSize@tenshu/core/number/integer
 tenshu/sync/contentTransferStatus|tenshu/sync/service|1|tenshu/sync/contentTransferStatus/key@tenshu/core/string,tenshu/sync/contentTransferStatus/deferred@tenshu/core/boolean,tenshu/sync/contentTransferStatus/pendingFileCount@tenshu/core/number/integer,tenshu/sync/contentTransferStatus/pendingBytes@tenshu/core/number/integer
 tenshu/sync/contentTransferStatus/dataIdProvider|tenshu/sync/service|1|traitRequirements@tenshu/core/list,tenshu/core/composite/dataIdProvider/fieldRef@tenshu/core/string
@@ -625,6 +626,7 @@ tenshu/sync/service/cancelPairingOffer|tenshu/sync/service|1|tenshu/sync/service
 tenshu/sync/service/clearBiometricSetup|tenshu/sync/service|1|tenshu/core/schema/operation/<return>@tenshu/core/boolean
 tenshu/sync/service/closeContentStream|tenshu/sync/service|1|tenshu/sync/service/closeContentStream/handle@tenshu/core/string,tenshu/core/schema/operation/<return>@tenshu/core/data
 tenshu/sync/service/compactSchema|tenshu/sync/service|1|tenshu/core/schema/operation/<return>@tenshu/core/data
+tenshu/sync/service/contentFetchProgress|tenshu/sync/service|1|tenshu/sync/service/contentFetchProgress/entityType@tenshu/core/string,tenshu/sync/service/contentFetchProgress/entityKey@tenshu/core/string,tenshu/sync/service/contentFetchProgress/propertyId@tenshu/core/string,tenshu/sync/service/contentFetchProgress/streamId@tenshu/core/number/integer,tenshu/core/schema/operation/<return>@tenshu/core/data
 tenshu/sync/service/createRealm|tenshu/sync/service|1|tenshu/sync/service/createRealm/recoveryPhrase@tenshu/core/string,tenshu/sync/service/createRealm/deviceName@tenshu/core/string,tenshu/core/schema/operation/<return>@tenshu/core/data
 tenshu/sync/service/createSharedRealm|tenshu/sync/service|1|tenshu/core/schema/operation/<return>@tenshu/core/data
 tenshu/sync/service/declinePendingGrant|tenshu/sync/service|1|tenshu/sync/service/declinePendingGrant/grantorFingerprint@tenshu/core/string,tenshu/core/schema/operation/<return>@tenshu/core/data

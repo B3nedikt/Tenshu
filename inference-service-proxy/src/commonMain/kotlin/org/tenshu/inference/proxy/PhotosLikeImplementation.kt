@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -48,7 +48,7 @@ internal class PhotosLikeImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -67,7 +67,7 @@ internal class PhotosLikeImplementation(
         // search right now, whatever is bound. Asking is not running, as below.
         if (storeGate != null && !storeGate.invoke()) {
             unavailable(
-                executionContext,
+                sessionContext,
                 SemanticSearchUnavailable.Reasons.NO_BACKEND,
                 "This device's photo index cannot be used right now.",
             )
@@ -80,13 +80,13 @@ internal class PhotosLikeImplementation(
         // reads no query and no photo, so nothing happens here before consent that consent governs.
         val backend = registry.backendFor(CAPABILITY)
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 SemanticSearchUnavailable.Reasons.NO_BACKEND,
                 "No model on this device can embed images.",
             )
-        if (!executionContext.hasInferenceConsent(CAPABILITY, deviceId)) {
+        if (!sessionContext.hasInferenceConsent(CAPABILITY, deviceId)) {
             unavailable(
-                executionContext,
+                sessionContext,
                 SemanticSearchUnavailable.Reasons.NO_CONSENT,
                 "Semantic image search is switched off for this realm or this device.",
             )
@@ -97,7 +97,7 @@ internal class PhotosLikeImplementation(
         // confusion this error exists to prevent.
         if (embeddings.size() == 0) {
             unavailable(
-                executionContext,
+                sessionContext,
                 SemanticSearchUnavailable.Reasons.NOT_INDEXED,
                 "No photos have been indexed on this device yet.",
             )
@@ -105,9 +105,9 @@ internal class PhotosLikeImplementation(
         // ⚠ The same question for a store holding only vectors of photographs that are gone: its
         // size is not zero, but every candidate would be dropped below, and an empty success after
         // running the model reads as "nothing matched".
-        if (livePaths != null && !anyLiveVector(executionContext)) {
+        if (livePaths != null && !anyLiveVector(sessionContext)) {
             unavailable(
-                executionContext,
+                sessionContext,
                 SemanticSearchUnavailable.Reasons.NOT_INDEXED,
                 "None of the photos indexed on this device still exists.",
             )
@@ -115,7 +115,7 @@ internal class PhotosLikeImplementation(
 
         val query = backend.embedText(text)
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 SemanticSearchUnavailable.Reasons.NO_TEXT_EMBEDDING,
                 "The installed model cannot embed text, only images.",
             )
@@ -126,7 +126,7 @@ internal class PhotosLikeImplementation(
         val held = embeddings.provenance()
         if (held != null && held != query.producedBy) {
             unavailable(
-                executionContext,
+                sessionContext,
                 SemanticSearchUnavailable.Reasons.NOT_INDEXED,
                 "Indexed with $held, searching with ${query.producedBy} — re-index required.",
             )
@@ -153,10 +153,10 @@ internal class PhotosLikeImplementation(
             }
             // ⚠ Best first, so the cap drops the least similar rather than an arbitrary slice.
             .sortedByDescending { it.second }
-            .let { best -> topLive(executionContext, best, limit.toInt()) }
+            .let { best -> topLive(sessionContext, best, limit.toInt()) }
             .map { (path, score) ->
                 SimilarPhoto.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     filePath = path,
                     scorePerMille = (score * 1_000).toInt().coerceIn(-1_000, 1_000),
                 )
@@ -167,10 +167,10 @@ internal class PhotosLikeImplementation(
     }
 
     /** Whether any stored vector belongs to a live photograph — chunk by chunk, stopping at the first. */
-    private suspend fun anyLiveVector(executionContext: ExecutionContext): Boolean {
+    private suspend fun anyLiveVector(sessionContext: SessionContext): Boolean {
         val predicate = livePaths ?: return true
         return embeddings.entries().asSequence().map { it.first }.chunked(LIVE_PATHS_CHUNK)
-            .any { chunk -> predicate.live(executionContext, chunk).isNotEmpty() }
+            .any { chunk -> predicate.live(sessionContext, chunk).isNotEmpty() }
     }
 
     /**
@@ -181,14 +181,14 @@ internal class PhotosLikeImplementation(
      * to nobody, because the next live one moves up.
      */
     private suspend fun topLive(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         best: List<Pair<String, Float>>,
         limit: Int,
     ): List<Pair<String, Float>> {
         val predicate = livePaths ?: return best.take(limit)
         val out = ArrayList<Pair<String, Float>>(minOf(limit, best.size))
         for (chunk in best.chunked(LIVE_PATHS_CHUNK)) {
-            val live = predicate.liveAmong(executionContext, chunk.map { it.first })
+            val live = predicate.liveAmong(sessionContext, chunk.map { it.first })
             chunk.filterTo(out) { it.first in live }
             if (out.size >= limit) break
         }
@@ -196,12 +196,12 @@ internal class PhotosLikeImplementation(
     }
 
     private fun unavailable(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         reason: String,
         message: String,
     ): Nothing = throw TenshuException(
         SemanticSearchUnavailable.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             reason = reason,
             message = message,
         ),

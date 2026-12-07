@@ -25,7 +25,7 @@ import kotlin.test.assertNotNull
  * ```
  * java.lang.ArrayStoreException: org.tenshu.core.common.impl.TIntegerDto
  *   cannot be stored in an array of type org.tenshu.core.GenericError[]
- *     at ExecutionContext$setDatabaseListener$onUpdate$1.invokeSuspend(ExecutionContext.kt:293)
+ *     at SessionContext$setDatabaseListener$onUpdate$1.invokeSuspend(SessionContext.kt:293)
  * ```
  *
  * Both halves of the test live here so the coverage stays symmetric:

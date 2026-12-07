@@ -44,6 +44,15 @@ class DriveDocumentSearchBinding internal constructor(internal val viewModel: Mo
     /** This device's own answer. */
     fun setOnHere(on: Boolean) = viewModel.setDeviceConsent(InferenceCapability.TEXT_IN_DOCUMENTS, on)
 
+    /**
+     * *Read text in scans and images* for the realm (§23). ⚠ Moves this device's answer with it, as
+     * [setOn] does; the view model keeps the order.
+     */
+    fun setImagesOn(on: Boolean) = viewModel.setRealmConsent(InferenceCapability.TEXT_IN_IMAGES, on)
+
+    /** This device's own answer for scans and images. */
+    fun setImagesOnHere(on: Boolean) = viewModel.setDeviceConsent(InferenceCapability.TEXT_IN_IMAGES, on)
+
     fun indexNow() = viewModel.indexDocumentsNow()
 
     /** ⚠ The device's one pause: it stops Photos' pass too. */
@@ -66,6 +75,15 @@ data class DocumentSearchSettings(
     val onHere: Boolean,
     /** ⚠ `false` while the device has no id: its own answer cannot be written yet. */
     val deviceKnown: Boolean,
+    /**
+     * *Read text in scans and images* is offered: this phone's graph reads scans (§23). ⚠ Drawn only
+     * while [on]: it reads into the document index, so it does nothing without it.
+     */
+    val imagesOffered: Boolean,
+    /** Scans and images may be read in this realm — synced. */
+    val imagesOn: Boolean,
+    /** This device may read them. */
+    val imagesOnHere: Boolean,
     /** `null` where this graph has no index: no status and no *Index now*. */
     val line: DocumentIndexLine?,
     val done: Int,
@@ -96,6 +114,7 @@ enum class DocumentSearchNote { STARTED, NO_CONSENT, PAUSED, NOT_READY, FAILED, 
  */
 internal fun documentSearchSettings(state: ModelsUiState): DocumentSearchSettings {
     val consent = state.consents.firstOrNull { it.capability == InferenceCapability.TEXT_IN_DOCUMENTS }
+    val images = state.consents.firstOrNull { it.capability == InferenceCapability.TEXT_IN_IMAGES }
     val on = consent?.realm == true
     val onHere = consent?.device == true
     val documents = state.documentIndexing?.takeIf { (on && onHere) || it.indexing }
@@ -114,6 +133,9 @@ internal fun documentSearchSettings(state: ModelsUiState): DocumentSearchSetting
         on = on,
         onHere = onHere,
         deviceKnown = state.thisDeviceKnown != false,
+        imagesOffered = InferenceCapability.TEXT_IN_IMAGES in state.capabilities.features,
+        imagesOn = images?.realm == true,
+        imagesOnHere = images?.device == true,
         line = line,
         done = documents?.done ?: 0,
         total = documents?.total ?: 0,

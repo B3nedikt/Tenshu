@@ -26,11 +26,11 @@ class TombstoneCascadePersistenceTest {
     fun aCascadeRecordedBeforeARestartIsStillThereAfterIt() {
         val proxy = proxy()
         // "Before the restart": the process-shared instance the observer records into.
-        TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.executionContext))
+        TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.sessionContext))
             .record("block-1", listOf("wire-a", "wire-b"))
 
         // "After the restart": a fresh instance over the same store, nothing in memory.
-        val afterRestart = TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.executionContext))
+        val afterRestart = TombstoneCascades(DatabaseTombstoneCascadeStore(proxy.sessionContext))
 
         assertEquals(listOf("wire-a", "wire-b"), afterRestart.holdersOf("block-1"))
     }
@@ -38,7 +38,7 @@ class TombstoneCascadePersistenceTest {
     @Test
     fun forgettingACascadeRemovesItFromTheStore_soItDoesNotComeBackAfterTheNextRestart() {
         val proxy = proxy()
-        val store = DatabaseTombstoneCascadeStore(proxy.executionContext)
+        val store = DatabaseTombstoneCascadeStore(proxy.sessionContext)
         val cascades = TombstoneCascades(store)
         cascades.record("block-1", listOf("wire-a"))
         cascades.record("block-2", listOf("wire-b"))
@@ -53,7 +53,7 @@ class TombstoneCascadePersistenceTest {
     @Test
     fun anEmptyCascadeIsNotStored() {
         val proxy = proxy()
-        val store = DatabaseTombstoneCascadeStore(proxy.executionContext)
+        val store = DatabaseTombstoneCascadeStore(proxy.sessionContext)
 
         TombstoneCascades(store).record("block-1", emptyList())
 

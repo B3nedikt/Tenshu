@@ -167,12 +167,12 @@ class SelfEchoConvergenceSystemTest {
     private fun payload(seed: Int) = ByteArray(4_000) { ((it + seed * 7) % 251).toByte() }
 
     private fun rowAt(client: TestClient, path: String): Data? =
-        client.executionContext.database.getData(
-            DataId.StringDataId.create(context = client.executionContext.context, type = File.ID, keyValue = path),
+        client.sessionContext.database.getData(
+            DataId.StringDataId.create(context = client.sessionContext.context, type = File.ID, keyValue = path),
         )
 
     private fun contentIdOf(client: TestClient, path: String): String? =
         rowAt(client, path)?.let { row ->
-            (client.executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+            (client.sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
         }
 }

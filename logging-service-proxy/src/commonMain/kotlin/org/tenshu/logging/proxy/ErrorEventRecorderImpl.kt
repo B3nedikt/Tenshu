@@ -3,7 +3,7 @@ package org.tenshu.logging.proxy
 import org.tenshu.core.InternalError
 import org.tenshu.core.TError
 import org.tenshu.core.common.proxy.ErrorEventRecorder
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.core.dataFactory
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.id
@@ -35,7 +35,7 @@ import kotlin.uuid.Uuid
  *    (the catch-all wrapped an unexpected `Throwable`). It is redacted at
  *    the Phase 6 upload seam (proposal §5, threat-model T-L-03).
  *
- * The session [ExecutionContext] is captured at construction so the recorder
+ * The session [SessionContext] is captured at construction so the recorder
  * can save into the realm DB without a per-request hand-off. `Syncable(Eager)`
  * on the entity drives propagation; nothing to do here beyond `saveData`.
  *
@@ -44,7 +44,7 @@ import kotlin.uuid.Uuid
  * unrelated `InternalError` onto the wire reply.
  */
 internal class ErrorEventRecorderImpl(
-    private val sessionExecutionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val deviceId: () -> String,
     private val appId: String,
     private val appVersion: String,
@@ -65,7 +65,7 @@ internal class ErrorEventRecorderImpl(
 
     @OptIn(ExperimentalUuidApi::class)
     override fun record(error: TError, operationId: String, callstackDepth: Int) {
-        val context = sessionExecutionContext.context
+        val context = sessionContext.context
         val capturedAt = context.clock().nowEpochMillis()
         val internalDetail = (error as? InternalError)?.internalDetail?.get()
 
@@ -90,7 +90,7 @@ internal class ErrorEventRecorderImpl(
         // Saving fires the SyncObserver (outbound Eager block) and the
         // generic RelationMaintainer (local LoggingService.events
         // membership). Same shape as Notification.
-        sessionExecutionContext.saveData(event)
+        sessionContext.saveData(event)
     }
 }
 

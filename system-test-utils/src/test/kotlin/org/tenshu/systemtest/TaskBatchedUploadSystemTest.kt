@@ -75,7 +75,7 @@ class TaskBatchedUploadSystemTest {
             fun payloadFor(i: Int) = ByteArray(64) { b -> ((b + i * 7) % 251).toByte() }
 
             val task = host.tenshuClient.taskService.register(
-                GenericTaskSpec.create(host.executionContext.context, "drive/folder-upload")
+                GenericTaskSpec.create(host.sessionContext.context, "drive/folder-upload")
             )
             assertNotNull(task, "TaskService must be available on the host")
 
@@ -99,7 +99,7 @@ class TaskBatchedUploadSystemTest {
             assertTrue(task.complete() is TResult.Success)
 
             // ---- Joiner converges on all File entities (via the batch blocks). ----
-            fun joinerHas(path: String): Boolean = joiner.executionContext.database.getData(
+            fun joinerHas(path: String): Boolean = joiner.sessionContext.database.getData(
                 org.tenshu.core.entity.DataId.StringDataId.create(type = File.ID, keyValue = path)
             ) != null
 

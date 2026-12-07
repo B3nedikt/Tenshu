@@ -5,7 +5,7 @@ import org.tenshu.core.GenericError
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -30,7 +30,7 @@ internal class SetRoutineEnabledImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -39,8 +39,8 @@ internal class SetRoutineEnabledImplementation(
         val routineId: TString = params.read(SetRoutineEnabled.Params.ROUTINE_ID)
         val enabled: TBoolean = params.read(SetRoutineEnabled.Params.ENABLED)
 
-        val context = executionContext.context
-        val existing = executionContext.database.getData(
+        val context = sessionContext.context
+        val existing = sessionContext.database.getData(
             DataId.StringDataId.create(context = context, type = Routine.ID, keyValue = routineId.get())
         ) as? Routine
             ?: throw TenshuException(
@@ -71,7 +71,7 @@ internal class SetRoutineEnabledImplementation(
             extras = existing.extras,
         )
 
-        executionContext.saveData(updated)
+        sessionContext.saveData(updated)
 
         return null as T
     }

@@ -3,7 +3,7 @@ package org.tenshu.place.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.number.TInteger
 import org.tenshu.core.place.LabelSource
@@ -47,7 +47,7 @@ import org.tenshu.sync.common.SemanticMerger
 class PlaceMerger : SemanticMerger {
     override val typeId: String = Place.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
         val existingLabel = string(existing, Place.Fields.LABEL)
         val incomingLabel = string(incoming, Place.Fields.LABEL)
         val existingSource = string(existing, Place.Fields.LABEL_SOURCE)
@@ -61,9 +61,9 @@ class PlaceMerger : SemanticMerger {
         )
 
         return Entity.create<Place>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = Place.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 placeId = string(incoming, Place.Fields.PLACE_ID),
                 latE7 = int(incoming, Place.Fields.LAT_E7),
                 lngE7 = int(incoming, Place.Fields.LNG_E7),

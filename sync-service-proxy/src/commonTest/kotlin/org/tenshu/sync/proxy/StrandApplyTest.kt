@@ -14,7 +14,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -108,7 +108,7 @@ class StrandApplyTest {
         private var hiding: TombstoneRegistryHiddenFrom? = null
 
         /** The session that builds the runtime; its context is the one ingest and the pass use. */
-        val control: ExecutionContext = session("control")
+        val control: SessionContext = session("control")
         val components: SyncProxyComponents get() = requireNotNull(runtime.engine).components
         val registry: TombstoneRegistry get() = components.tombstoneRegistry
         val processor: SyncProcessor get() = requireNotNull(processorHolder.processor)
@@ -116,8 +116,8 @@ class StrandApplyTest {
         /** What the pass is told about the store's history; the scheduler's own answer in [theSyncCycleRunsThePass]. */
         var historyPulled = true
 
-        fun session(clientId: String): ExecutionContext =
-            proxy.clientRegistry.getExecutionContext(clientId).also {
+        fun session(clientId: String): SessionContext =
+            proxy.clientRegistry.getSessionContext(clientId).also {
                 observers[clientId] = it.initSyncService(
                     syncManager,
                     crypto,
@@ -139,14 +139,14 @@ class StrandApplyTest {
          * [TombstoneRegistryHiddenFrom] in its place, and a delete through this session goes inside
          * [unobserved].
          */
-        fun sessionTheRegistryDoesNotObserve(clientId: String): ExecutionContext = session(clientId).also { hidden ->
+        fun sessionTheRegistryDoesNotObserve(clientId: String): SessionContext = session(clientId).also { hidden ->
             hiding = TombstoneRegistryHiddenFrom.install(proxy.clientRegistry.proxy, registry) { hidden.session }
         }
 
         /** Runs [block] with its deletes hidden from the registry, as a delete through the hidden session was. */
         fun <T> unobserved(block: () -> T): T = requireNotNull(hiding) { "no session is hidden" }.unobserved(block)
 
-        suspend fun save(context: ExecutionContext, clientId: String, path: String) {
+        suspend fun save(context: SessionContext, clientId: String, path: String) {
             context.saveData(File.create(proxy.tContext, path))
             requireNotNull(observers[clientId]).awaitEmitIdle()
         }
@@ -184,7 +184,7 @@ class StrandApplyTest {
             typesPerPass: Int = StrandApply.TYPES_PER_PASS,
             enabled: Boolean = true,
         ) = StrandApply(
-            executionContext = control,
+            sessionContext = control,
             syncManager = syncManager,
             tombstoneRegistry = registry,
             wireIds = WireIdResolver(syncManager) { components.realmRegistry },
@@ -224,7 +224,7 @@ class StrandApplyTest {
                     ?.toList().orEmpty().filterIsInstance<DeleteBlock>().map { "tombstone:" + it.blockId.get() }
 
         /** A row saved before the registry observed its session, then deleted by a peer: stranded. */
-        suspend fun strand(mail: ExecutionContext, path: String): DeleteBlock {
+        suspend fun strand(mail: SessionContext, path: String): DeleteBlock {
             save(mail, "mail", path)
             return strandExisting(fileId(path))
         }
@@ -417,7 +417,7 @@ class StrandApplyTest {
         fixture.strand(mail, "/being-saved")
         val edit = File.create(fixture.proxy.tContext, "/being-saved")
 
-        // `ExecutionContext.saveData`, step by step, with a pass where another thread could run one.
+        // `SessionContext.saveData`, step by step, with a pass where another thread could run one.
         val prepared = drive.proxy.observerRegistry.prepareSave(edit, WriteOrigin.USER, null)
         fixture.proxy.database.saveData(edit)
         val passes = fixture.walk()
@@ -854,4 +854,4 @@ class StrandApplyTest {
 
 }
 
-/** The registries `ExecutionContext.saveData` spans, in its order: the proxy's, then the session's own. */
+/** The registries `SessionContext.saveData` spans, in its order: the proxy's, then the session's own. */

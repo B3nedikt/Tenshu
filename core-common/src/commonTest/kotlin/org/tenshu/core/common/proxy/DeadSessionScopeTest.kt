@@ -31,7 +31,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Regression tests for the dead-scope guard in `ExecutionContext.execute`'s
+ * Regression tests for the dead-scope guard in `SessionContext.execute`'s
  * async branch (the "Registering your realm" incident, 2026-07-25).
  *
  * An async op dispatched after its session's scope died used to ride
@@ -53,7 +53,7 @@ class DeadSessionScopeTest {
     private fun asyncImpl(body: suspend () -> Unit = {}) = object : AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -83,7 +83,7 @@ class DeadSessionScopeTest {
         var ran = false
         val proxy = testProxy(asyncImpl { ran = true })
 
-        val result = LocalTaskExecutor(proxy.executionContext).executeAsync(proxy.task())
+        val result = LocalTaskExecutor(proxy.sessionContext).executeAsync(proxy.task())
 
         assertTrue(
             result is TResult.Success<*>,
@@ -98,7 +98,7 @@ class DeadSessionScopeTest {
     fun asyncOpOnDeadSessionScope_returnsTypedFailure_notSilentCancellation() = runTest {
         var ran = false
         val proxy = testProxy(asyncImpl { ran = true })
-        val context = proxy.executionContext
+        val context = proxy.sessionContext
 
         // Simulate the proxy teardown that outlives the process: the session's
         // scope is cancelled while the executor (and its callers) live on.
@@ -120,7 +120,7 @@ class DeadSessionScopeTest {
     @Test
     fun callerCancellation_stillPropagatesAsCancellation() = runTest {
         val proxy = testProxy(asyncImpl { awaitCancellation() })
-        val context = proxy.executionContext
+        val context = proxy.sessionContext
 
         var result: TResult<Data>? = null
         val caller = launch {
@@ -137,7 +137,7 @@ class DeadSessionScopeTest {
     @Test
     fun deadScopeFailure_reportsErrorEvent() = runTest {
         val proxy = testProxy(asyncImpl())
-        val context = proxy.executionContext
+        val context = proxy.sessionContext
         val recorded = mutableListOf<String>()
         context.errorEventRecorder = ErrorEventRecorder { _, operationId, _ ->
             recorded.add(operationId)
@@ -176,7 +176,7 @@ class DeadSessionScopeTest {
         // The per-request scope, live at dispatch — so the guard's pre-check
         // passes and the op rides `requestScope.async { }`.
         val requestScope = CoroutineScope(coroutineContext + Job())
-        val context = proxy.executionContext.withEvaluationScope(requestScope)
+        val context = proxy.sessionContext.withEvaluationScope(requestScope)
 
         var result: TResult<Data>? = null
         val caller = launch { result = LocalTaskExecutor(context).executeAsync(proxy.task()) }
@@ -186,7 +186,7 @@ class DeadSessionScopeTest {
         caller.join()
 
         assertTrue(
-            proxy.executionContext.sessionScope.isActive,
+            proxy.sessionContext.sessionScope.isActive,
             "precondition: the session must still be alive"
         )
         val failure = result as? TResult.Failure<*>

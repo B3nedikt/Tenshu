@@ -28,7 +28,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.core.dataFactory
 import org.tenshu.core.core.schemaProvider
@@ -103,8 +103,8 @@ class UnlockReplayOrderTest {
 
         val store = RecordingStore(InMemoryContentBlobStore(proxy.tContext), ::pending)
 
-        fun session(clientId: String, dispatcher: CoroutineDispatcher? = null): Pair<ExecutionContext, SyncProxyComponents> {
-            val context = proxy.clientRegistry.getExecutionContext(clientId)
+        fun session(clientId: String, dispatcher: CoroutineDispatcher? = null): Pair<SessionContext, SyncProxyComponents> {
+            val context = proxy.clientRegistry.getSessionContext(clientId)
             return context to context.initSyncService(
                 syncManager,
                 crypto,
@@ -135,14 +135,14 @@ class UnlockReplayOrderTest {
          * A `File` row saved through [session] and its content emitted, as an upload does it: the
          * row on the saving session, the bytes through the runtime's emitter.
          */
-        suspend fun upload(session: ExecutionContext, runtime: SyncProxyComponents, path: String): Boolean {
+        suspend fun upload(session: SessionContext, runtime: SyncProxyComponents, path: String): Boolean {
             files.writeRawByteArray(path, ByteArray(10) { it.toByte() })
             session.saveData(File.create(proxy.tContext, path))
             return runtime.fileContentEmitter.emitFileContent(fileId(path), CONTENT_PROPERTY, path)
         }
 
         /** Both sessions sealed past their first write (which also raises the realm's schema epoch), then locked. */
-        suspend fun warmUpAndLock(control: Pair<ExecutionContext, SyncProxyComponents>, app: Pair<ExecutionContext, SyncProxyComponents>) {
+        suspend fun warmUpAndLock(control: Pair<SessionContext, SyncProxyComponents>, app: Pair<SessionContext, SyncProxyComponents>) {
             control.second.scheduler.tickOnce()
             control.first.saveData(File.create(proxy.tContext, "/warm-up-control"))
             app.first.saveData(File.create(proxy.tContext, "/warm-up-app"))
@@ -297,8 +297,8 @@ class UnlockReplayOrderTest {
 
     private suspend fun TestScope.assertEdgeIsConsumedUnderLoad(
         fixture: Fixture,
-        control: Pair<ExecutionContext, SyncProxyComponents>,
-        saving: Pair<ExecutionContext, SyncProxyComponents>,
+        control: Pair<SessionContext, SyncProxyComponents>,
+        saving: Pair<SessionContext, SyncProxyComponents>,
     ) {
         val other = if (saving === control) fixture.session("other") else control
         fixture.warmUpAndLock(control, if (saving === control) other else saving)

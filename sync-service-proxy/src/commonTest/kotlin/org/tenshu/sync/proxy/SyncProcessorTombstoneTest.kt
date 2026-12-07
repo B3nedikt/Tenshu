@@ -44,13 +44,13 @@ class SyncProcessorTombstoneTest {
         syncManager.initialize("mock phrase")
 
         tombstoneRegistry = TombstoneRegistry(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             localEventHlc = { syncManager.hlcManager.tick() }
         )
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = tombstoneRegistry
@@ -69,7 +69,7 @@ class SyncProcessorTombstoneTest {
     private fun localDeviceId(): String = syncManager.hlcManager.deviceId
 
     private fun tombstoneFor(data: Data, physicalTime: Long): DeleteBlock {
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         val untagged = DeleteBlock.create(
             context = testProxy.tContext,
             blockId = "delete-${physicalTime}",
@@ -126,8 +126,8 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "doomed", 1L),
             properties = emptyMap()
         )
-        testProxy.executionContext.saveData(data)
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        testProxy.sessionContext.saveData(data)
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         assertNotNull(
             testProxy.database.getData(dataId),
             "Sanity: entity should exist before tombstone"
@@ -159,7 +159,7 @@ class SyncProcessorTombstoneTest {
 
         processor.processSyncBlock(syncBlockFor(data, physicalTime = 100L))
 
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         assertNull(
             testProxy.database.getData(dataId),
             "SyncBlock at HLC < tombstone.hlc should be short-circuited"
@@ -173,7 +173,7 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "lazarus", 7L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
 
         // 1. The entity is created by a block we previously pushed and are now ingesting
         //    (relay echoes a device its own blocks). Use the *local* device id so this models
@@ -189,7 +189,7 @@ class SyncProcessorTombstoneTest {
         // 2. A local op deletes the row WITHOUT emitting a tombstone — e.g.
         //    `SharedRealmGrantManager.deletePendingGrant` or `DeleteFileImplementation`'s
         //    recursive child deletes. This goes through `deleteData`, firing `onDataDeleted`.
-        testProxy.executionContext.deleteData(dataId)
+        testProxy.sessionContext.deleteData(dataId)
         assertNull(
             testProxy.database.getData(dataId),
             "Sanity: the row is gone after the local delete"
@@ -220,7 +220,7 @@ class SyncProcessorTombstoneTest {
         processor.processDeleteBlock(tombstoneFor(data, physicalTime = 100L))
         processor.processSyncBlock(syncBlockFor(data, physicalTime = 200L))
 
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         val recreated = testProxy.database.getData(dataId) as? SyntheticTestData
         assertNotNull(recreated, "SyncBlock at HLC > tombstone.hlc should recreate the entity")
         assertEquals(42L, recreated.value.get())
@@ -245,7 +245,7 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "survivor", 1L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
 
         // A remote write at HLC 500 lands first (the lane that ran ahead).
         processor.processSyncBlock(syncBlockFor(data, physicalTime = 500L))
@@ -272,7 +272,7 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "doomed-ordered", 1L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
 
         processor.processSyncBlock(syncBlockFor(data, physicalTime = 100L))
         assertNotNull(testProxy.database.getData(dataId), "Sanity: the block should have applied")
@@ -308,11 +308,11 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "recreated", 1L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
 
         // The user recreates the row locally — the `createFolder("/photos")` of the field
         // report. A local write, so no SyncMetadata: this is the entity's ONLY existence.
-        testProxy.executionContext.saveData(data)
+        testProxy.sessionContext.saveData(data)
         assertNotNull(
             testProxy.database.getData(dataId),
             "Sanity: the local recreate must be in the store before the tombstone arrives",
@@ -350,7 +350,7 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "resurrected", 1L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
 
         // 1. The row arrives over the wire at HLC 100 — this is what writes SyncMetadata.
         processor.processSyncBlock(syncBlockFor(data, physicalTime = 100L))
@@ -358,8 +358,8 @@ class SyncProcessorTombstoneTest {
 
         // 2. The row is deleted and the user recreates it locally. The recreate is the newest
         //    write to this id by any clock — and updates no SyncMetadata.
-        testProxy.executionContext.deleteData(dataId)
-        testProxy.executionContext.saveData(data)
+        testProxy.sessionContext.deleteData(dataId)
+        testProxy.sessionContext.saveData(data)
 
         // 3. A peer's tombstone lands afterwards, newer than the stale metadata at step 1.
         processor.processDeleteBlock(tombstoneFor(data, physicalTime = 200L))
@@ -386,7 +386,7 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "edited", 1L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
 
         // 1. Ingested over the wire at HLC 100 — writes SyncMetadata.
         processor.processSyncBlock(syncBlockFor(data, physicalTime = 100L))
@@ -398,7 +398,7 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "edited", 2L),
             properties = emptyMap()
         )
-        testProxy.executionContext.saveData(edited)
+        testProxy.sessionContext.saveData(edited)
 
         // 3. A peer's tombstone at HLC 200 — newer than the stale metadata, older than the edit.
         processor.processDeleteBlock(tombstoneFor(data, physicalTime = 200L))
@@ -422,9 +422,9 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "doomed-local", 1L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
 
-        testProxy.executionContext.saveData(data)
+        testProxy.sessionContext.saveData(data)
         val afterLocalWrite = syncManager.hlcManager.current().physicalTime.get()
 
         processor.processDeleteBlock(tombstoneFor(data, physicalTime = afterLocalWrite + 1_000L))
@@ -450,9 +450,9 @@ class SyncProcessorTombstoneTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "syncable", 1L),
             properties = emptyMap()
         )
-        testProxy.executionContext.saveData(data)
+        testProxy.sessionContext.saveData(data)
 
-        val idHash = testProxy.executionContext.getDataId(data)!!.wireIdIn(syncManager)
+        val idHash = testProxy.sessionContext.getDataId(data)!!.wireIdIn(syncManager)
         assertNotNull(
             tombstoneRegistry.localWriteHlc(idHash),
             "A local write to a Syncable entity is exactly what the tombstone guard has to see.",
@@ -477,9 +477,9 @@ class SyncProcessorTombstoneTest {
             hlc = hlc(physicalTime = 100L),
             targetDataIdHash = "some-entity-hash",
         )
-        testProxy.executionContext.saveData(metadata)
+        testProxy.sessionContext.saveData(metadata)
 
-        val idHash = testProxy.executionContext.getDataId(metadata)!!.wireIdIn(syncManager)
+        val idHash = testProxy.sessionContext.getDataId(metadata)!!.wireIdIn(syncManager)
         assertNull(
             tombstoneRegistry.localWriteHlc(idHash),
             "A row nothing can tombstone must not be stamped — the record's population tracks " +

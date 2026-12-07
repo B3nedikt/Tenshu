@@ -44,9 +44,9 @@ class SchemaSkewTest {
             AnnounceSession.Params.REQUIRES to expected,
         )
         return AnnounceSessionImplementation().execute(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = params,
         )
@@ -116,9 +116,9 @@ class SchemaSkewTest {
             ),
         )
         val admission: SessionAdmission = AnnounceSessionImplementation().execute(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = params,
         )

@@ -28,7 +28,7 @@ class NotificationDataIdProviderTest {
             composite = notification
         )
 
-        val dataId = testProxy.executionContext.getDataId(entity)
+        val dataId = testProxy.sessionContext.getDataId(entity)
 
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(Notification.ID, dataId.type.get())

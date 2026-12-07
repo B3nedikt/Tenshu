@@ -112,7 +112,7 @@ class ColdStartOwnerIdTest {
 
     private fun statusOf(syncManager: SyncManagerImpl): SyncStatus =
         GetSyncStatusImplementation(syncManager).execute(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,

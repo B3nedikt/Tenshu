@@ -47,7 +47,7 @@ class FileModificationDeviceTest {
             deviceId = "device-1",
         )
 
-        val resolved = p.executionContext.resolveProperty(modification, deviceProperty)
+        val resolved = p.sessionContext.resolveProperty(modification, deviceProperty)
 
         assertEquals(
             "iPhone",
@@ -67,6 +67,6 @@ class FileModificationDeviceTest {
             deviceId = "ghost",
         )
 
-        assertNull(p.executionContext.resolveProperty(modification, deviceProperty))
+        assertNull(p.sessionContext.resolveProperty(modification, deviceProperty))
     }
 }

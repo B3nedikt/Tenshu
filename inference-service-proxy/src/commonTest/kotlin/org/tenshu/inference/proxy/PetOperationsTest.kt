@@ -75,7 +75,7 @@ class PetOperationsTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -85,7 +85,7 @@ class PetOperationsTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(context = tContext, composite = RealmSetting.create(context = tContext, preferenceId = preference.id, value = preference.adapter.toData(value, tContext)))
             } else {
@@ -168,7 +168,7 @@ class PetOperationsTest {
         val written = service(proxy).namePetGroup(listOf("/a.jpg", "/b.jpg"), "Mochi")
         assertEquals(2L, (written as TResult.Success).value!!.get())
 
-        fun stored(capability: InferenceCapability) = proxy.executionContext.database.getData(
+        fun stored(capability: InferenceCapability) = proxy.sessionContext.database.getData(
             DataId.StringDataId.create(context = proxy.tContext, type = MediaLabel.ID, keyValue = MediaLabel.labelKey("/a.jpg", capability, "Mochi")),
         )
         assertNotNull(stored(pet), "a petRecognition label")

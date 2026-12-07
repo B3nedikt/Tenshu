@@ -7,7 +7,7 @@ import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.proxy.Database
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -30,7 +30,7 @@ class TombstoneRegistryConstructionTest {
             .also { it.schemaRegistry.registerConfig(syncServiceCommonModule) }
         val registry = proxy.clientRegistry
         val scope = CoroutineScope(Job())
-        lateinit var context: ExecutionContext
+        lateinit var context: SessionContext
         var saveOnNextTransactionEnd = false
         val store = object : Database by proxy.database {
             override fun <R> transaction(block: () -> R): R {
@@ -42,7 +42,7 @@ class TombstoneRegistryConstructionTest {
                 return result
             }
         }
-        context = ExecutionContext(
+        context = SessionContext(
             context = registry.baseContext,
             database = store,
             traitResolver = registry.traitResolver,

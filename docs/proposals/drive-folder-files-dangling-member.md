@@ -167,7 +167,9 @@ the shape it keys on, the member's path did not point at this folder, **the row'
 reached disk**, or the reference was re-added after the delete by a writer reading stale
 membership. §4–§6 take those in turn.
 
-⚠ The first is not a state a proxy context can be in: `ClientRegistry.mintSession` — the shared
+⚠ The first is not a state a proxy context can be in (as written; the maintainer is now installed
+once per proxy, `core-session-proxy-context.md` §10, and the system session is gone, §15):
+`ClientRegistry.mintSession` — the shared
 builder behind `getExecutionContext` *and* `systemContext()` — calls `installRelationMaintainer()`
 on every context it mints, before `runInitialization()` runs any `init<X>Service` — which is why
 the tests in §4 pass with `initFileService()` removed (checked). The

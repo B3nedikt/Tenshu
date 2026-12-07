@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.common.parser.BinaryParser
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.schema.VersionVector
 import org.tenshu.core.common.schema.currentVersionVector
@@ -30,11 +30,11 @@ import org.tenshu.sync.common.DeviceSchemaVersion
  * repair, on the unlock edge).
  */
 internal class DeviceSchemaVersionPublisher(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
 ) {
 
     private val schemas: SchemaRegistry? =
-        executionContext.schemaProvider as? SchemaRegistry
+        sessionContext.schemaProvider as? SchemaRegistry
 
     private val parser: BinaryParser by lazy {
         val registry = schemas ?: error("DeviceSchemaVersionPublisher requires a SchemaRegistry")
@@ -49,14 +49,14 @@ internal class DeviceSchemaVersionPublisher(
         if (deviceId.isEmpty()) return false
         val registry = schemas ?: return false
 
-        val mine = registry.currentVersionVector(executionContext.context)
+        val mine = registry.currentVersionVector(sessionContext.context)
         val rowId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = DeviceSchemaVersion.ID,
             keyValue = deviceId,
         )
 
-        val existing = executionContext.database.getData(rowId) as? DeviceSchemaVersion
+        val existing = sessionContext.database.getData(rowId) as? DeviceSchemaVersion
         // A row whose bytes will not decode is treated as absent and overwritten:
         // the schema is frozen, so a decode failure means corruption, and a
         // corrupt row must not permanently pin this device as "silent" — which is
@@ -67,9 +67,9 @@ internal class DeviceSchemaVersionPublisher(
 
         if (recorded != null && recorded.sameAs(mine)) return false
 
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceSchemaVersion.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = deviceId,
                 versions = mine,
             )

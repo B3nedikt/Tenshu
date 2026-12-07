@@ -10,7 +10,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.reference.EntityListReferenceDto
 import org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -24,14 +24,14 @@ internal class DeleteEventImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val eventId: TString = params.read(DeleteEvent.Params.EVENT_ID)
-        deleteEventCascade(executionContext, eventId.get(), tombstoneEmitter)
+        deleteEventCascade(sessionContext, eventId.get(), tombstoneEmitter)
         return null as T
     }
 }
@@ -45,21 +45,21 @@ internal class DeleteEventImplementation(
  * no longer exists.
  */
 internal fun deleteEventCascade(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     eventId: String,
     tombstoneEmitter: TombstoneEmitter?,
 ) {
-    executionContext.overridesFor(eventId).forEach { override ->
-        executionContext.deleteRow(EventOverride.ID, override.overrideId.get(), tombstoneEmitter)
+    sessionContext.overridesFor(eventId).forEach { override ->
+        sessionContext.deleteRow(EventOverride.ID, override.overrideId.get(), tombstoneEmitter)
     }
     // ⚠ Tombstoned even when this device holds no sidecar: a peer may hold one this device has not
     // pulled yet, and a tombstone for an absent row costs one relay write and harms nothing.
-    executionContext.deleteRow(EventSource.ID, eventId, tombstoneEmitter)
-    executionContext.deleteRow(Event.ID, eventId, tombstoneEmitter)
+    sessionContext.deleteRow(EventSource.ID, eventId, tombstoneEmitter)
+    sessionContext.deleteRow(Event.ID, eventId, tombstoneEmitter)
 }
 
 /** The [EventOverride] rows belonging to one event. */
-internal fun ExecutionContext.overridesFor(eventId: String): List<EventOverride> {
+internal fun SessionContext.overridesFor(eventId: String): List<EventOverride> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.EVENT_OVERRIDES),
@@ -72,7 +72,7 @@ internal fun ExecutionContext.overridesFor(eventId: String): List<EventOverride>
 }
 
 /** One event by id, or `null`. */
-internal fun ExecutionContext.eventById(eventId: String): Event? =
+internal fun SessionContext.eventById(eventId: String): Event? =
     database.getData(
         DataId.StringDataId.create(context = context, type = Event.ID, keyValue = eventId)
     ) as? Event

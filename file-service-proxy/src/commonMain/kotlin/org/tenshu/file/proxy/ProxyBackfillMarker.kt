@@ -1,6 +1,6 @@
 package org.tenshu.file.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.file.sync.ContentBackfillMarker
 import org.tenshu.preference.StringListAdapter
 
@@ -14,7 +14,7 @@ import org.tenshu.preference.StringListAdapter
  * so bumping the format re-runs the pass on every device instead of leaving them latched on a
  * description that is no longer sufficient.
  */
-fun ExecutionContext.readBackfillComplete(deviceId: String): Boolean {
+fun SessionContext.readBackfillComplete(deviceId: String): Boolean {
     val stored = StringListAdapter.fromData(readDeviceSettingData(deviceId, BACKFILL_ID))
         ?: return false
     return ContentBackfillMarker.BACKFILL_FORMAT in stored
@@ -27,7 +27,7 @@ fun ExecutionContext.readBackfillComplete(deviceId: String): Boolean {
  * [ContentBackfillMarker.BackfillComplete]: the pass runs once by design, so a marker over a
  * degraded run strands whatever it missed for ever.
  */
-suspend fun ExecutionContext.writeBackfillComplete(deviceId: String, complete: Boolean) =
+suspend fun SessionContext.writeBackfillComplete(deviceId: String, complete: Boolean) =
     writeDeviceSettingValue(
         deviceId = deviceId,
         preferenceId = BACKFILL_ID,

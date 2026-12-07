@@ -777,6 +777,17 @@
     <string name="settings_explorer_reason_too_large">it is larger than 2 GB. It stays on this PC only.</string>
     <string name="settings_explorer_reason_retrying">trying again shortly.</string>
 
+    <!-- Drive in the Linux file manager (desktop-linux-file-manager.md F1). -->
+    <string name="settings_linux_drive_headline">Show Drive in the file manager</string>
+    <string name="settings_linux_drive_support">A Tenshu Drive folder in your home folder whose files download when you open them. For now you can open files there but not change them.</string>
+    <string name="settings_linux_drive_status_starting">Starting…</string>
+    <string name="settings_linux_drive_status_on">Shown at %1$s</string>
+    <string name="settings_linux_drive_status_ejected">Ejected. It comes back when Control restarts, or when you turn this off and on again.</string>
+    <string name="settings_linux_drive_blocked_not_empty">%1$s has files in it. Move them somewhere else and Drive will appear there.</string>
+    <string name="settings_linux_drive_blocked_other_mount">Something else is mounted at %1$s.</string>
+    <string name="settings_linux_drive_blocked_already_shown">Another Tenshu Control already shows Drive at %1$s.</string>
+    <string name="settings_linux_drive_blocked_not_a_folder">%1$s is not a folder Drive can use.</string>
+
     <!-- Tenshu Drive in the Android system file dialogs (cross-app-file-access.md P3 / D-D). -->
     <string name="drive_documents_root_title">Tenshu Drive</string>
     <string name="settings_drive_documents_headline">Let other apps open your Drive files</string>

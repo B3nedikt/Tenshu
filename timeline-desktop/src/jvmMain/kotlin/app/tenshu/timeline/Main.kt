@@ -35,6 +35,7 @@ import app.tenshu.timeline.di.platformClientModule
 import app.tenshu.timeline.di.timelineClientModule
 import app.tenshu.timeline.di.timelineModules
 import app.tenshu.timeline.ui.App
+import app.tenshu.timeline.ui.desktopMenuLabels
 import app.tenshu.timeline.ui.components.ImportResultDialog
 import app.tenshu.ui.map.LocalBasemapWindow
 import app.tenshu.ui.map.installDesktopDiagnostics
@@ -56,7 +57,7 @@ import java.io.File
 // Android ViewModelStore / SavedState infra, so we provide them manually (same shims as
 // :drive-desktop) before wrapping in TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().targets) }.
 //
-// The File menu carries the Google-Timeline import (I2b, docs/proposals/timeline-ingestion.md
+// The macOS File menu carries the Google-Timeline import (I2b, docs/proposals/timeline-ingestion.md
 // §3): because Google exposes no API, import is a user-hands-us-the-file handoff — a short guide
 // then the native picker → GoogleTimelineParser → the shared writer. Desktop is the first import
 // surface; the reactive projector Flows re-emit as rows land, so no manual refresh.
@@ -107,15 +108,26 @@ fun main() {
             var showGuide by remember { mutableStateOf(false) }
             var result by remember { mutableStateOf<ImportOutcome?>(null) }
 
-            MenuBar {
-                Menu("File", mnemonic = 'F') {
-                    Item("Import Google Timeline…", mnemonic = 'I') { showGuide = true }
+            // macOS only: elsewhere a MenuBar is an in-window Swing strip that ignores the app
+            // theme (desktop-linux-port.md). There Settings → Import and the empty state open the
+            // same guide first, so the how-to-export steps stay reachable.
+            if (IS_MAC_OS) {
+                val labels = desktopMenuLabels()
+                MenuBar {
+                    Menu(labels.file) {
+                        Item(labels.importTimeline) { showGuide = true }
+                    }
                 }
             }
 
             // B2: the Settings row picks through the same dialog the guide does.
-            LaunchedEffect(koin, awtWindow) {
-                koin.get<DesktopTimelineImportControl>().attach { chooseExportFile(awtWindow) }
+            val importControl = remember(koin) { koin.get<DesktopTimelineImportControl>() }
+            var guideFromSettings by remember { mutableStateOf(false) }
+            LaunchedEffect(importControl, awtWindow) {
+                importControl.attach(
+                    choose = { chooseExportFile(awtWindow) },
+                    guide = if (IS_MAC_OS) null else ({ guideFromSettings = true }),
+                )
             }
 
             CompositionLocalProvider(
@@ -130,6 +142,15 @@ fun main() {
                         // Timeline's receiving half (TT-2b) navigated nowhere on either platform.
                         App(openTargets = koin.get<OpenTargetInbox>().targets)
 
+                        if (guideFromSettings) {
+                            GoogleTimelineGuideDialog(
+                                onChooseFile = {
+                                    guideFromSettings = false
+                                    importControl.pickFile()
+                                },
+                                onDismiss = { guideFromSettings = false },
+                            )
+                        }
                         if (showGuide) {
                             GoogleTimelineGuideDialog(
                                 onChooseFile = {
@@ -158,6 +179,8 @@ fun main() {
         }
     }
 }
+
+private val IS_MAC_OS = System.getProperty("os.name").orEmpty().startsWith("Mac")
 
 /** The guided handoff: how to get the export out of Google, then the picker (§3.2). */
 @Composable

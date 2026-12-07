@@ -34,7 +34,7 @@ class MiaGrantsTest {
     }
 
     private fun TestProxy.seedMoment() {
-        executionContext.saveData(
+        sessionContext.saveData(
             Moment.create(
                 context = tContext,
                 momentId = "m1",
@@ -47,7 +47,7 @@ class MiaGrantsTest {
     }
 
     private fun TestProxy.setGrant(source: MiaSource, granted: Boolean) {
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = source.preference.id,
@@ -64,7 +64,7 @@ class MiaGrantsTest {
         // ⚠⚠ Absent must mean GRANTED here. Failing closed would silently disable an
         // assistant nobody has configured — the fail-closed posture lives in the validator,
         // not in the absence of a preference row.
-        assertEquals(MiaSource.entries.toSet(), proxy.executionContext.readMiaGrants())
+        assertEquals(MiaSource.entries.toSet(), proxy.sessionContext.readMiaGrants())
         assertEquals(MiaAnswer.VERDICT_ANSWERED, ask(proxy, "yesterday").verdict.get())
     }
 
@@ -93,7 +93,7 @@ class MiaGrantsTest {
 
         assertEquals(
             MiaSource.entries.toSet() - MiaSource.TIMELINE,
-            proxy.executionContext.readMiaGrants(),
+            proxy.sessionContext.readMiaGrants(),
         )
         // A files question is untouched by a timeline revocation.
         assertEquals(MiaAnswer.VERDICT_ANSWERED, ask(proxy, "find the invoice").verdict.get())

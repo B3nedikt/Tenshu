@@ -49,7 +49,7 @@ class DeclaredContentIsWalkableTest {
     @Test
     fun everyContentIdTheEmitDeclaresIsNamedByTheWalk() = runTest {
         val proxy = createFileProxy()
-        proxy.executionContext.executeAsync<TData>(
+        proxy.sessionContext.executeAsync<TData>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, TData>(
@@ -64,7 +64,7 @@ class DeclaredContentIsWalkableTest {
 
         // What the emit WOULD declare, asked of the same port the emit asks.
         val declared = declaringProperties.mapNotNull { propertyId ->
-            writer.resolveContentId(proxy.executionContext, fileId, propertyId)
+            writer.resolveContentId(proxy.sessionContext, fileId, propertyId)
         }.toSet()
         assertEquals(
             declaringProperties.size,
@@ -73,7 +73,7 @@ class DeclaredContentIsWalkableTest {
                 "would share a manifest address; got $declared",
         )
 
-        val walked = proxy.executionContext.liveContentIds()
+        val walked = proxy.sessionContext.liveContentIds()
         assertTrue(walked is LiveContentIds.Result.Complete, "the walk must finish: $walked")
 
         val unwalkable = declared - (walked as LiveContentIds.Result.Complete).contentIds
@@ -89,7 +89,7 @@ class DeclaredContentIsWalkableTest {
         // ⚠ The other direction, and it must hold or the veto never lets anything be freed: the
         // derived ids are added per LIVE file, so deleting the file removes every one at once.
         val proxy = createFileProxy()
-        proxy.executionContext.executeAsync<TData>(
+        proxy.sessionContext.executeAsync<TData>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, TData>(
@@ -98,10 +98,10 @@ class DeclaredContentIsWalkableTest {
                 UploadFile.Params.DATA to "bytes".encodeToByteArray().toTByteArray(proxy.tContext),
             ),
         )
-        val live = proxy.executionContext.liveContentIds()
+        val live = proxy.sessionContext.liveContentIds()
         assertTrue((live as LiveContentIds.Result.Complete).contentIds.size >= declaringProperties.size)
 
-        proxy.executionContext.executeAsync<TData>(
+        proxy.sessionContext.executeAsync<TData>(
             operationId = org.tenshu.core.file.system.DeleteFile.ID,
             caller = null,
             params = mapOf<String, TData>(
@@ -109,7 +109,7 @@ class DeclaredContentIsWalkableTest {
             ),
         )
 
-        val after = proxy.executionContext.liveContentIds()
+        val after = proxy.sessionContext.liveContentIds()
         assertEquals(
             emptySet(),
             (after as LiveContentIds.Result.Complete).contentIds,

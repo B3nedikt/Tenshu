@@ -22,7 +22,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.impl.UnixInstantDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementation
@@ -532,26 +532,26 @@ class MiaWebContractTest : SdkRuntimeTest() {
         when (delegate) {
             is SyncOperationImplementation -> object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
                     params: Map<String, Data>?,
                 ): T {
                     counts[id] = (counts[id] ?: 0) + 1
-                    return delegate.execute(executionContext, operationContext, implementationFactory, caller, params)
+                    return delegate.execute(sessionContext, operationContext, implementationFactory, caller, params)
                 }
             }
             is AsyncOperationImplementation -> object : AsyncOperationImplementation {
                 override suspend fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
                     params: Map<String, Data>?,
                 ): T {
                     counts[id] = (counts[id] ?: 0) + 1
-                    return delegate.execute(executionContext, operationContext, implementationFactory, caller, params)
+                    return delegate.execute(sessionContext, operationContext, implementationFactory, caller, params)
                 }
             }
             else -> throw AssertionError("$id is implemented as ${delegate::class.simpleName}")

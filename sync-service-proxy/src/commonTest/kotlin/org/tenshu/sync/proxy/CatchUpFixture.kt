@@ -12,7 +12,7 @@ import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.EncodedSlice
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.SliceSnapshotProducer
 import org.tenshu.core.common.proxy.SliceSnapshotProducerRegistry
@@ -212,7 +212,7 @@ internal class CatchUpFixture private constructor(
             if (enabled) {
                 syncManager.initialize("mock phrase")
                 syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }?.let { deviceId ->
-                    proxy.executionContext.saveData(
+                    proxy.sessionContext.saveData(
                         DeviceSchemaVersion.create(
                             context = proxy.tContext,
                             deviceId = deviceId,
@@ -263,7 +263,7 @@ internal class CatchUpFixture private constructor(
             }
 
             val components = if (catchUpHeartbeat == null) {
-                proxy.executionContext.initSyncService(
+                proxy.sessionContext.initSyncService(
                     syncManager,
                     crypto,
                     contentBlobStore = contentBlobStore?.invoke(proxy.tContext),
@@ -273,7 +273,7 @@ internal class CatchUpFixture private constructor(
                     platformScheduler = NoOpPlatformScheduler,
                 )
             } else {
-                proxy.executionContext.initSyncService(
+                proxy.sessionContext.initSyncService(
                     syncManager,
                     crypto,
                     contentBlobStore = contentBlobStore?.invoke(proxy.tContext),
@@ -294,7 +294,7 @@ internal class CatchUpFixture private constructor(
             Answer.Fails -> throw IllegalStateException("scripted: relay unreachable")
         }
 
-        private fun logResponse(ctx: ExecutionContext, answer: Answer?, asked: Long): SyncLogResponse {
+        private fun logResponse(ctx: SessionContext, answer: Answer?, asked: Long): SyncLogResponse {
             val page = answer.pageOrThrow()
             return SyncLogResponse.create(
                 context = ctx.context,
@@ -306,17 +306,17 @@ internal class CatchUpFixture private constructor(
             )
         }
 
-        private fun op(body: (ExecutionContext, Map<String, Data>?) -> Data?) =
+        private fun op(body: (SessionContext, Map<String, Data>?) -> Data?) =
             object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
                     params: Map<String, Data>?,
                 ): T {
                     @Suppress("UNCHECKED_CAST")
-                    return body(executionContext, params) as T
+                    return body(sessionContext, params) as T
                 }
             }
     }
@@ -325,19 +325,19 @@ internal class CatchUpFixture private constructor(
     private object SeedProducer : SliceSnapshotProducer {
         override val relationIds: Set<String> = setOf("tenshu/file/folder/files")
 
-        override fun sliceKeys(executionContext: ExecutionContext, relationId: String) = listOf("/")
+        override fun sliceKeys(sessionContext: SessionContext, relationId: String) = listOf("/")
 
-        override fun bootstrapSliceKeys(executionContext: ExecutionContext, relationId: String) =
+        override fun bootstrapSliceKeys(sessionContext: SessionContext, relationId: String) =
             if (relationId in relationIds) listOf("/") else emptyList()
 
         override fun encodeSlice(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             relationId: String,
             sliceKey: String,
         ): EncodedSlice? = null
 
         override fun applySlice(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             relationId: String,
             sliceKey: String,
             entries: ByteArray,
@@ -386,7 +386,7 @@ internal fun TestProxy.catchUpRow(writer: String): Boolean? {
         isEntity = false,
         elementSchemaId = SyncCatchUpStatus.ID,
     )
-    return executionContext.database.getArrayData(ref)
+    return sessionContext.database.getArrayData(ref)
         ?.mapNotNull { it as? SyncCatchUpStatus }
         ?.firstOrNull { it.key.get() == writer }
         ?.catchingUp?.get()

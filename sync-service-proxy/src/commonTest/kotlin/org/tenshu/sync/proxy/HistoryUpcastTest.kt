@@ -199,7 +199,7 @@ class HistoryUpcastTest {
 
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto
         )
@@ -537,7 +537,7 @@ class PendingBlockRestamperTest {
     }
 
     private fun restamper(manager: SyncManagerImpl = syncManager) = PendingBlockRestamper(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         syncManager = manager,
         cryptoManager = crypto,
         queues = listOf(queueRef),
@@ -558,7 +558,7 @@ class PendingBlockRestamperTest {
 
     /** What `SyncObserver` seals with in this runtime — the full registered-module vector. */
     private fun currentStamp(): ByteArray = BlockPayloadEnvelope.stampOf(
-        testProxy.executionContext.schemaProvider,
+        testProxy.sessionContext.schemaProvider,
         testProxy.tContext,
     )
 
@@ -578,12 +578,12 @@ class PendingBlockRestamperTest {
             plaintext = payloadPlaintext,
             identityKey = syncManager.getDerivedKeys()!!.sharedIdentityKey,
         )
-        testProxy.executionContext.database.addToArray(queueRef, block)
+        testProxy.sessionContext.database.addToArray(queueRef, block)
         return block
     }
 
     private fun queued(): List<SyncBlock> =
-        testProxy.executionContext.database.getArrayData(queueRef)?.toList()
+        testProxy.sessionContext.database.getArrayData(queueRef)?.toList()
             ?.map { it as SyncBlock } ?: emptyList()
 
     private fun openQueued(block: SyncBlock): BlockPayloadEnvelope.Opened = BlockPayloadEnvelope.open(
@@ -699,7 +699,7 @@ class PendingBlockRestamperTest {
             hlc = HybridLogicalClock.create(testProxy.tContext, 2000L, 0L, "device-local"),
             encryptedPayload = crypto.encrypt(byteArrayOf(7, 7, 7), ByteArray(32) { 3 }),
         )
-        testProxy.executionContext.database.addToArray(queueRef, foreign)
+        testProxy.sessionContext.database.addToArray(queueRef, foreign)
 
         val restamper = restamper()
         restamper.restampOnce()
@@ -741,8 +741,8 @@ class PendingBlockRestamperTest {
 
         // Delete the row while leaving the queue's reference to it — exactly the shape a sweep
         // that deletes a still-referenced block leaves behind, and what the device showed.
-        val doomedId = testProxy.executionContext.getDataId(doomed)!!
-        testProxy.executionContext.database.deleteData(doomedId)
+        val doomedId = testProxy.sessionContext.getDataId(doomed)!!
+        testProxy.sessionContext.database.deleteData(doomedId)
 
         val restamper = restamper()
         restamper.restampOnce() // must not throw — that it did is the whole outage
@@ -866,10 +866,10 @@ class PendingBlockRestamperTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID,
         )
-        chainless.executionContext.database.addToArray(ref, block)
+        chainless.sessionContext.database.addToArray(ref, block)
 
         val restamper = PendingBlockRestamper(
-            executionContext = chainless.executionContext,
+            sessionContext = chainless.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             queues = listOf(ref),
@@ -878,7 +878,7 @@ class PendingBlockRestamperTest {
 
         assertEquals(0, restamper.restampedCount)
         assertEquals(0, restamper.droppedCount)
-        val stored = chainless.executionContext.database.getArrayData(ref)?.toList()
+        val stored = chainless.sessionContext.database.getArrayData(ref)?.toList()
             ?.map { it as SyncBlock }?.single()
         assertTrue(
             stored!!.encryptedPayload.get().contentEquals(block.encryptedPayload.get()),

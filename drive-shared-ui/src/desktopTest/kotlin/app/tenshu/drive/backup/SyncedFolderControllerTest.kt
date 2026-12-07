@@ -1991,7 +1991,7 @@ class SyncedFolderControllerTest {
             },
             lock = ReentrantLockDatabaseLock(),
             implementationFactoryOverride = { id, p -> fileServiceProxyImplementationFactory(id, p.fileDatabase) },
-        ).also { it.executionContext.initFileService() }
+        ).also { it.sessionContext.initFileService() }
         val replies = ReplySizes.measure(proxy)
         val client: TenshuClient = DefaultTenshuClient(
             TenshuEnvironment(

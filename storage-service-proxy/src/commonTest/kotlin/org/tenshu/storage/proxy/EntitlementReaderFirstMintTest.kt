@@ -44,7 +44,7 @@ class EntitlementReaderFirstMintTest {
         // Unlocked from the start: the owner is known before the reader seeds, and there is
         // no entitlement yet (a brand-new account, pre-mint).
         val owner = "owner-x"
-        proxy.executionContext.initEntitlementStorageReader(
+        proxy.sessionContext.initEntitlementStorageReader(
             provider = provider,
             ownerId = { owner },
             now = { now },
@@ -56,7 +56,7 @@ class EntitlementReaderFirstMintTest {
 
         // The mint lands: commerce signs the grant and the writer saves it. This is the ONLY
         // trigger available — the owner does not change, so the backstop never fires.
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = owner,

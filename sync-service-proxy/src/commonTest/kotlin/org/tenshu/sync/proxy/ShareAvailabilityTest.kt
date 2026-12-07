@@ -71,9 +71,9 @@ class ShareAvailabilityTest {
         val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = scope).apply {
             schemaRegistry.registerConfig(syncServiceCommonModule)
             schemaRegistry.registerConfig(identityServiceCommonModule)
-            executionContext.installRelationMaintainer()
+            sessionContext.installRelationMaintainer()
         }
-        val context get() = proxy.executionContext
+        val context get() = proxy.sessionContext
         val crypto: SyncCryptoManager = proxy.tContext.syncCryptoManager()
         val manager = SyncManagerImpl(crypto, InMemorySecureStorageDelegate(), proxy.tContext).apply {
             initialize("personal phrase placeholder words go here now")
@@ -141,7 +141,7 @@ class ShareAvailabilityTest {
         ) as? EndedShare
 
         suspend fun remove(realm: String = realmId) = RemoveUnavailableShareImplementation(registry).execute<Data?>(
-            executionContext = context,
+            sessionContext = context,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -149,7 +149,7 @@ class ShareAvailabilityTest {
         )
 
         suspend fun listed(): List<ShareAvailability> = GetShareAvailabilityImplementation(registry).execute<TList<ShareAvailability>>(
-            executionContext = context, operationContext = null, implementationFactory = { null }, caller = null, params = null,
+            sessionContext = context, operationContext = null, implementationFactory = { null }, caller = null, params = null,
         ).toList()
     }
 
@@ -357,7 +357,7 @@ class ShareAvailabilityTest {
         f.tracker.observe(f.realmId, f.erased())
         f.remove()
         suspend fun ended() = org.tenshu.sync.proxy.impl.GetEndedSharedRealmsImplementation(f.registry).execute<TList<TString>>(
-            executionContext = f.context, operationContext = null, implementationFactory = { null }, caller = null, params = null,
+            sessionContext = f.context, operationContext = null, implementationFactory = { null }, caller = null, params = null,
         ).toList().map { it.get() }
         assertEquals(emptyList(), ended(), "no membership row, nothing to leave out")
 

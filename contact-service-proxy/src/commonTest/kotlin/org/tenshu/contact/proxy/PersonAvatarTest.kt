@@ -45,7 +45,7 @@ import kotlin.test.assertTrue
 class PersonAvatarTest {
 
     private fun serviceFor(harness: ContactTestHarness): ContactService {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -199,7 +199,7 @@ class PersonAvatarTest {
             isEntity = false,
             elementSchemaId = ContactSource.ID,
         )
-        val stored = harness.proxy.executionContext.database.getArrayData(ref)
+        val stored = harness.proxy.sessionContext.database.getArrayData(ref)
             ?.mapNotNull { it as? ContactSource }?.toList().orEmpty()
         assertTrue(
             stored.single().rawVcard.get().contains("PHOTO"),

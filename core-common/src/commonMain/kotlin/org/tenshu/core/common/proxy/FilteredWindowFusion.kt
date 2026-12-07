@@ -61,7 +61,7 @@ import org.tenshu.core.trait.isStream
  * - **Rows and encounter order:** the walk is `recursivelyWalk`'s — item first, then each `TList`
  *   field's members, depth-first, in schema-field order — and descends through the same
  *   [nestedListFieldValues] helper. Every array it reads goes through
- *   [ExecutionContext.getArrayData], so a stream's reference collector observes exactly the arrays
+ *   [SessionContext.getArrayData], so a stream's reference collector observes exactly the arrays
  *   the unfused traverse observes (a write in any folder still re-evaluates the stream).
  * - **Predicates:** a row passes iff every predicate is true, evaluated in order, short-circuiting
  *   like chained `filter`s. The operators run through the **real dispatcher** on the value read off
@@ -91,7 +91,7 @@ import org.tenshu.core.trait.isStream
  * predicate 2; fused runs all predicates per row). Both paths fail the chain.
  */
 internal fun tryFilteredOrderedWindowFusion(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reference: ArrayDatabaseReference,
     first: Operation,
     remaining: List<Data>,
@@ -113,7 +113,7 @@ internal fun tryFilteredOrderedWindowFusion(
             ?.toList()
             ?.map { it as? Data ?: return null }
             ?: return null
-        predicates += classifyFusedPredicate(executionContext, reference, callstack) ?: return null
+        predicates += classifyFusedPredicate(sessionContext, reference, callstack) ?: return null
         at++
     }
     if (!traverse && predicates.isEmpty()) return null // the bare sort is tryOrderedWindowFusion's
@@ -123,7 +123,7 @@ internal fun tryFilteredOrderedWindowFusion(
     val afterSort = ops.drop(at + 1)
     val run = foldSortByRun(sortOp, afterSort)
     val plan = planOrderedWindow(
-        executionContext, reference, run.op, afterSort.drop(run.consumedFromRemaining),
+        sessionContext, reference, run.op, afterSort.drop(run.consumedFromRemaining),
     ) ?: return null
 
     // Every field is kept (`skipUnprojectedComposites = false`): a predicate, a key, the walk's
@@ -149,7 +149,7 @@ internal fun tryFilteredOrderedWindowFusion(
     val topN = BoundedStableTopN(plan.comparator, plan.keep)
     var index = 0
     val visit: (Data) -> Unit = { row ->
-        if (predicates.all { it.matches(executionContext, row) }) {
+        if (predicates.all { it.matches(sessionContext, row) }) {
             // ⚠ Evaluated even under `take(0)`: the unfused filters run over every row, so a
             // predicate that throws must throw here too.
             topN.offer(plan.keyed(row, index++))
@@ -157,7 +157,7 @@ internal fun tryFilteredOrderedWindowFusion(
     }
 
     try {
-        walk(executionContext, reference, reference.elementSchemaId, traverse, projection, visit)
+        walk(sessionContext, reference, reference.elementSchemaId, traverse, projection, visit)
     } catch (_: FallThrough) {
         return null
     }
@@ -177,33 +177,33 @@ private class FallThrough : RuntimeException()
  * right after visiting it — `recursivelyWalk`'s order, item first then its subtree.
  */
 private fun walk(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     array: ArrayDatabaseReference,
     elementSchemaId: String?,
     traverse: Boolean,
     projection: Projection,
     visit: (Data) -> Unit,
 ) {
-    val rows = executionContext.getArrayData(array, projection) ?: return
+    val rows = sessionContext.getArrayData(array, projection) ?: return
     for (row in rows) {
         visit(row)
         if (!traverse) continue
         // ⚠ Leaf rows (every non-folder file) skip the skeleton re-read `recursivelyWalk` pays:
         // with no `TList` field there is nothing it could find.
         val typeId = (row as? Entity<*>)?.type?.get() ?: row.id
-        if (!hasNestedListFields(typeId, executionContext)) continue
-        for (fieldData in nestedListFieldValues(row, executionContext)) {
+        if (!hasNestedListFields(typeId, sessionContext)) continue
+        for (fieldData in nestedListFieldValues(row, sessionContext)) {
             fieldData ?: continue
             val nested = arrayReferenceOrNull(fieldData)
             if (nested == null) {
                 // An inline list (no store-backed array) or a non-list value: the unfused walk
                 // descends into the former with unprojected rows we cannot match thin.
-                if (executionContext.resolveList(fieldData) != null) throw FallThrough()
+                if (sessionContext.resolveList(fieldData) != null) throw FallThrough()
                 continue
             }
             // A nested array of another element type would need its own key classification.
             if (nested.elementSchemaId != elementSchemaId) throw FallThrough()
-            walk(executionContext, nested, elementSchemaId, traverse, projection, visit)
+            walk(sessionContext, nested, elementSchemaId, traverse, projection, visit)
         }
     }
 }
@@ -228,7 +228,7 @@ internal sealed interface PredicateHead {
     /**
      * A **synchronous, non-deferred** dynamic property (`File.Category` — the `FileCategoryOf`
      * op over the path; `File.Trashed` — `path.contains("/Trash/")`; `File.Name`). Resolved by
-     * the very function the unfused read calls ([ExecutionContext.resolveDynamicProperty]) on the
+     * the very function the unfused read calls ([SessionContext.resolveDynamicProperty]) on the
      * thin row — which carries every field (the fused projection keeps them all), and a dynamic
      * property's chain sees the row only as those fields — so the value is the unfused value by
      * construction. What the fusion buys here is not a cheaper derivation but the absent row
@@ -245,29 +245,29 @@ internal class FusedPredicate(
     /** The operators after the head, all from [FUSABLE_PREDICATE_OPS] with constant operands. */
     val tail: List<Operation>,
 ) {
-    fun matches(executionContext: ExecutionContext, row: Data): Boolean {
+    fun matches(sessionContext: SessionContext, row: Data): Boolean {
         val value: Data? = when (head) {
             is PredicateHead.Field -> readField(row, head.id)
             is PredicateHead.ValueProperty -> (row as? Entity<*>)?.getProperty(head.id)
-            is PredicateHead.Dynamic -> executionContext.resolveDynamicProperty(row, head.reference, null)
+            is PredicateHead.Dynamic -> sessionContext.resolveDynamicProperty(row, head.reference, null)
                 .also { if (it is AsyncReference) throw FallThrough() }
         }
         val verdict = if (value == null) {
             // No value on the thin row: let the unfused per-row evaluation answer — or raise.
-            evaluatePredicateOn(executionContext, row, callstack)
+            evaluatePredicateOn(sessionContext, row, callstack)
                 .also { if (it is AsyncReference) throw FallThrough() }
         } else {
-            runOperators(executionContext, value, tail)
+            runOperators(sessionContext, value, tail)
         }
         // Same cast as `FilterImplementation`: a non-boolean predicate fails identically.
         return (verdict as TBoolean).get()
     }
 }
 
-private fun runOperators(executionContext: ExecutionContext, value: Data, ops: List<Operation>): Data? {
+private fun runOperators(sessionContext: SessionContext, value: Data, ops: List<Operation>): Data? {
     if (ops.isEmpty()) return value
     val result = evaluateCallstack(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         contextData = value,
         callstack = ops,
         allowDeferring = false,
@@ -299,13 +299,13 @@ private val FUSABLE_PREDICATE_OPS: Set<String> = setOf(
  * optional or parameterised fields, and any operand that is itself a callstack.
  */
 internal fun classifyFusedPredicate(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reference: ArrayDatabaseReference,
     callstack: List<Data>,
 ): FusedPredicate? {
     val head = callstack.firstOrNull() ?: return null
     val tail = fusableOperators(callstack.drop(1)) ?: return null
-    val schemaProvider = executionContext.context.schemaProvider()
+    val schemaProvider = sessionContext.context.schemaProvider()
 
     val classified: PredicateHead = when {
         head is DynamicPropertyTypeReference -> {
@@ -318,7 +318,7 @@ internal fun classifyFusedPredicate(
             // so it can be inspected here, once, rather than per row type.
             if (relation !is LazyDataCreator<*>) return null
             @Suppress("UNCHECKED_CAST")
-            val chain = executionContext.context.lazyDataMaterializer()
+            val chain = sessionContext.context.lazyDataMaterializer()
                 .getOrCreate(relation as LazyDataCreator<RelationSchema.DynamicPropertyRelationSchema>)
                 .chain?.toList()
                 ?: return null
@@ -341,7 +341,7 @@ internal fun classifyFusedPredicate(
                         !schema.isIo() && !schema.isBackground() && !schema.isStream()
                     }
                     is PropertyTypeReference -> false
-                    is Reference -> i == 0 && scalarFieldOf(executionContext, reference, step.get()) != null
+                    is Reference -> i == 0 && scalarFieldOf(sessionContext, reference, step.get()) != null
                     else -> false
                 }
             }
@@ -360,7 +360,7 @@ internal fun classifyFusedPredicate(
         }
 
         head is Reference -> PredicateHead.Field(
-            scalarFieldOf(executionContext, reference, head.get()) ?: return null,
+            scalarFieldOf(sessionContext, reference, head.get()) ?: return null,
         )
 
         else -> return null
@@ -391,12 +391,12 @@ private fun isConstantOperand(data: Data?): Boolean = when (data) {
 
 /** [id] if it names a non-optional, non-parameterised, non-composite field of the element schema. */
 private fun scalarFieldOf(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     reference: ArrayDatabaseReference,
     id: String,
 ): String? {
     val elementSchema = reference.elementSchemaId
-        ?.let { executionContext.context.schemaProvider().getSchema(it) } as? CompositeSchema
+        ?.let { sessionContext.context.schemaProvider().getSchema(it) } as? CompositeSchema
         ?: return null
     val field = elementSchema.values.toList().firstOrNull { it.id.get() == id } ?: return null
     if (field.isParameterized) return null

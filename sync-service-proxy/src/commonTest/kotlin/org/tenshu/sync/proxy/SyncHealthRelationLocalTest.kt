@@ -32,7 +32,7 @@ class SyncHealthRelationLocalTest {
         proxy.schemaRegistry.registerConfig(syncServiceClientModule)
 
         val holder = SyncHealthHolder()
-        proxy.executionContext.initSyncHealth(backgroundScope, holder)
+        proxy.sessionContext.initSyncHealth(backgroundScope, holder)
 
         val service = environmentFor(proxy).getService<SyncService>(SyncService.ID)
 
@@ -62,7 +62,7 @@ class SyncHealthRelationLocalTest {
         proxy.schemaRegistry.registerConfig(syncServiceClientModule)
 
         val holder = SyncHealthHolder()
-        proxy.executionContext.initSyncHealth(backgroundScope, holder)
+        proxy.sessionContext.initSyncHealth(backgroundScope, holder)
         val service = environmentFor(proxy).getService<SyncService>(SyncService.ID)
 
         // Both flags set: the relay refuses this device's identity before it ever reaches the
@@ -93,7 +93,7 @@ class SyncHealthRelationLocalTest {
 
         val holder = SyncHealthHolder()
         holder.seedLocked(true)
-        proxy.executionContext.initSyncHealth(backgroundScope, holder)
+        proxy.sessionContext.initSyncHealth(backgroundScope, holder)
 
         val service = environmentFor(proxy).getService<SyncService>(SyncService.ID)
 
@@ -118,14 +118,14 @@ class SyncHealthRelationLocalTest {
         // The first process synced at 1_700_000_000_000, then stopped.
         val firstRun = kotlinx.coroutines.Job()
         val before = SyncHealthHolder()
-        proxy.executionContext.initSyncHealth(kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + firstRun), before)
+        proxy.sessionContext.initSyncHealth(kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + firstRun), before)
         before.onTickComplete(online = true, pendingBlockCount = 0, lastSyncedAtMillis = 1_700_000_000_000L)
         service.syncHealth().filterNotNull().first { it.lastSyncedAtMillis.get() == 1_700_000_000_000L }
         firstRun.cancel()
 
         // The next process: a fresh holder, whose figures start at 0.
         val after = SyncHealthHolder()
-        proxy.executionContext.initSyncHealth(backgroundScope, after)
+        proxy.sessionContext.initSyncHealth(backgroundScope, after)
         assertEquals(1_700_000_000_000L, after.current().lastSyncedAtMillis, "seeded from the persisted row before the first emission")
         // And a tick with no successful pull keeps it.
         after.onTickComplete(online = null, pendingBlockCount = 0, lastSyncedAtMillis = null)
@@ -151,7 +151,7 @@ class SyncHealthRelationLocalTest {
 
         val holder = SyncHealthHolder()
         holder.seedLocked(false)
-        proxy.executionContext.initSyncHealth(backgroundScope, holder)
+        proxy.sessionContext.initSyncHealth(backgroundScope, holder)
 
         val service = environmentFor(proxy).getService<SyncService>(SyncService.ID)
 
@@ -162,7 +162,7 @@ class SyncHealthRelationLocalTest {
     }
 
     private fun environmentFor(proxy: TestProxy): TenshuEnvironment {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

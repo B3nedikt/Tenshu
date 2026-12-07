@@ -884,7 +884,7 @@ class SharedReplicaHostTest {
         val first = base!!
         val oldGraph = proxyGraphJob(first.koin)
         val registry = first.koin.get<ClientRegistry>()
-        val session = registry.getExecutionContext("app.example.host").sessionScope
+        val session = registry.getSessionContext("app.example.host").sessionScope
         val owners = listOf(
             ProxyGraphJob.Owners.SERVICE_SCOPE,
             ProxyGraphJob.Owners.CLIENT_STREAM,

@@ -3,7 +3,7 @@ package org.tenshu.health.proxy.executor
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -15,7 +15,7 @@ internal class RecordImportedHealthImplementation : SyncOperationImplementation 
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -28,17 +28,17 @@ internal class RecordImportedHealthImplementation : SyncOperationImplementation 
         // Daily activities fold onto the stored day instead of replacing it — same reason as the
         // per-record `RecordDailyActivity` path, and this is the one the bulk importers use.
         var added = 0
-        added += saveAll(executionContext, params, RecordImportedHealth.Params.DAILY_ACTIVITIES) { item ->
-            DailyActivityFold.foldOntoStored(executionContext, item)
+        added += saveAll(sessionContext, params, RecordImportedHealth.Params.DAILY_ACTIVITIES) { item ->
+            DailyActivityFold.foldOntoStored(sessionContext, item)
         }
-        added += saveAll(executionContext, params, RecordImportedHealth.Params.DAILY_NUTRITIONS)
-        added += saveAll(executionContext, params, RecordImportedHealth.Params.MENSTRUATION_DAYS)
-        added += saveAll(executionContext, params, RecordImportedHealth.Params.SLEEP_SESSIONS)
-        added += saveAll(executionContext, params, RecordImportedHealth.Params.HEALTH_SAMPLES)
-        added += saveAll(executionContext, params, RecordImportedHealth.Params.MEDICAL_RECORDS)
-        added += saveAll(executionContext, params, RecordImportedHealth.Params.WORKOUTS)
+        added += saveAll(sessionContext, params, RecordImportedHealth.Params.DAILY_NUTRITIONS)
+        added += saveAll(sessionContext, params, RecordImportedHealth.Params.MENSTRUATION_DAYS)
+        added += saveAll(sessionContext, params, RecordImportedHealth.Params.SLEEP_SESSIONS)
+        added += saveAll(sessionContext, params, RecordImportedHealth.Params.HEALTH_SAMPLES)
+        added += saveAll(sessionContext, params, RecordImportedHealth.Params.MEDICAL_RECORDS)
+        added += saveAll(sessionContext, params, RecordImportedHealth.Params.WORKOUTS)
 
-        return added.toLong().toTInteger(executionContext.context) as T
+        return added.toLong().toTInteger(sessionContext.context) as T
     }
 
     /**
@@ -47,7 +47,7 @@ internal class RecordImportedHealthImplementation : SyncOperationImplementation 
      * than replacing it wholesale.
      */
     private fun saveAll(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         params: Map<String, Data>?,
         paramId: String,
         transform: (Data) -> Data = { it },
@@ -68,9 +68,9 @@ internal class RecordImportedHealthImplementation : SyncOperationImplementation 
                 // ⚠ A row whose id cannot be derived counts as new rather than being dropped:
                 // it is still saved, and a run that under-reports is better than one that
                 // silently skips records it did write.
-                val id = executionContext.getDataId(record)
-                if (id == null || !executionContext.database.contains(id)) added++
-                executionContext.saveData(record)
+                val id = sessionContext.getDataId(record)
+                if (id == null || !sessionContext.database.contains(id)) added++
+                sessionContext.saveData(record)
             }
         }
         return added

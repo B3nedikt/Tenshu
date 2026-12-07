@@ -4,7 +4,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.number.TInteger
 import org.tenshu.mail.MailFolder
@@ -59,7 +59,7 @@ class MailMessageMerger : SemanticMerger {
      */
     override val mergesOlderStates: Boolean get() = true
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
         val a = existing.values()
         val b = incoming.values()
 
@@ -82,9 +82,9 @@ class MailMessageMerger : SemanticMerger {
         }
 
         return Entity.create<MailMessage>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = MailMessage.create(
-                executionContext.context,
+                sessionContext.context,
                 content.copy(
                     // The key is the same on both sides by construction.
                     messageId = b.messageId,

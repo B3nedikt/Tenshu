@@ -7,7 +7,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -34,13 +34,13 @@ internal class RespondToPairingOfferImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        val ctx = executionContext.context
+        val ctx = sessionContext.context
         val scannedUri = (params?.get(RespondToPairingOffer.Params.SCANNED_URI) as TString).get()
 
         val offer = when (val parsed = PairingUri.parse(scannedUri)) {

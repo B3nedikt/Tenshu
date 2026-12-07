@@ -53,12 +53,12 @@ class ListSearchTest {
             )
         )
 
-        val result = testProxy.executionContext.execute<Maybe<Folder>>(
+        val result = testProxy.sessionContext.execute<Maybe<Folder>>(
             operationId = Search.ID,
             caller = rootFolderContent,
             params = mapOf(
                 Search.Params.PREDICATE to listOf(
-                    testProxy.executionContext.context.schemaProvider()
+                    testProxy.sessionContext.context.schemaProvider()
                         .getReference(File.Field.PATH),
                     OperationDto(
                         params = mapOf(EqualTo.Params.OTHER to "/targetFolder".toTString(testProxy.tContext)),
@@ -106,12 +106,12 @@ class ListSearchTest {
             )
         )
 
-        val result = testProxy.executionContext.execute<Maybe<File>>(
+        val result = testProxy.sessionContext.execute<Maybe<File>>(
             operationId = Search.ID,
             caller = rootFolderContent,
             params = mapOf(
                 Search.Params.PREDICATE to listOf(
-                    testProxy.executionContext.context.schemaProvider()
+                    testProxy.sessionContext.context.schemaProvider()
                         .getReference(File.Field.PATH),
                     OperationDto(
                         params = mapOf(EqualTo.Params.OTHER to "/targetFile.txt".toTString(testProxy.tContext)),
@@ -143,12 +143,12 @@ class ListSearchTest {
             )
         )
 
-        val result = testProxy.executionContext.execute<Maybe<File>>(
+        val result = testProxy.sessionContext.execute<Maybe<File>>(
             operationId = Search.ID,
             caller = rootFolderContent,
             params = mapOf(
                 Search.Params.PREDICATE to listOf(
-                    testProxy.executionContext.context.schemaProvider()
+                    testProxy.sessionContext.context.schemaProvider()
                         .getReference(File.Field.PATH),
                     OperationDto(
                         params = mapOf(

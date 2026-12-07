@@ -57,7 +57,7 @@ class MoveFolderIncompleteSubtreeTest {
 
         // The missing row arrives. The folder it names still exists, so the file is reachable, and
         // the retried move carries it along.
-        testProxy.executionContext.saveData(unseen)
+        testProxy.sessionContext.saveData(unseen)
         move(testProxy, "/album", "/album2")
 
         assertEquals(listOf("/album2/a.bin", "/album2/b.bin"), childPaths(testProxy, "/album2").sorted())
@@ -117,7 +117,7 @@ class MoveFolderIncompleteSubtreeTest {
 
     /**
      * Removes [path]'s row at the store layer only, as a row this device lacks: the parent's list
-     * keeps its reference, which `ExecutionContext.deleteData` would have unlinked. Returns the row
+     * keeps its reference, which `SessionContext.deleteData` would have unlinked. Returns the row
      * as it was, for the test to deliver later.
      */
     private fun loseRow(testProxy: TestProxy, path: String): Entity<*> {
@@ -148,7 +148,7 @@ class MoveFolderIncompleteSubtreeTest {
         testProxy.database.getArrayMemberHashes(filesRef(testProxy, folderPath))
 
     private fun childPaths(testProxy: TestProxy, folderPath: String): List<String> =
-        testProxy.executionContext.getArrayData(filesRef(testProxy, folderPath))!!.toList().map {
+        testProxy.sessionContext.getArrayData(filesRef(testProxy, folderPath))!!.toList().map {
             when (it) {
                 is Entity<*> -> it.getFieldValue<FilePath>(File.Field.PATH).get()
                 is File -> it.path.get()
@@ -157,7 +157,7 @@ class MoveFolderIncompleteSubtreeTest {
         }
 
     private suspend fun createFolder(testProxy: TestProxy, path: String) {
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString(testProxy.tContext)),
@@ -165,7 +165,7 @@ class MoveFolderIncompleteSubtreeTest {
     }
 
     private suspend fun upload(testProxy: TestProxy, parent: String, name: String) {
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -177,7 +177,7 @@ class MoveFolderIncompleteSubtreeTest {
     }
 
     private suspend fun move(testProxy: TestProxy, source: String, target: String) =
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(

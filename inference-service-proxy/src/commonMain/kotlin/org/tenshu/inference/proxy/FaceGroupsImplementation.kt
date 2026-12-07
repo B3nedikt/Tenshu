@@ -3,7 +3,7 @@ package org.tenshu.inference.proxy
 import org.tenshu.core.Data
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -53,7 +53,7 @@ internal class FaceGroupsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -76,13 +76,13 @@ internal class FaceGroupsImplementation(
         // vector clear that failed) would otherwise keep a withdrawn user's templates on disk for
         // as long as it stayed closed — and the index pass, the other place this runs, stands
         // behind the same gate.
-        val consented = executionContext.hasInferenceConsent(capability, deviceId)
+        val consented = sessionContext.hasInferenceConsent(capability, deviceId)
         // ⚠⚠ Only an EXPLICIT withdrawal deletes — a read that found nothing still
         // refuses below (absence is NO for serving) but must not destroy the templates.
         // ⚠ The withdrawal is asked first, so with no withdrawal the store is not touched at all
         // ahead of the gate; with one, only its stamp is, to decide whether there is anything to
         // delete.
-        if (!consented && executionContext.inferenceConsentWithdrawn(capability, deviceId) &&
+        if (!consented && sessionContext.inferenceConsentWithdrawn(capability, deviceId) &&
             faces.provenance() != null
         ) {
             faces.clear()
@@ -92,7 +92,7 @@ internal class FaceGroupsImplementation(
         // device cannot serve People from right now.
         if (storeGate != null && !storeGate.invoke()) {
             unavailable(
-                executionContext,
+                sessionContext,
                 FaceGroupsUnavailable.Reasons.NO_BACKEND,
                 "this device's face templates cannot be used right now",
             )
@@ -104,7 +104,7 @@ internal class FaceGroupsImplementation(
         // runs no model.
         val backend = backendFor()
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 FaceGroupsUnavailable.Reasons.NO_BACKEND,
                 "no backend claims ${capability.id} on this device",
             )
@@ -114,7 +114,7 @@ internal class FaceGroupsImplementation(
         // discover that would be the disclosure the switch exists to prevent (IN-D3).
         if (!consented) {
             unavailable(
-                executionContext,
+                sessionContext,
                 FaceGroupsUnavailable.Reasons.NO_CONSENT,
                 "${capability.id} consent absent for realm or device $deviceId",
             )
@@ -138,7 +138,7 @@ internal class FaceGroupsImplementation(
         val rows = faces.rows()
         if (rows.isEmpty()) {
             unavailable(
-                executionContext,
+                sessionContext,
                 FaceGroupsUnavailable.Reasons.NOT_INDEXED,
                 "face template store holds no rows; no pass has run",
             )
@@ -149,7 +149,7 @@ internal class FaceGroupsImplementation(
         // threshold would report "this library contains nobody" — confidently, and forever.
         if (clustering is FaceClustering.Uncalibrated) {
             unavailable(
-                executionContext,
+                sessionContext,
                 FaceGroupsUnavailable.Reasons.UNCALIBRATED,
                 "FaceClustering.Uncalibrated; no threshold or minFaces recorded in this build",
             )
@@ -164,7 +164,7 @@ internal class FaceGroupsImplementation(
         // library.
         val liveRows = livePaths?.let { predicate ->
             val withFaces = rows.filter { it.faces.isNotEmpty() }
-            val live = predicate.liveAmong(executionContext, withFaces.map { it.filePath })
+            val live = predicate.liveAmong(sessionContext, withFaces.map { it.filePath })
             withFaces.filter { it.filePath in live }
         } ?: rows
 
@@ -182,7 +182,7 @@ internal class FaceGroupsImplementation(
                     val inPhoto = facesByPath[face.filePath].orEmpty()
                     val box = inPhoto.getOrNull(face.faceIndex)?.box
                     GroupedFace.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         groupId = groupId,
                         filePath = face.filePath,
                         faceIndex = face.faceIndex,
@@ -214,12 +214,12 @@ internal class FaceGroupsImplementation(
     private fun Float?.perMille(): Int = ((this ?: 0f) * 1000f).toInt().coerceIn(0, 1000)
 
     private fun unavailable(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         reason: String,
         message: String,
     ): Nothing = throw TenshuException(
         FaceGroupsUnavailable.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             reason = reason,
             message = message,
         ),

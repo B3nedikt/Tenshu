@@ -3,7 +3,7 @@ package org.tenshu.file.impl
 import org.tenshu.core.Data as TData
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.id
@@ -48,17 +48,17 @@ internal object MoveNeedsLocalBytes {
     internal const val MAX_NODES = 50_000
 
     suspend fun refuseIfUnsafe(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         fileDatabase: FileDatabase,
         sourcePath: String,
         offline: Boolean,
         confirmWritable: (suspend () -> Boolean?)? = null,
     ) {
-        val missing = firstWithoutLocalBytes(executionContext, fileDatabase, sourcePath) ?: return
+        val missing = firstWithoutLocalBytes(sessionContext, fileDatabase, sourcePath) ?: return
         if (!offline && confirmWritable?.invoke() != false) return
         throw TenshuException(
             MoveNeedsLocalBytesError.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 message = "$sourcePath cannot be moved while offline: the bytes of $missing are not " +
                     "on this device. Download it first, or move it once online.",
             )
@@ -70,7 +70,7 @@ internal object MoveNeedsLocalBytes {
      * null when every file in the subtree has local bytes. See the class KDoc for what counts.
      */
     internal fun firstWithoutLocalBytes(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         fileDatabase: FileDatabase,
         root: String,
     ): String? {
@@ -81,17 +81,17 @@ internal object MoveNeedsLocalBytes {
             if (path in visited || visited.size >= MAX_NODES) return path
             visited += path
 
-            val data = executionContext.database.getData(
-                DataId.StringDataId.create(context = executionContext.context, type = File.ID, keyValue = path)
+            val data = sessionContext.database.getData(
+                DataId.StringDataId.create(context = sessionContext.context, type = File.ID, keyValue = path)
             ) ?: return path
 
             if (isFolder(data)) {
-                pending += executionContext.folderChildPathsOrNull(data) ?: return path
+                pending += sessionContext.folderChildPathsOrNull(data) ?: return path
                 continue
             }
 
             val contentId = runCatching {
-                (executionContext.resolveProperty(data, propertyRef(File.ContentId.id)) as? TString)?.get()
+                (sessionContext.resolveProperty(data, propertyRef(File.ContentId.id)) as? TString)?.get()
             }.getOrElse { return path }
             // A file with no content id references nothing (an empty upload in flight, say): there
             // is nothing to lose.

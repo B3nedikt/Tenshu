@@ -1,6 +1,5 @@
 package app.tenshu.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,7 +29,7 @@ import app.tenshu.ui.layout.ProvideWindowWidthSizeClass
  */
 @Composable
 fun TenshuTheme(
-    useDarkTheme: Boolean = isSystemInDarkTheme(),
+    useDarkTheme: Boolean = systemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (useDarkTheme) AppColorTokens.DarkScheme else AppColorTokens.LightScheme

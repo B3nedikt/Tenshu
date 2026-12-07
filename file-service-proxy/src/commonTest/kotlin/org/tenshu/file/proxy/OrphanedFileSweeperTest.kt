@@ -72,25 +72,25 @@ class OrphanedFileSweeperTest {
     private class Fixture {
         val store = EnumerableStore()
         val proxy = TestProxy(schemaRegistry = createFileTestRegistry(), objectStore = store)
-        val executionContext = proxy.executionContext
+        val sessionContext = proxy.sessionContext
 
         init {
-            executionContext.initFileService()
+            sessionContext.initFileService()
         }
 
         fun folder(path: String) {
-            executionContext.saveData(Folder.create(proxy.tContext, path, files = emptyList()))
+            sessionContext.saveData(Folder.create(proxy.tContext, path, files = emptyList()))
         }
 
         fun file(path: String) {
-            executionContext.saveData(File.create(proxy.tContext, path))
+            sessionContext.saveData(File.create(proxy.tContext, path))
         }
 
         /**
          * Strand a subtree the way the pre-fix wreckage arose: remove the folder row **beneath the
          * observers**.
          *
-         * ⚠⚠ Deleting through `executionContext.deleteData` would not reproduce it —
+         * ⚠⚠ Deleting through `sessionContext.deleteData` would not reproduce it —
          * [DeletedFolderSubtreeReaper] now cascades and takes the children with it, which is
          * exactly the fix that stops NEW orphans. The rows on the maintainer's devices predate it,
          * so the fixture has to bypass the observer fanout to recreate that state.
@@ -104,7 +104,7 @@ class OrphanedFileSweeperTest {
         ) != null
 
         fun sweepToCompletion(holder: TombstoneEmitterHolder? = null, historyPulled: (() -> Boolean)? = null): Int {
-            val sweeper = OrphanedFileSweeper(executionContext, store, tombstoneEmitterHolder = holder)
+            val sweeper = OrphanedFileSweeper(sessionContext, store, tombstoneEmitterHolder = holder)
             sweeper.historyPulled = historyPulled
             var deleted = 0
             repeat(50) {
@@ -173,7 +173,7 @@ class OrphanedFileSweeperTest {
         // here would test a constructor parameter that already worked and skip the code this change
         // actually adds — the plumbing. Verified by falsification: hard-coding EXAMINE_PAGE inside
         // `initFileService` leaves a direct-construction test green.
-        val throttled = f.executionContext.initFileService(
+        val throttled = f.sessionContext.initFileService(
             objectStore = f.store,
             sweepExamineLimit = 10,
         )
@@ -205,7 +205,7 @@ class OrphanedFileSweeperTest {
         f.folder("/Backup")
         repeat(600) { f.file("/Backup/live-$it.jpg") } // all reachable — nothing to delete
 
-        val sweeper = OrphanedFileSweeper(f.executionContext, f.store)
+        val sweeper = OrphanedFileSweeper(f.sessionContext, f.store)
         val first = sweeper.sweepOnce()
         val afterFirst = f.store.loadOrphanedFileSweepCursor()
 
@@ -236,7 +236,7 @@ class OrphanedFileSweeperTest {
         val proxy = TestProxy(schemaRegistry = createFileTestRegistry(), objectStore = store)
         store.storeOrphanedFileSweepCursor(ObjectStore.SWEEP_COMPLETE)
 
-        proxy.executionContext.initFileService(objectStore = store)
+        proxy.sessionContext.initFileService(objectStore = store)
 
         assertNull(
             store.loadOrphanedFileSweepCursor(),
@@ -249,7 +249,7 @@ class OrphanedFileSweeperTest {
 
         // It finishes again, and the app restarts.
         store.storeOrphanedFileSweepCursor(ObjectStore.SWEEP_COMPLETE)
-        proxy.executionContext.initFileService(objectStore = store)
+        proxy.sessionContext.initFileService(objectStore = store)
 
         assertEquals(
             ObjectStore.SWEEP_COMPLETE, store.loadOrphanedFileSweepCursor(),
@@ -326,7 +326,7 @@ class OrphanedFileSweeperTest {
         f.file("/Backup/orphan.jpg")
         f.strandFolder("/Backup")
 
-        val pass = OrphanedFileSweeper(f.executionContext, blind).sweepOnce()
+        val pass = OrphanedFileSweeper(f.sessionContext, blind).sweepOnce()
 
         assertNull(pass, "no page ⇒ no pass")
         assertTrue(f.exists("/Backup/orphan.jpg"), "and emphatically no deletions")
@@ -336,7 +336,7 @@ class OrphanedFileSweeperTest {
     fun aFinishedSweepNeverScansAgain() = runTest {
         val f = Fixture()
         f.folder("/Backup")
-        val sweeper = OrphanedFileSweeper(f.executionContext, f.store)
+        val sweeper = OrphanedFileSweeper(f.sessionContext, f.store)
         repeat(50) { if (sweeper.sweepOnce()?.done == true) return@repeat }
 
         assertEquals(
@@ -344,7 +344,7 @@ class OrphanedFileSweeperTest {
             "the terminal sentinel is what stops a swept store paying a full read at every launch",
         )
         assertNull(
-            OrphanedFileSweeper(f.executionContext, f.store).sweepOnce(),
+            OrphanedFileSweeper(f.sessionContext, f.store).sweepOnce(),
             "and a fresh instance must honour it, not restart the scan",
         )
     }
@@ -361,7 +361,7 @@ class OrphanedFileSweeperTest {
     fun aReArmedSweepIsNoticedByTheInstanceThatAlreadyFinished() = runTest {
         val f = Fixture()
         f.folder("/Backup")
-        val sweeper = OrphanedFileSweeper(f.executionContext, f.store)
+        val sweeper = OrphanedFileSweeper(f.sessionContext, f.store)
         repeat(50) { if (sweeper.sweepOnce()?.done == true) return@repeat }
         assertEquals(
             ObjectStore.SWEEP_COMPLETE, f.store.loadOrphanedFileSweepCursor(), "fixture: finished",

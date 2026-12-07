@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.LocalTaskExecutor
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -42,7 +42,7 @@ internal class PreviewMiaHitImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -56,33 +56,33 @@ internal class PreviewMiaHitImplementation(
         // itself. At or below it the resolver serves the stored thumbnail without reading the file.
         val width = minOf((params?.get(PreviewMiaHit.Params.WIDTH) as? TInteger)?.get() ?: 0L, MAX_EDGE_PX.toLong()).toInt()
         val height = minOf((params?.get(PreviewMiaHit.Params.HEIGHT) as? TInteger)?.get() ?: 0L, MAX_EDGE_PX.toLong()).toInt()
-        val none = ByteArray(0).toTByteArray(executionContext.context)
+        val none = ByteArray(0).toTByteArray(sessionContext.context)
 
         if (typeId != File.ID || path.isEmpty() || width <= 0 || height <= 0) return none as T
         if (!actions.wasCited(path)) return none as T
-        if (MiaSource.FILES !in executionContext.readMiaGrants()) return none as T
+        if (MiaSource.FILES !in sessionContext.readMiaGrants()) return none as T
 
-        val lowering = QueryPlanLowering(executionContext.context)
-        val bytes = read(executionContext, lowering.lowerFilePreview(path, width, height))
+        val lowering = QueryPlanLowering(sessionContext.context)
+        val bytes = read(sessionContext, lowering.lowerFilePreview(path, width, height))
             ?: run {
-                runCatchingCancellable { run(executionContext, lowering.lowerThumbnailPull(path)) }
-                read(executionContext, lowering.lowerFilePreview(path, width, height))
+                runCatchingCancellable { run(sessionContext, lowering.lowerThumbnailPull(path)) }
+                read(sessionContext, lowering.lowerFilePreview(path, width, height))
             }
-        return (bytes?.toTByteArray(executionContext.context) ?: none) as T
+        return (bytes?.toTByteArray(sessionContext.context) ?: none) as T
     }
 
     /** The preview bytes of the one row [callstack] reads, or `null` when there are none. */
-    private suspend fun read(executionContext: ExecutionContext, callstack: List<Data>): ByteArray? {
-        val result = runCatchingCancellable { run(executionContext, callstack) }.getOrNull()
+    private suspend fun read(sessionContext: SessionContext, callstack: List<Data>): ByteArray? {
+        val result = runCatchingCancellable { run(sessionContext, callstack) }.getOrNull()
         // `Get` on the searched `Maybe`: the one row, or null when the path is gone.
         @Suppress("UNCHECKED_CAST")
         val row = (result as? TResult.Success<*>)?.value as? Entity<File> ?: return null
         return row.get(File.Preview)?.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
-    private suspend fun run(executionContext: ExecutionContext, callstack: List<Data>): TResult<*> =
-        LocalTaskExecutor(executionContext).executeAsync(
-            executionContext.context.dataFactory().createList<Data>(callstack),
+    private suspend fun run(sessionContext: SessionContext, callstack: List<Data>): TResult<*> =
+        LocalTaskExecutor(sessionContext).executeAsync(
+            sessionContext.context.dataFactory().createList<Data>(callstack),
         )
 
     internal companion object {

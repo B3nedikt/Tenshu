@@ -18,12 +18,15 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.common.epc.RealmKeyMaterialBridge
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.IosFileDatabase
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.file.proxy.TextExtractor
+import org.tenshu.file.proxy.ios.IosImageOcrTextExtractor
+import org.tenshu.file.proxy.ios.IosPageOcr
 import org.tenshu.file.proxy.ios.IosPdfTextExtractor
+import org.tenshu.file.proxy.ios.VisionTextRecognition
 import org.tenshu.inference.proxy.DocumentPassRunner
 import org.tenshu.inference.proxy.DocumentPassStart
 import org.tenshu.inference.proxy.ForegroundIndexingConditions
@@ -67,6 +70,8 @@ import platform.darwin.dispatch_get_main_queue
  * @param foreground whether Drive is in front now; what the pass's per-document bar reads.
  * @param runtimeServes a test's seam; `null` (production) asks this graph's `SyncManager`.
  * @param cancelPass a test's seam; `null` (production) stops this graph's document pass.
+ * @param pageOcr the engine scans and images are read with (§23); `null` binds no OCR reader, so
+ *   `TEXT_IN_IMAGES` is never offered. Vision, where this device runs its pinned revision.
  */
 fun ownedTextIndexModule(
     root: String = OwnedTextIndex.privateRoot(),
@@ -76,6 +81,7 @@ fun ownedTextIndexModule(
     foreground: () -> Boolean = DriveForeground::active,
     runtimeServes: ((org.tenshu.inference.proxy.InferenceRealm) -> Boolean)? = null,
     cancelPass: (suspend () -> Unit)? = null,
+    pageOcr: () -> IosPageOcr? = { VisionTextRecognition.takeIf { it.isAvailable } },
 ): Module = module {
     single<FileDatabase>(named(OWNED_TEXT_INDEX_FILES)) { OwnedInferenceStores.openDatabase(root, excludeFromBackup) }
     // ⚠ Closed with its graph: a rebuilt graph opens its own, and the old connection would stay open.
@@ -84,6 +90,12 @@ fun ownedTextIndexModule(
     }
     // The PDFs this phone reads (CS-2, PDFKit). Plain text comes from the common set.
     single<List<TextExtractor>>(named(PLATFORM_TEXT_EXTRACTORS)) { listOf(IosPdfTextExtractor()) }
+    // CS-5a/5b on the iPhone (§23): a scan's pages and images read by Vision, used by the walk only
+    // while `TEXT_IN_IMAGES` is on. ⚠ Empty without an engine, and then the switch is not offered.
+    single<List<TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
+        val ocr = pageOcr() ?: return@single emptyList()
+        listOf(IosPdfTextExtractor(ocr = ocr), IosImageOcrTextExtractor(ocr))
+    }
     single {
         InferenceStoreCustody(
             files = get(named(OWNED_TEXT_INDEX_FILES)),
@@ -126,8 +138,8 @@ object OwnedTextIndex {
      * consent, paused, the phone not ready) is the runner's answer, returned, never thrown.
      */
     suspend fun startPass(koin: Koin, now: Long = nowMillis()): DocumentPassStart? = throttle.run(now) {
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         koin.get<DocumentPassRunner>().start(context).also { println("OwnedTextIndex -> document pass: $it") }
     }
 

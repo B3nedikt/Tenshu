@@ -12,7 +12,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuEnvironment
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.LocalTaskExecutor
@@ -127,7 +127,7 @@ class ContentSearchSeamsTest {
                     // ⚠ What `contentSearchIfIndexedHere()` builds: the index and the production predicate.
                     contentSearch = ContentSearchComponents(index, fileLiveDocuments),
                 )
-        }.apply { executionContext.initFileService(fileDatabase = fileDatabase) }
+        }.apply { sessionContext.initFileService(fileDatabase = fileDatabase) }
 
         val bytes = CountingFiles(proxy.fileDatabase)
 
@@ -144,15 +144,15 @@ class ContentSearchSeamsTest {
         val indexer = DocumentIndexer(index, deviceId = { thisDevice })
 
         /** Control's session — where a pass would run. */
-        val control: ExecutionContext = proxy.clientRegistry.getExecutionContext("app.tenshu.control")
+        val control: SessionContext = proxy.clientRegistry.getSessionContext("app.tenshu.control")
 
         /** Drive's session — where the search is asked. */
-        private val drive: ExecutionContext = proxy.clientRegistry.getExecutionContext("app.tenshu.drive")
+        private val drive: SessionContext = proxy.clientRegistry.getSessionContext("app.tenshu.drive")
 
-        val files: FileService = environment(proxy.executionContext).getService(FileService.ID)
+        val files: FileService = environment(proxy.sessionContext).getService(FileService.ID)
         val inference: InferenceService = environment(drive).getService(InferenceService.ID)
 
-        private fun environment(session: ExecutionContext): TenshuEnvironment {
+        private fun environment(session: SessionContext): TenshuEnvironment {
             val executor = LocalTaskExecutor(session)
             return TenshuEnvironment(
                 taskExecutor = executor,
@@ -193,7 +193,7 @@ class ContentSearchSeamsTest {
 
         fun <T> write(preference: Preference<T>, value: T, deviceId: String? = null) {
             val tContext = proxy.tContext
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 if (deviceId == null) {
                     Entity.create<RealmSetting>(
                         context = tContext,
@@ -695,7 +695,7 @@ class ContentSearchSeamsTest {
     }
 
     /** The desktop source as `ProxyModule` builds it where an engine is bound. */
-    private fun Device.ocrSource(allowed: suspend (ExecutionContext) -> Boolean = { context ->
+    private fun Device.ocrSource(allowed: suspend (SessionContext) -> Boolean = { context ->
         context.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, thisDevice)
     }): DocumentSource {
         val plain = TextExtractors(TextExtractors.Default.all + org.tenshu.file.proxy.jvm.PdfBoxTextExtractor())

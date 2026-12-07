@@ -18,7 +18,7 @@ import org.tenshu.core.trait.TerminalOperation
  * ran on (B4, `docs/proposals/timeline-movement-capture.md` §14). Idempotent by
  * [SnappedRoute.traceId], so a re-run of the refinement sweep folds rather than accumulating.
  *
- * Same shape as [RecordMovementTrace]; persists via `ExecutionContext.saveData` → syncs eagerly.
+ * Same shape as [RecordMovementTrace]; persists via `SessionContext.saveData` → syncs eagerly.
  */
 suspend fun TimelineService.recordSnappedRoute(route: SnappedRoute): TResult<Data?> =
     findOperation<RecordSnappedRoute>(RecordSnappedRoute.ID)

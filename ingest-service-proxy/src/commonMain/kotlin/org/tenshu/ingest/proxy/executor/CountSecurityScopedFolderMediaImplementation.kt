@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -18,7 +18,7 @@ internal class CountSecurityScopedFolderMediaImplementation(
 ) : AsyncOperationImplementation {
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -28,11 +28,11 @@ internal class CountSecurityScopedFolderMediaImplementation(
         // ⚠ Never 0 for "could not look": that is the false "0 items" this operation replaces.
         val count = counter?.count(grant.get()) ?: throw TenshuException(
             InvalidParameter.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 name = CountSecurityScopedFolderMedia.Params.GRANT,
                 reason = InvalidParameter.Reasons.GONE,
             ),
         )
-        return count.toTInteger(executionContext.context) as T
+        return count.toTInteger(sessionContext.context) as T
     }
 }

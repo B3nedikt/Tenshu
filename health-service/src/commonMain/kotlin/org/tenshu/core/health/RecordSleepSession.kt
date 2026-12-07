@@ -16,7 +16,7 @@ import org.tenshu.core.trait.TerminalOperation
 /**
  * Records (upserts) a [SleepSession]. Idempotent by [SleepSession.date] (the
  * `SleepSessionDataIdProvider` folds re-imports of the same night to one row). Persists via
- * `ExecutionContext.saveData` on the proxy side → the session syncs eagerly to every paired
+ * `SessionContext.saveData` on the proxy side → the session syncs eagerly to every paired
  * device.
  *
  * House Rule #3: the operation method is non-suspend and returns a `RequestObject`; the async

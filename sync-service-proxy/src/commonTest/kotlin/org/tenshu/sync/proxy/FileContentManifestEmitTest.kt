@@ -75,10 +75,10 @@ class FileContentManifestEmitTest {
         fileDatabase = InMemoryFileDatabase()
         contentSink = InMemoryContentBlobStore(testProxy.tContext)
         observer = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = contentSink,
             fileDatabase = fileDatabase
         )
@@ -101,7 +101,7 @@ class FileContentManifestEmitTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID
         )
-        return testProxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        return testProxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun decryptPayload(block: SyncBlock): Data {
@@ -214,14 +214,14 @@ class FileContentManifestEmitTest {
 
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = testProxy.tContext.syncCryptoManager(),
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull)
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull)
         )
         // Must not throw and must not write the file entity locally.
         processor.processSyncBlock(block)
-        val stored = testProxy.executionContext.database.getData(fileEntityId(path))
+        val stored = testProxy.sessionContext.database.getData(fileEntityId(path))
         assertEquals(null, stored, "Manifest must be a no-op on a pre-P2 receiver")
     }
 
@@ -249,10 +249,10 @@ class FileContentManifestEmitTest {
         // queued. This is the fallback that keeps non-content test
         // harnesses on the legacy single-block path.
         val noStoreObserver = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = testProxy.tContext.syncCryptoManager(),
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = null,
             fileDatabase = fileDatabase
         )
@@ -375,10 +375,10 @@ class FileContentManifestEmitTest {
         val fdb = InMemoryFileDatabase().apply { writeRawByteArray(path, bytes) }
         val sink = InMemoryContentBlobStore(proxy.tContext)
         val obs = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = sm,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = sink,
             fileDatabase = fdb,
         )
@@ -419,7 +419,7 @@ class FileContentManifestEmitTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID
         )
-        return proxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        return proxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     /** Port stub that content-addresses every property with a fixed (contentId, contentHash). */
@@ -429,18 +429,18 @@ class FileContentManifestEmitTest {
     ) : org.tenshu.core.common.proxy.ExternalPropertyWriter {
         override fun supports(propertyId: String): Boolean = true
         override fun write(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
             value: Data,
         ) = Unit
         override fun resolveContentId(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentId
         override fun resolveContentHash(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentHash
@@ -492,11 +492,11 @@ class FileContentManifestEmitTest {
     fun aCancelledReplayStopsTheDrain_ratherThanUploadingTheRestForNobody() = runTest {
         val cancellingSink = CancelOnFirstPut(contentSink)
         val cancellingObserver = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = testProxy.tContext.syncCryptoManager(),
             tombstoneRegistry = TombstoneRegistry(
-                testProxy.executionContext,
+                testProxy.sessionContext,
                 wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             ),
             contentBlobStore = cancellingSink,

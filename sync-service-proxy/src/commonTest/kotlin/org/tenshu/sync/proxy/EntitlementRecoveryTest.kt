@@ -62,7 +62,7 @@ class EntitlementRecoveryTest {
             )
 
         fun saveEntitlement(validFrom: Long, validUntil: Long) {
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 Entitlement.create(
                     context = proxy.tContext,
                     ownerId = owner,
@@ -78,11 +78,11 @@ class EntitlementRecoveryTest {
 
         fun recovery(relay: org.tenshu.sync.common.SyncRelay?, nowMs: Long = 5_000L) =
             EntitlementRecovery(
-                executionContext = proxy.executionContext,
+                sessionContext = proxy.sessionContext,
                 syncManager = syncManager,
                 syncProcessor = SyncProcessor(
                     wireIdResolver = WireIdResolver(syncManager),
-                    executionContext = proxy.executionContext,
+                    sessionContext = proxy.sessionContext,
                     syncManager = syncManager,
                     cryptoManager = proxy.tContext.syncCryptoManager(),
                 ),

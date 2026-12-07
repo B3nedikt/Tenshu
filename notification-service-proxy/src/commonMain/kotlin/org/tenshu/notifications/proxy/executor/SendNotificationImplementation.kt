@@ -1,7 +1,7 @@
 package org.tenshu.notifications.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -13,7 +13,7 @@ internal class SendNotificationImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -21,13 +21,13 @@ internal class SendNotificationImplementation : SyncOperationImplementation {
     ): T {
         val notification: Notification = params.read(SendNotification.Params.NOTIFICATION)
 
-        // `Notification` is now `Syncable`. Saving via `ExecutionContext.saveData`
+        // `Notification` is now `Syncable`. Saving via `SessionContext.saveData`
         // fires `SyncObserver` → outbound SyncBlock, and the generic `RelationMaintainer`
         // → adds to `NotificationService.Relations.NOTIFICATIONS`. Replaces the prior
         // `addDataToArray` path, which bypassed `SyncObserver` (it goes through
-        // `Database.saveData`, not `ExecutionContext.saveData`) so the notification
+        // `Database.saveData`, not `SessionContext.saveData`) so the notification
         // never propagated to other realm devices.
-        executionContext.saveData(notification)
+        sessionContext.saveData(notification)
 
         return null as T
     }

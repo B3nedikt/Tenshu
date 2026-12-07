@@ -48,8 +48,8 @@ class SyncObserverChannelTest {
         )
         syncManager.initialize("mock phrase")
 
-        val observer = SyncObserver(proxy.executionContext, syncManager, crypto)
-        proxy.executionContext.proxy.observerRegistry.add(observer)
+        val observer = SyncObserver(proxy.sessionContext, syncManager, crypto)
+        proxy.sessionContext.proxy.observerRegistry.add(observer)
 
         val pendingRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
@@ -61,14 +61,14 @@ class SyncObserverChannelTest {
             elementSchemaId = SyncBlock.ID
         )
         fun pendingCount() =
-            proxy.executionContext.database.getArrayData(pendingRef)?.toList()?.size ?: 0
+            proxy.sessionContext.database.getArrayData(pendingRef)?.toList()?.size ?: 0
 
         val entity = Entity.create<SyntheticTestData>(
             context = proxy.tContext,
             composite = SyntheticTestData.Factory.create(proxy.tContext, "f.txt", 1L),
             properties = emptyMap()
         )
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
 
         // Decoupled: nothing generated on the saveData thread; the consumer (on
         // the session scope / StandardTestDispatcher) hasn't been advanced yet.
@@ -101,8 +101,8 @@ class SyncObserverChannelTest {
             context = proxy.tContext
         )
 
-        val observer = SyncObserver(proxy.executionContext, syncManager, crypto)
-        proxy.executionContext.proxy.observerRegistry.add(observer)
+        val observer = SyncObserver(proxy.sessionContext, syncManager, crypto)
+        proxy.sessionContext.proxy.observerRegistry.add(observer)
 
         val pendingRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
@@ -114,14 +114,14 @@ class SyncObserverChannelTest {
             elementSchemaId = SyncBlock.ID
         )
         fun pendingCount() =
-            proxy.executionContext.database.getArrayData(pendingRef)?.toList()?.size ?: 0
+            proxy.sessionContext.database.getArrayData(pendingRef)?.toList()?.size ?: 0
 
         val entity = Entity.create<SyntheticTestData>(
             context = proxy.tContext,
             composite = SyntheticTestData.Factory.create(proxy.tContext, "locked.txt", 2L),
             properties = emptyMap()
         )
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
         observer.awaitEmitIdle()
         assertEquals(
             0,

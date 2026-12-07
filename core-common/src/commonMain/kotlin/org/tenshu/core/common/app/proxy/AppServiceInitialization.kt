@@ -7,7 +7,7 @@ import org.tenshu.core.app.AppGrant
 import org.tenshu.core.app.AppRegistration
 import org.tenshu.core.app.AppService
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.entity.Entity
@@ -21,11 +21,11 @@ import org.tenshu.core.id
  * from the relation's declared spec, so it cannot drift from what the generic
  * maintainer writes (`core-relation-system.md` D4).
  */
-internal fun ExecutionContext.appRegistrationsRef(): ArrayDatabaseReference =
+internal fun SessionContext.appRegistrationsRef(): ArrayDatabaseReference =
     relationReference(AppService.Relations.APP_REGISTRATIONS)
 
 /** The [AppService.Relations.APP_GRANTS] array (grant purge on app removal). */
-internal fun ExecutionContext.appGrantsRef(): ArrayDatabaseReference =
+internal fun SessionContext.appGrantsRef(): ArrayDatabaseReference =
     relationReference(AppService.Relations.APP_GRANTS)
 
 /**
@@ -58,6 +58,6 @@ internal fun stringFieldOf(data: Data, fieldId: String): String? = when (data) {
  * harness; idempotent via remove-then-add keyed on each composite's own
  * `DataId`.
  */
-fun ExecutionContext.initAppService() {
+fun SessionContext.initAppService() {
     installRelationMaintainer()
 }

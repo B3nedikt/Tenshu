@@ -25,11 +25,11 @@ class BareCompositeKeepsContentTest {
     private val id = DataId.StringDataId.create(context = ctx, type = File.ID, keyValue = path)
 
     private fun contentId(): String? =
-        (proxy.executionContext.database.getData(id, asEntity = true) as? Entity<*>)
+        (proxy.sessionContext.database.getData(id, asEntity = true) as? Entity<*>)
             ?.getProperty<Data>(File.FileContentIdProperty.id)?.let { it as? TString }?.get()
 
     private fun saveFileWithContent() {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<File>(context = ctx, composite = File.create(ctx, path)) {
                 set(File.FileContentIdProperty, "cid-1")
             }
@@ -41,7 +41,7 @@ class BareCompositeKeepsContentTest {
     fun aBareFileSavedOverAFileKeepsItsContentId() {
         saveFileWithContent()
 
-        proxy.executionContext.saveData(File.create(ctx, path))
+        proxy.sessionContext.saveData(File.create(ctx, path))
 
         assertEquals("cid-1", contentId())
     }
@@ -52,7 +52,7 @@ class BareCompositeKeepsContentTest {
         // replaced it would keep the bytes alive under a row that can never name them.
         saveFileWithContent()
 
-        proxy.executionContext.saveData(Folder.create(ctx, path, files = emptyList()))
+        proxy.sessionContext.saveData(Folder.create(ctx, path, files = emptyList()))
 
         assertNull(contentId())
     }

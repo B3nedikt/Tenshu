@@ -34,7 +34,7 @@ class PhotosCapturedBetweenOperationTest {
     private val noon = 1_700_000_000_000L
 
     private fun fileService(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

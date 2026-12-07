@@ -1,6 +1,6 @@
 package org.tenshu.logging.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.logging.ErrorEvent
 import org.tenshu.logging.LoggingService
@@ -20,6 +20,6 @@ import org.tenshu.core.id
  * `RelationMaintainer` this installs (`core-relation-system.md` §9.2.1, R2) —
  * it was the local `ErrorEventRelationMaintainer`.
  */
-fun ExecutionContext.initLoggingService() {
+fun SessionContext.initLoggingService() {
     installRelationMaintainer()
 }

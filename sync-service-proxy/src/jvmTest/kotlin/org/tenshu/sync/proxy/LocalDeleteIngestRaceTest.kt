@@ -118,13 +118,13 @@ class LocalDeleteIngestRaceTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "lazarus-race", 7L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         // Stale by construction: physical time 1 is far below the device's wall-clock HLC,
         // so the tombstone the delete stamps dominates it and the ingest must drop it.
         val echoedCreate = syncBlockFor(data, physicalTime = 1L)
 
         var ingestThread: Thread? = null
-        testProxy.executionContext.proxy.observerRegistry.add(
+        testProxy.sessionContext.proxy.observerRegistry.add(
             InterleavingObserver { deleted ->
                 if (deleted != dataId || ingestThread != null) return@InterleavingObserver
                 ingestThread = thread { processor.processSyncBlock(echoedCreate) }
@@ -139,20 +139,20 @@ class LocalDeleteIngestRaceTest {
         // Registered after the observer above, so its stamp is dispatched after it.
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = testProxy.tContext.syncCryptoManager(),
             tombstoneRegistry = TombstoneRegistry(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 wireIdFor = WireIdResolver(syncManager)::ofOrNull,
                 localEventHlc = { syncManager.hlcManager.tick() }
             )
         )
 
-        testProxy.executionContext.saveData(data)
+        testProxy.sessionContext.saveData(data)
         assertNotNull(testProxy.database.getData(dataId), "Sanity: the row exists before the delete")
 
-        testProxy.executionContext.deleteData(dataId)
+        testProxy.sessionContext.deleteData(dataId)
         ingestThread?.join(JOIN_TIMEOUT_MS)
 
         assertNull(

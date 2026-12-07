@@ -32,9 +32,9 @@ class SyncPushInlineProgressTest {
         var chunks = 0L
         var emits = 0L
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
-            syncProcessor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
+            syncProcessor = SyncProcessor(sessionContext = proxy.sessionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
             cryptoManager = crypto,
             coroutineScope = this,
             contentChunksLandedTotal = { chunks },
@@ -67,10 +67,10 @@ class SyncPushInlineProgressTest {
         syncManager.initialize("mock phrase")
         val files = InMemoryFileDatabase()
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = InMemoryContentBlobStore(proxy.tContext),
             fileDatabase = files,
             contentGate = SyncGate { true },
@@ -102,9 +102,9 @@ class SyncPushInlineProgressTest {
         var retries = 0
         val health = SyncHealthHolder()
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
-            syncProcessor = SyncProcessor(executionContext = proxy.executionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
+            syncProcessor = SyncProcessor(sessionContext = proxy.sessionContext, syncManager = syncManager, cryptoManager = crypto, wireIdResolver = WireIdResolver(syncManager)),
             cryptoManager = crypto,
             coroutineScope = this,
             pendingContentEmitCount = { DeferredContentFigures(count = 3, bytes = 300) },

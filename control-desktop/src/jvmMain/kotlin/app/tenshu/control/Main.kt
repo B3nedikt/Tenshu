@@ -26,6 +26,7 @@ import app.tenshu.control.di.platformProxyModule
 import app.tenshu.control.di.proxyModule
 import app.tenshu.control.di.viewModelsModule
 import app.tenshu.control.bridge.registerControlMethods
+import app.tenshu.control.bridge.LinuxDriveIntegration
 import org.koin.core.qualifier.named
 import org.tenshu.sync.proxy.SyncHealthHolder
 import kotlinx.coroutines.SupervisorJob
@@ -157,6 +158,7 @@ fun main() {
     // `desktopPeerVerifiers` names a branch per OS, so none falls into another's.
     val host = DesktopHost.current
     val onWindows = host == DesktopHost.WINDOWS
+    val onLinux = host == DesktopHost.LINUX
     val peerVerifiers = desktopPeerVerifiers(host, logGate)
     val peerVerifier = peerVerifiers.ipc
     val bridgeVerifier = peerVerifiers.bridge
@@ -271,6 +273,20 @@ fun main() {
                 explorerLog.append(LogLevel.INFO, "explorer", line, null)
             }
         }, "explorer-start").apply { isDaemon = true }.start()
+    }
+
+    // Linux: Drive in the file manager, when switched on (desktop-linux-file-manager.md F1). Off the main thread:
+    // the first start lists the realm, and before onboarding there is none, so it is retried.
+    if (onLinux) {
+        val mountLog = FileDiagnosticSink(
+            File(DesktopAppPaths.dataDir(koinApp.koin.get<String>(named("platformPackageName"))), "diagnostics/drive-mount.log"),
+        )
+        Thread({
+            LinuxDriveIntegration.install(koinApp.koin) { line ->
+                println(line)
+                mountLog.append(LogLevel.INFO, "drive-mount", line, null)
+            }
+        }, "drive-mount-start").apply { isDaemon = true }.start()
     }
 
     koinApp.koin.loadModules(listOf(module {
@@ -545,6 +561,7 @@ fun main() {
     // been replaced, so a throw is not far-fetched.
     runCatching {
         ExplorerIntegration.shutdown()
+        LinuxDriveIntegration.shutdown()
         val quiesced = runBlocking {
             withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) { proxyGateway.shutdownAndJoin() } != null
         }

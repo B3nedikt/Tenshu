@@ -3,7 +3,7 @@
 **Status:** Phases 1 (routing) + 2 (PDF viewer) + 2b (PDF upload thumbnail) + 3 (video
 posters) + 4 (video playback) + D3 (open externally) + D4 (desktop HEIC viewer, §3.1)
 + D5 (HEIC thumbnail generation, §3.2) SHIPPED. **One viewer for personal and shared files (§2.1)
-built 2026-11-24.** Opened from a maintainer
+built 2026-11-24;** a personal file's download shows its progress (§2.2). Opened from a maintainer
 discussion (2026-06-28) on closing the gap toward Dropbox/Drive-style in-app preview. Drive
 originally rendered **images only**; everything else fell back to a category icon. This doc
 introduced the type-routing seam that was missing, a lib-light **PDF** viewer, the (larger)
@@ -86,6 +86,56 @@ viewer change.
 
 Pinned by `FilePreviewViewModelTest` (each new guard removed in turn goes red), `FilesScreenIntegrationTest` and
 `DriveFileViewerSurfaceTest` (iOS, on the route-1 runtime).
+
+### 2.2 How far a file's download has got (2026-12-06)
+
+While a personal file's content is fetched on demand, the viewer shows how much has arrived ("12.4 MB of 38 MB"),
+not only a spinner. ⚠ This section's op serves only that whole-file fetch. The same figures also come from the
+stream itself in two other places: a shared file copied from its stream (`materialise` reports each read against the
+stream's `totalSize`). ⚠ A streamed text file, personal or shared, never sets `totalBytes`: it reads only a prefix
+and reports no `bytesRead`, so a size would read "0 B of …" for the whole wait; a slow one shows the spinner and the
+*Still downloading* sentence only. A streamed video is `READY` at once and never shows them.
+
+- ⚠⚠ **It observes `getRemoteFile`; it never replaces it.** That read is what keeps a personal file's bytes in
+  Control's store for the next offline open, and a personal stream keeps no copy by design
+  (`drive-streaming-preview.md` §3.6). Streaming the file to report progress would lose the offline copy.
+- **Where the figures come from.** `OnDemandResolutionImpl.resolve` records each fetch in a per-process
+  `ContentFetchProgressHolder`, keyed by the resolve triple `(entityType, entityKey, propertyId)` (a personal file is
+  `(File.ID, path, File.Data.id)`). It starts with no size, `FileContentManifestApplier.apply` sets the manifest's exact
+  `totalSize` and reports after every chunk (`FileContentChunkSizeBytes`, 2 MiB), and the fetch is finished in a `finally`, because an absent
+  manifest, a refused write and a failed gate all return without throwing. The applier finds the fetch through a
+  coroutine-context element the resolve installs, and reports only for a manifest of the property that resolve asked
+  for: the entity-keyed fallback also applies the file's thumbnail manifests.
+- ⚠ **Two reads of one file at once are normal**: nothing single-flights `getRemoteFile`, and the viewer and *keep
+  offline* both call it. Each fetch has its own handle, a key goes away only when its last fetch finishes, and while
+  several run the key shows the one furthest along.
+- **The wire.** `sync-service` op `contentFetchProgress(entityType, entityKey, propertyId)`, a push stream of
+  `ContentFetchProgressValue(writtenBytes, totalBytes)` (`totalBytes` is `-1` until the manifest names the size),
+  shaped like map-region's `downloadProgress`. It ends by itself when the fetch it watched finishes, or after a
+  10 s grace when no fetch starts (the bytes were already here, or the read failed before the relay). ⚠⚠ Its
+  collector is the stream's own job (`ExecutionContext.launchStreamJob`), never a bare `sessionScope.launch`, so the
+  client's `EndStream`, a resubscribe of its id or the session's end also cancels it: a viewer closed mid-download
+  stops the pushes at once, and a stalled fetch holds nothing past the viewer.
+- **No version bump.** A new top-level op and a new composite are new pinned shapes, not reshapes, so
+  `SchemaShapeBaselineEnforcementTest` asks only for the baseline to be regenerated. A Control that predates the op
+  has no schema for it, so the request fails to decode there and comes back as `UnsupportedOperationError`; the client
+  stream ends and the flow completes empty.
+- **The view model** subscribes (`FilesRepository.remoteFileFetchProgress`) before it calls `getRemoteFile` and
+  cancels the watch when the read returns, writing `bytesRead` / `totalBytes`. ⚠⚠ The watch runs in `viewModelScope`,
+  not as a child of the read, and is cancelled without being joined: ending it asks Control to end the stream, and
+  waiting for that reply would put a round trip (or a wedged connection) between the bytes and the picture. The copy of the fetched bytes into the
+  private file that follows leaves those figures as they are: it is from memory and quick, and restarting the bar at
+  zero would read as a second download. An empty flow leaves the screen as before: the spinner, then *Still
+  downloading* after `SLOW_LOAD_MS`.
+- **The screen** fills the ring as soon as the size is known, and shows the figures under it from the same moment as
+  the *Still downloading* sentence, so a file already on the device never flashes them. Sizes go through Drive's one
+  formatter, `formatByteSize`. iOS shows the same figures in `FilePreviewView.swift`.
+
+Pinned by `ContentFetchProgressTest` (holder, resolve's exits, the stream op over the wire, the client's `EndStream`
+stopping the server collector mid-fetch, an older Control whose registry lacks the op over the real binary wire),
+`FileContentReadPathTest` (per-chunk reports with the manifest's total, another property's manifest reports nothing,
+a failed gate still finishes) and `FilePreviewViewModelTest` (including a watch whose end never returns still showing
+the picture, and a slow text stream showing no figures).
 
 ---
 

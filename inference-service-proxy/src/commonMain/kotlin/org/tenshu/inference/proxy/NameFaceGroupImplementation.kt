@@ -5,7 +5,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -44,7 +44,7 @@ internal class NameFaceGroupImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -67,10 +67,10 @@ internal class NameFaceGroupImplementation(
         // reporting it as `NO_CONSENT` would send someone to toggle a setting that is already on.
         if (name.isBlank() || paths.isEmpty()) return null as T
 
-        if (!executionContext.hasInferenceConsent(capability, deviceId)) {
+        if (!sessionContext.hasInferenceConsent(capability, deviceId)) {
             throw TenshuException(
                 FaceGroupsUnavailable.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     reason = FaceGroupsUnavailable.Reasons.NO_CONSENT,
                     // ⚠⚠ **Diagnostics, never copy.** `reason` is what a screen renders
                     // from; this string exists for a log and the Errors screen, and
@@ -93,11 +93,11 @@ internal class NameFaceGroupImplementation(
         try {
             paths.forEach { path ->
                 failedOn = path
-                executionContext.saveData(
+                sessionContext.saveData(
                     Entity.create<MediaLabel>(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         composite = MediaLabel.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             filePath = path,
                             capability = capability,
                             label = name,
@@ -119,18 +119,18 @@ internal class NameFaceGroupImplementation(
             // opposite answers. Assuming it landed risks calling a torn write complete, which
             // loses a photograph silently; assuming it did not claims nothing saved while a
             // durable row exists. Reading it back costs one keyed lookup and removes the guess.
-            if (failedOn?.let { executionContext.landed(it, name) } == true) written++
+            if (failedOn?.let { sessionContext.landed(it, name) } == true) written++
             // ⚠ Re-thrown when NOTHING landed, because then it really is a plain failure and the
             // typed error carries more than a zero would. ⚠⚠ Swallowed once something has:
             // the write is torn, and the count is the only honest description of a torn write.
             if (written == 0) throw failure
         }
 
-        return written.toLong().toTInteger(executionContext.context) as T
+        return written.toLong().toTInteger(sessionContext.context) as T
     }
 
     /** Whether the label for this (path, name) is actually in the store. */
-    private fun ExecutionContext.landed(path: String, name: String): Boolean = runCatching {
+    private fun SessionContext.landed(path: String, name: String): Boolean = runCatching {
         database.getData(
             DataId.StringDataId.create(
                 context = context,

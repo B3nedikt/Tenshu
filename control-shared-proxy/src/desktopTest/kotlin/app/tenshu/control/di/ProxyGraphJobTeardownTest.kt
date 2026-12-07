@@ -18,7 +18,7 @@ import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
@@ -66,7 +66,7 @@ class ProxyGraphJobTeardownTest {
                 single<ObjectStore> { InMemoryObjectStore() }
                 single<FileDatabase> { InMemoryFileDatabase() }
                 single<SecureStorageDelegate> { InMemorySecureStorageDelegate() }
-                single<ExecutionContext.() -> Unit>(named("platformProxyInitialization")) { {} }
+                single<SessionContext.() -> Unit>(named("platformProxyInitialization")) { {} }
             },
         )
     }.koin
@@ -110,7 +110,7 @@ class ProxyGraphJobTeardownTest {
         assertSame(graph.scopes.getValue(ProxyGraphJob.Owners.PENDING_REQUESTS), privateScope(koin.get<PendingRequestsRepository>()))
 
         // A session minted under serviceScope, and work running on each owner's scope.
-        val session = registry.getExecutionContext(CLIENT).sessionScope
+        val session = registry.getSessionContext(CLIENT).sessionScope
         val running = graph.scopes.mapValues { (_, scope) -> scope.launch { awaitCancellation() } } +
             ("session" to session.launch { awaitCancellation() })
 

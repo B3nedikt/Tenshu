@@ -83,9 +83,9 @@ class StreamStartThrowsTest {
 
         await(failures) { it == 1 }
         // The session exists now (the mint published it before its initialisation threw).
-        proxy.executionContext.saveData(SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1))
+        proxy.sessionContext.saveData(SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1))
         await(results) { it == listOf("alpha") }
-        proxy.executionContext.saveData(SyntheticTestData.Factory.create(proxy.executionContext.context, "beta", 2))
+        proxy.sessionContext.saveData(SyntheticTestData.Factory.create(proxy.sessionContext.context, "beta", 2))
         await(results) { it.toSet() == setOf("alpha", "beta") }
         assertEquals(1, failures.value, "one failure run, one report")
     }
@@ -130,9 +130,9 @@ class StreamStartThrowsTest {
             schemaRegistryFactory = { tContextProvider ->
                 createDefaultSchemaRegistry(tContextProvider, extraConfigs = listOf(syntheticServiceModule))
             },
-            initialization = { initSyntheticService() },
+            processInitialization = { initSyntheticService() },
         )
-        proxy.executionContext.saveData(SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1))
+        proxy.sessionContext.saveData(SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1))
 
         withContext(Dispatchers.Default) {
             val first = launch { proxy.client.syntheticService.items.flow().collect { } }
@@ -157,7 +157,7 @@ class StreamStartThrowsTest {
         private val real: AsyncOperationImplementation,
     ) : AsyncOperationImplementation {
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -167,7 +167,7 @@ class StreamStartThrowsTest {
                 started.complete(Unit)
                 release.await()
             }
-            return real.execute(executionContext, operationContext, implementationFactory, caller, params)
+            return real.execute(sessionContext, operationContext, implementationFactory, caller, params)
         }
     }
 
@@ -176,14 +176,14 @@ class StreamStartThrowsTest {
         private val real: SyncOperationImplementation,
     ) : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             ends.update { it + 1 }
-            return real.execute(executionContext, operationContext, implementationFactory, caller, params)
+            return real.execute(sessionContext, operationContext, implementationFactory, caller, params)
         }
     }
 

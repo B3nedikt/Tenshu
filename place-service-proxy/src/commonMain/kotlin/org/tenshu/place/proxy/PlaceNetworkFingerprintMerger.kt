@@ -3,7 +3,7 @@ package org.tenshu.place.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.place.FingerprintProvenance
 import org.tenshu.core.place.PlaceNetworkFingerprint
@@ -28,12 +28,12 @@ import org.tenshu.sync.common.SemanticMerger
 class PlaceNetworkFingerprintMerger : SemanticMerger {
     override val typeId: String = PlaceNetworkFingerprint.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
         val winner = pick(existing, incoming)
         return Entity.create<PlaceNetworkFingerprint>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = PlaceNetworkFingerprint.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 networkTag = string(incoming, PlaceNetworkFingerprint.Fields.NETWORK_TAG),
                 placeId = string(winner, PlaceNetworkFingerprint.Fields.PLACE_ID),
                 provenance = string(winner, PlaceNetworkFingerprint.Fields.PROVENANCE),

@@ -59,7 +59,7 @@ class AskMiaLabelSearchTest {
     private fun MiaAnswer.hitList(): List<MiaHit> = hits.toList().filterIsInstance<MiaHit>()
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -112,7 +112,7 @@ class AskMiaLabelSearchTest {
                 currentProvenance = { ModelProvenance("fake", 1) },
                 conditions = IndexingConditions { true },
             ).index(
-                executionContext,
+                sessionContext,
                 listOf(IndexableMedia("/photos/$name") { "bytes of $name".encodeToByteArray() }),
                 capability,
             )

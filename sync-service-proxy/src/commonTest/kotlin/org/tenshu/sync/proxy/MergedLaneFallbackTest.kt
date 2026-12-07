@@ -6,7 +6,7 @@ import org.tenshu.core.TenshuException
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -87,7 +87,7 @@ class MergedLaneFallbackTest {
 
         proxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -99,7 +99,7 @@ class MergedLaneFallbackTest {
         }
         proxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -108,7 +108,7 @@ class MergedLaneFallbackTest {
                 changesCalls[0]++
                 @Suppress("UNCHECKED_CAST")
                 return ChangesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     blocks = emptyList(),
                     peerTips = emptyList(),
                     nextCursor = 0L
@@ -117,7 +117,7 @@ class MergedLaneFallbackTest {
         }
         proxy.additionalImplementations[GetTombstones.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -126,7 +126,7 @@ class MergedLaneFallbackTest {
                 tombstoneCalls[0]++
                 @Suppress("UNCHECKED_CAST")
                 return TombstonesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     tombstones = emptyList(),
                     nextCursor = 0L
                 ) as T
@@ -135,7 +135,7 @@ class MergedLaneFallbackTest {
         if (wireMergedLane) {
             proxy.additionalImplementations[GetSyncLog.ID] = object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -145,12 +145,12 @@ class MergedLaneFallbackTest {
                     if (!relaySupportsMergedLane) {
                         // Exactly what `GetSyncLogImplementation` throws for a bare 404.
                         throw TenshuException(
-                            RelayRouteUnsupportedError.create(executionContext.context, "/sync/log")
+                            RelayRouteUnsupportedError.create(sessionContext.context, "/sync/log")
                         )
                     }
                     @Suppress("UNCHECKED_CAST")
                     return SyncLogResponse.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         blocks = emptyList(),
                         tombstones = emptyList(),
                         peerTips = emptyList(),
@@ -171,7 +171,7 @@ class MergedLaneFallbackTest {
         syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }
             ?.let { proxy.preRecordDeviceSchemaVersion(it) }
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Stepped by hand via `tickOnce`; see the KDoc above.
@@ -191,7 +191,7 @@ class MergedLaneFallbackTest {
 
     /** See the twin in `SyncHealthReportingTest` — keeps setup traffic out of the assertions. */
     private fun TestProxy.preRecordDeviceSchemaVersion(deviceId: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceSchemaVersion.create(
                 context = tContext,
                 deviceId = deviceId,
@@ -263,7 +263,7 @@ class MergedLaneFallbackTest {
     @Test
     fun aProxyWithoutTheOperationWiredFallsBack_ratherThanGoingOffline() = runTest {
         // ⚠ The case that broke six existing tests when this landed: an unimplemented op
-        // raises a bare `IllegalStateException` from `ExecutionContext.execute`, which — if
+        // raises a bare `IllegalStateException` from `SessionContext.execute`, which — if
         // caught as a generic failure — flips the device to offline and stops the pull dead.
         // The scheduler therefore *asks* whether the op is wired instead of discovering it by
         // exception; string-matching that message would have been the fragile alternative.
@@ -299,7 +299,7 @@ class MergedLaneFallbackTest {
             var askedSince = -1L
             f.proxy.additionalImplementations[GetSyncLog.ID] = object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -308,7 +308,7 @@ class MergedLaneFallbackTest {
                     askedSince = (params?.get(GetSyncLog.Params.SINCE_TIMESTAMP) as org.tenshu.core.number.TInteger).get()
                     @Suppress("UNCHECKED_CAST")
                     return SyncLogResponse.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         blocks = emptyList(),
                         tombstones = emptyList(),
                         peerTips = emptyList(),

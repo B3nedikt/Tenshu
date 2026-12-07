@@ -68,15 +68,15 @@ class GenerateFreshNeverServesStoredClassesTest {
         val entity = Entity.create<File>(context = proxy.tContext, composite = File.create(proxy.tContext, "/clip.mp4")) {
             set(File.ContentId, "content-clip")
         }
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
         proxy.fileDatabase.writeByteArray("/clip.mp4", ByteArray(4_096) { 1 }.toTByteArray(proxy.tContext))
         proxy.fileDatabase.writeRawByteArray(
             FileBytesPropertyWriter.thumbnailPath("content-clip", GetStoredThumbnail.CLASS_LARGE),
             pulledPoster,
         )
-        proxy.executionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_XLARGE))
+        proxy.sessionContext.writeWantedThumbnailClasses("phone", setOf(GetStoredThumbnail.CLASS_XLARGE))
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = BackfillThumbnailClasses.ID,
             caller = null,
             params = emptyMap(),
@@ -103,7 +103,7 @@ class GenerateFreshNeverServesStoredClassesTest {
         val proxy = createFileProxy(backgroundScope)
         proxy.additionalImplementations[GetPreview.ID] = JvmGetPreviewImplementation(NoOpPreviewCache)
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -118,7 +118,7 @@ class GenerateFreshNeverServesStoredClassesTest {
             "precondition: the first PDF rendered and stored its page",
         )
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = ReplaceFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -140,8 +140,8 @@ class GenerateFreshNeverServesStoredClassesTest {
 
     private suspend fun contentIdOf(proxy: org.tenshu.core.common.TestProxy, path: String): String {
         val id = DataId.StringDataId.create(proxy.tContext, File.ID, path)
-        val row = assertNotNull(proxy.executionContext.database.getData(id), "the row for $path")
-        val contentId = proxy.executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString
+        val row = assertNotNull(proxy.sessionContext.database.getData(id), "the row for $path")
+        val contentId = proxy.sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString
         return assertNotNull(contentId?.get()?.takeIf { it.isNotEmpty() }, "the content id of $path")
     }
 

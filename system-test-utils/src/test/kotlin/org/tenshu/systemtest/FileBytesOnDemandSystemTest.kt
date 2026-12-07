@@ -115,7 +115,7 @@ class FileBytesOnDemandSystemTest {
             // Wait for the entity to propagate (existing entity-sync path
             // already covers this — `FileEntitySyncSystemTest`).
             system.advanceUntil(timeout = 30.seconds) {
-                joiner.executionContext.database.getData(
+                joiner.sessionContext.database.getData(
                     org.tenshu.core.entity.DataId.StringDataId.create(
                         type = File.ID,
                         keyValue = filePath

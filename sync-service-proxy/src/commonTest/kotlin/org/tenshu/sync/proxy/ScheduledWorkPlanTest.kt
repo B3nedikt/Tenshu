@@ -23,7 +23,7 @@ class ScheduledWorkPlanTest {
 
     private val ctx = TestProxy(schemaRegistry = createSyntheticTestRegistry())
         .apply { schemaRegistry.registerConfig(syncServiceCommonModule) }
-        .executionContext.context
+        .sessionContext.context
 
     private fun item(
         dedupKey: String = "job",

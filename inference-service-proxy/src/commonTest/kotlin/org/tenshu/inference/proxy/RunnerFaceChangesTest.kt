@@ -44,7 +44,7 @@ class RunnerFaceChangesTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -89,10 +89,10 @@ class RunnerFaceChangesTest {
         val runner = runner(library("/a.jpg" to "anna"), passScope())
         val proxy = proxy()
 
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         assertEquals(1L, runner.faceChanges.value)
 
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         assertEquals(1L, runner.faceChanges.value, "nothing new: the skip the tab keeps")
     }
 
@@ -104,7 +104,7 @@ class RunnerFaceChangesTest {
     fun aFirstPassThatFindsNoFacesAnywhereIsAChange() = runTest {
         val runner = runner(library("/landscape.jpg" to "", "/sea.jpg" to ""), passScope())
 
-        val result = runner.runToCompletion(proxy().executionContext)
+        val result = runner.runToCompletion(proxy().sessionContext)
 
         assertEquals(0, result.facesEmbedded)
         assertEquals(2, result.faceRecordsWritten)
@@ -123,7 +123,7 @@ class RunnerFaceChangesTest {
             )
         }
         val runner = runner(source, passScope())
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
         assertTrue(store.visited("/a.jpg"), "precondition: the first photograph was written")
 
@@ -138,7 +138,7 @@ class RunnerFaceChangesTest {
         val gate = CompletableDeferred<Unit>()
         val source = MediaSource { listOf(IndexableMedia("/a.jpg") { gate.await(); "anna".encodeToByteArray() }) }
         val runner = runner(source, passScope())
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
 
         runner.cancelRunningPass()
@@ -151,10 +151,10 @@ class RunnerFaceChangesTest {
     fun aRefusedPassThatClearedTheStoreMovesTheCount() = runTest {
         val proxy = proxy()
         val runner = runner(library("/a.jpg" to "anna"), passScope())
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         proxy.write(faces.deviceConsent, false, deviceId = thisDevice)
 
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(0, store.size())
         assertEquals(2L, runner.faceChanges.value)
@@ -190,8 +190,8 @@ class RunnerFaceChangesTest {
 
         // Both passes run without the reader being dispatched in between: the first writes, the
         // second finds the library current. A reader of endings saw only the second — no change.
-        runner.runToCompletion(proxy.executionContext)
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
+        runner.runToCompletion(proxy.sessionContext)
         runCurrent()
 
         assertEquals(1, emissions, "the first pass's change is not lost behind the second")

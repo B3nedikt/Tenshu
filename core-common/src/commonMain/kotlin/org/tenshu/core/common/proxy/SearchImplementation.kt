@@ -19,7 +19,7 @@ internal class SearchImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -29,11 +29,11 @@ internal class SearchImplementation : SyncOperationImplementation {
             ?.toList()
             ?: error("No predicate provided")
 
-        val array = executionContext.resolveList(caller)
+        val array = sessionContext.resolveList(caller)
             ?: error("Search must be called on a list. Caller: $caller")
 
         val result = walkAndSearch(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             items = array.toList(),
             predicateCallstack = predicateCallstack
         )
@@ -42,54 +42,54 @@ internal class SearchImplementation : SyncOperationImplementation {
     }
 
     private fun walkAndSearch(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         items: List<Data>,
         predicateCallstack: List<Data>
     ): Maybe<Data> {
         for (item in items) {
             val elementWithContext = if (item is Entity<*>) {
-                val dataId = executionContext.getDataId(item)
+                val dataId = sessionContext.getDataId(item)
                 if (dataId != null) {
                     EntityDatabaseReference(item, dataId)
                 } else item
             } else item
 
             val predicateResult = evaluateCallstack(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 contextData = elementWithContext as Composite,
                 callstack = predicateCallstack,
                 allowDeferring = false
             )
 
             if (predicateResult is TBoolean && predicateResult.get()) {
-                return Maybe.Some.create(executionContext.context, item)
+                return Maybe.Some.create(sessionContext.context, item)
             }
 
             // Recursive walk into nested lists
-            val nestedFound = searchInNested(executionContext, item, predicateCallstack)
+            val nestedFound = searchInNested(sessionContext, item, predicateCallstack)
             if (nestedFound is Maybe.Some<*>) {
                 return nestedFound as Maybe<Data>
             }
         }
 
-        return Maybe.Empty.create(executionContext.context)
+        return Maybe.Empty.create(sessionContext.context)
     }
 
     private fun searchInNested(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         item: Data,
         predicateCallstack: List<Data>
     ): Maybe<Data> {
-        val dataId = executionContext.getDataId(item)
+        val dataId = sessionContext.getDataId(item)
         val elementToTraverse = if (dataId != null) {
-            executionContext.database.getData(dataId, asEntity = true) as? Composite
+            sessionContext.database.getData(dataId, asEntity = true) as? Composite
                 ?: item as? Composite
         } else item as? Composite
 
         if (elementToTraverse != null) {
             val typeId =
                 if (elementToTraverse is Entity<*>) elementToTraverse.type.get() else elementToTraverse.id
-            val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
+            val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
             if (schema != null) {
                 val allFields = collectFields(schema)
                 for (fieldSchema in allFields) {
@@ -105,10 +105,10 @@ internal class SearchImplementation : SyncOperationImplementation {
                             }
                         }
 
-                        val nestedArray = executionContext.resolveList(fieldData)
+                        val nestedArray = sessionContext.resolveList(fieldData)
                         if (nestedArray != null) {
                             val found = walkAndSearch(
-                                executionContext,
+                                sessionContext,
                                 nestedArray.toList(),
                                 predicateCallstack
                             )
@@ -118,7 +118,7 @@ internal class SearchImplementation : SyncOperationImplementation {
                 }
             }
         }
-        return Maybe.Empty.create(executionContext.context)
+        return Maybe.Empty.create(sessionContext.context)
     }
 
     // See `docs/schema-dsl.md` §2 "Field Inheritance Invariant".

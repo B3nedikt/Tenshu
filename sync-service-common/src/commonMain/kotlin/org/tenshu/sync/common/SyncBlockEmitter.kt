@@ -10,7 +10,7 @@ import org.tenshu.core.entity.DataId
  * rather than the in-memory entity store).
  *
  * The regular `SyncObserver.onDataSaved` path only sees what crosses
- * `ExecutionContext.saveData(...)` — entities and their in-band
+ * `SessionContext.saveData(...)` — entities and their in-band
  * properties. For externally-stored data (file bytes, previews) the
  * upload-side operation knows the bytes exist but never routes them
  * through `saveData`, so the observer has no chance to emit. This

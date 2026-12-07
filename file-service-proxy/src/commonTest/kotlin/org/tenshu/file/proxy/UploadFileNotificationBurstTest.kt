@@ -45,7 +45,7 @@ import kotlin.test.assertTrue
 class UploadFileNotificationBurstTest {
 
     private fun env(proxy: TestProxy): TestEnv {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val tenshu = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -76,7 +76,7 @@ class UploadFileNotificationBurstTest {
                 isEntity = false,
                 elementSchemaId = Notification.ID
             )
-            return proxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()
+            return proxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()
         }
 
         fun fileAdded(): List<Data> = notifications().filter { it.typeId() == FileAddedNotification.ID }

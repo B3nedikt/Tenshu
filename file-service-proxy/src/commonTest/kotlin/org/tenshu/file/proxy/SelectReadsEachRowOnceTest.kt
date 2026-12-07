@@ -159,11 +159,11 @@ class SelectReadsEachRowOnceTest {
 
     private fun TestProxy.evaluate(chain: TList<*>): List<Data> =
         (evaluateCallstack(
-            executionContext, null, (chain as RequestObject).requestChain.getCallstack(), allowDeferring = false,
+            sessionContext, null, (chain as RequestObject).requestChain.getCallstack(), allowDeferring = false,
         ) as TList<*>).toList().map { it as Data }
 
     private fun service(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

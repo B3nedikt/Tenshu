@@ -6,7 +6,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.Traverse
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -65,7 +65,7 @@ class AskMiaLiveCitationTest {
         hits.toList().filterIsInstance<MiaHit>().map { it.targetKey }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 RealmSetting.create(
                     context = tContext,
@@ -109,7 +109,7 @@ class AskMiaLiveCitationTest {
             currentProvenance = { ModelProvenance("fake", 1) },
             conditions = IndexingConditions { true },
         ).index(
-            executionContext,
+            sessionContext,
             listOf(IndexableMedia(path) { "bytes of $name".encodeToByteArray() }),
             capability,
         )
@@ -118,7 +118,7 @@ class AskMiaLiveCitationTest {
 
     /** The row `nameFaceGroup` writes when a person types a name (IN-D5): user-authored. */
     private fun TestProxy.nameByHand(path: String, name: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<MediaLabel>(
                 context = tContext,
                 composite = MediaLabel.create(
@@ -290,7 +290,7 @@ class AskMiaLiveCitationTest {
 
     private object FailingOperation : AsyncOperationImplementation {
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

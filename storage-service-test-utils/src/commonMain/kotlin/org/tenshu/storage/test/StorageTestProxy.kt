@@ -31,6 +31,6 @@ fun createStorageProxy(
             storageServiceProxyImplementationFactory(id, capacityHolder)
         },
     ).also {
-        it.executionContext.initStorageService(coroutineScope, provider, capacityHolder)
+        it.sessionContext.initStorageService(coroutineScope, provider, capacityHolder)
     }
 }

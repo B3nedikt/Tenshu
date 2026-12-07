@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.entity.optionalFieldValue
@@ -208,13 +208,13 @@ enum class NamedContentEnsure {
  * the size D8 will not dex (`tech-debt.md`), so wiring that needs two lambdas lives here.
  */
 internal fun ContentRepairHolder.bindLocalBytes(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     fileDatabase: FileDatabase,
     syncObserver: SyncObserver,
 ) {
     val readFilePath: (DataId) -> String? = { entityId ->
         runCatching {
-            (executionContext.database.getData(entityId, asEntity = true) as? Entity<*>)
+            (sessionContext.database.getData(entityId, asEntity = true) as? Entity<*>)
                 ?.optionalFieldValue<TString>(File.Field.PATH)?.get()
         }.getOrNull()
     }

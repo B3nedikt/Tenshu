@@ -12,7 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Phase B1 of `docs/tracks/track-b-control-data.md` (proposal §2.3 / §2.4 / §3.2):
+ * Phase 1 of `docs/proposals/core-realm-data.md` (§2.3 / §2.4 / §3.2):
  * [org.tenshu.core.core.SchemaProvider.realmDataTypeIds] enumerates the type ids that
  * **declare** the [RealmData] marker, and a sub-type that merely *inherits* it does not
  * produce a duplicate entry.

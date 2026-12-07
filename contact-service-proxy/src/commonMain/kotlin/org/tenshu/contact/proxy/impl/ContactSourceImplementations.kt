@@ -29,7 +29,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -56,7 +56,7 @@ internal class SaveContactSourceImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -67,13 +67,13 @@ internal class SaveContactSourceImplementation(
         val rawVcard: TString = params.read(SaveContactSource.Params.RAW_VCARD)
 
         writeContactSource(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             components = components,
             sourceKey = sourceKey.get(),
             personId = personId.get(),
             card = rawVcard.get(),
         )
-        return true.toTBoolean(executionContext.context) as T
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
@@ -84,7 +84,7 @@ internal class ImportContactImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -99,7 +99,7 @@ internal class ImportContactImplementation(
         if (photoRefsIn(card).isNotEmpty()) {
             throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "The card carries ${ContactPhotoContent.REF_PROPERTY}, which is reserved.",
                 )
             )
@@ -110,7 +110,7 @@ internal class ImportContactImplementation(
         // Decoded before the commit: the transaction does no base64 work under the store's lock.
         val avatarPhoto = readContactPhoto(card, PersonAvatar.MAX_IMAGE_BYTES)
         writeContactSource(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             components = components,
             // Content-independent, so a re-import is a second record (see `ImportContact`).
             sourceKey = "${ContactSource.Origin.VCARD}:${generateId()}",
@@ -125,9 +125,9 @@ internal class ImportContactImplementation(
             // whose retry duplicates it), and a `DeletePerson` landing during the upload would be
             // followed by an avatar row for a person that no longer exists.
             alsoInCommit = {
-                executionContext.saveData(
+                sessionContext.saveData(
                     Person.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         personId = personId,
                         displayName = displayName,
                     )
@@ -137,9 +137,9 @@ internal class ImportContactImplementation(
                 // portrait that left the card is still promoted. Read-only: the card is never
                 // rewritten for this, so the photo stays in the source record as well.
                 avatarPhoto?.let { photo ->
-                    executionContext.saveData(
+                    sessionContext.saveData(
                         PersonAvatar.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             personId = personId,
                             imageData = photo,
                         )
@@ -147,7 +147,7 @@ internal class ImportContactImplementation(
                 }
             },
         )
-        return personId.toTString(executionContext.context) as T
+        return personId.toTString(sessionContext.context) as T
     }
 }
 
@@ -166,7 +166,7 @@ internal class GetContactSourcePhotosImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -182,7 +182,7 @@ internal class GetContactSourcePhotosImplementation(
                 else -> null
             } ?: return null as T
             storedContentIdOf(
-                executionContext.database.getData(contactSourceDataId(executionContext, sourceKey), asEntity = true)
+                sessionContext.database.getData(contactSourceDataId(sessionContext, sourceKey), asEntity = true)
             )
         } ?: return null as T
         return fileDatabase.readBytes(contactPhotosPath(contentId)) as T
@@ -199,13 +199,13 @@ internal class SweepContactPhotosImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        sweepSupersededContactPhotos(executionContext, components)
+        sweepSupersededContactPhotos(sessionContext, components)
         return null as T
     }
 }
@@ -216,25 +216,25 @@ internal class SweepContactPhotosImplementation(
  * ⚠ Filters the empty back-link explicitly, for the same reason `DeletePerson` does with
  * keys: `personId == ""` means *not yet linked*, not *belongs to the empty person*.
  */
-internal fun sourceKeysOf(executionContext: ExecutionContext, personId: String): List<String> {
+internal fun sourceKeysOf(sessionContext: SessionContext, personId: String): List<String> {
     if (personId.isEmpty()) return emptyList()
-    return sourceRows(executionContext)
+    return sourceRows(sessionContext)
         .filter { it.personId.get() == personId }
         .map { it.sourceKey.get() }
 }
 
 /** Every source row, off the maintained relation. */
-internal fun sourceRows(executionContext: ExecutionContext): List<ContactSource> {
+internal fun sourceRows(sessionContext: SessionContext): List<ContactSource> {
     val ref = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = ContactService.Relations.SOURCES,
         ),
         isEntity = false,
         elementSchemaId = ContactSource.ID,
     )
-    return executionContext.database.getArrayData(ref)
+    return sessionContext.database.getArrayData(ref)
         ?.mapNotNull { data -> data as? ContactSource }
         ?.toList()
         .orEmpty()

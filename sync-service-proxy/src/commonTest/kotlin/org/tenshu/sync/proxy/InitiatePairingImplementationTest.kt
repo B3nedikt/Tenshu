@@ -81,7 +81,7 @@ class InitiatePairingImplementationTest {
 
         val first = assertNotNull(
             impl.execute<org.tenshu.sync.PairingInitiation>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -93,7 +93,7 @@ class InitiatePairingImplementationTest {
         // The user taps Continue a second time / backs out and retries, under the SAME secret.
         val second = assertNotNull(
             impl.execute<org.tenshu.sync.PairingInitiation>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -127,7 +127,7 @@ class InitiatePairingImplementationTest {
         val secret = "secret-1"
 
         val result = impl.execute<org.tenshu.sync.PairingInitiation>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -219,7 +219,7 @@ class InitiatePairingImplementationTest {
 
         val initiation = assertNotNull(
             impl.execute<org.tenshu.sync.PairingInitiation>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -260,7 +260,7 @@ class InitiatePairingImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<org.tenshu.sync.PairingInitiation>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,

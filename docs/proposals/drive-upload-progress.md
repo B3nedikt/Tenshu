@@ -436,6 +436,9 @@ than red, because the interesting output of this attempt is the measurement.
 
 ### Built
 
+(Superseded: the system session was removed in favour of the proxy's caller,
+`core-session-proxy-context.md` §15. What follows is the record of the time.)
+
 `ClientRegistry` can mint a **system session**: one `ExecutionContext` belonging to no client, over
 a no-op `SystemClientConnection`, minted before any client session (so P3's election lands on it),
 kept **out of the `clients` map** so `unregisterClient` / `quiesceSessions` cannot reach it, and

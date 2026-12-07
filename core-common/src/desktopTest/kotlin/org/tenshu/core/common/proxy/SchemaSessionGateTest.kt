@@ -44,7 +44,7 @@ class SchemaSessionGateTest {
     private class StubOp : SyncOperationImplementation {
         var runs = 0
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

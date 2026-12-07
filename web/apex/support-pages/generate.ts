@@ -35,7 +35,7 @@
 //     wide screens and stack on phones (support.css `.step`). No carousel, on purpose — every step
 //     stays visible to scanning, find-in-page, printing and screen readers.
 //   - `{source: docs/path.md | Label}` — a citation; REQUIRED on every privacy claim (§4.4).
-import { IOS_STORY_DEVICE, MAC_STORY_DEVICE, MAC_STORY_PLATFORM, STORIES, STORY_DEVICE, WEB_STORY_DEVICE, WEB_STORY_PLATFORM, type StoryFrame } from './stories.ts'
+import { IOS_STORY_DEVICE, LINUX_STORY_DEVICE, MAC_STORY_DEVICE, MAC_STORY_PLATFORM, STORIES, STORY_DEVICE, WEB_STORY_DEVICE, WEB_STORY_PLATFORM, type StoryFrame } from './stories.ts'
 import { createHash } from 'node:crypto'
 import { compile, optimize } from '@tailwindcss/node'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -1314,14 +1314,14 @@ function appPlatformScript(has: ReadonlySet<ShotPlatform>): string {
 }
 
 /**
- * The screenshot set an app page shows for [platform] (store-screenshot-stories.md §5c, §5g): the Mac
- * story's window captures on Mac, the iPhone story's captures on iOS, the browser captures on Web, the
- * Android story everywhere else, since Windows and Linux story captures do not exist yet. An app without the named set shows
+ * The screenshot set an app page shows for [platform] (store-screenshot-stories.md §5c, §5g, §5h): each
+ * desktop's own window captures on Mac and on Linux, the iPhone story's captures on iOS, the browser captures on
+ * Web, the Android story everywhere else, since Windows story captures do not exist yet. An app without the named set shows
  * its first one instead (carouselModel.ts shownPlatform, hub.ts `shown`); one with neither a Mac nor an
  * iPhone set gets no `shotSet` at all (buildAppPages).
  */
 export function appShotSet(platform: AppPlatform): ShotPlatform {
-  return platform === 'macos' ? 'mac' : platform === 'ios' ? 'ios' : platform === 'web' ? 'web' : 'android'
+  return platform === 'macos' ? 'mac' : platform === 'linux' ? 'linux' : platform === 'ios' ? 'ios' : platform === 'web' ? 'web' : 'android'
 }
 
 /**
@@ -1368,12 +1368,14 @@ function buildAppPages(renderChrome: ChromeRenderer, cssHref: string, set: AppPa
         return slot(platform, frame.screen, caption, device).map((shot) => ({ ...shot, caption }))
       })
     const macShots = storyShots(MAC_STORY_PLATFORM, MAC_STORY_DEVICE)
+    const linuxShots = storyShots(MAC_STORY_PLATFORM, LINUX_STORY_DEVICE)
     const iosStoryShots = storyShots('ios', IOS_STORY_DEVICE)
     const webShots = storyShots(WEB_STORY_PLATFORM, WEB_STORY_DEVICE)
-    // The sets a story entry has: Android always, plus Mac, iPhone and Web where captured.
+    // The sets a story entry has: Android always, plus Mac, Linux, iPhone and Web where captured.
     const storySets = new Set<ShotPlatform>([
       'android',
       ...(macShots.length ? ['mac' as const] : []),
+      ...(linuxShots.length ? ['linux' as const] : []),
       ...(iosStoryShots.length ? ['ios' as const] : []),
       ...(webShots.length ? ['web' as const] : []),
     ])
@@ -1388,6 +1390,7 @@ function buildAppPages(renderChrome: ChromeRenderer, cssHref: string, set: AppPa
         ? {
             oneSet: true as const,
             ...(macShots.length ? { macShots } : {}),
+            ...(linuxShots.length ? { linuxShots } : {}),
             ...(webShots.length ? { webShots } : {}),
             ...(iosStoryShots.length ? { iosShots: iosStoryShots } : {}),
             ...(storySets.size > 1 ? { shotSet: storySet(platform ?? DEFAULT_PLATFORM, storySets) } : {}),

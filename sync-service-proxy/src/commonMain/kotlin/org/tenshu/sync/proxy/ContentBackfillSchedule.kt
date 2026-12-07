@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy
 
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.toTString
 import org.tenshu.sync.BackfillContentDeclarations
 import org.tenshu.sync.ConstraintSpec
@@ -36,7 +36,7 @@ const val CONTENT_BACKFILL_INITIAL_DELAY_MS = 15L * 60 * 1000
  * desktop this effectively runs once per long-lived session. For a pass that is *meant* to run once
  * that is the right failure mode rather than a compromise.
  */
-suspend fun ExecutionContext.registerContentBackfillSchedule(
+suspend fun SessionContext.registerContentBackfillSchedule(
     periodMs: Long = CONTENT_BACKFILL_PERIOD_MS,
     initialDelayMs: Long = CONTENT_BACKFILL_INITIAL_DELAY_MS,
 ) {
@@ -54,7 +54,7 @@ suspend fun ExecutionContext.registerContentBackfillSchedule(
     }
 }
 
-private suspend fun ExecutionContext.scheduleContentBackfill(periodMs: Long, initialDelayMs: Long) {
+private suspend fun SessionContext.scheduleContentBackfill(periodMs: Long, initialDelayMs: Long) {
     executeAsync<Data>(
         operationId = Schedule.ID,
         caller = null,

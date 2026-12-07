@@ -6,7 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.PollPendingGrants
@@ -75,7 +75,7 @@ internal class BackgroundGrantPoll(
 }
 
 /** Registers the poll on [scheduler]. Outside `initSyncService`, which is at the size D8 will not dex. */
-internal fun ExecutionContext.installBackgroundGrantPoll(
+internal fun SessionContext.installBackgroundGrantPoll(
     scheduler: SyncScheduler,
     realmRegistry: RealmRegistry,
     syncManager: SyncManager,
@@ -112,7 +112,7 @@ internal fun ExecutionContext.installBackgroundGrantPoll(
     if (personalRelay != null && realmRegistry.sharedRealmStopper == null) {
         val session = this
         val stopper = SharedRealmStopper(
-            executionContext = session,
+            sessionContext = session,
             cryptoManager = cryptoManager,
             realmRegistry = realmRegistry,
             relay = personalRelay,

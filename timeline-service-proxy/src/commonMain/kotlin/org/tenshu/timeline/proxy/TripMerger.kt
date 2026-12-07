@@ -3,7 +3,7 @@ package org.tenshu.timeline.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.timeline.Trip
 import org.tenshu.core.timeline.TripMember
@@ -31,9 +31,9 @@ import org.tenshu.sync.common.resolveListField
 class TripMerger : SemanticMerger {
     override val typeId: String = Trip.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
-        val existingMembers = memberIds(executionContext, existing)
-        val incomingMembers = memberIds(executionContext, incoming)
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
+        val existingMembers = memberIds(sessionContext, existing)
+        val incomingMembers = memberIds(sessionContext, incoming)
 
         // Union, preserving order: existing members first, then incoming members not already present.
         val merged = LinkedHashSet<String>().apply {
@@ -42,9 +42,9 @@ class TripMerger : SemanticMerger {
         }.toList()
 
         return Entity.create<Trip>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = Trip.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 tripId = stringField(incoming, Trip.Fields.TRIP_ID),
                 title = stringField(incoming, Trip.Fields.TITLE),
                 dateRange = stringField(incoming, Trip.Fields.DATE_RANGE),
@@ -54,8 +54,8 @@ class TripMerger : SemanticMerger {
         )
     }
 
-    private fun memberIds(executionContext: ExecutionContext, data: Data): List<String> =
-        executionContext.resolveListField(data, Trip.Fields.MEMBERSHIP)
+    private fun memberIds(sessionContext: SessionContext, data: Data): List<String> =
+        sessionContext.resolveListField(data, Trip.Fields.MEMBERSHIP)
             .filterIsInstance<TripMember>()
             .map { it.momentId.get() }
 

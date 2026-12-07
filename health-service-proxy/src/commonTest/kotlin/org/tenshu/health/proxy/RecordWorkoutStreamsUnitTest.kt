@@ -38,12 +38,12 @@ class RecordWorkoutStreamsUnitTest {
     @Test
     fun streamsLandInTheFileDatabaseAndResolveBack() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
         val blob = byteArrayOf(1, 2, 3, 4, 5, -1, 0, 42)
 
         val impl = RecordWorkoutImplementation(testProxy.fileDatabase)
         impl.execute<Data?>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -64,7 +64,7 @@ class RecordWorkoutStreamsUnitTest {
         // …and resolves back through the on-demand resolver op.
         val resolved = GetWorkoutStreamsImplementation(testProxy.fileDatabase)
             .execute<TByteArray?>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = workout(context),
@@ -74,7 +74,7 @@ class RecordWorkoutStreamsUnitTest {
 
         // The entity row itself carries no streams payload (the point of option B):
         // the saved Workout resolves a null Streams without the blob present…
-        val saved = testProxy.executionContext.database.getData(
+        val saved = testProxy.sessionContext.database.getData(
             org.tenshu.core.entity.DataId.StringDataId.create(
                 context = context,
                 type = Workout.ID,
@@ -87,10 +87,10 @@ class RecordWorkoutStreamsUnitTest {
     @Test
     fun summaryOnlyWorkoutResolvesNullStreams() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         RecordWorkoutImplementation(testProxy.fileDatabase).execute<Data?>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -99,7 +99,7 @@ class RecordWorkoutStreamsUnitTest {
 
         val resolved = GetWorkoutStreamsImplementation(testProxy.fileDatabase)
             .execute<TByteArray?>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = workout(context),

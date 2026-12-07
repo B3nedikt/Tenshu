@@ -156,7 +156,7 @@ class MapsPlacePipelineIntegrationTest {
             coroutineScope = scope,
             implementationFactoryOverride = { id, _ -> placeServiceProxyImplementationFactory(id) },
         ).also {
-            it.executionContext.initPlaceService(SemanticMergerRegistry())
+            it.sessionContext.initPlaceService(SemanticMergerRegistry())
         }
     }
 

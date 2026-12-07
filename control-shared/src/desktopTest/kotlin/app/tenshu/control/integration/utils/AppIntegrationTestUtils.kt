@@ -21,7 +21,7 @@ import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ClientConnection
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.OperationContext
@@ -107,7 +107,7 @@ fun startAppIntegrationKoin(
                             ?: (if (operationType == GetPreview.ID) object :
                                 SyncOperationImplementation {
                                 override fun <T : Data?> execute(
-                                    executionContext: ExecutionContext,
+                                    sessionContext: SessionContext,
                                     operationContext: OperationContext?,
                                     implementationFactory: OperationImplementationFactory,
                                     caller: Any?,
@@ -135,7 +135,7 @@ fun startAppIntegrationKoin(
                                         0x82.toByte()
                                     )
                                     @Suppress("UNCHECKED_CAST")
-                                    return executionContext.context.dataFactory().createValue(
+                                    return sessionContext.context.dataFactory().createValue(
                                         TByteArray.ID,
                                         mockPreview
                                     ) as T
@@ -176,8 +176,8 @@ fun startAppIntegrationKoin(
 
     // Mutually bind Proxy -> Client
     val clientRegistry: ClientRegistry = koinApp.koin.get()
-    val executionContext = clientRegistry.getExecutionContext(clientId)
-    executionContext.init()
+    val sessionContext = clientRegistry.getSessionContext(clientId)
+    sessionContext.init()
 
     return koinApp.koin.get()
 }

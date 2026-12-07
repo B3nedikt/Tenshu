@@ -90,7 +90,7 @@ class ContactPhotosOnDemandSystemTest {
             assertEquals(1, photoRefsIn(stored).size, "the joiner's card names its photo")
             assertTrue(stored.encodeToByteArray().size < 16 * 1024, "a ${stored.length}-char row")
             val contentId = (
-                joiner.executionContext.database.getData(
+                joiner.sessionContext.database.getData(
                     DataId.StringDataId.create(type = ContactSource.ID, keyValue = row!!.sourceKey.get()),
                     asEntity = true,
                 ) as Entity<*>
@@ -121,14 +121,14 @@ class ContactPhotosOnDemandSystemTest {
     private fun sources(client: TestClient): List<ContactSource> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = client.executionContext.context,
+                context = client.sessionContext.context,
                 type = TList.ID,
                 relationId = ContactService.Relations.SOURCES,
             ),
             isEntity = false,
             elementSchemaId = ContactSource.ID,
         )
-        return client.executionContext.database.getArrayData(ref)
+        return client.sessionContext.database.getArrayData(ref)
             ?.mapNotNull { it as? ContactSource }
             ?.toList()
             .orEmpty()

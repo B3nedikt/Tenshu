@@ -81,7 +81,7 @@ class DerivedViewStragglerTest {
         val collectorScope = CoroutineScope(coroutineContext + Job() + handler)
 
         val holder = SyncHealthHolder()
-        proxy.executionContext.initSyncHealth(collectorScope, holder)
+        proxy.sessionContext.initSyncHealth(collectorScope, holder)
 
         // Healthy first, so the collector is genuinely running and writing before the graph goes.
         val service = environmentFor(proxy).getService<SyncService>(SyncService.ID)

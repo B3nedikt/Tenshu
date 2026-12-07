@@ -28,7 +28,7 @@ import org.tenshu.core.collection.list.traverse
 import org.tenshu.core.common.TenshuEnvironment
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.evaluateCallstack
@@ -102,7 +102,7 @@ class FilteredWindowFusionTest {
             val delegate = implementationFactory(id) as SyncOperationImplementation
             proxy.additionalImplementations[id] = object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -110,7 +110,7 @@ class FilteredWindowFusionTest {
                 ): T {
                     counts.byOp[id] = counts.of(id) + 1
                     return delegate.execute(
-                        executionContext, operationContext, implementationFactory, caller, params,
+                        sessionContext, operationContext, implementationFactory, caller, params,
                     )
                 }
             }
@@ -119,7 +119,7 @@ class FilteredWindowFusionTest {
     }
 
     private fun fileService(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -180,7 +180,7 @@ class FilteredWindowFusionTest {
     /** The fused-or-not production evaluation: what `LocalTaskExecutor.execute` runs. */
     private fun TestProxy.evaluate(list: TList<*>): List<Data> {
         val result = evaluateCallstack(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             contextData = null,
             callstack = list.callstack(),
             allowDeferring = false,
@@ -198,14 +198,14 @@ class FilteredWindowFusionTest {
         val sortAt = callstack.indexOfFirst { (it as? Operation)?.id == SortBy.ID }
         check(sortAt > 0) { "the chain has no sort" }
         val materialised = evaluateCallstack(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             contextData = null,
             callstack = callstack.subList(0, sortAt),
             allowDeferring = false,
         )
         check(materialised is TList<*>) { "prefix did not materialise: $materialised" }
         val result = evaluateCallstack(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             contextData = materialised,
             callstack = callstack.subList(sortAt, callstack.size),
             allowDeferring = false,
@@ -289,11 +289,11 @@ class FilteredWindowFusionTest {
         // A write three folders down must reach a fused stream: the walk records every folder's
         // array it reads, which is what the stream registry subscribes on.
         val collected = mutableSetOf<ArrayDatabaseReference>()
-        proxy.executionContext.referenceResolver.collectingReferences(collected) {
+        proxy.sessionContext.referenceResolver.collectingReferences(collected) {
             proxy.evaluate(service.feedChain(Long.MAX_VALUE, 0, 2))
         }
         val unfusedCollected = mutableSetOf<ArrayDatabaseReference>()
-        proxy.executionContext.referenceResolver.collectingReferences(unfusedCollected) {
+        proxy.sessionContext.referenceResolver.collectingReferences(unfusedCollected) {
             proxy.evaluateUnfused(service.feedChain(Long.MAX_VALUE, 0, 2))
         }
         assertEquals(

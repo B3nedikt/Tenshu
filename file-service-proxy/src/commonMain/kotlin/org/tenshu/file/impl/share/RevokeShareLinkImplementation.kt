@@ -6,7 +6,7 @@ import org.tenshu.core.NotFoundError
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TenshuException
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -41,7 +41,7 @@ internal class RevokeShareLinkImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -51,15 +51,15 @@ internal class RevokeShareLinkImplementation(
         val shareId = shareIdParam.get()
 
         val shareDataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Share.ID,
             keyValue = shareId,
         )
-        val existing = executionContext.database.getData(shareDataId)
+        val existing = sessionContext.database.getData(shareDataId)
         if (existing == null) {
             throw TenshuException(
                 NotFoundError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Share '$shareId' not found"
                 )
             )
@@ -70,9 +70,9 @@ internal class RevokeShareLinkImplementation(
         // via `getField`/`getFieldValue`; we read through whichever shape
         // surfaced and rebuild a Share with `revoked = true`.
         val revoked = Entity.create<Share>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = Share.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 shareId = existing.readString(Share.Field.SHARE_ID),
                 fileId = existing.readString(Share.Field.FILE_ID),
                 createdAtMillis = existing.readLong(Share.Field.CREATED_AT_MILLIS),
@@ -82,7 +82,7 @@ internal class RevokeShareLinkImplementation(
                 revoked = true,
             )
         )
-        executionContext.saveData(revoked)
+        sessionContext.saveData(revoked)
 
         // Propagate to the relay so the recipient-side 410 fires. Best-effort:
         // the local Eager flip is the source of truth, so a relay failure here

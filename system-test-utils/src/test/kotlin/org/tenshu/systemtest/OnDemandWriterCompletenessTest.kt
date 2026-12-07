@@ -116,7 +116,7 @@ class OnDemandWriterCompletenessTest {
     /**
      * Every registered property id whose own schema carries `Syncable(SyncStrategy.OnDemand)`.
      *
-     * ⚠ Read straight off the schema's trait list rather than through an `ExecutionContext`'s
+     * ⚠ Read straight off the schema's trait list rather than through an `SessionContext`'s
      * `TraitResolver`: this test has no runtime, and the DSL's `Syncable(...)` returns a
      * `TraitSchema` that is itself a [Composite] carrying the strategy — the same object the
      * resolver would hand back.

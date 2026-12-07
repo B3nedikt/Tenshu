@@ -12,7 +12,7 @@ package org.tenshu.core.common.proxy
  * persistence; that's where the Binder-watchdog crash lives.
  *
  * Concurrency: the proxy serialises operation execution per
- * `ExecutionContext`, so `GetPreview` dispatch is non-concurrent within
+ * `SessionContext`, so `GetPreview` dispatch is non-concurrent within
  * an execution scope. Same convention as `InMemoryFileDatabase` — no
  * lock here; if a future profile shows cross-context contention, layer
  * synchronisation in (kotlinx.atomicfu or a Mutex) without changing the

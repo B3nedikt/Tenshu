@@ -9,7 +9,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -46,7 +46,7 @@ import org.tenshu.sync.common.membershipCapabilityFromStored
  */
 @OptIn(ExperimentalStdlibApi::class)
 class MemberSelfBindObserver(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val realmRegistry: RealmRegistry,
@@ -132,7 +132,7 @@ class MemberSelfBindObserver(
                     derivedKeys = cryptoManager.deriveSharedRealmKeys(kr),
                     deviceSigningKeyPair = deviceKey,
                     masterKeyPair = null,
-                    retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey),
+                    retiredKeys = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEnc.privateKey),
                 ).also { realmRegistry.register(it, grantedRelayFactory(it)) }
 
         if (!stored.admitted) admit(realmContext, authority)
@@ -170,7 +170,7 @@ class MemberSelfBindObserver(
             val admitted = try {
                 relay?.admitMember(
                     realmId, capability, binding,
-                    admittedAtHlc = realmRegistry.admissionStampFor(realmId, executionContext.context),
+                    admittedAtHlc = realmRegistry.admissionStampFor(realmId, sessionContext.context),
                 ) is TResult.Success<*>
             } catch (e: CancellationException) {
                 throw e
@@ -200,12 +200,12 @@ class MemberSelfBindObserver(
     }
 
     private fun readAuthority(realmId: String): MemberAuthorityKey? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, MemberAuthorityKey.ID, realmId),
         ) as? MemberAuthorityKey
 
     private fun readMembership(realmId: String): SharedRealmMembership? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? SharedRealmMembership
 }

@@ -1,7 +1,7 @@
 package org.tenshu.health.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -13,7 +13,7 @@ internal class RecordSleepSessionImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -21,10 +21,10 @@ internal class RecordSleepSessionImplementation : SyncOperationImplementation {
     ): T {
         val sleepSession: SleepSession = params.read(RecordSleepSession.Params.SLEEP_SESSION)
 
-        // Persist via `ExecutionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
+        // Persist via `SessionContext.saveData` — fires `SyncObserver` (outbound SyncBlock)
         // and `SleepSessionRelationMaintainer` (adds to `HealthService.Relations.SLEEP_SESSIONS`).
         // Never `Database.saveData` / `addDataToArray`, which bypass `SyncObserver`.
-        executionContext.saveData(sleepSession)
+        sessionContext.saveData(sleepSession)
 
         return null as T
     }

@@ -1,7 +1,7 @@
 package org.tenshu.inference.proxy
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -23,7 +23,7 @@ import org.tenshu.sync.ScheduledRunDeferred
  * ⚠ Returning [IndexableMedia] rather than paths keeps the byte read lazy: see below.
  */
 fun interface MediaSource {
-    suspend fun media(executionContext: ExecutionContext): List<IndexableMedia>
+    suspend fun media(sessionContext: SessionContext): List<IndexableMedia>
 
     /**
      * [media], plus whether it is **the whole library** — the only list a pass may reconcile its
@@ -36,8 +36,8 @@ fun interface MediaSource {
      * triggers deletion by absence; one built on `walkImageLibrary` overrides this and answers
      * [MediaWalk.complete] when that walk says so — Control's `controlMediaSource`.
      */
-    suspend fun walk(executionContext: ExecutionContext): MediaWalk =
-        MediaWalk.partial(media(executionContext))
+    suspend fun walk(sessionContext: SessionContext): MediaWalk =
+        MediaWalk.partial(media(sessionContext))
 
     /**
      * The photographs at [paths] that are still live images, **without walking the library** — what
@@ -47,12 +47,12 @@ fun interface MediaSource {
      * ⚠⚠ The default walks and filters, which is correct and is exactly the cost a path batch exists
      * to avoid: a real source answers with point reads (Control's `controlMediaSource` does).
      */
-    suspend fun mediaAt(executionContext: ExecutionContext, paths: Collection<String>): List<IndexableMedia> {
+    suspend fun mediaAt(sessionContext: SessionContext, paths: Collection<String>): List<IndexableMedia> {
         // ⚠⚠ Named, never silent: a source that falls back here walks the library for every batch.
         // Not abstract only because this is a `fun interface` that tests build as a lambda.
         println("MediaSource -> mediaAt WALKED the whole library for ${paths.size} path(s): override it")
         val wanted = paths.toSet()
-        return media(executionContext).filter { it.filePath in wanted }
+        return media(sessionContext).filter { it.filePath in wanted }
     }
 }
 
@@ -119,16 +119,16 @@ internal class MediaIndexPassImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        val result = runner?.runToCompletion(executionContext)
-            ?: source.walk(executionContext).let { walk ->
+        val result = runner?.runToCompletion(sessionContext)
+            ?: source.walk(sessionContext).let { walk ->
                 indexer.index(
-                    executionContext,
+                    sessionContext,
                     walk.media,
                     InferenceCapability.CONTENT_TAGGING,
                     // ⚠ Only a walk the source vouches for as complete may be reconciled against.

@@ -1,5 +1,6 @@
 package org.tenshu.core.common.proxy
 
+import kotlinx.coroutines.flow.Flow
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.TList
@@ -11,7 +12,7 @@ import org.tenshu.core.entity.DataId
  * Extension point for resolving a property whose schema declares
  * `Syncable(SyncStrategy.OnDemand)`.
  *
- * When [ExecutionContext.resolveDynamicPropertyAsync] gets a null result from
+ * When [SessionContext.resolveDynamicPropertyAsync] gets a null result from
  * the local resolution chain (i.e. the bytes haven't been synced yet), it
  * looks up the `OnDemandResolution` component registered on the
  * [TContext] and calls [resolve] to materialise the property. After the
@@ -38,7 +39,7 @@ interface OnDemandResolution : TComponent {
 
     /**
      * Materialise the OnDemand-declared property identified by [entityId]
-     * + [propertyId] for the caller [executionContext]. Returns
+     * + [propertyId] for the caller [sessionContext]. Returns
      * [TResult.Failure] for unrecoverable errors (network failure, decode
      * error) that should propagate to the caller. Returns [TResult.Success]
      * when the resolver ran successfully regardless of whether anything was
@@ -46,7 +47,7 @@ interface OnDemandResolution : TComponent {
      * determine the materialised value.
      */
     suspend fun resolve(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         entityId: DataId,
         propertyId: String,
         params: TList<Data>?
@@ -65,7 +66,7 @@ interface OnDemandResolution : TComponent {
      * resolvers (and test fakes) compiling unchanged; `OnDemandResolutionImpl` overrides them.
      */
     suspend fun openContentStream(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         entityId: DataId,
         propertyId: String,
     ): ContentStreamOpening? = null
@@ -84,6 +85,20 @@ interface OnDemandResolution : TComponent {
     /** Close the stream [handle] and release its decrypted-chunk buffers. Idempotent. */
     fun closeContentStream(handle: String): Boolean = false
 
+    /**
+     * How far [resolve] has got fetching the OnDemand byte property `(entityType, entityKey, propertyId)`
+     * (`drive-content-preview.md` §2.2): the current [ContentFetchProgressSnapshot] while a fetch runs, `null`
+     * while none does. Emits the current value first, then every change.
+     *
+     * Observes only: the fetch is whatever [resolve] a reader started. `null` (the default) means this resolver
+     * does not report progress, which keeps non-reporting resolvers and test fakes compiling unchanged.
+     */
+    fun contentFetchProgress(
+        entityType: String,
+        entityKey: String,
+        propertyId: String,
+    ): Flow<ContentFetchProgressSnapshot?>? = null
+
     companion object {
         const val ID = "tenshu/core/onDemandResolution"
     }
@@ -94,6 +109,19 @@ data class ContentStreamOpening(
     val handle: String,
     val totalSize: Long,
 )
+
+/**
+ * One running content fetch: [writtenBytes] of [totalBytes] reassembled so far. [totalBytes] is
+ * [UNKNOWN_TOTAL] until the file's manifest names its size.
+ */
+data class ContentFetchProgressSnapshot(
+    val writtenBytes: Long,
+    val totalBytes: Long,
+) {
+    companion object {
+        const val UNKNOWN_TOTAL = -1L
+    }
+}
 
 fun TContext.onDemandResolution(): OnDemandResolution? =
     components[OnDemandResolution.ID] as? OnDemandResolution

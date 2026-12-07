@@ -65,7 +65,7 @@ class FolderListingPersistentStoreTest {
         createTempDirectory("folder-listing-sqlite").resolve("objects.db").toString()
 
     private suspend fun createFolder(testProxy: TestProxy, path: String) {
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString(testProxy.tContext)),
@@ -74,16 +74,16 @@ class FolderListingPersistentStoreTest {
 
     /** /Q's listing via the real detail chain: search root by path, then .files.getAll(). */
     private fun readQChildCount(testProxy: TestProxy): Int {
-        val ec = testProxy.executionContext
+        val ec = testProxy.sessionContext
         val searchResult = evaluateCallstack(
-            executionContext = ec,
+            sessionContext = ec,
             contextData = rootFilesRef(testProxy),
             callstack = listOf(searchByPath("/Q")),
             allowDeferring = false,
         )
         val qEntity = (searchResult as Maybe.Some<*>).value as Data
         val filesResult = evaluateCallstack(
-            executionContext = ec,
+            sessionContext = ec,
             contextData = qEntity,
             callstack = listOf(
                 createFileTestRegistry().getReference(Folder.Fields.FILES),
@@ -150,7 +150,7 @@ class FolderListingPersistentStoreTest {
 
     private fun rootFilesRef(testProxy: TestProxy): ArrayDatabaseReference {
         @Suppress("UNCHECKED_CAST")
-        val rootFolder = testProxy.executionContext.resolveServiceData(
+        val rootFolder = testProxy.sessionContext.resolveServiceData(
             service = ServiceTypeReferenceDto(FileService.Relations.DEFAULT_FILE_SYSTEM),
             ref = EntityReferenceDto(FileSystem.Relations.ROOT),
         ) as Entity<Folder>
@@ -158,7 +158,7 @@ class FolderListingPersistentStoreTest {
         return ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(
                 type = org.tenshu.core.collection.list.TList.ID,
-                parentEntity = testProxy.executionContext.getDataId(rootFolder) as DataId.EntityDataId,
+                parentEntity = testProxy.sessionContext.getDataId(rootFolder) as DataId.EntityDataId,
                 fieldRef = Folder.Fields.FILES,
             ),
             isEntity = false,

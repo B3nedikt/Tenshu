@@ -48,7 +48,7 @@ class TombstoneEmitWithoutRealmTest {
             storageDelegate = InMemorySecureStorageDelegate(),
             context = proxy.tContext
         )
-        val observer = SyncObserver(proxy.executionContext, syncManager, crypto)
+        val observer = SyncObserver(proxy.sessionContext, syncManager, crypto)
 
         val target = DataId.StringDataId.create(
             context = proxy.tContext,
@@ -86,7 +86,7 @@ class TombstoneEmitWithoutRealmTest {
             storageDelegate = InMemorySecureStorageDelegate(),
             context = proxy.tContext
         )
-        val observer = SyncObserver(proxy.executionContext, syncManager, crypto)
+        val observer = SyncObserver(proxy.sessionContext, syncManager, crypto)
 
         fun entityAt(path: String) = DataId.StringDataId.create(
             context = proxy.tContext,
@@ -131,7 +131,7 @@ class TombstoneEmitWithoutRealmTest {
             override val residentOwnerId: String? get() = "owner-1"
         }
 
-        val observer = SyncObserver(proxy.executionContext, lockedButStillAMember, crypto)
+        val observer = SyncObserver(proxy.sessionContext, lockedButStillAMember, crypto)
         val target = DataId.StringDataId.create(
             context = proxy.tContext,
             type = SyntheticTestData.ID,
@@ -178,7 +178,7 @@ class TombstoneEmitWithoutRealmTest {
             override val residentOwnerId: String? get() = "owner-1"
         }
 
-        val observer = SyncObserver(proxy.executionContext, lockedButStillAMember, crypto)
+        val observer = SyncObserver(proxy.sessionContext, lockedButStillAMember, crypto)
         val target = DataId.StringDataId.create(
             context = proxy.tContext,
             type = SyntheticTestData.ID,
@@ -229,7 +229,7 @@ class TombstoneEmitWithoutRealmTest {
         }
         assertTrue(racingLock.isEnabled(), "precondition: the enabled check still passes")
 
-        val observer = SyncObserver(proxy.executionContext, racingLock, crypto)
+        val observer = SyncObserver(proxy.sessionContext, racingLock, crypto)
         val target = DataId.StringDataId.create(
             context = proxy.tContext,
             type = SyntheticTestData.ID,

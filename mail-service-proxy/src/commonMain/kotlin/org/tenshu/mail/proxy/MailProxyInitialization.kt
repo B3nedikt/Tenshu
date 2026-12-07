@@ -1,6 +1,6 @@
 package org.tenshu.mail.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 
 /**
@@ -13,8 +13,8 @@ import org.tenshu.core.common.relation.installRelationMaintainer
  *
  * ⚠⚠ A host that runs this service must also register [MailMessageMerger] with its sync merger
  * registry. This function cannot: the registry belongs to the sync engine, not to the
- * `ExecutionContext`.
+ * `SessionContext`.
  */
-fun ExecutionContext.initMailService() {
+fun SessionContext.initMailService() {
     installRelationMaintainer()
 }

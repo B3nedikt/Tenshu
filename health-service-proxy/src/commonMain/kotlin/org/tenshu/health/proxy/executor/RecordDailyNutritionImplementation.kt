@@ -1,7 +1,7 @@
 package org.tenshu.health.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -13,7 +13,7 @@ internal class RecordDailyNutritionImplementation : SyncOperationImplementation 
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -22,7 +22,7 @@ internal class RecordDailyNutritionImplementation : SyncOperationImplementation 
         val dailyNutrition: DailyNutrition = params.read(RecordDailyNutrition.Params.DAILY_NUTRITION)
 
         // saveData (not Database.saveData): fires the SyncObserver + the relation maintainer.
-        executionContext.saveData(dailyNutrition)
+        sessionContext.saveData(dailyNutrition)
 
         return null as T
     }

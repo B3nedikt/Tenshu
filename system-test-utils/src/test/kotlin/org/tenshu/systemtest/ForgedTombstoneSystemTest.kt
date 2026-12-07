@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.File
@@ -53,8 +53,8 @@ class ForgedTombstoneSystemTest {
             pair(system, host, joiner)
 
             assertTrue(host.tenshuClient.fileService.defaultFileSystem.createFolder("/Kept") is TResult.Success)
-            system.advanceUntil(timeout = 30.seconds) { "/Kept" in joiner.executionContext.rootFilePaths() }
-            assertTrue("/Kept" in joiner.executionContext.rootFilePaths(), "precondition: the folder synced")
+            system.advanceUntil(timeout = 30.seconds) { "/Kept" in joiner.sessionContext.rootFilePaths() }
+            assertTrue("/Kept" in joiner.sessionContext.rootFilePaths(), "precondition: the folder synced")
 
             val epochBefore = joiner.syncManager.currentRealmEpoch
             val wireIds = system.syncMailbox.getChanges(ownerId, 0L).blocks
@@ -63,7 +63,7 @@ class ForgedTombstoneSystemTest {
             assertTrue(wireIds.isNotEmpty(), "precondition: the relay holds named blocks")
 
             // ── the relay forges: untagged, garbage-tagged, and a Device revocation ──
-            val ctx = host.executionContext.context
+            val ctx = host.sessionContext.context
             val forged = wireIds.flatMapIndexed { i, wireId ->
                 listOf(
                     forge(ctx, ownerId, "forged-$i", wireId, TOMBSTONE_NON_DEVICE, null, tag = null),
@@ -86,8 +86,8 @@ class ForgedTombstoneSystemTest {
                 "every forged tombstone must be pulled and evaluated by both devices, or this proves nothing",
             )
 
-            assertTrue("/Kept" in joiner.executionContext.rootFilePaths(), "the joiner keeps the folder")
-            assertTrue("/Kept" in host.executionContext.rootFilePaths(), "the host keeps the folder")
+            assertTrue("/Kept" in joiner.sessionContext.rootFilePaths(), "the joiner keeps the folder")
+            assertTrue("/Kept" in host.sessionContext.rootFilePaths(), "the host keeps the folder")
             assertEquals(epochBefore, joiner.syncManager.currentRealmEpoch, "the realm epoch did not move")
             assertTrue(
                 joiner.syncManager.hlcManager.current().physicalTime.get() < farFuture,
@@ -97,10 +97,10 @@ class ForgedTombstoneSystemTest {
             // ── a genuine delete still propagates ──
             val deleted = host.tenshuClient.fileService.defaultFileSystem.createFolder("/Doomed")
             assertTrue(deleted is TResult.Success)
-            system.advanceUntil(timeout = 30.seconds) { "/Doomed" in joiner.executionContext.rootFilePaths() }
+            system.advanceUntil(timeout = 30.seconds) { "/Doomed" in joiner.sessionContext.rootFilePaths() }
             host.deleteFolder("/Doomed")
-            system.advanceUntil(timeout = 30.seconds) { "/Doomed" !in joiner.executionContext.rootFilePaths() }
-            assertTrue("/Doomed" !in joiner.executionContext.rootFilePaths(), "a genuine tombstone still deletes")
+            system.advanceUntil(timeout = 30.seconds) { "/Doomed" !in joiner.sessionContext.rootFilePaths() }
+            assertTrue("/Doomed" !in joiner.sessionContext.rootFilePaths(), "a genuine tombstone still deletes")
         } finally {
             system.shutdown()
         }
@@ -151,7 +151,7 @@ class ForgedTombstoneSystemTest {
         }
     }
 
-    private fun ExecutionContext.rootFilePaths(): Set<String> {
+    private fun SessionContext.rootFilePaths(): Set<String> {
         val rootId = DataId.StringDataId.create(type = File.ID, keyValue = "/")
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(type = TList.ID, parentEntity = rootId, fieldRef = Folder.Fields.FILES),

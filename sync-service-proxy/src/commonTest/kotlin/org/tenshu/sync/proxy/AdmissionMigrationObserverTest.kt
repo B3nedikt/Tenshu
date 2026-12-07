@@ -71,7 +71,7 @@ class AdmissionMigrationObserverTest {
     }
 
     private fun observer(syncManager: SyncManagerImpl) =
-        AdmissionMigrationObserver(testProxy.executionContext, syncManager, crypto)
+        AdmissionMigrationObserver(testProxy.sessionContext, syncManager, crypto)
 
     /** Any save event — the observer's tick; content is irrelevant to self-announce. */
     private fun tick(obs: AdmissionMigrationObserver, syncManager: SyncManagerImpl) {
@@ -92,13 +92,13 @@ class AdmissionMigrationObserverTest {
         ) as? AdmissionCertGrant
 
     private fun seedDeviceRow(deviceId: String, a4PublicKey: ByteArray) {
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             Device.create(testProxy.tContext, deviceId, "Joiner", a4PublicKey),
         )
     }
 
     private fun saveAnnouncement(deviceId: String, a33Pub: ByteArray, signer: ByteArray) {
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             AdmissionKeyAnnouncement.create(
                 context = testProxy.tContext,
                 deviceId = deviceId,
@@ -119,7 +119,7 @@ class AdmissionMigrationObserverTest {
                 AdmissionCapabilityCert.message(owner, a33Pub, deviceId, 0L),
             ),
         )
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             AdmissionCertGrant.create(
                 context = testProxy.tContext,
                 deviceId = deviceId,

@@ -38,13 +38,13 @@ class HealthDataSourceRegistryTest {
         kind: String = HealthSource.KIND_HEALTH_CONNECT,
         deviceId: String = DEVICE,
         deviceLabel: String = "Pixel 8",
-    ): Data? = executionContext.executeAsync(
+    ): Data? = sessionContext.executeAsync(
         operationId = RegisterHealthSource.ID,
         caller = null,
         params = mapOf(
-            RegisterHealthSource.Params.KIND to kind.toTString(executionContext.context),
-            RegisterHealthSource.Params.DEVICE_ID to deviceId.toTString(executionContext.context),
-            RegisterHealthSource.Params.DEVICE_LABEL to deviceLabel.toTString(executionContext.context),
+            RegisterHealthSource.Params.KIND to kind.toTString(sessionContext.context),
+            RegisterHealthSource.Params.DEVICE_ID to deviceId.toTString(sessionContext.context),
+            RegisterHealthSource.Params.DEVICE_LABEL to deviceLabel.toTString(sessionContext.context),
         )
     )
 
@@ -52,13 +52,13 @@ class HealthDataSourceRegistryTest {
         autoImport: Boolean,
         kind: String = HealthSource.KIND_HEALTH_CONNECT,
         deviceId: String = DEVICE,
-    ): Data? = executionContext.executeAsync(
+    ): Data? = sessionContext.executeAsync(
         operationId = SetSourceAutoImport.ID,
         caller = null,
         params = mapOf(
-            SetSourceAutoImport.Params.KIND to kind.toTString(executionContext.context),
-            SetSourceAutoImport.Params.DEVICE_ID to deviceId.toTString(executionContext.context),
-            SetSourceAutoImport.Params.AUTO_IMPORT to autoImport.toTBoolean(executionContext.context),
+            SetSourceAutoImport.Params.KIND to kind.toTString(sessionContext.context),
+            SetSourceAutoImport.Params.DEVICE_ID to deviceId.toTString(sessionContext.context),
+            SetSourceAutoImport.Params.AUTO_IMPORT to autoImport.toTBoolean(sessionContext.context),
         )
     )
 
@@ -73,12 +73,12 @@ class HealthDataSourceRegistryTest {
         workoutCount: Long = 12L,
         byteCount: Long? = null,
         fileName: String? = null,
-    ): Data? = executionContext.executeAsync(
+    ): Data? = sessionContext.executeAsync(
         operationId = RecordImportRun.ID,
         caller = null,
         params = mapOf(
             RecordImportRun.Params.RUN to HealthImportRun.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = deviceId,
                 kind = kind,
                 startedAt = startedAt,
@@ -98,38 +98,38 @@ class HealthDataSourceRegistryTest {
         deviceId: String = DEVICE,
     ): HealthSource? {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = HealthSource.ID,
             keyValue = HealthSource.keyOf(kind, deviceId)
         )
-        return executionContext.database.getData(dataId) as? HealthSource
+        return sessionContext.database.getData(dataId) as? HealthSource
     }
 
     private fun TestProxy.sources(): List<HealthSource> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = HealthService.Relations.SOURCES
             ),
             isEntity = false,
             elementSchemaId = HealthSource.ID
         )
-        return executionContext.getArrayData(ref)?.toList()?.filterIsInstance<HealthSource>()
+        return sessionContext.getArrayData(ref)?.toList()?.filterIsInstance<HealthSource>()
             ?: emptyList()
     }
 
     private fun TestProxy.runs(): List<HealthImportRun> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = HealthService.Relations.IMPORT_RUNS
             ),
             isEntity = false,
             elementSchemaId = HealthImportRun.ID
         )
-        return executionContext.getArrayData(ref)?.toList()?.filterIsInstance<HealthImportRun>()
+        return sessionContext.getArrayData(ref)?.toList()?.filterIsInstance<HealthImportRun>()
             ?: emptyList()
     }
 

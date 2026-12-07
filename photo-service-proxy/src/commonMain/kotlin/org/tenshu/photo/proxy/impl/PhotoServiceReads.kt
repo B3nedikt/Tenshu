@@ -2,7 +2,7 @@ package org.tenshu.photo.proxy.impl
 
 import org.tenshu.core.common.impl.reference.EntityListReferenceDto
 import org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.photo.Album
 import org.tenshu.photo.AlbumEntry
 import org.tenshu.photo.PhotoService
@@ -17,7 +17,7 @@ import org.tenshu.photo.PhotoService
  * the *feed*, which is the read that actually runs over every photo, deliberately does not come
  * through here.
  */
-internal fun ExecutionContext.allAlbumEntries(): List<AlbumEntry> =
+internal fun SessionContext.allAlbumEntries(): List<AlbumEntry> =
     resolveList(
         resolveServiceData(
             service = ServiceTypeReferenceDto(PhotoService.ID),
@@ -25,7 +25,7 @@ internal fun ExecutionContext.allAlbumEntries(): List<AlbumEntry> =
         )
     )?.filterIsInstance<AlbumEntry>()?.toList().orEmpty()
 
-internal fun ExecutionContext.allAlbums(): List<Album> =
+internal fun SessionContext.allAlbums(): List<Album> =
     resolveList(
         resolveServiceData(
             service = ServiceTypeReferenceDto(PhotoService.ID),

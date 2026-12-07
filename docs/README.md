@@ -233,13 +233,9 @@ Where we are; what's shipping when.
   superseded it. The phase checklist it held had gone stale silently.
 - [`web/roadmap.md`](web/roadmap.md) — web-track implementation roadmap (KMP→JS
   phases, apex content, etc.).
-- [`tracks/README.md`](tracks/README.md) — the three Control implementation tracks, and how
-  they divide up: [Track A](tracks/track-a-control-apps.md) Control → Apps UI,
-  [Track B](tracks/track-b-control-data.md) Control → Data UI + `core-realm-data`,
-  [Track C](tracks/track-c-shared-realm-sharing.md) Control UI for shared-realm file sharing.
 - [`tracks/track-identity-and-reference.md`](tracks/track-identity-and-reference.md) — the
   **sequencing** for the identity/reference cluster: entity wire ids, the content-plane refcount,
-  within-realm dedup and CR-6. ⚠ Unlike A/B/C these do **not** parallelise — each phase removes a
+  within-realm dedup and CR-6. ⚠ These do **not** parallelise: each phase removes a
   reason the next is unsafe, and the doc says which reason.
 
 ---
@@ -402,9 +398,8 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   `*PropertyRelation`. Graduated the `core-value-property.md` +
   `core-property-relation-unification.md` proposals.
 - [`proposals/core-session-proxy-context.md`](proposals/core-session-proxy-context.md) —
-  SC0 built (the objects, the install point, the proxy caller); SC1 to SC4 proposed. Splits
-  `ExecutionContext` into a per-app `SessionContext` and one
-  `ProxyContext` per proxy graph, with the observer registry on the proxy so a save reaches each
+  SC0 to SC4 built. Splits the old `ExecutionContext` into a per-app `SessionContext` (its name
+  since SC4) and one `ProxyContext` per proxy graph, with the observer registry on the proxy so a save reaches each
   store-wide observer once; replaces the sync track's system session. Phases SC0 to SC4.
 - [`proposals/core-sql-persistence.md`](proposals/core-sql-persistence.md) —
   Spec'd. Durable SQLite blob-KV `ObjectStore` (raw `androidx.sqlite`, no
@@ -593,6 +588,13 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   Proposed, design only. Runs the ordinary tombstone rule for rows whose delete was recorded and
   never applied: one pass with its own marker, a strict strand test for every non-folder type, and
   folders removed only when nothing lies under their path.
+- [`proposals/sync-hlc-at-save-time.md`](proposals/sync-hlc-at-save-time.md):
+  Proposed, design only. Takes a save's LWW HLC inside the row's write transaction, from the row's
+  realm clock and floored at the row's last local write, last ingest and tombstone, instead of on
+  the emit consumer at seal; deletes likewise. Closes the cross-part reorder
+  `core-session-proxy-context.md` §13 records, a same-session enqueue race and (personal-realm rows)
+  a queued-save-then-delete resurrection. ⚠ A row with an unsealed unstamped save stays on seal
+  order (§2.7): mixing the two regimes is itself a reorder. No stored or wire reshape.
 - [`proposals/sync-runtime-process-owner.md`](proposals/sync-runtime-process-owner.md) —
   Every phase built (P0 to P4): the system session is on for desktop Control, the Hub, Android
   Control and Control on iOS, and the runtime is named `SyncEngine`. Gives the one sync runtime per process an owner that outlives client
@@ -797,8 +799,8 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   as "default-grant per-invocation through a system-mediated picker in Control's UI" (= pick *is*
   the grant), and Drive already ships a `ContentProvider` serving a **streaming proxy fd**
   (`StreamingVideoProvider`) — which is exactly what `DocumentsProvider.openDocument` returns.
-  ⚠⚠ **But nothing is enforced**: `CapabilityClass` never reaches the dispatch path and Track A
-  A4 never writes an `AppRegistration`, so any app linking the file client already reads every
+  ⚠⚠ **But nothing is enforced**: `CapabilityClass` never reaches the dispatch path and app registration
+  (`control-app-registration.md`) restricts nothing, so any app linking the file client already reads every
   file — **shipping a picker adds convenience, not security**, and the doc keeps picker UX and
   grant enforcement on separate tracks so the distinction stays honest. **v0.2 resolves D-A–D-H.**
   ⭐ The decisive finding for D-A: **reading files is `Ambient`, not `Picker`**, in Rei's own

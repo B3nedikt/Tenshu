@@ -62,7 +62,7 @@ class StorageRejectionUnwedgeTest {
             context = proxy.tContext,
         )
         val processor = SyncProcessor(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             wireIdResolver = WireIdResolver(syncManager),
@@ -73,7 +73,7 @@ class StorageRejectionUnwedgeTest {
         // (the default) never leaves its window and the second tick could never run the drain.
         var now = 1_000L
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             syncProcessor = processor,
             cryptoManager = crypto,
@@ -160,11 +160,11 @@ class StorageRejectionUnwedgeTest {
         val fileDatabase = InMemoryFileDatabase()
         val sink = InMemoryContentBlobStore(proxy.tContext)
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = TombstoneRegistry(
-                proxy.executionContext,
+                proxy.sessionContext,
                 wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             ),
             contentBlobStore = sink,
@@ -198,10 +198,10 @@ class StorageRejectionUnwedgeTest {
         val signals = mutableListOf<Boolean>()
         var now = 1_000L
         val scheduler = SyncScheduler(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             syncProcessor = SyncProcessor(
-                executionContext = proxy.executionContext,
+                sessionContext = proxy.sessionContext,
                 syncManager = syncManager,
                 cryptoManager = crypto,
                 wireIdResolver = WireIdResolver(syncManager),

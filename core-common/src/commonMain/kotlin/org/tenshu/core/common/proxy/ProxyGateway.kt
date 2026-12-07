@@ -45,7 +45,7 @@ class ProxyGateway(
         // Option A (docs/proposals/core-background-processing.md, § "Known
         // gap — L2-LIVE is necessary but not sufficient"): let the registry
         // see whether a client still has a *detached* Layer-2 task before it
-        // tears that client's session (ExecutionContext) down on unbind.
+        // tears that client's session (SessionContext) down on unbind.
         clientRegistry.inFlightProbe = ::hasInFlightTask
     }
     // Phase L2 (docs/proposals/core-background-processing.md §8): connection-
@@ -150,7 +150,7 @@ class ProxyGateway(
         readOwner: Any? = sessionIdentity,
         userInitiated: Boolean = false,
     ): ByteArray {
-        val sessionContext = clientRegistry.getExecutionContext(clientId, sessionIdentity)
+        val sessionWide = clientRegistry.getSessionContext(clientId, sessionIdentity)
 
         // Phase L2-LIVE Option A: a taskId-carrying (Layer-2) request must
         // outlive the client binding — `ProxyService.onUnbind` →
@@ -172,24 +172,24 @@ class ProxyGateway(
         val parentJob = if (detached) {
             clientRegistry.detachScope.coroutineContext[Job]
         } else {
-            sessionContext.sessionScope.coroutineContext[Job]
+            sessionWide.sessionScope.coroutineContext[Job]
         }
         val requestJob = SupervisorJob(parentJob)
         val baseContext = if (detached) {
-            sessionContext.sessionScope.coroutineContext.minusKey(Job)
+            sessionWide.sessionScope.coroutineContext.minusKey(Job)
         } else {
-            sessionContext.sessionScope.coroutineContext
+            sessionWide.sessionScope.coroutineContext
         }
         val requestScope = CoroutineScope(baseContext + requestJob)
         // A task is cancelled through its job alone (`cancel` above): the cooperative checkpoint is
         // a read's, and only an explicit `cancelRead` trips it — never the request job ending.
         val readCancellation = if (readId != null && taskId == null) RequestCancellation() else null
-        val executionContext = sessionContext.withEvaluationScope(
+        val sessionContext = sessionWide.withEvaluationScope(
             requestScope,
             runBackgroundInRequestScope = detached,
             // TS-3: a withTask-tagged constituent call rides the cancellable
             // envelope with the TASK's id — thread it so the op's saves join
-            // the task's sync lane (ExecutionContext.requestSyncLaneId KDoc).
+            // the task's sync lane (SessionContext.requestSyncLaneId KDoc).
             requestSyncLaneId = taskId,
             requestCancellation = readCancellation,
         )
@@ -212,7 +212,7 @@ class ProxyGateway(
                 // transport now: parse → execute → serialize, no try/catch.
                 // The previous IPC-failure `println` is gone; Phase 5's
                 // `:logging-service` is the diagnostic sink.
-                val result = LocalTaskExecutor(executionContext)
+                val result = LocalTaskExecutor(sessionContext)
                     .executeAsyncFromBytes(request, parser)
 
                 // An abandoned read is not serialised: nobody will parse it, and on Android the
@@ -220,7 +220,7 @@ class ProxyGateway(
                 readCancellation?.checkpoint()
                 serializer.serializeReply(
                     result = result,
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     // §2.4 Phase 1 of `core-chain-entity-typing.md`: route
                     // byte-bearing reply values through the same OOB
                     // tokenizer the stream-push path uses. On Android this
@@ -237,7 +237,7 @@ class ProxyGateway(
                     // `.searchAll → .select → .flow().first()` workaround
                     // for that reason (e.g. `TenshuFilesRepository.getRemoteFile`)
                     // can collapse to the one-shot `.search.get()` shape.
-                    tokenize = executionContext.clientConnection::tokenize,
+                    tokenize = sessionContext.clientConnection::tokenize,
                 )
             }.await()
         } catch (e: CancellationException) {
@@ -368,7 +368,7 @@ class ProxyGateway(
             inFlightKeys.store(inFlight.keys.toSet())
             // True iff this was the client's *last* detached task: only then
             // is it safe to run any teardown ClientRegistry deferred while
-            // this task was holding the session's ExecutionContext alive.
+            // this task was holding the session's SessionContext alive.
             inFlight.keys.none { it.clientId == key.clientId }
         }
         if (clientDrained) clientRegistry.drainDeferredTeardown(key.clientId)
@@ -379,7 +379,7 @@ class ProxyGateway(
      * Installed on [ClientRegistry] as its `inFlightProbe` so a session
      * teardown ([ClientRegistry.unregisterClient] / [ClientRegistry.clear])
      * is deferred while a detached task still references that session's
-     * `ExecutionContext`. Called *synchronously* off the unbind/binder
+     * `SessionContext`. Called *synchronously* off the unbind/binder
      * thread, so it reads the lock-free [inFlightKeys] snapshot rather than
      * the suspend-mutex-guarded [inFlight] map.
      */

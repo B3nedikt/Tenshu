@@ -5,7 +5,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.File
@@ -96,19 +96,19 @@ class FolderSyncSystemTest {
             // `UploadFileOperationTest`. If this fails the bug is in the host's
             // own write path, not the sync layer.
             assertTrue(
-                host.executionContext.rootFilePaths().containsAll(setOf(folderPath, filePath)),
-                "Host should see its own folder + file locally; got ${host.executionContext.rootFilePaths()}"
+                host.sessionContext.rootFilePaths().containsAll(setOf(folderPath, filePath)),
+                "Host should see its own folder + file locally; got ${host.sessionContext.rootFilePaths()}"
             )
 
             // ---- Wait for sync to drain to the joiner. ----
             // pollingIntervalMs=100 in systemTestPlatformModule; same wall-clock
             // budget as the device-propagation tests.
             system.advanceUntil(timeout = 15.seconds) {
-                joiner.executionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
+                joiner.sessionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
             }
 
             // ---- Joiner now sees both entries in its root files array. ----
-            val joinerPaths = joiner.executionContext.rootFilePaths()
+            val joinerPaths = joiner.sessionContext.rootFilePaths()
             assertTrue(
                 folderPath in joinerPaths,
                 "Joiner should see host-created folder $folderPath; got $joinerPaths"
@@ -123,7 +123,7 @@ class FolderSyncSystemTest {
             // shape both sides derive from the path. Reads back with
             // `asEntity = true` so the field-access path is exercised.
             val fileDataId = DataId.StringDataId.create(type = File.ID, keyValue = filePath)
-            val joinerFile = joiner.executionContext.database.getData(fileDataId, asEntity = true)
+            val joinerFile = joiner.sessionContext.database.getData(fileDataId, asEntity = true)
             assertNotNull(joinerFile, "Joiner must have a File entity for $filePath")
             val readPath = when (joinerFile) {
                 is Entity<*> -> joinerFile.getFieldValue<TString>(File.Field.PATH).get()
@@ -143,7 +143,7 @@ class FolderSyncSystemTest {
      * assertion is store-level (what the SyncProcessor actually wrote into
      * the joiner's local DB), not "what the SDK returned over the wire."
      */
-    private fun ExecutionContext.rootFilePaths(): Set<String> =
+    private fun SessionContext.rootFilePaths(): Set<String> =
         rootFiles().map { entry ->
             when (entry) {
                 is Entity<*> -> entry.getFieldValue<TString>(File.Field.PATH).get()
@@ -152,7 +152,7 @@ class FolderSyncSystemTest {
             }
         }.toSet()
 
-    private fun ExecutionContext.rootFiles(): List<org.tenshu.core.Data> {
+    private fun SessionContext.rootFiles(): List<org.tenshu.core.Data> {
         val rootId = DataId.StringDataId.create(type = File.ID, keyValue = "/")
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(

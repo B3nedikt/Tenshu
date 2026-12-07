@@ -69,7 +69,7 @@ class DeleteWorkoutUnitTest {
     fun deleteWorkoutRemovesTheRowAndEmitsATombstone() = runTest {
         val emitter = RecordingTombstoneEmitter()
         val testProxy = createHealthProxy(this, tombstoneEmitter = emitter)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         testProxy.handleRequest(
             byteArrayOf(
@@ -99,7 +99,7 @@ class DeleteWorkoutUnitTest {
     fun deleteWorkoutLeavesOtherWorkoutsAlone() = runTest {
         val emitter = RecordingTombstoneEmitter()
         val testProxy = createHealthProxy(this, tombstoneEmitter = emitter)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         listOf("w-1", "w-2").forEach { id ->
             testProxy.handleRequest(
@@ -129,7 +129,7 @@ class DeleteWorkoutUnitTest {
     fun deletingAnAbsentWorkoutIsANoOpThatStillSucceeds() = runTest {
         val emitter = RecordingTombstoneEmitter()
         val testProxy = createHealthProxy(this, tombstoneEmitter = emitter)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val resultBytes = testProxy.handleRequest(
             byteArrayOf(

@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.db.DbEntryMapper
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -36,7 +36,7 @@ import org.tenshu.sync.common.CompactionReceipt
  * the others, and none of it must stop the app.
  */
 class SchemaCompactionMaintenance(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val store: ObjectStore,
 ) {
 
@@ -46,7 +46,7 @@ class SchemaCompactionMaintenance(
     )
 
     fun runOnce(deviceId: String): Result {
-        val registry = executionContext.schemaProvider as? SchemaRegistry
+        val registry = sessionContext.schemaProvider as? SchemaRegistry
             ?: return Result(emptyList(), emptyList())
 
         val migrations = registry.schemaMigrations()
@@ -60,13 +60,13 @@ class SchemaCompactionMaintenance(
         val chains = SchemaMigrationRegistry().apply { migrations.forEach(::register) }
         val declared = registry.serviceSchemas().associate { it.id.get() to it.version }
         val compactor = SchemaCompactor(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             store = store,
             mapper = DbEntryMapper(
-                executionContext.context,
+                sessionContext.context,
                 registry,
                 registry,
-                executionContext.traitResolver,
+                sessionContext.traitResolver,
             ),
         )
 
@@ -115,11 +115,11 @@ class SchemaCompactionMaintenance(
 
     private fun readReceiptVersion(serviceId: String): Int? {
         val id = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = CompactionReceipt.ID,
             keyValue = CompactionReceipt.receiptIdFor(serviceId),
         )
-        val receipt = executionContext.database.getData(id) as? CompactionReceipt ?: return null
+        val receipt = sessionContext.database.getData(id) as? CompactionReceipt ?: return null
         return receipt.compactedToVersion.get().toInt()
     }
 }

@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -14,14 +14,14 @@ internal class GetSyncStatusImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
         val status = SyncStatus.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             deviceId = syncManager.currentDeviceId,
             // ⚠ `residentOwnerId`, NOT `currentOwnerId`: the in-memory value is null for the
             // seconds a cold-start autoload spends in Argon2id, and callers read this field to

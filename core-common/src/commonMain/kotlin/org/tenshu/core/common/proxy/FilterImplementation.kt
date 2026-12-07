@@ -14,7 +14,7 @@ import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 internal class FilterImplementation : SyncOperationImplementation {
 
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -24,11 +24,11 @@ internal class FilterImplementation : SyncOperationImplementation {
             ?.toList()
             ?: error("No predicate provided")
 
-        val array = executionContext.resolveList(caller)
+        val array = sessionContext.resolveList(caller)
             ?: error("Filter must be called on a list. Caller: $caller")
 
         return walkAndFilter(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             items = array.toList(),
             predicateCallstack = predicateCallstack,
             accumulated = mutableListOf()
@@ -37,7 +37,7 @@ internal class FilterImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     private fun <T : Data> walkAndFilter(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         items: List<Data>,
         predicateCallstack: List<Data>,
         accumulated: MutableList<Data>,
@@ -51,7 +51,7 @@ internal class FilterImplementation : SyncOperationImplementation {
             // failure. The wire catch at `LocalTaskExecutor` wraps to
             // `TResult.Failure`; for async-resumption the callsite below catches
             // and re-throws so the AsyncReference resumer gets the same shape.
-            val predicateData = evaluatePredicateOn(executionContext, element, predicateCallstack)
+            val predicateData = evaluatePredicateOn(sessionContext, element, predicateCallstack)
             if (predicateData is AsyncReference) {
                 return AsyncReference.create(
                     asyncCall = {
@@ -59,7 +59,7 @@ internal class FilterImplementation : SyncOperationImplementation {
                         if (isMatch) accumulated.add(element)
                         // Resume at next item
                         walkAndFilter<Data>(
-                            executionContext,
+                            sessionContext,
                             items,
                             predicateCallstack,
                             accumulated,
@@ -75,7 +75,7 @@ internal class FilterImplementation : SyncOperationImplementation {
             }
         }
 
-        return accumulated.toTList(executionContext.context) as T
+        return accumulated.toTList(sessionContext.context) as T
     }
 }
 
@@ -88,12 +88,12 @@ internal class FilterImplementation : SyncOperationImplementation {
  * predicate it cannot answer off the thin row — so the fallback is this code, not a copy of it.
  */
 internal fun evaluatePredicateOn(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     element: Data,
     predicateCallstack: List<Data>,
 ): Data? {
     val elementWithContext = if (element is org.tenshu.core.entity.Entity<*>) {
-        val dataId = executionContext.getDataId(element)
+        val dataId = sessionContext.getDataId(element)
         if (dataId != null) {
             EntityDatabaseReference(element, dataId)
         } else element
@@ -101,7 +101,7 @@ internal fun evaluatePredicateOn(
 
     return try {
         evaluateCallstack(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             contextData = elementWithContext as Composite,
             callstack = predicateCallstack,
             allowDeferring = false
@@ -113,6 +113,6 @@ internal fun evaluatePredicateOn(
         // unusable on any real realm. Only an ABSENT value is read this way — an unset stored property
         // or an unset optional field (`AbsentKeyException`): an unresolvable
         // dynamic property, reference property or entity relation still raises.
-        false.toTBoolean(executionContext.context)
+        false.toTBoolean(sessionContext.context)
     }
 }

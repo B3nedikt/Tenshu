@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TenshuException
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -25,7 +25,7 @@ internal class AddToAlbumImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -40,14 +40,14 @@ internal class AddToAlbumImplementation : SyncOperationImplementation {
         if (contentId.get().isEmpty()) {
             throw TenshuException(
                 InvalidParameter.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     name = AddToAlbum.Params.CONTENT_ID,
                     reason = InvalidParameter.Reasons.EMPTY,
                 )
             )
         }
 
-        val entries = executionContext.allAlbumEntries()
+        val entries = sessionContext.allAlbumEntries()
         val existing = entries.firstOrNull {
             it.albumId.get() == albumId.get() && it.contentId.get() == contentId.get()
         }
@@ -59,9 +59,9 @@ internal class AddToAlbumImplementation : SyncOperationImplementation {
                     ?: 0L
                 )
 
-        executionContext.saveData(
+        sessionContext.saveData(
             AlbumEntry.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 albumId = albumId.get(),
                 contentId = contentId.get(),
                 filePath = filePath.get(),

@@ -17,7 +17,7 @@ package org.tenshu.sync.common
  * whichever app connected last, and a wait on it would wait for that app's queue.
  *
  * ⚠ [emitter]'s `awaitEmitIdle` waits for every live session. An operation waits for the one it
- * executes on: [awaitEmitIdle] with its `ExecutionContext`.
+ * executes on: [awaitEmitIdle] with its `SessionContext`.
  */
 class SyncBlockEmitterHolder {
     var emitter: SyncBlockEmitter? = null

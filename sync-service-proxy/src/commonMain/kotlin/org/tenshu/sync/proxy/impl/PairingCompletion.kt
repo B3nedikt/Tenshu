@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.getOrNull
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.PairingThisDeviceRemovedError
@@ -36,7 +36,7 @@ internal class PairingCompletion(
      * handshake for the secret, or if the relay poll itself fails (see below).
      */
     suspend fun tryComplete(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         pairingSecret: String,
         otherDevicePublicKey: ByteArray
     ): Boolean {
@@ -62,7 +62,7 @@ internal class PairingCompletion(
             // ⚠ F2′ at delivery: THIS device is a removed identity and will never be admitted
             // under it — terminal, so typed, never a blip for the poll loop to retry.
             if (failure.isDeviceRemoved()) {
-                throw TenshuException(PairingThisDeviceRemovedError.create(executionContext.context))
+                throw TenshuException(PairingThisDeviceRemovedError.create(sessionContext.context))
             }
             throw failure
         }
@@ -73,7 +73,7 @@ internal class PairingCompletion(
         // supersede any prior realm, open the storage gate, seed the epoch, and self-push
         // this device's authorised Device row.
         installReceivedPairingPayload(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             syncManager = syncManager,
             cryptoManager = cryptoManager,
             relay = relay,

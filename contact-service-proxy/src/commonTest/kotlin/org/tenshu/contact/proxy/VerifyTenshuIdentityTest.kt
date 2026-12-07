@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 class VerifyTenshuIdentityTest {
 
     private fun serviceFor(harness: ContactTestHarness): ContactService {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -53,7 +53,7 @@ class VerifyTenshuIdentityTest {
         verification: String = TenshuIdentity.Verification.UNVERIFIED,
         grantSeed: ByteArray = ByteArray(16) { 9 },
     ) {
-        harness.proxy.executionContext.saveData(
+        harness.proxy.sessionContext.saveData(
             TenshuIdentity.create(
                 context = harness.proxy.tContext,
                 fingerprint = fingerprint,

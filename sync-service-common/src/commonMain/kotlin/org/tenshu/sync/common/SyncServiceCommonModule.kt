@@ -511,6 +511,8 @@ val syncServiceCommonModule = tModule {
     operation(OpenContentStream.Schema)
     operation(ReadContentRange.Schema)
     operation(CloseContentStream.Schema)
+    // How far a whole-file fetch has got (drive-content-preview.md §2.2): a stream op.
+    operation(org.tenshu.sync.ContentFetchProgress.Schema)
     operation(PushTombstone.Schema)
     operation(GetTombstones.Schema)
     // The merged lane (sync-lane-cursor-split.md L3). Additive alongside the two it
@@ -688,6 +690,13 @@ val syncServiceCommonModule = tModule {
         interfaceClass = ContentStreamHandle::class,
         dataSchema = ContentStreamHandle.Schema,
         dtoFactory = ::ContentStreamHandleDto
+    )
+
+    // ⚠ Here, not only client-side: the proxy builds this composite to push each progress tick.
+    composite(
+        interfaceClass = org.tenshu.sync.ContentFetchProgressValue::class,
+        dataSchema = org.tenshu.sync.ContentFetchProgressValue.Schema,
+        dtoFactory = ::ContentFetchProgressValueDto
     )
 
     composite(

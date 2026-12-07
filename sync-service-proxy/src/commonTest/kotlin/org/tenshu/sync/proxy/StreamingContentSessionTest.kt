@@ -62,10 +62,10 @@ class StreamingContentSessionTest {
         fileDatabase = InMemoryFileDatabase()
         contentSink = InMemoryContentBlobStore(testProxy.tContext)
         observer = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = contentSink,
             fileDatabase = fileDatabase
         )
@@ -88,7 +88,7 @@ class StreamingContentSessionTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID
         )
-        val blocks = testProxy.executionContext.getArrayData(ref)
+        val blocks = testProxy.sessionContext.getArrayData(ref)
             ?.toList()?.filterIsInstance<SyncBlock>() ?: emptyList()
         val parser = BinaryParser(
             testProxy.tContext.schemaProvider(),

@@ -9,7 +9,7 @@ import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.util.wholeFileHashOf
@@ -33,10 +33,10 @@ class EmitIdempotenceTest {
         /** The production writer turns a failed read into null. */
         var unreadable = false
         override fun supports(propertyId: String): Boolean = true
-        override fun write(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
-        override fun resolveContentId(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String): String? =
+        override fun write(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
+        override fun resolveContentId(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String): String? =
             if (unreadable) null else contentId
-        override fun resolveContentHash(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String): String = contentHash
+        override fun resolveContentHash(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String): String = contentHash
     }
 
     private class Harness(
@@ -65,10 +65,10 @@ class EmitIdempotenceTest {
         val fdb = InMemoryFileDatabase().apply { paths.forEach { writeRawByteArray(it, bytes) } }
         val sink = InMemoryContentBlobStore(proxy.tContext)
         fun observer() = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = sm,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
             contentBlobStore = sink,
             fileDatabase = fdb,
             contentGate = org.tenshu.sync.common.SyncGate { gateOpen },
@@ -91,10 +91,10 @@ class EmitIdempotenceTest {
             .apply { initialize("mock phrase") }
         val fdb = InMemoryFileDatabase().apply { paths.forEach { writeRawByteArray(it, bytes) } }
         return SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = sm,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
             contentBlobStore = h.sink,
             fileDatabase = fdb,
             contentGate = org.tenshu.sync.common.SyncGate { true },

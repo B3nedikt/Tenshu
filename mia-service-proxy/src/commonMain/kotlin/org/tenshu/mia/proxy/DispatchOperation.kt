@@ -1,7 +1,7 @@
 package org.tenshu.mia.proxy
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -29,13 +29,13 @@ import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
  */
 internal suspend fun dispatchOperationForResult(
     operationId: String,
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     implementationFactory: OperationImplementationFactory,
     params: Map<String, Data>,
 ): Data? {
     return when (val implementation = implementationFactory(operationId)) {
         is SyncOperationImplementation -> implementation.execute<Data?>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = implementationFactory,
             caller = null,
@@ -43,7 +43,7 @@ internal suspend fun dispatchOperationForResult(
         )
 
         is AsyncOperationImplementation -> implementation.execute<Data?>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = implementationFactory,
             caller = null,
@@ -56,14 +56,14 @@ internal suspend fun dispatchOperationForResult(
 
 internal suspend fun dispatchOperation(
     operationId: String,
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     implementationFactory: OperationImplementationFactory,
     params: Map<String, Data>,
 ): Boolean {
     return when (val implementation = implementationFactory(operationId)) {
         is SyncOperationImplementation -> {
             implementation.execute<Data?>(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 operationContext = null,
                 implementationFactory = implementationFactory,
                 caller = null,
@@ -74,7 +74,7 @@ internal suspend fun dispatchOperation(
 
         is AsyncOperationImplementation -> {
             implementation.execute<Data?>(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 operationContext = null,
                 implementationFactory = implementationFactory,
                 caller = null,

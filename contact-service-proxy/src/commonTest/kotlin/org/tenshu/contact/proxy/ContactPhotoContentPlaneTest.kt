@@ -92,7 +92,7 @@ class ContactPhotoContentPlaneTest {
     )
 
     private val service: ContactService = run {
-        val executor = LocalTaskExecutor(harness.proxy.executionContext)
+        val executor = LocalTaskExecutor(harness.proxy.sessionContext)
         TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = harness.proxy.schemaRegistry,
@@ -106,7 +106,7 @@ class ContactPhotoContentPlaneTest {
         return checkNotNull((this as TResult.Success<out T?>).value) { "$what returned null" }
     }
 
-    private val ctx get() = harness.proxy.executionContext
+    private val ctx get() = harness.proxy.sessionContext
     private val files get() = harness.components.fileDatabase
 
     private fun sourceRows(): List<ContactSource> {

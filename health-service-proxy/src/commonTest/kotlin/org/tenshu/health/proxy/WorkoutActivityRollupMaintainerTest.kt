@@ -4,7 +4,7 @@ import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Composite
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.UnixInstantDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.entity.DataId
@@ -33,7 +33,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun firstSightOfEachWorkoutCountsItsActivityType() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.saveWorkout("w2", "Running")
@@ -46,7 +46,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun reSavingTheSameWorkoutDoesNotInflateTheCount() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         assertEquals(1L, ctx.rollupCount("Running"))
@@ -60,7 +60,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun correctingAWorkoutsTypeMovesTheCountRatherThanDoubleCounting() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.saveWorkout("w1", "Cycling") // re-import corrects the type
@@ -72,7 +72,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun deletingAWorkoutDecrementsTheTypeItWasCountedUnder() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.saveWorkout("w2", "Running")
@@ -89,7 +89,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun deletingAnUncountedWorkoutIsANoOp() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.deleteWorkout("never-counted")
@@ -108,7 +108,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun backfillScansAPreRollupStoreAndDerivesEveryCount() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.saveWorkout("w2", "Running")
@@ -133,7 +133,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun backfillIsIdempotent() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.saveWorkout("w2", "Cycling")
@@ -156,7 +156,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun aStaleGenerationReDerivesAndRepairsDrift() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.saveWorkout("w2", "Running")
@@ -180,7 +180,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun reDerivingDropsATypeThatNoLongerHasWorkouts() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.saveWorkout("w2", "Cycling")
@@ -199,7 +199,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun currentGenerationDoesNotReDerive() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         ctx.backfillWorkoutActivityRollups()   // stamps the current generation
@@ -219,7 +219,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun aCountedWorkoutWithoutItsAttributionWouldDoubleCount() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
         assertEquals(1L, ctx.rollupCount("Running"))
@@ -234,7 +234,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun aTypeNeverSeenHasNoRollupRow() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveWorkout("w1", "Running")
 
@@ -254,7 +254,7 @@ class WorkoutActivityRollupMaintainerTest {
     @Test
     fun backfillOverAMixedHistoryCountsAndAttributesEveryWorkout() = runTest {
         val proxy = createHealthProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val types = listOf("Running", "Cycling", "Swimming", "Walking")
         val perType = 3
@@ -280,7 +280,7 @@ class WorkoutActivityRollupMaintainerTest {
     }
 
     /** Removes the rollup rows + their relation entries, leaving a store that looks pre-rollup. */
-    private fun ExecutionContext.clearRollups(types: List<String>, workoutIds: List<String>) {
+    private fun SessionContext.clearRollups(types: List<String>, workoutIds: List<String>) {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = context,
@@ -303,12 +303,12 @@ class WorkoutActivityRollupMaintainerTest {
     }
 
     /** Stamps an arbitrary rollup generation, standing in for rows written by older code. */
-    private fun ExecutionContext.setGeneration(generation: Long) {
+    private fun SessionContext.setGeneration(generation: Long) {
         database.saveData(WorkoutRollupState.create(context = context, generation = generation))
     }
 
     /** Writes a rollup row directly, as an older derivation might have left behind. */
-    private fun ExecutionContext.forceRollup(activityType: String, count: Long) {
+    private fun SessionContext.forceRollup(activityType: String, count: Long) {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = context,
@@ -323,7 +323,7 @@ class WorkoutActivityRollupMaintainerTest {
         database.addToArray(ref, row)
     }
 
-    private fun ExecutionContext.dropAttribution(workoutId: String) {
+    private fun SessionContext.dropAttribution(workoutId: String) {
         database.deleteData(
             DataId.StringDataId.create(
                 context = context,
@@ -335,7 +335,7 @@ class WorkoutActivityRollupMaintainerTest {
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private fun ExecutionContext.saveWorkout(id: String, activityType: String) {
+    private fun SessionContext.saveWorkout(id: String, activityType: String) {
         saveData(
             Workout.create(
                 context = context,
@@ -353,14 +353,14 @@ class WorkoutActivityRollupMaintainerTest {
         )
     }
 
-    private fun ExecutionContext.deleteWorkout(id: String) {
+    private fun SessionContext.deleteWorkout(id: String) {
         deleteData(
             DataId.StringDataId.create(context = context, type = Workout.ID, keyValue = id)
         )
     }
 
     /** The type this workout is recorded as counted under, or `null` if it has no attribution. */
-    private fun ExecutionContext.attributionOf(workoutId: String): String? {
+    private fun SessionContext.attributionOf(workoutId: String): String? {
         val id = DataId.StringDataId.create(
             context = context,
             type = WorkoutRollupAttribution.ID,
@@ -372,7 +372,7 @@ class WorkoutActivityRollupMaintainerTest {
     }
 
     /** The stored count for [activityType], or `null` when the type has no rollup row at all. */
-    private fun ExecutionContext.rollupCount(activityType: String): Long? {
+    private fun SessionContext.rollupCount(activityType: String): Long? {
         val id = DataId.StringDataId.create(
             context = context,
             type = WorkoutActivityRollup.ID,

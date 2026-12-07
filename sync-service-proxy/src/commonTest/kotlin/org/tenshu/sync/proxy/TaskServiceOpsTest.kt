@@ -34,7 +34,7 @@ import kotlin.test.assertEquals
  * saves stage, a terminal transition seals the final checkpoint and drops the
  * liveness contribution; the D9 lease sweep fails an abandoned task and its
  * lane auto-checkpoints. Also covers the ProxyGateway threading contract at
- * the `ExecutionContext` level (`requestSyncLaneId` fallback in `saveData`).
+ * the `SessionContext` level (`requestSyncLaneId` fallback in `saveData`).
  */
 class TaskServiceOpsTest {
 
@@ -58,17 +58,17 @@ class TaskServiceOpsTest {
         syncManager.initialize("mock phrase")
 
         observer = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
-        testProxy.executionContext.proxy.observerRegistry.add(observer)
+        testProxy.sessionContext.proxy.observerRegistry.add(observer)
         registry = TaskRegistry(nowMs = { now }, leaseMs = 10_000L)
     }
 
     private fun pendingBlocks(): List<SyncBlock> =
-        testProxy.executionContext.database.getArrayData(
+        testProxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = testProxy.tContext,
@@ -89,9 +89,9 @@ class TaskServiceOpsTest {
     private suspend fun registerTask(taskId: String): BackgroundTask {
         val impl = RegisterTaskImplementation(registry) { observer }
         return impl.execute(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = mapOf(
                 RegisterTask.Params.TASK_ID to taskId.toTString(testProxy.tContext),
@@ -103,9 +103,9 @@ class TaskServiceOpsTest {
     private suspend fun transition(taskId: String, kind: String): BackgroundTask {
         val impl = TransitionTaskImplementation(registry) { observer }
         return impl.execute(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = mapOf(
                 TransitionTask.Params.TASK_ID to taskId.toTString(testProxy.tContext),
@@ -122,8 +122,8 @@ class TaskServiceOpsTest {
         assertEquals(1, registry.activeCount.value, "a registered task holds the liveness count")
 
         // Lane-tagged saves stage (register opened the lane).
-        testProxy.executionContext.saveData(entity("a", 1L), WriteOrigin.USER, syncLaneId = "t1")
-        testProxy.executionContext.saveData(entity("b", 2L), WriteOrigin.USER, syncLaneId = "t1")
+        testProxy.sessionContext.saveData(entity("a", 1L), WriteOrigin.USER, syncLaneId = "t1")
+        testProxy.sessionContext.saveData(entity("b", 2L), WriteOrigin.USER, syncLaneId = "t1")
         observer.awaitEmitIdle()
         assertEquals(0, pendingBlocks().size, "task saves must stage, not emit per-save")
 
@@ -138,10 +138,10 @@ class TaskServiceOpsTest {
         registerTask("t1")
 
         // The ProxyGateway contract: a withTask-tagged constituent call's
-        // ExecutionContext carries requestSyncLaneId; the op impl calls plain
+        // SessionContext carries requestSyncLaneId; the op impl calls plain
         // saveData(data) and the save still joins the lane.
-        val requestContext = testProxy.executionContext.withEvaluationScope(
-            testProxy.executionContext.sessionScope,
+        val requestContext = testProxy.sessionContext.withEvaluationScope(
+            testProxy.sessionContext.sessionScope,
             requestSyncLaneId = "t1"
         )
         requestContext.saveData(entity("via-request", 5L))
@@ -155,15 +155,15 @@ class TaskServiceOpsTest {
     @Test
     fun renewLease_expiredTaskFailsAndLaneAutoCheckpoints() = runTest {
         registerTask("t1")
-        testProxy.executionContext.saveData(entity("staged", 9L), WriteOrigin.USER, syncLaneId = "t1")
+        testProxy.sessionContext.saveData(entity("staged", 9L), WriteOrigin.USER, syncLaneId = "t1")
         observer.awaitEmitIdle()
 
         // The heartbeat renews the lease.
         now += 8_000L
         RenewTaskLeaseImplementation(registry).execute<BackgroundTask>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = mapOf(
                 RenewTaskLease.Params.TASK_ID to "t1".toTString(testProxy.tContext),

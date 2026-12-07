@@ -6,7 +6,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -66,7 +66,7 @@ class SharedRealmAutoJoinTest {
         // A per-realm relay factory — records which realms it's asked for, returns a
         // MockSyncRelay so the registered realm has a (test) relay wired.
         val relayRequests = mutableListOf<String>()
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager = syncManager,
             cryptoManager = crypto,
             grantedRelayFactory = { realm ->
@@ -101,7 +101,7 @@ class SharedRealmAutoJoinTest {
         assertFalse(registry.isRegistered(sharedRealmId), "precondition: not yet joined")
 
         // Saving it (what the joiner's SyncProcessor does on ingest) fires the observer.
-        f.proxy.executionContext.saveData(membership)
+        f.proxy.sessionContext.saveData(membership)
 
         assertTrue(registry.isRegistered(sharedRealmId), "membership save auto-joined the realm")
         val joined = registry.sharedRealms().single { it.ownerId == sharedRealmId }
@@ -134,7 +134,7 @@ class SharedRealmAutoJoinTest {
             role = SharedRealmMembership.Role.MEMBER,
         )
 
-        f.proxy.executionContext.saveData(membership)
+        f.proxy.sessionContext.saveData(membership)
 
         assertFalse(
             registry.isRegistered("not-for-us"),
@@ -148,7 +148,7 @@ class SharedRealmAutoJoinTest {
         val registry = f.components.realmRegistry
 
         val bootstrapper = SharedRealmBootstrapper(
-            executionContext = f.proxy.executionContext,
+            sessionContext = f.proxy.sessionContext,
             syncManager = f.syncManager,
             cryptoManager = f.crypto,
             relay = MockSyncRelay(f.proxy.tContext),
@@ -173,7 +173,7 @@ class SharedRealmAutoJoinTest {
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -181,14 +181,14 @@ class SharedRealmAutoJoinTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return ChangesResponse.create(
-                executionContext.context, emptyList(), emptyList(), 0L
+                sessionContext.context, emptyList(), emptyList(), 0L
             ) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -196,7 +196,7 @@ class SharedRealmAutoJoinTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return TombstonesResponse.create(
-                executionContext.context, emptyList(), 0L
+                sessionContext.context, emptyList(), 0L
             ) as T
         }
     }

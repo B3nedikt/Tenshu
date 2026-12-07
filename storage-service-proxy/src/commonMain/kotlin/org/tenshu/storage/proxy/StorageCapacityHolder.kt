@@ -1,7 +1,7 @@
 package org.tenshu.storage.proxy
 
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.storage.InsufficientStorageError
 import org.tenshu.storage.NoStorageError
 
@@ -70,17 +70,17 @@ class StorageCapacityHolder {
  * subscription must not block it.
  */
 fun StorageCapacityHolder?.ensureCapacity(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     requiredBytes: Long,
 ) {
     val figures = this?.figures ?: return
     if (!figures.hasStorage) {
-        throw TenshuException(NoStorageError.create(executionContext.context))
+        throw TenshuException(NoStorageError.create(sessionContext.context))
     }
     if (figures.usedBytes + requiredBytes > figures.limitBytes) {
         throw TenshuException(
             InsufficientStorageError.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 requiredBytes = requiredBytes,
                 availableBytes = (figures.limitBytes - figures.usedBytes).coerceAtLeast(0L),
             ),
@@ -102,7 +102,7 @@ fun StorageCapacityHolder?.ensureCapacity(
  * [NoStorageError] for actions (sharing) that can't work without the relay at all.
  */
 fun StorageCapacityHolder?.ensureWithinQuota(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     requiredBytes: Long,
     // Queued bytes this write replaces rather than adds to: an overwrite of a file whose previous
     // version is still journalled, where the journal keeps only the newer intent. ⚠ Clamped to the
@@ -127,7 +127,7 @@ fun StorageCapacityHolder?.ensureWithinQuota(
     if (this.relayRejected || requiredBytes > available) {
         throw TenshuException(
             InsufficientStorageError.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 requiredBytes = requiredBytes,
                 // ⚠ Net of the queue here too: reporting raw headroom would tell the user they have
                 // room for the file this very call refused.

@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -28,7 +28,7 @@ internal class RunRoutineNowImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -37,20 +37,20 @@ internal class RunRoutineNowImplementation(
         val routineId: TString = params.read(RunRoutineNow.Params.ROUTINE_ID)
 
         val result = RoutineEngineFactory.create(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             implementationFactory = implementationFactory,
             nowEpochMs = nowEpochMs,
             thisDeviceId = thisDeviceId,
-            // RE-3: the real roster, read from the ExecutionContext the
+            // RE-3: the real roster, read from the SessionContext the
             // dispatcher hands us — the only place it is actually available.
-            roster = RoutineEngineFactory.realmRoster(executionContext, thisDeviceId),
+            roster = RoutineEngineFactory.realmRoster(sessionContext, thisDeviceId),
             hostsDeviceBridge = hostsDeviceBridge,
         ).runNow(routineId.get())
 
         if (result is FiringResult.StoodDown) {
             throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Could not run routine: ${result.reason}",
                 )
             )

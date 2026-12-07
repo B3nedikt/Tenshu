@@ -332,8 +332,8 @@ class SharedFileVerifiedCopySystemTest {
 
     /** What an owner's edit does to the member's row once it lands: the same file names other content. */
     private fun Fixture.pointRowAt(contentId: String) {
-        val context = member.executionContext.context
-        member.executionContext.saveData(
+        val context = member.sessionContext.context
+        member.sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = context,
                 composite = SharedFile.create(
@@ -351,8 +351,8 @@ class SharedFileVerifiedCopySystemTest {
     }
 
     private fun Fixture.parentOf(fileId: String): String {
-        val row = member.executionContext.database.getData(
-            DataId.StringDataId.create(member.executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
+        val row = member.sessionContext.database.getData(
+            DataId.StringDataId.create(member.sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
         )
         return assertNotNull(row?.text(SharedFile.Field.PARENT_FILE_ID))
     }
@@ -485,8 +485,8 @@ class SharedFileVerifiedCopySystemTest {
         (tenshuClient.fileService.defaultFileSystem.listSharedFolder(realmId, parent) as? TResult.Success)
             ?.value?.toList().orEmpty()
 
-    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
     )
 
     private fun TestClient.invite(inviteId: String): Data? =
@@ -495,11 +495,11 @@ class SharedFileVerifiedCopySystemTest {
 
     private fun TestClient.rows(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
-            arrayId = DataId.RelationDataId.create(executionContext.context, type = TList.ID, relationId = relationId),
+            arrayId = DataId.RelationDataId.create(sessionContext.context, type = TList.ID, relationId = relationId),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.text(fieldId: String): String? = when (this) {

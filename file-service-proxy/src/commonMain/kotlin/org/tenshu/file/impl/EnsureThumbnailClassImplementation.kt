@@ -6,7 +6,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.number.TInteger
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -71,7 +71,7 @@ internal class EnsureThumbnailClassImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -82,11 +82,11 @@ internal class EnsureThumbnailClassImplementation(
         val userRequested: Boolean =
             (params?.get(EnsureThumbnailClass.Params.USER_REQUESTED) as? TBoolean)?.get() ?: false
 
-        return ensure(executionContext, path.get(), thumbnailClass.get(), userRequested) as T
+        return ensure(sessionContext, path.get(), thumbnailClass.get(), userRequested) as T
     }
 
     private suspend fun ensure(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         filePath: String,
         thumbnailClass: String,
         userRequested: Boolean,
@@ -97,13 +97,13 @@ internal class EnsureThumbnailClassImplementation(
         val rung = ThumbnailClasses.forClass(thumbnailClass) as? ThumbnailClass.Still ?: return null
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = filePath,
         )
-        val row = executionContext.database.getData(dataId) ?: return null
+        val row = sessionContext.database.getData(dataId) ?: return null
         val contentId = runCatching {
-            (executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)
+            (sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)
         }.getOrNull()
             ?.get()
             ?.takeIf { it.isNotEmpty() }
@@ -114,16 +114,16 @@ internal class EnsureThumbnailClassImplementation(
         // 1. Already here. ⚠ Stat first, like every sibling: a `readBytes` miss logs a warning on
         // Android, and a miss is the *common* case for an op that exists to fetch absent classes.
         if (fileDatabase.fileSize(blobPath) != null) {
-            served(executionContext, contentId, thumbnailClass)?.let { return it }
+            served(sessionContext, contentId, thumbnailClass)?.let { return it }
         }
 
         // 2. Already declined at this quality — a stat, and no network.
         if (declined(contentId, thumbnailClass)) return null
 
         // 3. Someone else may have published it — far cheaper than minting.
-        pull(executionContext, dataId, rung)
+        pull(sessionContext, dataId, rung)
         if (fileDatabase.fileSize(blobPath) != null) {
-            served(executionContext, contentId, thumbnailClass)?.let { return it }
+            served(sessionContext, contentId, thumbnailClass)?.let { return it }
         }
 
         // ⚠⚠ **The pull not landing it is not an absence**, and this is the only place that can tell
@@ -135,7 +135,7 @@ internal class EnsureThumbnailClassImplementation(
         // ⚠ Only a definite ABSENT licenses the mint. UNKNOWN is an unreachable relay, and
         // RESOLVABLE means the rung is there and this device simply failed to get it — a retry lands
         // it for nothing. Same rule, and the same reasoning, as X-2b's eviction sentinel.
-        if (!confirmedAbsentOnTheRelay(executionContext, dataId, contentId, thumbnailClass)) return null
+        if (!confirmedAbsentOnTheRelay(sessionContext, dataId, contentId, thumbnailClass)) return null
 
         // Nothing to render from is not a failure to report, it is simply not possible here.
         if (!rung.canCarry(fileCategoryForName(filePath.substringAfterLast('/')), filePath, minter.canRenderMotion)) {
@@ -143,7 +143,7 @@ internal class EnsureThumbnailClassImplementation(
         }
 
         // 4. Quota, before the download.
-        if (!hasRoomFor(executionContext, rung)) return null
+        if (!hasRoomFor(sessionContext, rung)) return null
 
         // 5. Metered, unless the user asked for this picture.
         if (!userRequested && meteredNetwork.isMetered()) return null
@@ -161,16 +161,16 @@ internal class EnsureThumbnailClassImplementation(
         // what this bounds.
         if (fileDatabase.fileSize(filePath) == null) {
             val originalBytes =
-                (executionContext.resolveProperty(row, propertyRef(File.Size.id)) as? TInteger)?.get()
+                (sessionContext.resolveProperty(row, propertyRef(File.Size.id)) as? TInteger)?.get()
             if (originalBytes == null || originalBytes > MAX_ORIGINAL_BYTES_FOR_A_VIEW_MINT) return null
         }
 
         // 7. The original.
-        if (!originalOnDisk(executionContext, dataId, filePath)) return null
+        if (!originalOnDisk(sessionContext, dataId, filePath)) return null
 
         // 8. Render and store — `store` publishes inline, which is D-19.
         val rendered = minter.renderStill(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             filePath = filePath,
             px = rung.px,
             format = GetPreview.Params.FORMAT_JPEG,
@@ -186,14 +186,14 @@ internal class EnsureThumbnailClassImplementation(
             is ThumbnailClassMinter.Render.Failed -> return null
         }
         minter.store(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             dataId = dataId,
             contentId = contentId,
             propertyId = rung.property.id,
             thumbnailClass = thumbnailClass,
             thumbnail = bytes,
         )
-        return served(executionContext, contentId, thumbnailClass)
+        return served(sessionContext, contentId, thumbnailClass)
     }
 
     /**
@@ -205,7 +205,7 @@ internal class EnsureThumbnailClassImplementation(
      * the same thing for the same reason.
      */
     private fun served(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         contentId: String,
         thumbnailClass: String,
     ): TByteArray? {
@@ -216,21 +216,21 @@ internal class EnsureThumbnailClassImplementation(
             fileDatabase = fileDatabase,
             fileContentId = contentId,
             thumbnailClass = thumbnailClass,
-            nowMs = executionContext.context.clock().nowEpochMillis(),
+            nowMs = sessionContext.context.clock().nowEpochMillis(),
         )
         return bytes
     }
 
     /** Best-effort: the rung lands on disk or it does not, and [confirmedAbsentOnTheRelay] decides. */
     private suspend fun pull(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         rung: ThumbnailClass.Still,
     ) {
-        val resolver = executionContext.context.onDemandResolution() ?: return
+        val resolver = sessionContext.context.onDemandResolution() ?: return
         try {
             resolver.resolve(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 entityId = dataId,
                 propertyId = rung.property.id,
                 params = null,
@@ -250,7 +250,7 @@ internal class EnsureThumbnailClassImplementation(
      * "the relay lost it", or an offline device downloads its whole library one original at a time.
      */
     private suspend fun confirmedAbsentOnTheRelay(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         contentId: String,
         thumbnailClass: String,
@@ -264,15 +264,15 @@ internal class EnsureThumbnailClassImplementation(
     }
 
     private suspend fun originalOnDisk(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         filePath: String,
     ): Boolean {
         if (fileDatabase.fileSize(filePath) != null) return true
-        val resolver = executionContext.context.onDemandResolution() ?: return false
+        val resolver = sessionContext.context.onDemandResolution() ?: return false
         try {
             resolver.resolve(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 entityId = dataId,
                 propertyId = File.Data.id,
                 params = null,
@@ -316,8 +316,8 @@ internal class EnsureThumbnailClassImplementation(
         const val MAX_ORIGINAL_BYTES_FOR_A_VIEW_MINT: Long = 64L * 1024 * 1024
     }
 
-    private fun hasRoomFor(executionContext: ExecutionContext, rung: ThumbnailClass.Still): Boolean = try {
-        storageCapacityHolder.ensureWithinQuota(executionContext, rung.maxBytes.toLong())
+    private fun hasRoomFor(sessionContext: SessionContext, rung: ThumbnailClass.Still): Boolean = try {
+        storageCapacityHolder.ensureWithinQuota(sessionContext, rung.maxBytes.toLong())
         true
     } catch (e: CancellationException) {
         throw e

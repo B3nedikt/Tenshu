@@ -38,7 +38,7 @@ class AskMiaRoutineTest {
         enabled: Boolean = true,
         state: String = Routine.STATE_ACTIVE,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Routine.create(
                 context = tContext,
                 routineId = id,

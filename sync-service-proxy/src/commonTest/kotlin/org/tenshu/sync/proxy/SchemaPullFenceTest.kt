@@ -12,7 +12,7 @@ import org.tenshu.core.common.impl.CompositeDto
 import org.tenshu.core.common.module.composite
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.trait
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.StringDataIdProviderImpl
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -99,7 +99,7 @@ private fun TestProxy.seedEpoch(
     coreVersion: Int = TENSHU_STORAGE_FORMAT_VERSION,
     realmId: String? = null,
 ) {
-    executionContext.database.saveData(
+    sessionContext.database.saveData(
         RealmSchemaEpoch.create(
             context = tContext,
             epochId = RealmRegistry.epochKeyFor(realmId),
@@ -114,7 +114,7 @@ private fun TestProxy.seedEpoch(
     )
 }
 
-private fun TestProxy.fenceStatus(): SchemaFenceStatus? = executionContext.database.getData(
+private fun TestProxy.fenceStatus(): SchemaFenceStatus? = sessionContext.database.getData(
     DataId.StringDataId.create(
         context = tContext,
         type = SchemaFenceStatus.ID,
@@ -142,7 +142,7 @@ class SchemaPullFenceTest {
     @Test
     fun noEpochRow_notFenced() {
         val proxy = proxy()
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         assertFalse(
             fence.evaluate(),
@@ -157,7 +157,7 @@ class SchemaPullFenceTest {
     fun epochAheadForKnownService_fencesAndNamesIt() {
         val proxy = proxy()
         proxy.seedEpoch(mapOf(FENCE_SERVICE_ID to FENCE_SERVICE_VERSION + 1))
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         assertTrue(fence.evaluate(), "the realm has emitted a version this device cannot parse")
         val status = assertNotNull(proxy.fenceStatus())
@@ -173,7 +173,7 @@ class SchemaPullFenceTest {
     fun epochEqualToThisDevice_notFenced() {
         val proxy = proxy()
         proxy.seedEpoch(mapOf(FENCE_SERVICE_ID to FENCE_SERVICE_VERSION))
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         assertFalse(fence.evaluate(), "equal is current, not behind — the fence is exclusive")
         assertFalse(assertNotNull(proxy.fenceStatus()).fenced.get())
@@ -183,7 +183,7 @@ class SchemaPullFenceTest {
     fun epochBehindThisDevice_notFenced() {
         val proxy = proxy()
         proxy.seedEpoch(mapOf(FENCE_SERVICE_ID to FENCE_SERVICE_VERSION - 1))
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         assertFalse(
             fence.evaluate(),
@@ -202,7 +202,7 @@ class SchemaPullFenceTest {
     fun epochAheadForUnknownService_notFenced() {
         val proxy = proxy()
         proxy.seedEpoch(mapOf(UNKNOWN_SERVICE_ID to 99))
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         assertFalse(
             fence.evaluate(),
@@ -224,7 +224,7 @@ class SchemaPullFenceTest {
             services = emptyMap(),
             coreVersion = TENSHU_STORAGE_FORMAT_VERSION + 5,
         )
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         assertTrue(
             fence.evaluate(),
@@ -248,7 +248,7 @@ class SchemaPullFenceTest {
         )
 
         assertTrue(
-            SchemaPullFence(proxy.executionContext).evaluate(),
+            SchemaPullFence(proxy.sessionContext).evaluate(),
             "core is the global store/wire floor — a rise means the shared primitives moved, " +
                 "which no per-service entry can describe",
         )
@@ -259,14 +259,14 @@ class SchemaPullFenceTest {
         val proxy = proxy()
         proxy.seedEpoch(services = emptyMap(), coreVersion = TENSHU_STORAGE_FORMAT_VERSION)
         assertFalse(
-            SchemaPullFence(proxy.executionContext).evaluate(),
+            SchemaPullFence(proxy.sessionContext).evaluate(),
             "equal is current — the fence is exclusive, exactly as it is per service",
         )
 
         val older = proxy()
         older.seedEpoch(services = emptyMap(), coreVersion = TENSHU_STORAGE_FORMAT_VERSION - 1)
         assertFalse(
-            SchemaPullFence(older.executionContext).evaluate(),
+            SchemaPullFence(older.sessionContext).evaluate(),
             "new code reads old formats (§3's asymmetric contract) — being AHEAD never fences",
         )
     }
@@ -280,7 +280,7 @@ class SchemaPullFenceTest {
     fun statusIsWrittenOnlyOnTransition() {
         val proxy = proxy()
         proxy.seedEpoch(mapOf(FENCE_SERVICE_ID to FENCE_SERVICE_VERSION + 1))
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         fence.evaluate()
         assertEquals(1, fence.statusWrites, "the first evaluation publishes the verdict")
@@ -306,7 +306,7 @@ class SchemaPullFenceTest {
 
     /** A shared realm registered on this device, by ownerId. */
     private fun sharedFence(proxy: TestProxy, vararg realmIds: String) =
-        SchemaPullFence(proxy.executionContext, sharedRealmIds = { realmIds.toList() })
+        SchemaPullFence(proxy.sessionContext, sharedRealmIds = { realmIds.toList() })
 
     /**
      * The gap this closes. A shared realm whose owner writes at a version this device
@@ -395,7 +395,7 @@ class SchemaPullFenceTest {
         val proxy = proxy()
         proxy.seedEpoch(mapOf(FENCE_SERVICE_ID to FENCE_SERVICE_VERSION + 1))
         val seen = mutableListOf<List<String>>()
-        val fence = SchemaPullFence(proxy.executionContext, onVerdictChanged = { seen += it })
+        val fence = SchemaPullFence(proxy.sessionContext, onVerdictChanged = { seen += it })
 
         repeat(3) { fence.evaluate() }
         assertEquals(listOf(listOf(FENCE_SERVICE_ID)), seen, "engaged once, not once per tick")
@@ -420,7 +420,7 @@ class SchemaPullFenceTest {
             "before the first evaluation the fence is unknown, never clear (skew-surface §7 Q3)",
         )
 
-        SchemaPullFence(proxy.executionContext, onVerdictChanged = holder::onSchemaFence).evaluate()
+        SchemaPullFence(proxy.sessionContext, onVerdictChanged = holder::onSchemaFence).evaluate()
         assertEquals(listOf(FENCE_SERVICE_ID), holder.observeSchemaFence().value)
     }
 
@@ -429,7 +429,7 @@ class SchemaPullFenceTest {
     fun withNoSharedRealms_behaviourIsUnchanged() {
         val proxy = proxy()
         proxy.seedEpoch(mapOf(FENCE_SERVICE_ID to FENCE_SERVICE_VERSION + 1))
-        val fence = SchemaPullFence(proxy.executionContext)
+        val fence = SchemaPullFence(proxy.sessionContext)
 
         assertTrue(fence.evaluate())
         assertFalse(fence.isFenced("anything"), "nothing was evaluated, so nothing is fenced")
@@ -442,7 +442,7 @@ class SchemaPullFenceTest {
         // The epoch's shape is frozen, so unreadable bytes mean a corrupted row, not a
         // skew — the same "treat as absent" rule `RealmSchemaEpochWriter` applies, so a
         // corrupt row can neither fence the device nor block its own overwrite.
-        proxy.executionContext.database.saveData(
+        proxy.sessionContext.database.saveData(
             RealmSchemaEpoch.create(
                 context = proxy.tContext,
                 versionsBytes = byteArrayOf(9, 9, 9, 9),
@@ -450,7 +450,7 @@ class SchemaPullFenceTest {
         )
 
         assertFalse(
-            SchemaPullFence(proxy.executionContext).evaluate(),
+            SchemaPullFence(proxy.sessionContext).evaluate(),
             "a corrupt epoch row must not fence the device",
         )
     }
@@ -501,7 +501,7 @@ class SchemaPullFenceSchedulerTest {
         val pulls = intArrayOf(0)
         proxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -514,7 +514,7 @@ class SchemaPullFenceSchedulerTest {
         }
         proxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -523,7 +523,7 @@ class SchemaPullFenceSchedulerTest {
                 pulls[0]++
                 @Suppress("UNCHECKED_CAST")
                 return ChangesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     blocks = emptyList(),
                     peerTips = emptyList(),
                     nextCursor = relayCursor,
@@ -532,7 +532,7 @@ class SchemaPullFenceSchedulerTest {
         }
         proxy.additionalImplementations[GetTombstones.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -540,7 +540,7 @@ class SchemaPullFenceSchedulerTest {
             ): T {
                 @Suppress("UNCHECKED_CAST")
                 return TombstonesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     tombstones = emptyList(),
                     nextCursor = relayCursor,
                 ) as T
@@ -554,7 +554,7 @@ class SchemaPullFenceSchedulerTest {
             context = proxy.tContext,
         )
         syncManager.initialize("mock phrase")
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             syncGate = SyncGate { true },
@@ -578,7 +578,7 @@ class SchemaPullFenceSchedulerTest {
 
     /** A Syncable write of the KNOWN service's type → one pending outbound block. */
     private suspend fun Fixture.enqueueOutboundBlock() {
-        proxy.executionContext.saveData(thing(proxy.tContext, "t1"))
+        proxy.sessionContext.saveData(thing(proxy.tContext, "t1"))
         syncObserver.awaitEmitIdle()
         syncObserver.awaitEmitIdle() // the epoch row's own re-entrant save, if any
     }
@@ -702,7 +702,7 @@ class SchemaPullFenceSchedulerTest {
     fun fencedRealm_drainsAnEntityBacklog() = runTest {
         val f = fixture(mapOf(FENCE_SERVICE_ID to FENCE_SERVICE_VERSION + 1))
         try {
-            f.proxy.executionContext.saveData(
+            f.proxy.sessionContext.saveData(
                 Entity.create<SyntheticTestData>(
                     context = f.proxy.tContext,
                     composite = SyntheticTestData.Factory.create(

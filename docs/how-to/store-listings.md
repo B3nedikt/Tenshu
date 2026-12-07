@@ -489,7 +489,10 @@ locale too (`taglines`).
   - `"manifest": [keys]` — published Android captures (§8 of `store-screenshots.md`), fetched from R2
     and verified by sha256, as the App Store's are. Control and Drive use the dev-lab walk's
     `android/phone/en/…`; Photos the landing set's `android/phonelanding/en/…` (stock photos).
-  - `"local": "build/store/play-captures/<app>"` — the other seven, captured by hand on the emulator
+    Calendar, Contacts and Fit name their published `android/phone/en/…` captures since 2026-12-07;
+    ⚠ those are not the pictures first uploaded to Play from the local folder, so the next listing
+    push replaces the live English set.
+  - `"local": "build/store/play-captures/<app>"` — Maps only now, captured by hand on the emulator
     for the first listing (a fresh realm, no plan, data typed in where it was cheap). **They are not in
     R2 and not reproducible from a clone**: a fresh checkout has no such folder, and assembling then
     warns and sends no screenshots — and the push then leaves the live ones alone, because only image

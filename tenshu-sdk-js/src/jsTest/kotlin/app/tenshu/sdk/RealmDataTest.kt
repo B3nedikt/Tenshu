@@ -10,7 +10,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Track B Phase B3 (`docs/proposals/core-realm-data.md` §4 Phase 3): the JS SDK surfaces the
+ * Phase 3 of `docs/proposals/core-realm-data.md` (§4): the JS SDK surfaces the
  * `RealmData` marker enumeration so the web Control Data section can walk it generically. File
  * is the only v1 declarer; Folder inherits the marker but folds into File (§2.4).
  */

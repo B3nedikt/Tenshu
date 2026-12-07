@@ -3,7 +3,7 @@ package app.tenshu.control.di
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.common.app.PrimaryHandler
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.preference.RealmSetting
@@ -25,7 +25,7 @@ import org.tenshu.preference.StringAdapter
  * order, never a refusal. A user who has never expressed a choice must get the default behaviour,
  * not none.
  */
-internal fun ExecutionContext.preferredHandlerFor(type: String): String? =
+internal fun SessionContext.preferredHandlerFor(type: String): String? =
     StringAdapter.fromData(readRealmSettingValue(PrimaryHandler.preferenceId(type)))
         ?.takeIf { it.isNotEmpty() }
 
@@ -36,7 +36,7 @@ internal fun ExecutionContext.preferredHandlerFor(type: String): String? =
  * modules do not depend on each other, and hoisting it into `:preference-service` would make that
  * module depend on `:core-common`'s proxy surface for the sake of eight lines.
  */
-private fun ExecutionContext.readRealmSettingValue(preferenceId: String): Data? {
+private fun SessionContext.readRealmSettingValue(preferenceId: String): Data? {
     val dataId = DataId.StringDataId.create(
         context = context,
         type = RealmSetting.ID,

@@ -79,7 +79,7 @@ fun createCalendarProxy(
         // not wire. Tests drive `deliverDueReminders()` directly, which is the
         // half that can be checked here anyway — the arming half is
         // `AlarmManager`, and no test process can see it.
-        it.executionContext.initCalendarService()
+        it.sessionContext.initCalendarService()
     }
 
 /** The `TenshuEnvironment` a test drives the SDK chain through. */
@@ -101,27 +101,27 @@ fun environmentFor(proxy: TestProxy): TenshuEnvironment {
  * write-path one (or the reverse).
  */
 fun TestProxy.event(eventId: String): Event? =
-    executionContext.database.getData(
+    sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Event.ID,
             keyValue = eventId,
         )
     ) as? Event
 
 fun TestProxy.calendarRow(calendarId: String): Calendar? =
-    executionContext.database.getData(
+    sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Calendar.ID,
             keyValue = calendarId,
         )
     ) as? Calendar
 
 fun TestProxy.override(eventId: String, recurrenceId: String): EventOverride? =
-    executionContext.database.getData(
+    sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = EventOverride.ID,
             keyValue = EventOverride.keyOf(eventId, recurrenceId),
         )

@@ -51,12 +51,12 @@ class FileNameSearchIntegrationTest {
         //   /Reports/archive  (name "archive"  — path contains "Reports", name does NOT)
         //   /notes            (name "notes"    — no match)
         val createFolder = CreateFolderImplementation()
-        createFolder.createFolder(proxy.executionContext, "/Reports")
-        createFolder.createFolder(proxy.executionContext, "/Reports/archive")
-        createFolder.createFolder(proxy.executionContext, "/notes")
+        createFolder.createFolder(proxy.sessionContext, "/Reports")
+        createFolder.createFolder(proxy.sessionContext, "/Reports/archive")
+        createFolder.createFolder(proxy.sessionContext, "/notes")
 
         @Suppress("UNCHECKED_CAST")
-        val rootFolder = proxy.executionContext.resolveServiceData(
+        val rootFolder = proxy.sessionContext.resolveServiceData(
             service = ServiceTypeReferenceDto(FileService.Relations.DEFAULT_FILE_SYSTEM),
             ref = EntityReferenceDto(FileSystem.Relations.ROOT)
         ) as Entity<Folder>
@@ -65,13 +65,13 @@ class FileNameSearchIntegrationTest {
             arrayId = DataId.EntityFieldDataId.create(
                 context = proxy.tContext,
                 type = TList.ID,
-                parentEntity = proxy.executionContext.getDataId(rootFolder) as DataId.EntityDataId,
+                parentEntity = proxy.sessionContext.getDataId(rootFolder) as DataId.EntityDataId,
                 fieldRef = Folder.Fields.FILES
             ),
             isEntity = false,
             elementSchemaId = File.ID
         )
-        val files = proxy.executionContext.getArrayData(arrayRef)!!.toList().toTList(proxy.tContext)
+        val files = proxy.sessionContext.getArrayData(arrayRef)!!.toList().toTList(proxy.tContext)
 
         val chain = LocalRequestChain(proxy.localTaskExecutor, proxy.tContext).addArray(files)
         val list = proxy.tContext.roProvider().createRequestObject<TList<File>>(

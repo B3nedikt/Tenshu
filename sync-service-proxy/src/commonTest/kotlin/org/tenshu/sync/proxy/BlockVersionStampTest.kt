@@ -49,7 +49,7 @@ class BlockVersionStampTest {
 
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto
         )
@@ -61,7 +61,7 @@ class BlockVersionStampTest {
             properties = emptyMap()
         )
         testProxy.database.saveData(initial)
-        localDataId = testProxy.executionContext.getDataId(initial)!!
+        localDataId = testProxy.sessionContext.getDataId(initial)!!
     }
 
     /** Serialized (unsealed) `DataBlockPayload` carrying value [value] for the seeded row. */

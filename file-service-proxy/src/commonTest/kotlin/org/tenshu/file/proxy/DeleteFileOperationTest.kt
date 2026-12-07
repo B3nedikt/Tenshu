@@ -31,7 +31,7 @@ class DeleteFileOperationTest {
     @Test
     fun `deleting a folder emits a folder notification and deleting a file a file one`() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val ctx = testProxy.executionContext
+        val ctx = testProxy.sessionContext
         ctx.executeAsync<Data>(
             operationId = CreateFolder.ID, caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/Taxes".toTString()),
@@ -79,7 +79,7 @@ class DeleteFileOperationTest {
         val path = "/test_folder"
 
         // 1. Create folder
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString())
@@ -93,7 +93,7 @@ class DeleteFileOperationTest {
         assertNotNull(testProxy.database.getData(dataId), "Folder should exist after creation")
 
         // 2. Delete folder
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to path.toTString())
@@ -106,7 +106,7 @@ class DeleteFileOperationTest {
         )
 
         // 4. Create folder again with same name
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString())
@@ -120,13 +120,13 @@ class DeleteFileOperationTest {
         val filePath = "/parent/file.txt"
 
         // 1. Create folder and file
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to folderPath.toTString())
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -151,7 +151,7 @@ class DeleteFileOperationTest {
         assertNotNull(testProxy.database.getData(fileId), "File should exist")
 
         // 2. Delete parent folder
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to folderPath.toTString())
@@ -186,12 +186,12 @@ class DeleteFileOperationTest {
         val firstFilePath = "$folderPath/$firstFile"
         val secondFilePath = "$folderPath/$secondFile"
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to folderPath.toTString())
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -200,7 +200,7 @@ class DeleteFileOperationTest {
                 UploadFile.Params.DATA to byteArrayOf(1).toTByteArray(testProxy.tContext)
             )
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -210,7 +210,7 @@ class DeleteFileOperationTest {
             )
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to folderPath.toTString())
@@ -238,13 +238,13 @@ class DeleteFileOperationTest {
             "second child row should be gone — sibling ghost is the actual user symptom"
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to folderPath.toTString())
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -254,7 +254,7 @@ class DeleteFileOperationTest {
             )
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -283,7 +283,7 @@ class DeleteFileOperationTest {
         val deepFile = "/root/sub/deep/leaf.txt"
 
         for (folder in listOf(root, sub, deep)) {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = CreateFolder.ID,
                 caller = null,
                 params = mapOf(CreateFolder.Params.PATH to folder.toTString())
@@ -294,7 +294,7 @@ class DeleteFileOperationTest {
             sub to "mid.txt",
             deep to "leaf.txt"
         )) {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = UploadFile.ID,
                 caller = null,
                 params = mapOf(
@@ -313,7 +313,7 @@ class DeleteFileOperationTest {
 
         assertNotNull(testProxy.database.getData(id(deepFile)), "deep file should be seeded")
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to root.toTString())
@@ -328,7 +328,7 @@ class DeleteFileOperationTest {
 
         // And the full nested structure must be uploadable again.
         for (folder in listOf(root, sub, deep)) {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = CreateFolder.ID,
                 caller = null,
                 params = mapOf(CreateFolder.Params.PATH to folder.toTString())
@@ -339,7 +339,7 @@ class DeleteFileOperationTest {
             sub to "mid.txt",
             deep to "leaf.txt"
         )) {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = UploadFile.ID,
                 caller = null,
                 params = mapOf(

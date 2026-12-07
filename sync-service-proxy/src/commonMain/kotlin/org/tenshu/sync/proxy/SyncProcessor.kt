@@ -6,7 +6,7 @@ import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.sync.common.keyScopedManifestRefOf
 import org.tenshu.sync.common.manifestKeyTag
 import org.tenshu.core.common.proxy.RefusedFilePathException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.schema.migration.PayloadUpcaster
 import org.tenshu.core.common.util.HLCManager
@@ -67,7 +67,7 @@ internal const val RETIRED_KEY_SKEW_MS: Long = 5 * 60 * 1000L
  * [resolveConflictAndSave] before the merger runs.
  */
 class SyncProcessor(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val mergerRegistry: SemanticMergerRegistry = SemanticMergerRegistry(),
@@ -87,7 +87,7 @@ class SyncProcessor(
      */
     private val wireIdResolver: WireIdResolver,
     private val tombstoneRegistry: TombstoneRegistry = TombstoneRegistry(
-        executionContext,
+        sessionContext,
         // ⚠⚠ The default registry MUST name entities the way this processor does. Building one
         // without a naming is what let an index and its reader disagree, and the failure was
         // resurrection rather than an assertion.
@@ -163,7 +163,7 @@ class SyncProcessor(
         require((realmKeys == null) == (realmId == null)) { "A shared-realm processor needs both its keys and its id" }
     }
 
-    private val writeBoundary: RealmWriteBoundary? = realmId?.let { RealmWriteBoundary(it, executionContext) }
+    private val writeBoundary: RealmWriteBoundary? = realmId?.let { RealmWriteBoundary(it, sessionContext) }
 
     /**
      * The tombstones and reap points this processor records, read by `SliceSnapshotReader` so a slice
@@ -179,8 +179,8 @@ class SyncProcessor(
      */
     private val wireIds = wireIdResolver
     private val parser = BinaryParser(
-        executionContext.schemaProvider,
-        executionContext.context.dataFactory()
+        sessionContext.schemaProvider,
+        sessionContext.context.dataFactory()
     )
 
     /**
@@ -199,11 +199,11 @@ class SyncProcessor(
      * the realm is enabled, when nothing decrypts anyway.
      */
     private val payloadUpcaster: PayloadUpcaster? by lazy {
-        val schemas = executionContext.schemaProvider as? SchemaRegistry ?: return@lazy null
+        val schemas = sessionContext.schemaProvider as? SchemaRegistry ?: return@lazy null
         if (schemas.schemaMigrations().isEmpty()) return@lazy null
         PayloadUpcaster(
             live = schemas,
-            context = executionContext.context,
+            context = sessionContext.context,
             deviceIdProvider = { syncManager.currentRealmContext()?.deviceId ?: "" },
         )
     }
@@ -216,7 +216,7 @@ class SyncProcessor(
      * advanced with, so it costs no wire field and no extra read.
      */
     private val lastSeenRecorder = DeviceLastSeenRecorder(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         ownDeviceId = { syncManager.currentRealmContext()?.deviceId ?: "" },
     )
 
@@ -276,7 +276,7 @@ class SyncProcessor(
      * ⚠⚠ Why slices: run inside the tombstone's transaction, a folder's whole subtree went at once. A
      * pulled tombstone for a big `/Backup` folder ran past the iOS replica's `HOLD_MAX`, the store
      * fenced, and the next pull re-served the same tombstone and fenced it again, for good. Both outcomes
-     * are sliced: a delete drains its cascade first ([ExecutionContext.drainDeleteCascade]), and a
+     * are sliced: a delete drains its cascade first ([SessionContext.drainDeleteCascade]), and a
      * tombstone that lost to a newer re-create reaps the old members slice by slice
      * ([reapSupersededMembers]).
      *
@@ -286,20 +286,20 @@ class SyncProcessor(
      * is served again.
      */
     private fun applyVerifiedDeleteBlock(block: DeleteBlock) {
-        val (target, deletes) = executionContext.database.transaction { recordAndDecide(block) } ?: return
+        val (target, deletes) = sessionContext.database.transaction { recordAndDecide(block) } ?: return
         if (!deletes) {
             reapSupersededMembers(target, block.hlc)
             return
         }
-        executionContext.drainDeleteCascade(target, origin = WriteOrigin.SYNC_INGEST)
-        val lost = executionContext.database.transaction {
+        sessionContext.drainDeleteCascade(target, origin = WriteOrigin.SYNC_INGEST)
+        val lost = sessionContext.database.transaction {
             // ⚠ Re-decided: a local write may have landed between the slices, and the guard is "newer
             // than the entity's last write of ANY origin" at the moment of the delete. If it now loses,
             // the slices already reaped by the reaper's rule, which reaps a member with no version where
             // `reapSupersededMembers` would keep it. That is the outcome of the tombstone arriving first,
             // which ingest already allows; it is not the outcome of the write arriving first.
             if (supersedes(target, block)) {
-                executionContext.deleteData(target, origin = WriteOrigin.SYNC_INGEST)
+                sessionContext.deleteData(target, origin = WriteOrigin.SYNC_INGEST)
                 false
             } else {
                 true
@@ -341,7 +341,7 @@ class SyncProcessor(
      * nothing can be matched against it.
      */
     private fun structuralRootWireName(): String? = wireIds.ofOrNull(
-        StringDataId.create(executionContext.context, org.tenshu.core.file.File.ID, org.tenshu.core.file.ROOT_PATH)
+        StringDataId.create(sessionContext.context, org.tenshu.core.file.File.ID, org.tenshu.core.file.ROOT_PATH)
     )
 
     /** Whether [block] is newer than [dataId]'s last write of any origin, so it deletes it. */
@@ -376,11 +376,11 @@ class SyncProcessor(
         // tombstone for it deletes.
         val idHashString = wireIds.of(dataId)
         val metadataId = StringDataId.create(
-            executionContext.context,
+            sessionContext.context,
             SyncMetadata.ID,
             idHashString
         )
-        val ingestedHlc = (executionContext.database.getData(metadataId) as? SyncMetadata)?.hlc
+        val ingestedHlc = (sessionContext.database.getData(metadataId) as? SyncMetadata)?.hlc
         val localHlc = tombstoneRegistry.localWriteHlc(idHashString)
         val existingHlc = when {
             ingestedHlc == null -> localHlc
@@ -421,12 +421,12 @@ class SyncProcessor(
     }
 
     private fun containerOf(element: Data, typeId: String): DataId.EntityDataId? {
-        val schema = executionContext.schemaProvider.getSchema(typeId) ?: return null
-        return executionContext.relationRegistry.specs.firstNotNullOfOrNull { spec ->
+        val schema = sessionContext.schemaProvider.getSchema(typeId) ?: return null
+        return sessionContext.relationRegistry.specs.firstNotNullOfOrNull { spec ->
             val scope = spec.scope as? org.tenshu.core.common.relation.RelationScope.EntityField
                 ?: return@firstNotNullOfOrNull null
             if (!schema.isSubtypeOf(spec.elementTypeId)) return@firstNotNullOfOrNull null
-            runCatching { scope.parentOf(executionContext, element) }.getOrNull()
+            runCatching { scope.parentOf(sessionContext, element) }.getOrNull()
         }
     }
 
@@ -454,18 +454,18 @@ class SyncProcessor(
             // old members listed for good.
             if (++slices > MAX_REAP_SLICES) {
                 println("WARN SyncProcessor: superseded reap of $dataId passed $MAX_REAP_SLICES slices; reaping it whole")
-                executionContext.database.transaction {
-                    val row = executionContext.database.getData(dataId, asEntity = true) ?: return@transaction
+                sessionContext.database.transaction {
+                    val row = sessionContext.database.getData(dataId, asEntity = true) ?: return@transaction
                     val typeId = if (row is Entity<*>) row.type.get() else row.id
-                    mergerRegistry.getMerger(typeId)?.reapMembersDeletedAt(executionContext, row, point, tombstoneRegistry)
+                    mergerRegistry.getMerger(typeId)?.reapMembersDeletedAt(sessionContext, row, point, tombstoneRegistry)
                 }
                 return
             }
-            cursor = executionContext.database.transaction {
-                val row = executionContext.database.getData(dataId, asEntity = true) ?: return@transaction null
+            cursor = sessionContext.database.transaction {
+                val row = sessionContext.database.getData(dataId, asEntity = true) ?: return@transaction null
                 val typeId = if (row is Entity<*>) row.type.get() else row.id
                 mergerRegistry.getMerger(typeId)?.reapMembersDeletedAtSlice(
-                    executionContext, row, point, tombstoneRegistry, DELETE_CASCADE_SLICE_ROWS, cursor,
+                    sessionContext, row, point, tombstoneRegistry, DELETE_CASCADE_SLICE_ROWS, cursor,
                 )
             }
         } while (cursor != null)
@@ -746,7 +746,7 @@ class SyncProcessor(
         val manifest = (lookup as? ManifestLookup.Opened)?.manifest ?: return
         if (writeBoundary?.admitsManifest(entityId, manifest.propertyId.get()) == false) return
         applier.apply(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             manifest = manifest,
             targetEntityHash = wireIds.of(entityId),
             tombstoneRegistry = tombstoneRegistry,
@@ -891,7 +891,7 @@ class SyncProcessor(
                     if (!writeBoundary.admitsManifest(target, payload.propertyId.get())) return
                 }
                 applier.apply(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     manifest = payload,
                     targetEntityHash = targetEntityHash,
                     tombstoneRegistry = tombstoneRegistry
@@ -973,14 +973,14 @@ class SyncProcessor(
         // saved entity, so by the time an OnDemand-fetched property block
         // arrives, the parent entity has already been ingested in this
         // same `processSyncBlock` loop and the lookup succeeds.
-        val writer = executionContext.context.externalPropertyWriter()
+        val writer = sessionContext.context.externalPropertyWriter()
         if (writer != null && writer.supports(propertyId)) {
             val dataId = tombstoneRegistry.resolveDataId(targetEntityHash) ?: return
             // ⚠ Dropped rather than raised: this runs inside a page, so a throw would stop the cursor
             // and re-pull the same page on every tick. Any other failure still propagates and retries.
             try {
                 writer.write(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     targetEntityId = dataId,
                     propertyId = propertyId,
                     value = propertyData
@@ -993,9 +993,9 @@ class SyncProcessor(
             // can short-circuit on HLC if needed. Keyed by
             // "entityHash/propertyId" — distinct from the entity-level
             // metadata so a property write doesn't shadow an entity update.
-            executionContext.saveData(
+            sessionContext.saveData(
                 SyncMetadata.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     hlc = hlc,
                     targetDataIdHash = "$targetEntityHash/$propertyId",
                     isConflicted = false
@@ -1020,7 +1020,7 @@ class SyncProcessor(
      * the user's delete runs on the request's; evaluating the tombstone unlocked lets this
      * pass the gate (no tombstone yet), the delete then remove the row and stamp it, and
      * this re-save it afterwards — the deleted entity comes back, and the next write at
-     * that key fails with `AlreadyExistsError`. `ExecutionContext.deleteData` holds the same
+     * that key fails with `AlreadyExistsError`. `SessionContext.deleteData` holds the same
      * lock across its own fanout, so the two orders that remain are both correct: ingest
      * fully before the delete (its save is removed by it), or fully after (the gate fires).
      */
@@ -1028,8 +1028,8 @@ class SyncProcessor(
         incomingData: Data,
         hlc: HybridLogicalClock,
         blockLabel: String
-    ): Unit = executionContext.database.transaction {
-        val dataId = executionContext.getDataId(incomingData) ?: return@transaction
+    ): Unit = sessionContext.database.transaction {
+        val dataId = sessionContext.getDataId(incomingData) ?: return@transaction
         if (writeBoundary?.admitsRow(incomingData) == false) {
             println("SyncProcessor: dropping block $blockLabel — its row is outside this shared realm")
             return@transaction
@@ -1086,13 +1086,13 @@ class SyncProcessor(
         reportUnverifiedEntitlementBlock(incomingData)
 
         val metadataId = StringDataId.create(
-            executionContext.context,
+            sessionContext.context,
             SyncMetadata.ID,
             dataIdHash.toString()
         )
 
-        val existingMetadata = executionContext.database.getData(metadataId) as? SyncMetadata
-        val existingData = executionContext.database.getData(dataId)
+        val existingMetadata = sessionContext.database.getData(metadataId) as? SyncMetadata
+        val existingData = sessionContext.database.getData(dataId)
 
         // Apply conflict resolution based on trait
         val underlyingTypeId = if (incomingData is Entity<*>) {
@@ -1100,7 +1100,7 @@ class SyncProcessor(
         } else {
             incomingData.id
         }
-        val trait = executionContext.traitResolver.getTrait<Syncable>(underlyingTypeId, Syncable.ID)
+        val trait = sessionContext.traitResolver.getTrait<Syncable>(underlyingTypeId, Syncable.ID)
         val strategy = trait?.conflictStrategy ?: ConflictStrategy.LastWriterWins
 
         // ⚠⚠ What "newer" is measured against. `SyncMetadata` records only the last INGESTED write, so
@@ -1138,21 +1138,21 @@ class SyncProcessor(
                     // order, since a tick applies every block before any tombstone.
                     val resolved =
                         if (existingData != null) mergeData(existingData, incomingData) else incomingData
-                    executionContext.saveData(
+                    sessionContext.saveData(
                         purgeDeadMembers(resolved),
                         origin = WriteOrigin.SYNC_INGEST,
                     )
                 }
                 else -> {
                     // LWW or Manual (on newer update, we just overwrite)
-                    executionContext.saveData(incomingData, origin = WriteOrigin.SYNC_INGEST)
+                    sessionContext.saveData(incomingData, origin = WriteOrigin.SYNC_INGEST)
                 }
             }
 
             // Update sync metadata
-            executionContext.saveData(
+            sessionContext.saveData(
                 SyncMetadata.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     hlc = hlc,
                     targetDataIdHash = dataIdHash,
                     isConflicted = false
@@ -1163,9 +1163,9 @@ class SyncProcessor(
             // Incoming is older or equal
             if (strategy == ConflictStrategy.Manual) {
                 println("SyncProcessor -> MANUAL CONFLICT detected for $dataId")
-                executionContext.saveData(
+                sessionContext.saveData(
                     SyncMetadata.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         hlc = existingHlc!!, // not newer ⇒ there was an HLC to lose to
                         targetDataIdHash = dataIdHash,
                         isConflicted = true
@@ -1210,9 +1210,9 @@ class SyncProcessor(
     ) {
         if (hlc.compare(lastIngested) == 0) return
         val merger = mergerFor(existing)?.takeIf { it.mergesOlderStates } ?: return
-        val resolved = purgeDeadMembers(merger.merge(executionContext, existing, incoming))
+        val resolved = purgeDeadMembers(merger.merge(sessionContext, existing, incoming))
         if (!wouldChangeTheStoredRow(resolved)) return
-        executionContext.saveData(resolved, origin = WriteOrigin.SYNC_INGEST)
+        sessionContext.saveData(resolved, origin = WriteOrigin.SYNC_INGEST)
     }
 
     /**
@@ -1224,7 +1224,7 @@ class SyncProcessor(
      * cost of a wrong `true` is one redundant ingest write, of a wrong `false` a lost merge.
      */
     private fun wouldChangeTheStoredRow(merged: Data): Boolean =
-        runCatching { executionContext.database.wouldChange(merged) }.getOrDefault(true)
+        runCatching { sessionContext.database.wouldChange(merged) }.getOrDefault(true)
 
     /**
      * §5b R6a: drop an incoming `Device` row for a device the realm's signed records say is **removed**
@@ -1246,9 +1246,9 @@ class SyncProcessor(
         return true
     }
 
-    private val deviceRecords by lazy { DeviceRecords(executionContext, syncManager, cryptoManager) }
+    private val deviceRecords by lazy { DeviceRecords(sessionContext, syncManager, cryptoManager) }
 
-    private val membershipRecords by lazy { MembershipRecords(executionContext, cryptoManager) }
+    private val membershipRecords by lazy { MembershipRecords(sessionContext, cryptoManager) }
 
     private val membershipVerifier by lazy { org.tenshu.sync.common.Ed25519SignatureVerifier(cryptoManager::verifyEd25519) }
 
@@ -1269,7 +1269,7 @@ class SyncProcessor(
         }
         // ⚠⚠ Ordered by the owner's signed `signedAt`, not by this block's HLC: a realm-key holder can re-push an older
         // owner-signed row as a fresh block, and LWW alone would let it undo a later edit (a renamed or re-roled row).
-        val stored = executionContext.getDataId(incomingData)?.let { executionContext.database.getData(it) } as? org.tenshu.identity.Member
+        val stored = sessionContext.getDataId(incomingData)?.let { sessionContext.database.getData(it) } as? org.tenshu.identity.Member
         if (org.tenshu.sync.common.MemberRowAttestation.isOlderThanStored(member, stored, membershipVerifier)) {
             println("SyncProcessor: dropping Member block $blockLabel — older than the owner-signed row stored")
             return true
@@ -1300,15 +1300,15 @@ class SyncProcessor(
     private fun isRetiredRealmKeyMembership(incomingData: Data, blockLabel: String): Boolean {
         val membership = incomingData as? org.tenshu.identity.SharedRealmMembership ?: return false
         val realmId = membership.sharedRealmId.get()
-        val storedId = StringDataId.create(executionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId)
-        if (executionContext.database.getData(storedId) == null) return false
+        val storedId = StringDataId.create(sessionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId)
+        if (sessionContext.database.getData(storedId) == null) return false
         val keyId = sha256(membership.wrappedMasterKey.get()).toHexString()
         val retiredId = StringDataId.create(
-            executionContext.context,
+            sessionContext.context,
             org.tenshu.identity.RetainedRealmKey.ID,
             org.tenshu.identity.RetainedRealmKey.compositeKey(realmId, keyId),
         )
-        if (executionContext.database.getData(retiredId) == null) return false
+        if (sessionContext.database.getData(retiredId) == null) return false
         println("SyncProcessor: dropping SharedRealmMembership block $blockLabel — it carries a key this device retired")
         return true
     }
@@ -1391,9 +1391,9 @@ class SyncProcessor(
                 "(ownerId=${fields.ownerId}, publisher=${fields.publisherId}) — " +
                 "it will not drive storage figures; the relay re-verifies before honouring it"
         )
-        executionContext.errorEventRecorder?.record(
+        sessionContext.errorEventRecorder?.record(
             error = EntitlementUnverifiedError.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 publisherId = fields.publisherId,
             ),
             operationId = ENTITLEMENT_VERIFY_OPERATION_ID,
@@ -1414,14 +1414,14 @@ class SyncProcessor(
     private fun purgeDeadMembers(data: Data): Data {
         val typeId = if (data is Entity<*>) data.type.get() else data.id
         val merger = mergerRegistry.getMerger(typeId) ?: return data
-        return merger.purgeDeadMembers(executionContext, data) { memberId ->
+        return merger.purgeDeadMembers(sessionContext, data) { memberId ->
             tombstoneRegistry.tombstoneHlcFor(wireIds.of(memberId)) != null &&
-                executionContext.database.getData(memberId) == null
+                sessionContext.database.getData(memberId) == null
         }
     }
 
     private fun mergeData(existing: Data, incoming: Data): Data =
-        mergerFor(existing)?.merge(executionContext, existing, incoming) ?: incoming
+        mergerFor(existing)?.merge(sessionContext, existing, incoming) ?: incoming
 
     private fun mergerFor(existing: Data): SemanticMerger? =
         mergerRegistry.getMerger(if (existing is Entity<*>) existing.type.get() else existing.id)

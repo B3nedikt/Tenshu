@@ -647,10 +647,10 @@ internal class SharedReplicaBinding(
     }
 
     /**
-     * One step of a wait for the system session's mint (`ClientRegistry.systemMintWait`): see
-     * [mintWaitStep]. Before [installAtLaunch] there is no gate to reopen, so it only pauses.
+     * One step of a wait for an attempt at the proxy's initialisation (`ClientRegistry.proxyInitWait`):
+     * see [mintWaitStep]. Before [installAtLaunch] there is no gate to reopen, so it only pauses.
      */
-    fun systemMintWaitStep() = mintWaitStep(
+    fun proxyInitWaitStep() = mintWaitStep(
         isMainThread = NSThread.isMainThread,
         protect = { locked { adapter }?.lifecycle?.protectNow() ?: true },
         pause = { ms -> NSThread.sleepForTimeInterval(ms / 1000.0) },
@@ -979,12 +979,12 @@ internal fun replicaBuildOfThisBuild(): ReplicaBuild {
 }
 
 /**
- * ⚠⚠ **One step of a wait for a lock that a thread parked at the store's gate may hold** (the
- * system session's mint, `sync-runtime-process-owner.md` "As built (P2c)").
+ * ⚠⚠ **One step of a wait for a lock that a thread parked at the store's gate may hold** (an attempt
+ * at the proxy's initialisation, `core-session-proxy-context.md` SC-D6).
  *
- * A worker inside the system session's initialisation parks at the gate when the process loses
- * its protection, holding the mint. The gate is reopened by the foreground notification, which
- * is delivered on the main thread, so a main thread blocked on the mint would never reopen it.
+ * A worker inside the attempt parks at the gate when the process loses its protection, holding the
+ * attempt's lock. The gate is reopened by the foreground notification, which
+ * is delivered on the main thread, so a main thread blocked on the attempt would never reopen it.
  * The main thread's step therefore does what its own refused access does (`awaitAdmission`): it
  * asks for the implicit token, which reopens the gates, and pauses; with none to be had it
  * pauses longer and asks again. Any other thread only pauses: it may not take the token while

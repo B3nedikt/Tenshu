@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 class EvictRefusesUnsentUploadTest {
 
     private suspend fun upload(proxy: org.tenshu.core.common.TestProxy, name: String) {
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -38,7 +38,7 @@ class EvictRefusesUnsentUploadTest {
     }
 
     private suspend fun evict(proxy: org.tenshu.core.common.TestProxy, path: String) =
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = EvictFileBytes.ID,
             caller = null,
             params = mapOf(EvictFileBytes.Params.PATH to path.toTString(proxy.tContext)),

@@ -101,7 +101,7 @@ class WholeRelationReadSharedReplicaTest {
 
     /** [members] visit moments in `MOMENTS`, written in chunks so no write access nears `HOLD_MAX`. */
     private fun seeded(store: SharedReplicaStore) = createTimelineProxy(objectStore = store, lock = store.databaseLock).also { proxy ->
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         val ref = ctx.relationReference(TimelineService.Relations.MOMENTS)
         (0 until members).chunked(250).forEach { chunk ->
             ctx.database.addAllToArray(
@@ -127,7 +127,7 @@ class WholeRelationReadSharedReplicaTest {
     fun aWholeRelationReadPagesAndTheStoreKeepsServing() {
         val store = sqliteStore() // on the test's thread: `installAtLaunch` is main-only
         val proxy = seeded(store)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         val ref = ctx.relationReference(TimelineService.Relations.MOMENTS)
 
         val started = TimeSource.Monotonic.markNow()
@@ -155,7 +155,7 @@ class WholeRelationReadSharedReplicaTest {
     fun theObserverPassesBoundedReadPagesToo() {
         val store = sqliteStore()
         val proxy = seeded(store)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val newest = ctx.readOrderedWindow(
             reference = ctx.relationReference(TimelineService.Relations.MOMENTS),
@@ -178,7 +178,7 @@ class WholeRelationReadSharedReplicaTest {
     fun theSameReadInOneTransactionIsPastHoldMax() {
         val store = sqliteStore()
         val proxy = seeded(store)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         val ref = ctx.relationReference(TimelineService.Relations.MOMENTS)
 
         val started = TimeSource.Monotonic.markNow()

@@ -23,7 +23,7 @@ class RecordDailyActivityUnitTest {
     @Test
     fun recordDailyActivityRoundTrips() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val dailyActivity = DailyActivity.create(
             context = context,
@@ -74,7 +74,7 @@ class RecordDailyActivityUnitTest {
     @Test
     fun reRecordingSameDayFoldsToOneRow() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // Two records for the same day (a re-import) must fold to one row via the date key.
         testProxy.handleRequest(
@@ -115,7 +115,7 @@ class RecordDailyActivityUnitTest {
     @Test
     fun aStepsOnlyReRecordKeepsTheFieldsItsSourceCannotReport() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // A rich import (Takeout): every stat populated.
         testProxy.handleRequest(
@@ -152,7 +152,7 @@ class RecordDailyActivityUnitTest {
     @Test
     fun anAllZeroReRecordErasesNothing() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         testProxy.handleRequest(
             byteArrayOf(
@@ -183,7 +183,7 @@ class RecordDailyActivityUnitTest {
     @Test
     fun theFirstRecordForADayIsStoredVerbatim() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         testProxy.handleRequest(
             byteArrayOf(

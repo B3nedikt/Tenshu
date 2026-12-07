@@ -55,7 +55,7 @@ class MediaIndexRunnerTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -132,7 +132,7 @@ class MediaIndexRunnerTest {
          */
         var walks = 0
 
-        override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
+        override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
             names.also { walks++ }.map { name ->
                 IndexableMedia("/photos/$name") {
                     reads++
@@ -150,11 +150,11 @@ class MediaIndexRunnerTest {
         val runner = MediaIndexRunner(indexer(store), source, passScope())
         val proxy = proxy()
 
-        assertTrue(runner.start(proxy.executionContext), "the first press starts a pass")
+        assertTrue(runner.start(proxy.sessionContext), "the first press starts a pass")
         advanceUntilIdle()
         assertTrue(runner.isRunning())
 
-        assertFalse(runner.start(proxy.executionContext), "a second press must not start a second pass")
+        assertFalse(runner.start(proxy.sessionContext), "a second press must not start a second pass")
         advanceUntilIdle()
 
         gate.complete(Unit)
@@ -171,7 +171,7 @@ class MediaIndexRunnerTest {
         val runner = MediaIndexRunner(indexer(store), source, passScope())
         val proxy = proxy()
 
-        runner.start(proxy.executionContext, manual = true)
+        runner.start(proxy.sessionContext, manual = true)
         advanceUntilIdle()
         assertTrue(runner.isRunning(), "precondition: the manual pass is still in flight")
 
@@ -182,7 +182,7 @@ class MediaIndexRunnerTest {
         // Dispatched, it ran after the manual pass had already finished and started a second one,
         // which is the very thing this test exists to catch.
         val scheduled = async(start = CoroutineStart.UNDISPATCHED) {
-            runner.runToCompletion(proxy.executionContext)
+            runner.runToCompletion(proxy.sessionContext)
         }
         gate.complete(Unit)
         advanceUntilIdle()
@@ -206,7 +206,7 @@ class MediaIndexRunnerTest {
             liveness = liveness,
         )
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
         assertEquals(1, liveness.active.value, "a running pass must hold the process up")
 
@@ -236,7 +236,7 @@ class MediaIndexRunnerTest {
             liveness = liveness,
         )
 
-        val scheduled = async { runner.runToCompletion(proxy().executionContext) }
+        val scheduled = async { runner.runToCompletion(proxy().sessionContext) }
         advanceUntilIdle()
         assertEquals(1, liveness.active.value, "precondition: the scheduled pass is running")
         assertEquals(0, liveness.userStartedActive.value, "a scheduled pass must not count as user-started")
@@ -252,7 +252,7 @@ class MediaIndexRunnerTest {
             passScope(),
             liveness = liveness,
         )
-        manualRunner.start(proxy().executionContext, manual = true)
+        manualRunner.start(proxy().sessionContext, manual = true)
         advanceUntilIdle()
         assertEquals(0, liveness.userStartedActive.value, "Index now runs under its own worker, not the FGS")
         assertTrue(BackgroundLiveness.MEDIA_INDEX_PASS in liveness.activeSources.value, "and holds its own key")
@@ -265,7 +265,7 @@ class MediaIndexRunnerTest {
     fun aPassThatThrowsStillReleasesTheProcess() = runTest {
         val liveness = BackgroundLiveness()
         val exploding = object : MediaSource {
-            override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext):
+            override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext):
                 List<IndexableMedia> = error("the library walk failed")
         }
         val runner = MediaIndexRunner(
@@ -275,7 +275,7 @@ class MediaIndexRunnerTest {
             liveness = liveness,
         )
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
 
         assertEquals(0, liveness.active.value, "a thrown pass must not pin the process awake for ever")
@@ -301,7 +301,7 @@ class MediaIndexRunnerTest {
             progress = progressHolder,
         )
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
 
         // ⚠ NO `advanceUntilIdle` — that is the point. The claim is about what a subscriber sees the
         // moment the call returns, not about what becomes true eventually.
@@ -325,7 +325,7 @@ class MediaIndexRunnerTest {
             progress = progressHolder,
         )
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
 
         assertEquals(3, progressHolder.progress.value?.total)
@@ -344,7 +344,7 @@ class MediaIndexRunnerTest {
     @Test
     fun aPassThatThrowsClearsTheBar() = runTest {
         val exploding = object : MediaSource {
-            override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext):
+            override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext):
                 List<IndexableMedia> = error("the library walk failed")
         }
         val runner = MediaIndexRunner(
@@ -354,7 +354,7 @@ class MediaIndexRunnerTest {
             progress = progressHolder,
         )
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
 
         assertNull(progressHolder.progress.value, "a failed pass must not leave a bar running forever")
@@ -373,7 +373,7 @@ class MediaIndexRunnerTest {
             progress = progressHolder,
         )
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
 
         assertNull(progressHolder.progress.value)
@@ -388,12 +388,12 @@ class MediaIndexRunnerTest {
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), GatedSource(gate, listOf("a.jpg")), passScope(), progress = progressHolder)
         assertEquals(PassStanding.Idle(null), runner.standing.value)
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         assertEquals(PassStanding.Running(1, manual = true), runner.standing.value)
         runner.cancelRunningPass()
         assertEquals(PassStanding.Idle(PassEnding.Stopped(1)), runner.standing.value)
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         assertEquals(PassStanding.Running(2, manual = true), runner.standing.value)
         gate.complete(Unit)
         advanceUntilIdle()
@@ -405,10 +405,10 @@ class MediaIndexRunnerTest {
     @Test
     fun aPassThatThrowsEndsFailedWithItsNumber() = runTest {
         val exploding = object : MediaSource {
-            override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext): List<IndexableMedia> = error("walk failed")
+            override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext): List<IndexableMedia> = error("walk failed")
         }
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), exploding, passScope())
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
 
         val last = (runner.standing.value as PassStanding.Idle).last
@@ -428,9 +428,9 @@ class MediaIndexRunnerTest {
         val old = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), first, passScope(), exclusion = slot)
         val successor = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), second, passScope(), exclusion = slot)
 
-        old.start(proxy().executionContext)
+        old.start(proxy().sessionContext)
         advanceUntilIdle()
-        successor.start(proxy().executionContext)
+        successor.start(proxy().sessionContext)
         advanceUntilIdle()
         assertEquals(0, second.walks, "the successor's pass walked the library beside the old one")
 
@@ -446,7 +446,7 @@ class MediaIndexRunnerTest {
     private class UnwindingSource(private val released: CompletableDeferred<Unit>) : MediaSource {
         var walks = 0
 
-        override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext): List<IndexableMedia> {
+        override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext): List<IndexableMedia> {
             walks++
             if (walks > 1) CompletableDeferred<Unit>().await()
             return listOf(
@@ -468,7 +468,7 @@ class MediaIndexRunnerTest {
         val released = CompletableDeferred<Unit>()
         val source = UnwindingSource(released)
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), source, queuedPassScope(), progress = progressHolder)
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
         assertEquals(IndexProgressSnapshot(done = 1, total = 1), progressHolder.progress.value, "precondition: the pass is inside its first photo")
 
@@ -497,7 +497,7 @@ class MediaIndexRunnerTest {
         val released = CompletableDeferred<Unit>()
         val source = UnwindingSource(released)
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), source, queuedPassScope(), progress = progressHolder)
-        val context = proxy().executionContext
+        val context = proxy().sessionContext
         runner.start(context)
         advanceUntilIdle()
         var between: Boolean? = null
@@ -524,7 +524,7 @@ class MediaIndexRunnerTest {
         val released = CompletableDeferred<Unit>()
         val source = UnwindingSource(released)
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), source, queuedPassScope(), progress = progressHolder, exclusion = PassExclusion.shared())
-        val context = proxy().executionContext
+        val context = proxy().sessionContext
         runner.start(context)
         advanceUntilIdle()
         assertEquals(IndexProgressSnapshot(done = 1, total = 1), progressHolder.progress.value, "precondition: pass 1 is inside its first photo")
@@ -554,7 +554,7 @@ class MediaIndexRunnerTest {
         val released = CompletableDeferred<Unit>()
         var first = true
         val source = object : MediaSource {
-            override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext): List<IndexableMedia> {
+            override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext): List<IndexableMedia> {
                 // ⚠ A cancellation point: the cancelled pass stops here, before its indexer.
                 yield()
                 return listOf(IndexableMedia("/photos/a.jpg") { CompletableDeferred<Unit>().await(); ByteArray(0) })
@@ -573,7 +573,7 @@ class MediaIndexRunnerTest {
                 true
             },
         )
-        val context = proxy().executionContext
+        val context = proxy().sessionContext
         runner.start(context)
         advanceUntilIdle()
 
@@ -597,7 +597,7 @@ class MediaIndexRunnerTest {
     @Test
     fun aPassCancelledBeforeItWasDispatchedStillEndsAndClearsTheBar() = runTest {
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), GatedSource(CompletableDeferred(), listOf("a.jpg")), queuedPassScope(), progress = progressHolder)
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         // ⚠ Nothing dispatched yet: the pass body has not run.
         runner.cancelRunningPass()
         advanceUntilIdle()
@@ -623,7 +623,7 @@ class MediaIndexRunnerTest {
             liveness = liveness,
             progress = progressHolder,
         )
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         runner.cancelRunningPass()
         advanceUntilIdle()
 
@@ -639,7 +639,7 @@ class MediaIndexRunnerTest {
     fun theForegroundDriverReadsTheRealRunnersEndings() = runTest {
         val gate = CompletableDeferred<Unit>()
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), GatedSource(gate, listOf("a.jpg")), queuedPassScope(), progress = progressHolder)
-        val context = proxy().executionContext
+        val context = proxy().sessionContext
         val driver = ForegroundIndexing(
             // ⚠ Unconfined: the stop on leaving runs at once, before the queued pass is dispatched.
             scope = kotlinx.coroutines.CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job()),
@@ -685,7 +685,7 @@ class MediaIndexRunnerTest {
             source,
             queuedPassScope(),
         )
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         allowed = false
         advanceUntilIdle()
 
@@ -718,7 +718,7 @@ class MediaIndexRunnerTest {
             progress = progressHolder,
         )
 
-        val result = runner.runToCompletion(proxy().executionContext)
+        val result = runner.runToCompletion(proxy().sessionContext)
         advanceUntilIdle()
 
         assertTrue(result.deferred, "a device that is in use defers the scheduled pass")
@@ -726,7 +726,7 @@ class MediaIndexRunnerTest {
         assertFalse(runner.isRunning())
         assertNull(progressHolder.progress.value, "nothing is running, so nothing is published")
         assertTrue(
-            runner.start(proxy().executionContext),
+            runner.start(proxy().sessionContext),
             "and a press right afterwards starts a real pass rather than joining a ghost",
         )
     }
@@ -749,13 +749,13 @@ class MediaIndexRunnerTest {
         val proxy = proxy()
 
         val scheduled = async(start = CoroutineStart.UNDISPATCHED) {
-            runner.runToCompletion(proxy.executionContext)
+            runner.runToCompletion(proxy.sessionContext)
         }
         advanceUntilIdle()
         assertTrue(runner.isRunning(), "precondition: a scheduled pass holds the slot")
 
         assertTrue(
-            runner.start(proxy.executionContext, manual = true),
+            runner.start(proxy.sessionContext, manual = true),
             "a press must start its own pass rather than joining a scheduled one",
         )
         gate.complete(Unit)
@@ -779,10 +779,10 @@ class MediaIndexRunnerTest {
         )
         val proxy = proxy()
 
-        runner.start(proxy.executionContext, manual = true)
+        runner.start(proxy.sessionContext, manual = true)
         advanceUntilIdle()
         val scheduled = async(start = CoroutineStart.UNDISPATCHED) {
-            runner.runToCompletion(proxy.executionContext)
+            runner.runToCompletion(proxy.sessionContext)
         }
         gate.complete(Unit)
         advanceUntilIdle()
@@ -810,7 +810,7 @@ class MediaIndexRunnerTest {
             progress = progressHolder,
         )
 
-        runner.start(proxy().executionContext)
+        runner.start(proxy().sessionContext)
         advanceUntilIdle()
 
         // What the wipe hook does, in order.
@@ -835,7 +835,7 @@ class MediaIndexRunnerTest {
     @Test
     fun aManualPassReportsWhatItDidToItsListener() = runTest {
         val source = object : MediaSource {
-            override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext) = listOf(
+            override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext) = listOf(
                 IndexableMedia("/photos/here.jpg") { "bytes".encodeToByteArray() },
                 // ⚠ A photograph whose bytes are not on this device.
                 IndexableMedia("/photos/remote.jpg") { null },
@@ -847,7 +847,7 @@ class MediaIndexRunnerTest {
         )
         val proxy = proxy()
 
-        runner.start(proxy.executionContext, manual = true)
+        runner.start(proxy.sessionContext, manual = true)
         advanceUntilIdle()
 
         val result = reported.single()
@@ -864,7 +864,7 @@ class MediaIndexRunnerTest {
         var asked = 0
         val runner = MediaIndexRunner(indexer(store), source, passScope(), beforePass = { asked++; false })
 
-        val result = runner.runToCompletion(proxy().executionContext, manual = true)
+        val result = runner.runToCompletion(proxy().sessionContext, manual = true)
 
         assertTrue(result.deferred)
         assertEquals(1, asked)
@@ -879,8 +879,8 @@ class MediaIndexRunnerTest {
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), source, passScope(), beforePass = { asked++; true })
         val proxy = proxy()
 
-        runner.runToCompletion(proxy.executionContext, manual = true)
-        runner.runToCompletion(proxy.executionContext, manual = true)
+        runner.runToCompletion(proxy.sessionContext, manual = true)
+        runner.runToCompletion(proxy.sessionContext, manual = true)
 
         assertEquals(2, asked)
         assertEquals(2, source.walks)
@@ -905,7 +905,7 @@ class MediaIndexRunnerTest {
 
         var heldAtTheWalk = -1
         val source = object : MediaSource {
-            override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext): List<IndexableMedia> {
+            override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext): List<IndexableMedia> {
                 heldAtTheWalk = store.size()
                 return emptyList()
             }
@@ -913,7 +913,7 @@ class MediaIndexRunnerTest {
         val next = custody("v2")
         val runner = MediaIndexRunner(indexer(store), source, passScope(), beforePass = { next.open(fromPass = true) })
 
-        runner.runToCompletion(proxy().executionContext, manual = true)
+        runner.runToCompletion(proxy().sessionContext, manual = true)
 
         assertEquals(0, heldAtTheWalk, "the pass walked the library over vectors another archive made")
     }
@@ -948,7 +948,7 @@ class MediaIndexRunnerTest {
         val source = GatedSource(CompletableDeferred(Unit), listOf("a.jpg"))
         val proxy = proxy().apply { write(InferenceCapability.FACE_CLUSTERING.realmConsent, false) }
 
-        val result = refusedRunner(faces, source).runToCompletion(proxy.executionContext, manual = true)
+        val result = refusedRunner(faces, source).runToCompletion(proxy.sessionContext, manual = true)
 
         assertTrue(result.deferred)
         assertEquals(0, source.walks, "a refused pass indexed")
@@ -976,7 +976,7 @@ class MediaIndexRunnerTest {
             passScope(),
         )
 
-        runner.start(proxy.executionContext, manual = true)
+        runner.start(proxy.sessionContext, manual = true)
         advanceUntilIdle()
 
         assertEquals(0, source.walks)
@@ -992,7 +992,7 @@ class MediaIndexRunnerTest {
             write(InferenceCapability.FACE_CLUSTERING.deviceConsent, true, deviceId = thisDevice)
         }
 
-        refusedRunner(faces, source).runToCompletion(proxy.executionContext, manual = true)
+        refusedRunner(faces, source).runToCompletion(proxy.sessionContext, manual = true)
 
         assertEquals(1, faces.size(), "a closed gate is not a withdrawal")
     }
@@ -1006,7 +1006,7 @@ class MediaIndexRunnerTest {
     fun aManualPassEndsWhenItsWorkerIsStopped() = runTest {
         val gate = CompletableDeferred<Unit>()
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), GatedSource(gate, listOf("a.jpg")), passScope())
-        val worker = launch { runner.runManualToCompletion(proxy().executionContext) }
+        val worker = launch { runner.runManualToCompletion(proxy().sessionContext) }
         advanceUntilIdle()
         assertTrue(runner.isRunning(), "precondition: the manual pass is running")
 
@@ -1024,10 +1024,10 @@ class MediaIndexRunnerTest {
         val source = GatedSource(gate, listOf("a.jpg"))
         val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), source, passScope())
         val proxy = proxy()
-        val scheduled = async(start = CoroutineStart.UNDISPATCHED) { runner.runToCompletion(proxy.executionContext) }
+        val scheduled = async(start = CoroutineStart.UNDISPATCHED) { runner.runToCompletion(proxy.sessionContext) }
         advanceUntilIdle()
 
-        val manual = async { runner.runManualToCompletion(proxy.executionContext) }
+        val manual = async { runner.runManualToCompletion(proxy.sessionContext) }
         advanceUntilIdle()
         gate.complete(Unit)
         advanceUntilIdle()
@@ -1045,7 +1045,7 @@ class MediaIndexRunnerTest {
      */
     @Test
     fun everyPathEndsInItsTerminalOutcome() = runTest {
-        val context = proxy().executionContext
+        val context = proxy().sessionContext
         suspend fun MediaIndexRunner.ofItsFirstPass(): PassOutcome = assertNotNull(outcomeOf(1), "no outcome for the pass it started").await()
 
         val done = MediaIndexRunner(indexer(InMemoryEmbeddingStore()), GatedSource(CompletableDeferred(Unit), listOf("a.jpg")), passScope(), progress = progressHolder)
@@ -1086,7 +1086,7 @@ class MediaIndexRunnerTest {
         val walkThrows = MediaIndexRunner(
             indexer(InMemoryEmbeddingStore()),
             object : MediaSource {
-                override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext): List<IndexableMedia> = error("walk failed")
+                override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext): List<IndexableMedia> = error("walk failed")
             },
             passScope(),
         )
@@ -1110,7 +1110,7 @@ class MediaIndexRunnerTest {
         val read = mutableListOf<String>()
         private val names = names
 
-        override suspend fun media(executionContext: org.tenshu.core.common.proxy.ExecutionContext) =
+        override suspend fun media(sessionContext: org.tenshu.core.common.proxy.SessionContext) =
             names.mapIndexed { i, name ->
                 IndexableMedia("/photos/$name") {
                     read += name
@@ -1136,7 +1136,7 @@ class MediaIndexRunnerTest {
     private inner class Continued(val source: MediaSource, scope: CoroutineScope) {
         var scene = true
         val identifiers = mutableListOf<String>()
-        val context = proxy().executionContext
+        val context = proxy().sessionContext
         lateinit var bridge: ContinuedIndexing
         lateinit var driver: ForegroundIndexing
         val conditions = ForegroundIndexingConditions {

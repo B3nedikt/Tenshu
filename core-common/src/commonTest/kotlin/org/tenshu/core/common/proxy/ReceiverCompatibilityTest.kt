@@ -124,14 +124,14 @@ class ReceiverCompatibilityTest {
         )
         testProxy.additionalImplementations[op.id.get()] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
                 params: Map<String, Data>?,
             ): T {
                 @Suppress("UNCHECKED_CAST")
-                return "ok".toTString(executionContext.context) as T
+                return "ok".toTString(sessionContext.context) as T
             }
         }
         testProxy.schemaRegistry.registerConfig(tModule {
@@ -143,7 +143,7 @@ class ReceiverCompatibilityTest {
 
         val ex = assertFailsWith<TenshuException> {
             evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = list,
                 callstack = listOf(OperationDto(params = emptyMap(), schema = op)),
             )

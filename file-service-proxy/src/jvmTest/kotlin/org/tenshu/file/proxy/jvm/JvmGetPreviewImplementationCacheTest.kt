@@ -134,7 +134,7 @@ class JvmGetPreviewImplementationCacheTest {
         }
         val noOpFactory = OperationImplementationFactory { _ -> null }
         return (impl as SyncOperationImplementation).execute<TByteArray>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = noOpFactory,
             caller = file,

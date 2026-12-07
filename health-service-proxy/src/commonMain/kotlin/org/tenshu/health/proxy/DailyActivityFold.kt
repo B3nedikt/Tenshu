@@ -3,7 +3,7 @@ package org.tenshu.health.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.core.TContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -51,18 +51,18 @@ internal object DailyActivityFold {
      * nothing is stored for that day yet (the ordinary first-write case) or when either side is
      * unreadable — a malformed row must never be able to erase a good one.
      *
-     * Reads through [ExecutionContext.database] by the same `date`-keyed [DataId] the save will
+     * Reads through [SessionContext.database] by the same `date`-keyed [DataId] the save will
      * target, mirroring `HealthProxyInitialization`'s `upsertIfNewer` lookup.
      */
-    fun foldOntoStored(executionContext: ExecutionContext, incoming: Data): Data {
+    fun foldOntoStored(sessionContext: SessionContext, incoming: Data): Data {
         val date = statsOf(incoming)?.date ?: return incoming
         val storedId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = DailyActivity.ID,
             keyValue = date,
         )
-        val stored = executionContext.database.getData(storedId, asEntity = false) ?: return incoming
-        return fold(executionContext.context, existing = stored, incoming = incoming)
+        val stored = sessionContext.database.getData(storedId, asEntity = false) ?: return incoming
+        return fold(sessionContext.context, existing = stored, incoming = incoming)
     }
 
     /**

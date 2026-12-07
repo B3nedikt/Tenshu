@@ -9,7 +9,7 @@ import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.schema.currentVersionVector
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.entity.DataId
@@ -86,7 +86,7 @@ class SyncSchedulerGateTest {
         val pulls = intArrayOf(0)
         proxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -103,7 +103,7 @@ class SyncSchedulerGateTest {
         }
         proxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -112,7 +112,7 @@ class SyncSchedulerGateTest {
                 pulls[0]++
                 @Suppress("UNCHECKED_CAST")
                 return ChangesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     blocks = emptyList(),
                     peerTips = emptyList(),
                     nextCursor = 0L
@@ -121,7 +121,7 @@ class SyncSchedulerGateTest {
         }
         proxy.additionalImplementations[GetTombstones.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -129,7 +129,7 @@ class SyncSchedulerGateTest {
             ): T {
                 @Suppress("UNCHECKED_CAST")
                 return org.tenshu.sync.TombstonesResponse.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     tombstones = emptyList(),
                     nextCursor = 0L
                 ) as T
@@ -159,7 +159,7 @@ class SyncSchedulerGateTest {
         // `emitFileContent` no-ops and the deferral journal can never fill.
         val fileDatabase = InMemoryFileDatabase()
         val contentSink = InMemoryContentBlobStore(proxy.tContext)
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             syncGate = syncGate,
@@ -225,7 +225,7 @@ class SyncSchedulerGateTest {
      */
     private fun TestProxy.preRecordDeviceSchemaVersion(deviceId: String) {
         val registry = schemaRegistry
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceSchemaVersion.create(
                 context = tContext,
                 deviceId = deviceId,
@@ -245,7 +245,7 @@ class SyncSchedulerGateTest {
             ),
             properties = emptyMap()
         )
-        executionContext.saveData(entity)
+        sessionContext.saveData(entity)
     }
 
     // --- sync-metered-plane-split.md §3: the metered gate does not reach the metadata plane.

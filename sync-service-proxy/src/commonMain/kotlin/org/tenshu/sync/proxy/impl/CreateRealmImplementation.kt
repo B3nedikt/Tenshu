@@ -5,7 +5,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.sync.proxy.isRealmAlreadyExistsFailure
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -43,7 +43,7 @@ internal class CreateRealmImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -87,7 +87,7 @@ internal class CreateRealmImplementation(
         // Sync dashboard that shows zero devices — which masks the local state being
         // fine and confuses debugging.
         val ownDevice = org.tenshu.identity.Device.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             deviceId = deviceId,
             name = deviceName.get(),
             publicKey = deviceKeyPair.publicKey,
@@ -102,7 +102,7 @@ internal class CreateRealmImplementation(
         // save (covers both local op writes and sync-merge incoming entities). Don't
         // also call `addToArray` here — both paths writing would produce duplicate
         // entries in the relation.
-        executionContext.saveData(ownDevice)
+        sessionContext.saveData(ownDevice)
 
         // Phase 4 of `docs/proposals/core-error-channel.md`: impls return T;
         // re-throw an *attempted* relay genesis failure as a TenshuException. A skipped

@@ -48,7 +48,7 @@ class HomeDeviceRelationOrderTest {
     fun setup() {
         val registry = createCoreTestRegistry().apply { registerConfig(homeDeviceServiceCommonModule) }
         proxy = TestProxy(schemaRegistry = registry)
-        proxy.executionContext.installRelationMaintainer()
+        proxy.sessionContext.installRelationMaintainer()
     }
 
     @Test
@@ -85,7 +85,7 @@ class HomeDeviceRelationOrderTest {
     fun aReSavedDeviceStateStillReachesAReactiveReader() {
         val statesRef = relationRef(HomeDeviceService.Relations.DEVICE_STATES, DeviceState.ID)
         var notifications = 0
-        proxy.executionContext.database.setArrayListener(
+        proxy.sessionContext.database.setArrayListener(
             reference = statesRef,
             onAdded = { _, _ -> notifications++ },
             onRemoved = { _, _ -> notifications++ },
@@ -113,7 +113,7 @@ class HomeDeviceRelationOrderTest {
     // --- fixtures ---------------------------------------------------------
 
     private fun saveDevice(deviceId: String, name: String) =
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             HomeDevice.create(
                 context = proxy.tContext,
                 deviceId = deviceId,
@@ -126,7 +126,7 @@ class HomeDeviceRelationOrderTest {
         )
 
     private fun saveState(deviceId: String, online: Boolean, power: Long) =
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             DeviceState.create(
                 context = proxy.tContext,
                 deviceId = deviceId,
@@ -146,7 +146,7 @@ class HomeDeviceRelationOrderTest {
         devices().map { it.getFieldValue<TString>(HomeDevice.Fields.NAME).get() }
 
     private fun statesIn(reference: ArrayDatabaseReference): List<Entity<*>> =
-        proxy.executionContext.database.getArrayData(reference)
+        proxy.sessionContext.database.getArrayData(reference)
             ?.map { it as Entity<*> }
             ?.toList()
             ?: emptyList()

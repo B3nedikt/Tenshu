@@ -21,16 +21,16 @@ import org.tenshu.core.schema.baseSchema
  */
 internal fun recursivelyWalk(
     items: List<Data>,
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
 ): List<Data> {
     val results = mutableListOf<Data>()
     items.forEach { item ->
         results.add(item)
 
-        nestedListFieldValues(item, executionContext).forEach { fieldData ->
-            val nestedArray = executionContext.resolveList(fieldData)
+        nestedListFieldValues(item, sessionContext).forEach { fieldData ->
+            val nestedArray = sessionContext.resolveList(fieldData)
             if (nestedArray != null) {
-                results.addAll(recursivelyWalk(nestedArray.toList(), executionContext))
+                results.addAll(recursivelyWalk(nestedArray.toList(), sessionContext))
             }
         }
     }
@@ -50,11 +50,11 @@ internal fun recursivelyWalk(
  */
 internal fun nestedListFieldValues(
     item: Data,
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
 ): List<Data?> {
-    val dataId = executionContext.getDataId(item)
+    val dataId = sessionContext.getDataId(item)
     val elementToTraverse = if (dataId != null) {
-        executionContext.database.getData(
+        sessionContext.database.getData(
             dataId,
             asEntity = true,
             projection = SKELETON_PROJECTION,
@@ -65,7 +65,7 @@ internal fun nestedListFieldValues(
     elementToTraverse ?: return emptyList()
     val typeId =
         if (elementToTraverse is Entity<*>) elementToTraverse.type.get() else elementToTraverse.id
-    val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
+    val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
         ?: return emptyList()
     return collectFields(schema)
         .filter { it.type.baseSchema?.id?.get() == TList.ID }
@@ -88,8 +88,8 @@ internal fun nestedListFieldValues(
  * [nestedListFieldValues] could descend into it. Lets the fused walk skip the skeleton re-read for
  * leaf rows (every non-folder file), which [recursivelyWalk] pays for and then discards.
  */
-internal fun hasNestedListFields(typeId: String, executionContext: ExecutionContext): Boolean {
-    val schema = executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema ?: return false
+internal fun hasNestedListFields(typeId: String, sessionContext: SessionContext): Boolean {
+    val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema ?: return false
     return collectFields(schema).any { it.type.baseSchema?.id?.get() == TList.ID }
 }
 

@@ -8,7 +8,7 @@ import org.koin.dsl.module
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.common.proxy.ClientConnection
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.LocalClientConnection
@@ -70,6 +70,7 @@ import org.tenshu.sync.proxy.SyncProcessor
 import org.tenshu.file.proxy.readBackfillComplete
 import org.tenshu.file.proxy.writeBackfillComplete
 import org.tenshu.file.proxy.declarableContent
+import org.tenshu.sync.proxy.attachToSyncEngine
 import org.tenshu.sync.proxy.initSyncService
 import org.tenshu.sync.proxy.syncProxyImplementationFactory
 
@@ -90,7 +91,7 @@ import org.tenshu.sync.proxy.syncProxyImplementationFactory
  *   (the test app + the proxy live in the same JVM, in the same TestClient).
  *
  * @param deviceId becomes `platformPackageName`; must be unique per TestClient
- *                 so each client's `ClientRegistry` keys its `ExecutionContext`
+ *                 so each client's `ClientRegistry` keys its `SessionContext`
  *                 distinctly.
  * @param relayHttpClient the long-lived `testApplication.client` from
  *                 [TestSystem]; shared across all clients in the system.
@@ -294,7 +295,7 @@ fun systemTestPlatformModule(
     }
 
     // OnDemand byte-payload resolver — mirrors production's
-    // `:control-shared/.../PlatformProxyModule`. `ExecutionContext` looks
+    // `:control-shared/.../PlatformProxyModule`. `SessionContext` looks
     // this up via `context.components[OnDemandResolution.ID]` when
     // `Maybe.get()` encounters a `PendingOnDemandProperty` placeholder.
     single<org.tenshu.core.common.proxy.OnDemandResolution> {
@@ -367,8 +368,11 @@ fun systemTestPlatformModule(
         )
     }
 
-    single<ExecutionContext.() -> Unit>(named("platformProxyInitialization")) {
-        val init: ExecutionContext.() -> Unit = {
+    // The device's process work, run once per graph on the proxy caller inside the registry's
+    // `proxyInitialization` (`core-session-proxy-context.md` SC-D6), as production's
+    // `PlatformProxyModule` does. Never split into parts: every statement here is the proxy's.
+    single<SessionContext.() -> Unit>(named(PROCESS_INITIALIZATION)) {
+        val init: SessionContext.() -> Unit = {
             get<org.tenshu.sync.proxy.SharedRealmEntitlements>().bind(this)
             val syncManager = get<SyncManager>()
             val cryptoManager = get<SyncCryptoManager>()
@@ -416,9 +420,9 @@ fun systemTestPlatformModule(
                 recordSink = { signed -> get<EntitlementRecordCredentialProvider>().update(signed) },
                 // The owner-transition backstop: a joiner's entitlement arrives by sync *after* the
                 // realm is adopted, and on an otherwise idle device no incidental save would trip
-                // the observer. Production passes the proxy's scope here for the same reason (one
-                // reader per proxy and provider, `core-session-proxy-context.md` SC1b).
-                scope = get(named("clientScope")),
+                // the observer. The proxy's scope, as production (one reader per proxy and
+                // provider, `core-session-proxy-context.md` SC1b).
+                scope = proxy.scope,
             )
             // 100ms scheduler poll matches `RevokeDevicePropagationTest`'s test
             // shape — fast enough to drain block propagation inside a single
@@ -460,10 +464,10 @@ fun systemTestPlatformModule(
                 cryptoManager = cryptoManager,
                 realmRegistrar = realmRegistrar,
                 mergerRegistry = mergerRegistry,
-                // Hand the per-client `clientScope` so `TestSystem.shutdown`
-                // can cancel the scheduler loop instead of leaking it as a
-                // zombie hitting the closed Koin scope every tick.
-                coroutineScope = get(named("clientScope")),
+                // The engine runs on the proxy's scope, a child of the per-client `clientScope`, so
+                // `TestSystem.shutdown` cancelling that scope still stops the scheduler loop.
+                // The open streams of the device's sessions: the engine is on the proxy caller.
+                activeStreamCount = get<org.tenshu.core.common.proxy.ClientRegistry>().clientStreamCount,
                 pollingIntervalMs = pollingIntervalMs,
                 startBackgroundLoops = startBackgroundLoops,
                 syncProcessorHolder = processorHolder,
@@ -481,7 +485,7 @@ fun systemTestPlatformModule(
                 // `fileDatabase` the personal `FileContentManifestApplier` is built too.)
                 contentBlobStore = get(),
                 fileDatabase = get(),
-                // The describe backfill's sources — the same `ExecutionContext` extensions production
+                // The describe backfill's sources — the same `SessionContext` extensions production
                 // points at. ⚠ CR-2 B6 removed the device-side sweeps (and the candidate list and
                 // recorder) that used to ride these: content is freed only by the relay's own sweep,
                 // which `ContentSweepSystemTest` drives directly.
@@ -524,6 +528,12 @@ fun systemTestPlatformModule(
             blockEmitterHolder.fileContentEmitter = components.fileContentEmitter
             realmRegistryHolder.realmRegistry = components.realmRegistry
         }
+        init
+    }
+
+    // What is left per session: its part in the device's sync engine.
+    single<SessionContext.() -> Unit>(named("platformProxyInitialization")) {
+        val init: SessionContext.() -> Unit = { attachToSyncEngine() }
         init
     }
 
@@ -683,3 +693,9 @@ fun systemTestPlatformModule(
         factory
     }
 }
+
+/**
+ * Koin name of a system-test device's process initialisation, an `SessionContext.() -> Unit` its
+ * registry runs on the proxy caller (`SystemTestProxyModule`).
+ */
+internal const val PROCESS_INITIALIZATION = "platformProxyProcessInitialization"

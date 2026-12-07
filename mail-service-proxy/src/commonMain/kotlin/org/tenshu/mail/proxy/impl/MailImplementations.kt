@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -42,7 +42,7 @@ internal class SaveMailDraftImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -55,7 +55,7 @@ internal class SaveMailDraftImplementation(
         val threadId = (params?.get(SaveMailDraft.Params.THREAD_ID) as? TString)?.get()
 
         if (messageId.isBlank()) {
-            throw executionContext.invalid(SaveMailDraft.Params.MESSAGE_ID, InvalidParameter.Reasons.EMPTY)
+            throw sessionContext.invalid(SaveMailDraft.Params.MESSAGE_ID, InvalidParameter.Reasons.EMPTY)
         }
         // Every entry must survive the round trip, name a role this version knows, and not be a
         // FROM: the sender of a draft is this user.
@@ -63,14 +63,14 @@ internal class SaveMailDraftImplementation(
         if (MailParty.encode(recipients) != recipientsEncoded && recipientsEncoded.isNotEmpty() ||
             recipients.any { !it.isKnownRole || it.role == MailParty.Role.FROM }
         ) {
-            throw executionContext.invalid(SaveMailDraft.Params.RECIPIENTS, InvalidParameter.Reasons.BAD_FORMAT)
+            throw sessionContext.invalid(SaveMailDraft.Params.RECIPIENTS, InvalidParameter.Reasons.BAD_FORMAT)
         }
 
         val now = nowEpochMs()
-        val existing = executionContext.mailMessageById(messageId)
+        val existing = sessionContext.mailMessageById(messageId)
         if (existing != null && !existing.isUnsentDraft) {
             // Sent and received mail is never rewritten.
-            throw executionContext.invalid(SaveMailDraft.Params.MESSAGE_ID, InvalidParameter.Reasons.OUT_OF_RANGE)
+            throw sessionContext.invalid(SaveMailDraft.Params.MESSAGE_ID, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
 
         // ⚠⚠ On an edit only the content and its stamp change; every register is carried across.
@@ -84,9 +84,9 @@ internal class SaveMailDraftImplementation(
             read = true,
             readChangedAtEpochMs = now,
         )
-        executionContext.saveData(
+        sessionContext.saveData(
             MailMessage.create(
-                executionContext.context,
+                sessionContext.context,
                 base.copy(
                     parties = recipients,
                     subject = subject,
@@ -112,7 +112,7 @@ internal class MoveMailMessageImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -122,17 +122,17 @@ internal class MoveMailMessageImplementation(
         val folder = params.read<TString>(MoveMailMessage.Params.FOLDER).get()
 
         if (folder !in MailFolder.ALL) {
-            throw executionContext.invalid(MoveMailMessage.Params.FOLDER, InvalidParameter.Reasons.BAD_FORMAT)
+            throw sessionContext.invalid(MoveMailMessage.Params.FOLDER, InvalidParameter.Reasons.BAD_FORMAT)
         }
-        val existing = executionContext.requireMailMessage(messageId, MoveMailMessage.Params.MESSAGE_ID)
+        val existing = sessionContext.requireMailMessage(messageId, MoveMailMessage.Params.MESSAGE_ID)
         if (!MailFolder.isAllowed(existing.origin.get(), existing.sentAtEpochMs.get(), folder)) {
-            throw executionContext.invalid(MoveMailMessage.Params.FOLDER, InvalidParameter.Reasons.OUT_OF_RANGE)
+            throw sessionContext.invalid(MoveMailMessage.Params.FOLDER, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
         // Moving a message to where it already is changes nothing, and must not advance the stamp:
         // a no-op that outranks another device's real change would undo it.
         if (existing.folder.get() != folder) {
-            executionContext.saveData(
-                executionContext.withFolder(existing, folder = folder, nowEpochMs = nowEpochMs())
+            sessionContext.saveData(
+                sessionContext.withFolder(existing, folder = folder, nowEpochMs = nowEpochMs())
             )
         }
         return null as T
@@ -145,7 +145,7 @@ internal class SetMailMessageReadImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -154,11 +154,11 @@ internal class SetMailMessageReadImplementation(
         val messageId = params.read<TString>(SetMailMessageRead.Params.MESSAGE_ID).get()
         val read = params.read<TBoolean>(SetMailMessageRead.Params.READ).get()
 
-        val existing = executionContext.requireMailMessage(messageId, SetMailMessageRead.Params.MESSAGE_ID)
+        val existing = sessionContext.requireMailMessage(messageId, SetMailMessageRead.Params.MESSAGE_ID)
         // As for a move: opening an already-read message is not a change.
         if (existing.read.get() != read) {
-            executionContext.saveData(
-                executionContext.withRead(existing, read = read, nowEpochMs = nowEpochMs())
+            sessionContext.saveData(
+                sessionContext.withRead(existing, read = read, nowEpochMs = nowEpochMs())
             )
         }
         return null as T
@@ -179,19 +179,19 @@ internal class DeleteMailMessageImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val messageId = params.read<TString>(DeleteMailMessage.Params.MESSAGE_ID).get()
-        val dataId = executionContext.mailMessageDataId(messageId)
-        executionContext.deleteData(dataId)
+        val dataId = sessionContext.mailMessageDataId(messageId)
+        sessionContext.deleteData(dataId)
         components.tombstoneEmitter?.emit(targetEntityId = dataId, targetEntityType = MailMessage.ID)
         // ⚠ Every attachment row of every content version goes with it, each with its own
         // tombstone, and the bytes this device holds for them.
-        executionContext.removeAttachmentRowsExcept(messageId, keep = emptyList(), components)
+        sessionContext.removeAttachmentRowsExcept(messageId, keep = emptyList(), components)
         return null as T
     }
 }

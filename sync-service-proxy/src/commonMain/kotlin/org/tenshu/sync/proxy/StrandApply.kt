@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.db.DbEntryMapper
@@ -149,7 +149,7 @@ object StrandApplyTypes {
  * The stamp the test reads must be the row's *last* write. Two things settle that, both checked
  * before a page and neither needing anything of `SyncObserver` but `awaitEmitIdle`:
  *
- *  - **A save is marked from before its write until it is recorded.** `ExecutionContext.saveData`
+ *  - **A save is marked from before its write until it is recorded.** `SessionContext.saveData`
  *    writes the row, releases the lock and only then tells its observers, so for a moment the row
  *    is new and its stamp is old. [TombstoneRegistry] observes every session and marks the row in
  *    its pre-write hook ([TombstoneRegistry.saveInFlight]); the pass reads the mark in the
@@ -183,7 +183,7 @@ object StrandApplyTypes {
  * keeps out as well.
  */
 internal class StrandApply(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val tombstoneRegistry: TombstoneRegistry,
     private val wireIds: WireIdResolver,
@@ -254,12 +254,12 @@ internal class StrandApply(
     suspend fun runOnce(): Pass? {
         if (!enabled || finished) return null
         val store = objectStore ?: return null
-        val registry = executionContext.schemaProvider as? SchemaRegistry ?: return null
+        val registry = sessionContext.schemaProvider as? SchemaRegistry ?: return null
         // ⚠⚠ Before anything is read: with no realm there is no wire name, so no row could be told
         // stranded from ordinary, and a pass that moved on would walk past all of them.
         if (syncManager.currentRealmContext() == null) return null
 
-        var position = executionContext.database.transaction { store.loadStrandApplyCursor() } ?: START
+        var position = sessionContext.database.transaction { store.loadStrandApplyCursor() } ?: START
         if (position.afterHash == ObjectStore.SWEEP_COMPLETE) {
             finished = true
             return null
@@ -271,7 +271,7 @@ internal class StrandApply(
         if (!everySessionIsIdle()) return null
 
         val types = syncableTypes(registry)
-        val mapper = DbEntryMapper(executionContext.context, registry, registry, executionContext.traitResolver)
+        val mapper = DbEntryMapper(sessionContext.context, registry, registry, sessionContext.traitResolver)
         val counts = mutableMapOf<String, Counts>()
         var examined = 0
         var scans = 0
@@ -310,7 +310,7 @@ internal class StrandApply(
         // ⚠ Counted per row and not asked of the realm afterwards: it may have keys again by then.
         if (unnamed > 0) return null
 
-        executionContext.database.transaction { store.storeStrandApplyCursor(position) }
+        sessionContext.database.transaction { store.storeStrandApplyCursor(position) }
         counts.forEach { (typeId, ofType) -> totals.getOrPut(typeId) { Counts() }.add(ofType) }
         val done = position == COMPLETE
         if (done) {
@@ -334,14 +334,14 @@ internal class StrandApply(
         // ⚠⚠ One transaction for the reads AND the delete: the row, its tombstone, its ingest record
         // and its stamp are read under the lock the delete is made under, so nothing the decision
         // rested on can change before it is carried out.
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val scanned = runCatching {
                 mapper.deSerialize(row) { hash -> store.getObject(hash) ?: error("missing nested row $hash") }
             }.getOrNull()
-            val dataId = scanned?.let { executionContext.getDataId(it) } ?: return@transaction
+            val dataId = scanned?.let { sessionContext.getDataId(it) } ?: return@transaction
             // ⚠⚠ Read again, under the lock: the scan ran before it, and the scanned entry may be a
             // row that has since been deleted, or saved again.
-            if (executionContext.database.getData(dataId) == null) return@transaction
+            if (sessionContext.database.getData(dataId) == null) return@transaction
             // Append-only records are never deleted by a tombstone (`SyncProcessor.recordAndDecide`).
             val type = dataId.type.get()
             if (type == DeviceRecord.ID || type == MembershipRecord.ID) return@transaction
@@ -373,7 +373,7 @@ internal class StrandApply(
                     // ⚠ Ingest's own delete (`SyncProcessor.applyVerifiedDeleteBlock`). With this
                     // origin the registry stamps no local-delete marker, and no observer emits.
                     // Nothing is drained ahead of it: only listed types reach here.
-                    executionContext.deleteData(dataId, origin = WriteOrigin.SYNC_INGEST)
+                    sessionContext.deleteData(dataId, origin = WriteOrigin.SYNC_INGEST)
                     counts.applied++
                 }
                 StrandDecision.Index -> {
@@ -435,7 +435,7 @@ internal class StrandApply(
  * Runs [StrandApply] at the end of each sync cycle: one bounded pass, after the pulls. A cycle only
  * reaches its hooks with the realm enabled. [enabled] is the host's kill switch.
  */
-internal fun ExecutionContext.installStrandApply(
+internal fun SessionContext.installStrandApply(
     scheduler: SyncScheduler,
     syncManager: SyncManager,
     tombstoneRegistry: TombstoneRegistry,
@@ -446,7 +446,7 @@ internal fun ExecutionContext.installStrandApply(
 ) {
     if (objectStore == null || !enabled) return
     val pass = StrandApply(
-        executionContext = this,
+        sessionContext = this,
         syncManager = syncManager,
         tombstoneRegistry = tombstoneRegistry,
         wireIds = wireIds,

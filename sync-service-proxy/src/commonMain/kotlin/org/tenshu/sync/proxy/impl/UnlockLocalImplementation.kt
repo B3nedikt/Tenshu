@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -19,7 +19,7 @@ internal class UnlockLocalImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -36,9 +36,9 @@ internal class UnlockLocalImplementation(
             syncManager.unlockLocal(passphrase)
         } catch (_: Bip39InvalidMnemonicException) {
             throw TenshuException(
-                RecoveryPhraseUnreadableError.create(executionContext.context)
+                RecoveryPhraseUnreadableError.create(sessionContext.context)
             )
         }
-        return ok.toTBoolean(executionContext.context) as T
+        return ok.toTBoolean(sessionContext.context) as T
     }
 }

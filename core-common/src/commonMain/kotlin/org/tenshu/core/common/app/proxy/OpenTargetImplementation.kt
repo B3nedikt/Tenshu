@@ -11,7 +11,7 @@ import org.tenshu.core.common.app.HandlerTable
 import org.tenshu.core.common.app.SettingsTopic
 import org.tenshu.core.common.app.SettingsTopicRoutes
 import org.tenshu.core.common.proxy.ClientConnection
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementation
@@ -38,7 +38,7 @@ import org.tenshu.core.get
 internal class OpenTargetImplementation(
     private val delivery: TargetDelivery?,
     private val deviceId: () -> String?,
-    private val preferredHandlerFor: (ExecutionContext, type: String) -> String?,
+    private val preferredHandlerFor: (SessionContext, type: String) -> String?,
     private val topicRoutes: SettingsTopicRoutes = SettingsTopicRoutes.NONE,
     private val hostAppId: String? = null,
     private val callerInFront: (clientId: String?) -> Boolean? = { null },
@@ -46,7 +46,7 @@ internal class OpenTargetImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -54,21 +54,21 @@ internal class OpenTargetImplementation(
     ): T {
         val target = params?.get(OpenTarget.Params.TARGET) as? DataId
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NO_HANDLER,
                 "No target was given.",
             )
 
         val type = target.type.get()
-        if (type == SettingsTopic.TYPE) return openTopic(executionContext, target) as T
+        if (type == SettingsTopic.TYPE) return openTopic(sessionContext, target) as T
 
         // 1. Which apps can show this, best first? ⚠ The compiled-in table today; the app's
         //    declared `handles` set and the user's primary-handler choice at TT-4 (CO-D2). Callers
         //    never see the change.
-        val candidates = withUserChoiceFirst(executionContext, type, HandlerTable.handlersFor(type))
+        val candidates = withUserChoiceFirst(sessionContext, type, HandlerTable.handlersFor(type))
         if (candidates.isEmpty()) {
             unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NO_HANDLER,
                 "No app opens $type.",
             )
@@ -84,13 +84,13 @@ internal class OpenTargetImplementation(
         //    handler depend on install order, which is not a preference anyone expressed.
         val device = deviceId()
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NOT_INSTALLED_HERE,
                 "This device has no identity yet, so nothing is registered on it.",
             )
-        val appId = candidates.firstOrNull { isRegisteredHere(executionContext, it, device) }
+        val appId = candidates.firstOrNull { isRegisteredHere(sessionContext, it, device) }
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NOT_INSTALLED_HERE,
                 // ⚠ Names every candidate, because "install Timeline" and "install Timeline or
                 // Maps" are different instructions and only the second is true.
@@ -98,7 +98,7 @@ internal class OpenTargetImplementation(
             )
 
         // 3. Hand it over — or say plainly that this build cannot (TT-1a).
-        return deliver(executionContext, appId, target) as T
+        return deliver(sessionContext, appId, target) as T
     }
 
     /**
@@ -118,22 +118,22 @@ internal class OpenTargetImplementation(
      *
      * ⚠ The host itself (Control) is never `AppRegistration`-checked: it is the process answering.
      */
-    private suspend fun openTopic(executionContext: ExecutionContext, target: DataId): OpenOutcome {
+    private suspend fun openTopic(sessionContext: SessionContext, target: DataId): OpenOutcome {
         val topic = SettingsTopic.parse(target)
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NO_HANDLER,
                 "No app opens this settings topic.",
             )
         val appId = topicRoutes.ownerOf(topic)
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NO_HANDLER,
                 "Nothing on this platform opens ${topic.key}.",
             )
-        if (callerInFront(executionContext.clientId) != true) {
+        if (callerInFront(sessionContext.clientId) != true) {
             unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NOT_PERMITTED,
                 "Only the app in front may open a settings page.",
             )
@@ -141,46 +141,46 @@ internal class OpenTargetImplementation(
         if (appId != hostAppId) {
             val device = deviceId()
                 ?: unavailable(
-                    executionContext,
+                    sessionContext,
                     OpenTargetUnavailable.Reasons.NOT_INSTALLED_HERE,
                     "This device has no identity yet, so nothing is registered on it.",
                 )
-            if (!isRegisteredHere(executionContext, appId, device)) {
+            if (!isRegisteredHere(sessionContext, appId, device)) {
                 unavailable(
-                    executionContext,
+                    sessionContext,
                     OpenTargetUnavailable.Reasons.NOT_INSTALLED_HERE,
                     "$appId is not installed on this device.",
                 )
             }
         }
-        return deliver(executionContext, appId, target)
+        return deliver(sessionContext, appId, target)
     }
 
-    private suspend fun deliver(executionContext: ExecutionContext, appId: String, target: DataId): OpenOutcome {
+    private suspend fun deliver(sessionContext: SessionContext, appId: String, target: DataId): OpenOutcome {
         val deliverer = delivery
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.NO_DELIVERY,
                 "Opening apps is not wired on this platform yet.",
             )
 
-        val request = OpenTargetRequest.create(context = executionContext.context, target = target)
-        // ⚠⚠ `executionContext.clientConnection` is the CALLER's connection, not the handler's —
+        val request = OpenTargetRequest.create(context = sessionContext.context, target = target)
+        // ⚠⚠ `sessionContext.clientConnection` is the CALLER's connection, not the handler's —
         // one per session, minted per client id. That is what lets a cold-start ticket be handed
         // back to the app the user tapped in without inventing a second channel to reach it.
         val outcome = deliverer.deliver(
             appId = appId,
             request = request,
-            caller = executionContext.clientConnection,
+            caller = sessionContext.clientConnection,
         )
             ?: unavailable(
-                executionContext,
+                sessionContext,
                 OpenTargetUnavailable.Reasons.LAUNCH_FAILED,
                 "$appId did not become reachable.",
             )
 
         return OpenOutcome.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             appId = appId,
             launchTicketId = outcome.launchTicketId.orEmpty(),
         )
@@ -198,11 +198,11 @@ internal class OpenTargetImplementation(
      * send a row somewhere that cannot show it.
      */
     private fun withUserChoiceFirst(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         type: String,
         candidates: List<String>,
     ): List<String> {
-        val chosen = preferredHandlerFor(executionContext, type)?.takeIf { it in candidates }
+        val chosen = preferredHandlerFor(sessionContext, type)?.takeIf { it in candidates }
             ?: return candidates
         return listOf(chosen) + candidates.filterNot { it == chosen }
     }
@@ -213,26 +213,26 @@ internal class OpenTargetImplementation(
      * an app the user removed.
      */
     private fun isRegisteredHere(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         appId: String,
         deviceId: String,
     ): Boolean {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = AppRegistration.ID,
             keyValue = AppRegistration.compositeKey(appId = appId, deviceId = deviceId),
         )
-        val row = executionContext.database.getData(dataId) as AppRegistration?
+        val row = sessionContext.database.getData(dataId) as AppRegistration?
         return row?.state?.get() == AppRegistration.State.ACTIVE
     }
 
     private fun unavailable(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         reason: String,
         message: String,
     ): Nothing = throw TenshuException(
         OpenTargetUnavailable.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             reason = reason,
             message = message,
         ),
@@ -294,7 +294,7 @@ fun appOpenTargetImplementationFactory(
     id: String,
     deviceId: () -> String?,
     delivery: TargetDelivery? = null,
-    preferredHandlerFor: (ExecutionContext, type: String) -> String? = { _, _ -> null },
+    preferredHandlerFor: (SessionContext, type: String) -> String? = { _, _ -> null },
     topicRoutes: SettingsTopicRoutes = SettingsTopicRoutes.NONE,
     hostAppId: String? = null,
     callerInFront: (clientId: String?) -> Boolean? = { null },

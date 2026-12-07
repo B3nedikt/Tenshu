@@ -693,7 +693,7 @@ private suspend fun <T> FileProviderBridgeState.readFollowing(id: String, read: 
  * them through a materialising terminal is what fetches them, and the first (`eager`) read is
  * what keeps a thumbnail that is already local from waiting on that.
  */
-private suspend fun FileSystem.storedThumbnail(path: String, maxEdge: Int): ByteArray? {
+internal suspend fun FileSystem.storedThumbnail(path: String, maxEdge: Int): ByteArray? {
     if (path == FileProviderIds.ROOT_PATH) return null
     val file = root.files.fileAt(path)
     suspend fun read(): ByteArray? = file
@@ -734,7 +734,7 @@ internal fun bestStoredClass(maxEdge: Int, list: ByteArray?, large: ByteArray?):
  * by name, as every platform's `GetPreview` decides it (`ThumbnailClass.canCarry` is the
  * proxy-internal statement of the same rule).
  */
-private fun carriesStills(path: String): Boolean = nameOf(path).let { name ->
+internal fun carriesStills(path: String): Boolean = nameOf(path).let { name ->
     isPdf(name) || fileCategoryForName(name).let { it == FileCategory.Image || it == FileCategory.Video }
 }
 

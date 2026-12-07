@@ -10,7 +10,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -36,22 +36,22 @@ internal class GetContactSasImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val fingerprint: TString = params.read(GetContactSas.Params.FINGERPRINT)
-        val identity = readIdentity(executionContext, fingerprint.get())
-            ?: return "".toTString(executionContext.context) as T
+        val identity = readIdentity(sessionContext, fingerprint.get())
+            ?: return "".toTString(sessionContext.context) as T
         val ownKeyPair = components.identityKeyPair()
-            ?: return "".toTString(executionContext.context) as T
+            ?: return "".toTString(sessionContext.context) as T
 
         return deriveContactSas(
             publicKeyA = ownKeyPair.publicKey,
             publicKeyB = identity.publicKey.get(),
-        ).toTString(executionContext.context) as T
+        ).toTString(sessionContext.context) as T
     }
 }
 
@@ -69,7 +69,7 @@ internal class VerifyTenshuIdentityImplementation : SyncOperationImplementation 
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -78,10 +78,10 @@ internal class VerifyTenshuIdentityImplementation : SyncOperationImplementation 
         val fingerprint: TString = params.read(VerifyTenshuIdentity.Params.FINGERPRINT)
         val verified: TBoolean = params.read(VerifyTenshuIdentity.Params.VERIFIED)
 
-        val identity = readIdentity(executionContext, fingerprint.get())
+        val identity = readIdentity(sessionContext, fingerprint.get())
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Unknown key '${fingerprint.get()}'.",
                 )
             )
@@ -90,7 +90,7 @@ internal class VerifyTenshuIdentityImplementation : SyncOperationImplementation 
         // ⚠ ATTESTED is Rei-carried and outranks a local human verdict in both
         // directions: this op must neither claim it nor overwrite it.
         if (current == TenshuIdentity.Verification.ATTESTED) {
-            return false.toTBoolean(executionContext.context) as T
+            return false.toTBoolean(sessionContext.context) as T
         }
         val target = if (verified.get()) {
             TenshuIdentity.Verification.VERIFIED
@@ -98,13 +98,13 @@ internal class VerifyTenshuIdentityImplementation : SyncOperationImplementation 
             TenshuIdentity.Verification.UNVERIFIED
         }
         if (current == target) {
-            return false.toTBoolean(executionContext.context) as T
+            return false.toTBoolean(sessionContext.context) as T
         }
 
-        val now = executionContext.context.clock().nowEpochMillis()
-        executionContext.saveData(
+        val now = sessionContext.context.clock().nowEpochMillis()
+        sessionContext.saveData(
             TenshuIdentity.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 fingerprint = identity.fingerprint.get(),
                 publicKey = identity.publicKey.get(),
                 personId = identity.personId.get(),
@@ -132,19 +132,19 @@ internal class VerifyTenshuIdentityImplementation : SyncOperationImplementation 
                     ?: ByteArray(0),
             )
         )
-        return true.toTBoolean(executionContext.context) as T
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
 private fun readIdentity(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     fingerprint: String,
 ): TenshuIdentity? {
     if (fingerprint.isEmpty()) return null
     val dataId = DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = TenshuIdentity.ID,
         keyValue = fingerprint,
     )
-    return executionContext.database.getData(dataId) as? TenshuIdentity
+    return sessionContext.database.getData(dataId) as? TenshuIdentity
 }

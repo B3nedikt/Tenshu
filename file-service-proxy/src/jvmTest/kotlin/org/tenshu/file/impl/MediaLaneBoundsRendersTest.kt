@@ -11,7 +11,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.MediaWorkBudget
 import org.tenshu.core.common.proxy.OperationContext
@@ -51,7 +51,7 @@ class MediaLaneBoundsRendersTest {
 
             proxy.additionalImplementations[GetPreview.ID] = object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -66,14 +66,14 @@ class MediaLaneBoundsRendersTest {
                         inFlight.decrementAndGet()
                     }
                     @Suppress("UNCHECKED_CAST")
-                    return byteArrayOf(1, 2, 3).toTByteArray(executionContext.context) as T
+                    return byteArrayOf(1, 2, 3).toTByteArray(sessionContext.context) as T
                 }
             }
 
             val minter = ThumbnailClassMinter(InMemoryFileDatabase())
             val renders = (1..8).map { i ->
                 async(Dispatchers.IO) {
-                    minter.renderStill(proxy.executionContext, "/p$i.jpg", px = 256, format = null, maxBytes = 1024)
+                    minter.renderStill(proxy.sessionContext, "/p$i.jpg", px = 256, format = null, maxBytes = 1024)
                 }
             }
 

@@ -3,7 +3,7 @@ package org.tenshu.core.common.app.proxy
 import org.tenshu.core.Data
 import org.tenshu.core.app.AppIdentityResolver
 import org.tenshu.core.app.RegisterApp
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.toTBoolean
 import org.tenshu.core.toTString
@@ -13,7 +13,7 @@ import org.tenshu.core.toTString
  * [org.tenshu.core.common.proxy.ClientRegistry] fires when an app first
  * connects to the proxy — the handshake-triggered writer that was the one
  * outstanding piece of the App Registration track
- * (`docs/tracks/track-a-control-apps.md` A4, `control-app-registration.md`).
+ * (`docs/proposals/control-app-registration.md`).
  * Without it no [org.tenshu.core.app.AppRegistration] row is ever created, so
  * no app (incl. Drive) appears in Control's Apps screen.
  *
@@ -36,13 +36,13 @@ import org.tenshu.core.toTString
  * v1 always registers with `verified = false`: there is no code-signing check
  * yet (it is a later Rei phase), so the registration is "unverified" until the
  * verifier lands. The `verified` flag is plumbed end-to-end so that flip is a
- * one-line change. See A4.3 / threat-model T-C-14 for the gate's true posture.
+ * one-line change. See threat-model T-C-14 for the gate's true posture.
  */
 fun appRegistrationTrigger(
     appIdentityResolver: AppIdentityResolver,
     deviceIdProvider: () -> String?,
     verifiedProvider: (clientId: String) -> Boolean = { false },
-): (clientId: String, context: ExecutionContext) -> Unit = { clientId, context ->
+): (clientId: String, context: SessionContext) -> Unit = { clientId, context ->
     val appId = appIdentityResolver.resolveAppId(clientId)
     val deviceId = deviceIdProvider()
     if (appId != null && deviceId != null) {
@@ -78,14 +78,14 @@ fun interface PeerAttestationProbe {
  * own behalf. The implementation is idempotent (any existing row, Active or
  * Removed, short-circuits), so racing re-binds are safe.
  */
-private fun ExecutionContext.registerAppIdempotently(
+private fun SessionContext.registerAppIdempotently(
     appId: String,
     deviceId: String,
     verified: Boolean,
 ) {
     val impl = implementationFactory(RegisterApp.ID) as? SyncOperationImplementation ?: return
     impl.execute<Data?>(
-        executionContext = this,
+        sessionContext = this,
         implementationFactory = implementationFactory,
         params = mapOf(
             RegisterApp.Params.APP_ID to appId.toTString(context),

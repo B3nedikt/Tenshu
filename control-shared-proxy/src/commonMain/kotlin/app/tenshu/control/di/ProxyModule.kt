@@ -49,7 +49,7 @@ import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.core.TContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.Database
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LocalClientConnection
 import org.tenshu.core.common.proxy.SessionAwareLocalTaskExecutor
 import org.tenshu.core.common.proxy.forwardStreamElementsInOrder
@@ -788,23 +788,18 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
                     println("TenshuProxy -> uncaught in proxy coroutine [$context]: $e")
                 },
             ),
-            // The proxy's own session (`sync-runtime-process-owner.md`): a host choice, bound by
-            // name by the host. On: desktop Control, the Hub and Android Control (their platform
-            // modules) and Control on iOS (its own module, `ControlSurface`). Off, by binding
-            // nothing: the iOS route-1 apps, which assemble the same iOS platform module.
-            //
-            // ⚠⚠ What the choice changes, all of it through the context each session is minted
-            // with: the per-process part of the host's initialisation (`SessionInitParts`) runs on
-            // the system session ALONE instead of on every session, and `initSyncService` builds
-            // the sync engine there and refuses to build one on an app's session. So a host
-            // that turns this on must have every process duty in `perProcess` and nothing an
-            // ingest needs in it: the runtime's ingest writes fire observers registered PER
-            // CONTEXT, and a holder bound from an app's session is bound to a context that ends.
-            mintSystemSession = getOrNull<Boolean>(named(MINT_SYSTEM_SESSION)) ?: false,
-            systemMintWait = getOrNull<() -> Unit>(named(SYSTEM_MINT_WAIT)),
+            // The proxy's own work (`core-session-proxy-context.md` SC-D6): the host's process
+            // initialisation runs on the proxy caller, once per graph, as an attempt the registry
+            // throws away whole when it fails. ⚠ Every host binds it: Android, desktop (the Hub
+            // too), Control on iOS and every route-1 app, all through their platform modules.
+            proxyInitialization = {
+                val processInitialization = get<SessionContext.() -> Unit>(named(PROXY_PROCESS_INITIALIZATION))
+                caller.processInitialization()
+            },
+            proxyInitWait = getOrNull<() -> Unit>(named(PROXY_INIT_WAIT)),
             clientConnectionFactory = get<(String) -> ClientConnection>(named("platformClientConnectionFactory")),
-            initialization = get<ExecutionContext.() -> Unit>(named("platformProxyInitialization")),
-            // A4: the handshake-triggered RegisterApp writer (track-a-control-apps.md).
+            initialization = get<SessionContext.() -> Unit>(named("platformProxyInitialization")),
+            // The handshake-triggered RegisterApp writer (control-app-registration.md).
             // SyncManager is resolved lazily inside deviceIdProvider — and only for
             // an allowlisted clientId — so this never forces SyncManager at registry
             // construction. A realm that does not exist yet (currentOwnerId == null)
@@ -849,7 +844,7 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
         // background. See `CancellableLocalTaskExecutor` KDoc.
         //
         // Session-aware, NOT a `by lazy` LocalTaskExecutor: a lazy delegate pins
-        // the first session's ExecutionContext for the process lifetime, so a
+        // the first session's SessionContext for the process lifetime, so a
         // proxy teardown that outlives the process (Android's
         // `ProxyService.onDestroy` → `quiesceSessionsAndJoin()` when the OS destroys
         // the bound-only service) left the UI executing every op against a cancelled
@@ -863,12 +858,12 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
         // the old `by lazy` block relied on.
         val koin = getKoin()
         SessionAwareLocalTaskExecutor(
-            sessionProvider = { clientRegistry.getExecutionContext(clientId) },
+            sessionProvider = { clientRegistry.getSessionContext(clientId) },
             // A session lookup the store refused for now is answered as a typed failure.
             failureContext = get<TContext>(),
-            onSessionAdopted = { executionContext ->
+            onSessionAdopted = { sessionContext ->
                 val dispatcher = koin.get<StreamElementDispatcher>()
-                val connection = executionContext.clientConnection
+                val connection = sessionContext.clientConnection
                 if (connection is LocalClientConnection) {
                     // ⚠⚠ In wire order, on one consumer — NOT a `scope.launch` per element. Two
                     // launches race, and the losing snapshot arriving after its own deferred

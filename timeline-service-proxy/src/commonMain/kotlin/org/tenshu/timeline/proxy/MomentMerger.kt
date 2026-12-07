@@ -3,7 +3,7 @@ package org.tenshu.timeline.proxy
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.number.TInteger
 import org.tenshu.core.timeline.Moment
@@ -35,9 +35,9 @@ import org.tenshu.sync.common.resolveListField
 class MomentMerger : SemanticMerger {
     override val typeId: String = Moment.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
-        val existingSources = sourceTags(executionContext, existing)
-        val incomingSources = sourceTags(executionContext, incoming)
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
+        val existingSources = sourceTags(sessionContext, existing)
+        val incomingSources = sourceTags(sessionContext, incoming)
 
         // Union, preserving order: existing sources first, then incoming sources not already present.
         val merged = LinkedHashSet<String>().apply {
@@ -46,9 +46,9 @@ class MomentMerger : SemanticMerger {
         }.toList()
 
         return Entity.create<Moment>(
-            context = executionContext.context,
+            context = sessionContext.context,
             composite = Moment.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 momentId = stringField(incoming, Moment.Fields.MOMENT_ID),
                 timestamp = timestampField(incoming),
                 kind = stringField(incoming, Moment.Fields.KIND),
@@ -61,8 +61,8 @@ class MomentMerger : SemanticMerger {
         )
     }
 
-    private fun sourceTags(executionContext: ExecutionContext, data: Data): List<String> =
-        executionContext.resolveListField(data, Moment.Fields.SOURCES)
+    private fun sourceTags(sessionContext: SessionContext, data: Data): List<String> =
+        sessionContext.resolveListField(data, Moment.Fields.SOURCES)
             .filterIsInstance<MomentSource>()
             .map { it.source.get() }
 

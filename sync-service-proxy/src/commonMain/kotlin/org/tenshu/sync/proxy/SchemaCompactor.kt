@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.db.DbEntryMapper
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.sync.common.CompactionReceipt
@@ -21,7 +21,7 @@ import org.tenshu.sync.common.CompactionReceipt
  *
  * ⚠ §8.3.4 previously claimed this was structurally hard because a `DataId`
  * cannot be recovered from a hash-keyed store. That was wrong: `DataId`s are
- * **derived, not stored**, and [ExecutionContext.getDataId] recomputes one by
+ * **derived, not stored**, and [SessionContext.getDataId] recomputes one by
  * running the type's `DataIdProvider` over the row's own fields. The
  * not-invertible constraint is real for a *queued block* (E2f — a hash plus an
  * opaque ciphertext, nothing to re-derive from) and does not transfer to a
@@ -46,7 +46,7 @@ import org.tenshu.sync.common.CompactionReceipt
  * work that did not happen would make every peer skip it too.
  */
 class SchemaCompactor(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val store: ObjectStore,
     private val mapper: DbEntryMapper,
 ) {
@@ -103,7 +103,7 @@ class SchemaCompactor(
                 )
                 continue
             }
-            if (executionContext.getDataId(data) == null) {
+            if (sessionContext.getDataId(data) == null) {
                 skipped++
                 println(
                     "SchemaCompactor: '$serviceId' skipped a '${row.type}' row " +
@@ -111,7 +111,7 @@ class SchemaCompactor(
                 )
                 continue
             }
-            executionContext.saveData(data)
+            sessionContext.saveData(data)
             reEmitted++
         }
 
@@ -137,9 +137,9 @@ class SchemaCompactor(
         deviceId: String,
         realmPrefix: String,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             CompactionReceipt.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 serviceId = serviceId,
                 compactedToVersion = atVersion,
                 compactedBy = deviceId,

@@ -179,8 +179,8 @@ fun main(args: Array<String>) {
         val routineEvents = MutableLocalDeviceEventSource()
         routineEventHost = RoutineEventHost(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            executionContext = hubExecutionContext(runtime),
-            implementationFactory = hubExecutionContext(runtime).implementationFactory,
+            sessionContext = hubSessionContext(runtime),
+            implementationFactory = hubSessionContext(runtime).implementationFactory,
             source = routineEvents,
             nowEpochMs = { System.currentTimeMillis() },
             thisDeviceId = { runtime.syncManager.currentDeviceId },
@@ -481,9 +481,9 @@ internal data class HubOptions(
     }
 }
 
-/** The hub's own execution context — the same accessor `DeviceBridgeHost` uses. */
-private fun hubExecutionContext(runtime: HubRuntime) =
-    runtime.koin.get<ClientRegistry>().getExecutionContext(HubRuntime.PACKAGE_NAME)
+/** The hub's own session context — the same accessor `DeviceBridgeHost` uses. */
+private fun hubSessionContext(runtime: HubRuntime) =
+    runtime.koin.get<ClientRegistry>().getSessionContext(HubRuntime.PACKAGE_NAME)
 
 /**
  * Flattens a bridge's compact extras object into the flat string map the engine

@@ -79,10 +79,10 @@ class ImportRunRecordingTest {
         ).filterIsInstance<HealthSource>()
 
         private fun relation(relationId: String, elementId: String) =
-            proxy.executionContext.getArrayData(
+            proxy.sessionContext.getArrayData(
                 ArrayDatabaseReference(
                     arrayId = DataId.RelationDataId.create(
-                        context = proxy.executionContext.context,
+                        context = proxy.sessionContext.context,
                         type = TList.ID,
                         relationId = relationId
                     ),
@@ -108,7 +108,7 @@ class ImportRunRecordingTest {
             implementationFactoryOverride = { id, p ->
                 healthServiceProxyImplementationFactory(id, p.fileDatabase)
             },
-        ).also { it.executionContext.initHealthService() }
+        ).also { it.sessionContext.initHealthService() }
 
         val client: TenshuClient = DefaultTenshuClient(
             TenshuEnvironment(

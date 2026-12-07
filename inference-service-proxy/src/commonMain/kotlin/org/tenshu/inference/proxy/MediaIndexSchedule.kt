@@ -2,7 +2,7 @@ package org.tenshu.inference.proxy
 
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.toTString
 import org.tenshu.inference.MediaIndexPass
 import org.tenshu.sync.ConstraintSpec
@@ -68,7 +68,7 @@ const val MEDIA_INDEX_RETRY_MS = ScheduledRunDeferred.DEFAULT_RETRY_AFTER_MS
  * the relay XLARGE fallback in `IndexPreview` — is metered-gated on its own and degrades to
  * `notOnDevice` offline.
  */
-suspend fun ExecutionContext.registerMediaIndexSchedule(
+suspend fun SessionContext.registerMediaIndexSchedule(
     periodMs: Long = MEDIA_INDEX_PERIOD_MS,
 ) {
     try {
@@ -92,7 +92,7 @@ suspend fun ExecutionContext.registerMediaIndexSchedule(
     }
 }
 
-private suspend fun ExecutionContext.scheduleMediaIndexPass(periodMs: Long) {
+private suspend fun SessionContext.scheduleMediaIndexPass(periodMs: Long) {
     executeAsync<Data>(
         operationId = Schedule.ID,
         caller = null,
@@ -131,7 +131,7 @@ const val DOCUMENT_INDEX_DEDUP_KEY = "tenshu/inference/documentIndexPass"
  *
  * ⚠ Never throws: a failure is logged and the pass simply never runs, as for the image pass.
  */
-suspend fun ExecutionContext.registerDocumentIndexSchedule(
+suspend fun SessionContext.registerDocumentIndexSchedule(
     periodMs: Long = MEDIA_INDEX_PERIOD_MS,
 ) {
     try {

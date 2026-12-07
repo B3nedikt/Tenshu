@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.NotFoundError
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.File
@@ -28,7 +28,7 @@ import org.tenshu.core.id
  * Shared-realm content is a different type ([org.tenshu.core.file.shared.SharedFile], keyed
  * `"$realmId::…"`) with its own tree maintainer, and never reaches these ops.
  */
-internal fun ExecutionContext.requireParentFolder(targetPath: String) {
+internal fun SessionContext.requireParentFolder(targetPath: String) {
     val parentPath = targetPath.substringBeforeLast("/").ifEmpty { "/" }
     // The root has no parent to check, and neither does a path with no separator (which the
     // callers normalise to a root-relative one before getting here).

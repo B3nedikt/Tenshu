@@ -18,7 +18,7 @@ import org.tenshu.sync.GetTombstones
 import org.tenshu.sync.TombstonesResponse
 import org.tenshu.sync.common.syncServiceCommonModule
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -51,7 +51,7 @@ class SharedRealmAdmitOnBootstrapTest {
         syncManager.initialize(phrase)
         val selfDeviceId = syncManager.currentDeviceId
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Nothing here steps or waits on the loops, so they are never started — a loop that
@@ -73,11 +73,11 @@ class SharedRealmAdmitOnBootstrapTest {
             isEntity = true,
             elementSchemaId = Device.ID,
         )
-        proxy.executionContext.database.addToArray(devicesRef, deviceEntity(proxy, selfDeviceId, ByteArray(32) { 1 }))
-        proxy.executionContext.database.addToArray(devicesRef, deviceEntity(proxy, peerDeviceId, peerPublicKey))
+        proxy.sessionContext.database.addToArray(devicesRef, deviceEntity(proxy, selfDeviceId, ByteArray(32) { 1 }))
+        proxy.sessionContext.database.addToArray(devicesRef, deviceEntity(proxy, peerDeviceId, peerPublicKey))
 
         val realm = SharedRealmBootstrapper(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             relay = relay,
@@ -111,7 +111,7 @@ class SharedRealmAdmitOnBootstrapTest {
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -119,14 +119,14 @@ class SharedRealmAdmitOnBootstrapTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return ChangesResponse.create(
-                executionContext.context, emptyList(), emptyList(), 0L
+                sessionContext.context, emptyList(), emptyList(), 0L
             ) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -134,7 +134,7 @@ class SharedRealmAdmitOnBootstrapTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return TombstonesResponse.create(
-                executionContext.context, emptyList(), 0L
+                sessionContext.context, emptyList(), 0L
             ) as T
         }
     }

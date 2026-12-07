@@ -61,7 +61,7 @@ class FileHistoryRelationTest {
     private val deviceId = "device-A"
 
     private fun env(proxy: TestProxy): TestEnv {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val tenshu = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -94,7 +94,7 @@ class FileHistoryRelationTest {
                 isEntity = false,
                 elementSchemaId = FileModification.ID,
             )
-            return proxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()
+            return proxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()
         }
 
         /** The history read back through the real client → proxy `select` chain. */
@@ -191,9 +191,9 @@ class FileHistoryRelationTest {
     // `MODIFICATIONS` array first makes a policy that still reads it visibly do nothing.
 
     private fun TestEnv.dropRealmWideLog() {
-        val log = proxy.executionContext.relationReference(FileService.Relations.MODIFICATIONS)
-        proxy.executionContext.deleteData(log.arrayId)
-        assertTrue(proxy.executionContext.getArrayData(log)?.toList().orEmpty().isEmpty())
+        val log = proxy.sessionContext.relationReference(FileService.Relations.MODIFICATIONS)
+        proxy.sessionContext.deleteData(log.arrayId)
+        assertTrue(proxy.sessionContext.getArrayData(log)?.toList().orEmpty().isEmpty())
     }
 
     @Test

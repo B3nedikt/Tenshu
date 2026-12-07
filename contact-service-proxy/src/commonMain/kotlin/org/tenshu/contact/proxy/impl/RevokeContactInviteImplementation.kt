@@ -4,7 +4,7 @@ import org.tenshu.contact.ContactInvite
 import org.tenshu.contact.RevokeContactInvite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -24,7 +24,7 @@ internal class RevokeContactInviteImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -34,12 +34,12 @@ internal class RevokeContactInviteImplementation(
 
         components.relayClient.revokeInvite(inviteId.get())
 
-        val store = ContactInviteLocalStore(executionContext)
+        val store = ContactInviteLocalStore(sessionContext)
         store.get(inviteId.get())?.let { row ->
             store.updateStatus(row, ContactInvite.Status.REVOKED)
         }
         components.responseStash.remove(inviteId.get())
 
-        return true.toTBoolean(executionContext.context) as T
+        return true.toTBoolean(sessionContext.context) as T
     }
 }

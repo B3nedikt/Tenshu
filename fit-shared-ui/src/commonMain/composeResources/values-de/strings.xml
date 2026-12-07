@@ -465,4 +465,6 @@
     <string name="fit_run_failed">Fehlgeschlagen</string>
     <string name="fit_run_permission">Berechtigung erforderlich</string>
     <string name="fit_run_nothing">Nichts gefunden</string>
+    <string name="fit_desktop_menu_file">Datei</string>
+    <string name="fit_desktop_menu_import">Aktivitätsdatei importieren…</string>
 </resources>

@@ -57,10 +57,10 @@ class ContentStreamOpsTest {
         fileDatabase = InMemoryFileDatabase()
         contentSink = InMemoryContentBlobStore(testProxy.tContext)
         observer = SyncObserver(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             contentBlobStore = contentSink,
             fileDatabase = fileDatabase
         )
@@ -86,7 +86,7 @@ class ContentStreamOpsTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID
         )
-        return testProxy.executionContext.getArrayData(ref)
+        return testProxy.sessionContext.getArrayData(ref)
             ?.toList()?.filterIsInstance<SyncBlock>()?.first()
             ?: error("no manifest block emitted")
     }
@@ -96,10 +96,10 @@ class ContentStreamOpsTest {
         val relay = MockSyncRelay(testProxy.tContext).apply { seedEntityBlocks(manifestBlock) }
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = testProxy.tContext.syncCryptoManager(),
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             manifestApplier = FileContentManifestApplier(
                 syncManager = syncManager,
                 cryptoManager = testProxy.tContext.syncCryptoManager(),
@@ -131,15 +131,15 @@ class ContentStreamOpsTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID
         )
-        val blockB = testProxy.executionContext.getArrayData(ref)!!.toList().filterIsInstance<SyncBlock>()
+        val blockB = testProxy.sessionContext.getArrayData(ref)!!.toList().filterIsInstance<SyncBlock>()
             .first { it.blockId.get() != blockA.blockId.get() }
         val entityA = fileEntityId("/a.bin")
 
         assertTrue(
-            resolverServing(blockA).openContentStream(testProxy.executionContext, entityA, propertyId) != null,
+            resolverServing(blockA).openContentStream(testProxy.sessionContext, entityA, propertyId) != null,
             "control: A's own block opens",
         )
-        assertNull(resolverServing(blockB).openContentStream(testProxy.executionContext, entityA, propertyId))
+        assertNull(resolverServing(blockB).openContentStream(testProxy.sessionContext, entityA, propertyId))
     }
 
     @Test
@@ -149,7 +149,7 @@ class ContentStreamOpsTest {
         val resolver = resolverServing(emitManifestBlock("/movie.mp4", original))
         val entityId = fileEntityId("/movie.mp4")
 
-        val opening = resolver.openContentStream(testProxy.executionContext, entityId, propertyId)
+        val opening = resolver.openContentStream(testProxy.sessionContext, entityId, propertyId)
         assertTrue(opening != null, "stream opens from the relay-served manifest")
         assertEquals(size.toLong(), opening.totalSize)
 
@@ -173,7 +173,7 @@ class ContentStreamOpsTest {
         val resolver = resolverServing(emitManifestBlock("/x.bin", original))
         // No manifest matches a different propertyId ⇒ no session.
         assertNull(
-            resolver.openContentStream(testProxy.executionContext, fileEntityId("/x.bin"), "tenshu/file/file/other"),
+            resolver.openContentStream(testProxy.sessionContext, fileEntityId("/x.bin"), "tenshu/file/file/other"),
             "no matching manifest ⇒ null opening"
         )
     }

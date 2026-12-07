@@ -2,7 +2,7 @@ package org.tenshu.routine.proxy
 
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.hub.management.HubStatus
 import org.tenshu.hub.management.HubManagementService
@@ -40,7 +40,7 @@ import org.tenshu.routine.common.engine.RosterDevice
  * per-device row like `HubStatus`), which is a schema decision of its own.
  */
 internal class RoutineRosterSource(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
 ) {
 
     fun roster(): List<RosterDevice> {
@@ -60,10 +60,10 @@ internal class RoutineRosterSource(
     }
 
     private fun devices(): List<Device> =
-        executionContext.database.getArrayData(
+        sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     relationId = IdentityService.Relations.DEVICES,
                 ),
@@ -73,10 +73,10 @@ internal class RoutineRosterSource(
         )?.toList().orEmpty().filterIsInstance<Device>()
 
     private fun hubStatuses(): List<HubStatus> =
-        executionContext.database.getArrayData(
+        sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     relationId = HubManagementService.Relations.HUB_STATUSES,
                 ),

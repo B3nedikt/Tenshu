@@ -59,7 +59,7 @@ class FolderMergeTest {
 
             val processor = SyncProcessor(
                 wireIdResolver = WireIdResolver(syncManager),
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 syncManager = syncManager,
                 cryptoManager = crypto,
                 mergerRegistry = mergerRegistry
@@ -106,12 +106,12 @@ class FolderMergeTest {
             println("TEST: Processed")
 
             // 4. Verify: Merged Folder should have BOTH File A and File B
-            val dataId = testProxy.executionContext.getDataId(folderDto)!!
+            val dataId = testProxy.sessionContext.getDataId(folderDto)!!
             val finalFolder = testProxy.database.getData(dataId) as Folder
 
             // Use context-aware resolution for verification
             val finalFiles =
-                testProxy.executionContext.resolveListField(finalFolder, Folder.Fields.FILES)
+                testProxy.sessionContext.resolveListField(finalFolder, Folder.Fields.FILES)
                     .filterIsInstance<File>()
 
             println("TEST: Final files count: ${finalFiles.size}")

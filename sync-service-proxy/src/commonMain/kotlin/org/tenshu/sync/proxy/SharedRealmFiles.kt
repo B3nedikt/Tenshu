@@ -11,7 +11,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.shared.SharedFile
@@ -54,7 +54,7 @@ import org.tenshu.core.time.HybridLogicalClock
  * ⚠ Owner devices only (they hold [OwnedRealmMaster]). A member's writes are refused by the relay anyway (§4.4).
  */
 class SharedRealmFiles internal constructor(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val realmRegistry: RealmRegistry,
     /** Puts a content into the realm and names every blob of it, describing nothing. */
     private val placer: suspend (contentId: String, realmId: String) -> RealmContentDescribe,
@@ -74,9 +74,9 @@ class SharedRealmFiles internal constructor(
     private val scope: CoroutineScope,
     private val passIntervalMs: Long = PASS_INTERVAL_MS,
     /** The realm row version guard every re-emit goes through (`shared-realm-lifecycle.md` §10.2, SL-5). */
-    internal val publications: SharePublications = SharePublications(executionContext) { null },
+    internal val publications: SharePublications = SharePublications(sessionContext) { null },
 ) {
-    private val reclaims = RealmReclaims(executionContext)
+    private val reclaims = RealmReclaims(sessionContext)
 
     /** Per realm: the contents this process described during `WRITING`, so a row saved after the scan is described too. */
     private val describedHere = mutableMapOf<String, MutableSet<String>>()
@@ -218,9 +218,9 @@ class SharedRealmFiles internal constructor(
         // ⚠ Described only where its row will push an edge, before the row is written (R3).
         val reclaiming = RealmReclaim.State.emitsEdges(reclaims.stateOf(realmId))
         if (reclaiming && !describeAll(realmId, mapOf(contentId to copy.refs))) return false
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<SharedFile>(
-                executionContext.context,
+                sessionContext.context,
                 composite = rebuilt(row, parent = parentFileId, contentId = contentId),
             ),
         )
@@ -397,7 +397,7 @@ class SharedRealmFiles internal constructor(
                 if (!readable(contentId, realmId)) continue
                 // ⚠⚠ And still that row once the manifest read above returned: it suspends, and a write can land meanwhile.
                 if (publications.versionOf(id) != seen) continue
-                executionContext.saveData(Entity.create<SharedFile>(executionContext.context, composite = rebuilt(row)))
+                sessionContext.saveData(Entity.create<SharedFile>(sessionContext.context, composite = rebuilt(row)))
                 before[fileId] = seen
                 sent += fileId
             }
@@ -452,15 +452,15 @@ class SharedRealmFiles internal constructor(
 
     /** `sha256` of this device's wrapped realm key, as `RealmRewrap` and `RealmKeyGeneration` name a key. */
     private fun currentKeyId(realmId: String): String? = runCatching {
-        val membership = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        val membership = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? SharedRealmMembership ?: return null
         sha256(membership.wrappedMasterKey.get()).toHexLower()
     }.getOrNull()
 
     private fun rewrapKeyId(realmId: String): String? = runCatching {
-        (executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, RealmRewrap.ID, realmId),
+        (sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, RealmRewrap.ID, realmId),
         ) as? RealmRewrap)?.keyId?.get()
     }.getOrNull()
 
@@ -492,7 +492,7 @@ class SharedRealmFiles internal constructor(
             if (bool(row, SharedFile.Field.IS_FOLDER) != false) continue
             if (text(row, SharedFile.Field.PARENT_FILE_ID) != SharedFile.REMOVED_PARENT) continue
             val fileId = text(row, SharedFile.Field.FILE_ID) ?: continue
-            val id = DataId.StringDataId.create(executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
+            val id = DataId.StringDataId.create(sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
             // ⚠⚠ Stamped with the deleted row's own version, never this device's clock: every device then sends the same
             // (holder, T), and any later restore of the row is necessarily above it, so a reap can never drop the
             // restored row's edge. A row with no version here (deleted before a rotation and never written since) is
@@ -513,8 +513,8 @@ class SharedRealmFiles internal constructor(
     }
 
     private fun owns(realmId: String): Boolean = runCatching {
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, OwnedRealmMaster.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, OwnedRealmMaster.ID, realmId),
         ) != null
     }.getOrDefault(false)
 
@@ -523,26 +523,26 @@ class SharedRealmFiles internal constructor(
     private fun queuedBlocks(realmId: String): Int {
         val queue = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncBlock.ID,
                 relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, realmId),
             ),
             isEntity = false,
             elementSchemaId = SyncBlock.ID,
         )
-        return executionContext.database.getArrayData(queue)?.toList()?.size ?: 0
+        return sessionContext.database.getArrayData(queue)?.toList()?.size ?: 0
     }
 
     private fun rowIdOf(realmId: String, fileId: String): DataId =
-        DataId.StringDataId.create(executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
+        DataId.StringDataId.create(sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
 
     /** Every row of [realmId] this device holds ([allRows]), for the reconciler. */
     internal fun allRowsOf(realmId: String): List<Data> = allRows(realmId)
 
     internal fun isFolder(row: Data): Boolean = bool(row, SharedFile.Field.IS_FOLDER) == true
 
-    private fun row(realmId: String, fileId: String): Data? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
+    private fun row(realmId: String, fileId: String): Data? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
         asEntity = true,
     )
 
@@ -574,30 +574,30 @@ class SharedRealmFiles internal constructor(
     private fun children(realmId: String, parent: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityPropertyDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 parentEntity = DataId.StringDataId.create(
-                    executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parent),
+                    sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parent),
                 ),
                 propertyId = SharedFile.CHILDREN_RELATION_ID,
             ),
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        return executionContext.getArrayData(ref)?.toList().orEmpty()
+        return sessionContext.getArrayData(ref)?.toList().orEmpty()
     }
 
     private fun save(row: Data, parent: String, clearContent: Boolean) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<SharedFile>(
-                executionContext.context,
+                sessionContext.context,
                 composite = rebuilt(row, parent = parent, contentId = if (clearContent) "" else null),
             ),
         )
     }
 
     private fun rebuilt(row: Data, parent: String? = null, contentId: String? = null): SharedFile = SharedFile.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         realmId = text(row, SharedFile.Field.REALM_ID).orEmpty(),
         fileId = text(row, SharedFile.Field.FILE_ID).orEmpty(),
         parentFileId = parent ?: text(row, SharedFile.Field.PARENT_FILE_ID).orEmpty(),
@@ -631,7 +631,7 @@ class SharedRealmFiles internal constructor(
 }
 
 /** Registers the reclaim marker's merger and [SharedRealmFiles] on the sync cycle. Outside `initSyncService`, which D8 will not dex larger. */
-internal fun ExecutionContext.installSharedRealmFiles(
+internal fun SessionContext.installSharedRealmFiles(
     scheduler: SyncScheduler,
     realmRegistry: RealmRegistry,
     syncObserver: SyncObserver,
@@ -645,7 +645,7 @@ internal fun ExecutionContext.installSharedRealmFiles(
     if (realmRegistry.sharedRealmFiles != null) return
     val publications = SharePublications(this, syncObserver::sharedRowVersion)
     val files = SharedRealmFiles(
-        executionContext = this,
+        sessionContext = this,
         realmRegistry = realmRegistry,
         placer = syncObserver::placeRealmContent,
         describeAll = syncObserver::describeAllInRealm,
@@ -667,7 +667,7 @@ internal fun ExecutionContext.installSharedRealmFiles(
     // Writes through the proxy caller: its `SharedFile` rows are USER saves the engine's `SyncObserver`,
     // on the proxy registry, seals on the engine's part.
     val reconciler = ShareReconciler(
-        executionContext = proxy.caller,
+        sessionContext = proxy.caller,
         realmRegistry = realmRegistry,
         files = files,
         publications = publications,

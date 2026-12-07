@@ -109,35 +109,22 @@ fun assertDeclaresPinnedServiceVersions(app: String, koin: Koin) {
                 declared.entries.sortedBy { it.key }.joinToString("\n") { "        \"${it.key}\" to ${it.value}," },
         )
     }
-    assertSystemSessionChoice(app, koin)
+    assertProxyInitialisationWaits(app, koin)
 }
 
-/** The one app whose graph mints the proxy's own session ([assertSystemSessionChoice]). */
-const val APP_WITH_A_SYSTEM_SESSION = "Control"
-
 /**
- * ⚠⚠ Control's graph mints the proxy's own session and **no route-1 app's does**
- * (`docs/proposals/sync-runtime-process-owner.md` §5 and "As built (P2c)"). Every app assembles the
- * same platform module, so the choice is one binding in Control's own module; here it is read off
- * the registry each app's graph builds, in every app's guard.
- *
- * A route-1 process has one session, which builds its sync engine, and nothing outlives it. With
- * a system session there, that session would run a second initialisation at every launch and the
- * app's own session would stop installing the process's work.
+ * ⚠⚠ Every app's graph, Control's and each route-1 app's, binds the step a wait on an attempt at the
+ * proxy's initialisation takes (`ClientRegistry.proxyInitWait`, `core-session-proxy-context.md`
+ * SC-D6). Every app's graph builds its sync engine in that attempt, over the shared store, and a
+ * worker inside it parks at the store's gate when the process loses its protection; only the main
+ * thread reopens the gate, so a main thread blocked on the attempt would never return.
  */
-fun assertSystemSessionChoice(app: String, koin: Koin) {
-    val mints = koin.get<ClientRegistry>().mintSystemSession
-    val expected = app == APP_WITH_A_SYSTEM_SESSION
-    if (mints != expected) {
+fun assertProxyInitialisationWaits(app: String, koin: Koin) {
+    if (koin.get<ClientRegistry>().proxyInitWait == null) {
         fail(
-            if (expected) {
-                "$app's graph no longer mints the proxy's own session: its sync engine would sit on " +
-                    "whichever session initialises first (sync-runtime-process-owner.md, \"As built (P2c)\")."
-            } else {
-                "$app's graph mints a system session. Only Control's may: bind MINT_SYSTEM_SESSION in " +
-                    "Control's own module, never in the platform module every route-1 app assembles " +
-                    "(sync-runtime-process-owner.md §5)."
-            },
+            "$app's graph binds no step for a wait on the proxy's initialisation: a main thread that asks for a " +
+                "session while the attempt is parked at the store's gate would block for good. Bind PROXY_INIT_WAIT " +
+                "(FirstPartyLocalRuntime.assembleBase for a route-1 app, ControlSurface for Control).",
         )
     }
 }

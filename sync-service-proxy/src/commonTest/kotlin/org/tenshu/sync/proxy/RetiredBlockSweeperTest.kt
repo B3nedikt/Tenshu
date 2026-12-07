@@ -220,7 +220,7 @@ class RetiredBlockSweeperTest {
             encryptedPayload = byteArrayOf(7, 7, 7),
             targetEntityIdHash = null,
         )
-        testProxy.executionContext.saveData(block)
+        testProxy.sessionContext.saveData(block)
         return block
     }
 
@@ -233,12 +233,12 @@ class RetiredBlockSweeperTest {
             encryptedPayload = byteArrayOf(9, 9, 9),
             targetEntityIdHash = null,
         )
-        testProxy.executionContext.database.addToArray(pendingBlocksRef(), block)
+        testProxy.sessionContext.database.addToArray(pendingBlocksRef(), block)
         return block
     }
 
     private fun rowOf(block: SyncBlock) =
-        testProxy.executionContext.getDataId(block)
+        testProxy.sessionContext.getDataId(block)
             ?.let { testProxy.database.getData(it) }
 
     private fun sweeper(
@@ -246,7 +246,7 @@ class RetiredBlockSweeperTest {
         objectStore: ObjectStore? = null,
         examine: Int = RetiredBlockSweeper.EXAMINE_PAGE,
     ) = RetiredBlockSweeper(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         realmRegistry = registry,
         objectStore = objectStore,
         examineLimit = examine,
@@ -285,7 +285,7 @@ class RetiredBlockSweeperTest {
             encryptedPayload = byteArrayOf(5, 5, 5),
             targetEntityIdHash = null,
         )
-        testProxy.executionContext.database.addToArray(relationRef(relationId), block)
+        testProxy.sessionContext.database.addToArray(relationRef(relationId), block)
         return block
     }
 
@@ -517,7 +517,7 @@ class RetiredBlockSweeperTest {
         // The keep-set is the queue row's LISTED members, so a queued
         // block a member decode would drop is still kept.
         val queued = queuedBlock("b-sibling")
-        val hash = testProxy.executionContext.getDataId(queued)!!.getDataIdHash()
+        val hash = testProxy.sessionContext.getDataId(queued)!!.getDataIdHash()
         store.unknownToTheIndex += hash
         sweeper(objectStore = store).sweepOnce()
         assertTrue(pendingBlocksRef().arrayId.getDataIdHash() in store.reads, "the queue row is read")

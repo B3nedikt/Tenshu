@@ -5,7 +5,7 @@ import org.tenshu.calendar.SetReminderState
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -17,7 +17,7 @@ internal class SetReminderStateImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -28,9 +28,9 @@ internal class SetReminderStateImplementation : SyncOperationImplementation {
         val dismissed: TBoolean = params.read(SetReminderState.Params.DISMISSED)
         val snoozedUntil: TInteger = params.read(SetReminderState.Params.SNOOZED_UNTIL_EPOCH_MS)
 
-        executionContext.saveData(
+        sessionContext.saveData(
             ReminderState.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 reminderId = reminderId.get(),
                 recurrenceId = recurrenceId.get(),
                 snoozedUntilEpochMs = snoozedUntil.get(),

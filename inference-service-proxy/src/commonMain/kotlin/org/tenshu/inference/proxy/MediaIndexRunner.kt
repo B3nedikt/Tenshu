@@ -21,7 +21,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.common.proxy.BackgroundLiveness
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.inference.InferenceCapability
 
 /**
@@ -171,7 +171,7 @@ class MediaIndexRunner(
      * @return `false` when a pass the caller would be satisfied by was already running — not a
      *   failure: they asked for indexing to be happening, and it is.
      */
-    suspend fun start(executionContext: ExecutionContext, manual: Boolean = true): Boolean {
+    suspend fun start(sessionContext: SessionContext, manual: Boolean = true): Boolean {
         lock.withLock {
             if (retired) return false
             val running = inFlight?.takeIf { it.deferred.isActive }
@@ -186,7 +186,7 @@ class MediaIndexRunner(
                 outgoing.cancel()
                 outgoing.join()
             }
-            inFlight = Pass(launchPass(executionContext, manual), manual)
+            inFlight = Pass(launchPass(sessionContext, manual), manual)
             return true
         }
     }
@@ -201,7 +201,7 @@ class MediaIndexRunner(
      * worker, the 6-hour type limit) the pass is cancelled too, and ends cleanly at its next photo.
      * The stamps keep what it did, so the next idle+charging pass continues from there.
      */
-    suspend fun runManualToCompletion(executionContext: ExecutionContext): IndexPassResult {
+    suspend fun runManualToCompletion(sessionContext: SessionContext): IndexPassResult {
         val pass = lock.withLock {
             val running = inFlight?.takeIf { it.deferred.isActive }
             if (running != null && running.manual) {
@@ -211,7 +211,7 @@ class MediaIndexRunner(
                     outgoing.cancel()
                     outgoing.join()
                 }
-                Pass(launchPass(executionContext, manual = true), manual = true).also { inFlight = it }
+                Pass(launchPass(sessionContext, manual = true), manual = true).also { inFlight = it }
             }
         }
         return try {
@@ -227,7 +227,7 @@ class MediaIndexRunner(
      *
      * ⚠ The scheduled path. Its result is the pass's own report — the counts the log line prints.
      */
-    suspend fun runToCompletion(executionContext: ExecutionContext, manual: Boolean = false): IndexPassResult {
+    suspend fun runToCompletion(sessionContext: SessionContext, manual: Boolean = false): IndexPassResult {
         val pass = lock.withLock {
             if (retired) return IndexPassResult(deferred = true)
             // ⚠⚠ A new-arrivals batch is not joined, it is REPLACED (IN-D6a): joining would hand the
@@ -236,7 +236,7 @@ class MediaIndexRunner(
             val running = inFlight?.takeIf { it.deferred.isActive }
             if (running?.bar == PassBar.ARRIVALS) {
                 if (!indexer.allowed(manual)) {
-                    return IndexPassResult(deferred = true, facesCleared = withdrawalDeleted(executionContext))
+                    return IndexPassResult(deferred = true, facesCleared = withdrawalDeleted(sessionContext))
                 }
                 running.deferred.cancel()
                 running.deferred.join()
@@ -249,9 +249,9 @@ class MediaIndexRunner(
                     // `ScheduleDrainLoop` dispatches without enforcing the charging/idle constraint.
                     // ⚠ And still deletes what a consent withdrawal owes, as the pass's own refusals do.
                     if (!indexer.allowed(manual)) {
-                        return IndexPassResult(deferred = true, facesCleared = withdrawalDeleted(executionContext))
+                        return IndexPassResult(deferred = true, facesCleared = withdrawalDeleted(sessionContext))
                     }
-                    Pass(launchPass(executionContext, manual), manual).also { inFlight = it }
+                    Pass(launchPass(sessionContext, manual), manual).also { inFlight = it }
                 }
         }
         return try {
@@ -291,7 +291,7 @@ class MediaIndexRunner(
      * pass REPLACES it. ⚠ A cancelled caller cancels its batch; a cancelled batch reports nothing.
      */
     suspend fun runPathsBatch(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         paths: Collection<String>,
         cap: Int,
         bar: PassBar = PassBar.ARRIVALS,
@@ -302,22 +302,22 @@ class MediaIndexRunner(
             if (retired) return null
             if (inFlight?.deferred?.isActive == true) return null
             // ⚠ Not a deferral (§32.9): no model, no consent or a pause does not pass on its own.
-            if (!indexer.anyHalfMayRun(executionContext)) {
+            if (!indexer.anyHalfMayRun(sessionContext)) {
                 return PathsBatch(
-                    IndexPassResult(facesCleared = withdrawalDeleted(executionContext)),
+                    IndexPassResult(facesCleared = withdrawalDeleted(sessionContext)),
                     emptyMap(),
-                    everyHalfWithdrawn = indexer.everyHalfWithdrawn(executionContext),
+                    everyHalfWithdrawn = indexer.everyHalfWithdrawn(sessionContext),
                 )
             }
             if (!indexer.allowed(bar)) {
                 return PathsBatch(
-                    IndexPassResult(deferred = true, facesCleared = withdrawalDeleted(executionContext)),
+                    IndexPassResult(deferred = true, facesCleared = withdrawalDeleted(sessionContext)),
                     emptyMap(),
                 )
             }
             if (paths.isEmpty()) return PathsBatch(IndexPassResult(), emptyMap())
             val pathsPass = PathsPass(paths, cap) { path, outcome -> outcomes[path] = outcome }
-            Pass(launchPass(executionContext, manual = false, bar = bar, pathsPass = pathsPass), manual = false, bar = bar)
+            Pass(launchPass(sessionContext, manual = false, bar = bar, pathsPass = pathsPass), manual = false, bar = bar)
                 .also { inFlight = it }
         }
         val result = try {
@@ -338,9 +338,9 @@ class MediaIndexRunner(
      * [MediaIndexer.deleteTemplatesOnWithdrawal] for a refusal made before any pass: what a
      * withdrawal owes is deleted however the pass was refused. Counts toward [faceChanges].
      */
-    private suspend fun withdrawalDeleted(executionContext: ExecutionContext): Boolean {
+    private suspend fun withdrawalDeleted(sessionContext: SessionContext): Boolean {
         val before = peopleStoreWrites()
-        return indexer.deleteTemplatesOnWithdrawal(executionContext).also {
+        return indexer.deleteTemplatesOnWithdrawal(sessionContext).also {
             // ⚠ By the stores, not the answer: the answer is the face half's, and a pets-only
             // withdrawal clears `pets.log` without it.
             if (peopleStoreWrites() != before) faceChangesNow.update { it + 1 }
@@ -416,7 +416,7 @@ class MediaIndexRunner(
     // ⚠ `CoroutineStart.ATOMIC` is experimental: opted in here, where it is load-bearing.
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun launchPass(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         manual: Boolean,
         bar: PassBar = if (manual) PassBar.MANUAL else PassBar.SCHEDULED,
         pathsPass: PathsPass? = null,
@@ -463,7 +463,7 @@ class MediaIndexRunner(
                     progress?.start(0)
                     if (!beforePass()) {
                         // ⚠⚠ A refused pass indexes nothing, and still deletes what a withdrawal owes.
-                        val cleared = indexer.deleteTemplatesOnWithdrawal(executionContext)
+                        val cleared = indexer.deleteTemplatesOnWithdrawal(sessionContext)
                         return@around IndexPassResult(deferred = true, facesCleared = cleared)
                     }
                     // ⚠⚠ The bar once more, before the walk (§14.19): a pass that begins after the
@@ -472,7 +472,7 @@ class MediaIndexRunner(
                     // first, a whole tree read of the shared replica in the background.
                     if (!indexer.allowed(bar)) {
                         // ⚠ And still deletes what a withdrawal owes, as the gate's refusal does.
-                        val cleared = indexer.deleteTemplatesOnWithdrawal(executionContext)
+                        val cleared = indexer.deleteTemplatesOnWithdrawal(sessionContext)
                         return@around IndexPassResult(deferred = true, facesCleared = cleared)
                     }
                     // ⚠ `wholeLibrary` only for a walk that RETURNED and that the source vouches for as
@@ -480,9 +480,9 @@ class MediaIndexRunner(
                     // the file walk could not read — must not be taken for the library.
                     // ⚠⚠ A path batch reads its paths and nothing else: no walk, no reconcile.
                     val walk = if (pathsPass == null) {
-                        source.walk(executionContext)
+                        source.walk(sessionContext)
                     } else {
-                        val found = source.mediaAt(executionContext, pathsPass.paths)
+                        val found = source.mediaAt(sessionContext, pathsPass.paths)
                         val live = found.mapTo(HashSet()) { it.filePath }
                         // ⚠⚠ Not "gone": a peer's modification row can be applied before its File row,
                         // so "no row yet" is retried a bounded number of times rather than dropped.
@@ -490,7 +490,7 @@ class MediaIndexRunner(
                         MediaWalk.partial(found)
                     }
                     indexer.index(
-                        executionContext,
+                        sessionContext,
                         walk.media,
                         capability,
                         manual = manual,

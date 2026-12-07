@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -18,7 +18,7 @@ internal class GetRealmInvitationsImplementation : AsyncOperationImplementation 
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -26,8 +26,8 @@ internal class GetRealmInvitationsImplementation : AsyncOperationImplementation 
     ): T {
         val realmId = (params?.get(GetRealmInvitations.Params.REALM_ID) as? TString)?.get()
             ?: error("GetRealmInvitations requires realmId")
-        val rows = executionContext
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES))
+        val rows = sessionContext
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES))
             ?.toList().orEmpty()
             .filter { (it as? AwaitedAcceptance)?.realmId?.get() == realmId }
         return SimpleTList(rows) as T

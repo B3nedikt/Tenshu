@@ -1,7 +1,7 @@
 # ADR 0018 — File sharing Mode A: anonymous link sharing via capability URL
 
 - **Status:** Accepted, implemented (closed out 2026-05-31)
-- **Date:** 2026-05-28 (proposal) → 2026-05-31 (Track C C2 + C3 + C4 land)
+- **Date:** 2026-05-28 (proposal) → 2026-05-31 (Control's Shares management lands)
 - **Owner:** Benedikt
 - **Supersedes:** —
 - **Superseded by:** —
@@ -183,8 +183,7 @@ Eight anchor decisions shape the design:
   explicitly published via a share link is readable by any party holding the
   link, by capability. Carve-out scope is the specific shared file under the
   specific share, bounded by revocation (T-S-03 retention window).
-- **Control inventory + revoke** under Data → Shares (`control-ia.md` §5.3 +
-  Track C C2/C3/C4). Per-row Revoke confirms with an AlertDialog; the
+- **Control inventory + revoke** under Data → Shares (`control-ia.md` §5.3). Per-row Revoke confirms with an AlertDialog; the
   Revoked badge + empty state are pinned by `SharesScreenContentTest`.
 - **Drive *Link* row** + multi-select *Share link* card wired into a single
   create-link sheet (`CreateShareLinkSheet` + `CreateShareLinkViewModel`).
@@ -291,9 +290,9 @@ Reopen when any of these are true:
   (`@tenshu/sdk/share`), distinct from the authenticated
   `Shares.list()`/`revoke()` surface.
 - `web/apex/src/routes/share/[shareId].tsx` — viewer route.
-- `control-shared/.../data/ShareManager.kt` + `:control-shared/.../ui/screens/shares/SharesScreen.kt` —
-  Control inventory + revoke (Track C C2 + C3).
-- `web/control/.../shares/SharesPage.tsx` — web Control inventory (Track C C4).
+- `control-shared-logic/.../data/ShareManager.kt` + `:control-shared/.../ui/screens/shares/SharesScreen.kt` —
+  Control inventory + revoke.
+- `web/control/.../shares/SharesPage.tsx` — web Control inventory.
 - [ADR 0017](0017-file-content-two-plane-channel.md) — the content plane
   Mode A reuses for chunk transport; share-side per-chunk AEAD discipline
   is the same shape with `shareId` in place of `fileId`.

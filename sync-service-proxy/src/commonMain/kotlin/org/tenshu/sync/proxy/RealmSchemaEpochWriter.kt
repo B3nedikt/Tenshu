@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy
 import org.tenshu.core.Data
 import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
 import org.tenshu.core.common.parser.BinaryParser
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.schema.ServiceVersion
@@ -75,7 +75,7 @@ import org.tenshu.sync.common.decodeVersions
  * shared folder's schema and never fence the shared realm's actual members.
  */
 internal class RealmSchemaEpochWriter(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /**
      * Realm routing for the bump (SR-M.1b). `null` — direct-construction tests and
      * any single-realm wiring — means every write is personal, which is exactly the
@@ -87,7 +87,7 @@ internal class RealmSchemaEpochWriter(
     /** One type's attribution: `null` service ⇒ unattributable (core floor covers it). */
     private class Verdict(val serviceId: String?, val declaredVersion: Int)
 
-    private val schemas: SchemaRegistry? = executionContext.schemaProvider as? SchemaRegistry
+    private val schemas: SchemaRegistry? = sessionContext.schemaProvider as? SchemaRegistry
 
     /** serviceId → this device's declared schema version. */
     private val declaredVersions: Map<String, Int> by lazy {
@@ -100,8 +100,8 @@ internal class RealmSchemaEpochWriter(
     /** Reused: the epoch row is read on every emit, decoded from its frozen bytes. */
     private val parser: BinaryParser by lazy {
         BinaryParser(
-            executionContext.context.schemaProvider(),
-            executionContext.context.dataFactory(),
+            sessionContext.context.schemaProvider(),
+            sessionContext.context.dataFactory(),
         )
     }
 
@@ -111,7 +111,7 @@ internal class RealmSchemaEpochWriter(
     private fun epochDataId(epochKey: String): DataId.StringDataId =
         epochDataIds.getOrPut(epochKey) {
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = RealmSchemaEpoch.ID,
                 keyValue = epochKey,
             )
@@ -125,7 +125,7 @@ internal class RealmSchemaEpochWriter(
      */
     private fun epochKeyFor(data: Data): String {
         val registry = realmRegistry ?: return RealmSchemaEpoch.SINGLETON_KEY
-        val realm = registry.realmForDataId(executionContext.getDataId(data))
+        val realm = registry.realmForDataId(sessionContext.getDataId(data))
             ?: return RealmSchemaEpoch.SINGLETON_KEY
         return RealmRegistry.epochKeyFor(realm.ownerId.takeUnless { registry.isPersonal(realm) })
     }
@@ -165,7 +165,7 @@ internal class RealmSchemaEpochWriter(
         }
 
         val epochKey = epochKeyFor(data)
-        val existing = executionContext.database.getData(epochDataId(epochKey)) as? RealmSchemaEpoch
+        val existing = sessionContext.database.getData(epochDataId(epochKey)) as? RealmSchemaEpoch
         // A row whose bytes will not decode (corruption — the schema is frozen)
         // is treated as absent and overwritten, rather than blocking every bump.
         val existingVector = existing?.let { runCatching { it.decodeVersions(parser) }.getOrNull() }
@@ -190,19 +190,19 @@ internal class RealmSchemaEpochWriter(
         val merged = LinkedHashMap(recorded)
         behind.forEach { (serviceId, version) -> merged[serviceId] = version }
 
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSchemaEpoch.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 // The realm-scoped key is what routes this very save back to the same
                 // realm's keys/queue/relay on the emit path — see the class KDoc.
                 epochId = epochKey,
                 versions = VersionVector.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     coreVersion = core,
                     services = merged.entries
                         .sortedBy { it.key }
                         .map { (serviceId, version) ->
-                            ServiceVersion.create(executionContext.context, serviceId, version)
+                            ServiceVersion.create(sessionContext.context, serviceId, version)
                         },
                 ),
             ),

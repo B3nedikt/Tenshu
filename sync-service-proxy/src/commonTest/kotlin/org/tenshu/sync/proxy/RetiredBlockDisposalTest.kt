@@ -10,7 +10,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.impl.array.TListDto
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -62,7 +62,7 @@ class RetiredBlockDisposalTest {
 
         testProxy.additionalImplementations[PushBlock.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -76,7 +76,7 @@ class RetiredBlockDisposalTest {
         testProxy.additionalImplementations[org.tenshu.sync.PushTombstone.ID] =
             object : SyncOperationImplementation {
                 override fun <T : Data?> execute(
-                    executionContext: ExecutionContext,
+                    sessionContext: SessionContext,
                     operationContext: OperationContext?,
                     implementationFactory: OperationImplementationFactory,
                     caller: Any?,
@@ -88,7 +88,7 @@ class RetiredBlockDisposalTest {
             }
         testProxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -110,7 +110,7 @@ class RetiredBlockDisposalTest {
         // Seed the device's own schema-version row via SYNC_INGEST so the E4-2 publisher emits
         // nothing — otherwise startup traffic would add blocks this test does not control.
         syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }?.let { deviceId ->
-            testProxy.executionContext.saveData(
+            testProxy.sessionContext.saveData(
                 DeviceSchemaVersion.create(
                     context = testProxy.tContext,
                     deviceId = deviceId,
@@ -120,7 +120,7 @@ class RetiredBlockDisposalTest {
             )
         }
 
-        scheduler = testProxy.executionContext.initSyncService(
+        scheduler = testProxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Every test steps `drainPendingBlocks` / `drainPendingTombstones` by hand, so the
@@ -172,18 +172,18 @@ class RetiredBlockDisposalTest {
             encryptedPayload = byteArrayOf(1, 2, 3),
             targetEntityIdHash = null
         )
-        testProxy.executionContext.database.addToArray(pendingBlocksRef(), block)
+        testProxy.sessionContext.database.addToArray(pendingBlocksRef(), block)
         return block
     }
 
     private fun blockRow(block: SyncBlock): Data? {
-        val dataId = testProxy.executionContext.getDataId(block) ?: return null
+        val dataId = testProxy.sessionContext.getDataId(block) ?: return null
         return testProxy.database.getData(dataId)
     }
 
     /** The block's parent-owned `hlc` child row — addressed by a key derived from the block. */
     private fun hlcChildRow(block: SyncBlock): Data? {
-        val parent = testProxy.executionContext.getDataId(block) as? DataId.EntityDataId
+        val parent = testProxy.sessionContext.getDataId(block) as? DataId.EntityDataId
             ?: return null
         return testProxy.database.getData(
             DataId.EntityFieldDataId.create(
@@ -242,7 +242,7 @@ class RetiredBlockDisposalTest {
     fun aPushedTombstoneKeepsItsRowForTheRegistry() = syncTest {
         val owner = requireNotNull(syncManager.currentOwnerId)
         val registry = TombstoneRegistry(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             localEventHlc = { syncManager.hlcManager.tick() }
         )
@@ -265,7 +265,7 @@ class RetiredBlockDisposalTest {
             elementSchemaId = org.tenshu.sync.DeleteBlock.ID
         )
         registry.record(tombstone)
-        testProxy.executionContext.database.addToArray(queue, tombstone)
+        testProxy.sessionContext.database.addToArray(queue, tombstone)
 
         scheduler.drainPendingTombstones()
 
@@ -273,7 +273,7 @@ class RetiredBlockDisposalTest {
         // and the tombstone is simply never dequeued. An empty queue proves the drain really
         // took the branch that a delete would have been added to.
         assertNull(
-            testProxy.executionContext.database.getArrayData(queue)
+            testProxy.sessionContext.database.getArrayData(queue)
                 ?.toList()
                 ?.firstOrNull(),
             "sanity: the tombstone must actually have been pushed and dequeued"
@@ -281,7 +281,7 @@ class RetiredBlockDisposalTest {
 
         // A registry built fresh from disk must still see it — i.e. the row survived the push.
         val rebuilt = TombstoneRegistry(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             localEventHlc = { syncManager.hlcManager.tick() }
         )

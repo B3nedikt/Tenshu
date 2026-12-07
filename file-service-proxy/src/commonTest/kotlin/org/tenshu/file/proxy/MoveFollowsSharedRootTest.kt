@@ -22,7 +22,7 @@ class MoveFollowsSharedRootTest {
     @Test
     fun movingTheSharedFolder_orAFolderAboveIt_movesItsPlacement_butNotIntoTrash() = runTest {
         val proxy = createFileProxy(backgroundScope)
-        suspend fun op(id: String, vararg params: Pair<String, String>) = proxy.executionContext.executeAsync<Data>(
+        suspend fun op(id: String, vararg params: Pair<String, String>) = proxy.sessionContext.executeAsync<Data>(
             operationId = id,
             caller = null,
             params = params.associate { (k, v) -> k to v.toTString(proxy.tContext) },
@@ -31,7 +31,7 @@ class MoveFollowsSharedRootTest {
         suspend fun move(from: String, to: String) =
             op(MoveFile.ID, MoveFile.Params.SOURCE_PATH to from, MoveFile.Params.TARGET_PATH to to)
         fun placement(): Pair<String, String> {
-            val row = proxy.executionContext.database.getData(
+            val row = proxy.sessionContext.database.getData(
                 DataId.StringDataId.create(proxy.tContext, Placement.ID, "realm-1"), asEntity = true,
             ) as Entity<*>
             return row.getFieldValue<TString>(Placement.Field.PARENT_PATH).get() to row.getFieldValue<TString>(Placement.Field.NAME).get()
@@ -41,7 +41,7 @@ class MoveFollowsSharedRootTest {
         folder("/a/trip")
         folder("/elsewhere")
         folder("/Trash")
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<Placement>(proxy.tContext, Placement.create(proxy.tContext, "realm-1", "/a", "trip")),
         )
 

@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
  *
  * The unit-level `DeleteFileOperationTest` already covers
  * `CreateFolder` → `UploadFile` → `DeleteFile` → re-`CreateFolder`/`UploadFile`
- * by calling `executionContext.executeAsync` directly. That bypasses the SDK
+ * by calling `sessionContext.executeAsync` directly. That bypasses the SDK
  * request chain + `ProxyGateway.call`. This SystemTest exercises the same
  * scenario through the **production read/write path**:
  *
@@ -47,7 +47,7 @@ class DeleteAndReuploadFolderSystemTest {
             // ⚠ A diagnostic, not a guard — see [DeletionWitness]. If `/photos` disappears between
             // two successful uploads, the deleter is on another coroutine by the time the assertion
             // runs; the witness names it.
-            val witness = DeletionWitness.watch(host.executionContext, "/photos")
+            val witness = DeletionWitness.watch(host.sessionContext, "/photos")
             // ⚠⚠ Appended to EVERY assertion after the delete, not just the last: /photos can be
             // gone the moment createFolder returns Success, so the FIRST sibling can fail too.
             fun witnessTail() = "\n\nDELETIONS OF /photos AFTER THE USER'S DELETE:\n" + witness.report()

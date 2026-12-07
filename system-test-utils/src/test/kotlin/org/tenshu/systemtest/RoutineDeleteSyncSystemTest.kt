@@ -85,8 +85,8 @@ class RoutineDeleteSyncSystemTest {
     // ── harness ─────────────────────────────────────────────────────────────
 
     private fun rowOn(client: TestClient) =
-        client.executionContext.database.getData(
-            DataId.StringDataId.create(context = client.executionContext.context, type = Routine.ID, keyValue = ROUTINE)
+        client.sessionContext.database.getData(
+            DataId.StringDataId.create(context = client.sessionContext.context, type = Routine.ID, keyValue = ROUTINE)
         )
 
     private suspend fun listedOn(client: TestClient) =

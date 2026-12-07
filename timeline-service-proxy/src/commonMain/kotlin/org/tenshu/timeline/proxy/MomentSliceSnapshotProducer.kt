@@ -4,7 +4,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.EncodedSlice
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SliceSnapshotProducer
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.readOrderedWindow
@@ -65,9 +65,9 @@ class MomentSliceSnapshotProducer(
      * ⚠ Derived from the window rather than from a date range: a device with a three-day gap
      * should seal three buckets, not seven, and an empty bucket is not worth an address.
      */
-    override fun sliceKeys(executionContext: ExecutionContext, relationId: String): List<String> {
+    override fun sliceKeys(sessionContext: SessionContext, relationId: String): List<String> {
         if (relationId !in relationIds) return emptyList()
-        return recentMoments(executionContext).rows
+        return recentMoments(sessionContext).rows
             .mapNotNull { row -> timestampMillis(row)?.let { MomentSliceEntry.dayKey(it) } }
             .distinct()
             .take(recentDays)
@@ -82,11 +82,11 @@ class MomentSliceSnapshotProducer(
      * people look at it.
      */
     override fun bootstrapSliceKeys(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relationId: String,
     ): List<String> {
         if (relationId !in relationIds) return emptyList()
-        val now = executionContext.context.clock().nowEpochMillis()
+        val now = sessionContext.context.clock().nowEpochMillis()
         return listOf(
             MomentSliceEntry.dayKey(now),
             MomentSliceEntry.dayKey(now - MILLIS_PER_DAY),
@@ -120,12 +120,12 @@ class MomentSliceSnapshotProducer(
      * same gate that makes `asOfSeq` a promise rather than a guess.
      */
     override fun encodeSlice(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relationId: String,
         sliceKey: String,
     ): EncodedSlice? {
         if (relationId !in relationIds) return null
-        val read = recentMoments(executionContext)
+        val read = recentMoments(sessionContext)
         val window = read.rows
         val truncated = read.truncated
         val oldestSeen = window.mapNotNull { timestampMillis(it) }.minOrNull()
@@ -167,7 +167,7 @@ class MomentSliceSnapshotProducer(
      * `RecordMoment` already has.
      */
     override fun applySlice(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relationId: String,
         sliceKey: String,
         entries: ByteArray,
@@ -180,24 +180,24 @@ class MomentSliceSnapshotProducer(
         decoded.forEach { entry ->
             if (entry.momentId.isEmpty()) return@forEach
             val id = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = Moment.ID,
                 keyValue = entry.momentId,
             )
-            if (executionContext.database.getData(id) != null) return@forEach
+            if (sessionContext.database.getData(id) != null) return@forEach
             // ⚠⚠ Deleted since the slice was sealed: a tombstone already ingested will not come
             // again, so a moment recreated here would stay for good (§11.4.4).
             if (isDeleted(id)) return@forEach
-            executionContext.saveData(
+            sessionContext.saveData(
                 Moment.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     momentId = entry.momentId,
-                    timestamp = executionContext.context.dataFactory()
+                    timestamp = sessionContext.context.dataFactory()
                         .createValue(UnixInstant.ID, entry.timestampMillis),
                     kind = entry.kind,
                     title = entry.title,
                     subject = SubjectRef.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         kind = entry.subjectKind.ifEmpty { SubjectKind.NONE },
                         id = entry.subjectId,
                     ),
@@ -225,9 +225,9 @@ class MomentSliceSnapshotProducer(
      * proxy — `relationReference` fails loudly on an undeclared relation, and a wiring without
      * Timeline is legitimate (the same guard `MomentReconciliationPass.readPlaceCoords` uses).
      */
-    private fun recentMoments(executionContext: ExecutionContext): Window = runCatching {
-        executionContext.readOrderedWindow(
-            reference = executionContext.relationReference(TimelineService.Relations.MOMENTS),
+    private fun recentMoments(sessionContext: SessionContext): Window = runCatching {
+        sessionContext.readOrderedWindow(
+            reference = sessionContext.relationReference(TimelineService.Relations.MOMENTS),
             orderByFieldId = Moment.Fields.TIMESTAMP,
             limit = recentWindow + 1,
             descending = true,

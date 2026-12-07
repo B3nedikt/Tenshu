@@ -22,7 +22,7 @@ class RecordDailyNutritionUnitTest {
     @Test
     fun recordDailyNutritionRoundTrips() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val dailyNutrition = DailyNutrition.create(
             context = context,
@@ -65,7 +65,7 @@ class RecordDailyNutritionUnitTest {
     @Test
     fun reRecordingSameDayFoldsToOneRow() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // Two records for the same day (a re-import) fold to one row via the date key.
         testProxy.handleRequest(

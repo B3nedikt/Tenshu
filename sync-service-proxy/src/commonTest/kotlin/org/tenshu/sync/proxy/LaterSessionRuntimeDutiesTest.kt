@@ -15,7 +15,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.storeWideCopiesOf
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
 import org.tenshu.core.security.syncCryptoManager
@@ -38,12 +38,10 @@ import kotlinx.coroutines.CompletableDeferred
  */
 class LaterSessionRuntimeDutiesTest {
 
-    /** [mintSystemSession]: the registry mints the proxy's own session, as every Control host's does. */
-    private class Fixture(scope: TestScope, mintSystemSession: Boolean = false) {
+    private class Fixture(scope: TestScope) {
         val proxy = TestProxy(
             schemaRegistry = createSyntheticTestRegistry(),
             coroutineScope = scope.backgroundScope,
-            mintSystemSession = mintSystemSession,
         )
             .also {
                 it.schemaRegistry.registerConfig(syncServiceCommonModule)
@@ -58,14 +56,13 @@ class LaterSessionRuntimeDutiesTest {
         private val runtime = SyncEngineHolder()
         private val processorHolder = SyncProcessorHolder()
 
-        fun session(clientId: String): Pair<ExecutionContext, SyncProxyComponents> =
-            init(proxy.clientRegistry.getExecutionContext(clientId))
+        fun session(clientId: String): Pair<SessionContext, SyncProxyComponents> =
+            init(proxy.clientRegistry.getSessionContext(clientId))
 
-        /** The system session, initialised by hand: the fixture's registry runs no hook of its own. */
-        fun system(): Pair<ExecutionContext, SyncProxyComponents> =
-            init(assertNotNull(proxy.clientRegistry.systemContext(), "the fixture mints no system session"))
+        /** The proxy's caller, initialised by hand: the fixture's registry runs no hook of its own. */
+        fun caller(): Pair<SessionContext, SyncProxyComponents> = init(proxy.clientRegistry.proxy.caller)
 
-        private fun init(context: ExecutionContext): Pair<ExecutionContext, SyncProxyComponents> =
+        private fun init(context: SessionContext): Pair<SessionContext, SyncProxyComponents> =
             context to context.initSyncService(
                 syncManager,
                 crypto,
@@ -169,13 +166,13 @@ class LaterSessionRuntimeDutiesTest {
 
     /**
      * The runtime's own observer seals for as long as the runtime runs, in the shape every Control
-     * host has: built on the system session, with the apps' sessions coming and going. Its emit
-     * consumer is on the system session's scope, so no app's session ending stops it (§3.1a).
+     * host has: built on the proxy's caller, with the apps' sessions coming and going. Its emit
+     * consumer is on the proxy's scope, so no app's session ending stops it.
      */
     @Test
     fun theRuntimesObserverSealsAfterEveryAppSessionEnded() = runTest {
-        val fixture = Fixture(this, mintSystemSession = true)
-        val (system, runtime) = fixture.system()
+        val fixture = Fixture(this)
+        val (system, runtime) = fixture.caller()
         val (app, _) = fixture.session("drive")
         runtime.scheduler.tickOnce()
         // The first write of a service's types also raises the realm's schema epoch: seal past it.

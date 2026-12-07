@@ -31,7 +31,7 @@ class ExpectedOutcomeNotRecordedTest {
     fun anAlreadyExistsIsDeliveredToTheCallerButNotRecorded() = runTest {
         val proxy = createFileProxy(backgroundScope)
         val recorded = mutableListOf<String>()
-        proxy.executionContext.errorEventRecorder = ErrorEventRecorder { _, operationId, _ ->
+        proxy.sessionContext.errorEventRecorder = ErrorEventRecorder { _, operationId, _ ->
             recorded.add(operationId)
         }
 
@@ -54,7 +54,7 @@ class ExpectedOutcomeNotRecordedTest {
     }
 
     private fun fileService(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

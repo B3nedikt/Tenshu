@@ -49,7 +49,7 @@ class WriteSliceSnapshotsTest {
             },
         ).apply { schemaRegistry.registerConfig(syncServiceCommonModule) }
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = WriteSliceSnapshots.ID,
             caller = null,
         )
@@ -88,7 +88,7 @@ class WriteSliceSnapshotsTest {
             },
         ).apply { schemaRegistry.registerConfig(syncServiceCommonModule) }
 
-        proxy.executionContext.registerSliceSnapshotSchedule()
+        proxy.sessionContext.registerSliceSnapshotSchedule()
 
         val params = recorded.single()
         assertEquals(
@@ -121,7 +121,7 @@ class WriteSliceSnapshotsTest {
             },
         ).apply { schemaRegistry.registerConfig(syncServiceCommonModule) }
 
-        proxy.executionContext.registerSliceSnapshotSchedule()
+        proxy.sessionContext.registerSliceSnapshotSchedule()
 
         val spec = recorded.single()[Schedule.Params.SCHEDULE_SPEC] as ScheduleSpec
         assertEquals(
@@ -143,7 +143,7 @@ class WriteSliceSnapshotsTest {
         // `Schedule` implementation is the ordinary way to reach it.
         //
         // The assertion IS the absence of a throw — `runTest` fails on one.
-        TestProxy().executionContext.registerSliceSnapshotSchedule()
+        TestProxy().sessionContext.registerSliceSnapshotSchedule()
     }
 
     private class RecordingSchedule(
@@ -151,7 +151,7 @@ class WriteSliceSnapshotsTest {
     ) : AsyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <T : Data?> execute(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             operationContext: org.tenshu.core.common.proxy.OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

@@ -250,8 +250,8 @@ class ContentBackfillWiringTest {
             context = proxy.tContext,
         )
         syncManager.initialize("content-backfill-wiring-realm")
-        proxy.executionContext.initIdentityService()
-        val components = proxy.executionContext.initSyncService(
+        proxy.sessionContext.initIdentityService()
+        val components = proxy.sessionContext.initSyncService(
             syncManager = syncManager,
             cryptoManager = crypto,
             coroutineScope = scope,

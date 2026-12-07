@@ -48,7 +48,7 @@ sealed interface SyncStrategy : TConstant {
      *   the row would show a permanent null rather than a slow value. Fit's detail read
      *   moved to `search → select → get()` for exactly this reason.
      * - ⚠⚠ **A proxy-side resolver cannot fetch one.** Dynamic properties resolve through
-     *   `ExecutionContext.resolveDynamicProperty`, which is **not** `suspend`, so an
+     *   `SessionContext.resolveDynamicProperty`, which is **not** `suspend`, so an
      *   operation implementation that reads an OnDemand property sees only what is already
      *   local — no trait on the op changes this. A resolver that needs one must therefore
      *   treat absence as "not here yet" and let a *client* projection do the fetching.

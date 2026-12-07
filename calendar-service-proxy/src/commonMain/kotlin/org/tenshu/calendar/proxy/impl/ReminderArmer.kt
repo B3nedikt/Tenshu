@@ -2,7 +2,7 @@ package org.tenshu.calendar.proxy.impl
 
 import org.tenshu.calendar.DeliverDueReminders
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.toTString
@@ -34,7 +34,7 @@ import org.tenshu.sync.ScheduleSpec
  * `dedupKey` — the same reasoning the routines armer records.
  */
 internal class ReminderArmer(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val implementationFactory: OperationImplementationFactory,
     private val nowEpochMs: () -> Long,
 ) {
@@ -42,7 +42,7 @@ internal class ReminderArmer(
     operator fun invoke(nextWakeEpochMs: Long?) {
         if (nextWakeEpochMs == null) return
         val impl = implementationFactory(Schedule.ID) as? SyncOperationImplementation ?: return
-        val context = executionContext.context
+        val context = sessionContext.context
         val delay = (nextWakeEpochMs - nowEpochMs()).coerceAtLeast(0)
 
         // ⚠ Swallowed: a failure to arm must not fail the write that triggered
@@ -50,7 +50,7 @@ internal class ReminderArmer(
         // scheduler was unavailable is worse, and the next write re-arms.
         runCatching {
             impl.execute<Data?>(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 operationContext = null,
                 implementationFactory = implementationFactory,
                 caller = null,

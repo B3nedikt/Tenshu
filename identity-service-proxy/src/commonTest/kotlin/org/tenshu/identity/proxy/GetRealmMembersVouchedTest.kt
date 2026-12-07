@@ -38,7 +38,7 @@ class GetRealmMembersVouchedTest {
     @BeforeTest
     fun setup() {
         testProxy = createIdentityProxy()
-        testProxy.executionContext.initIdentityService()
+        testProxy.sessionContext.initIdentityService()
         crypto = testProxy.tContext.syncCryptoManager()
         master = crypto.generateDeviceSigningKeyPair()
         realmId = ownerIdForMasterPublicKey(master.publicKey)
@@ -53,7 +53,7 @@ class GetRealmMembersVouchedTest {
         } else {
             null
         }
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             Member.create(
                 testProxy.tContext, realmId, memberId, displayName, "", role, joinedAt = 1L,
                 signerPublicKey = if (signed) master.publicKey else null, signature = signature,
@@ -62,14 +62,14 @@ class GetRealmMembersVouchedTest {
         )
     }
 
-    private fun grantBob(issuedAt: Long = 1_000L) = testProxy.executionContext.saveData(
+    private fun grantBob(issuedAt: Long = 1_000L) = testProxy.sessionContext.saveData(
         MembershipRecord.create(
             testProxy.tContext, realmId, MembershipRecord.Kind.CAPABILITY, bobId, bob, 0L, issuedAt, master.publicKey,
             crypto.signEd25519(master.privateKey, MembershipCapability.message(realmId, bob, 0L, issuedAt)),
         ),
     )
 
-    private fun revokeBob(revokedAt: Long = 2_000L) = testProxy.executionContext.saveData(
+    private fun revokeBob(revokedAt: Long = 2_000L) = testProxy.sessionContext.saveData(
         MembershipRecord.create(
             testProxy.tContext, realmId, MembershipRecord.Kind.REVOCATION, bobId, bob, 0L, revokedAt, master.publicKey,
             crypto.signEd25519(master.privateKey, MembershipRevocation.message(realmId, bob, 0L, revokedAt)),
@@ -78,7 +78,7 @@ class GetRealmMembersVouchedTest {
 
     private fun listed(): Set<String> = runTestValue {
         GetRealmMembersImplementation().execute<TList<Member>>(
-            testProxy.executionContext, null, testProxy.executionContext.implementationFactory, null,
+            testProxy.sessionContext, null, testProxy.sessionContext.implementationFactory, null,
             mapOf(GetRealmMembers.Params.REALM_ID to realmId.toTString(testProxy.tContext)),
         ).toList().map { it.memberId.get() }.toSet()
     }
@@ -129,7 +129,7 @@ class GetRealmMembersVouchedTest {
     @Test
     fun anOwnerHoldingTheMaster_isListedWithNoRecordsYet() {
         row(ownerId, Member.Role.OWNER)
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             OwnedRealmMaster.create(testProxy.tContext, sharedRealmId = realmId, masterPublicKey = master.publicKey, masterPrivateKey = master.privateKey),
         )
         assertEquals(setOf(ownerId), listed())

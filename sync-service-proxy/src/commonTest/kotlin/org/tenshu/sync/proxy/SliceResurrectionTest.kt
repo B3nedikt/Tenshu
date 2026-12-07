@@ -58,7 +58,7 @@ class SliceResurrectionTest {
         schemaRegistry.registerConfig(fileServiceClientModule)
         schemaRegistry.registerConfig(timelineServiceCommonModule)
     }
-    private val ctx = testProxy.executionContext
+    private val ctx = testProxy.sessionContext
     private val tContext = testProxy.tContext
     private val crypto = tContext.syncCryptoManager()
     private val syncManager = SyncManagerImpl(
@@ -70,7 +70,7 @@ class SliceResurrectionTest {
     private val store = InMemoryContentBlobStore(tContext)
 
     private fun registry() = TombstoneRegistry(
-        executionContext = ctx,
+        sessionContext = ctx,
         wireIdFor = WireIdResolver(syncManager)::ofOrNull,
         localEventHlc = { syncManager.hlcManager.tick() },
     )
@@ -78,7 +78,7 @@ class SliceResurrectionTest {
     private val liveRegistry = registry()
     private val processor = SyncProcessor(
         wireIdResolver = WireIdResolver(syncManager),
-        executionContext = ctx,
+        sessionContext = ctx,
         syncManager = syncManager,
         cryptoManager = crypto,
         tombstoneRegistry = liveRegistry,
@@ -96,7 +96,7 @@ class SliceResurrectionTest {
 
     /** One process's reader, deciding deletion by [registry] — a fresh one is a relaunch. */
     private fun reader(registry: TombstoneRegistry) = SliceSnapshotReader(
-        executionContext = ctx,
+        sessionContext = ctx,
         syncManager = syncManager,
         cryptoManager = crypto,
         contentBlobStore = store,
@@ -174,11 +174,11 @@ class SliceResurrectionTest {
         val handed = mutableListOf<(DataId) -> Boolean>()
         val capture = object : SliceSnapshotProducer {
             override val relationIds = setOf(Folder.Fields.FILES)
-            override fun sliceKeys(executionContext: org.tenshu.core.common.proxy.ExecutionContext, relationId: String) = listOf("/")
-            override fun bootstrapSliceKeys(executionContext: org.tenshu.core.common.proxy.ExecutionContext, relationId: String) = listOf("/")
-            override fun encodeSlice(executionContext: org.tenshu.core.common.proxy.ExecutionContext, relationId: String, sliceKey: String) = null
+            override fun sliceKeys(sessionContext: org.tenshu.core.common.proxy.SessionContext, relationId: String) = listOf("/")
+            override fun bootstrapSliceKeys(sessionContext: org.tenshu.core.common.proxy.SessionContext, relationId: String) = listOf("/")
+            override fun encodeSlice(sessionContext: org.tenshu.core.common.proxy.SessionContext, relationId: String, sliceKey: String) = null
             override fun applySlice(
-                executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+                sessionContext: org.tenshu.core.common.proxy.SessionContext,
                 relationId: String,
                 sliceKey: String,
                 entries: ByteArray,

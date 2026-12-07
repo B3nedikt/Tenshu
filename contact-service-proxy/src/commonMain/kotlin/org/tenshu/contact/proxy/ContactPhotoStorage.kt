@@ -21,7 +21,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.common.content.contentEdgeOf
 import org.tenshu.core.common.impl.TByteArrayDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.SchemaRegistry
@@ -41,9 +41,9 @@ import org.tenshu.core.schema.propertyRef
 fun contactPhotosPath(contentId: String): String = "/.contacts/photos/$contentId"
 
 /** The `DataId` of the source row keyed [sourceKey]. */
-internal fun contactSourceDataId(executionContext: ExecutionContext, sourceKey: String): DataId =
+internal fun contactSourceDataId(sessionContext: SessionContext, sourceKey: String): DataId =
     DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = ContactSource.ID,
         keyValue = sourceKey,
     )
@@ -115,7 +115,7 @@ internal enum class ContactSourceWrite {
  *    ([sweepSupersededContactPhotos]).
  */
 internal suspend fun writeContactSource(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     components: ContactProxyComponents,
     sourceKey: String,
     personId: String,
@@ -128,7 +128,7 @@ internal suspend fun writeContactSource(
      */
     alsoInCommit: () -> Unit = {},
 ): ContactSourceWrite {
-    val dataId = contactSourceDataId(executionContext, sourceKey)
+    val dataId = contactSourceDataId(sessionContext, sourceKey)
     val holder = components.syncBlockEmitterHolder
     val contentEmitter = holder?.fileContentEmitter
 
@@ -143,14 +143,14 @@ internal suspend fun writeContactSource(
     suspend fun write(): ContactSourceWrite {
         val planned = components.sourceWriteLock.withLock {
             withContext(NonCancellable) {
-                val decided = planAndCommit(executionContext, components, dataId, sourceKey, personId, card, expect, alsoInCommit)
+                val decided = planAndCommit(sessionContext, components, dataId, sourceKey, personId, card, expect, alsoInCommit)
                 val path = decided.newPhotosPath
                 if (path != null) {
                     // Entity-before-bytes (ADR 0015): `saveData` only enqueues the row's block. ⚠ Bounded:
                     // under NonCancellable a wedged emit consumer would otherwise hold the save for ever;
                     // on a timeout the journal below still records the intent, which is the bytes.
                     // ⚠ A consumer that is gone is treated as the timeout is: the journal still records the intent.
-                    val sealed = withTimeoutOrNull(components.emitIdleBoundMs) { holder.awaitEmitIdleResult(executionContext) }
+                    val sealed = withTimeoutOrNull(components.emitIdleBoundMs) { holder.awaitEmitIdleResult(sessionContext) }
                     if (sealed == EmitWaitResult.ConsumerGone) {
                         println("ContactPhotoStorage -> this session's emit consumer is gone; the source's row was not sealed ahead of its photo")
                     }
@@ -231,7 +231,7 @@ private const val COMMIT_ATTEMPTS = 3
  * sweep drops it from the candidates instead.
  */
 private fun planAndCommit(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     components: ContactProxyComponents,
     dataId: DataId,
     sourceKey: String,
@@ -241,16 +241,16 @@ private fun planAndCommit(
     alsoInCommit: () -> Unit,
 ): Decided {
     repeat(COMMIT_ATTEMPTS) {
-        val stored = executionContext.database.getData(dataId, asEntity = true)
+        val stored = sessionContext.database.getData(dataId, asEntity = true)
         if (!expect(stored)) return Decided(ContactSourceWrite.SKIPPED)
-        val plan = plan(executionContext, components, stored, card)
-        val committed = executionContext.database.transaction {
-            val now = executionContext.database.getData(dataId, asEntity = true)
+        val plan = plan(sessionContext, components, stored, card)
+        val committed = sessionContext.database.transaction {
+            val now = sessionContext.database.getData(dataId, asEntity = true)
             if (rowStateOf(now) != rowStateOf(stored)) {
                 false
             } else {
                 alsoInCommit()
-                saveContactSourceRow(executionContext, sourceKey, personId, plan.card, plan.contentId)
+                saveContactSourceRow(sessionContext, sourceKey, personId, plan.card, plan.contentId)
                 true
             }
         }
@@ -259,12 +259,12 @@ private fun planAndCommit(
         }
         println("writeContactSource -> $sourceKey changed while it was being saved; planning again")
     }
-    refuse(executionContext, "This contact changed while it was being saved. Try again.")
+    refuse(sessionContext, "This contact changed while it was being saved. Try again.")
 }
 
 /** The decision, from [stored]. Writes nothing but a fresh blob (recorded as a sweep candidate). */
 private fun plan(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     components: ContactProxyComponents,
     stored: Data?,
     card: String,
@@ -276,7 +276,7 @@ private fun plan(
     if (refs.isNotEmpty()) {
         val known = storedCardOf(stored)?.let { photoRefsIn(it) }.orEmpty().map { it.key }.toSet()
         if (storedContentId == null || refs.any { it.key !in known }) {
-            refuse(executionContext, "The card names photos this contact does not hold.")
+            refuse(sessionContext, "The card names photos this contact does not hold.")
         }
     }
 
@@ -288,7 +288,7 @@ private fun plan(
         storedBlob == null -> null
         else -> when (val reassembled = reassembleVCard(card, storedBlob)) {
             is Reassembly.Complete -> reassembled.card
-            else -> refuse(executionContext, "The contact's stored photos do not match its card.")
+            else -> refuse(sessionContext, "The contact's stored photos do not match its card.")
         }
     }
 
@@ -303,7 +303,7 @@ private fun plan(
         val newPhotos = relocatablePhotosNotIn(card = card, existing = storedCardOf(stored).orEmpty())
         if (newPhotos > 0) {
             refuse(
-                executionContext,
+                sessionContext,
                 "This contact's photos are not on this device yet, so a new photo cannot be added. " +
                     "Try again once it has synced.",
             )
@@ -325,7 +325,7 @@ private fun plan(
     val path = contactPhotosPath(contentId)
     // A candidate before it exists, so no failure from here on can leave it named by nothing and
     // known to nothing.
-    executionContext.database.transaction { ContactPhotoCandidates(fileDatabase).add(contentId) }
+    sessionContext.database.transaction { ContactPhotoCandidates(fileDatabase).add(contentId) }
     // Local write first: `GetContactSourcePhotos` resolves from here, so an export on this device
     // works the moment the op returns — sync or no sync.
     fileDatabase.writeByteArray(filePath = path, bytes = TByteArrayDto(photos))
@@ -339,7 +339,7 @@ private fun plan(
  * relocation is already decided — [writeContactSource] for everything else.
  */
 internal fun saveContactSourceRow(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     sourceKey: String,
     personId: String,
     card: String,
@@ -348,29 +348,29 @@ internal fun saveContactSourceRow(
     origin: org.tenshu.core.common.proxy.WriteOrigin = org.tenshu.core.common.proxy.WriteOrigin.USER,
 ) {
     val composite = ContactSource.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         sourceKey = sourceKey,
         personId = personId,
         rawVcard = card,
     )
-    // Through `ExecutionContext.saveData`, so `SyncObserver` emits the row and the relation
+    // Through `SessionContext.saveData`, so `SyncObserver` emits the row and the relation
     // maintainer lists it.
     //
     // ⚠⚠ Always an entity with the slot SET — blank when the card moved nothing. A bare composite
-    // keeps whatever content id the stored row had (`ExecutionContext.saveData`: "a bare composite
+    // keeps whatever content id the stored row had (`SessionContext.saveData`: "a bare composite
     // never clears content", CR-2 §10.12 Q5), so a save that dropped a card's photos would go on
     // declaring them and nothing would ever free them.
     // `the row declares its photos as a content edge - and a photo-less save declares none` pins it.
-    executionContext.saveData(
-        Entity.create<ContactSource>(context = executionContext.context, composite = composite) {
+    sessionContext.saveData(
+        Entity.create<ContactSource>(context = sessionContext.context, composite = composite) {
             set(ContactSource.ContentId, contentId ?: "")
         },
         origin,
     )
 }
 
-private fun refuse(executionContext: ExecutionContext, message: String): Nothing =
-    throw TenshuException(GenericError.create(executionContext.context, message))
+private fun refuse(sessionContext: SessionContext, message: String): Nothing =
+    throw TenshuException(GenericError.create(sessionContext.context, message))
 
 /**
  * Receiver-side writer for a card's relocated photos — the contacts twin of
@@ -390,34 +390,34 @@ class ContactPhotosPropertyWriter(
     override fun supports(propertyId: String): Boolean = propertyId == ContactSource.Photos.id
 
     override fun write(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
         value: Data,
     ) {
         val bytes = value as? TByteArray ?: return
-        val path = resolveExternalPath(executionContext, targetEntityId, propertyId) ?: return
+        val path = resolveExternalPath(sessionContext, targetEntityId, propertyId) ?: return
         fileDatabase.writeByteArray(filePath = path, bytes = bytes)
     }
 
     override fun resolveExternalPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
-    ): String? = resolveContentId(executionContext, targetEntityId, propertyId)?.let(::contactPhotosPath)
+    ): String? = resolveContentId(sessionContext, targetEntityId, propertyId)?.let(::contactPhotosPath)
 
     override fun resolveContentId(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
     ): String? {
         if (!supports(propertyId)) return null
-        val row = executionContext.database.getData(targetEntityId, asEntity = true) ?: return null
+        val row = sessionContext.database.getData(targetEntityId, asEntity = true) ?: return null
         // Through the schema's declaration, as the backfill walk and the block builder read it.
-        (executionContext.schemaProvider as? SchemaRegistry)
+        (sessionContext.schemaProvider as? SchemaRegistry)
             ?.let { contentEdgeOf(it, row, propertyId) }
             ?.let { return it.contentId }
-        return (executionContext.resolveProperty(row, propertyRef(ContactSource.ContentId.id)) as? TString)
+        return (sessionContext.resolveProperty(row, propertyRef(ContactSource.ContentId.id)) as? TString)
             ?.get()
             ?.takeIf { it.isNotBlank() }
     }

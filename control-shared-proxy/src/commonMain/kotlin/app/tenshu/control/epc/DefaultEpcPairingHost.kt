@@ -36,7 +36,7 @@ class DefaultEpcPairingHost(
         val invite = buildEpcPairingInvite(relayBaseUrl, secret)
         val server = serverFactory(invite.sessionId)
         // One pairing session ↔ one app: a stable session-scoped clientId so the app's
-        // ExecutionContext (and any per-session state) persists across the channel's ops.
+        // SessionContext (and any per-session state) persists across the channel's ops.
         val clientId = "$CLIENT_ID_PREFIX${invite.sessionId}"
 
         server.provision()

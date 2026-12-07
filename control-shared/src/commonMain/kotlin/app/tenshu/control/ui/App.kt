@@ -634,8 +634,10 @@ private fun AppContent(initialDestination: Destination) {
                                 showForgetDialog = true
                             }
                         },
-                        onUnlockClick = {
-                            backStack.add(Destination.SettingsUnlock)
+                        onUnlockClick = if (unlockSettingsShown) {
+                            { backStack.add(Destination.SettingsUnlock) }
+                        } else {
+                            null
                         },
                         onErrorsClick = {
                             backStack.add(Destination.Errors)
@@ -646,8 +648,10 @@ private fun AppContent(initialDestination: Destination) {
                         onModelsClick = {
                             backStack.add(Destination.Models)
                         },
-                        onAdvancedClick = {
-                            backStack.add(Destination.SettingsAdvanced)
+                        onAdvancedClick = if (unlockSettingsShown) {
+                            { backStack.add(Destination.SettingsAdvanced) }
+                        } else {
+                            null
                         },
                         onLicencesClick = {
                             backStack.add(Destination.SettingsLicences)

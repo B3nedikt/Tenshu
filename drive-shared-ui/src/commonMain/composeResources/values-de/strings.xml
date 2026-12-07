@@ -110,6 +110,8 @@
     <string name="error_drive_preview_pdf_unreadable">Dieses PDF kann nicht geöffnet werden. Möglicherweise ist es beschädigt.</string>
     <string name="error_drive_preview_video_unplayable">Dieses Video kann auf diesem Gerät nicht abgespielt werden.</string>
     <string name="preview_unavailable">Für diesen Dateityp gibt es noch keine Vorschau</string>
+    <string name="preview_still_downloading">Wird noch geladen. Große Dateien können bei langsamer Verbindung eine Weile dauern.</string>
+    <string name="preview_fetch_progress">%1$s von %2$s</string>
     <string name="preview_open_externally">In anderer App öffnen</string>
     <string name="preview_open_externally_failed">Diese Datei konnte nicht geöffnet werden</string>
 

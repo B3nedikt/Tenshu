@@ -1,6 +1,6 @@
 package org.tenshu.hub.management.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.hub.management.HubCommand
 import org.tenshu.hub.management.HubManagementService
@@ -22,6 +22,6 @@ import org.tenshu.core.id
  * `RelationMaintainer` this installs (`core-relation-system.md` §9.2.1, R2) —
  * they were the local `HubManagementRelationMaintainer`.
  */
-fun ExecutionContext.initHubManagementService() {
+fun SessionContext.initHubManagementService() {
     installRelationMaintainer()
 }

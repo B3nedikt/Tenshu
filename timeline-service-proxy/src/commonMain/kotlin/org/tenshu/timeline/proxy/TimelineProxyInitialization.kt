@@ -1,7 +1,7 @@
 package org.tenshu.timeline.proxy
 
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.timeline.Moment
@@ -34,7 +34,7 @@ import org.tenshu.sync.common.SemanticMergerRegistry
  * that builds its own registry still passes. A required parameter turns "forgot to register" from a
  * silent behaviour change into a compile error.
  */
-fun ExecutionContext.initTimelineService(
+fun SessionContext.initTimelineService(
     mergerRegistry: SemanticMergerRegistry,
     // ⚠ `false` only in the browser runtime (`:tenshu-sdk-js` TimelinePlugin, web-app-suite.md F7
     // follow-up, maintainer 2026-10-23). A tab syncs place roles but never COMPUTES them: inference

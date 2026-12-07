@@ -69,7 +69,7 @@ class RootFolderTombstoneRefusedTest {
     private val wireIds = WireIdResolver(syncManager) { realmRegistry }
 
     private val registry = TombstoneRegistry(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         wireIdFor = wireIds::ofOrNull,
         localEventHlc = { syncManager.hlcManager.tick() },
     )
@@ -79,11 +79,11 @@ class RootFolderTombstoneRefusedTest {
             override fun emit(targetEntityIdHash: String, targetEntityType: String, revokedDeviceId: String?): String? = null
             override fun emit(targetEntityId: DataId, targetEntityType: String, revokedDeviceId: String?): String? = null
         }
-        testProxy.executionContext.initFileService(tombstoneEmitterHolder = holder)
+        testProxy.sessionContext.initFileService(tombstoneEmitterHolder = holder)
     }
     private val processor = SyncProcessor(
         wireIdResolver = wireIds,
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = crypto,
         tombstoneRegistry = registry,
@@ -213,11 +213,11 @@ class RootFolderTombstoneRefusedTest {
 
         // Both halves of a delete's cascade, as ingest runs them for a folder: the slices ahead of
         // the delete, then the delete's own observers.
-        testProxy.executionContext.drainDeleteCascade(id(ROOT), origin = WriteOrigin.SYNC_INGEST)
+        testProxy.sessionContext.drainDeleteCascade(id(ROOT), origin = WriteOrigin.SYNC_INGEST)
         assertNotNull(row(CHILD), "the slices ahead of a delete reap nothing under the root")
         assertNotNull(row(TOP))
 
-        testProxy.executionContext.deleteData(id(ROOT), origin = WriteOrigin.SYNC_INGEST)
+        testProxy.sessionContext.deleteData(id(ROOT), origin = WriteOrigin.SYNC_INGEST)
         assertNotNull(row(FOLDER), "$FOLDER outlives the root's row")
         assertNotNull(row(CHILD), "$CHILD outlives the root's row")
         assertNotNull(row(TOP), "$TOP outlives the root's row")

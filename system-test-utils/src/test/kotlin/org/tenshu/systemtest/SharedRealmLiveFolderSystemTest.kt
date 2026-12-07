@@ -250,8 +250,8 @@ class SharedRealmLiveFolderSystemTest {
         assertEquals("landed-$landed.bin", text(rowOf(owner, docId)!!, SharedFile.Field.NAME), "⚠⚠ the pass re-sent a row over a newer write")
         stepUntil("the pass never finished once the row stopped moving") {
             owner.tenshuClient.syncService.pollPendingGrants()
-            owner.executionContext.database.getData(
-                DataId.StringDataId.create(owner.executionContext.context, RealmRewrap.ID, realmId),
+            owner.sessionContext.database.getData(
+                DataId.StringDataId.create(owner.sessionContext.context, RealmRewrap.ID, realmId),
             ) != null
         }
     }
@@ -278,8 +278,8 @@ class SharedRealmLiveFolderSystemTest {
         owner.tenshuClient.syncService.removeSharedRealmMember(realmId, memberId) as TResult.Success
         stepUntil("the re-seal pass never finished") {
             owner.tenshuClient.syncService.pollPendingGrants()
-            owner.executionContext.database.getData(
-                DataId.StringDataId.create(owner.executionContext.context, RealmRewrap.ID, realmId),
+            owner.sessionContext.database.getData(
+                DataId.StringDataId.create(owner.sessionContext.context, RealmRewrap.ID, realmId),
             ) != null
         }
         assertTrue(landed)
@@ -317,8 +317,8 @@ class SharedRealmLiveFolderSystemTest {
         system.syncUntil("the owner never wrote the member's row", maxRounds = MAX_ROUNDS) {
             delay(SETTLE_MS)
             owner.tenshuClient.syncService.pollPendingGrants()
-            owner.executionContext.database.getData(
-                DataId.StringDataId.create(owner.executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+            owner.sessionContext.database.getData(
+                DataId.StringDataId.create(owner.sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
             ) != null
         }
         val fs = owner.tenshuClient.fileService.defaultFileSystem
@@ -382,21 +382,21 @@ class SharedRealmLiveFolderSystemTest {
         (member.tenshuClient.fileService.defaultFileSystem.listSharedFolder(realmId, parent) as? TResult.Success)
             ?.value?.toList().orEmpty()
 
-    private fun Fixture.publication(fileId: String): Data? = owner.executionContext.database.getData(
-        DataId.StringDataId.create(owner.executionContext.context, SharePublication.ID, SharePublication.compositeKey(realmId, fileId)),
+    private fun Fixture.publication(fileId: String): Data? = owner.sessionContext.database.getData(
+        DataId.StringDataId.create(owner.sessionContext.context, SharePublication.ID, SharePublication.compositeKey(realmId, fileId)),
     )
 
-    private fun Fixture.rowOf(client: TestClient, fileId: String): Data? = client.executionContext.database.getData(
-        DataId.StringDataId.create(client.executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
+    private fun Fixture.rowOf(client: TestClient, fileId: String): Data? = client.sessionContext.database.getData(
+        DataId.StringDataId.create(client.sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId)),
         asEntity = true,
     )
 
     private fun Fixture.saveRow(client: TestClient, fileId: String, parent: String, name: String, contentId: String) {
-        client.executionContext.saveData(
+        client.sessionContext.saveData(
             Entity.create<SharedFile>(
-                context = client.executionContext.context,
+                context = client.sessionContext.context,
                 composite = SharedFile.create(
-                    context = client.executionContext.context,
+                    context = client.sessionContext.context,
                     realmId = realmId,
                     fileId = fileId,
                     parentFileId = parent,
@@ -459,11 +459,11 @@ class SharedRealmLiveFolderSystemTest {
 
     private fun TestClient.rows(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
-            arrayId = DataId.RelationDataId.create(executionContext.context, type = TList.ID, relationId = relationId),
+            arrayId = DataId.RelationDataId.create(sessionContext.context, type = TList.ID, relationId = relationId),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun text(row: Data, fieldId: String): String? = when (row) {

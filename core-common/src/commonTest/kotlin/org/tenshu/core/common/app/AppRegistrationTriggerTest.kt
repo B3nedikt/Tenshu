@@ -15,8 +15,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /**
- * The handshake-triggered registration writer (A4,
- * `docs/tracks/track-a-control-apps.md`). Exercises the callback
+ * The handshake-triggered registration writer
+ * (`docs/proposals/control-app-registration.md`). Exercises the callback
  * `ClientRegistry` fires on a new session: it resolves the connecting clientId
  * to a canonical appId via the allowlist and writes an `AppRegistration` when a
  * realm is active, no-ops for an unknown client or before a realm exists, and
@@ -39,7 +39,7 @@ class AppRegistrationTriggerTest {
         val proxy = createProxy(backgroundScope)
         val trigger = appRegistrationTrigger(resolver, deviceIdProvider = { deviceId })
 
-        trigger(mappedClientId, proxy.executionContext)
+        trigger(mappedClientId, proxy.sessionContext)
 
         assertNotNull(
             findRegistration(proxy),
@@ -62,7 +62,7 @@ class AppRegistrationTriggerTest {
             verifiedProvider = { it == mappedClientId },
         )
 
-        trigger(mappedClientId, proxy.executionContext)
+        trigger(mappedClientId, proxy.sessionContext)
 
         val row = assertNotNull(findRegistration(proxy)) as AppRegistration
         assertTrue(row.verified.get(), "an attested peer must register as verified")
@@ -75,7 +75,7 @@ class AppRegistrationTriggerTest {
         // never over-state it.
         val trigger = appRegistrationTrigger(resolver, deviceIdProvider = { deviceId })
 
-        trigger(mappedClientId, proxy.executionContext)
+        trigger(mappedClientId, proxy.sessionContext)
 
         val row = assertNotNull(findRegistration(proxy)) as AppRegistration
         assertFalse(row.verified.get(), "an unattested peer must register as unverified")
@@ -86,7 +86,7 @@ class AppRegistrationTriggerTest {
         val proxy = createProxy(backgroundScope)
         val trigger = appRegistrationTrigger(resolver, deviceIdProvider = { deviceId })
 
-        trigger("com.example.stranger", proxy.executionContext)
+        trigger("com.example.stranger", proxy.sessionContext)
 
         assertNull(findRegistration(proxy), "a client not on the allowlist must not be registered")
     }
@@ -97,7 +97,7 @@ class AppRegistrationTriggerTest {
         // deviceIdProvider returns null ⇒ no realm yet; registration is deferred.
         val trigger = appRegistrationTrigger(resolver, deviceIdProvider = { null })
 
-        trigger(mappedClientId, proxy.executionContext)
+        trigger(mappedClientId, proxy.sessionContext)
 
         assertNull(findRegistration(proxy), "no realm ⇒ skip; a later re-bind retries")
     }
@@ -107,23 +107,23 @@ class AppRegistrationTriggerTest {
         val proxy = createProxy(backgroundScope)
         val trigger = appRegistrationTrigger(resolver, deviceIdProvider = { deviceId })
 
-        trigger(mappedClientId, proxy.executionContext)
+        trigger(mappedClientId, proxy.sessionContext)
         val first = findRegistration(proxy)
         assertNotNull(first)
 
         // Second connection (re-bind) fires the trigger again — idempotent.
-        trigger(mappedClientId, proxy.executionContext)
+        trigger(mappedClientId, proxy.sessionContext)
         assertNotNull(findRegistration(proxy), "re-bind must keep the registration (idempotent)")
     }
 
     // ---- harness -----------------------------------------------------------
 
     private fun createProxy(scope: CoroutineScope): TestProxy =
-        TestProxy(coroutineScope = scope).also { it.executionContext.initAppService() }
+        TestProxy(coroutineScope = scope).also { it.sessionContext.initAppService() }
 
     /** The `(appId, deviceId)` row by its derived StringDataId, or null. */
     private fun findRegistration(proxy: TestProxy) =
-        proxy.executionContext.database.getData(
+        proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext,
                 type = AppRegistration.ID,

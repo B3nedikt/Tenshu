@@ -44,7 +44,7 @@ class PagingSourceTest {
         Dispatchers.setMain(testDispatcher)
 
         val testProxy = createFileProxy()
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val env = TenshuEnvironment(
             taskExecutor = executor,
@@ -52,7 +52,7 @@ class PagingSourceTest {
             requestChainFactory = { context ->
                 LocalRequestChain(executor, context)
             },
-            tContext = testProxy.executionContext.context
+            tContext = testProxy.sessionContext.context
         )
 
         val notificationService = env.getService<NotificationService>(NotificationService.ID)
@@ -90,7 +90,7 @@ class PagingSourceTest {
         Dispatchers.setMain(testDispatcher)
 
         val testProxy = createFileProxy()
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val env = TenshuEnvironment(
             taskExecutor = executor,
@@ -98,7 +98,7 @@ class PagingSourceTest {
             requestChainFactory = { context ->
                 LocalRequestChain(executor, context)
             },
-            tContext = testProxy.executionContext.context
+            tContext = testProxy.sessionContext.context
         )
 
         val notificationService = env.getService<NotificationService>(NotificationService.ID)

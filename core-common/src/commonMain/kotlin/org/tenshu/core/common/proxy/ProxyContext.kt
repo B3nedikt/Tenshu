@@ -20,9 +20,10 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * derived registries, a scope with the graph's lifetime, and the caller the proxy's own work runs
  * as.
  *
- * Built once per [ClientRegistry] ([ClientRegistry.proxy]) and shared by every context that
- * registry mints and by every per-request context derived from those. [ExecutionContext] holds it
- * as [ExecutionContext.proxy] and forwards the members that moved here, so code reaching them
+ * One published per [ClientRegistry] ([ClientRegistry.proxy]; replaced only when an attempt at the
+ * proxy's initialisation fails, before any session exists) and shared by every context that
+ * registry mints and by every per-request context derived from those. [SessionContext] holds it
+ * as [SessionContext.proxy] and forwards the members that moved here, so code reaching them
  * through a context is unchanged. A context built outside a registry builds a private one.
  *
  * Its [observerRegistry] is the store-wide one: every save, delete and cascade drain dispatches it,
@@ -43,21 +44,20 @@ class ProxyContext(
      */
     val scope: CoroutineScope,
     /**
-     * The process-wide diagnostic sink, read by [caller]. ⚠ `null` on every production host until
-     * the design doc's SC3 binds one: each host assigns its recorder per context, inside the session
-     * initialisation hook, and passes none to [ClientRegistry]. So a failing operation on [caller]
-     * is recorded only where a registry was given one (tests).
+     * The diagnostic sink [caller] starts with. `null` on every production host: Control's hosts
+     * build their recorder on [caller] inside the proxy's initialisation (it saves through a
+     * context) and assign it to [caller]; each session's hook copies it from there.
      */
     val errorEventRecorder: ErrorEventRecorder? = null,
     /**
      * Whether this proxy was built privately for one context outside a registry (the secondary
-     * [ExecutionContext] constructor), so that context's [ExecutionContext.destroy] disposes it.
+     * [SessionContext] constructor), so that context's [SessionContext.destroy] disposes it.
      */
     internal val ownedByOneContext: Boolean = false,
 ) {
     /**
      * The observers every save reaches once, whoever made it: through any app's session, through
-     * [caller], or by ingest (`core-session-proxy-context.md` SC-D2). [ExecutionContext.saveData],
+     * [caller], or by ingest (`core-session-proxy-context.md` SC-D2). [SessionContext.saveData],
      * `deleteData` and the cascade drains dispatch it, in [ObserverPhase] order; a context has no
      * registry of its own. Store-wide observers are installed once, by the registry's install point
      * or idempotently ([ObserverRegistry.addIfAbsent]) from an init hook.
@@ -98,7 +98,7 @@ class ProxyContext(
     )
 
     /**
-     * Every declared relation's spec, indexed; see [ExecutionContext.relationRegistry].
+     * Every declared relation's spec, indexed; see [SessionContext.relationRegistry].
      *
      * One per [SchemaRegistry.generation]: a module registered after first use (the JS runtime's
      * late plugins) moves the generation and the next read rebuilds, so a relation it declares is
@@ -128,27 +128,23 @@ class ProxyContext(
         (schemaProvider as? SchemaRegistry)?.let { StoredContentReferences(it, database, context) }
     }
 
-    private val callerRef = AtomicReference<ExecutionContext?>(null)
+    private val callerRef = AtomicReference<SessionContext?>(null)
 
     /**
      * The context the proxy's own work executes on (SC-D7): no app's. Its client id is
      * [ClientRegistry.SYSTEM_CLIENT_ID], its connection connects nothing, its session scope is
-     * [scope], it has no [Session], no initialisation hook runs on it, and no registry lists or
-     * counts it. A failing operation on it is recorded through [errorEventRecorder], which no
-     * production host sets yet.
-     *
-     * ⚠⚠ It shares its client id with the system session, which a registry still mints until the
-     * design doc's SC3 deletes it. That is safe while every reader of the id runs inside an
-     * initialisation hook (`SessionInitParts.isSystemSession`, [ExecutionContext.ownsProcessWork]
-     * through `SyncEngineHolder.checkMayBuild`), because no hook ever runs on this context. Tell the
-     * two apart by [ExecutionContext.session] (`null` here), never by the id.
+     * [scope], it has no [Session], and no registry lists or counts it. The registry's
+     * `proxyInitialization` runs the host's process work on it (SC-D6), and no session hook ever
+     * runs on it. A failing operation on it is recorded through its own
+     * [SessionContext.errorEventRecorder]: [errorEventRecorder] to begin with, and on Control's
+     * hosts the recorder the proxy's initialisation builds on it.
      *
      * Its saves reach [observerRegistry] like any session's.
      */
-    val caller: ExecutionContext
+    val caller: SessionContext
         get() {
             callerRef.load()?.let { return it }
-            val built = ExecutionContext(
+            val built = SessionContext(
                 proxy = this,
                 clientConnection = SystemClientConnection(),
                 sessionScope = scope,

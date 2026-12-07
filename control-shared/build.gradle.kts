@@ -215,6 +215,8 @@ kotlin {
                 implementation(project(":app-ingest"))
                 // Drive in File Explorer: the Cloud Files sync root Control hosts (desktop-windows-port.md §7.8).
                 implementation(project(":windows-helpers"))
+                // Drive in the Linux file manager: the FUSE mount Control serves (desktop-linux-file-manager.md).
+                implementation(project(":linux-helpers"))
                 // The Linux tray: a StatusNotifierItem on the session bus (desktop-linux-port.md §3.4).
                 // The transport is found by ServiceLoader, so it is a runtime dependency with no import.
                 implementation(libs.dbus.java.core)

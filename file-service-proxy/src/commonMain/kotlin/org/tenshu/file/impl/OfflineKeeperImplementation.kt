@@ -3,7 +3,7 @@ package org.tenshu.file.impl
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -103,32 +103,32 @@ internal class OfflineKeeperImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val device = deviceId ?: return null as T
-        val ruleSet = executionContext.readFileSyncRuleSet(device)
+        val ruleSet = sessionContext.readFileSyncRuleSet(device)
 
         val rootId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = "/",
         )
         val paths = mutableListOf<String>()
-        collectFilePaths(executionContext, rootId, paths)
+        collectFilePaths(sessionContext, rootId, paths)
 
-        val resolver = executionContext.context.onDemandResolution()
+        val resolver = sessionContext.context.onDemandResolution()
         if (resolver != null) {
             val files = paths.map { it to (fileDatabase.fileSize(it) != null) }
             for (path in selectKeepOfflineDownloads(ruleSet, files, metered = meteredNetwork.isMetered())) {
                 try {
                     resolver.resolve(
-                        executionContext = executionContext,
+                        sessionContext = sessionContext,
                         entityId = DataId.StringDataId.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             type = File.ID,
                             keyValue = path,
                         ),
@@ -143,8 +143,8 @@ internal class OfflineKeeperImplementation(
             }
         }
 
-        evictOverCeiling(executionContext, device, ruleSet, paths)
-        executionContext.evictThumbnailCache(fileDatabase, device, syncBlockEmitterHolder, ruleSet, paths, ThumbnailCachePolicy.NATIVE)
+        evictOverCeiling(sessionContext, device, ruleSet, paths)
+        sessionContext.evictThumbnailCache(fileDatabase, device, syncBlockEmitterHolder, ruleSet, paths, ThumbnailCachePolicy.NATIVE)
         return null as T
     }
 
@@ -154,17 +154,17 @@ internal class OfflineKeeperImplementation(
      * — it is exempt either way, but the free-disk floor sees the disk as it now is.
      */
     private suspend fun evictOverCeiling(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         deviceId: String,
         ruleSet: SyncRuleSet,
         paths: List<String>,
     ) {
-        val maxLocalBytes = executionContext.readLongDeviceSetting(
+        val maxLocalBytes = sessionContext.readLongDeviceSetting(
             deviceId = deviceId,
             preferenceId = FileSyncPreferences.MaxLocalBytes.id,
             fallback = FileSyncPreferences.MaxLocalBytes.default,
         )
-        val minFreeSpaceBytes = executionContext.readLongDeviceSetting(
+        val minFreeSpaceBytes = sessionContext.readLongDeviceSetting(
             deviceId = deviceId,
             preferenceId = FileSyncPreferences.MinFreeSpaceBytes.id,
             fallback = FileSyncPreferences.MinFreeSpaceBytes.default,
@@ -198,7 +198,7 @@ internal class OfflineKeeperImplementation(
             // everything it *is* allowed to touch, forever. The device therefore holds `pinned +
             // unsent + at most the ceiling`; bounding the total is the free-disk floor's job.
             val dataId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = File.ID,
                 keyValue = path,
             )

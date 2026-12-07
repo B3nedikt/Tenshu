@@ -4,7 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.common.parser.BinarySerializer
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.schema.ServiceVersion
 import org.tenshu.core.common.schema.VersionVector
 import org.tenshu.core.entity.Entity
@@ -89,23 +89,23 @@ class MergesOlderStatesContractTest {
 
     // ── harness ─────────────────────────────────────────────────────────────
 
-    private lateinit var executionContext: ExecutionContext
+    private lateinit var sessionContext: SessionContext
 
-    private fun idOf(row: Data) = executionContext.getDataId(row)!!.getDataIdHash()
+    private fun idOf(row: Data) = sessionContext.getDataId(row)!!.getDataIdHash()
 
     /** [row] as the store holds it, encoded: the one representation everything is compared in. */
     private fun stored(row: Data): List<Byte> {
-        val id = executionContext.getDataId(row)!!
+        val id = sessionContext.getDataId(row)!!
         // Deleted first, so nothing of the row saved before it can survive into this one.
-        executionContext.database.deleteData(id)
-        executionContext.database.saveData(row)
-        return BinarySerializer().serialize(executionContext.database.getData(id)!!).toList()
+        sessionContext.database.deleteData(id)
+        sessionContext.database.saveData(row)
+        return BinarySerializer().serialize(sessionContext.database.getData(id)!!).toList()
     }
 
     private fun forEachClaimant(
         check: (merge: (Data, Data) -> Data, states: List<Data>, same: (Data, Data, String) -> Unit) -> Unit,
     ) = onADevice { context, mergers ->
-        executionContext = context
+        sessionContext = context
         val claimants = mergers.filter { it.mergesOlderStates }
         assertTrue(claimants.isNotEmpty(), "no merger declares mergesOlderStates: the checks ran over nothing")
         for (merger in claimants) {
@@ -126,12 +126,12 @@ class MergesOlderStatesContractTest {
     private fun samplesFor(typeId: String) =
         SAMPLES[typeId] ?: error("$typeId declares mergesOlderStates and has no sample states here")
 
-    private fun onADevice(block: (ExecutionContext, List<SemanticMerger>) -> Unit) = runBlocking {
+    private fun onADevice(block: (SessionContext, List<SemanticMerger>) -> Unit) = runBlocking {
         val system = TestSystem.builder().stepped().build()
         try {
             val device = system.client("device", TestClientRole.RealmHost)
             device.bootstrapAsHost(deviceName = "device").valueOrFail("bootstrapAsHost")
-            block(device.executionContext, device.koinApp.koin.get<SemanticMergerRegistry>().all())
+            block(device.sessionContext, device.koinApp.koin.get<SemanticMergerRegistry>().all())
         } finally {
             system.shutdown()
         }
@@ -142,12 +142,12 @@ class MergesOlderStatesContractTest {
          * Per claimant, states of **one row** that differ in everything its `merge` decides, ties
          * included (equal stamps with different values are where an argument-position rule shows).
          */
-        val SAMPLES: Map<String, (ExecutionContext) -> List<Data>> = mapOf(
+        val SAMPLES: Map<String, (SessionContext) -> List<Data>> = mapOf(
             MailMessage.ID to ::mailStates,
             RealmSchemaEpoch.ID to ::epochStates,
         )
 
-        fun mailStates(executionContext: ExecutionContext): List<Data> {
+        fun mailStates(sessionContext: SessionContext): List<Data> {
             val collected = MailMessageValues(
                 messageId = "contract-1",
                 threadId = "contract-1",
@@ -178,16 +178,16 @@ class MergesOlderStatesContractTest {
                 // Other content with the same stamps, and a later edit.
                 collected.copy(body = "Are you here?"),
                 collected.copy(subject = "Hello again", editedAtEpochMs = 7_000L, sentAtEpochMs = 7_000L),
-            ).map { MailMessage.create(executionContext.context, it) }
+            ).map { MailMessage.create(sessionContext.context, it) }
         }
 
-        fun epochStates(executionContext: ExecutionContext): List<Data> {
+        fun epochStates(sessionContext: SessionContext): List<Data> {
             fun epoch(coreVersion: Int, vararg services: Pair<String, Int>) = RealmSchemaEpoch.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 versions = VersionVector.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     coreVersion = coreVersion,
-                    services = services.map { (id, version) -> ServiceVersion.create(executionContext.context, id, version) },
+                    services = services.map { (id, version) -> ServiceVersion.create(sessionContext.context, id, version) },
                 ),
                 epochId = "contract::${RealmSchemaEpoch.SINGLETON_KEY}",
             )

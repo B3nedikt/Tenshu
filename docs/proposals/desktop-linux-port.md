@@ -1497,6 +1497,28 @@ without which Control's gate admits nothing from `/opt/tenshu/<app>`.
 says they start and connect, not that they work. ⚠ A hundred megabytes each, almost all of it the
 same runtime and the same jars ten times: §14 measures it and lays out the options. ⚠ On x86-64 the ten were run in the shared layout only (§14.3).
 
+⚠ A Compose `MenuBar` off macOS is an in-window Swing strip that ignores the app's theme, so Timeline
+installs its File menu on macOS only. Off macOS, Settings → Import and the empty state open the same
+how-to-export guide before the picker; only the menu route's place-name-lookup offer stays macOS-only. Fit
+still installs its menu on every OS, localised but unthemed, because it is desktop Fit's only import
+route: no desktop `HealthFilePicker` is bound, so the in-app import rows are hidden there.
+
+### 13.8 Dark mode follows the desktop (2026-12-05)
+
+Up to 1.0.5 every app stayed light on Linux whatever the desktop said: Compose reads the system theme
+through Skiko, which reports it as unknown there. `:ui-core`'s `systemInDarkTheme()` (the default of
+`TenshuTheme`, and what Maps' palettes read) now asks the XDG desktop portal for
+`org.freedesktop.appearance color-scheme` (1 = dark, 2 = light), which GNOME, KDE and others publish,
+and follows its `SettingChanged` signal, so a switch in the system settings applies at once.
+
+- It goes through the system's `gdbus` (one `ReadOne`, then one `gdbus monitor` per app), not a D-Bus
+  library: every app links `:ui-core`, and dbus-java would need `jdk.security.auth` in every app's
+  packaged runtime.
+- ⚠ The read tries `ReadOne`, then the deprecated `Read`: `ReadOne` is Settings v2 (xdg-desktop-portal
+  1.17+), which Ubuntu 22.04 (1.14) and Debian 12 (1.16) lack. `Read` answers `(<<uint32 1>>,)`.
+- ⚠ No portal, no `gdbus`, or "no preference" (0) falls back to Compose's reading, which is light.
+- ⚠ A direct `isSystemInDarkTheme()` call still reads light on Linux: use `systemInDarkTheme()`.
+
 ---
 
 ## 14. Package size: what is shared, and the options (awaiting the maintainer)

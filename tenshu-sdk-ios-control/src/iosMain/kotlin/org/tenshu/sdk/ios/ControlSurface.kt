@@ -20,9 +20,8 @@ import app.tenshu.control.data.NotificationMapper
 import app.tenshu.control.data.RealmDataClient
 import app.tenshu.control.data.SyncRepository
 import app.tenshu.control.data.TenshuEventRepository
-import app.tenshu.control.di.MINT_SYSTEM_SESSION
 import app.tenshu.control.di.PUBLISHES_COMMERCE_SESSION
-import app.tenshu.control.di.SYSTEM_MINT_WAIT
+import app.tenshu.control.di.PROXY_INIT_WAIT
 import app.tenshu.control.di.ProxyGraphJob
 import app.tenshu.control.di.buildPlatformProxyModule
 import app.tenshu.control.di.buildProxyModule
@@ -98,7 +97,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.koin.core.Koin
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.koin.dsl.koinApplication
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -152,7 +151,7 @@ object ControlSurface {
     private var installedPublisherClient: PublisherClient = NotConnectedPublisherClient()
 
     // Retains the real proxy runtime's Koin. Its lazily-resolved singletons capture the
-    // owning scope — the AsyncTaskExecutor's execution-context delegate resolves more `get()`s on
+    // owning scope — the AsyncTaskExecutor's session-context delegate resolves more `get()`s on
     // first use — so the container must outlive construction; holding it here keeps it (and the
     // whole proxy graph) alive for the process. Null until installRealRuntime() runs.
     private var realRuntimeKoin: Koin? = null
@@ -395,17 +394,12 @@ object ControlSurface {
         // Control is the one process that publishes its commerce session to the co-resident first-party apps
         // (`CommerceSessionBridge`, for a shared realm's allowance). Last-wins over the platform module's `false`.
         single(named(PUBLISHES_COMMERCE_SESSION)) { true }
-        // The proxy's own session (`sync-runtime-process-owner.md`, "As built (P2c)"): Control hosts
-        // its own in-process session and the EPC-paired apps', so its sync engine and process
-        // duties sit on a session that belongs to none of them and ends with this graph.
-        // ⚠⚠ Here and never in `buildPlatformProxyModule()`: every route-1 app assembles that
-        // module, and a route-1 process has one session and nothing to outlive it.
-        single(named(MINT_SYSTEM_SESSION)) { true }
-        // ⚠⚠ With it, the wait for that session's mint: a worker inside the system initialisation
-        // parks at the shared store's gate when the process loses its protection, and only the
-        // main thread reopens the gate. So no thread blocks on the mint, and the main thread's
-        // step asks for the protection itself (`mintWaitStep`).
-        single<() -> Unit>(named(SYSTEM_MINT_WAIT)) { ControlSharedReplica::systemMintWaitStep }
+        // ⚠⚠ The wait for an attempt at the proxy's initialisation (`core-session-proxy-context.md`
+        // SC-D6): a worker inside the attempt parks at the shared store's gate when the process loses
+        // its protection, and only the main thread reopens the gate. So no thread blocks on the
+        // attempt, and the main thread's step asks for the protection itself (`mintWaitStep`).
+        // Every route-1 app binds the same step in `FirstPartyLocalRuntime.assembleBase`.
+        single<() -> Unit>(named(PROXY_INIT_WAIT)) { ControlSharedReplica::proxyInitWaitStep }
     }
 
     /**
@@ -1228,22 +1222,22 @@ object ControlSurface {
      */
     private fun queuePurgeNote(): String {
         val koin = realRuntimeKoin ?: return "queues skipped (no runtime installed)"
-        val ctx = executionContextOrNull(koin) ?: return "⚠ queues NOT purged (no execution context)"
+        val ctx = sessionContextOrNull(koin) ?: return "⚠ queues NOT purged (no session context)"
         return runCatching { "${ctx.purgeOutboundQueues()} queued item(s)" }
             .getOrElse { "⚠ queues NOT purged (${it.message})" }
     }
 
     /**
-     * The proxy's [ExecutionContext] for this app.
+     * The proxy's [SessionContext] for this app.
      *
-     * ⚠⚠ **`koin.get<ExecutionContext>()` does not work** — `ExecutionContext` is not a Koin
-     * singleton anywhere; it is minted per client by [ClientRegistry.getExecutionContext]. The
+     * ⚠⚠ **`koin.get<SessionContext>()` does not work** — `SessionContext` is not a Koin
+     * singleton anywhere; it is minted per client by [ClientRegistry.getSessionContext]. The
      * bare `get()` throws `NoDefinitionFoundException`, which on the wipe path is an *uncaught*
      * exception in a coroutine — i.e. SIGABRT, killing "Start fresh" mid-wipe. This mirrors how
      * `ProxyModule`'s own `AsyncTaskExecutor` resolves it.
      */
-    private fun executionContextOrNull(koin: Koin): ExecutionContext? = runCatching {
-        koin.get<ClientRegistry>().getExecutionContext(
+    private fun sessionContextOrNull(koin: Koin): SessionContext? = runCatching {
+        koin.get<ClientRegistry>().getSessionContext(
             koin.get<String>(org.koin.core.qualifier.named("platformPackageName")),
         )
     }.getOrNull()
@@ -1454,7 +1448,7 @@ object ControlSurface {
         // ⚠⚠ The ordering is pinned on both sides and neither is arbitrary. It must come **after**
         // `retireThisDeviceRow`, which waits on its own tombstone sitting in `PENDING_TOMBSTONES` —
         // purging first deletes the retirement the wipe just waited for. And it must come **before**
-        // the custody keys go: minting an `ExecutionContext` is opening a session, and after the
+        // the custody keys go: minting an `SessionContext` is opening a session, and after the
         // identity is destroyed that silently yields nothing, so the purge would never run.
         val queueNote = queuePurgeNote()
 
@@ -1534,11 +1528,11 @@ object ControlSurface {
             return "⚠ this device is still listed in your realm — remove it from another device"
         }
 
-        val executionContext = executionContextOrNull(koin)
+        val sessionContext = sessionContextOrNull(koin)
             ?: return "⚠ this device is still listed in your realm — remove it from another device"
         val deadline = nowMs() + RETIREMENT_PUSH_TIMEOUT_MS
         while (nowMs() < deadline) {
-            if (executionContext.pendingTombstoneCount() == 0) return "removed from your realm"
+            if (sessionContext.pendingTombstoneCount() == 0) return "removed from your realm"
             kotlinx.coroutines.delay(RETIREMENT_POLL_MS)
         }
         return "⚠ this device is still listed in your realm — remove it from another device"

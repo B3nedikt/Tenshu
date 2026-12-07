@@ -85,7 +85,7 @@ class AwaitPairingImplementationTest {
         crypto.programDecryption(ciphertext, ByteArray(32) { 0xAA.toByte() } + ByteArray(32) { 0xBB.toByte() })
 
         val result = impl.execute<TBoolean>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -114,7 +114,7 @@ class AwaitPairingImplementationTest {
         relay.respondWith(secret, ciphertext)
 
         val result = impl.execute<TBoolean>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = OperationImplementationFactory { null },
             caller = null,
@@ -136,7 +136,7 @@ class AwaitPairingImplementationTest {
 
         assertFailsWith<TenshuException> {
             impl.execute<TBoolean>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -158,7 +158,7 @@ class AwaitPairingImplementationTest {
         val job = launch {
             runCatching {
                 impl.execute<TBoolean>(
-                    executionContext = testProxy.executionContext,
+                    sessionContext = testProxy.sessionContext,
                     operationContext = null,
                     implementationFactory = OperationImplementationFactory { null },
                     caller = null,

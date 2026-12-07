@@ -41,7 +41,7 @@ class MomentReconciliationPassTest {
     @Test
     fun twoDevicesCapturesOfOneLunchElectOneCanonical() = runTest {
         val proxy = stackProxy(this, withPass = false)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         recordPlace(proxy, place)
 
         // Same place cell, minutes apart — one real-world visit, two content-addressed ids.
@@ -106,7 +106,7 @@ class MomentReconciliationPassTest {
         // had not already seen. The realm emitted 12-32 blocks/min around the clock with nobody
         // touching it, and a phone that had been off overnight woke ~29,000 blocks behind.
         val proxy = stackProxy(this, withPass = false)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         recordPlace(proxy, place)
         recordVisit(proxy, "cap-visit:$place:$t0", t0)
         recordVisit(proxy, "cap-visit:$place:${t0 + 120_000}", t0 + 120_000)
@@ -146,7 +146,7 @@ class MomentReconciliationPassTest {
         recordVisit(proxy, "cap-visit:$place:$t0", t0)
         recordVisit(proxy, "cap-visit:$other:${t0 + 60_000}", t0 + 60_000, placeId = other)
 
-        MomentReconciliationPass(proxy.executionContext).reconcileRecent()
+        MomentReconciliationPass(proxy.sessionContext).reconcileRecent()
 
         assertTrue(supersededBy(proxy).values.all { it.isEmpty() })
     }
@@ -159,7 +159,7 @@ class MomentReconciliationPassTest {
         // Next day — a different time bucket, so a repeat visit to one venue is NOT a duplicate.
         recordVisit(proxy, "cap-visit:$place:${t0 + 86_400_000}", t0 + 86_400_000)
 
-        MomentReconciliationPass(proxy.executionContext).reconcileRecent()
+        MomentReconciliationPass(proxy.sessionContext).reconcileRecent()
 
         assertTrue(supersededBy(proxy).values.all { it.isEmpty() })
     }
@@ -173,7 +173,7 @@ class MomentReconciliationPassTest {
         recordVisit(proxy, "cap-visit:$place:$t0", t0)
         recordVisit(proxy, "cap-visit:$place:${t0 + 120_000}", t0 + 120_000)
 
-        val pass = MomentReconciliationPass(proxy.executionContext)
+        val pass = MomentReconciliationPass(proxy.sessionContext)
         pass.reconcileRecent()
         val after = supersededBy(proxy)
         pass.reconcileRecent()
@@ -187,7 +187,7 @@ class MomentReconciliationPassTest {
         recordPlace(proxy, place)
         recordVisit(proxy, "cap-visit:$place:$t0", t0)
 
-        MomentReconciliationPass(proxy.executionContext).reconcileRecent()
+        MomentReconciliationPass(proxy.sessionContext).reconcileRecent()
 
         assertTrue(supersededBy(proxy).values.all { it.isEmpty() })
     }
@@ -204,7 +204,7 @@ class MomentReconciliationPassTest {
         recordVisit(proxy, "cap-visit:other:${t0 + 10_000_000}", t0 + 10_000_000, placeId = "other")
         recordVisit(proxy, "cap-visit:other2:${t0 + 20_000_000}", t0 + 20_000_000, placeId = "other2")
 
-        MomentReconciliationPass(proxy.executionContext, windowSize = 2).reconcileRecent()
+        MomentReconciliationPass(proxy.sessionContext, windowSize = 2).reconcileRecent()
 
         assertTrue(supersededBy(proxy).values.all { it.isEmpty() }, "the older pair is outside the window")
     }
@@ -236,7 +236,7 @@ class MomentReconciliationPassTest {
         val proxy = stackProxy(this, withPass = false)
         val supersededId = "cap-visit:$place:$t0"
         recordPlace(proxy, place)
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Moment.create(
                 context = proxy.tContext,
                 momentId = supersededId,
@@ -251,7 +251,7 @@ class MomentReconciliationPassTest {
         )
         recordVisit(proxy, "cap-visit:$place:${t0 + 86_400_000}", t0 + 86_400_000)
 
-        MomentReconciliationPass(proxy.executionContext).reconcileRecent()
+        MomentReconciliationPass(proxy.sessionContext).reconcileRecent()
 
         assertEquals(
             "some-canonical-we-cannot-see",
@@ -277,13 +277,13 @@ class MomentReconciliationPassTest {
             coroutineScope = scope,
             implementationFactoryOverride = { id, _ -> timelineServiceProxyImplementationFactory(id) },
         ).also {
-            it.executionContext.initTimelineService(SemanticMergerRegistry())
-            it.executionContext.initPlaceService(SemanticMergerRegistry())
+            it.sessionContext.initTimelineService(SemanticMergerRegistry())
+            it.sessionContext.initPlaceService(SemanticMergerRegistry())
             if (!withPass) {
                 // ⚠ Drop the observer so a test's explicit `reconcileRecent()` is the ONLY actor.
                 // With it installed every `saveData` already reconciles at the default window, which
                 // would make an explicit call — and a `windowSize` override — untestable.
-                val store = it.executionContext.proxy.observerRegistry
+                val store = it.sessionContext.proxy.observerRegistry
                 store.snapshot()
                     .filter { observer ->
                         observer is MomentReconciliationPass || observer is PlaceRoleInferencePass ||
@@ -299,7 +299,7 @@ class MomentReconciliationPassTest {
         placeId: String,
         latE7: Long = 490_320_000,
         lngE7: Long = 209_030_000,
-    ) = proxy.executionContext.saveData(
+    ) = proxy.sessionContext.saveData(
         Place.create(
             context = proxy.tContext,
             placeId = placeId,
@@ -314,7 +314,7 @@ class MomentReconciliationPassTest {
         momentId: String,
         atMs: Long,
         placeId: String = place,
-    ) = proxy.executionContext.saveData(
+    ) = proxy.sessionContext.saveData(
         Moment.create(
             context = proxy.tContext,
             momentId = momentId,
@@ -329,8 +329,8 @@ class MomentReconciliationPassTest {
 
     /** `momentId → supersededBy`. */
     private fun supersededBy(proxy: org.tenshu.core.common.TestProxy): Map<String, String> =
-        proxy.executionContext.database
-            .getArrayData(proxy.executionContext.relationReference(TimelineService.Relations.MOMENTS))
+        proxy.sessionContext.database
+            .getArrayData(proxy.sessionContext.relationReference(TimelineService.Relations.MOMENTS))
             ?.toList()
             .orEmpty()
             .filterIsInstance<Moment>()

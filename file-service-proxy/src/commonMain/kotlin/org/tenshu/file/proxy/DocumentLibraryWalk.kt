@@ -1,6 +1,6 @@
 package org.tenshu.file.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.entity.get
@@ -41,7 +41,7 @@ class DocumentLibraryWalk(val files: List<DocumentFile>, val complete: Boolean)
  * ⚠⚠ Trashed files are skipped, for the image walk's reason with more at stake: a deleted
  * document that stayed indexed would be quoted in a search result.
  */
-fun ExecutionContext.walkDocumentLibrary(wanted: (fileName: String) -> Boolean): DocumentLibraryWalk {
+fun SessionContext.walkDocumentLibrary(wanted: (fileName: String) -> Boolean): DocumentLibraryWalk {
     val out = mutableListOf<DocumentFile>()
     val complete = walkLibraryFiles { entity, path ->
         if (wanted(path.substringAfterLast('/'))) out += DocumentFile(path, entity.contentIdOrNull())
@@ -64,7 +64,7 @@ fun ExecutionContext.walkDocumentLibrary(wanted: (fileName: String) -> Boolean):
  *
  * ⚠ A live file with no content id is absent from the answer: it has no content to quote.
  */
-fun ExecutionContext.liveContentIdsAt(paths: Collection<String>): Map<String, String> {
+fun SessionContext.liveContentIdsAt(paths: Collection<String>): Map<String, String> {
     if (paths.isEmpty()) return emptyMap()
     val live = LinkedHashMap<String, String>()
     for (path in paths) {
@@ -106,7 +106,7 @@ private fun Entity<*>.contentIdOrNull(): String? =
  * @throws LivenessUnanswered when the store cannot say, as [liveContentIdsAt] does. A caller must
  *   read that as "not now", never as a verdict on the document.
  */
-fun ExecutionContext.confirmsContent(files: FileDatabase, path: String, contentId: String): Boolean {
+fun SessionContext.confirmsContent(files: FileDatabase, path: String, contentId: String): Boolean {
     if (isTrashedPath(path)) return false
     val entity = database.getData(
         DataId.StringDataId.create(context = context, type = File.ID, keyValue = path),

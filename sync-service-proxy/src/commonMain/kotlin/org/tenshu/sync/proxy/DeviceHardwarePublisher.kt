@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.util.getPlatformHardwareName
 import org.tenshu.core.entity.DataId
 import org.tenshu.identity.Device
@@ -23,15 +23,15 @@ import org.tenshu.identity.DeviceHardware
  * device publishes nothing. Called after that self-heal, at init and on the unlock edge.
  */
 internal class DeviceHardwarePublisher(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val hardwareName: () -> String = ::getPlatformHardwareName,
 ) {
 
     /** @return true when a row was written (new or changed). */
     fun publishIfChanged(deviceId: String): Boolean {
         if (deviceId.isEmpty()) return false
-        val context = executionContext.context
-        val database = executionContext.database
+        val context = sessionContext.context
+        val database = sessionContext.database
 
         val ownDeviceRow = DataId.StringDataId.create(context, Device.ID, deviceId)
         if (database.getData(ownDeviceRow) == null) return false
@@ -43,7 +43,7 @@ internal class DeviceHardwarePublisher(
         val recorded = (database.getData(rowId) as? DeviceHardware)?.hardwareName?.get()
         if (recorded == mine) return false
 
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceHardware.create(context = context, deviceId = deviceId, hardwareName = mine)
         )
         return true

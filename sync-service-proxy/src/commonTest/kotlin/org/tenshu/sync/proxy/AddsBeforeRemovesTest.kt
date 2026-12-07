@@ -144,7 +144,7 @@ class AddsBeforeRemovesTest {
         val components: SyncProxyComponents,
         val syncManager: SyncManagerImpl,
     ) {
-        val ec get() = proxy.executionContext
+        val ec get() = proxy.sessionContext
 
         fun pendingBlocks(): List<SyncBlock> = ec.database.getArrayData(
             ArrayDatabaseReference(
@@ -180,7 +180,7 @@ class AddsBeforeRemovesTest {
             requireNotNull(syncProxyImplementationFactory(PushBlock.ID, relay, syncManager, crypto))
         proxy.additionalImplementations[PushTombstone.ID] =
             requireNotNull(syncProxyImplementationFactory(PushTombstone.ID, relay, syncManager, crypto))
-        val components = proxy.executionContext.initSyncService(syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler)
+        val components = proxy.sessionContext.initSyncService(syncManager, crypto, startBackgroundLoops = false, platformScheduler = NoOpPlatformScheduler)
         return Rig(proxy, relay, components, syncManager)
     }
 

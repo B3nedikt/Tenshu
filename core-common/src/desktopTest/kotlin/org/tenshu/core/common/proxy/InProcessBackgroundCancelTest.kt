@@ -45,7 +45,7 @@ class InProcessBackgroundCancelTest {
         val release: CompletableDeferred<Unit> = CompletableDeferred()
     ) : AsyncOperationImplementation {
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

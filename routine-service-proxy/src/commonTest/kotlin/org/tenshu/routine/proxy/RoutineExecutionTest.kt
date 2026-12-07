@@ -57,7 +57,7 @@ class RoutineExecutionTest {
             it.schemaRegistry.registerConfig(routineServiceCommonModule)
             it.schemaRegistry.registerConfig(homeDeviceServiceCommonModule)
         }
-        proxy.executionContext.initRoutineService()
+        proxy.sessionContext.initRoutineService()
     }
 
     private fun factory(execution: RoutineExecution) = OperationImplementationFactory { id ->
@@ -75,7 +75,7 @@ class RoutineExecutionTest {
         val factory = factory(execution)
         val implementation = assertIs<SyncOperationImplementation>(factory(opId))
         implementation.execute<Data?>(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             operationContext = null,
             implementationFactory = factory,
             caller = null,
@@ -111,7 +111,7 @@ class RoutineExecutionTest {
     )
 
     private fun routines(): List<Routine> =
-        proxy.executionContext.database.getArrayData(
+        proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext, type = TList.ID,
@@ -122,7 +122,7 @@ class RoutineExecutionTest {
         )?.toList().orEmpty().filterIsInstance<Routine>()
 
     private fun runs(): List<RoutineRun> =
-        proxy.executionContext.database.getArrayData(
+        proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext, type = TList.ID,
@@ -133,7 +133,7 @@ class RoutineExecutionTest {
         )?.toList().orEmpty().filterIsInstance<RoutineRun>()
 
     private fun commands(): List<DeviceCommand> =
-        proxy.executionContext.database.getArrayData(
+        proxy.sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
                     context = proxy.tContext, type = TList.ID,

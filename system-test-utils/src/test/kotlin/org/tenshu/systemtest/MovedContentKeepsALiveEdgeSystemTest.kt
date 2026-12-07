@@ -27,10 +27,10 @@ import kotlin.time.Duration.Companion.seconds
 class MovedContentKeepsALiveEdgeSystemTest {
 
     private fun contentIdOf(client: TestClient, path: String): String? =
-        client.executionContext.database.getData(
-            DataId.StringDataId.create(context = client.executionContext.context, type = File.ID, keyValue = path),
+        client.sessionContext.database.getData(
+            DataId.StringDataId.create(context = client.sessionContext.context, type = File.ID, keyValue = path),
         )?.let { row ->
-            (client.executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
+            (client.sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get()
         }
 
     @Test
@@ -65,7 +65,7 @@ class MovedContentKeepsALiveEdgeSystemTest {
             // tombstone can also land first, giving a transient `{}`. Either way the
             // relay must end on exactly the new holder.
             val newHolder = WireIdResolver(device.syncManager).of(
-                DataId.StringDataId.create(context = device.executionContext.context, type = File.ID, keyValue = "/b.bin"),
+                DataId.StringDataId.create(context = device.sessionContext.context, type = File.ID, keyValue = "/b.bin"),
             )
             assertTrue(newHolder !in before, "precondition: the move names a different holder")
             system.advanceUntil(timeout = 30.seconds) { holders(contentId) == setOf(newHolder) }

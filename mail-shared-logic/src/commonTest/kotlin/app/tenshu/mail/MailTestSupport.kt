@@ -17,12 +17,12 @@ fun MailTestUser.repository(): TenshuMailRepository {
     // The mail fixture knows contact rows but not the contact service's relations, which the
     // repository reads names through.
     proxy.schemaRegistry.registerConfig(contactServiceClientModule)
-    proxy.executionContext.initContactService { InMemoryFileDatabase() }
+    proxy.sessionContext.initContactService { InMemoryFileDatabase() }
     var minted = 0
     return TenshuMailRepository(DefaultTenshuClient(environmentFor(proxy)), newMessageId = { "$name-${++minted}" })
 }
 
 /** Name the person behind [of]'s contact row, as the user would in Contacts. */
 fun MailTestUser.namePerson(of: MailTestUser, displayName: String) {
-    proxy.executionContext.saveData(Person.create(proxy.executionContext.context, "person-${of.fingerprint}", displayName))
+    proxy.sessionContext.saveData(Person.create(proxy.sessionContext.context, "person-${of.fingerprint}", displayName))
 }

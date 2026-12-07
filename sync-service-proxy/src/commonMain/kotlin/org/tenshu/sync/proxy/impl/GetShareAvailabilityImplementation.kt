@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -17,7 +17,7 @@ internal class GetShareAvailabilityImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -25,7 +25,7 @@ internal class GetShareAvailabilityImplementation(
     ): T {
         val rows = realmRegistry.shareAvailability?.current().orEmpty().map { (realmId, state) ->
             ShareAvailability.create(
-                executionContext.context,
+                sessionContext.context,
                 realmId = realmId,
                 erasesAt = state.erasesAt ?: 0L,
                 unavailable = state.unavailable,

@@ -5,7 +5,7 @@ import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -31,11 +31,11 @@ import org.tenshu.sync.common.TombstoneEmitter
  * bytes is `MailAttachmentTransfer`.
  */
 
-internal fun ExecutionContext.mailAttachmentDataId(attachmentId: String): DataId =
+internal fun SessionContext.mailAttachmentDataId(attachmentId: String): DataId =
     DataId.StringDataId.create(context = context, type = MailAttachment.ID, keyValue = attachmentId)
 
 /** Every attachment row this device holds, of every message and every content version. */
-internal fun ExecutionContext.attachmentRows(): List<MailAttachment> =
+internal fun SessionContext.attachmentRows(): List<MailAttachment> =
     (database.getArrayData(relationReference(MailService.Relations.ATTACHMENTS))?.toList() ?: emptyList())
         .filterIsInstance<MailAttachment>()
 
@@ -43,7 +43,7 @@ internal fun ExecutionContext.attachmentRows(): List<MailAttachment> =
  * The attachments of [message]: the rows of its **current** `contentId`, in order.
  * ⚠⚠ Never "every row naming the message" — see [MailAttachment].
  */
-internal fun ExecutionContext.attachmentsOf(message: MailMessage): List<MailAttachment> {
+internal fun SessionContext.attachmentsOf(message: MailMessage): List<MailAttachment> {
     val contentId = message.contentId.get()
     if (contentId.isEmpty()) return emptyList()
     val messageId = message.messageId.get()
@@ -60,7 +60,7 @@ internal fun ExecutionContext.attachmentsOf(message: MailMessage): List<MailAtta
  * the count; anything that acts on the set as a whole — sending, posting, changing it — must use
  * this, or it would act on a short set.
  */
-internal fun ExecutionContext.completeAttachmentsOf(message: MailMessage): List<MailAttachment>? {
+internal fun SessionContext.completeAttachmentsOf(message: MailMessage): List<MailAttachment>? {
     val rows = attachmentsOf(message)
     if (rows.size.toLong() != message.attachmentCount.get()) return null
     if (rows.indices.any { rows[it].position.get() != it.toLong() }) return null
@@ -68,7 +68,7 @@ internal fun ExecutionContext.completeAttachmentsOf(message: MailMessage): List<
 }
 
 /** Removes [row] here and, through the tombstone, on every device. */
-internal fun ExecutionContext.deleteAttachmentRow(row: MailAttachment, tombstoneEmitter: TombstoneEmitter?) {
+internal fun SessionContext.deleteAttachmentRow(row: MailAttachment, tombstoneEmitter: TombstoneEmitter?) {
     val dataId = mailAttachmentDataId(row.attachmentId.get())
     deleteData(dataId)
     tombstoneEmitter?.emit(targetEntityId = dataId, targetEntityType = MailAttachment.ID)
@@ -80,7 +80,7 @@ internal fun ExecutionContext.deleteAttachmentRow(row: MailAttachment, tombstone
  * then a superseded set stays, because another device's concurrent edit may still win the merge
  * and name it.
  */
-internal fun ExecutionContext.removeAttachmentRowsExcept(
+internal fun SessionContext.removeAttachmentRowsExcept(
     messageId: String,
     keep: List<MailAttachment>,
     components: MailProxyComponents,
@@ -103,7 +103,7 @@ internal fun ExecutionContext.removeAttachmentRowsExcept(
  * ⚠ Only for a message that is here and is not an unsent draft. A draft's other sets may still
  * win, and a row whose message is not here may simply have arrived first.
  */
-internal fun ExecutionContext.removeSupersededAttachmentRows(components: MailProxyComponents) {
+internal fun SessionContext.removeSupersededAttachmentRows(components: MailProxyComponents) {
     for ((messageId, rows) in attachmentRows().groupBy { it.messageId.get() }) {
         val message = mailMessageById(messageId) ?: continue
         if (message.isUnsentDraft) continue
@@ -124,7 +124,7 @@ internal fun textSizeOf(message: MailMessage): Long =
  * harmless; the other order would leave a message naming a set that is not there.
  * ⚠ The previous set is left in place: see [removeAttachmentRowsExcept].
  */
-private fun ExecutionContext.writeAttachmentSet(
+private fun SessionContext.writeAttachmentSet(
     draft: MailMessage,
     set: List<MailAttachmentValues>,
     store: MailAttachmentStore,
@@ -149,7 +149,7 @@ private fun ExecutionContext.writeAttachmentSet(
     )
 }
 
-private fun ExecutionContext.requireDraft(messageId: String, paramId: String): MailMessage {
+private fun SessionContext.requireDraft(messageId: String, paramId: String): MailMessage {
     val message = requireMailMessage(messageId, paramId)
     // Sent and received mail is never rewritten.
     if (!message.isUnsentDraft) throw invalid(paramId, InvalidParameter.Reasons.OUT_OF_RANGE)
@@ -162,7 +162,7 @@ internal class AddMailAttachmentImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -174,28 +174,28 @@ internal class AddMailAttachmentImplementation(
         val inlineCid = (params?.get(AddMailAttachment.Params.INLINE_CID) as? TString)?.get().orEmpty()
 
         val store = components.attachments
-            ?: throw executionContext.invalid(AddMailAttachment.Params.DATA, InvalidParameter.Reasons.NOT_READY)
+            ?: throw sessionContext.invalid(AddMailAttachment.Params.DATA, InvalidParameter.Reasons.NOT_READY)
         if (!MailAttachment.isValidFileName(fileName)) {
-            throw executionContext.invalid(AddMailAttachment.Params.FILE_NAME, InvalidParameter.Reasons.BAD_FORMAT)
+            throw sessionContext.invalid(AddMailAttachment.Params.FILE_NAME, InvalidParameter.Reasons.BAD_FORMAT)
         }
         if (!MailAttachment.isValidMimeType(mimeType)) {
-            throw executionContext.invalid(AddMailAttachment.Params.MIME_TYPE, InvalidParameter.Reasons.BAD_FORMAT)
+            throw sessionContext.invalid(AddMailAttachment.Params.MIME_TYPE, InvalidParameter.Reasons.BAD_FORMAT)
         }
         if (!MailAttachment.isValidInlineCid(inlineCid)) {
-            throw executionContext.invalid(AddMailAttachment.Params.INLINE_CID, InvalidParameter.Reasons.BAD_FORMAT)
+            throw sessionContext.invalid(AddMailAttachment.Params.INLINE_CID, InvalidParameter.Reasons.BAD_FORMAT)
         }
-        val draft = executionContext.requireDraft(messageId, AddMailAttachment.Params.MESSAGE_ID)
+        val draft = sessionContext.requireDraft(messageId, AddMailAttachment.Params.MESSAGE_ID)
         // ⚠ The whole set is written again, so it must all be here: a set still arriving by sync
         // would be written back short.
-        val existing = executionContext.completeAttachmentsOf(draft)?.map { it.values() }
-            ?: throw executionContext.invalid(AddMailAttachment.Params.MESSAGE_ID, InvalidParameter.Reasons.NOT_READY)
+        val existing = sessionContext.completeAttachmentsOf(draft)?.map { it.values() }
+            ?: throw sessionContext.invalid(AddMailAttachment.Params.MESSAGE_ID, InvalidParameter.Reasons.NOT_READY)
 
         val data = params.read<TByteArray>(AddMailAttachment.Params.DATA)
         // ⚠ Refused before the bytes are read or written: the size is known without them.
         if (existing.size >= MailAttachment.MAX_PER_MESSAGE ||
             existing.sumOf { it.sizeBytes } + data.size > MailAttachment.MAX_BYTES_PER_MESSAGE
         ) {
-            throw executionContext.invalid(AddMailAttachment.Params.DATA, InvalidParameter.Reasons.OUT_OF_RANGE)
+            throw sessionContext.invalid(AddMailAttachment.Params.DATA, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
         val bytes = data.get()
 
@@ -212,7 +212,7 @@ internal class AddMailAttachmentImplementation(
             sizeBytes = bytes.size.toLong(),
             inlineCid = inlineCid,
         )
-        executionContext.writeAttachmentSet(draft, existing + added, store, components.nowEpochMs())
+        sessionContext.writeAttachmentSet(draft, existing + added, store, components.nowEpochMs())
         return null as T
     }
 }
@@ -223,7 +223,7 @@ internal class RemoveMailAttachmentImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -233,14 +233,14 @@ internal class RemoveMailAttachmentImplementation(
         val attachmentId = params.read<TString>(RemoveMailAttachment.Params.ATTACHMENT_ID).get()
 
         val store = components.attachments
-            ?: throw executionContext.invalid(RemoveMailAttachment.Params.ATTACHMENT_ID, InvalidParameter.Reasons.NOT_READY)
-        val draft = executionContext.requireDraft(messageId, RemoveMailAttachment.Params.MESSAGE_ID)
-        val existing = executionContext.completeAttachmentsOf(draft)
-            ?: throw executionContext.invalid(RemoveMailAttachment.Params.MESSAGE_ID, InvalidParameter.Reasons.NOT_READY)
+            ?: throw sessionContext.invalid(RemoveMailAttachment.Params.ATTACHMENT_ID, InvalidParameter.Reasons.NOT_READY)
+        val draft = sessionContext.requireDraft(messageId, RemoveMailAttachment.Params.MESSAGE_ID)
+        val existing = sessionContext.completeAttachmentsOf(draft)
+            ?: throw sessionContext.invalid(RemoveMailAttachment.Params.MESSAGE_ID, InvalidParameter.Reasons.NOT_READY)
         if (existing.none { it.attachmentId.get() == attachmentId }) {
-            throw executionContext.invalid(RemoveMailAttachment.Params.ATTACHMENT_ID, InvalidParameter.Reasons.GONE)
+            throw sessionContext.invalid(RemoveMailAttachment.Params.ATTACHMENT_ID, InvalidParameter.Reasons.GONE)
         }
-        executionContext.writeAttachmentSet(
+        sessionContext.writeAttachmentSet(
             draft,
             existing.filter { it.attachmentId.get() != attachmentId }.map { it.values() },
             store,
@@ -257,15 +257,15 @@ internal class GetMailAttachmentDataImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val attachmentId = params.read<TString>(GetMailAttachmentData.Params.ATTACHMENT_ID).get()
-        val row = executionContext.database.getData(executionContext.mailAttachmentDataId(attachmentId)) as? MailAttachment
-            ?: throw executionContext.invalid(GetMailAttachmentData.Params.ATTACHMENT_ID, InvalidParameter.Reasons.GONE)
+        val row = sessionContext.database.getData(sessionContext.mailAttachmentDataId(attachmentId)) as? MailAttachment
+            ?: throw sessionContext.invalid(GetMailAttachmentData.Params.ATTACHMENT_ID, InvalidParameter.Reasons.GONE)
         val files = components.attachments?.fileDatabase ?: return null as T
         val path = MailAttachment.localPathOf(row.blobId.get())
         // ⚠ A file of another size is a write that was cut short, not the attachment.

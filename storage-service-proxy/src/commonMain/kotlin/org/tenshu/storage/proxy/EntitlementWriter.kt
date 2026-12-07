@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.identity.Entitlement
 import org.tenshu.identity.EntitlementSignature
@@ -57,7 +57,7 @@ data class EntitlementMintIntent(
  * A `null` mint (not whitelisted / service unreachable) is a deliberate **no-op** — never a delete of
  * an entitlement another of the owner's devices authored. Returns `true` iff a record was written.
  */
-suspend fun ExecutionContext.mintEntitlement(
+suspend fun SessionContext.mintEntitlement(
     ownerId: String,
     productId: String,
     email: String?,
@@ -151,7 +151,7 @@ private fun Entitlement.isPastRenewalPoint(nowMs: Long): Boolean {
  * (same product, **later** `validUntil`) or a product change is written so the fresh window syncs to
  * peers. Returns `true` iff a record was written.
  */
-suspend fun ExecutionContext.saveSignedEntitlement(signed: EntitlementSignature.SignedEntitlement): Boolean {
+suspend fun SessionContext.saveSignedEntitlement(signed: EntitlementSignature.SignedEntitlement): Boolean {
     val id = DataId.StringDataId.create(context = context, type = Entitlement.ID, keyValue = signed.ownerId)
     val existing = database.getData(id) as? Entitlement
     // Skip only when the existing record is the same product, from the same signer, AND not older — so a
@@ -190,7 +190,7 @@ suspend fun ExecutionContext.saveSignedEntitlement(signed: EntitlementSignature.
  * the platform init hooks. A no-op stream (the mock, which grants via the account → mint writer)
  * simply never fires.
  */
-fun ExecutionContext.initRedeemedEntitlementWriter(
+fun SessionContext.initRedeemedEntitlementWriter(
     redeemed: Flow<EntitlementSignature.SignedEntitlement>,
     scope: CoroutineScope,
 ) {
@@ -211,7 +211,7 @@ fun ExecutionContext.initRedeemedEntitlementWriter(
  * to ~the renewal cadence (T-CB-08). A device coming online re-checks immediately, since the intent
  * flow's first value always emits. [now] supplies the clock; [renewCheckIntervalMs] the cadence.
  */
-fun ExecutionContext.initEntitlementWriter(
+fun SessionContext.initEntitlementWriter(
     intents: Flow<EntitlementMintIntent?>,
     ownerId: () -> String?,
     scope: CoroutineScope,

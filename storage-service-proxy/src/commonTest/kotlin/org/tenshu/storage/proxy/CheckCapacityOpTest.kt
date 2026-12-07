@@ -113,7 +113,7 @@ class CheckCapacityOpTest {
     }
 
     private fun serviceFor(proxy: TestProxy): StorageService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val environment = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

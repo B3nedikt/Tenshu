@@ -64,7 +64,7 @@ class DocumentTextSearchIntegrationTest {
 
     /** The content id the realm's row names, read where production's liveness reads it. */
     private fun FilesRepository.contentIdOf(path: String): String {
-        val proxy = appKoin.get<org.tenshu.core.common.proxy.ClientRegistry>().getExecutionContext("app.tenshu.drive.test")
+        val proxy = appKoin.get<org.tenshu.core.common.proxy.ClientRegistry>().getSessionContext("app.tenshu.drive.test")
         return checkNotNull(proxy.liveContentIdsAt(listOf(path))[path]) { "no content id for $path" }
     }
 

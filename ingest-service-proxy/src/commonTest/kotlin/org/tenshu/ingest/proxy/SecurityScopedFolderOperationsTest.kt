@@ -22,7 +22,7 @@ class SecurityScopedFolderOperationsTest {
         val proxy = createIngestProxy(folderPicker = { SecurityScopedFolderPick.RefusedOwnDrive })
 
         val failure = assertFailsWith<TenshuException> {
-            proxy.executionContext.executeAsync<Data?>(PickSecurityScopedFolder.ID, null, emptyMap())
+            proxy.sessionContext.executeAsync<Data?>(PickSecurityScopedFolder.ID, null, emptyMap())
         }
 
         assertTrue(PickSecurityScopedFolder.Refusal.isOwnDriveLocation(failure.error))
@@ -32,7 +32,7 @@ class SecurityScopedFolderOperationsTest {
     fun aCancelledPick_isStillTheEmptyAnswer() = runTest {
         val proxy = createIngestProxy(folderPicker = { SecurityScopedFolderPick.Cancelled })
 
-        val answer = proxy.executionContext.executeAsync<Data?>(PickSecurityScopedFolder.ID, null, emptyMap())
+        val answer = proxy.sessionContext.executeAsync<Data?>(PickSecurityScopedFolder.ID, null, emptyMap())
 
         assertEquals("", assertIs<TString>(answer).get())
     }
@@ -56,11 +56,11 @@ class SecurityScopedFolderOperationsTest {
     }
 
     private suspend fun org.tenshu.core.common.TestProxy.count(grant: String): Data? =
-        executionContext.executeAsync(
+        sessionContext.executeAsync(
             operationId = CountSecurityScopedFolderMedia.ID,
             caller = null,
             params = mapOf(
-                CountSecurityScopedFolderMedia.Params.GRANT to grant.toTString(executionContext.context),
+                CountSecurityScopedFolderMedia.Params.GRANT to grant.toTString(sessionContext.context),
             ),
         )
 }

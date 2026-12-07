@@ -101,7 +101,7 @@ class PairingApproveBindsVerifiedKeysTest {
     private suspend fun poll(): List<PairingRequest> =
         GetPendingPairingRequestsImplementation(relay, syncManager, crypto)
             .execute<TList<PairingRequest>>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -110,7 +110,7 @@ class PairingApproveBindsVerifiedKeysTest {
 
     private suspend fun approve(id: String = deviceId) {
         ApprovePairingRequestImplementation(relay, syncManager, crypto).execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -467,7 +467,7 @@ class PairingApproveBindsVerifiedKeysTest {
         val joinerRelay = MockSyncRelay(testProxy.tContext)
         val initiation = InitiatePairingImplementation(joinerRelay, joinerManager, crypto)
             .execute<PairingInitiation>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,

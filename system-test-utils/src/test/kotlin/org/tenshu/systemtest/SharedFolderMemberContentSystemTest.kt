@@ -420,9 +420,9 @@ class SharedFolderMemberContentSystemTest {
                     share.realmId, commerceConfig.issuerId, product, now - 3_600_000, nearlyLapsed,
                 ),
             )
-            owner.executionContext.saveData(
+            owner.sessionContext.saveData(
                 Entitlement.create(
-                    context = owner.executionContext.context,
+                    context = owner.sessionContext.context,
                     ownerId = share.realmId,
                     publisherId = commerceConfig.issuerId,
                     productId = product,
@@ -583,11 +583,11 @@ class SharedFolderMemberContentSystemTest {
             assertMemberReads(system, member, share)
 
             // The block a modified client would push: the member's own write, queued for the realm.
-            member.executionContext.saveData(
+            member.sessionContext.saveData(
                 Entity.create<SharedFile>(
-                    context = member.executionContext.context,
+                    context = member.sessionContext.context,
                     composite = SharedFile.create(
-                        member.executionContext.context,
+                        member.sessionContext.context,
                         share.realmId,
                         "planted",
                         SharedFile.ROOT_PARENT,
@@ -599,7 +599,7 @@ class SharedFolderMemberContentSystemTest {
             )
             val queue = ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = member.executionContext.context,
+                    context = member.sessionContext.context,
                     type = SyncBlock.ID,
                     relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, share.realmId),
                 ),
@@ -608,7 +608,7 @@ class SharedFolderMemberContentSystemTest {
             )
             var block: SyncBlock? = null
             awaitStage(system, "the member's write was never queued") {
-                block = member.executionContext.database.getArrayData(queue)?.toList()?.lastOrNull() as? SyncBlock
+                block = member.sessionContext.database.getArrayData(queue)?.toList()?.lastOrNull() as? SyncBlock
                 block != null
             }
 
@@ -618,7 +618,7 @@ class SharedFolderMemberContentSystemTest {
             val forged = RestSyncRelay(
                 baseUrl = "",
                 httpClient = system.relayHttpClient,
-                context = member.executionContext.context,
+                context = member.sessionContext.context,
                 authTokenProvider = jwtTokenProvider(
                     ownerIdProvider = { realm.ownerId },
                     deviceIdProvider = { realm.deviceId },
@@ -677,8 +677,8 @@ class SharedFolderMemberContentSystemTest {
 
     private suspend fun fetchQuota(session: String): Long = tokenResponse(session)["quotaBytes"]!!.jsonPrimitive.long
 
-    private fun TestClient.realmRecord(realmId: String): Data? = executionContext.database.getData(
-        DataId.StringDataId.create(context = executionContext.context, type = Entitlement.ID, keyValue = realmId),
+    private fun TestClient.realmRecord(realmId: String): Data? = sessionContext.database.getData(
+        DataId.StringDataId.create(context = sessionContext.context, type = Entitlement.ID, keyValue = realmId),
     )
 
     private suspend fun shareAFolder(
@@ -758,9 +758,9 @@ class SharedFolderMemberContentSystemTest {
     }
 
     private fun TestClient.memberRow(realmId: String, memberId: String): Data? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = Member.ID,
                 keyValue = Member.compositeKey(realmId, memberId),
             ),
@@ -781,14 +781,14 @@ class SharedFolderMemberContentSystemTest {
     private fun TestClient.readRelation(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = relationId,
             ),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.stringField(fieldId: String): String? = when (this) {

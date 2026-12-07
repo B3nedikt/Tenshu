@@ -12,7 +12,7 @@ import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -135,7 +135,7 @@ class SharedRealmRestoreTest {
                     return if (locked) null else real.getRealmEncryptionKeyPair()
                 }
             }
-            components = proxy.executionContext.initSyncService(
+            components = proxy.sessionContext.initSyncService(
                 syncManager = lockable,
                 cryptoManager = crypto,
                 grantedRelayFactory = { _ ->
@@ -159,7 +159,7 @@ class SharedRealmRestoreTest {
             val a13 = crypto.deriveRealmEncryptionKeyPair(phrase)
             val authority = crypto.generateDeviceSigningKeyPair()
             val capability = MembershipCapability(realmId, authority.publicKey, 1L, 1L, ByteArray(64) { 1 })
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 MemberAuthorityKey.create(
                     context = proxy.tContext,
                     sharedRealmId = realmId,
@@ -169,7 +169,7 @@ class SharedRealmRestoreTest {
                 ),
                 origin = WriteOrigin.SYNC_INGEST,
             )
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 SharedRealmMembership.create(
                     context = proxy.tContext,
                     sharedRealmId = realmId,
@@ -225,7 +225,7 @@ class SharedRealmRestoreTest {
     fun anOwnerComesBackAfterARestartAsTheSameDeviceWithItsMaster() = runTest {
         val f = fixture()
         val created = SharedRealmBootstrapper(
-            executionContext = f.proxy.executionContext,
+            sessionContext = f.proxy.sessionContext,
             syncManager = f.manager,
             cryptoManager = f.crypto,
             relay = MockSyncRelay(f.proxy.tContext, simulateLatency = false),
@@ -265,7 +265,7 @@ class SharedRealmRestoreTest {
     fun aMembershipWrappedToSomeoneElseIsNotRestored() = runTest {
         val f = fixture()
         val other = f.crypto.deriveRealmEncryptionKeyPair("a different member's recovery phrase")
-        f.proxy.executionContext.saveData(
+        f.proxy.sessionContext.saveData(
             SharedRealmMembership.create(
                 context = f.proxy.tContext,
                 sharedRealmId = "not-for-us",
@@ -381,11 +381,11 @@ class SharedRealmRestoreTest {
         val f = fixture()
         f.joinAsMember("realm-1")
         runCurrent()
-        val membership = f.proxy.executionContext.database.getData(
+        val membership = f.proxy.sessionContext.database.getData(
             DataId.StringDataId.create(f.proxy.tContext, SharedRealmMembership.ID, "realm-1"),
         ) as SharedRealmMembership
         val wrapped = membership.wrappedMasterKey.get()
-        f.proxy.executionContext.saveData(
+        f.proxy.sessionContext.saveData(
             RetainedRealmKey.create(
                 context = f.proxy.tContext,
                 sharedRealmId = "realm-1",
@@ -421,7 +421,7 @@ class SharedRealmRestoreTest {
         runCurrent()
         f.refusePull = true
         f.components.scheduler.pullSharedRealms()
-        f.proxy.executionContext.saveData(
+        f.proxy.sessionContext.saveData(
             Entity.create<SyntheticTestData>(
                 context = f.proxy.tContext,
                 composite = SyntheticTestData.Factory.create(f.proxy.tContext, name = "realm-1::row", value = 1L),
@@ -459,27 +459,27 @@ class SharedRealmRestoreTest {
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             @Suppress("UNCHECKED_CAST")
-            return ChangesResponse.create(executionContext.context, emptyList(), emptyList(), 0L) as T
+            return ChangesResponse.create(sessionContext.context, emptyList(), emptyList(), 0L) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
             @Suppress("UNCHECKED_CAST")
-            return TombstonesResponse.create(executionContext.context, emptyList(), 0L) as T
+            return TombstonesResponse.create(sessionContext.context, emptyList(), 0L) as T
         }
     }
 }

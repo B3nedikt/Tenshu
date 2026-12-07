@@ -15,7 +15,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
 import org.tenshu.core.security.syncCryptoManager
@@ -49,8 +49,8 @@ class RotationDrainsTheSessionsPartTest {
         private val lag = Lagging(scope)
 
         /** A session; a [lagging] one's consumer (the engine's part, for the session that builds the engine) runs a few turns late. */
-        fun session(clientId: String, lagging: Boolean): Pair<ExecutionContext, SyncProxyComponents> {
-            val context = proxy.clientRegistry.getExecutionContext(clientId)
+        fun session(clientId: String, lagging: Boolean): Pair<SessionContext, SyncProxyComponents> {
+            val context = proxy.clientRegistry.getSessionContext(clientId)
             return context to context.initSyncService(
                 syncManager,
                 crypto,
@@ -70,8 +70,8 @@ class RotationDrainsTheSessionsPartTest {
 
         fun pendingBlocks() = proxy.database.getArrayData(pending)?.toList()?.size ?: 0
 
-        fun grants(context: ExecutionContext, components: SyncProxyComponents) = SharedRealmGrantManager(
-            executionContext = context,
+        fun grants(context: SessionContext, components: SyncProxyComponents) = SharedRealmGrantManager(
+            sessionContext = context,
             syncManager = syncManager,
             cryptoManager = crypto,
             relay = MockSyncRelay(proxy.tContext, simulateLatency = false),

@@ -178,23 +178,23 @@ class FilteredWindowFusionBenchmarkTest {
     }
 
     private fun TestProxy.evaluate(callstack: List<Data>): List<Data> =
-        (evaluateCallstack(executionContext, null, callstack, allowDeferring = false) as TList<*>)
+        (evaluateCallstack(sessionContext, null, callstack, allowDeferring = false) as TList<*>)
             .toList().map { it as Data }
 
     /** See `FilteredWindowFusionTest.evaluateUnfused`: prefix alone, then the sorted suffix. */
     private fun TestProxy.evaluateUnfused(callstack: List<Data>): List<Data> {
         val sortAt = callstack.indexOfFirst { (it as? Operation)?.id == SortBy.ID }
         val materialised = evaluateCallstack(
-            executionContext, null, callstack.subList(0, sortAt), allowDeferring = false,
+            sessionContext, null, callstack.subList(0, sortAt), allowDeferring = false,
         )
         return (evaluateCallstack(
-            executionContext, materialised, callstack.subList(sortAt, callstack.size),
+            sessionContext, materialised, callstack.subList(sortAt, callstack.size),
             allowDeferring = false,
         ) as TList<*>).toList().map { it as Data }
     }
 
     private fun fileService(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

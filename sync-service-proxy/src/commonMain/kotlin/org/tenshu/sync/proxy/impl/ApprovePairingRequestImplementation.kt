@@ -5,7 +5,7 @@ import org.tenshu.core.GenericError
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -33,7 +33,7 @@ internal class ApprovePairingRequestImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -41,11 +41,11 @@ internal class ApprovePairingRequestImplementation(
     ): T {
         val deviceId: String = params.read<TString>(ApprovePairingRequest.Params.DEVICE_ID).get()
         val activeContext = syncManager.activePairingContext ?: throw TenshuException(
-            GenericError.create(executionContext.context, "No active pairing context")
+            GenericError.create(sessionContext.context, "No active pairing context")
         )
         if (syncManager.currentOwnerId == null) {
             throw TenshuException(
-                GenericError.create(executionContext.context, syncManager.pairingAuthorityFailure())
+                GenericError.create(sessionContext.context, syncManager.pairingAuthorityFailure())
             )
         }
 
@@ -66,7 +66,7 @@ internal class ApprovePairingRequestImplementation(
         val request = activeContext.shownRequest(deviceId)
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Pairing request not found for device $deviceId: this pairing session has " +
                         "not shown a verification code for it"
                 )
@@ -90,7 +90,7 @@ internal class ApprovePairingRequestImplementation(
                 request.publicKey
             )
             pairingAdmission.admit(
-                context = executionContext.context,
+                context = sessionContext.context,
                 sharedSecret = sharedSecret,
                 newDeviceSigningPublicKey = request.signingPublicKey,
                 newDeviceId = deviceId,
@@ -119,7 +119,7 @@ internal class ApprovePairingRequestImplementation(
                 admittedAtHlc = syncManager.admissionStamp(),
             )
             return if (onlyThisPinPostedBefore && result is TResult.Failure<*> && result.isPairingResponseConsumed()) {
-                TResult.Success.create(executionContext.context, null)
+                TResult.Success.create(sessionContext.context, null)
             } else {
                 result
             }
@@ -135,7 +135,7 @@ internal class ApprovePairingRequestImplementation(
         // The relay refuses the JOINER: it was removed from this realm and is back under the same
         // identity (F2′). Terminal, so neither the retry nor the self-heal below can change it. The
         // same for a refusal of THIS device's admission capability (`admission-revoked`, §7j.5).
-        responseResult.throwIfTypedAdmitRefusal(executionContext.context)
+        responseResult.throwIfTypedAdmitRefusal(sessionContext.context)
 
         // One retry, for EVERY admitter. Its main job is a lost reply: the post landed, the
         // answer did not, and the joiner may already have fetched and acked — the retry then
@@ -156,11 +156,11 @@ internal class ApprovePairingRequestImplementation(
         // ⚠ A "consumed" answer that `postResponse` did not turn into success is not retried:
         // the hash was acked by a joiner holding material this pin never posted.
         if (responseResult is TResult.Failure<*> && !responseResult.isPairingResponseConsumed()) {
-            pairingAdmission.resolveMasterKeyPair()?.let { reBootstrapRealm(executionContext, it) }
+            pairingAdmission.resolveMasterKeyPair()?.let { reBootstrapRealm(sessionContext, it) }
             responseResult = postResponse()
             // The first post may have failed for another reason (a 5xx, a timeout, a forgotten
             // realm), so the refusal of the joiner can first appear here.
-            responseResult.throwIfTypedAdmitRefusal(executionContext.context)
+            responseResult.throwIfTypedAdmitRefusal(sessionContext.context)
         }
         if (responseResult is TResult.Failure<*>) {
             throw TenshuException(responseResult.error)
@@ -188,7 +188,7 @@ internal class ApprovePairingRequestImplementation(
         // LastWriterWins applied whole-entity, so the later HLC wins outright and both
         // sides agree on `true`; A's `admittedAtEpoch` is the authoritative stamp.
         val authorizedDevice = Device.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             deviceId = deviceId,
             name = request.deviceName,
             publicKey = newDeviceSigningPublicKey,
@@ -216,7 +216,7 @@ internal class ApprovePairingRequestImplementation(
         // Saving is sufficient: `initIdentityService` registers a DataObserver that
         // adds the Device to `IdentityService.Relations.DEVICES` (and via SyncObserver
         // also generates a SyncBlock that propagates the entity to all realm devices).
-        executionContext.saveData(authorizedDevice)
+        sessionContext.saveData(authorizedDevice)
 
         // 5. Flush every SyncBlock currently sitting in the host's pending queue —
         // both the just-saved authorised-joiner `Device` AND the host's own
@@ -227,7 +227,7 @@ internal class ApprovePairingRequestImplementation(
         // filter; the host's old block has the lower hlc). See
         // [flushPendingBlocks] doc for the full timing rationale + the
         // residual general-case carve-out.
-        flushPendingBlocks(executionContext, syncRelay, ContentPropertyTagger(syncManager), freedContentResolver())
+        flushPendingBlocks(sessionContext, syncRelay, ContentPropertyTagger(syncManager), freedContentResolver())
 
         // 6. Cleanup
         syncManager.stopPairing()
@@ -253,11 +253,11 @@ internal class ApprovePairingRequestImplementation(
      * message in [RealmRegistrar.admitDevice] — one copy each, because both must match the relay
      * byte-for-byte.
      */
-    private suspend fun reBootstrapRealm(executionContext: ExecutionContext, masterKeyPair: SyncCryptoManager.KeyPair) {
+    private suspend fun reBootstrapRealm(sessionContext: SessionContext, masterKeyPair: SyncCryptoManager.KeyPair) {
         // §5b R6b: an A1 re-registration records its re-admission, at the stamp the relay got.
         RealmRegistrar(syncManager, cryptoManager, syncRelay).reregisterThisDevice(
             masterKeyPair,
-            onReadmitted = org.tenshu.sync.proxy.DeviceRecords(executionContext, syncManager, cryptoManager).readmitSelf(masterKeyPair),
+            onReadmitted = org.tenshu.sync.proxy.DeviceRecords(sessionContext, syncManager, cryptoManager).readmitSelf(masterKeyPair),
         )
     }
 }

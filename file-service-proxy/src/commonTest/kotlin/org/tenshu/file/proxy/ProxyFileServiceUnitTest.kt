@@ -215,7 +215,7 @@ class ProxyFileServiceUnitTest {
         // ⚠ Real extensions since PH-1 (`photos-app.md`) — the category is derived from the
         // name now, so the seeded value below is inert and the extension is what is asserted.
         val testPath1 = "/test1.jpg"
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.database.addToArray(
             reference = ArrayDatabaseReference(
                 arrayId = DataId.EntityFieldDataId.create(
                     context = testProxy.tContext,
@@ -239,7 +239,7 @@ class ProxyFileServiceUnitTest {
         )
 
         val testPath2 = "/test2.txt"
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.database.addToArray(
             reference = ArrayDatabaseReference(
                 arrayId = DataId.EntityFieldDataId.create(
                     context = testProxy.tContext,
@@ -326,7 +326,7 @@ class ProxyFileServiceUnitTest {
 
         // Add 3 files
         for (i in 1..3) {
-            testProxy.executionContext.database.addToArray(
+            testProxy.sessionContext.database.addToArray(
                 reference = ArrayDatabaseReference(
                     arrayId = DataId.EntityFieldDataId.create(
                         context = testProxy.tContext,
@@ -396,7 +396,7 @@ class ProxyFileServiceUnitTest {
 
         // Add 3 files
         for (i in 1..3) {
-            testProxy.executionContext.database.addToArray(
+            testProxy.sessionContext.database.addToArray(
                 reference = ArrayDatabaseReference(
                     arrayId = DataId.EntityFieldDataId.create(
                         context = testProxy.tContext,
@@ -503,7 +503,7 @@ class ProxyFileServiceUnitTest {
             type = File.ID,
             keyValue = "/"
         )
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.database.addToArray(
             reference = ArrayDatabaseReference(
                 arrayId = DataId.EntityFieldDataId.create(
                     context = testProxy.tContext,

@@ -26,7 +26,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
 import org.tenshu.core.security.syncCryptoManager
@@ -77,8 +77,8 @@ class SessionEmittersTest {
         val tombstones = TombstoneEmitterHolder()
 
         /** One client session, initialised as a host's platform hook does it: the holders are overwritten. */
-        fun session(clientId: String, lagging: Boolean = false): Pair<ExecutionContext, SyncProxyComponents> {
-            val context = proxy.clientRegistry.getExecutionContext(clientId)
+        fun session(clientId: String, lagging: Boolean = false): Pair<SessionContext, SyncProxyComponents> {
+            val context = proxy.clientRegistry.getSessionContext(clientId)
             val components = context.initSyncService(
                 syncManager,
                 crypto,
@@ -113,7 +113,7 @@ class SessionEmittersTest {
          * A first save through [session], sealed. The first write of a service's types also raises
          * the realm's schema epoch, which is a block of its own; the counts below start after it.
          */
-        suspend fun warmUp(session: ExecutionContext, components: SyncProxyComponents): Int {
+        suspend fun warmUp(session: SessionContext, components: SyncProxyComponents): Int {
             session.saveData(file("/warm-up"))
             components.sessionEmitter.awaitEmitIdle()
             return pendingBlocks()
@@ -304,7 +304,7 @@ class SessionEmittersTest {
         runCurrent()
         val row = withTimeoutOrNull(60_000) {
             TransitionTaskImplementation(fixture.tasks) { null }.execute<BackgroundTask>(
-                executionContext = drive,
+                sessionContext = drive,
                 operationContext = null,
                 implementationFactory = drive.implementationFactory,
                 caller = null,
@@ -393,7 +393,7 @@ class SessionEmittersTest {
         fixture.register(drive, "task") { null }
         drive.saveData(fixture.file("/batched"), syncLaneId = "task")
         TransitionTaskImplementation(fixture.tasks) { null }.execute<BackgroundTask>(
-            executionContext = drive,
+            sessionContext = drive,
             operationContext = null,
             implementationFactory = drive.implementationFactory,
             caller = null,
@@ -444,9 +444,9 @@ class SessionEmittersTest {
         }
     }
 
-    private suspend fun Fixture.register(session: ExecutionContext, taskId: String, holder: () -> SyncBlockEmitter?) {
+    private suspend fun Fixture.register(session: SessionContext, taskId: String, holder: () -> SyncBlockEmitter?) {
         RegisterTaskImplementation(tasks, holder).execute<BackgroundTask>(
-            executionContext = session,
+            sessionContext = session,
             operationContext = null,
             implementationFactory = session.implementationFactory,
             caller = null,

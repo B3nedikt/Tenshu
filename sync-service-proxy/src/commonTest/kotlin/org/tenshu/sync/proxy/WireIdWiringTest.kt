@@ -40,7 +40,7 @@ class WireIdWiringTest {
     @Test
     fun aKeyedRegistryIndexesUnderTheWireName_notTheLocalHash() {
         val registry = TombstoneRegistry(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             wireIdFor = { WireEntityId.of(it, entityKey) },
         )
         val dataId = id("/Photos/holiday.jpg")
@@ -63,7 +63,7 @@ class WireIdWiringTest {
     @Test
     fun aHarnessWithoutARealmMustSayItIsUsingLocalNaming() {
         val registry = TombstoneRegistry(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             wireIdFor = localTestNaming,
         )
         val dataId = id("/a")

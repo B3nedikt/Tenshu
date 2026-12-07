@@ -88,7 +88,7 @@ object Storage {
         }
         if (!trusted) return@promise false
 
-        JsRuntime.executionContext.saveSignedEntitlement(signed)
+        JsRuntime.sessionContext.saveSignedEntitlement(signed)
         val quota = EntitlementProducts.quotaBytes(signed.productId)
         withTimeoutOrNull(STATUS_SETTLE_MS) {
             JsRuntime.tenshuClient.storageService.status().first { it?.limitBytes?.get() == quota }

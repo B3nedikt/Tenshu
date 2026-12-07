@@ -13,7 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.SyncCatchUpHeartbeat
 import org.tenshu.sync.SyncCatchUpStatus
@@ -254,7 +254,7 @@ class SyncCatchUp internal constructor(
  * publishers beside it — but only when the store does not already say so ([SyncCatchUp.Row]).
  * Local derivation: never synced.
  */
-fun ExecutionContext.initSyncCatchUp(
+fun SessionContext.initSyncCatchUp(
     scope: CoroutineScope,
     writerId: String?,
     nowMillis: () -> Long = wallClockMillis,

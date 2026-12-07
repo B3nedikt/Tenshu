@@ -11,7 +11,7 @@ import org.tenshu.calendar.CalendarPreferences
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.get
@@ -38,17 +38,17 @@ import org.tenshu.preference.StringAdapter
 internal object CalendarSlots {
 
     /** `null` when no default calendar is set — `SaveEvent` would throw, so we refuse first. */
-    fun defaultCalendar(executionContext: ExecutionContext): Pair<String, String>? {
+    fun defaultCalendar(sessionContext: SessionContext): Pair<String, String>? {
         val id = StringAdapter
-            .fromData(readRealmSetting(executionContext, CalendarPreferences.DefaultCalendarId.id))
+            .fromData(readRealmSetting(sessionContext, CalendarPreferences.DefaultCalendarId.id))
             ?.takeIf { it.isNotBlank() }
             ?: return null
-        return id to (calendarName(executionContext, id) ?: id)
+        return id to (calendarName(sessionContext, id) ?: id)
     }
 
-    fun defaultDurationMinutes(executionContext: ExecutionContext): Long =
+    fun defaultDurationMinutes(sessionContext: SessionContext): Long =
         LongAdapter
-            .fromData(readRealmSetting(executionContext, CalendarPreferences.DefaultEventDurationMinutes.id))
+            .fromData(readRealmSetting(sessionContext, CalendarPreferences.DefaultEventDurationMinutes.id))
             ?: CalendarPreferences.DefaultEventDurationMinutes.default
 
     /** ⚠ Adds the duration in the event's own zone, so a DST boundary moves the wall clock. */
@@ -57,13 +57,13 @@ internal object CalendarSlots {
             .plus(minutes, DateTimeUnit.MINUTE, zone)
             .toLocalDateTime(zone)
 
-    private fun calendarName(executionContext: ExecutionContext, calendarId: String): String? {
+    private fun calendarName(sessionContext: SessionContext, calendarId: String): String? {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Calendar.ID,
             keyValue = calendarId,
         )
-        val stored = executionContext.database.getData(dataId) ?: return null
+        val stored = sessionContext.database.getData(dataId) ?: return null
         val name = when (stored) {
             is Entity<*> -> runCatching { stored.getFieldValue<TString>(Calendar.Field.NAME) }.getOrNull()
             is Composite -> runCatching { stored.getField<TString>(Calendar.Field.NAME) }.getOrNull()
@@ -72,13 +72,13 @@ internal object CalendarSlots {
         return name?.get()?.takeIf { it.isNotBlank() }
     }
 
-    private fun readRealmSetting(executionContext: ExecutionContext, preferenceId: String): Data? {
+    private fun readRealmSetting(sessionContext: SessionContext, preferenceId: String): Data? {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = RealmSetting.ID,
             keyValue = preferenceId,
         )
-        val stored = executionContext.database.getData(dataId) ?: return null
+        val stored = sessionContext.database.getData(dataId) ?: return null
         return when (stored) {
             is Entity<*> -> runCatching { stored.getFieldValue<Data>(Setting.Field.VALUE) }.getOrNull()
             is Composite -> runCatching { stored.getField<Data>(Setting.Field.VALUE) }.getOrNull()

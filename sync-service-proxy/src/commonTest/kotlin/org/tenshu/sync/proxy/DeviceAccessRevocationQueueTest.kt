@@ -70,7 +70,7 @@ class DeviceAccessRevocationQueueTest {
         emitter = StampRecordingEmitter()
     }
 
-    private fun outbox() = DeviceAccessRevocationOutbox(testProxy.executionContext)
+    private fun outbox() = DeviceAccessRevocationOutbox(testProxy.sessionContext)
 
     private fun seedDevice(deviceId: String) {
         val device = Device.create(
@@ -82,8 +82,8 @@ class DeviceAccessRevocationQueueTest {
             admittedByDeviceId = "",
             admissionPublicKey = ByteArray(32) { (deviceId.hashCode() + it).toByte() },
         )
-        testProxy.executionContext.saveData(device)
-        testProxy.executionContext.database.addToArray(
+        testProxy.sessionContext.saveData(device)
+        testProxy.sessionContext.database.addToArray(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(testProxy.tContext, TList.ID, IdentityService.Relations.DEVICES),
                 isEntity = true,
@@ -101,7 +101,7 @@ class DeviceAccessRevocationQueueTest {
             syncRelay = relay,
             nowMs = { 4_000L },
         ).execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -285,8 +285,8 @@ class DeviceAccessRevocationQueueTest {
         assertTrue(outbox().drain(relay), "the author's own request went through")
         assertEquals(0, outbox().count())
 
-        val records = DeviceRecords(testProxy.executionContext, syncManager, crypto)
-        val observer = DeviceRecordObserver(testProxy.executionContext, records)
+        val records = DeviceRecords(testProxy.sessionContext, syncManager, crypto)
+        val observer = DeviceRecordObserver(testProxy.sessionContext, records)
         val record = records.removals().single()
         observer.onDataSaved(record, org.tenshu.core.common.proxy.WriteOrigin.SYNC_INGEST)
 
@@ -307,8 +307,8 @@ class DeviceAccessRevocationQueueTest {
         syncManager.initialize(masterPhrase)
         seedDevice("a"); revoke("a")
         assertTrue(outbox().drain(relay))
-        val records = DeviceRecords(testProxy.executionContext, syncManager, crypto)
-        DeviceRecordObserver(testProxy.executionContext, records)
+        val records = DeviceRecords(testProxy.sessionContext, syncManager, crypto)
+        DeviceRecordObserver(testProxy.sessionContext, records)
             .onDataSaved(records.removals().single(), org.tenshu.core.common.proxy.WriteOrigin.USER)
         assertEquals(0, outbox().count())
     }

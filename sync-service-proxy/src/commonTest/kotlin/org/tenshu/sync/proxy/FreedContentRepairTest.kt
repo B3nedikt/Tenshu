@@ -10,7 +10,7 @@ import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.impl.UnixInstantDto
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.WriteOrigin
@@ -57,15 +57,15 @@ class FreedContentRepairTest {
     private class Writers(private vararg val all: ExternalPropertyWriter) : ExternalPropertyWriter {
         private fun of(propertyId: String) = all.firstOrNull { it.supports(propertyId) }
         override fun supports(propertyId: String) = of(propertyId) != null
-        override fun write(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String, value: Data) {
-            of(propertyId)?.write(executionContext, targetEntityId, propertyId, value)
+        override fun write(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String, value: Data) {
+            of(propertyId)?.write(sessionContext, targetEntityId, propertyId, value)
         }
-        override fun resolveExternalPath(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
-            of(propertyId)?.resolveExternalPath(executionContext, targetEntityId, propertyId)
-        override fun resolveContentId(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
-            of(propertyId)?.resolveContentId(executionContext, targetEntityId, propertyId)
-        override fun resolveContentHash(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
-            of(propertyId)?.resolveContentHash(executionContext, targetEntityId, propertyId)
+        override fun resolveExternalPath(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
+            of(propertyId)?.resolveExternalPath(sessionContext, targetEntityId, propertyId)
+        override fun resolveContentId(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
+            of(propertyId)?.resolveContentId(sessionContext, targetEntityId, propertyId)
+        override fun resolveContentHash(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
+            of(propertyId)?.resolveContentHash(sessionContext, targetEntityId, propertyId)
     }
 
     private class Rig(
@@ -76,7 +76,7 @@ class FreedContentRepairTest {
         val components: SyncProxyComponents,
         val notices: List<ChangeLostNotification>,
     ) {
-        val ec get() = proxy.executionContext
+        val ec get() = proxy.sessionContext
 
         fun queue(relation: String = SyncService.Collections.PENDING_BLOCKS, type: String = SyncBlock.ID) =
             ArrayDatabaseReference(
@@ -122,13 +122,13 @@ class FreedContentRepairTest {
         proxy.additionalImplementations[PushBlock.ID] =
             requireNotNull(syncProxyImplementationFactory(PushBlock.ID, relay, syncManager, crypto))
         val notices = mutableListOf<ChangeLostNotification>()
-        proxy.executionContext.proxy.observerRegistry.add(object : DataObserver {
+        proxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: Data, origin: WriteOrigin) {
                 if (data is ChangeLostNotification) notices += data
             }
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
         })
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             startBackgroundLoops = false,

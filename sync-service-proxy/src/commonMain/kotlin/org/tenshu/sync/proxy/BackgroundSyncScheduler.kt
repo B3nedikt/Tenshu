@@ -5,7 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.toTString
 import org.tenshu.sync.ConstraintSpec
 import org.tenshu.sync.RetryPolicy
@@ -21,7 +21,7 @@ import org.tenshu.sync.ScheduleSpec
  * the new constraint.
  *
  * Proxy-side (drives the same `ScheduleItem` registry as [ScheduleDrainLoop] via
- * [ExecutionContext]); `ScheduleService` has no client RO yet, so registration
+ * [SessionContext]); `ScheduleService` has no client RO yet, so registration
  * goes through `executeAsync(Schedule.ID, ...)` like the rest of the
  * schedule machinery.
  *
@@ -38,7 +38,7 @@ import org.tenshu.sync.ScheduleSpec
  * `maxDataMb` enforcement in-process (bgproc Phase 1c).
  */
 class BackgroundSyncScheduler(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val constraints: Flow<ConstraintSpec>,
     private val scope: CoroutineScope,
     private val opId: String,
@@ -64,8 +64,8 @@ class BackgroundSyncScheduler(
      * `internal` so it can be awaited deterministically in tests.
      */
     internal suspend fun reschedule(constraint: ConstraintSpec) {
-        val context = executionContext.context
-        executionContext.executeAsync<Data>(
+        val context = sessionContext.context
+        sessionContext.executeAsync<Data>(
             operationId = Schedule.ID,
             caller = null,
             params = mapOf(

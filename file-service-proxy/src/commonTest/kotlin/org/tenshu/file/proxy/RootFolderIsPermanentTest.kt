@@ -64,7 +64,7 @@ class RootFolderIsPermanentTest {
     }
 
     private class Fixture(val proxy: TestProxy, val emitter: RecordingEmitter) {
-        private val ctx get() = proxy.executionContext
+        private val ctx get() = proxy.sessionContext
 
         fun id(path: String) = DataId.StringDataId.create(context = proxy.tContext, type = File.ID, keyValue = path)
 

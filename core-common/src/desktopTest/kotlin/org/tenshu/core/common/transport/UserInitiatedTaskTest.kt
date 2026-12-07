@@ -20,7 +20,7 @@ import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.parser.BinarySerializer
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -55,7 +55,7 @@ class UserInitiatedTaskTest {
         val release: CompletableDeferred<Unit> = CompletableDeferred(),
     ) : AsyncOperationImplementation {
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

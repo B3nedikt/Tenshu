@@ -31,7 +31,7 @@ class DocumentIndexPassTest {
 
     private class Counted(val library: FakeLibrary) : DocumentSource {
         var walks = 0
-        override suspend fun walk(executionContext: org.tenshu.core.common.proxy.ExecutionContext): DocumentWalk {
+        override suspend fun walk(sessionContext: org.tenshu.core.common.proxy.SessionContext): DocumentWalk {
             walks++
             return library.completeWalk()
         }
@@ -61,7 +61,7 @@ class DocumentIndexPassTest {
 
     private suspend fun DocumentIndexPassImplementation.run(proxy: TestProxy) {
         execute<org.tenshu.core.Data?>(
-            proxy.executionContext,
+            proxy.sessionContext,
             null,
             org.tenshu.core.common.proxy.executor.OperationImplementationFactory { null },
             null,
@@ -170,7 +170,7 @@ class DocumentIndexPassTest {
                 DocumentPassRunner(
                     indexer = DocumentIndexer(InMemoryTextIndex(), deviceId = { CONTENT_SEARCH_DEVICE }, conditions = conditions),
                     source = object : DocumentSource {
-                        override suspend fun walk(executionContext: org.tenshu.core.common.proxy.ExecutionContext) = library.completeWalk()
+                        override suspend fun walk(sessionContext: org.tenshu.core.common.proxy.SessionContext) = library.completeWalk()
                     },
                     exclusion = PassExclusion.shared(),
                     conditions = conditions,

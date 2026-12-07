@@ -90,7 +90,7 @@ class ThumbnailLadderParityTest {
         )
 
         val renders = minter.renderStills(
-            proxy.executionContext, "/broken.jpg", ByteArray(4_096) { it.toByte() },
+            proxy.sessionContext, "/broken.jpg", ByteArray(4_096) { it.toByte() },
             ThumbnailClasses.STILLS, GetPreview.Params.FORMAT_JPEG,
         )
 

@@ -106,8 +106,8 @@ class SharedRealmRewrapSystemTest {
             val carolKeys = assertNotNull(carol.runtimeKeys(share.realmId))
             // ⚠ The owner loses its roster row for Carol, so no re-key reaches her: not at the rotation, not by the
             // catch-up, not as the answer to a key request. What an ungrantable contact does in production.
-            share.owner.executionContext.deleteData(
-                DataId.StringDataId.create(share.owner.executionContext.context, GrantedMembership.ID, share.memberIds.getValue("carol")),
+            share.owner.sessionContext.deleteData(
+                DataId.StringDataId.create(share.owner.sessionContext.context, GrantedMembership.ID, share.memberIds.getValue("carol")),
                 WriteOrigin.SYNC_INGEST,
             )
             val originals = share.contentIds().associateWith { share.relayBlob(manifestRefOf(it)) }
@@ -333,11 +333,11 @@ class SharedRealmRewrapSystemTest {
             val deep = share.ownerRows().single { it.text(SharedFile.Field.NAME) == "deep.bin" }
             val deepId = deep.text(SharedFile.Field.FILE_ID)!!
             // What SL-4's soft delete writes: the same row under the `.removed` parent. Its old parent still lists it.
-            owner.executionContext.saveData(
+            owner.sessionContext.saveData(
                 Entity.create<SharedFile>(
-                    context = owner.executionContext.context,
+                    context = owner.sessionContext.context,
                     composite = SharedFile.create(
-                        context = owner.executionContext.context,
+                        context = owner.sessionContext.context,
                         realmId = share.realmId,
                         fileId = deepId,
                         parentFileId = ".removed",
@@ -360,8 +360,8 @@ class SharedRealmRewrapSystemTest {
             repeat(4) { share.round() }
 
             assertNull(
-                dave.executionContext.database.getData(
-                    DataId.StringDataId.create(dave.executionContext.context, SharedFile.ID, SharedFile.compositeKey(share.realmId, deepId)),
+                dave.sessionContext.database.getData(
+                    DataId.StringDataId.create(dave.sessionContext.context, SharedFile.ID, SharedFile.compositeKey(share.realmId, deepId)),
                 ),
                 "a deleted row's name never reaches a member invited later",
             )
@@ -373,8 +373,8 @@ class SharedRealmRewrapSystemTest {
     fun sharingTheSameContentAgainAfterARotation_neverTakesItFromAMemberOnTheOldKey(): Unit = runBlocking {
         withShare(listOf("bob", "carol", "dave"), joined = listOf("bob", "carol")) { share ->
             val carol = share.members.getValue("carol")
-            share.owner.executionContext.deleteData(
-                DataId.StringDataId.create(share.owner.executionContext.context, GrantedMembership.ID, share.memberIds.getValue("carol")),
+            share.owner.sessionContext.deleteData(
+                DataId.StringDataId.create(share.owner.sessionContext.context, GrantedMembership.ID, share.memberIds.getValue("carol")),
                 WriteOrigin.SYNC_INGEST,
             )
             val originals = share.contentIds().associateWith { share.relayBlob(manifestRefOf(it)) }
@@ -458,15 +458,15 @@ class SharedRealmRewrapSystemTest {
             share.invite("dave")
             share.awaitReadsEverything(share.members.getValue("dave"))
             val owner = share.owner
-            owner.executionContext.deleteData(
-                DataId.StringDataId.create(owner.executionContext.context, RealmRewrap.ID, share.realmId),
+            owner.sessionContext.deleteData(
+                DataId.StringDataId.create(owner.sessionContext.context, RealmRewrap.ID, share.realmId),
                 WriteOrigin.SYNC_INGEST,
             )
             // What another owner device's rotation looks like from here before its new key arrives.
             val wrapped = assertNotNull(owner.wrappedKey(share.realmId))
             val stuckKeyId = sha256(wrapped).toHexString()
-            fun retire(atMillis: Long) = owner.executionContext.saveData(
-                RetainedRealmKey.create(owner.executionContext.context, share.realmId, stuckKeyId, wrapped, retiredAt = atMillis),
+            fun retire(atMillis: Long) = owner.sessionContext.saveData(
+                RetainedRealmKey.create(owner.sessionContext.context, share.realmId, stuckKeyId, wrapped, retiredAt = atMillis),
             )
             retire(atMillis = System.currentTimeMillis())
 
@@ -629,8 +629,8 @@ class SharedRealmRewrapSystemTest {
         ownerRows().single { it.text(SharedFile.Field.NAME) == name }.text(SharedFile.Field.CONTENT_ID)!!
 
     private fun TestClient.wrappedKey(realmId: String): ByteArray? = (
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? SharedRealmMembership
         )?.wrappedMasterKey?.get()
 
@@ -657,39 +657,39 @@ class SharedRealmRewrapSystemTest {
     private fun TestClient.children(realmId: String, parent: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityPropertyDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 parentEntity = DataId.StringDataId.create(
-                    executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parent),
+                    sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parent),
                 ),
                 propertyId = SharedFile.CHILDREN_RELATION_ID,
             ),
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        return executionContext.getArrayData(ref)?.toList().orEmpty()
+        return sessionContext.getArrayData(ref)?.toList().orEmpty()
     }
 
     private fun TestClient.outboundQueueIsEmpty(realmId: String): Boolean {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncBlock.ID,
                 relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, realmId),
             ),
             isEntity = false,
             elementSchemaId = SyncBlock.ID,
         )
-        return executionContext.database.getArrayData(ref)?.toList().orEmpty().isEmpty()
+        return sessionContext.database.getArrayData(ref)?.toList().orEmpty().isEmpty()
     }
 
-    private fun TestClient.rewrap(realmId: String): RealmRewrap? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, RealmRewrap.ID, realmId),
+    private fun TestClient.rewrap(realmId: String): RealmRewrap? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, RealmRewrap.ID, realmId),
     ) as? RealmRewrap
 
     private fun TestClient.currentKeyId(realmId: String): String? = (
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
         ) as? SharedRealmMembership
         )?.wrappedMasterKey?.get()?.let { sha256(it).toHexString() }
 
@@ -698,7 +698,7 @@ class SharedRealmRewrapSystemTest {
 
     private val TestClient.registry: RealmRegistry
         get() {
-            executionContext
+            sessionContext
             return requireNotNull(koinApp.koin.get<RealmRegistryHolder>().realmRegistry)
         }
 
@@ -735,8 +735,8 @@ class SharedRealmRewrapSystemTest {
         (tenshuClient.fileService.defaultFileSystem.listSharedFolder(realmId, parent) as? TResult.Success)
             ?.value?.toList().orEmpty()
 
-    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
     )
 
     private fun TestClient.invite(inviteId: String): Data? =
@@ -745,11 +745,11 @@ class SharedRealmRewrapSystemTest {
 
     private fun TestClient.rows(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
-            arrayId = DataId.RelationDataId.create(executionContext.context, type = TList.ID, relationId = relationId),
+            arrayId = DataId.RelationDataId.create(sessionContext.context, type = TList.ID, relationId = relationId),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.text(fieldId: String): String? = when (this) {

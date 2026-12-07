@@ -52,7 +52,7 @@ import kotlin.test.assertTrue
  * incident raised — *does deleting a File maintain the nested list, or only top-level relations?* —
  * has one answer for both, and these tests pin it against every row-removal path a File row has:
  * an ingested tombstone (in the same process and after a restart, where the `DataId` comes back
- * from the durable `ResolvedDataId` row), and a local `ExecutionContext.deleteData` (what
+ * from the durable `ResolvedDataId` row), and a local `SessionContext.deleteData` (what
  * `DeleteFile`'s cascade, `DeletedFolderSubtreeReaper` and `OrphanedFileSweeper` all call).
  *
  * The second half pins the re-seed side: a folder block whose members' own blocks never arrive, a
@@ -109,7 +109,7 @@ class FolderFilesDanglingMemberTest {
         fixture.saveFolderWithMaterialisedList("/bucket", listOf("/bucket/a", "/bucket/b"))
 
         // What DeleteFile's cascade, DeletedFolderSubtreeReaper and OrphanedFileSweeper all do.
-        fixture.testProxy.executionContext.deleteData(fixture.fileDataId("/bucket/b"))
+        fixture.testProxy.sessionContext.deleteData(fixture.fileDataId("/bucket/b"))
 
         assertNull(fixture.row("/bucket/b"))
         fixture.assertMembers("/bucket", listOf("/bucket/a"), "after a local delete")
@@ -254,19 +254,19 @@ class FolderFilesDanglingMemberTest {
         /**
          * The observers a Control proxy installs for the file service — the root folder,
          * `DeletedFolderSubtreeReaper`, the history policy. ⚠ `RelationMaintainer` itself is NOT
-         * one of them: `ClientRegistry.getExecutionContext` installs it on every context it mints,
+         * one of them: `ClientRegistry.getSessionContext` installs it on every context it mints,
          * before any service init runs, so it is present here with or without this call (verified
          * — the delete tests pass with this line removed). That is worth knowing for the incident
          * these tests are about: "the maintainer was not installed yet" is not a state a proxy
          * context can be in.
          */
         private val processor: SyncProcessor = newProcessor().also {
-            testProxy.executionContext.initFileService()
+            testProxy.sessionContext.initFileService()
         }
 
         fun newProcessor(): SyncProcessor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             mergerRegistry = SemanticMergerRegistry().apply { register(FolderMerger()) },
@@ -313,7 +313,7 @@ class FolderFilesDanglingMemberTest {
 
         /** The nested-inline write: the folder's list arrives materialised, as off the wire. */
         fun saveFolderWithMaterialisedList(folderPath: String, childPaths: List<String>) {
-            testProxy.executionContext.saveData(
+            testProxy.sessionContext.saveData(
                 Folder.create(tContext, folderPath, files = childPaths.map { File.create(tContext, it) }),
             )
         }
@@ -397,7 +397,7 @@ class FolderFilesDanglingMemberTest {
                 CompositeDatabaseReference(dataIdHash = folderHash, schema = Folder.Schema, isEntity = false),
             )
             val folder = assertNotNull(cold as? Folder, "cold strict read of $folderPath")
-            val paths = testProxy.executionContext
+            val paths = testProxy.sessionContext
                 .resolveListField(folder, Folder.Fields.FILES)
                 .filterIsInstance<File>()
                 .map { it.path.get() }
@@ -419,7 +419,7 @@ class FolderFilesDanglingMemberTest {
         private fun coldDatabase(): Database {
             val traits = object : TraitResolver {
                 override fun <T : Trait> getTrait(typeId: String, traitId: String): T? =
-                    testProxy.executionContext.traitResolver.getTrait(typeId, traitId)
+                    testProxy.sessionContext.traitResolver.getTrait(typeId, traitId)
             }
             return DatabaseImpl(
                 context = tContext,

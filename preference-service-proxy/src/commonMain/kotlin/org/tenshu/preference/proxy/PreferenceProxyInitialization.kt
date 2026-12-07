@@ -1,6 +1,6 @@
 package org.tenshu.preference.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.preference.DeviceSetting
 import org.tenshu.preference.PreferenceService
@@ -28,6 +28,6 @@ import org.tenshu.core.id
  * (preferenceId for realm rows, `"$deviceId/$preferenceId"` for device rows —
  * see `DeviceSetting.compositeKey`).
  */
-fun ExecutionContext.initPreferenceService() {
+fun SessionContext.initPreferenceService() {
     installRelationMaintainer()
 }

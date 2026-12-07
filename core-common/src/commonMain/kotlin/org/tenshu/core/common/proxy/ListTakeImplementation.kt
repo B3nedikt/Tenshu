@@ -14,7 +14,7 @@ internal class ListTakeImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -25,16 +25,16 @@ internal class ListTakeImplementation : SyncOperationImplementation {
         // presence + type of `Take.Params.N` (declared `int(Params.N)` — non-optional).
         val n = params.read<TInteger>(Take.Params.N).get().toInt()
 
-        val sequence = executionContext.resolveList(caller)
+        val sequence = sessionContext.resolveList(caller)
             ?: throw TenshuException(
                 InvalidCallerError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Caller is not an array. Caller: $caller"
                 )
             )
 
         val list = sequence.take(n).toList()
 
-        return list.toTList(executionContext.context) as T
+        return list.toTList(sessionContext.context) as T
     }
 }

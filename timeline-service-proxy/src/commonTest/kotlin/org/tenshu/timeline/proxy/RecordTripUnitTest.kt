@@ -22,7 +22,7 @@ class RecordTripUnitTest {
     @Test
     fun recordTripRoundTrips() = runTest {
         val testProxy = createTimelineProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val trip = Trip.create(
             context = context,

@@ -24,7 +24,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.OperationContext
@@ -115,7 +115,7 @@ class SharedRealmRemovalSystemTest {
             share.member.queueABlock(share.realmId)
             share.member.koinApp.koin.get<SyncBlockEmitterHolder>().emitter!!.awaitEmitIdle()
             assertTrue(
-                share.member.executionContext.database.getArrayData(queue)?.toList().orEmpty().isNotEmpty(),
+                share.member.sessionContext.database.getArrayData(queue)?.toList().orEmpty().isNotEmpty(),
                 "the fixture queued a block",
             )
             share.owner.tenshuClient.syncService.removeSharedRealmMember(share.realmId, share.memberId) as TResult.Success
@@ -124,7 +124,7 @@ class SharedRealmRemovalSystemTest {
 
             assertNull(share.member.fileDatabase.readBytes("/.shared/${share.realmId}/orphan.tenshu-partial"))
             assertTrue(
-                share.member.executionContext.database.getArrayData(queue)?.toList().orEmpty().isEmpty(),
+                share.member.sessionContext.database.getArrayData(queue)?.toList().orEmpty().isEmpty(),
                 "nothing stays queued for a realm this device left",
             )
 
@@ -248,8 +248,8 @@ class SharedRealmRemovalSystemTest {
             val wrapped = assertNotNull(share.member.membership(share.realmId)).wrappedMasterKey.get()
             share.owner.tenshuClient.syncService.removeSharedRealmMember(share.realmId, share.memberId) as TResult.Success
             share.stepUntilCleaned(share.member)
-            share.member.executionContext.saveData(
-                SharedRealmMembership.create(share.member.executionContext.context, share.realmId, wrapped, SharedRealmMembership.Role.MEMBER),
+            share.member.sessionContext.saveData(
+                SharedRealmMembership.create(share.member.sessionContext.context, share.realmId, wrapped, SharedRealmMembership.Role.MEMBER),
             )
             assertNull(share.member.authority(share.realmId), "the fixture left a membership with no member key")
 
@@ -479,7 +479,7 @@ class SharedRealmRemovalSystemTest {
                 registry.restoreMissingRealms()
                 assertFalse(registry.isRegistered(share.realmId), "the restorer brought back an ended realm at $step")
                 // A membership save landing mid-cleanup must not bring it back either.
-                share.member.membership(share.realmId)?.let { share.member.executionContext.saveData(it) }
+                share.member.membership(share.realmId)?.let { share.member.sessionContext.saveData(it) }
                 assertFalse(registry.isRegistered(share.realmId), "a save brought back an ended realm at $step")
                 share.stepUntilCleaned(share.member)
 
@@ -513,7 +513,7 @@ class SharedRealmRemovalSystemTest {
 
             // What the personal stream does: the accepting device's own row arrives back from sync.
             val row = assertNotNull(share.member.authority(share.realmId))
-            share.member.executionContext.saveData(row, origin = WriteOrigin.SYNC_INGEST)
+            share.member.sessionContext.saveData(row, origin = WriteOrigin.SYNC_INGEST)
             delay(SETTLE_MS * 4)
 
             assertEquals(deviceBefore, registry.runtimeFor(share.realmId)?.context?.deviceId, "rebound under a new key")
@@ -530,9 +530,9 @@ class SharedRealmRemovalSystemTest {
         withShare { share ->
             val registry = share.member.registry
             val authority = assertNotNull(share.member.authority(share.realmId)).publicKey.get()
-            share.member.executionContext.saveData(
+            share.member.sessionContext.saveData(
                 EndedShare.create(
-                    context = share.member.executionContext.context,
+                    context = share.member.sessionContext.context,
                     realmId = share.realmId,
                     name = "Trip",
                     reason = EndedShare.Reason.REMOVED,
@@ -817,7 +817,7 @@ class SharedRealmRemovalSystemTest {
         private val held: AtomicBoolean,
     ) : AsyncOperationImplementation {
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -825,7 +825,7 @@ class SharedRealmRemovalSystemTest {
         ): T {
             if (held.get()) error("personal pull held")
             return (inner as AsyncOperationImplementation)
-                .execute(executionContext, operationContext, implementationFactory, caller, params)
+                .execute(sessionContext, operationContext, implementationFactory, caller, params)
         }
     }
 
@@ -970,7 +970,7 @@ class SharedRealmRemovalSystemTest {
 
     private fun TestClient.outboundQueue(realmId: String) = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SyncBlock.ID,
             relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, realmId),
         ),
@@ -980,11 +980,11 @@ class SharedRealmRemovalSystemTest {
 
     /** A row a member's device saved into the realm: the relay refuses it, so it stays queued. */
     private fun TestClient.queueABlock(realmId: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<SharedFile>(
-                context = executionContext.context,
+                context = sessionContext.context,
                 composite = SharedFile.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     realmId = realmId,
                     fileId = "queued-by-member",
                     parentFileId = "nowhere",
@@ -1047,7 +1047,7 @@ class SharedRealmRemovalSystemTest {
 
     private val TestClient.registry: RealmRegistry
         get() {
-            executionContext
+            sessionContext
             return requireNotNull(koinApp.koin.get<RealmRegistryHolder>().realmRegistry)
         }
 
@@ -1066,16 +1066,16 @@ class SharedRealmRemovalSystemTest {
         (tenshuClient.fileService.defaultFileSystem.listSharedFolder(realmId, parent) as? TResult.Success)
             ?.value?.toList().orEmpty()
 
-    private fun TestClient.membership(realmId: String): SharedRealmMembership? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, SharedRealmMembership.ID, realmId),
+    private fun TestClient.membership(realmId: String): SharedRealmMembership? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, SharedRealmMembership.ID, realmId),
     ) as? SharedRealmMembership
 
-    private fun TestClient.authority(realmId: String): MemberAuthorityKey? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+    private fun TestClient.authority(realmId: String): MemberAuthorityKey? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, MemberAuthorityKey.ID, realmId),
     ) as? MemberAuthorityKey
 
-    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+    private fun TestClient.memberRow(realmId: String, memberId: String): Data? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
     )
 
     private fun TestClient.invite(inviteId: String): Data? =
@@ -1084,11 +1084,11 @@ class SharedRealmRemovalSystemTest {
 
     private fun TestClient.rows(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
-            arrayId = DataId.RelationDataId.create(executionContext.context, type = TList.ID, relationId = relationId),
+            arrayId = DataId.RelationDataId.create(sessionContext.context, type = TList.ID, relationId = relationId),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.text(fieldId: String): String? = when (this) {

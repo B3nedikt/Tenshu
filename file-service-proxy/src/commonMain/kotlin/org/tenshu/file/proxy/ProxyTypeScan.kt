@@ -1,7 +1,7 @@
 package org.tenshu.file.proxy
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.db.DbEntryMapper
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -40,7 +40,7 @@ internal fun ObjectStore.pagesOfType(typeId: String): Sequence<List<ObjectStore.
  * never fatal. ⚠ `getDataIdHash()` is one-way, so this is the only route from a scanned row back
  * to a `DataId` — the same reason `SchemaCompactor` and the CR-4e walk decode rather than look up.
  */
-internal fun ExecutionContext.decodeRow(objectStore: ObjectStore, row: ObjectStore.DbEntry): Data? {
+internal fun SessionContext.decodeRow(objectStore: ObjectStore, row: ObjectStore.DbEntry): Data? {
     val mapper = rowMapper() ?: return null
     return runCatching {
         mapper.deSerialize(row) { hash -> objectStore.getObject(hash) ?: error("missing nested row $hash") }
@@ -52,7 +52,7 @@ internal fun ExecutionContext.decodeRow(objectStore: ObjectStore, row: ObjectSto
  * [SchemaRegistry] (a narrowed harness) — the `SchemaDrivenContentWalk` idiom. In production the
  * provider IS the registry; `null` says so rather than pretending.
  */
-private fun ExecutionContext.rowMapper(): DbEntryMapper? {
+private fun SessionContext.rowMapper(): DbEntryMapper? {
     val registry = schemaProvider as? SchemaRegistry ?: return null
     return DbEntryMapper(context, registry, registry, traitResolver)
 }

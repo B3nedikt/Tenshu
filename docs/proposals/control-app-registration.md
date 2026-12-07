@@ -10,15 +10,14 @@ and the threat-model amendment (asset A17 + threat T-C-14). Module-home decision
 idempotency, `Removed` blocks re-register, removal purges grants, grant tri-state round-trip,
 compositeKey DataId) + `:control-desktop:compileKotlinJvm`. The `AppRegistry` data client
 (Track A A1) and the Apps list + detail + permission widget UI (A2 native / A3 web) **landed
-2026-05-31**. **Outstanding:** the per-binding handshake trigger that actually *calls*
-`RegisterApp` — **scoped as Track A Phase A4** (`docs/tracks/track-a-control-apps.md`), gated
-by a static `clientId → appId` allowlist (`AppIdentityResolver`) rather than the full
-code-signing check; `verified=false` until the Rei verifier lands. Until A4 ships, no
-`AppRegistration` row is ever written, so no app (incl. Drive) appears in Control's Apps screen.
+2026-05-31**. The per-binding handshake trigger that calls `RegisterApp` (Track A Phase A4,
+`appRegistrationTrigger`) shipped 2026-06-02, gated by a static `clientId → appId` allowlist
+(`AppIdentityResolver`) rather than the full code-signing check; `verified=false` until the Rei
+verifier lands.
 
-⚠⚠ **The status line above is stale on A4, and 2026-08-14 found what shipping it left behind.**
-The handshake trigger *did* ship (`appRegistrationTrigger`, wired in `control-shared-proxy`), so rows
-are written — but **registration fires on an app's first announced session, which for a lazily-wired
+⚠⚠ **2026-08-14 found what shipping A4 left behind.**
+The handshake trigger (`appRegistrationTrigger`, wired in `control-shared-proxy`) writes the rows,
+but **registration fires on an app's first announced session, which for a lazily-wired
 client means its first *use*, not its launch.** A desktop Mia that is installed, signed, resolved by
 the catalogue and connected over UDS held **no** registration row until a message was typed into it;
 the row appeared the moment one was. Two consequences are recorded in

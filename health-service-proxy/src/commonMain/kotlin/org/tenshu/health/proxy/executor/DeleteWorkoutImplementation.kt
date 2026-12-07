@@ -2,7 +2,7 @@ package org.tenshu.health.proxy.executor
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -41,7 +41,7 @@ internal class DeleteWorkoutImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -50,13 +50,13 @@ internal class DeleteWorkoutImplementation(
         val workoutId: TString = params.read(DeleteWorkout.Params.WORKOUT_ID)
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Workout.ID,
             keyValue = workoutId.get(),
         )
 
         // 1. The row (+ relation membership, inside deleteData's transaction).
-        executionContext.deleteData(dataId)
+        sessionContext.deleteData(dataId)
 
         // 2. The content-plane blob. `Workout.Streams` lives in the external byte store, not on
         // the entity, so deleting the row alone would orphan it. `deleteFile` is a no-op when

@@ -23,7 +23,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.SYNC_CHANGES_PAGE_LIMIT
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.BackgroundLiveness
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.getOrNull
 import org.tenshu.core.messageOrNull
@@ -62,7 +62,7 @@ import kotlin.math.max
  * Also drains the local pending blocks queue to the relay.
  */
 class SyncScheduler(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val syncProcessor: SyncProcessor,
     private val cryptoManager: SyncCryptoManager,
@@ -382,7 +382,7 @@ class SyncScheduler(
     //   - this proxy has no `GetSyncLog` implementation wired.
     // The second is not hypothetical: iOS route-1 and the JS runtime assemble their own
     // operation graphs, and several test harnesses register ops by hand. An unimplemented op
-    // raises a bare `IllegalStateException` from `ExecutionContext.execute`, which — caught as
+    // raises a bare `IllegalStateException` from `SessionContext.execute`, which — caught as
     // a generic failure — would report a perfectly healthy device as unreachable while the
     // fallback lane would have worked. Hence [mergedLaneWired] probes rather than catches:
     // matching on that exception's message would be the fragile alternative.
@@ -393,7 +393,7 @@ class SyncScheduler(
      * from a thrown error. One map lookup against the same factory `execute` would consult.
      */
     private fun mergedLaneWired(): Boolean =
-        executionContext.implementationFactory(GetSyncLog.ID) != null
+        sessionContext.implementationFactory(GetSyncLog.ID) != null
 
     // Per-tick relay reachability, set by [pullChanges]: `true` on a successful
     // GetChanges call, `false` on a failed one, `null` when no relay call was
@@ -496,7 +496,7 @@ class SyncScheduler(
 
     private val pendingBlocksRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SyncBlock.ID,
             relationId = SyncService.Collections.PENDING_BLOCKS
         ),
@@ -506,7 +506,7 @@ class SyncScheduler(
 
     private val pendingTombstonesRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = DeleteBlock.ID,
             relationId = SyncService.Collections.PENDING_TOMBSTONES
         ),
@@ -551,7 +551,7 @@ class SyncScheduler(
      * never ticks costs nothing.
      */
     private val schemaPullFence = SchemaPullFence(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         // Read per tick, not captured: a shared realm registered mid-session is fenced
         // from the next tick on.
         sharedRealmIds = { realmRegistry?.sharedRealms()?.map { it.ownerId } ?: emptyList() },
@@ -565,7 +565,7 @@ class SyncScheduler(
      * rate limit and it needs no timer of its own.
      */
     private val entitlementRecovery = EntitlementRecovery(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         syncManager = syncManager,
         syncProcessor = syncProcessor,
         relay = personalRelay,
@@ -579,7 +579,7 @@ class SyncScheduler(
      * [PendingBlockRestamper]. Declared after the queue refs it borrows.
      */
     private val pendingBlockRestamper = PendingBlockRestamper(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         syncManager = syncManager,
         cryptoManager = cryptoManager,
         queues = listOf(pendingBlocksRef),
@@ -595,7 +595,7 @@ class SyncScheduler(
      * read on any failure, so a scheduler that never reaches either loses nothing.
      */
     private val sliceSnapshotReader = SliceSnapshotReader(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         syncManager = syncManager,
         cryptoManager = cryptoManager,
         contentBlobStore = contentBlobStore,
@@ -604,7 +604,7 @@ class SyncScheduler(
     )
 
     private val sliceSnapshotWriter = SliceSnapshotWriter(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         syncManager = syncManager,
         cryptoManager = cryptoManager,
         contentBlobStore = contentBlobStore,
@@ -936,7 +936,7 @@ class SyncScheduler(
     private fun repairDanglingQueueRefsOnce() {
         if (danglingQueuesRepaired) return
         danglingQueuesRepaired = true
-        val dropped = executionContext.database.removeDanglingArrayMembers(pendingBlocksRef)
+        val dropped = sessionContext.database.removeDanglingArrayMembers(pendingBlocksRef)
         if (dropped > 0) {
             println(
                 "SyncScheduler: outbound queue repair — dropped $dropped dangling block " +
@@ -1723,7 +1723,7 @@ class SyncScheduler(
             // §5b R6b: an A1 re-registration records its re-admission, at the stamp the relay got.
             registrar.reregisterThisDevice(
                 masterKeyPair,
-                onReadmitted = DeviceRecords(executionContext, syncManager, cryptoManager).readmitSelf(masterKeyPair),
+                onReadmitted = DeviceRecords(sessionContext, syncManager, cryptoManager).readmitSelf(masterKeyPair),
             )
         } catch (e: CancellationException) {
             throw e
@@ -1863,7 +1863,7 @@ class SyncScheduler(
 
     /** Personal-realm outbound backlog size (pending blocks awaiting relay push). */
     private suspend fun pendingBlockCount(): Int =
-        executionContext.database.getArrayData(pendingBlocksRef)?.toList()?.size ?: 0
+        sessionContext.database.getArrayData(pendingBlocksRef)?.toList()?.size ?: 0
 
     /**
      * Dequeue a block that is **finished** and delete the row it left behind
@@ -1878,15 +1878,15 @@ class SyncScheduler(
      * [deleteRetiredBlock] for the two paths where a removal is *not* terminal.
      */
     private fun retireBlock(queue: ArrayDatabaseReference, block: SyncBlock) {
-        val dataId = executionContext.getDataId(block) ?: return
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(queue, dataId)
-            executionContext.deleteRetiredBlock(block)
+        val dataId = sessionContext.getDataId(block) ?: return
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(queue, dataId)
+            sessionContext.deleteRetiredBlock(block)
         }
     }
 
     internal suspend fun drainPendingBlocks() {
-        val pendingBlocks = executionContext.database.getArrayData(pendingBlocksRef)
+        val pendingBlocks = sessionContext.database.getArrayData(pendingBlocksRef)
             ?: return blockDrainLog.onTick(failedCount = 0, cause = null)
 
         var failedCount = 0
@@ -2026,7 +2026,7 @@ class SyncScheduler(
     private suspend fun pushResolving(queue: ArrayDatabaseReference, block: SyncBlock, blockId: String): PushStep {
         repeat(2) {
             try {
-                executionContext.executeAsync<Data>(
+                sessionContext.executeAsync<Data>(
                     operationId = PushBlock.ID,
                     caller = null,
                     params = mapOf(PushBlock.Params.BLOCK to block)
@@ -2050,7 +2050,7 @@ class SyncScheduler(
 
     /** One queued block as [AddsBeforeRemoves] needs it, from its edge sidecar. */
     private fun queuedEntry(block: SyncBlock, blockId: String): AddsBeforeRemoves.Entry {
-        val sidecar = PendingBlockEdgeStore(executionContext)
+        val sidecar = PendingBlockEdgeStore(sessionContext)
         return AddsBeforeRemoves.Entry(
             blockId = blockId,
             holder = block.targetEntityIdHash?.get(),
@@ -2064,9 +2064,9 @@ class SyncScheduler(
      * or reap of a holder that named one of them must wait for. Read once per drain that needs it.
      */
     private fun queuedContentAdds(): Set<String> {
-        val sidecar = PendingBlockEdgeStore(executionContext)
+        val sidecar = PendingBlockEdgeStore(sessionContext)
         return personalBlockQueues.flatMap { queue ->
-            executionContext.database.getArrayData(queue)?.toList().orEmpty().filterIsInstance<SyncBlock>()
+            sessionContext.database.getArrayData(queue)?.toList().orEmpty().filterIsInstance<SyncBlock>()
         }.flatMap { block -> sidecar.edgesOf(block.blockId.get()).filter { !it.regenerable }.mapNotNull { it.contentId } }
             .toSet()
     }
@@ -2098,7 +2098,7 @@ class SyncScheduler(
             if (sharedRealmBackoff[runtime.context.deviceId]?.isBackingOff() == true) return@forEach
             val relay = runtime.relay ?: return@forEach
             val ref = sharedPendingBlocksRef(runtime.context.ownerId)
-            val pending = executionContext.database.getArrayData(ref) ?: return@forEach
+            val pending = sessionContext.database.getArrayData(ref) ?: return@forEach
             // ⚠ This drain has NO backoff of its own: a shared realm's entitlement belongs to that
             // realm's owner, so the personal `entitlementBackoff` would be the wrong instance to
             // consult and a per-realm one is a design question (recorded in tech-debt). What it can
@@ -2114,7 +2114,7 @@ class SyncScheduler(
                 // (`shared-realm-lifecycle.md` §4.2), and none before.
                 // ⭐ Under this realm's keyed property tags (B3 wire spec §11). No key ⇒ stays queued.
                 val edges = sharedPropertyTags
-                    .wireEdges(block, PendingBlockEdgeStore(executionContext).edgesOf(block.blockId.get()))
+                    .wireEdges(block, PendingBlockEdgeStore(sessionContext).edgesOf(block.blockId.get()))
                     ?: continue
                 when (val outcome = pushSharedResolving(registry, runtime.context.ownerId, relay, block, edges)) {
                     SharedPush.Accepted, SharedPush.Dropped -> retireBlock(ref, block)
@@ -2205,7 +2205,7 @@ class SyncScheduler(
         runCatchingCancellable {
             OwnerRealmDevice.admitSelf(
                 cryptoManager, realm, relay,
-                admittedAtHlc = registry.admissionStampFor(realm.ownerId, executionContext.context),
+                admittedAtHlc = registry.admissionStampFor(realm.ownerId, sessionContext.context),
             )
         }.onFailure { println("SyncScheduler -> shared realm ${realm.ownerId}: owner re-admission failed; will retry — $it") }
     }
@@ -2306,7 +2306,7 @@ class SyncScheduler(
         val message = hlcTipCanonicalMessage(ctx.ownerId, ctx.deviceId, hlc)
         val signature = cryptoManager.signEd25519(signingKey, message)
         return SignedHlcTip.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             ownerId = ctx.ownerId,
             deviceId = ctx.deviceId,
             hlc = hlc,
@@ -2317,7 +2317,7 @@ class SyncScheduler(
     private fun sharedPendingBlocksRef(realmId: String): ArrayDatabaseReference =
         ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncBlock.ID,
                 relationId = RealmRegistry.pendingBlocksRelationId(
                     SyncService.Collections.PENDING_BLOCKS,
@@ -2342,13 +2342,13 @@ class SyncScheduler(
     /** Whether a `Device` tombstone revoking THIS device is still waiting to be pushed. */
     private fun ownRevocationTombstoneQueued(): Boolean {
         val self = syncManager.currentRealmContext()?.deviceId ?: return false
-        return executionContext.database.getArrayData(pendingTombstonesRef)?.toList().orEmpty()
+        return sessionContext.database.getArrayData(pendingTombstonesRef)?.toList().orEmpty()
             .filterIsInstance<DeleteBlock>()
             .any { it.revokedDeviceId?.get() == self }
     }
 
     internal suspend fun drainDeviceAccessRevocations(selfRemoval: Boolean) {
-        val outbox = DeviceAccessRevocationOutbox(executionContext)
+        val outbox = DeviceAccessRevocationOutbox(sessionContext)
         val queued = outbox.count()
         if (queued == 0) return
         val relay = personalRelay ?: run {
@@ -2376,9 +2376,9 @@ class SyncScheduler(
      */
     internal suspend fun drainReapRemovals() {
         val store = contentBlobStore ?: return
-        val outbox = ReapRemovalOutbox(executionContext)
+        val outbox = ReapRemovalOutbox(sessionContext)
         // ⭐ B4 spec §2.3: a reap of a holder that named content a queued, unacknowledged block adds waits.
-        val removedContents = RemovedContentsStore(executionContext)
+        val removedContents = RemovedContentsStore(sessionContext)
         val adds by lazy { queuedContentAdds() }
         val owed = outbox.pending().filter { entry ->
             val removed = removedContents.contentsOf(entry.holder)
@@ -2417,7 +2417,7 @@ class SyncScheduler(
      * the work it really did.
      */
     internal suspend fun drainPendingTombstones() {
-        val queued = executionContext.database.getArrayData(pendingTombstonesRef)
+        val queued = sessionContext.database.getArrayData(pendingTombstonesRef)
             ?: return tombstoneDrainLog.onTick(failedCount = 0, cause = null)
 
         // ⚠⚠ A block belongs to the realm it was STAMPED for, and this queue is drained with a JWT
@@ -2458,13 +2458,13 @@ class SyncScheduler(
             if (pushed.isEmpty() && cascadesPushed.isEmpty()) return
             if (pushed.isNotEmpty()) {
                 tickAccepted += pushed.size
-                executionContext.database.removeAllFromArray(pendingTombstonesRef, pushed.toList())
+                sessionContext.database.removeAllFromArray(pendingTombstonesRef, pushed.toList())
                 pushed.clear()
             }
             // ⚠ After the queue removal, never before: a cascade dropped while its tombstone is still
             // queued would be re-pushed without its subtree.
             if (cascadesPushed.isNotEmpty()) {
-                TombstoneCascades(DatabaseTombstoneCascadeStore(executionContext)).forget(cascadesPushed.toList())
+                TombstoneCascades(DatabaseTombstoneCascadeStore(sessionContext)).forget(cascadesPushed.toList())
                 cascadesPushed.clear()
             }
         }
@@ -2472,8 +2472,8 @@ class SyncScheduler(
         // ⭐ Adds before removes (B4 spec §2.3): a tombstone whose holders — the target and its cascade —
         // named content a queued, unacknowledged block adds is held to a later tick. Read lazily: the
         // ordinary tombstone names nothing anyone adds, and then no block sidecar is read at all.
-        val removedContents = RemovedContentsStore(executionContext)
-        val cascadeStore = DatabaseTombstoneCascadeStore(executionContext)
+        val removedContents = RemovedContentsStore(sessionContext)
+        val cascadeStore = DatabaseTombstoneCascadeStore(sessionContext)
         val adds by lazy { queuedContentAdds() }
         val consumed = mutableListOf<String>()
         var held = 0
@@ -2490,7 +2490,7 @@ class SyncScheduler(
 
                 val cause: Throwable? = try {
                     // The relay's assigned seq comes back as the result (RH-1a α); nothing reads it.
-                    executionContext.executeAsync<Data>(
+                    sessionContext.executeAsync<Data>(
                         operationId = PushTombstone.ID,
                         caller = null,
                         params = mapOf(PushTombstone.Params.BLOCK to block)
@@ -2503,7 +2503,7 @@ class SyncScheduler(
                 }
 
                 if (cause == null) {
-                    pushed += executionContext.getDataId(block)!!
+                    pushed += sessionContext.getDataId(block)!!
                     cascadesPushed += block.blockId.get()
                     consumed += holders
                     if (pushed.size >= DRAIN_REMOVE_BATCH) flushPushed()
@@ -2692,12 +2692,12 @@ class SyncScheduler(
         val tip = buildSignedTip() ?: return null
 
         val response = try {
-            executionContext.executeAsync<SyncLogResponse>(
+            sessionContext.executeAsync<SyncLogResponse>(
                 operationId = GetSyncLogBefore.ID,
                 caller = null,
                 params = mapOf(
                     GetSyncLogBefore.Params.BEFORE_SEQ to beforeSeq.toTInteger(
-                        executionContext.context
+                        sessionContext.context
                     ),
                     GetSyncLogBefore.Params.TIP to tip
                 )
@@ -2822,12 +2822,12 @@ class SyncScheduler(
         // failure (`docs/proposals/core-error-channel.md`); treat
         // failure as "no progress this tick" so the cursor never regresses.
         val response = try {
-            executionContext.executeAsync<ChangesResponse>(
+            sessionContext.executeAsync<ChangesResponse>(
                 operationId = GetChanges.ID,
                 caller = null,
                 params = mapOf(
                     GetChanges.Params.SINCE_TIMESTAMP to sinceTimestamp.toTInteger(
-                        executionContext.context
+                        sessionContext.context
                     ),
                     GetChanges.Params.TIP to tip
                 )
@@ -2895,7 +2895,7 @@ class SyncScheduler(
         val message = hlcTipCanonicalMessage(ownerId, deviceId, hlc)
         val signature = cryptoManager.signEd25519(signingKey, message)
         return SignedHlcTip.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             ownerId = ownerId,
             deviceId = deviceId,
             hlc = hlc,
@@ -2959,12 +2959,12 @@ class SyncScheduler(
             ?: return SyncLogOutcome(sinceTimestamp, hasMore = false, answered = false)
 
         val response = try {
-            executionContext.executeAsync<SyncLogResponse>(
+            sessionContext.executeAsync<SyncLogResponse>(
                 operationId = GetSyncLog.ID,
                 caller = null,
                 params = mapOf(
                     GetSyncLog.Params.SINCE_TIMESTAMP to sinceTimestamp.toTInteger(
-                        executionContext.context
+                        sessionContext.context
                     ),
                     GetSyncLog.Params.TIP to tip
                 )
@@ -3008,12 +3008,12 @@ class SyncScheduler(
     /** Sibling of [pullChanges]; returns the relay's arrival-time `nextCursor` for tombstones. */
     private suspend fun pullTombstones(sinceTimestamp: Long): PullOutcome {
         val response = try {
-            executionContext.executeAsync<TombstonesResponse>(
+            sessionContext.executeAsync<TombstonesResponse>(
                 operationId = GetTombstones.ID,
                 caller = null,
                 params = mapOf(
                     GetTombstones.Params.SINCE_TIMESTAMP to sinceTimestamp.toTInteger(
-                        executionContext.context
+                        sessionContext.context
                     )
                 )
             )

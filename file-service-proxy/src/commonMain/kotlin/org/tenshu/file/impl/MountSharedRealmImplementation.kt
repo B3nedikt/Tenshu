@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -26,7 +26,7 @@ internal class MountSharedRealmImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -36,11 +36,11 @@ internal class MountSharedRealmImplementation : AsyncOperationImplementation {
         val parentPath: TString = params.read(MountSharedRealm.Params.PARENT_PATH)
         val name: TString = params.read(MountSharedRealm.Params.NAME)
 
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<Placement>(
-                context = executionContext.context,
+                context = sessionContext.context,
                 composite = Placement.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     sharedRealmId = sharedRealmId.get(),
                     parentPath = parentPath.get(),
                     name = name.get(),

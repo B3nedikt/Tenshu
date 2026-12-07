@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.GenericError
 import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.identity.Device
 import org.tenshu.sync.common.DataIdMigrator
@@ -23,7 +23,7 @@ import org.tenshu.sync.proxy.PairingKeyBlob
  * genesis-then-join fix, and `storage-entitlement-sync.md` §3.3).
  */
 internal suspend fun installReceivedPairingPayload(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     syncManager: SyncManager,
     cryptoManager: SyncCryptoManager,
     relay: SyncRelay,
@@ -41,7 +41,7 @@ internal suspend fun installReceivedPairingPayload(
     val unpacked = PairingKeyBlob.unpack(cryptoManager.decrypt(encryptedBlob, sharedSecret))
         ?: throw TenshuException(
             GenericError.create(
-                executionContext.context,
+                sessionContext.context,
                 "The pairing key bundle has an unrecognised shape. Nothing was installed — " +
                     "update both devices and pair again.",
             ),
@@ -69,7 +69,7 @@ internal suspend fun installReceivedPairingPayload(
     val priorResidentOwnerId = syncManager.residentOwnerId
     if (priorResidentOwnerId != null && priorResidentOwnerId != ownerId) {
         val discarded = DataIdMigrator(
-            executionContext,
+            sessionContext,
             tombstoneEmitter = null,
             ownerId = { priorResidentOwnerId },
         ).discardOwedTombstones()
@@ -115,7 +115,7 @@ internal suspend fun installReceivedPairingPayload(
     // response only arrived because the relay verified the delegation + registered this device.
     // Lineage (chain[1]) records the delegated admitter that vouched, if any (A1-rooted = none).
     val ownDevice = Device.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         deviceId = syncManager.currentDeviceId,
         name = deviceName,
         publicKey = syncManager.getDeviceSigningKeyPair().publicKey,
@@ -128,5 +128,5 @@ internal suspend fun installReceivedPairingPayload(
         // (`admission-revocation-names-the-capability.md` §7g.6). It is our own key, from the blob.
         admissionPublicKey = unpacked.admissionKeyPair?.publicKey ?: ByteArray(0),
     )
-    executionContext.saveData(ownDevice)
+    sessionContext.saveData(ownDevice)
 }

@@ -1,5 +1,6 @@
 package org.tenshu.core.common.proxy
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
@@ -30,7 +31,7 @@ import kotlin.test.assertTrue
 
 /**
  * Pins `ClientRegistry`'s session maps as safe under concurrent mutation:
- * `getExecutionContext` mutating the session map on a binder/socket thread while
+ * `getSessionContext` mutating the session map on a binder/socket thread while
  * `shutdownAndJoin` / `clear` snapshot `clients.values + deferredTeardown.values` on the
  * teardown thread. Plain `mutableMapOf`s throw `ArrayIndexOutOfBoundsException` from
  * inside `LinkedHashMap.valuesToArray` here (~1 run in N); the copy-on-write
@@ -42,7 +43,7 @@ import kotlin.test.assertTrue
 class ClientRegistryConcurrencyTest {
 
     @Test
-    fun concurrentGetExecutionContext_racesShutdown_withoutThrowing() = repeat(50) { iteration ->
+    fun concurrentGetSessionContext_racesShutdown_withoutThrowing() = repeat(50) { iteration ->
         val registry = createRegistry()
         val failures = ConcurrentLinkedQueue<Throwable>()
         val start = CountDownLatch(1)
@@ -52,7 +53,7 @@ class ClientRegistryConcurrencyTest {
             thread {
                 start.await()
                 try {
-                    repeat(200) { i -> registry.getExecutionContext("client-$w-$i", "session") }
+                    repeat(200) { i -> registry.getSessionContext("client-$w-$i", "session") }
                 } catch (t: Throwable) {
                     failures += t
                 }
@@ -81,7 +82,7 @@ class ClientRegistryConcurrencyTest {
 
         assertTrue(
             failures.isEmpty(),
-            "concurrent getExecutionContext vs teardown threw: ${failures.joinToString { it::class.simpleName + ": " + it.message }}"
+            "concurrent getSessionContext vs teardown threw: ${failures.joinToString { it::class.simpleName + ": " + it.message }}"
         )
     }
 
@@ -89,7 +90,7 @@ class ClientRegistryConcurrencyTest {
      * Two concurrent FIRST calls for one clientId must be handed ONE session, and the call that
      * lost the mint race must have its connection destroyed and its scope cancelled.
      *
-     * `getExecutionContext` is check-then-act with no lock, and the in-process client
+     * `getSessionContext` is check-then-act with no lock, and the in-process client
      * (`SessionAwareLocalTaskExecutor`) calls it from whichever thread runs the op, so two first
      * ops on different threads both see no session and both mint. With a plain `put` the second
      * publish overwrites the first, and the orphan — the one that already ran the platform init
@@ -98,7 +99,7 @@ class ClientRegistryConcurrencyTest {
      * outlive the Koin app, throwing on every tick until the JVM exits (`docs/tech-debt.md`,
      * "A session that lost the mint race kept the whole sync runtime alive").
      *
-     * ⚠ Reverting `putIfAbsent` to `update` in `getExecutionContext` fails this on the FIRST
+     * ⚠ Reverting `putIfAbsent` to `update` in `getSessionContext` fails this on the FIRST
      * iteration with `expected:<1> but was:<8>`: a barrier releases eight threads into the same
      * first call at once, which is the production shape compressed into a point, and every one of
      * them mints.
@@ -113,14 +114,14 @@ class ClientRegistryConcurrencyTest {
         )
         val threads = 8
         val ready = CyclicBarrier(threads)
-        val contexts = ConcurrentLinkedQueue<ExecutionContext>()
+        val contexts = ConcurrentLinkedQueue<SessionContext>()
         val failures = ConcurrentLinkedQueue<Throwable>()
 
         (0 until threads).map {
             thread {
                 try {
                     ready.await()
-                    contexts += registry.getExecutionContext("hub", null)
+                    contexts += registry.getSessionContext("hub", null)
                 } catch (t: Throwable) {
                     failures += t
                 }
@@ -161,14 +162,14 @@ class ClientRegistryConcurrencyTest {
     fun concurrentFirstCalls_withDifferentIdentities_neverShareASession() = repeat(200) { iteration ->
         val registry = createRegistry()
         val ready = CyclicBarrier(2)
-        val results = ConcurrentLinkedQueue<Pair<String, ExecutionContext>>()
+        val results = ConcurrentLinkedQueue<Pair<String, SessionContext>>()
         val failures = ConcurrentLinkedQueue<Throwable>()
 
         listOf("identity-A", "identity-B").map { identity ->
             thread {
                 try {
                     ready.await()
-                    results += identity to registry.getExecutionContext("app", identity)
+                    results += identity to registry.getSessionContext("app", identity)
                 } catch (t: Throwable) {
                     failures += t
                 }
@@ -194,7 +195,7 @@ class ClientRegistryConcurrencyTest {
      * The displaced caller goes round again and ends up with a live session; the displacer's is
      * the one torn down in turn, which is the sequential re-bind rule and is not asserted on.
      *
-     * ⚠ Dropping the winner's post-init publication re-check in `getExecutionContext` fails this
+     * ⚠ Dropping the winner's post-init publication re-check in `getSessionContext` fails this
      * with "was already cancelled when it was returned".
      */
     @Test
@@ -212,17 +213,17 @@ class ClientRegistryConcurrencyTest {
             },
         )
 
-        var winnerContext: ExecutionContext? = null
+        var winnerContext: SessionContext? = null
         var winnerActiveAtReturn = false
         val winner = thread {
-            val context = registry.getExecutionContext("app", "identity-A")
+            val context = registry.getSessionContext("app", "identity-A")
             winnerActiveAtReturn = context.sessionScope.isActive
             winnerContext = context
         }
         firstMintPublished.await()
         // The other identity arrives while A is still initialising: it finds A's session
         // published under a different identity and replaces it, as a sequential re-bind does.
-        val displacer = registry.getExecutionContext("app", "identity-B")
+        val displacer = registry.getSessionContext("app", "identity-B")
         displaced.countDown()
         winner.join()
 
@@ -272,10 +273,10 @@ class ClientRegistryConcurrencyTest {
         )
         registry.inFlightProbe = { true }
 
-        var winnerContext: ExecutionContext? = null
-        val winner = thread { winnerContext = registry.getExecutionContext("app", "identity-A") }
+        var winnerContext: SessionContext? = null
+        val winner = thread { winnerContext = registry.getSessionContext("app", "identity-A") }
         firstMintPublished.await()
-        val displacer = registry.getExecutionContext("app", "identity-B")
+        val displacer = registry.getSessionContext("app", "identity-B")
         displaced.countDown()
         winner.join()
 
@@ -303,27 +304,22 @@ class ClientRegistryConcurrencyTest {
     }
 
     /**
-     * Sessions arriving at once on a host with a system session: **the first initialisation to
-     * finish is always the system session's** (`sync-runtime-process-owner.md` §3.10).
-     *
-     * Process-scoped subsystems elect on whichever context's initialisation reaches them first,
-     * and the sync engine's election is the last thing a host's hook does. A session is published
-     * before its hook runs, so a thread that lost the system mint was handed the system session
-     * while its hook was still running, minted its own client session and could finish that hook
-     * first. The hook here models the election as its last statement, after a pause that stands
-     * for the twenty-odd service initialisations in front of the real one.
+     * Sessions arriving at once: **no session's hook runs before the proxy's initialisation has
+     * returned** (`core-session-proxy-context.md` SC-D6). A session attaches to the sync engine the
+     * proxy's initialisation builds, so a session hook that ran first would find no engine. The
+     * pause stands for the twenty-odd service initialisations in front of the real election.
      */
     @Test
-    fun sessionsArrivingAtOnce_neverInitialiseBeforeTheSystemSession() = repeat(100) { iteration ->
+    fun sessionsArrivingAtOnce_neverInitialiseBeforeTheProxy() = repeat(100) { iteration ->
         val elected = AtomicReference<String?>(null)
         val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                // Nothing can signal "a client would have run by now": with the lock none runs.
+            proxyInitialization = {
+                // Nothing can signal "a session would have run by now": with the lock none runs.
                 // wall-clock: the pause IS the race window; the assertion holds for any length.
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) Thread.sleep(2)
-                elected.compareAndSet(null, clientId)
+                Thread.sleep(2)
+                elected.compareAndSet(null, "proxy")
             },
+            initialization = { elected.compareAndSet(null, clientId) },
         )
         val threads = 8
         val ready = CyclicBarrier(threads)
@@ -332,7 +328,7 @@ class ClientRegistryConcurrencyTest {
             thread {
                 try {
                     ready.await()
-                    registry.getExecutionContext("app-$index")
+                    registry.getSessionContext("app-$index")
                 } catch (t: Throwable) {
                     failures += t
                 }
@@ -340,212 +336,164 @@ class ClientRegistryConcurrencyTest {
         }.forEach { it.join() }
 
         assertTrue(failures.isEmpty(), "iteration $iteration: ${failures.joinToString()}")
-        assertEquals(
-            ClientRegistry.SYSTEM_CLIENT_ID,
-            elected.get(),
-            "iteration $iteration: a client session's initialisation finished before the system session's",
-        )
+        assertEquals("proxy", elected.get(), "iteration $iteration: a session's hook ran before the proxy's initialisation")
         runBlocking { registry.shutdownAndJoin() }
     }
 
     /**
-     * The hook re-enters the registry on its own thread and from work it starts on others. The
-     * same thread must be answered at once with the session it is initialising (a wait would be a
-     * deadlock); another thread must be held until that initialisation has returned.
+     * Work the proxy's initialisation starts on another thread (a collector reading through the
+     * in-process client) reaches the registry; it is held until the initialisation has returned.
+     * The hook's own thread may not reach a session at all: that is final (ProxyContextTest).
      */
     @Test
-    fun workStartedByTheSystemHook_onAnotherThread_isHeldUntilTheHookReturns() {
+    fun workStartedByTheProxyInitialisation_onAnotherThread_isHeldUntilItReturns() {
         val order = ConcurrentLinkedQueue<String>()
         val started = CountDownLatch(1)
         var registry: ClientRegistry? = null
         var sideThread: Thread? = null
-        var sameThread: ExecutionContext? = null
         registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) {
-                    sameThread = registry!!.systemContext()
-                    // What a collector launched by the hook does: reach the registry from elsewhere.
-                    sideThread = thread {
-                        started.countDown()
-                        registry!!.getExecutionContext("control")
-                    }
-                    started.await()
-                    // Time for the side thread to run the client's hook if nothing holds it.
-                    // wall-clock: the pause IS the window; the order below holds for any length.
-                    Thread.sleep(200)
-                    order += "system hook returned"
-                } else {
-                    order += "client hook ran"
+            proxyInitialization = {
+                sideThread = thread {
+                    started.countDown()
+                    registry!!.getSessionContext("control")
                 }
+                started.await()
+                // Time for the side thread to run the session's hook if nothing holds it.
+                // wall-clock: the pause IS the window; the order below holds for any length.
+                Thread.sleep(200)
+                order += "proxy initialisation returned"
             },
+            initialization = { order += "session hook ran" },
         )
 
-        val system = registry.systemContext()
+        registry.getSessionContext("app")
         sideThread!!.join()
 
-        assertTrue(system === sameThread, "the hook's own thread was not handed the session it is initialising")
-        assertEquals(listOf("system hook returned", "client hook ran"), order.toList())
+        assertEquals(listOf("proxy initialisation returned", "session hook ran", "session hook ran"), order.toList())
         runBlocking { registry.shutdownAndJoin() }
     }
 
     /**
      * `shutdownAndJoin` is the exit path of desktop Control and of the Hub. The sync engine's
-     * loops run on the system session's scope, so a join that stopped at the client sessions
-     * returned with those loops still running into a closing DI graph
-     * (`sync-runtime-process-owner.md` §3.9).
+     * loops run on the proxy's scope, so a join that stopped at the sessions would return with
+     * those loops still running into a closing DI graph.
      */
     @Test
-    fun shutdownAndJoin_returnsOnlyAfterTheSystemSessionsWorkHasCompleted_andTakesItLast() {
+    fun shutdownAndJoin_returnsOnlyAfterTheProxysWorkHasCompleted_andTakesItLast() {
         val completed = ConcurrentLinkedQueue<String>()
         val running = CountDownLatch(2)
+        fun CoroutineScope.loop(id: String, unwindMs: Long) = launch {
+            try {
+                running.countDown()
+                awaitCancellation()
+            } finally {
+                // A loop caught mid-tick: it takes a while to unwind after the cancel.
+                withContext(NonCancellable) { delay(unwindMs) }
+                completed += id
+            }
+        }
         val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                val id = clientId
-                sessionScope.launch {
-                    try {
-                        running.countDown()
-                        awaitCancellation()
-                    } finally {
-                        // A loop caught mid-tick: it takes a while to unwind after the cancel.
-                        withContext(NonCancellable) { delay(if (id == ClientRegistry.SYSTEM_CLIENT_ID) 300 else 50) }
-                        completed += id
-                    }
-                }
-            },
+            proxyInitialization = { scope.loop("proxy", 300) },
+            initialization = { sessionScope.loop(clientId!!, 50) },
         )
-        registry.getExecutionContext("app")
-        val system = assertNotNullContext(registry.systemContext())
+        registry.getSessionContext("app")
+        val proxyScope = registry.proxy.scope
         running.await()
 
         runBlocking { registry.shutdownAndJoin() }
 
         assertEquals(
-            listOf("app", ClientRegistry.SYSTEM_CLIENT_ID),
+            listOf("app", "proxy"),
             completed.toList(),
-            "the join returned before the system session's work had unwound, or took the system session first",
+            "the join returned before the proxy's work had unwound, or took the proxy first",
         )
-        assertTrue(system.sessionScope.coroutineContext[Job]!!.isCompleted, "the system session's scope is not complete")
-        assertEquals(null, registry.systemContext(), "a shut-down registry handed out a system session")
+        assertTrue(proxyScope.coroutineContext[Job]!!.isCompleted, "the proxy's scope is not complete")
     }
 
     /**
-     * A system hook that throws must not leave a half-built session to be handed out: an app's
-     * second request would be served by a session with no sync observer, and say nothing.
-     */
-    @Test
-    fun aSystemInitialisationThatThrows_isTornDown_andEveryLaterRequestThrows() {
-        val hookRuns = AtomicInteger()
-        val systemScope = AtomicReference<kotlinx.coroutines.CoroutineScope?>(null)
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) {
-                    hookRuns.incrementAndGet()
-                    systemScope.set(sessionScope)
-                    error("the store would not open")
-                }
-            },
-        )
-
-        repeat(3) { attempt ->
-            val thrown = runCatching { registry.getExecutionContext("app") }.exceptionOrNull()
-            assertTrue(thrown is IllegalStateException, "request $attempt was served a session after the system hook threw: $thrown")
-            assertEquals("the store would not open", thrown.cause?.message, "request $attempt lost the cause")
-        }
-        assertTrue(runCatching { registry.systemContext() }.isFailure, "the half-built system session was handed out")
-        assertEquals(1, hookRuns.get(), "the failed initialisation was run again")
-        assertTrue(!systemScope.get()!!.isActive, "the half-built system session's scope was left running")
-    }
-
-    /**
-     * iOS's shape (`sync-runtime-process-owner.md`, "As built (P2c)"): a worker inside the system
-     * initialisation is parked at a gate that only the thread now asking for a session can
-     * reopen. [gate] stands for the shared store's gate, and reopening it for the main thread's
-     * request for the store's protection.
+     * iOS's shape: a worker inside the proxy's initialisation is parked at a gate that only the
+     * thread now asking for a session can reopen. [gate] stands for the shared store's gate, and
+     * reopening it for the main thread's request for the store's protection.
      */
     private class ParkedHook {
         val parked = CountDownLatch(1)
         val gate = CountDownLatch(1)
-        val initialization: ExecutionContext.() -> Unit = {
-            if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) {
-                parked.countDown()
-                gate.await()
-            }
+        val proxyInitialization: ProxyContext.() -> Unit = {
+            parked.countDown()
+            gate.await()
         }
-    }
-
-    @Test
-    fun aCallerThatMustReopenTheGateForAParkedSystemInitialisation_isNotBlockedOnTheMint() {
-        val hook = ParkedHook()
-        val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = hook.initialization,
-            // The waiting thread's step: what the main thread does on iOS, then a pause.
-            systemMintWait = {
-                hook.gate.countDown()
-                Thread.yield()
-            },
-        )
-        val worker = thread(isDaemon = true) { registry.getExecutionContext("app") }
-        val served = AtomicReference<ExecutionContext?>(null)
-        val main = thread(isDaemon = true) { served.set(registry.getExecutionContext("app")) }
-        val mainServed = try {
-            assertTrue(hook.parked.await(10, TimeUnit.SECONDS), "the system initialisation never started")
-            main.join(10_000)
-            !main.isAlive
-        } finally {
-            // Whatever the outcome, no thread is left parked on the gate.
-            hook.gate.countDown()
-        }
-
-        assertTrue(mainServed, "the caller that reopens the gate is blocked on the mint: nothing can reopen it")
-        worker.join(10_000)
-        assertEquals(ClientRegistry.SYSTEM_CLIENT_ID, registry.systemContext()?.clientId)
-        assertTrue(served.get() != null)
     }
 
     /** A refusal of the store that may lift (iOS: an admission deferred at a background launch). */
     private class NotNow : RuntimeException("the access was deferred"), org.tenshu.core.common.proxy.db.RetryableStoreRefusal
 
     /**
-     * The system initialisation leaves a waiter of its own: a collector it launched reads through
-     * the in-process client and is waiting for the mint when the attempt is refused. If that
-     * waiter minted, the initialisation would run again with no request behind it, and leave the
-     * next waiter. It is thrown the attempt's refusal instead; a caller that arrives afterwards
-     * is the one that tries again.
+     * The attempt is waited for in the host's steps: a worker inside the proxy's initialisation
+     * parked at a gate that only the asking thread can reopen does not leave that thread blocked
+     * (`core-session-proxy-context.md` SC-D6).
      */
     @Test
-    fun aWaiterThatBeganBeforeARefusedAttempt_isThrownItsRefusal_andDoesNotRunTheInitialisationAgain() {
-        val hookRuns = AtomicInteger()
+    fun aCallerThatMustReopenTheGateForAParkedProxyInitialisation_isNotBlockedOnIt() {
+        val hook = ParkedHook()
+        val registry = createRegistry(
+            proxyInitialization = hook.proxyInitialization,
+            // The waiting thread's step: what the main thread does on iOS, then a pause.
+            proxyInitWait = {
+                hook.gate.countDown()
+                Thread.yield()
+            },
+        )
+        val worker = thread(isDaemon = true) { registry.getSessionContext("app") }
+        val served = AtomicReference<SessionContext?>(null)
+        assertTrue(hook.parked.await(10, TimeUnit.SECONDS), "the proxy's initialisation never started")
+        // Started only once the worker is parked inside the attempt, so this thread is the waiter.
+        val main = thread(isDaemon = true) { served.set(registry.getSessionContext("app")) }
+        val mainServed = try {
+            main.join(10_000)
+            !main.isAlive
+        } finally {
+            hook.gate.countDown()
+        }
+
+        assertTrue(mainServed, "the caller that reopens the gate is blocked on the proxy's initialisation")
+        worker.join(10_000)
+        assertTrue(served.get() != null)
+    }
+
+    /**
+     * The proxy's initialisation leaves a waiter of its own: a collector it launched reads through
+     * the in-process client and is waiting for the attempt when the store refuses it. If that
+     * waiter retried, the initialisation would run again with no request behind it, and leave the
+     * next waiter. It is thrown the attempt's refusal instead; a caller that arrives afterwards is
+     * the one that tries again, on a fresh proxy.
+     */
+    @Test
+    fun aWaiterThatBeganBeforeARefusedProxyAttempt_isThrownItsRefusal_andDoesNotRunItAgain() {
+        val runs = AtomicInteger()
         val inHook = CountDownLatch(1)
         val waiting = CountDownLatch(1)
         val refuseNow = CountDownLatch(1)
         val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) {
-                    if (hookRuns.incrementAndGet() == 1) {
-                        inHook.countDown()
-                        refuseNow.await()
-                    }
-                    throw NotNow()
+            proxyInitialization = {
+                if (runs.incrementAndGet() == 1) {
+                    inHook.countDown()
+                    refuseNow.await()
                 }
+                throw NotNow()
             },
-            // A step runs only while its caller waits for the mint: it tells the test so.
-            systemMintWait = {
+            // A step runs only while its caller waits for the attempt: it tells the test so.
+            proxyInitWait = {
                 waiting.countDown()
                 Thread.yield()
             },
         )
         val first = AtomicReference<Throwable?>(null)
         val stale = AtomicReference<Throwable?>(null)
-        val minter = thread(isDaemon = true) { first.set(runCatching { registry.getExecutionContext("app") }.exceptionOrNull()) }
+        val minter = thread(isDaemon = true) { first.set(runCatching { registry.getSessionContext("app") }.exceptionOrNull()) }
         try {
-            assertTrue(inHook.await(10, TimeUnit.SECONDS), "the system initialisation never started")
-            val waiter = thread(isDaemon = true) { stale.set(runCatching { registry.getExecutionContext("app") }.exceptionOrNull()) }
-            assertTrue(waiting.await(10, TimeUnit.SECONDS), "the second caller never waited for the mint")
+            assertTrue(inHook.await(10, TimeUnit.SECONDS), "the proxy's initialisation never started")
+            val waiter = thread(isDaemon = true) { stale.set(runCatching { registry.getSessionContext("app") }.exceptionOrNull()) }
+            assertTrue(waiting.await(10, TimeUnit.SECONDS), "the second caller never waited")
             refuseNow.countDown()
             minter.join(10_000)
             waiter.join(10_000)
@@ -554,24 +502,23 @@ class ClientRegistryConcurrencyTest {
             refuseNow.countDown()
         }
 
-        assertTrue(first.get() is NotNow, "the minting caller was not thrown the refusal: ${first.get()}")
+        assertTrue(first.get() is NotNow, "the attempting caller was not thrown the refusal: ${first.get()}")
         assertTrue(stale.get() is NotNow, "the waiter was not thrown the attempt's refusal: ${stale.get()}")
-        assertEquals(1, hookRuns.get(), "the waiter ran the system initialisation again")
+        assertEquals(1, runs.get(), "the waiter ran the proxy's initialisation again")
 
-        // A caller that arrives after the failed attempt is a request, and tries once.
-        assertTrue(runCatching { registry.getExecutionContext("app") }.exceptionOrNull() is NotNow)
-        assertEquals(2, hookRuns.get())
+        assertTrue(runCatching { registry.getSessionContext("app") }.exceptionOrNull() is NotNow)
+        assertEquals(2, runs.get(), "a caller arriving afterwards tries once")
     }
 
     /** The same two threads on a host that binds no step: the waiter blocks, which is the hang. */
     @Test
-    fun withNoWaitStep_thatCallerBlocksOnTheMint_untilSomethingElseReopensTheGate() {
+    fun withNoWaitStep_thatCallerBlocksOnTheAttempt_untilSomethingElseReopensTheGate() {
         val hook = ParkedHook()
-        val registry = createRegistry(mintSystemSession = true, initialization = hook.initialization)
-        val worker = thread(isDaemon = true) { registry.getExecutionContext("app") }
-        val main = thread(isDaemon = true) { registry.getExecutionContext("app") }
+        val registry = createRegistry(proxyInitialization = hook.proxyInitialization)
+        val worker = thread(isDaemon = true) { registry.getSessionContext("app") }
+        val main = thread(isDaemon = true) { registry.getSessionContext("app") }
         val blocked = try {
-            assertTrue(hook.parked.await(10, TimeUnit.SECONDS), "the system initialisation never started")
+            assertTrue(hook.parked.await(10, TimeUnit.SECONDS), "the proxy's initialisation never started")
             main.join(500)
             main.isAlive
         } finally {
@@ -579,25 +526,22 @@ class ClientRegistryConcurrencyTest {
         }
         main.join(10_000)
         worker.join(10_000)
-        assertTrue(blocked, "the waiter did not block on the mint; the test no longer shows the hang")
+        assertTrue(blocked, "the waiter did not block on the attempt; the test no longer shows the hang")
         assertTrue(!main.isAlive && !worker.isAlive)
     }
 
     /** Quit is bounded by its caller's timeout, which can end a suspension and not a parked thread. */
     @Test
-    fun shutdownAndJoin_waitingForAStuckSystemInitialisation_endsWithItsCallersTimeout() {
+    fun shutdownAndJoin_waitingForAStuckProxyInitialisation_endsWithItsCallersTimeout() {
         val inHook = CountDownLatch(1)
         val release = CountDownLatch(1)
         val registry = createRegistry(
-            mintSystemSession = true,
-            initialization = {
-                if (clientId == ClientRegistry.SYSTEM_CLIENT_ID) {
-                    inHook.countDown()
-                    release.await()
-                }
+            proxyInitialization = {
+                inHook.countDown()
+                release.await()
             },
         )
-        val minter = thread { runCatching { registry.systemContext() } }
+        val minter = thread { runCatching { registry.getSessionContext("app") } }
         inHook.await()
         try {
             val finished = runBlocking { kotlinx.coroutines.withTimeoutOrNull(500) { registry.shutdownAndJoin() } }
@@ -609,16 +553,15 @@ class ClientRegistryConcurrencyTest {
     }
 
     /**
-     * The scheduler's fast poll interval follows "is any app watching". On a host with a system
-     * session the scheduler lives on a context no app streams through, so the registry sums the
-     * client sessions for it (`sync-runtime-process-owner.md` §3.8).
+     * The scheduler's fast poll interval follows "is any app watching". The scheduler lives on the
+     * proxy's caller, which no app streams through, so the registry sums the sessions for it.
      */
     @Test
     fun clientStreamCount_sumsEveryClientSession_andDropsASessionThatEnds() = runBlocking {
-        val registry = createRegistry(mintSystemSession = true)
-        val drive = registry.getExecutionContext("drive")
-        val photos = registry.getExecutionContext("photos")
-        val system = assertNotNullContext(registry.systemContext())
+        val registry = createRegistry()
+        val drive = registry.getSessionContext("drive")
+        val photos = registry.getSessionContext("photos")
+        val caller = registry.proxy.caller
         suspend fun awaitCount(expected: Int) = withTimeout(10_000) { registry.clientStreamCount.first { it == expected } }
         fun ref(path: String) = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(
@@ -635,7 +578,7 @@ class ClientRegistryConcurrencyTest {
         photos.streamRegistry.setDatabaseListener(photos, streamId = 2L, ref("/b"), emptyList())
         photos.streamRegistry.setDatabaseListener(photos, streamId = 3L, ref("/c"), emptyList())
         awaitCount(3)
-        assertEquals(0, system.streamRegistry.activeStreamCount.value, "the system context has no client's stream")
+        assertEquals(0, caller.streamRegistry.activeStreamCount.value, "the proxy's caller has no client's stream")
 
         drive.streamRegistry.removeDatabaseListener(drive, streamId = 1L)
         awaitCount(2)
@@ -645,7 +588,7 @@ class ClientRegistryConcurrencyTest {
         registry.shutdownAndJoin()
     }
 
-    private fun assertNotNullContext(context: ExecutionContext?): ExecutionContext {
+    private fun assertNotNullContext(context: SessionContext?): SessionContext {
         assertTrue(context != null, "the winner thread never returned a context")
         return context!!
     }
@@ -653,9 +596,9 @@ class ClientRegistryConcurrencyTest {
     private fun createRegistry(
         onConnectionMinted: () -> Unit = {},
         onConnectionDestroyed: () -> Unit = {},
-        initialization: ExecutionContext.() -> Unit = {},
-        mintSystemSession: Boolean = false,
-        systemMintWait: (() -> Unit)? = null,
+        initialization: SessionContext.() -> Unit = {},
+        proxyInitWait: (() -> Unit)? = null,
+        proxyInitialization: ProxyContext.() -> Unit = {},
     ): ClientRegistry {
         val schemaRegistry = createCoreTestRegistry()
         val tContext = createTestContext(schemaRegistry)
@@ -691,8 +634,8 @@ class ClientRegistryConcurrencyTest {
             pureOperationRunner = tContext.components[PureOperationRunner.ID] as PureOperationRunner,
             baseContext = tContext,
             initialization = initialization,
-            mintSystemSession = mintSystemSession,
-            systemMintWait = systemMintWait,
+            proxyInitWait = proxyInitWait,
+            proxyInitialization = proxyInitialization,
         )
     }
 }

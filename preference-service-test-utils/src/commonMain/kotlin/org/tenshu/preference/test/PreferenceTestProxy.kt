@@ -19,5 +19,5 @@ fun createPreferenceProxy(coroutineScope: CoroutineScope = CoroutineScope(Dispat
             preferenceServiceProxyImplementationFactory(id)
         }
     ).also {
-        it.executionContext.initPreferenceService()
+        it.sessionContext.initPreferenceService()
     }

@@ -6,7 +6,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.storeWideCopiesOf
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.File
 import org.tenshu.core.security.syncCryptoManager
@@ -56,17 +56,17 @@ class TombstoneForALaterSessionsRowTest {
         private val processorHolder = SyncProcessorHolder()
 
         /** A client session wired as a host wires each one: the same holder, so one runtime. */
-        fun session(clientId: String): ExecutionContext =
-            wire(proxy.clientRegistry.getExecutionContext(clientId))
+        fun session(clientId: String): SessionContext =
+            wire(proxy.clientRegistry.getSessionContext(clientId))
 
         /**
          * A session over the same store on ANOTHER proxy, sharing the one engine. No production host
          * does this today; if one did, its saves would not reach the engine's proxy registry.
          */
-        fun sessionOnAnotherProxy(clientId: String, scope: TestScope): ExecutionContext {
+        fun sessionOnAnotherProxy(clientId: String, scope: TestScope): SessionContext {
             val registry = proxy.clientRegistry
             return wire(
-                ExecutionContext(
+                SessionContext(
                     context = registry.baseContext,
                     database = proxy.database,
                     traitResolver = registry.traitResolver,
@@ -80,7 +80,7 @@ class TombstoneForALaterSessionsRowTest {
             )
         }
 
-        private fun wire(context: ExecutionContext): ExecutionContext =
+        private fun wire(context: SessionContext): SessionContext =
             context.also {
                 it.initSyncService(
                     syncManager,

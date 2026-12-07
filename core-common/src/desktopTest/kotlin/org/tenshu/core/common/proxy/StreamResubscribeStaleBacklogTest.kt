@@ -80,7 +80,7 @@ class StreamResubscribeStaleBacklogTest {
         val streamScope = CoroutineScope(SupervisorJob() + gate)
         try {
             val proxy = proxy(scope, streamScope)
-            val context = proxy.executionContext
+            val context = proxy.sessionContext
             context.saveData(SyntheticTestData.Factory.create(context.context, "alpha", 1))
             context.saveData(SyntheticTestData.Factory.create(context.context, "beta", 2))
             // Warm: one full subscription with the consumer running, so nothing below is first-use.
@@ -119,7 +119,7 @@ class StreamResubscribeStaleBacklogTest {
     }
 
     /** Up to 1 s for the second subscription to register (it does at once — subscribe never waits on the queue). */
-    private suspend fun awaitSecondStart(context: ExecutionContext) {
+    private suspend fun awaitSecondStart(context: SessionContext) {
         withTimeoutOrNull(1_000) { while (context.streamRegistry.activeStreamCount.value == 0) delay(10) }
     }
 
@@ -138,6 +138,6 @@ class StreamResubscribeStaleBacklogTest {
         schemaRegistryFactory = { tContextProvider ->
             createDefaultSchemaRegistry(tContextProvider, extraConfigs = listOf(syntheticServiceModule))
         },
-        initialization = { initSyntheticService() },
+        processInitialization = { initSyntheticService() },
     )
 }

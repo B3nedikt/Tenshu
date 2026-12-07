@@ -1,6 +1,6 @@
 package app.tenshu.sdk.internal
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.place.client.placeServiceClientModule
@@ -42,8 +42,8 @@ internal object PlacePlugin : JsRuntimePlugin {
     override fun operationFactory(ctx: RuntimeContext) =
         OperationImplementationFactory { id -> placeServiceProxyImplementationFactory(id) }
 
-    override fun initialize(executionContext: ExecutionContext, runtime: RuntimeContext) {
+    override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         // Idempotent (one generic maintainer per context): the relation reads, nothing else.
-        executionContext.installRelationMaintainer()
+        sessionContext.installRelationMaintainer()
     }
 }

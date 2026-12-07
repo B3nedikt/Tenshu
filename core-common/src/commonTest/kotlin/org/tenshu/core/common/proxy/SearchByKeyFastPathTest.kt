@@ -44,7 +44,7 @@ class SearchByKeyFastPathTest {
         val real = SearchImplementation()
         testProxy.additionalImplementations[Search.ID] = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -52,7 +52,7 @@ class SearchByKeyFastPathTest {
             ): T {
                 searchExecutions++
                 return real.execute(
-                    executionContext, operationContext, implementationFactory, caller, params,
+                    sessionContext, operationContext, implementationFactory, caller, params,
                 )
             }
         }
@@ -63,7 +63,7 @@ class SearchByKeyFastPathTest {
         val ref = populate("a", "b", "c", "d")
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(searchByName("c")),
             allowDeferring = false,
@@ -86,7 +86,7 @@ class SearchByKeyFastPathTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(searchByName("c")),
             allowDeferring = false,
@@ -108,7 +108,7 @@ class SearchByKeyFastPathTest {
             ),
         )
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 OperationDto(
@@ -142,7 +142,7 @@ class SearchByKeyFastPathTest {
             ),
         )
         evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = ref,
             callstack = listOf(
                 OperationDto(
@@ -161,9 +161,9 @@ class SearchByKeyFastPathTest {
         val ref = populate("a", "b")
         val collected = mutableSetOf<ArrayDatabaseReference>()
 
-        testProxy.executionContext.referenceResolver.collectingReferences(collected) {
+        testProxy.sessionContext.referenceResolver.collectingReferences(collected) {
             evaluateCallstack(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 contextData = ref,
                 callstack = listOf(searchByName("b")),
                 allowDeferring = false,

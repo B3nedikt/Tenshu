@@ -17,7 +17,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -40,7 +40,7 @@ internal class CreatePersonImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -48,16 +48,16 @@ internal class CreatePersonImplementation : SyncOperationImplementation {
     ): T {
         val displayName: TString = params.read(CreatePerson.Params.DISPLAY_NAME)
         val personId = generateId()
-        executionContext.saveData(
+        sessionContext.saveData(
             Person.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 personId = personId,
                 // No display copy is invented here (ADR 0016): an empty name stays empty and
                 // the UI substitutes its own localised "unnamed".
                 displayName = displayName.get(),
             )
         )
-        return personId.toTString(executionContext.context) as T
+        return personId.toTString(sessionContext.context) as T
     }
 }
 
@@ -69,7 +69,7 @@ internal class RenamePersonImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -78,23 +78,23 @@ internal class RenamePersonImplementation : SyncOperationImplementation {
         val personId: TString = params.read(RenamePerson.Params.PERSON_ID)
         val displayName: TString = params.read(RenamePerson.Params.DISPLAY_NAME)
 
-        val dataId = personDataId(executionContext, personId.get())
-        executionContext.database.getData(dataId) as? Person
+        val dataId = personDataId(sessionContext, personId.get())
+        sessionContext.database.getData(dataId) as? Person
             ?: throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Unknown contact '${personId.get()}'.",
                 )
             )
 
-        executionContext.saveData(
+        sessionContext.saveData(
             Person.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 personId = personId.get(),
                 displayName = displayName.get(),
             )
         )
-        return true.toTBoolean(executionContext.context) as T
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
@@ -108,7 +108,7 @@ internal class DeletePersonImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -124,35 +124,35 @@ internal class DeletePersonImplementation(
         // never reclaimed.
         val tombstones = components.tombstoneEmitterHolder?.emitter
         fun delete(dataId: DataId, type: String) {
-            executionContext.deleteData(dataId)
+            sessionContext.deleteData(dataId)
             tombstones?.emit(targetEntityId = dataId, targetEntityType = type)
         }
 
         // Dependants first: a crash between the two leaves orphans the next delete cannot
         // find (the Person is the only handle back to them), whereas dependants-then-person
         // leaves at worst a bare contact the user can delete again.
-        identitiesOf(executionContext, personId.get()).forEach { fingerprint ->
-            delete(identityDataId(executionContext, fingerprint), TenshuIdentity.ID)
+        identitiesOf(sessionContext, personId.get()).forEach { fingerprint ->
+            delete(identityDataId(sessionContext, fingerprint), TenshuIdentity.ID)
         }
-        sourceKeysOf(executionContext, personId.get()).forEach { sourceKey ->
+        sourceKeysOf(sessionContext, personId.get()).forEach { sourceKey ->
             // The relocated photos are not deleted here: the recorder notes the
             // id as the row goes, and the sweep deletes the blob once no row names it — a peer's
             // write that wins over this delete may still name it.
-            delete(sourceDataId(executionContext, sourceKey), ContactSource.ID)
+            delete(sourceDataId(sessionContext, sourceKey), ContactSource.ID)
         }
-        if (avatarOf(executionContext, personId.get()) != null) {
-            deleteAvatarOf(executionContext, personId.get())
+        if (avatarOf(sessionContext, personId.get()) != null) {
+            deleteAvatarOf(sessionContext, personId.get())
             tombstones?.emit(
                 targetEntityId = DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = PersonAvatar.ID,
                     keyValue = personId.get(),
                 ),
                 targetEntityType = PersonAvatar.ID,
             )
         }
-        delete(personDataId(executionContext, personId.get()), Person.ID)
-        return true.toTBoolean(executionContext.context) as T
+        delete(personDataId(sessionContext, personId.get()), Person.ID)
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
@@ -161,37 +161,37 @@ internal class UnlinkTenshuIdentityImplementation : SyncOperationImplementation 
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val fingerprint: TString = params.read(UnlinkTenshuIdentity.Params.FINGERPRINT)
-        executionContext.deleteData(identityDataId(executionContext, fingerprint.get()))
-        return true.toTBoolean(executionContext.context) as T
+        sessionContext.deleteData(identityDataId(sessionContext, fingerprint.get()))
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
 // ── shared helpers ───────────────────────────────────────────────────────────
 
-private fun personDataId(executionContext: ExecutionContext, personId: String): DataId =
+private fun personDataId(sessionContext: SessionContext, personId: String): DataId =
     DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = Person.ID,
         keyValue = personId,
     )
 
-private fun identityDataId(executionContext: ExecutionContext, fingerprint: String): DataId =
+private fun identityDataId(sessionContext: SessionContext, fingerprint: String): DataId =
     DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = TenshuIdentity.ID,
         keyValue = fingerprint,
     )
 
-private fun sourceDataId(executionContext: ExecutionContext, sourceKey: String): DataId =
+private fun sourceDataId(sessionContext: SessionContext, sourceKey: String): DataId =
     DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = ContactSource.ID,
         keyValue = sourceKey,
     )
@@ -203,18 +203,18 @@ private fun sourceDataId(executionContext: ExecutionContext, sourceKey: String):
  * candidate, so a `deletePerson("")` — which a caller should never make, but which a bug
  * upstream could — must not sweep every unlinked key in the realm.
  */
-private fun identitiesOf(executionContext: ExecutionContext, personId: String): List<String> {
+private fun identitiesOf(sessionContext: SessionContext, personId: String): List<String> {
     if (personId.isEmpty()) return emptyList()
     val ref = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = ContactService.Relations.TENSHU_IDENTITIES,
         ),
         isEntity = false,
         elementSchemaId = TenshuIdentity.ID,
     )
-    return executionContext.database.getArrayData(ref)
+    return sessionContext.database.getArrayData(ref)
         ?.mapNotNull { data -> data as? TenshuIdentity }
         ?.filter { it.personId.get() == personId }
         ?.map { it.fingerprint.get() }

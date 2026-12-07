@@ -79,7 +79,7 @@ class ReminderActionHandlerTest {
      * same assertions.
      */
     private fun handler(proxy: TestProxy) = ReminderActionHandler(
-        executionContext = proxy.executionContext,
+        sessionContext = proxy.sessionContext,
         implementationFactory = { id ->
             calendarServiceProxyImplementationFactory(id, nowEpochMs = { now })
         },
@@ -218,7 +218,7 @@ class ReminderActionHandlerTest {
             "an unfilled holder declines rather than pretending",
         )
 
-        proxy.executionContext.initCalendarService(
+        proxy.sessionContext.initCalendarService(
             implementationFactory = { id ->
                 calendarServiceProxyImplementationFactory(id, nowEpochMs = { now })
             },

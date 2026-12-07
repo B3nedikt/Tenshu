@@ -54,7 +54,7 @@ class RealmContentReadsTest {
             },
             coroutineScope = scope,
             implementationFactoryOverride = { id, p -> fileServiceProxyImplementationFactory(id, p.fileDatabase) },
-        ).also { it.executionContext.initFileService() }
+        ).also { it.sessionContext.initFileService() }
 
         val client: TenshuClient = DefaultTenshuClient(
             TenshuEnvironment(

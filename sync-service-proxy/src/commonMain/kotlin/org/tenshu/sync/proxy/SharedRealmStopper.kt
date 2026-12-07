@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.security.ownerIdForMasterPublicKey
 import org.tenshu.core.entity.DataId
@@ -55,7 +55,7 @@ import org.tenshu.core.common.entitlement.StorageTiers
  * ⚠⚠ Every step runs under the grant lock and beside the sync tick, never inside it, as the rest of the grant code does.
  */
 internal class SharedRealmStopper(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val cryptoManager: SyncCryptoManager,
     private val realmRegistry: RealmRegistry,
     private val relay: SyncRelay,
@@ -148,7 +148,7 @@ internal class SharedRealmStopper(
         // member ends only on a deletion newer than its own capability (§5.1 rule 4): an owner device whose clock is
         // behind the one that granted would otherwise sign a stop every member ignores.
         val newestGrant = runCatching {
-            MembershipRecords(executionContext, cryptoManager).members(realmId).values.maxOfOrNull { it.issuedAt }
+            MembershipRecords(sessionContext, cryptoManager).members(realmId).values.maxOfOrNull { it.issuedAt }
         }.getOrNull() ?: 0L
         var deletedAt = maxOf(nowMs(), (existing?.deletedAt?.toEpochMilliseconds() ?: 0L) + 1, newestGrant + 1)
         var revokedGrants = false
@@ -512,10 +512,10 @@ internal class SharedRealmStopper(
 
     private fun deleteCustody(realmId: String, keepMaster: Boolean = false) {
         fun delete(type: String, key: String) {
-            val id = DataId.StringDataId.create(executionContext.context, type, key)
-            if (executionContext.database.getData(id) != null) executionContext.deleteData(id)
+            val id = DataId.StringDataId.create(sessionContext.context, type, key)
+            if (sessionContext.database.getData(id) != null) sessionContext.deleteData(id)
         }
-        val memberIds = runCatching { MembershipRecords(executionContext, cryptoManager).members(realmId).keys }
+        val memberIds = runCatching { MembershipRecords(sessionContext, cryptoManager).members(realmId).keys }
             .getOrDefault(emptySet())
         memberIds.forEach { delete(GrantedMembership.ID, it) }
         rows<AwaitedAcceptance>(IdentityService.Relations.AWAITED_ACCEPTANCES)
@@ -527,7 +527,7 @@ internal class SharedRealmStopper(
         rows<RetainedRealmKey>(IdentityService.Relations.RETAINED_REALM_KEYS)
             .filter { it.sharedRealmId.get() == realmId }
             .forEach { retained ->
-                (executionContext.getDataId(retained) as? DataId.StringDataId)?.let { delete(RetainedRealmKey.ID, it.keyValue.get()) }
+                (sessionContext.getDataId(retained) as? DataId.StringDataId)?.let { delete(RetainedRealmKey.ID, it.keyValue.get()) }
             }
         delete(Entitlement.ID, realmId)
         delete(Placement.ID, realmId)
@@ -566,8 +566,8 @@ internal class SharedRealmStopper(
 
     /** The realm's commerce-signed shared-folder record, the relay's share evidence. Expired is fine. */
     private fun shareRecord(realmId: String): ShareRecordEvidence? {
-        val row = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, Entitlement.ID, realmId),
+        val row = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, Entitlement.ID, realmId),
         ) ?: return null
         val record = EntitlementSignature.fieldsOf(row) ?: return null
         if (record.ownerId != realmId || !StorageTiers.isSharedRealmAllowance(record.productId)) return null
@@ -577,20 +577,20 @@ internal class SharedRealmStopper(
     }
 
     private fun ownedMaster(realmId: String): SyncCryptoManager.KeyPair? {
-        val owned = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, OwnedRealmMaster.ID, realmId),
+        val owned = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, OwnedRealmMaster.ID, realmId),
         ) as? OwnedRealmMaster ?: return null
         return SyncCryptoManager.KeyPair(owned.masterPublicKey.get(), owned.masterPrivateKey.get())
     }
 
     private fun stopRow(realmId: String): RealmStop? = runCatching {
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, RealmStop.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, RealmStop.ID, realmId),
         ) as? RealmStop
     }.getOrNull()
 
     private fun saveStop(realmId: String, deletedAt: Long, signature: ByteArray, erasesAt: Long, state: String) {
-        executionContext.saveData(RealmStop.create(executionContext.context, realmId, deletedAt, signature, erasesAt, state))
+        sessionContext.saveData(RealmStop.create(sessionContext.context, realmId, deletedAt, signature, erasesAt, state))
     }
 
     private fun saveStop(realmId: String, row: RealmStop, state: String) = saveStop(
@@ -598,7 +598,7 @@ internal class SharedRealmStopper(
     )
 
     private inline fun <reified T> rows(relationId: String): List<T> = runCatching {
-        executionContext.database.getArrayData(executionContext.relationReference(relationId))
+        sessionContext.database.getArrayData(sessionContext.relationReference(relationId))
             ?.toList().orEmpty().filterIsInstance<T>()
     }.getOrDefault(emptyList())
 
@@ -632,9 +632,9 @@ internal class SharedRealmStopper(
          * [deviceId]'s place among the account's devices ([org.tenshu.identity.Device] rows, by id): what staggers the
          * takeover of a stuck undo step. One not listed (a roster not yet synced) goes last.
          */
-        internal fun ownerDeviceRank(executionContext: ExecutionContext, deviceId: String?): Int {
+        internal fun ownerDeviceRank(sessionContext: SessionContext, deviceId: String?): Int {
             val ids = runCatching {
-                executionContext.database.getArrayData(executionContext.relationReference(IdentityService.Relations.DEVICES))
+                sessionContext.database.getArrayData(sessionContext.relationReference(IdentityService.Relations.DEVICES))
                     ?.toList().orEmpty().mapNotNull { (it as? org.tenshu.identity.Device)?.deviceId?.get() }.distinct().sorted()
             }.getOrDefault(emptyList())
             val at = deviceId?.let(ids::indexOf) ?: -1
@@ -651,7 +651,7 @@ class RealmStopMerger : SemanticMerger {
 
     override val typeId: String = RealmStop.ID
 
-    override fun merge(executionContext: ExecutionContext, existing: Data, incoming: Data): Data {
+    override fun merge(sessionContext: SessionContext, existing: Data, incoming: Data): Data {
         val a = stopOrder(incoming) ?: return incoming
         val b = stopOrder(existing) ?: return incoming
         val existingIsLater = if (a.first != b.first) b.first > a.first else RealmStop.State.rank(b.second) > RealmStop.State.rank(a.second)

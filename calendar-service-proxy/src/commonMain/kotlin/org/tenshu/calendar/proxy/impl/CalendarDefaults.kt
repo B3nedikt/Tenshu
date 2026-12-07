@@ -8,7 +8,7 @@ import kotlinx.datetime.number
 import kotlinx.datetime.plus
 import org.tenshu.calendar.CalendarPreferences
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.number.TInteger
 import org.tenshu.preference.RealmSetting
@@ -21,7 +21,7 @@ import org.tenshu.preference.Setting
  * ⚠⚠ Read **directly off the `RealmSetting` row**, not through an IPC call into
  * `:preference-service`. Preference rows live in the same local store, so this
  * is an ordinary keyed read; routing it through the service would mean a proxy
- * calling a proxy, which the execution context has no way to do mid-operation.
+ * calling a proxy, which the session context has no way to do mid-operation.
  * The cost is that `:calendar-service-proxy` depends on `:preference-service`
  * for the schema, which is the smaller of the two evils and is why that
  * dependency exists.
@@ -35,14 +35,14 @@ internal object CalendarDefaults {
      * choice that depends on store iteration order would put events somewhere
      * different on two devices, and the user would have no way to see why.
      */
-    fun defaultCalendarId(executionContext: ExecutionContext): String =
-        readRealmSetting(executionContext, CalendarPreferences.DefaultCalendarId.id)
+    fun defaultCalendarId(sessionContext: SessionContext): String =
+        readRealmSetting(sessionContext, CalendarPreferences.DefaultCalendarId.id)
             ?.let { (it as? TString)?.get() }
             ?: CalendarPreferences.DefaultCalendarId.default
 
     /** The realm's default event length in minutes. */
-    fun defaultDurationMinutes(executionContext: ExecutionContext): Long =
-        readRealmSetting(executionContext, CalendarPreferences.DefaultEventDurationMinutes.id)
+    fun defaultDurationMinutes(sessionContext: SessionContext): Long =
+        readRealmSetting(sessionContext, CalendarPreferences.DefaultEventDurationMinutes.id)
             ?.let { (it as? TInteger)?.get() }
             ?: CalendarPreferences.DefaultEventDurationMinutes.default
 
@@ -64,11 +64,11 @@ internal object CalendarDefaults {
         return formatLocal(end)
     }
 
-    private fun readRealmSetting(executionContext: ExecutionContext, preferenceId: String) =
-        executionContext.database
+    private fun readRealmSetting(sessionContext: SessionContext, preferenceId: String) =
+        sessionContext.database
             .getData(
                 DataId.StringDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = RealmSetting.ID,
                     keyValue = preferenceId,
                 )

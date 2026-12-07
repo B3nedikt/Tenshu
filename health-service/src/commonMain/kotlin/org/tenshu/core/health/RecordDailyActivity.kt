@@ -16,7 +16,7 @@ import org.tenshu.core.trait.TerminalOperation
 /**
  * Records (upserts) a [DailyActivity]. Idempotent by [DailyActivity.date] (the
  * `DailyActivityDataIdProvider` folds re-imports of the same day to one row). Persists via
- * `ExecutionContext.saveData` on the proxy side → the aggregate syncs eagerly to every paired
+ * `SessionContext.saveData` on the proxy side → the aggregate syncs eagerly to every paired
  * device.
  *
  * House Rule #3: the operation method is non-suspend and returns a `RequestObject`; the async

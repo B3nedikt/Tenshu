@@ -669,6 +669,27 @@ web frames still shows Android there. The Mac window rules have `web` twins (`ap
 `support.css`). `CAROUSEL_MAC_SHOT_SIZES` now names the wide right column, which it had lagged since the
 column grew.
 
+## 5h. As built: the Linux story (2026-12-06)
+
+Every Mac frame but Fit's 03-workout now has a Linux twin, captured in the GNOME VM over the same capture realm
+(`desktop/linuxlanding`, `docs/how-to/store-screenshots.md` §10.4), and each app page's Linux view
+shows them (`appShotSet('linux')`) where it used to show the Android story. Windows still shows Android.
+
+| App | Frames |
+|-----|--------|
+| Drive | 01-files, 03-backup, 04-share-link, 05-viewer, 06-share-folder |
+| Photos | 01-library, 02-people (cover photos only: Linux has no face backend), 03-search, 04-editor, 05-duplicates |
+| Calendar | 01-month, 02-calendars, 04-import |
+| Contacts | 01-contacts, 04-import, 05-duplicates |
+| Fit | 01-home, 04-sleep |
+
+- Fit's 03-workout is missing: the VM has no map region, so the route reads *Map not available*.
+  Download one in Maps, then capture it.
+- ⚠ Fit's frames show its in-window *File* menu bar, unthemed in dark mode: desktop Fit has no other
+  import route. Retake them once it does.
+- 06-share-folder's member is a second throwaway realm in the same VM, not a phone (§5f's owner/member
+  rules otherwise unchanged).
+
 ## 6. Order of work
 
 1. Seeded content (§4.1), Calendar / Contacts / Fit first — every later step reads it.

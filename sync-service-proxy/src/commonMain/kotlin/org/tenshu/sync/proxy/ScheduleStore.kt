@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.ScheduleItem
 import org.tenshu.sync.ScheduleService
@@ -12,10 +12,10 @@ import org.tenshu.sync.ScheduleService
  * Shared by the three `ScheduleService` op implementations and the
  * [ScheduleDrainLoop] (mirror of `SyncScheduler`'s `pendingBlocksRef`).
  */
-internal fun scheduledItemsRef(executionContext: ExecutionContext): ArrayDatabaseReference =
+internal fun scheduledItemsRef(sessionContext: SessionContext): ArrayDatabaseReference =
     ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = ScheduleItem.ID,
             relationId = ScheduleService.Collections.SCHEDULED_ITEMS
         ),
@@ -38,12 +38,12 @@ internal fun scheduledItemsRef(executionContext: ExecutionContext): ArrayDatabas
  * that runs, which is the property that matters here.
  */
 internal fun writeScheduleItem(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     ref: ArrayDatabaseReference,
     item: ScheduleItem,
 ) {
-    val database = executionContext.database
-    if (scheduleItemFor(executionContext, ref, item.dedupKey.get()) == null) {
+    val database = sessionContext.database
+    if (scheduleItemFor(sessionContext, ref, item.dedupKey.get()) == null) {
         database.addToArray(ref, item)
     } else {
         database.saveData(item)
@@ -54,9 +54,9 @@ internal fun writeScheduleItem(
 
 /** The row currently stored for [dedupKey], or `null`. */
 internal fun scheduleItemFor(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     ref: ArrayDatabaseReference,
     dedupKey: String,
 ): ScheduleItem? =
-    executionContext.database.getArrayData(ref)
+    sessionContext.database.getArrayData(ref)
         ?.firstOrNull { (it as ScheduleItem).dedupKey.get() == dedupKey } as ScheduleItem?

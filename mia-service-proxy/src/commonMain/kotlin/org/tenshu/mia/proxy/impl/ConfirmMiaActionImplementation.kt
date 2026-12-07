@@ -2,7 +2,7 @@ package org.tenshu.mia.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -38,7 +38,7 @@ internal class ConfirmMiaActionImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -51,7 +51,7 @@ internal class ConfirmMiaActionImplementation(
         actions.takeAlternative(token)
         val action = actions.take(token)
             ?: return answer(
-                executionContext,
+                sessionContext,
                 wrote = false,
                 // ⚠ Says the shape of the problem rather than "failed". An expired or
                 // already-tapped confirmation is an ordinary thing to hit, and the useful
@@ -59,7 +59,7 @@ internal class ConfirmMiaActionImplementation(
                 text = "That's no longer waiting to be confirmed. Ask me again if you still want it.",
             ) as T
 
-        return dispatch(executionContext, implementationFactory, action) as T
+        return dispatch(sessionContext, implementationFactory, action) as T
     }
 
     /**
@@ -75,16 +75,16 @@ internal class ConfirmMiaActionImplementation(
      * from here, which is why the call goes through it rather than a direct implementation call.
      */
     private suspend fun dispatch(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         action: PendingMiaAction,
     ): MiaAnswer {
-        val context = executionContext.context
+        val context = sessionContext.context
         val frame = MiaFrames.of(action.op)
         val unresolved = frame.params.filter { it.fill != MiaFrames.Fill.MINTED && it.id !in action.values }
         if (unresolved.isNotEmpty()) {
             println("Mia: ${action.op} confirmed with unresolved params ${unresolved.map { it.id }}")
-            return answer(executionContext, action.failed, wrote = false)
+            return answer(sessionContext, action.failed, wrote = false)
         }
         val params = frame.params.associate { param ->
             val value: Any = if (param.fill == MiaFrames.Fill.MINTED) newCommandId() else action.values.getValue(param.id)
@@ -96,17 +96,17 @@ internal class ConfirmMiaActionImplementation(
         val dispatched = runCatchingCancellable {
             dispatchOperation(
                 operationId = action.op,
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 implementationFactory = implementationFactory,
                 params = params,
             )
         }.getOrDefault(false)
-        return answer(executionContext, if (dispatched) action.done else action.failed, wrote = dispatched)
+        return answer(sessionContext, if (dispatched) action.done else action.failed, wrote = dispatched)
     }
 
-    private fun answer(executionContext: ExecutionContext, text: String, wrote: Boolean): MiaAnswer =
+    private fun answer(sessionContext: SessionContext, text: String, wrote: Boolean): MiaAnswer =
         MiaAnswer.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             // ⚠ Never `confirm`: the tap is spent either way, so a surface that re-rendered a
             // confirmation button would offer to do it twice.
             // ⚠⚠ `answered` only when the action ran; `noMatch` when nothing was written (an

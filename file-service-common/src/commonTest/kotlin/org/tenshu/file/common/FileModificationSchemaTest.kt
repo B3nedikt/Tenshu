@@ -61,7 +61,7 @@ class FileModificationSchemaTest {
             composite = created,
         )
 
-        val dataId = p.executionContext.getDataId(entity)
+        val dataId = p.sessionContext.getDataId(entity)
 
         assertTrue(dataId is DataId.StringDataId)
         // The provider is registered on the parent, so the DataId carries the

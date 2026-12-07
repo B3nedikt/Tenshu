@@ -68,7 +68,7 @@ fun categoryAccent(
 fun rememberCategoryAccent(
     category: PlaceCategory,
     enabled: Boolean,
-    dark: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
+    dark: Boolean = app.tenshu.ui.theme.systemInDarkTheme(),
 ): CategoryAccent = categoryAccent(
     category = category,
     enabled = enabled,

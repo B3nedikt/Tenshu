@@ -1,6 +1,9 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.tenshu.core.Data
 import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
@@ -9,7 +12,8 @@ import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.ContentFetchProgressSnapshot
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.impl.TByteArrayDto
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.FileDatabase
@@ -32,12 +36,14 @@ import org.tenshu.sync.FileContentManifestPayload
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncService
 import org.tenshu.sync.common.syncServiceCommonModule
+import org.tenshu.sync.proxy.impl.OnDemandResolutionImpl
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -100,7 +106,7 @@ class FileContentReadPathTest {
         var writeAttempts = 0
         override fun supports(propertyId: String): Boolean = propertyId == supported
         override fun write(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: DataId,
             propertyId: String,
             value: Data
@@ -111,7 +117,7 @@ class FileContentReadPathTest {
         }
 
         override fun resolveExternalPath(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: DataId,
             propertyId: String
         ): String? = paths[targetEntityId.getDataIdHash().toString()]
@@ -131,10 +137,10 @@ class FileContentReadPathTest {
         senderFiles = InMemoryFileDatabase()
         contentSink = InMemoryContentBlobStore(sender.tContext)
         observer = SyncObserver(
-            executionContext = sender.executionContext,
+            sessionContext = sender.sessionContext,
             syncManager = senderSync,
             cryptoManager = sender.tContext.syncCryptoManager(),
-            tombstoneRegistry = TombstoneRegistry(sender.executionContext, wireIdFor = senderWireIds::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(sender.sessionContext, wireIdFor = senderWireIds::ofOrNull),
             contentBlobStore = contentSink,
             fileDatabase = senderFiles
         )
@@ -153,10 +159,10 @@ class FileContentReadPathTest {
         receiverSync.initialize(phrase)
         receiverWireIds = WireIdResolver(receiverSync)
         receiverFiles = InMemoryFileDatabase()
-        receiverTombstones = TombstoneRegistry(receiver.executionContext, wireIdFor = receiverWireIds::ofOrNull)
+        receiverTombstones = TombstoneRegistry(receiver.sessionContext, wireIdFor = receiverWireIds::ofOrNull)
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(senderSync),
-            executionContext = receiver.executionContext,
+            sessionContext = receiver.sessionContext,
             syncManager = receiverSync,
             cryptoManager = receiver.tContext.syncCryptoManager(),
             tombstoneRegistry = receiverTombstones,
@@ -199,7 +205,7 @@ class FileContentReadPathTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID
         )
-        return sender.executionContext.getArrayData(ref)?.toList()
+        return sender.sessionContext.getArrayData(ref)?.toList()
             ?.filterIsInstance<SyncBlock>() ?: emptyList()
     }
 
@@ -233,8 +239,8 @@ class FileContentReadPathTest {
             composite = SyntheticTestData.Factory.create(receiver.tContext, name, 1L),
             properties = emptyMap()
         )
-        receiver.executionContext.saveData(entity)
-        val rid = receiver.executionContext.getDataId(entity)!!
+        receiver.sessionContext.saveData(entity)
+        val rid = receiver.sessionContext.getDataId(entity)!!
         pathWriter.paths[rid.getDataIdHash().toString()] = name
 
         return EnvelopeAuth.sealSyncBlock(
@@ -320,6 +326,98 @@ class FileContentReadPathTest {
         processor.processSyncBlockAsync(deliverEntityAndManifest("/empty.bin", manifest))
         val got = receiverFiles.readBytes("/empty.bin")?.get()
         assertContentEquals(ByteArray(0), got, "empty file round-trips")
+    }
+
+    // ---- fetch progress (drive-content-preview.md §2.2) -------------
+
+    private class RecordingProgress : ContentFetchProgressSink {
+        val totals = mutableListOf<Long>()
+        val written = mutableListOf<Long>()
+        override fun total(totalBytes: Long) { totals += totalBytes }
+        override fun written(writtenBytes: Long) { written += writtenBytes }
+    }
+
+    private suspend fun threeChunkManifestBlock(name: String, size: Int): SyncBlock {
+        val id = emitFile(name, ByteArray(size) { ((it * 13 + 5) and 0xFF).toByte() })
+        val manifest = pendingManifestBlocks().map { decodeManifest(it) }
+            .first { it.fileId.get() == id.wireIdIn(senderSync) }
+        return deliverEntityAndManifest(name, manifest)
+    }
+
+    @Test
+    fun applyReportsTheManifestsTotal_thenEveryChunk() = runTest {
+        val size = (chunkSize * 2) + 4_321
+        val block = threeChunkManifestBlock("/p.jpg", size)
+        val progress = RecordingProgress()
+
+        withContext(ContentFetchProgressElement(propertyId, progress)) { processor.processSyncBlockAsync(block) }
+
+        assertEquals(listOf(size.toLong()), progress.totals, "the manifest's exact size, once")
+        assertEquals(listOf(chunkSize.toLong(), chunkSize * 2L, size.toLong()), progress.written, "one report per chunk")
+        assertNotNull(receiverFiles.readBytes("/p.jpg"), "and the file still lands")
+    }
+
+    /** The entity-keyed fallback applies every manifest the entity has; only the asked-for property reports. */
+    @Test
+    fun aManifestOfAnotherProperty_reportsNothing() = runTest {
+        val block = threeChunkManifestBlock("/t.jpg", chunkSize + 10)
+        val progress = RecordingProgress()
+
+        withContext(ContentFetchProgressElement("tenshu/file/file/thumbnail", progress)) {
+            processor.processSyncBlockAsync(block)
+        }
+
+        assertTrue(progress.totals.isEmpty() && progress.written.isEmpty())
+    }
+
+    /** Through resolve: the holder sees the size and the chunks while it runs, and nothing once it returns. */
+    @Test
+    fun resolveFeedsTheHolder_andClearsItWhenTheFileHasLanded() = runTest {
+        val size = (chunkSize * 2) + 77
+        val block = threeChunkManifestBlock("/r.jpg", size)
+        val resolver = resolverServing(block)
+        val seen = mutableListOf<ContentFetchProgressSnapshot>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            resolver.fetchProgress.progress.collect { all -> all.values.flatMap { it.values }.forEach { seen += it } }
+        }
+
+        resolver.resolve(receiver.sessionContext, receiverEntity("/r.jpg"), propertyId, null)
+
+        assertTrue(ContentFetchProgressSnapshot(0L, ContentFetchProgressSnapshot.UNKNOWN_TOTAL) in seen, "started unsized")
+        assertTrue(ContentFetchProgressSnapshot(size.toLong(), size.toLong()) in seen, "reached the manifest's total")
+        assertTrue(resolver.fetchProgress.progress.value.isEmpty(), "finished")
+        assertNotNull(receiverFiles.readBytes("/r.jpg"), "control: the file landed")
+    }
+
+    /** A failed integrity gate returns without throwing; the fetch still finishes. */
+    @Test
+    fun resolveWhoseGateFails_finishesItsFetch() = runTest {
+        val bytes = ByteArray(chunkSize + 1234) { (it and 0xFF).toByte() }
+        val id = emitFile("/g.jpg", bytes)
+        val manifest = pendingManifestBlocks().map { decodeManifest(it) }
+            .first { it.fileId.get() == id.wireIdIn(senderSync) }
+        contentSink.dropBlob(manifest.chunks.toList().last().ref.get())
+        val resolver = resolverServing(deliverEntityAndManifest("/g.jpg", manifest))
+
+        resolver.resolve(receiver.sessionContext, receiverEntity("/g.jpg"), propertyId, null)
+
+        assertNull(receiverFiles.readBytes("/g.jpg"), "control: the gate did fail")
+        assertTrue(resolver.fetchProgress.progress.value.isEmpty())
+    }
+
+    private fun resolverServing(block: SyncBlock) = OnDemandResolutionImpl(
+        relay = MockSyncRelay(receiver.tContext).apply { seedEntityBlocks(block) },
+        syncProcessorHolder = SyncProcessorHolder().apply { this.processor = this@FileContentReadPathTest.processor },
+    )
+
+    /** The receiver's id for the row [deliverEntityAndManifest] saved under [name]. */
+    private fun receiverEntity(name: String): DataId {
+        val entity = Entity.create<SyntheticTestData>(
+            context = receiver.tContext,
+            composite = SyntheticTestData.Factory.create(receiver.tContext, name, 1L),
+            properties = emptyMap()
+        )
+        return receiver.sessionContext.getDataId(entity)!!
     }
 
     // ---- integrity negatives: a partial/tampered set never surfaces --
@@ -427,7 +525,7 @@ class FileContentReadPathTest {
     private fun processorOver(files: FileDatabase): SyncProcessor =
         SyncProcessor(
             wireIdResolver = WireIdResolver(senderSync),
-            executionContext = receiver.executionContext,
+            sessionContext = receiver.sessionContext,
             syncManager = receiverSync,
             cryptoManager = receiver.tContext.syncCryptoManager(),
             tombstoneRegistry = receiverTombstones,
@@ -469,7 +567,7 @@ class FileContentReadPathTest {
             }
             val ending = SyncProcessor(
                 wireIdResolver = WireIdResolver(senderSync),
-                executionContext = receiver.executionContext,
+                sessionContext = receiver.sessionContext,
                 syncManager = receiverSync,
                 cryptoManager = receiver.tContext.syncCryptoManager(),
                 tombstoneRegistry = receiverTombstones,
@@ -526,8 +624,8 @@ class FileContentReadPathTest {
             composite = SyntheticTestData.Factory.create(receiver.tContext, name, 1L),
             properties = emptyMap(),
         )
-        receiver.executionContext.saveData(entity)
-        val id = receiver.executionContext.getDataId(entity)!!
+        receiver.sessionContext.saveData(entity)
+        val id = receiver.sessionContext.getDataId(entity)!!
         val payload = DataBlockPayload.create(
             receiver.tContext,
             propertyId = propertyId,
@@ -593,7 +691,7 @@ class FileContentReadPathTest {
     private fun processorWithRealmKeys(realmKeys: SyncCryptoManager.DerivedKeys?): SyncProcessor =
         SyncProcessor(
             wireIdResolver = WireIdResolver(senderSync),
-            executionContext = receiver.executionContext,
+            sessionContext = receiver.sessionContext,
             syncManager = receiverSync,
             cryptoManager = receiver.tContext.syncCryptoManager(),
             tombstoneRegistry = receiverTombstones,

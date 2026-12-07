@@ -9,7 +9,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.core.dataFactory
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -45,7 +45,7 @@ import org.tenshu.sync.common.manifestKeyTag
  * (`RealmRewrap`).
  */
 internal class RealmRewrapPass(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val cryptoManager: SyncCryptoManager,
     /** Waits until every row this pass saved is sealed into an outbound block, under the key at that moment. */
     private val awaitSealed: suspend () -> Boolean,
@@ -55,7 +55,7 @@ internal class RealmRewrapPass(
     private val publications: SharePublications? = null,
 ) {
 
-    private val manifests = KeyScopedManifests(executionContext, cryptoManager)
+    private val manifests = KeyScopedManifests(sessionContext, cryptoManager)
 
     enum class Outcome {
         /** Every live row and manifest is readable under the current key. */
@@ -91,13 +91,13 @@ internal class RealmRewrapPass(
             for (listed in children(realmId, parentFileId)) {
                 val fileId = listed.text(SharedFile.Field.FILE_ID) ?: continue
                 val rowId = DataId.StringDataId.create(
-                    executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId),
+                    sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId),
                 )
                 // ⚠⚠ The version this pass plans from, read **before** the row: a write landing before the re-save below
                 // is newer than it. And the row as stored now, never the [listed] copy, which this folder's listing read
                 // before the walk went down into an earlier sibling (a write can land in between).
                 val planned = publications?.versionOf(rowId)
-                val row = executionContext.database.getData(rowId) ?: listed
+                val row = sessionContext.database.getData(rowId) ?: listed
                 // ⚠⚠ The children array never drops a member: a row moved away, or soft-deleted to `.removed` (SL-4),
                 // stays listed under its old parent. Only a row whose own parent is this folder is live here.
                 if (row.text(SharedFile.Field.PARENT_FILE_ID) != parentFileId) continue
@@ -133,7 +133,7 @@ internal class RealmRewrapPass(
                     complete = false
                     continue
                 }
-                executionContext.saveData(row)
+                sessionContext.saveData(row)
                 resent[fileId] = planned
                 alreadyResent += fileId
                 walk(fileId)
@@ -150,7 +150,7 @@ internal class RealmRewrapPass(
         // Other owner devices read the re-sent rows as explained: their publications name the new writes (§3.3).
         publications?.let { p ->
             resent.forEach { (fileId, before) ->
-                val rowId = DataId.StringDataId.create(executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
+                val rowId = DataId.StringDataId.create(sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
                 p.noteReSent(rowId, before)
                 p.carryForward(realmId, fileId, rowId, before, unversionedIsExplained = true)
             }
@@ -165,17 +165,17 @@ internal class RealmRewrapPass(
     private fun children(realmId: String, parentFileId: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityPropertyDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 parentEntity = DataId.StringDataId.create(
-                    executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parentFileId),
+                    sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, parentFileId),
                 ),
                 propertyId = SharedFile.CHILDREN_RELATION_ID,
             ),
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        return executionContext.getArrayData(ref)?.toList().orEmpty()
+        return sessionContext.getArrayData(ref)?.toList().orEmpty()
     }
 
     private fun Data.text(fieldId: String): String? = runCatching {
@@ -200,7 +200,7 @@ internal class RealmRewrapPass(
  * by `SyncObserver.shareContentToRealm` when content it shares is already in the realm under an older key.
  */
 internal class KeyScopedManifests(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val cryptoManager: SyncCryptoManager,
 ) {
     enum class Result { COPIED, NOT_NEEDED, FAILED }
@@ -234,7 +234,7 @@ internal class KeyScopedManifests(
         val cek = unwrapCek(source.wrappedCek.get(), contentId, retired.map { it.sharedVolumeKey })
             ?: return Result.FAILED
         val copy = FileContentManifestPayload.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             fileId = contentId,
             propertyId = source.propertyId.get(),
             chunkCount = source.chunkCount.get().toInt(),
@@ -251,11 +251,11 @@ internal class KeyScopedManifests(
     }
 
     private val stamp: ByteArray by lazy {
-        BlockPayloadEnvelope.stampOf(executionContext.schemaProvider, executionContext.context)
+        BlockPayloadEnvelope.stampOf(sessionContext.schemaProvider, sessionContext.context)
     }
 
     private val parser by lazy {
-        BinaryParser(executionContext.schemaProvider, executionContext.context.dataFactory())
+        BinaryParser(sessionContext.schemaProvider, sessionContext.context.dataFactory())
     }
 
     suspend fun fetch(store: ContentBlobStore, ref: String): ByteArray? =

@@ -6,7 +6,7 @@ import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.util.wholeFileHashOf
@@ -45,12 +45,12 @@ class ContentManifestBindingTest {
         val pathByHash = mutableMapOf<Long, String>()
 
         override fun supports(propertyId: String): Boolean = true
-        override fun write(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
-        override fun resolveExternalPath(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
+        override fun write(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
+        override fun resolveExternalPath(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
             pathByHash[targetEntityId.getDataIdHash()]
-        override fun resolveContentId(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
+        override fun resolveContentId(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
             idByHash[targetEntityId.getDataIdHash()]
-        override fun resolveContentHash(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
+        override fun resolveContentHash(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
             wholeFileHashOf(if (idByHash[targetEntityId.getDataIdHash()] == idA) bytesA else bytesB)
     }
 
@@ -77,10 +77,10 @@ class ContentManifestBindingTest {
         val repairs = mutableListOf<String>()
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             manifestApplier = FileContentManifestApplier(
                 syncManager = syncManager,
                 cryptoManager = crypto,
@@ -94,10 +94,10 @@ class ContentManifestBindingTest {
         )
 
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+            tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
             contentBlobStore = store,
             fileDatabase = uploaderFiles,
         )

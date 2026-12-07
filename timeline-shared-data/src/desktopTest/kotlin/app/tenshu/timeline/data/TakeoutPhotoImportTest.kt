@@ -73,7 +73,7 @@ class TakeoutPhotoImportTest {
             implementationFactoryOverride = { id, proxy ->
                 fileServiceProxyImplementationFactory(id = id, fileDatabase = proxy.fileDatabase)
             },
-        ).apply { executionContext.initFileService() }
+        ).apply { sessionContext.initFileService() }
     }
 
     private fun clientOf(proxy: TestProxy): TenshuClient = DefaultTenshuClient(

@@ -37,7 +37,7 @@ class LocalStreamingIntegrationTest {
     @Test
     fun localStreaming_FlowEmitsInitialState() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val env = TenshuEnvironment(
             taskExecutor = executor,
@@ -100,7 +100,7 @@ class LocalStreamingIntegrationTest {
     @Test
     fun localStreaming_NestedSubfolderFlowEmitsUpdates() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val env = TenshuEnvironment(
             taskExecutor = executor,
@@ -173,7 +173,7 @@ class LocalStreamingIntegrationTest {
     @Test
     fun localStreaming_concurrentMutations_doNotCrashFlow() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val env = TenshuEnvironment(
             taskExecutor = executor,

@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.toTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -18,11 +18,11 @@ internal class GetRemovedDevicesImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
-    ): T = DeviceRecords(executionContext, syncManager, cryptoManager).removals()
-        .toTList(executionContext.context) as T
+    ): T = DeviceRecords(sessionContext, syncManager, cryptoManager).removals()
+        .toTList(sessionContext.context) as T
 }

@@ -1,7 +1,10 @@
 package app.tenshu.drive.data
 
 import kotlinx.coroutines.test.runTest
+import org.junit.Assume.assumeTrue
+import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +25,20 @@ class DesktopFolderEnumerationTest {
         resolve("in-the-realm.jpg").writeText("x")
     }
 
+    /**
+     * ⚠ Windows lets only an elevated or Developer Mode account create a symlink. Without that the
+     * test is skipped, not failed: what it checks still runs on macOS and in CI.
+     */
+    private fun symlinkOrSkip(link: Path, target: Path) {
+        val made = try {
+            Files.createSymbolicLink(link, target)
+            true
+        } catch (_: FileSystemException) {
+            false
+        }
+        assumeTrue("this account cannot create symbolic links", made)
+    }
+
     @Test
     fun theMountOrAFolderInsideIt_isRefused() = runTest {
         val photos = mount()
@@ -34,7 +51,7 @@ class DesktopFolderEnumerationTest {
     @Test
     fun aSymlinkToTheMount_isRefused() = runTest {
         val link = root.resolve("Holiday").toPath()
-        Files.createSymbolicLink(link, mount().toPath())
+        symlinkOrSkip(link, mount().toPath())
 
         assertFailsWith<OwnDriveLocationException> {
             DesktopFilesRepositoryPlatformDelegate().listFolderEntries(link.toString())
@@ -47,8 +64,8 @@ class DesktopFolderEnumerationTest {
         java.io.File(root, "keep.jpg").writeText("x")
         val linkedDir = root.resolve("linked-dir").toPath()
         val linkedFile = root.resolve("linked.jpg").toPath()
-        Files.createSymbolicLink(linkedDir, photos.toPath())
-        Files.createSymbolicLink(linkedFile, photos.resolve("in-the-realm.jpg").toPath())
+        symlinkOrSkip(linkedDir, photos.toPath())
+        symlinkOrSkip(linkedFile, photos.resolve("in-the-realm.jpg").toPath())
 
         val paths = DesktopFilesRepositoryPlatformDelegate().listFolderEntries(root.path)
             .entries.map { it.relativePath }

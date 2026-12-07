@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.file.system.hasDotSegment
 
@@ -10,7 +10,7 @@ import org.tenshu.core.file.system.hasDotSegment
  * Refuses a write whose destination has a `.` or `..` segment. Called before the op's first
  * mutation; the ops are the guard for every caller, and the client dialogs only report it sooner.
  */
-internal fun ExecutionContext.refuseDotSegments(parameter: String, path: String) {
+internal fun SessionContext.refuseDotSegments(parameter: String, path: String) {
     if (!hasDotSegment(path)) return
     throw TenshuException(
         InvalidParameter.create(

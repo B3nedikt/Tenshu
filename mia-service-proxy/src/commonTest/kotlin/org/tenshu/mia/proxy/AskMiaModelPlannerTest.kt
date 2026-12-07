@@ -74,14 +74,14 @@ class AskMiaModelPlannerTest {
     /** IN-D3's two switches, both of which must be yes. */
     private fun TestProxy.consentToPlanning(realm: Boolean = true, device: Boolean = true) {
         val capability = InferenceCapability.QUERY_PLANNING
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = capability.realmConsent.id,
                 value = realm.toTBoolean(tContext),
             )
         )
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceSetting.create(
                 context = tContext,
                 deviceId = MIA_TEST_DEVICE,
@@ -204,7 +204,7 @@ class AskMiaModelPlannerTest {
         val backend = ScriptedBackend(answer = MiaIntent.FIND_WORKOUTS.id)
         val proxy = createMiaProxy(backgroundScope, backend).apply {
             consentToPlanning()
-            executionContext.saveData(
+            sessionContext.saveData(
                 RealmSetting.create(
                     context = tContext,
                     preferenceId = MiaSource.FITNESS.preference.id,
@@ -233,7 +233,7 @@ class AskMiaModelPlannerTest {
         val backend = ScriptedBackend(answer = MiaIntent.FIND_FILES_NAMED.id)
         val proxy = createMiaProxy(backgroundScope, backend).apply {
             consentToPlanning()
-            executionContext.saveData(
+            sessionContext.saveData(
                 RealmSetting.create(
                     context = tContext,
                     preferenceId = MiaSource.DOCUMENT_TEXT.preference.id,

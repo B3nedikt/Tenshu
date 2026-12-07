@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.arrayReferenceOrNull
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -39,7 +39,7 @@ import org.tenshu.core.schema.isSubtypeOf
  *
  * ⚠ Trashed paths are skipped: a photo the user deleted must not come back as a search result.
  */
-fun ExecutionContext.collectImagePaths(): List<String> = walkImageLibrary().paths
+fun SessionContext.collectImagePaths(): List<String> = walkImageLibrary().paths
 
 /**
  * What [walkImageLibrary] found, and **whether it saw the whole tree**.
@@ -78,7 +78,7 @@ class ImageLibraryWalk(val paths: List<String>, val complete: Boolean)
  * contract `MediaWalk.complete` encodes in `:inference-service-proxy` — a complete walk cannot be
  * built without that read — and `ImageLibraryWalkTest` pins the window it exists for.
  */
-fun ExecutionContext.walkImageLibrary(): ImageLibraryWalk {
+fun SessionContext.walkImageLibrary(): ImageLibraryWalk {
     val out = mutableListOf<String>()
     val complete = walkLibraryFiles { _, path ->
         if (fileCategoryForName(path.substringAfterLast('/')) == FileCategory.Image) out += path
@@ -100,7 +100,7 @@ fun ExecutionContext.walkImageLibrary(): ImageLibraryWalk {
  *
  * @return `false` when any part of the tree could not be read — [ImageLibraryWalk.complete].
  */
-internal fun ExecutionContext.walkLibraryFiles(visit: (file: Entity<*>, path: String) -> Unit): Boolean {
+internal fun SessionContext.walkLibraryFiles(visit: (file: Entity<*>, path: String) -> Unit): Boolean {
     val gaps = Gaps()
     val rootId = DataId.StringDataId.create(context = context, type = File.ID, keyValue = "/")
     walkLibraryFiles(rootId, gaps, visit)
@@ -111,7 +111,7 @@ private class Gaps {
     var count = 0
 }
 
-private fun ExecutionContext.walkLibraryFiles(dataId: DataId, gaps: Gaps, visit: (Entity<*>, String) -> Unit) {
+private fun SessionContext.walkLibraryFiles(dataId: DataId, gaps: Gaps, visit: (Entity<*>, String) -> Unit) {
     val data = database.getData(dataId, asEntity = true)
     if (data !is Entity<*>) {
         gaps.count++

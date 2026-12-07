@@ -12,7 +12,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.number.TInteger
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -91,7 +91,7 @@ internal class UploadFileImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -112,7 +112,7 @@ internal class UploadFileImplementation(
         val captureLngE7 = (params?.get(UploadFile.Params.CAPTURE_LNG_E7) as? TInteger)?.get()
 
         val result = uploadFile(
-            executionContext,
+            sessionContext,
             parentPath.get(),
             fileName.get(),
             data.get(),
@@ -153,7 +153,7 @@ internal class UploadFileImplementation(
      *   touched in the realm", the key of the recent-activity feed.
      */
     internal suspend fun uploadFile(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         parentPath: String,
         fileName: String,
         data: ByteArray,
@@ -172,22 +172,22 @@ internal class UploadFileImplementation(
             if (parentPathSegment.isEmpty()) "/$fileName" else "$parentPathSegment/$fileName"
 
         // Every route here, the overwrite and the platform source-file ops included.
-        executionContext.refuseDotSegments(UploadFile.Params.FILE_NAME, filePath)
+        sessionContext.refuseDotSegments(UploadFile.Params.FILE_NAME, filePath)
         // ⚠⚠ An empty name under `/` addresses the root itself, and the overwrite route writes over
         // whatever row is there: the root would become a file on every device.
-        executionContext.refuseStructuralFolder(UploadFile.Params.FILE_NAME, filePath)
+        sessionContext.refuseStructuralFolder(UploadFile.Params.FILE_NAME, filePath)
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = filePath
         )
-        val existing = executionContext.database.getData(dataId)
+        val existing = sessionContext.database.getData(dataId)
         val alreadyExisted = existing != null
         if (!replaceExisting && alreadyExisted) {
             throw TenshuException(
                 AlreadyExistsError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "File already exists at $filePath"
                 )
             )
@@ -196,7 +196,7 @@ internal class UploadFileImplementation(
         // The destination folder has to exist. Callers that build a tree create it top-down
         // first (`TenshuFilesRepository.ensureFolderChain`, the folder-upload loop); one that
         // does not would write a file into a folder with no row, which no listing could show.
-        executionContext.requireParentFolder(filePath)
+        sessionContext.requireParentFolder(filePath)
 
         val fileSize = data.size.toLong()
 
@@ -219,14 +219,14 @@ internal class UploadFileImplementation(
         // (`ensureContentOnRelay`) and re-emits under the same id when it cannot confirm. An unchanged
         // save is one way a device holding the bytes puts back content the relay lost.
         val keptContentId = if (replaceExisting && existing != null) {
-            heldContentId(executionContext, existing, filePath, contentHash, data)
+            heldContentId(sessionContext, existing, filePath, contentHash, data)
         } else {
             null
         }
         if (keptContentId != null) {
             syncBlockEmitterHolder?.fileContentEmitter
                 ?.ensureContentOnRelay(dataId, File.Data.id, filePath, keptContentId)
-            return TResult.Success.create<Data?>(context = executionContext.context, value = null)
+            return TResult.Success.create<Data?>(context = sessionContext.context, value = null)
         }
 
         // Tier-2 quota gate (ADR 0019 local-first reframe): upload is a *local*
@@ -245,9 +245,9 @@ internal class UploadFileImplementation(
         } else {
             0L
         }
-        storageCapacityHolder.ensureWithinQuota(executionContext, fileSize, releasedQueuedBytes = supersededQueuedBytes)
+        storageCapacityHolder.ensureWithinQuota(sessionContext, fileSize, releasedQueuedBytes = supersededQueuedBytes)
 
-        val lastModified = executionContext.context.clock().nowEpochMillis()
+        val lastModified = sessionContext.context.clock().nowEpochMillis()
 
         // createdAt is immutable: on a brand-new file seed it from the source
         // file's own last-modified time when known ([sourceModifiedAt] — e.g. an
@@ -257,7 +257,7 @@ internal class UploadFileImplementation(
         // path Select uses) rather than `entity.get(...)`, which returns null here.
         val createdAt: Long =
             if (existing != null) {
-                (executionContext.resolveProperty(existing, propertyRef(File.CreatedAt.id)) as? UnixInstant)
+                (sessionContext.resolveProperty(existing, propertyRef(File.CreatedAt.id)) as? UnixInstant)
                     ?.get() ?: lastModified
             } else {
                 sourceModifiedAt ?: lastModified
@@ -274,14 +274,14 @@ internal class UploadFileImplementation(
         // unrecoverable, which is the same constraint that forces `DeleteFileImplementation` to
         // collect `orphanedContent` up front.
         val supersededContentId: String? = if (replaceExisting && existing != null) {
-            (executionContext.resolveProperty(existing, propertyRef(File.ContentId.id)) as? TString)
+            (sessionContext.resolveProperty(existing, propertyRef(File.ContentId.id)) as? TString)
                 ?.get()
                 ?.takeIf { it.isNotBlank() }
         } else {
             null
         }
 
-        val bytes = data.toTByteArray(executionContext.context)
+        val bytes = data.toTByteArray(sessionContext.context)
         // ⚠⚠ Ownership of this content's emit starts HERE — before the bytes and the row are
         // written, not at the emit inside. `emitFileContentNow` re-resolves the current path and
         // row, so a deferred-content drain landing between those writes and the emit publishes
@@ -332,7 +332,7 @@ internal class UploadFileImplementation(
             // ⚠ One decode for the whole ladder where the platform wires a ladder renderer
             // ([ThumbnailClassMinter.renderStills]); rung by rung through `GetPreview` where it does not.
             val stills: List<Pair<ThumbnailClass.Still, ByteArray?>> = renderThumbnails(
-                executionContext, filePath = filePath, data = data,
+                sessionContext, filePath = filePath, data = data,
                 rungs = ThumbnailClasses.STILLS, format = GetPreview.Params.FORMAT_JPEG,
             )
             // ⚠ The motion class is minted further down, after the row and the file's own bytes have
@@ -348,8 +348,8 @@ internal class UploadFileImplementation(
             val location = captureLocation ?: metadata.location
 
             val fileEntity = Entity.create<File>(
-                context = executionContext.context,
-                composite = File.create(executionContext.context, filePath),
+                context = sessionContext.context,
+                composite = File.create(sessionContext.context, filePath),
             ) {
                 set(File.Size, fileSize)
                 set(File.LastModifiedAt, lastModified)
@@ -377,9 +377,9 @@ internal class UploadFileImplementation(
                 // ~97 % of every File row's bytes.
             }
 
-            // Single `executionContext.saveData` covers local relation membership
+            // Single `sessionContext.saveData` covers local relation membership
             // (`FileRelationMembership.kt`) + outbound sync (`SyncObserver`). The
-            // `ExecutionContext` shares the observer list across `withEvaluationScope`,
+            // `SessionContext` shares the observer list across `withEvaluationScope`,
             // so an explicit `addDataToArray` as well would produce duplicate entries.
             // ⚠⚠ NonCancellable from the row to the journal entry (`drive-synced-folders-phase2.md`
             // §4.1b). Once the row is saved it names content that only the journal will ever upload,
@@ -388,9 +388,9 @@ internal class UploadFileImplementation(
             // upload of the same file answers with AlreadyExists: the photo is skipped for ever. The
             // inline chunk upload after this block stays cancellable; the journal owns its retry.
             withContext(NonCancellable) {
-                executionContext.saveData(fileEntity)
+                sessionContext.saveData(fileEntity)
 
-                // `Notification` is `Syncable`; saving via `ExecutionContext.saveData`
+                // `Notification` is `Syncable`; saving via `SessionContext.saveData`
                 // fires `SyncObserver` (outbound block) and the notification relation
                 // membership — the same path `CreateFolder`/`DeleteFile` use. Only a *new*
                 // file is an "Added" event; an in-place overwrite (`replaceExisting`) is a
@@ -401,7 +401,7 @@ internal class UploadFileImplementation(
                 // synced row per file — see `FileAddedNotificationCoalescer`).
                 if (!alreadyExisted) {
                     FileAddedNotificationCoalescer.recordFileAdded(
-                        executionContext = executionContext,
+                        sessionContext = sessionContext,
                         path = filePath,
                         nowMillis = lastModified,
                     )
@@ -414,7 +414,7 @@ internal class UploadFileImplementation(
                 if (deviceId != null) {
                     val modification = if (alreadyExisted) {
                         ContentChangedFileModification.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             fileId = filePath,
                             timestamp = lastModified,
                             deviceId = deviceId,
@@ -426,13 +426,13 @@ internal class UploadFileImplementation(
                         )
                     } else {
                         CreatedFileModification.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             fileId = filePath,
                             timestamp = lastModified,
                             deviceId = deviceId,
                         )
                     }
-                    executionContext.saveData(modification)
+                    sessionContext.saveData(modification)
                 }
 
                 // Push the bytes through sync. The file content takes the
@@ -467,7 +467,7 @@ internal class UploadFileImplementation(
                 // intent is the bytes.
                 // ⚠ A consumer that is gone is treated as the timeout is: the row's block was not sealed by
                 // this wait, the journal below still records the intent, and the bytes still go.
-                val sealed = withTimeoutOrNull(EMIT_IDLE_BOUND_MS) { syncBlockEmitterHolder.awaitEmitIdleResult(executionContext) }
+                val sealed = withTimeoutOrNull(EMIT_IDLE_BOUND_MS) { syncBlockEmitterHolder.awaitEmitIdleResult(sessionContext) }
                 if (sealed == EmitWaitResult.ConsumerGone) {
                     println("UploadFile -> this session's emit consumer is gone; the file's row was not sealed ahead of its bytes")
                 }
@@ -530,7 +530,7 @@ internal class UploadFileImplementation(
         // the entity for the same entity-before-bytes reason as the file's own bytes.
         for ((rung, thumbnail) in stills) {
             emitThumbnailClass(
-                executionContext, dataId, contentId,
+                sessionContext, dataId, contentId,
                 propertyId = rung.property.id,
                 thumbnailClass = rung.id,
                 thumbnail = thumbnail,
@@ -554,13 +554,13 @@ internal class UploadFileImplementation(
         // in the renderer is for.
         val thumbnailMotion: ByteArray? = renderMotionThumbnail(fileName = fileName, data = data)
         emitThumbnailClass(
-            executionContext, dataId, contentId,
+            sessionContext, dataId, contentId,
             propertyId = ThumbnailClasses.MOTION.property.id,
             thumbnailClass = ThumbnailClasses.MOTION.id,
             thumbnail = thumbnailMotion,
         )
 
-        return TResult.Success.create<Data?>(context = executionContext.context, value = null)
+        return TResult.Success.create<Data?>(context = sessionContext.context, value = null)
     }
 
     /**
@@ -570,15 +570,15 @@ internal class UploadFileImplementation(
      * the same bytes at [filePath].
      */
     private fun heldContentId(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         existing: Data,
         filePath: String,
         contentHash: String,
         data: ByteArray,
     ): String? {
-        val storedHash = (executionContext.resolveProperty(existing, propertyRef(File.ContentHash.id)) as? TString)
+        val storedHash = (sessionContext.resolveProperty(existing, propertyRef(File.ContentHash.id)) as? TString)
             ?.get()
-        val storedContentId = (executionContext.resolveProperty(existing, propertyRef(File.ContentId.id)) as? TString)
+        val storedContentId = (sessionContext.resolveProperty(existing, propertyRef(File.ContentId.id)) as? TString)
             ?.get()
         val held = !storedHash.isNullOrBlank() &&
             !storedContentId.isNullOrBlank() &&
@@ -616,7 +616,7 @@ internal class UploadFileImplementation(
      * and the `GetPreview` resolver falls back to the other class or the category icon.
      */
     private suspend fun emitThumbnailClass(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         contentId: String,
         propertyId: String,
@@ -625,7 +625,7 @@ internal class UploadFileImplementation(
     ) {
         // This content id was minted by this upload (an unchanged overwrite returned before
         // reaching here), so its rungs cannot be on the relay yet — no need to ask first.
-        minter.store(executionContext, dataId, contentId, propertyId, thumbnailClass, thumbnail, freshContent = true)
+        minter.store(sessionContext, dataId, contentId, propertyId, thumbnailClass, thumbnail, freshContent = true)
     }
 
     /**
@@ -636,13 +636,13 @@ internal class UploadFileImplementation(
      * strictly best-effort: it must never fail the upload, so every non-bytes outcome is `null` here.
      */
     private suspend fun renderThumbnails(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         filePath: String,
         data: ByteArray,
         rungs: List<ThumbnailClass.Still>,
         format: String,
     ): List<Pair<ThumbnailClass.Still, ByteArray?>> =
-        rungs.zip(minter.renderStills(executionContext, filePath, data, rungs, format)) { rung, render ->
+        rungs.zip(minter.renderStills(sessionContext, filePath, data, rungs, format)) { rung, render ->
             rung to (render as? ThumbnailClassMinter.Render.Bytes)?.bytes
         }
 

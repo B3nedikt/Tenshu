@@ -30,7 +30,7 @@ import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ClientConnection
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.LocalClientConnection
@@ -325,7 +325,7 @@ private fun appIntegrationModules(
                     ?: (if (operationType == GetPreview.ID) object :
                         SyncOperationImplementation {
                         override fun <T : Data?> execute(
-                            executionContext: ExecutionContext,
+                            sessionContext: SessionContext,
                             operationContext: OperationContext?,
                             implementationFactory: OperationImplementationFactory,
                             caller: Any?,
@@ -353,7 +353,7 @@ private fun appIntegrationModules(
                                 0x82.toByte()
                             )
                             @Suppress("UNCHECKED_CAST")
-                            return executionContext.context.dataFactory().createValue(
+                            return sessionContext.context.dataFactory().createValue(
                                 TByteArray.ID,
                                 mockPreview
                             ) as T
@@ -465,7 +465,7 @@ fun startGlobalAppIntegrationKoin(
 /** Mutually bind Proxy -> Client, whichever container the graph lives in. */
 private fun KoinApplication.bindClient(clientId: String) {
     val clientRegistry: ClientRegistry = koin.get()
-    clientRegistry.getExecutionContext(clientId).init()
+    clientRegistry.getSessionContext(clientId).init()
 }
 
 /**
@@ -488,7 +488,7 @@ class AppIntegrationKoin internal constructor(
      * Cancel the proxy's per-client session scope(s) **before** dropping the container.
      *
      * Why this is not just `close()`: `initSyncService` starts long-lived background loops
-     * (`SyncScheduler`, `ScheduleDrainLoop`) on each client's `ExecutionContext.sessionScope`.
+     * (`SyncScheduler`, `ScheduleDrainLoop`) on each client's `SessionContext.sessionScope`.
      * Closing Koin drops the DI singletons but does **not** cancel those scopes, so the loops
      * keep ticking on `Dispatchers.Default`. `ScheduleDrainLoop` then resolves `DataFactory`
      * through the now-closed container (it's null), NPEs every tick, and that uncaught

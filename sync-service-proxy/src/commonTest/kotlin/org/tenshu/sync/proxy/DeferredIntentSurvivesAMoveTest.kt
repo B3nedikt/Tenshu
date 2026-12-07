@@ -10,7 +10,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.util.wholeFileHashOf
 import org.tenshu.core.entity.getDataIdHash
@@ -65,11 +65,11 @@ class DeferredIntentSurvivesAMoveTest {
         val sink = InMemoryContentBlobStore(proxy.tContext)
         var gateOpen = false
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = proxy.tContext.syncCryptoManager(),
             tombstoneRegistry = TombstoneRegistry(
-                proxy.executionContext,
+                proxy.sessionContext,
                 wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             ),
             contentBlobStore = sink,
@@ -126,11 +126,11 @@ class DeferredIntentSurvivesAMoveTest {
         val fileDatabase = InMemoryFileDatabase()
         val sink = InMemoryContentBlobStore(proxy.tContext)
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = proxy.tContext.syncCryptoManager(),
             tombstoneRegistry = TombstoneRegistry(
-                proxy.executionContext,
+                proxy.sessionContext,
                 wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             ),
             contentBlobStore = sink,
@@ -169,14 +169,14 @@ class DeferredIntentSurvivesAMoveTest {
         var beforeNextLookup: (() -> Unit)? = null
 
         override fun supports(propertyId: String): Boolean = true
-        override fun write(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
-        override fun resolveExternalPath(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
+        override fun write(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
+        override fun resolveExternalPath(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
             rows[targetEntityId.getDataIdHash()]?.path
-        override fun resolveContentId(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String): String? {
+        override fun resolveContentId(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String): String? {
             beforeNextLookup?.also { beforeNextLookup = null }?.invoke()
             return rows[targetEntityId.getDataIdHash()]?.contentId
         }
-        override fun resolveContentHash(executionContext: ExecutionContext, targetEntityId: DataId, propertyId: String) =
+        override fun resolveContentHash(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String) =
             rows[targetEntityId.getDataIdHash()]?.contentHash
     }
 
@@ -214,11 +214,11 @@ class DeferredIntentSurvivesAMoveTest {
         val sink = InMemoryContentBlobStore(proxy.tContext)
         lateinit var harness: Harness
         val observer = SyncObserver(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = proxy.tContext.syncCryptoManager(),
             tombstoneRegistry = TombstoneRegistry(
-                proxy.executionContext,
+                proxy.sessionContext,
                 wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             ),
             contentBlobStore = sink,
@@ -456,7 +456,7 @@ class DeferredIntentSurvivesAMoveTest {
                         h.retire("/photo.jpg")
                         h.row("/album/photo.jpg", contentId = "cid-photo", bytes = photo)
                         retargetPendingContentEmits(
-                            executionContext = h.proxy.executionContext,
+                            sessionContext = h.proxy.sessionContext,
                             oldDataId = h.idFor("/photo.jpg"),
                             newDataId = h.idFor("/album/photo.jpg"),
                             oldFilePath = "/photo.jpg",
@@ -502,7 +502,7 @@ class DeferredIntentSurvivesAMoveTest {
             h.retire("/photo.jpg")
             h.row("/album/photo.jpg", contentId = "cid-photo", bytes = photo)
             retargetPendingContentEmits(
-                executionContext = h.proxy.executionContext,
+                sessionContext = h.proxy.sessionContext,
                 oldDataId = h.idFor("/photo.jpg"),
                 newDataId = h.idFor("/album/photo.jpg"),
                 oldFilePath = "/photo.jpg",
@@ -594,7 +594,7 @@ class DeferredIntentSurvivesAMoveTest {
         h.retire("/photo.jpg")
         h.row("/album/photo.jpg", contentId = "cid-photo", bytes = photo)
         retargetPendingContentEmits(
-            executionContext = h.proxy.executionContext,
+            sessionContext = h.proxy.sessionContext,
             oldDataId = h.idFor("/photo.jpg"),
             newDataId = h.idFor("/album/photo.jpg"),
             oldFilePath = "/photo.jpg",
@@ -644,7 +644,7 @@ class DeferredIntentSurvivesAMoveTest {
         h.retire("/photo.jpg")
         h.row("/album/photo.jpg", contentId = "cid-photo", bytes = photo)
         retargetPendingContentEmits(
-            executionContext = h.proxy.executionContext,
+            sessionContext = h.proxy.sessionContext,
             oldDataId = h.idFor("/photo.jpg"),
             newDataId = h.idFor("/album/photo.jpg"),
             oldFilePath = "/photo.jpg",
@@ -699,7 +699,7 @@ class DeferredIntentSurvivesAMoveTest {
     )
 
     private fun journal(proxy: TestProxy): List<PendingContentEmit> {
-        return proxy.executionContext.database.getArrayData(journalRef(proxy))
+        return proxy.sessionContext.database.getArrayData(journalRef(proxy))
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
             ?: emptyList()

@@ -4,7 +4,7 @@ import kotlinx.coroutines.sync.withLock
 
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -31,7 +31,7 @@ internal class PollPendingGrantsImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -41,7 +41,7 @@ internal class PollPendingGrantsImplementation(
             realmRegistry.noteGrantPoll()
             realmRegistry.adoptStoredKeys()
             SharedRealmGrantManager(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 syncManager = syncManager,
                 cryptoManager = cryptoManager,
                 relay = relay,

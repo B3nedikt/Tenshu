@@ -67,7 +67,7 @@ class ReferencePropertyTest {
 
     // --- Fixtures ---------------------------------------------------------------
 
-    private fun setup(getData: (DataId) -> Data?): ExecutionContext {
+    private fun setup(getData: (DataId) -> Data?): SessionContext {
         val registry = createCoreTestRegistry()
         registry.registerConfig(
             tModule {
@@ -86,7 +86,7 @@ class ReferencePropertyTest {
             database = database,
             materializer = materializer,
         )
-        return ExecutionContext(
+        return SessionContext(
             context = tContext,
             database = database,
             traitResolver = tContext.traitResolver(),

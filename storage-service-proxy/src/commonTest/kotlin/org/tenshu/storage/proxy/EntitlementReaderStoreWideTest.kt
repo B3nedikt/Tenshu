@@ -25,7 +25,7 @@ class EntitlementReaderStoreWideTest {
     )
     private val provider = EntitlementStorageProvider()
     private val sessions = listOf("app.control", "app.drive").map { clientId ->
-        proxy.clientRegistry.getExecutionContext(clientId).also {
+        proxy.clientRegistry.getSessionContext(clientId).also {
             it.initEntitlementStorageReader(provider = provider, ownerId = { owner }, now = { 5_000L })
         }
     }

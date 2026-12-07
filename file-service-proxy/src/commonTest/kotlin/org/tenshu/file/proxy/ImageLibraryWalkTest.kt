@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 class ImageLibraryWalkTest {
 
     private fun serviceOf(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -55,7 +55,7 @@ class ImageLibraryWalkTest {
         service.upload("/", "top.jpg")
         service.upload("/Holiday", "nested.png")
 
-        val paths = proxy.executionContext.collectImagePaths()
+        val paths = proxy.sessionContext.collectImagePaths()
 
         assertEquals(listOf("/Holiday/nested.png", "/top.jpg"), paths.sorted())
     }
@@ -72,7 +72,7 @@ class ImageLibraryWalkTest {
         service.upload("/", "kept.jpg")
         service.upload("/Trash", "deleted.jpg")
 
-        assertEquals(listOf("/kept.jpg"), proxy.executionContext.collectImagePaths())
+        assertEquals(listOf("/kept.jpg"), proxy.sessionContext.collectImagePaths())
     }
 
     /**
@@ -87,7 +87,7 @@ class ImageLibraryWalkTest {
         service.upload("/", "clip.mp4")
         service.upload("/", "notes.pdf")
 
-        assertEquals(listOf("/photo.jpg"), proxy.executionContext.collectImagePaths())
+        assertEquals(listOf("/photo.jpg"), proxy.sessionContext.collectImagePaths())
     }
 
     /** ⚠ An empty library is an empty list, not a failure — the state of most devices on day one. */
@@ -95,7 +95,7 @@ class ImageLibraryWalkTest {
     fun anEmptyLibraryYieldsNothing() = runTest {
         val proxy = createFileProxy(backgroundScope)
 
-        assertEquals(emptyList(), proxy.executionContext.collectImagePaths())
+        assertEquals(emptyList(), proxy.sessionContext.collectImagePaths())
     }
 
     /**
@@ -112,7 +112,7 @@ class ImageLibraryWalkTest {
         service.upload("/", "notes.pdf")
         service.upload("/Trash", "deleted.jpg")
 
-        val walk = proxy.executionContext.walkImageLibrary()
+        val walk = proxy.sessionContext.walkImageLibrary()
 
         assertEquals(listOf("/photo.jpg"), walk.paths)
         assertTrue(walk.complete)
@@ -129,12 +129,12 @@ class ImageLibraryWalkTest {
         val proxy = createFileProxy(backgroundScope)
         val service = serviceOf(proxy)
         service.upload("/", "kept.jpg")
-        assertTrue(proxy.executionContext.walkImageLibrary().complete, "precondition")
+        assertTrue(proxy.sessionContext.walkImageLibrary().complete, "precondition")
 
-        proxy.executionContext.database.deleteData(
+        proxy.sessionContext.database.deleteData(
             DataId.StringDataId.create(context = proxy.tContext, type = File.ID, keyValue = "/"),
         )
-        val walk = proxy.executionContext.walkImageLibrary()
+        val walk = proxy.sessionContext.walkImageLibrary()
 
         assertEquals(emptyList(), walk.paths)
         assertFalse(walk.complete)
@@ -153,11 +153,11 @@ class ImageLibraryWalkTest {
         service.upload("/", "kept.jpg")
         service.upload("/Holiday", "not-arrived.jpg")
         // The row goes; the folder's list still references it (`deleteData` does not cascade).
-        proxy.executionContext.database.deleteData(
+        proxy.sessionContext.database.deleteData(
             DataId.StringDataId.create(context = proxy.tContext, type = File.ID, keyValue = "/Holiday/not-arrived.jpg"),
         )
 
-        val walk = proxy.executionContext.walkImageLibrary()
+        val walk = proxy.sessionContext.walkImageLibrary()
 
         assertEquals(listOf("/kept.jpg"), walk.paths)
         assertFalse(walk.complete)
@@ -180,7 +180,7 @@ class ImageLibraryWalkTest {
 
         // `MoveFileImplementation`'s first write, and nothing after it: the state a walk can meet.
         val oldParent = DataId.StringDataId.create(type = File.ID, keyValue = "/Holiday")
-        proxy.executionContext.database.removeFromArray(
+        proxy.sessionContext.database.removeFromArray(
             reference = ArrayDatabaseReference(
                 arrayId = DataId.EntityFieldDataId.create(
                     type = TList.ID,
@@ -193,13 +193,13 @@ class ImageLibraryWalkTest {
             dataId = DataId.StringDataId.create(type = File.ID, keyValue = "/Holiday/moving.jpg"),
         )
 
-        val walk = proxy.executionContext.walkImageLibrary()
+        val walk = proxy.sessionContext.walkImageLibrary()
 
         assertEquals(listOf("/still.jpg"), walk.paths)
         assertTrue(walk.complete, "the walk read no gap — which is why it cannot be the only proof")
         assertEquals(
             setOf("/Holiday/moving.jpg"),
-            proxy.executionContext.livePathsAmong(listOf("/Holiday/moving.jpg")),
+            proxy.sessionContext.livePathsAmong(listOf("/Holiday/moving.jpg")),
             "the row still exists, so a reconcile must spare it",
         )
     }

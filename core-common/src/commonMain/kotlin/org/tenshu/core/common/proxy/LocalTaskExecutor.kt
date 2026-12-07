@@ -23,14 +23,14 @@ import org.tenshu.core.core.TContext
 import org.tenshu.core.id
 
 class LocalTaskExecutor(
-    private val executionContext: ExecutionContext
+    private val sessionContext: SessionContext
 ) : CancellableLocalTaskExecutor, CancellableReadTaskExecutor {
 
     override fun execute(task: TList<Data>): TResult<Data> {
         val callstack = task.toList()
         val resultValue = try {
             evaluateCallstack(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 contextData = null,
                 callstack = callstack,
                 allowDeferring = false
@@ -56,7 +56,7 @@ class LocalTaskExecutor(
         while (true) {
             val resultValue = try {
                 evaluateCallstack(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     contextData = currentData,
                     callstack = currentStack
                 )
@@ -94,7 +94,7 @@ class LocalTaskExecutor(
      *
      * ⚠⚠ [supervisorScope], NOT `coroutineScope` — the request scope must be
      * **supervising**, exactly like the `SupervisorJob(parentJob)` its
-     * cross-process twin `ProxyGateway.call` builds. `ExecutionContext` runs an
+     * cross-process twin `ProxyGateway.call` builds. `SessionContext` runs an
      * `AsyncOperationImplementation` as `evaluationScope.async { … }`, and an
      * ordinary `async` reports its failure to its parent job *in addition to*
      * exposing it through `await()`. Under `coroutineScope` that cancelled this
@@ -116,7 +116,7 @@ class LocalTaskExecutor(
     override suspend fun executeAsyncCancellable(task: TList<Data>): TResult<Data> =
         supervisorScope {
             LocalTaskExecutor(
-                executionContext.withEvaluationScope(
+                sessionContext.withEvaluationScope(
                     scope = this,
                     runBackgroundInRequestScope = true
                 )
@@ -125,7 +125,7 @@ class LocalTaskExecutor(
 
     /**
      * TS-4: the in-process mirror of ProxyGateway threading the L2 envelope's
-     * taskId to `ExecutionContext.requestSyncLaneId` — a withTask-tagged
+     * taskId to `SessionContext.requestSyncLaneId` — a withTask-tagged
      * constituent call's saves join the task's sync lane without any wire.
      * The explicit-open gate in `SyncObserver` applies identically.
      *
@@ -136,7 +136,7 @@ class LocalTaskExecutor(
     override suspend fun executeAsyncCancellable(task: TList<Data>, taskId: String?): TResult<Data> =
         supervisorScope {
             LocalTaskExecutor(
-                executionContext.withEvaluationScope(
+                sessionContext.withEvaluationScope(
                     scope = this,
                     runBackgroundInRequestScope = true,
                     requestSyncLaneId = taskId
@@ -159,7 +159,7 @@ class LocalTaskExecutor(
             val cancellation = RequestCancellation(observed = coroutineContext[Job])
             try {
                 LocalTaskExecutor(
-                    executionContext.withEvaluationScope(
+                    sessionContext.withEvaluationScope(
                         scope = this,
                         requestCancellation = cancellation,
                     )
@@ -207,7 +207,7 @@ class LocalTaskExecutor(
      * Reject-if-silent gate (`core-schema-evolution.md` §6.5), applied ONLY at
      * this serialized-transport entry — in-process callers pass live objects,
      * which cannot positionally garble. A session with no admitted announce
-     * (§6.4, [ExecutionContext.sessionAnnouncement]) may execute exactly one
+     * (§6.4, [SessionContext.sessionAnnouncement]) may execute exactly one
      * thing: the `AnnounceSession` op itself. Everything else fails with the
      * typed [org.tenshu.core.UnannouncedSessionError] instead of risking a
      * skewed client's positional bytes mid-parse — the HR #9 cryptic
@@ -219,7 +219,7 @@ class LocalTaskExecutor(
      */
     private fun schemaSessionGate(callstack: List<Data>): TResult<Data>? {
         if (!SchemaSessionPolicy.REJECT_IF_SILENT) return null
-        if (executionContext.sessionAnnouncement.announced) return null
+        if (sessionContext.sessionAnnouncement.announced) return null
         val isAnnounce = callstack.any { it is Operation && it.id == AnnounceSession.ID }
         if (isAnnounce) return null
         return wrapException(
@@ -247,7 +247,7 @@ class LocalTaskExecutor(
         // see that interface for the measurement (732 of 1 249 events on a real device were one
         // error type that means "working as designed"). The typed failure below is unaffected: the
         // caller still receives it, this only keeps it out of the error log.
-        executionContext.errorEventRecorder?.takeIf { typedError !is ExpectedOutcome }?.let { recorder ->
+        sessionContext.errorEventRecorder?.takeIf { typedError !is ExpectedOutcome }?.let { recorder ->
             try {
                 val operationId = callstack.firstOrNull { it is Operation }?.id.orEmpty()
                 recorder.record(
@@ -280,7 +280,7 @@ class LocalTaskExecutor(
      * 1. The live context, as always. While the graph is open this is the only path taken.
      * 2. If that failed **and the context no longer resolves a [DataFactory]** (the graph is
      *    closed — never a guess about an open one), the session's own component snapshot:
-     *    [ExecutionContext.components] copied the map's entries the first time the session used
+     *    [SessionContext.components] copied the map's entries the first time the session used
      *    it, so it still holds the closed graph's schema registry and the answer the op already
      *    computed reaches its caller.
      * 3. If even that cannot build one (a session that never used its components), the call
@@ -297,19 +297,19 @@ class LocalTaskExecutor(
         build: (TContext) -> TResult<Data>,
     ): TResult<Data> {
         val liveFailure = try {
-            return build(executionContext.context)
+            return build(sessionContext.context)
         } catch (c: CancellationException) {
             throw cause ?: c
         } catch (t: Throwable) {
             t
         }
-        if (executionContext.context.components[DataFactory.COMPONENT_ID] != null) {
+        if (sessionContext.context.components[DataFactory.COMPONENT_ID] != null) {
             // An open graph: a genuine failure, surfaced as the original cause rather than the
             // red herring of whatever collaborator `create` tripped over.
             throw cause ?: liveFailure
         }
         try {
-            return build(executionContext)
+            return build(sessionContext)
         } catch (c: CancellationException) {
             throw c
         } catch (_: Throwable) {

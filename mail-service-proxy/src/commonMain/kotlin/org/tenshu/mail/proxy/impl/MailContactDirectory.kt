@@ -5,7 +5,7 @@ import org.tenshu.contact.TenshuIdentity
 import org.tenshu.core.Composite
 import org.tenshu.core.TByteArray
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.relationReference
 
 /** A contact key that mail can be sealed to and collected from. */
@@ -25,11 +25,11 @@ internal class MailContact(
  * (or before the field existed) has no mailbox address either side could derive privately, so it
  * is left out, and sending to it is refused until the two contacts handshake again.
  */
-internal class MailContactDirectory(private val executionContext: ExecutionContext) {
+internal class MailContactDirectory(private val sessionContext: SessionContext) {
 
     fun mailable(): List<MailContact> =
-        (executionContext.database.getArrayData(
-            executionContext.relationReference(ContactService.Relations.TENSHU_IDENTITIES)
+        (sessionContext.database.getArrayData(
+            sessionContext.relationReference(ContactService.Relations.TENSHU_IDENTITIES)
         )?.toList() ?: emptyList()).mapNotNull { it.toMailContact() }
 
     fun byFingerprint(fingerprint: String): MailContact? = mailable().firstOrNull { it.fingerprint == fingerprint }

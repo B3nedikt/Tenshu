@@ -435,7 +435,7 @@ class ModelsScreenTextTest {
         val scans = InferenceCapability.TEXT_IN_IMAGES
         assertEquals("Read text in scans and images", consentHeadline(scans))
         val description = featureDescription(scans)
-        for (claim in listOf("scanned PDFs", "photographed receipts", "Needs Search inside documents", "in images that show a total, such as receipts, sync", "Nothing is downloaded", "deletes the text read from scans and images")) {
+        for (claim in listOf("scanned PDFs", "photographed receipts", "Needs Search inside documents", "Each device you allow", "in images that show a total, such as receipts, sync", "Nothing is downloaded", "deletes the text read from scans and images")) {
             assertTrue(claim in description, "$claim: $description")
         }
         assertFalse("—" in description, "no em dash in public copy")

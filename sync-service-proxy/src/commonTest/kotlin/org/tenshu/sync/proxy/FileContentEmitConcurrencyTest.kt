@@ -80,10 +80,10 @@ class FileContentEmitConcurrencyTest {
     }
 
     private fun observerWith(concurrency: Int): SyncObserver = SyncObserver(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         syncManager = syncManager,
         cryptoManager = testProxy.tContext.syncCryptoManager(),
-        tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+        tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         contentBlobStore = sink,
         fileDatabase = fileDatabase,
         chunkTransferConcurrency = concurrency,
@@ -113,7 +113,7 @@ class FileContentEmitConcurrencyTest {
             isEntity = false,
             elementSchemaId = SyncBlock.ID,
         )
-        val block = testProxy.executionContext.getArrayData(ref)?.toList()
+        val block = testProxy.sessionContext.getArrayData(ref)?.toList()
             ?.filterIsInstance<SyncBlock>()?.single()
             ?: error("expected exactly one manifest block")
         val parser = BinaryParser(testProxy.tContext.schemaProvider(), testProxy.tContext.dataFactory())

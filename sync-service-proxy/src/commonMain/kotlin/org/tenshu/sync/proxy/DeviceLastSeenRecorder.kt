@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.time.HybridLogicalClock
@@ -28,7 +28,7 @@ import org.tenshu.identity.DeviceLastSeen
  * write amplification of exactly the kind that has bitten before.
  */
 internal class DeviceLastSeenRecorder(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val ownDeviceId: () -> String,
 ) {
 
@@ -71,22 +71,22 @@ internal class DeviceLastSeenRecorder(
         if (lastWritten != null && seenMs - lastWritten < GRANULARITY_MS) return
 
         val rowId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = DeviceLastSeen.ID,
             keyValue = deviceId,
         )
         // ⚠ Never move the value backwards: blocks arrive out of order (per-lane cursors drift
         // arbitrarily, `sync-lane-cursor-split.md` L1b), so an older block reaching us later must
         // not make a live device look staler than it is.
-        val recorded = (executionContext.database.getData(rowId) as? DeviceLastSeen)?.lastSeenMs?.get()
+        val recorded = (sessionContext.database.getData(rowId) as? DeviceLastSeen)?.lastSeenMs?.get()
         if (recorded != null && recorded >= seenMs) {
             written[deviceId] = recorded
             return
         }
 
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceLastSeen.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = deviceId,
                 lastSeenMs = seenMs,
             ),

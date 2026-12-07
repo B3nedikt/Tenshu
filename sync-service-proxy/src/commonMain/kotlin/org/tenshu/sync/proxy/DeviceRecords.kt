@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.util.decodeHlcStamp
 import org.tenshu.core.entity.DataId
@@ -28,7 +28,7 @@ import org.tenshu.sync.common.SyncManager
  * realm's id. Shared realms use the same verifier with their own id (RO-3).
  */
 internal class DeviceRecords(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
 ) {
@@ -49,7 +49,7 @@ internal class DeviceRecords(
     fun removals(): List<DeviceRecord> {
         val ownerId = syncManager.currentOwnerId ?: return emptyList()
         // ⚠ `Record` has identity equality, which is what maps a deciding record back to its row.
-        val rowsByRecord = executionContext.database.getArrayData(ref())?.toList().orEmpty()
+        val rowsByRecord = sessionContext.database.getArrayData(ref())?.toList().orEmpty()
             .mapNotNull { row -> toRecord(row)?.let { it to (row as DeviceRecord) } }
             .toMap()
         return DeviceRecordVerifier.decidingRecords(ownerId, rowsByRecord.keys, cryptoManager::verifyEd25519)
@@ -76,14 +76,14 @@ internal class DeviceRecords(
         val row = removals().firstOrNull { it.deviceId.get() == deviceId } ?: return false
         val authority = DeviceAccessRevocation.Authority.fromWire(row.authority.get()) ?: return false
         val stamp = decodeHlcStamp(row.authoredAt.get()) ?: return false
-        val outbox = DeviceAccessRevocationOutbox(executionContext)
+        val outbox = DeviceAccessRevocationOutbox(sessionContext)
         if (outbox.statuses().any { it.deviceId.get() == deviceId && it.authoredAt.toStamp() == stamp }) return false
         outbox.enqueue(
             ownerId = ownerId,
             deviceId = deviceId,
             authority = authority,
             authoredAt = org.tenshu.core.time.HybridLogicalClock.create(
-                executionContext.context,
+                sessionContext.context,
                 physicalTime = stamp.physicalTime,
                 logicalCounter = stamp.logicalCounter,
                 deviceId = stamp.deviceId,
@@ -101,9 +101,9 @@ internal class DeviceRecords(
         signerPublicKey: ByteArray,
         signature: ByteArray,
     ) {
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceRecord.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 kind = DeviceRecord.Kind.REMOVAL,
                 deviceId = deviceId,
                 authority = authority.wire,
@@ -123,9 +123,9 @@ internal class DeviceRecords(
     fun saveReadmission(deviceId: String, authoredAt: String, masterKeyPair: SyncCryptoManager.KeyPair) {
         val ownerId = syncManager.currentOwnerId ?: return
         val stamp = decodeHlcStamp(authoredAt) ?: return
-        executionContext.saveData(
+        sessionContext.saveData(
             DeviceRecord.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 kind = DeviceRecord.Kind.READMISSION,
                 deviceId = deviceId,
                 authority = DeviceAccessRevocation.Authority.MASTER.wire,
@@ -147,9 +147,9 @@ internal class DeviceRecords(
      */
     fun readmitSelf(masterKeyPair: SyncCryptoManager.KeyPair): (String) -> Unit = { stamp ->
         saveReadmission(syncManager.currentDeviceId, stamp, masterKeyPair)
-        executionContext.database
-            .getData(DataId.StringDataId.create(executionContext.context, Device.ID, syncManager.currentDeviceId))
-            ?.let { executionContext.saveData(it) }
+        sessionContext.database
+            .getData(DataId.StringDataId.create(sessionContext.context, Device.ID, syncManager.currentDeviceId))
+            ?.let { sessionContext.saveData(it) }
     }
 
     /**
@@ -164,10 +164,10 @@ internal class DeviceRecords(
     fun reEmitAll(): Int {
         val ownerId = syncManager.currentOwnerId ?: return 0
         var reEmitted = 0
-        for (row in executionContext.database.getArrayData(ref())?.toList().orEmpty()) {
+        for (row in sessionContext.database.getArrayData(ref())?.toList().orEmpty()) {
             val record = toRecord(row) ?: continue
             if (!DeviceRecordVerifier.isValid(ownerId, record, cryptoManager::verifyEd25519)) continue
-            executionContext.saveData(row)
+            sessionContext.saveData(row)
             reEmitted++
         }
         return reEmitted
@@ -183,13 +183,13 @@ internal class DeviceRecords(
         val ownerId = syncManager.currentOwnerId ?: return false
         val record = toRecord(incoming) ?: return false
         if (!DeviceRecordVerifier.isValid(ownerId, record, cryptoManager::verifyEd25519)) return false
-        val id = executionContext.getDataId(incoming) ?: return false
-        val stored = executionContext.database.getData(id)?.let(::toRecord) ?: return true
+        val id = sessionContext.getDataId(incoming) ?: return false
+        val stored = sessionContext.database.getData(id)?.let(::toRecord) ?: return true
         return !DeviceRecordVerifier.isValid(ownerId, stored, cryptoManager::verifyEd25519)
     }
 
     private fun records(): List<DeviceRecordVerifier.Record> =
-        executionContext.database.getArrayData(ref())?.toList().orEmpty().mapNotNull { row -> toRecord(row) }
+        sessionContext.database.getArrayData(ref())?.toList().orEmpty().mapNotNull { row -> toRecord(row) }
 
     private fun toRecord(row: Data): DeviceRecordVerifier.Record? {
         val record = row as? DeviceRecord ?: return null
@@ -211,7 +211,7 @@ internal class DeviceRecords(
         )
     }
 
-    private fun ref() = executionContext.relationReference(IdentityService.Relations.DEVICE_RECORDS)
+    private fun ref() = sessionContext.relationReference(IdentityService.Relations.DEVICE_RECORDS)
 }
 
 /**
@@ -224,7 +224,7 @@ internal class DeviceRecords(
  * last-writer-wins.
  */
 internal class DeviceRecordObserver(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val records: DeviceRecords,
 ) : DataObserver {
 
@@ -239,14 +239,14 @@ internal class DeviceRecordObserver(
         // ⭐ §5b R6d: a removal signed elsewhere is delivered from here too. ⚠ Ingested rows only — a local save is
         // this device's own removal, which `RevokeDevice` queued already.
         if (origin == WriteOrigin.SYNC_INGEST) records.oweDeliveryOf(deviceId)
-        val rowId = DataId.StringDataId.create(executionContext.context, Device.ID, deviceId)
-        executionContext.database.removeFromArray(
-            reference = executionContext.relationReference(IdentityService.Relations.DEVICES),
+        val rowId = DataId.StringDataId.create(sessionContext.context, Device.ID, deviceId)
+        sessionContext.database.removeFromArray(
+            reference = sessionContext.relationReference(IdentityService.Relations.DEVICES),
             dataId = rowId,
         )
         // ⚠ A local delete, as the tombstone path's is: this replica's view, not a new emit.
-        if (executionContext.database.getData(rowId) != null) {
-            executionContext.deleteData(rowId, origin = WriteOrigin.SYNC_INGEST)
+        if (sessionContext.database.getData(rowId) != null) {
+            sessionContext.deleteData(rowId, origin = WriteOrigin.SYNC_INGEST)
         }
     }
 

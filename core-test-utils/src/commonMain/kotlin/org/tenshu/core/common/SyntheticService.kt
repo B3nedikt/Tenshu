@@ -12,7 +12,7 @@ import org.tenshu.core.common.module.serviceDataRelation as registerServiceDataR
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.trait
 import org.tenshu.core.common.module.type
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.StringDataIdProviderImpl
 import org.tenshu.core.core.TComponent
 import org.tenshu.core.core.TContext
@@ -36,7 +36,7 @@ import org.tenshu.core.common.relation.installRelationMaintainer
  *
  * Register [syntheticServiceModule] alongside [createSyntheticTestRegistry], wire
  * [initSyntheticService] into the proxy's `initialization`, and write via
- * `executionContext.saveData(item)` — the [SyntheticServiceRelationMaintainer] folds each save
+ * `sessionContext.saveData(item)` — the [SyntheticServiceRelationMaintainer] folds each save
  * into the `items` relation exactly as a real service's maintainer does.
  */
 interface SyntheticService : Service {
@@ -127,6 +127,6 @@ val TenshuClient.syntheticService: SyntheticService
  * (mirrors `initHealthService`). `items` is declared on [SyntheticService.Schema] with an
  * `order`, so `SyntheticServiceRelationMaintainer` is gone — `core-relation-system.md` §9.2.1.
  */
-fun ExecutionContext.initSyntheticService() {
+fun SessionContext.initSyntheticService() {
     installRelationMaintainer()
 }

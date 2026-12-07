@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.util.bestEffort
 import org.tenshu.core.entity.DataId
@@ -34,7 +34,7 @@ import org.tenshu.preference.StringListAdapter
  * permanently — the trap recorded in the byte-read audit.
  */
 class OrphanedBytesSweep(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val fileDatabase: FileDatabase,
     private val deviceId: () -> String?,
     private val now: () -> Long,
@@ -55,7 +55,7 @@ class OrphanedBytesSweep(
 
     suspend fun run(): Outcome {
         val device = deviceId()?.takeIf { it.isNotBlank() } ?: return Outcome(0, 0)
-        val candidates = executionContext.readOrphanedBytesCandidates(device)
+        val candidates = sessionContext.readOrphanedBytesCandidates(device)
         if (candidates.isEmpty()) return Outcome(0, 0)
 
         val nowMs = now()
@@ -69,13 +69,13 @@ class OrphanedBytesSweep(
                 continue
             }
             val rowId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = File.ID,
                 keyValue = candidate.path,
             )
             val verdict = OrphanedBytesPolicy.verdictFor(
                 candidate = candidate,
-                rowExists = executionContext.database.getData(rowId) != null,
+                rowExists = sessionContext.database.getData(rowId) != null,
                 bytesPresent = fileDatabase.fileSize(candidate.path) != null,
                 bytesStillOwed = isOwed(candidate.path),
                 bytesLastModifiedMs = fileDatabase.lastModifiedMs(candidate.path),
@@ -98,7 +98,7 @@ class OrphanedBytesSweep(
         }
 
         if (finished.isNotEmpty()) {
-            executionContext.writeOrphanedBytesCandidates(
+            sessionContext.writeOrphanedBytesCandidates(
                 device,
                 OrphanedBytesCandidates.remove(candidates, finished),
             )
@@ -118,7 +118,7 @@ class OrphanedBytesSweep(
  * blocking sync ingest to guarantee it would cost the thing the user is waiting on.
  */
 fun orphanedBytesRecorderFactory(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     scope: CoroutineScope,
     deviceId: () -> String?,
     now: () -> Long,
@@ -126,19 +126,19 @@ fun orphanedBytesRecorderFactory(
     val device = deviceId()?.takeIf { it.isNotBlank() } ?: return@OrphanedBytesRecorder
     scope.launch {
         bestEffort("OrphanedBytesSweep -> recording an orphaned-bytes candidate") {
-            val existing = executionContext.readOrphanedBytesCandidates(device)
+            val existing = sessionContext.readOrphanedBytesCandidates(device)
             val merged = OrphanedBytesCandidates.merge(existing, listOf(path), now())
             // ⚠ Skip a no-op write: this rides a synced device row, so an unchanged list still costs
             // every peer a block — the derived-broadcast traffic shape.
             if (merged.size != existing.size) {
-                executionContext.writeOrphanedBytesCandidates(device, merged)
+                sessionContext.writeOrphanedBytesCandidates(device, merged)
             }
         }
     }
 }
 
 /** This device's orphaned-byte candidates, read straight off the store — see `ProxyDeviceSettings`. */
-internal fun ExecutionContext.readOrphanedBytesCandidates(
+internal fun SessionContext.readOrphanedBytesCandidates(
     deviceId: String,
 ): List<OrphanedBytesCandidates.Entry> {
     val stored = StringListAdapter.fromData(
@@ -147,7 +147,7 @@ internal fun ExecutionContext.readOrphanedBytesCandidates(
     return OrphanedBytesCandidates.decode(stored)
 }
 
-internal suspend fun ExecutionContext.writeOrphanedBytesCandidates(
+internal suspend fun SessionContext.writeOrphanedBytesCandidates(
     deviceId: String,
     entries: List<OrphanedBytesCandidates.Entry>,
 ) = writeDeviceSettingValue(

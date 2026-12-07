@@ -94,13 +94,13 @@ class RevokeDeviceAdmissionRevocationTest {
             admittedByDeviceId = admittedBy,
             admissionPublicKey = admissionPublicKey,
         )
-        testProxy.executionContext.saveData(device)
-        testProxy.executionContext.database.addToArray(devicesRelationRef(), device)
+        testProxy.sessionContext.saveData(device)
+        testProxy.sessionContext.database.addToArray(devicesRelationRef(), device)
     }
 
     private suspend fun revoke(deviceId: String) {
         impl().execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -283,7 +283,7 @@ class RevokeDeviceAdmissionRevocationTest {
         val announced = ByteArray(32) { (it + 77).toByte() }
         syncManager.initialize(masterPhrase)
         seedDevice("device-root", admissionPublicKey = ByteArray(0))
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             AdmissionKeyAnnouncement.create(
                 context = testProxy.tContext,
                 deviceId = "device-root",

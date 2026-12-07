@@ -47,7 +47,7 @@ class SyncNowTest {
             },
         ).apply { schemaRegistry.registerConfig(syncServiceCommonModule) }
 
-        proxy.executionContext.executeAsync<Data>(operationId = SyncNow.ID, caller = null)
+        proxy.sessionContext.executeAsync<Data>(operationId = SyncNow.ID, caller = null)
 
         assertEquals(1, forced[0], "dispatching SyncNow.ID must fire the force-drain once")
     }

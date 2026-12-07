@@ -24,7 +24,7 @@ import org.tenshu.core.toTString
  * tombstone push must carry its cascade (§10.2 G1), a tombstone that could not name its subtree.
  *
  * ⚠ Device-local and never synced: no `Syncable` trait, and it is only ever written through the
- * `Database` array API, never `ExecutionContext.saveData`. It holds wire names (HMACs), never paths.
+ * `Database` array API, never `SessionContext.saveData`. It holds wire names (HMACs), never paths.
  *
  * ⚠ A **new** composite, so no `SyncService` version moves (HR #9 bumps on a *reshape*;
  * `core-schema-evolution.md` §9.3's `UnsupportedOperationError` precedent). Its fields are positional

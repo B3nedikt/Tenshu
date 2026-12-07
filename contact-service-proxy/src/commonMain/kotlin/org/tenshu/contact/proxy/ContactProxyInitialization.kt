@@ -1,7 +1,7 @@
 package org.tenshu.contact.proxy
 
 import org.tenshu.contact.ContactService
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.relation.installRelationMaintainer
 import org.tenshu.core.id
@@ -18,7 +18,7 @@ import org.tenshu.core.id
  * (`serviceDataRelation(id, type, maintained = true)`) and served by the single generic
  * `RelationMaintainer` this installs (`core-relation-system.md` §9.2.1, R2).
  */
-fun ExecutionContext.initContactService(photoStore: () -> FileDatabase) {
+fun SessionContext.initContactService(photoStore: () -> FileDatabase) {
     installRelationMaintainer()
     // Every photo blob a row stops naming becomes a sweep candidate (`contacts-app.md` §9.10).
     // ⚠ A supplier, read at the first save: the web runtime's byte store hydrates after init.

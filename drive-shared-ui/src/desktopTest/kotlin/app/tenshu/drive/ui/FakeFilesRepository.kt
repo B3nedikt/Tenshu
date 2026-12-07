@@ -17,6 +17,7 @@ import app.tenshu.drive.data.FileModel
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.drive.data.FolderUploadSummary
 import app.tenshu.drive.data.InboundSharedRealm
+import app.tenshu.drive.data.RemoteFetchProgress
 import app.tenshu.drive.data.RepositoryResult
 import app.tenshu.drive.data.ShareLinkPayload
 import app.tenshu.ingest.backup.StorageStatusModel
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 
 /**
  * Shared test double driving `uploadFolder` via an injected [behavior] block
@@ -61,6 +63,10 @@ internal class FakeFilesRepository(
     private val remoteFileBytes: ByteArray? = null,
     // Backs [getRemoteFile] when set: the error every call returns (wins over [remoteFileBytes]).
     private val remoteFileError: RepositoryError? = null,
+    // Runs before [getRemoteFile] answers: a download that takes this long.
+    private val beforeRemoteFile: suspend () -> Unit = {},
+    // Backs [remoteFileFetchProgress]: Control's progress report for a read, empty by default (an older Control).
+    private val remoteFetchProgress: Flow<RemoteFetchProgress> = emptyFlow(),
     // Backs [openStreamingContent] (D2b): the result every call returns, or `null` → not stubbed.
     private val streamingResult: RepositoryResult<StreamingContentHandle>? = null,
     // Backs [moveFile]: the result every call returns (default success).
@@ -220,8 +226,16 @@ internal class FakeFilesRepository(
     val getRemoteFileCalls = mutableListOf<String>()
     val openStreamingCalls = mutableListOf<String>()
 
+    /** In order: `"watch <path>"` when [remoteFileFetchProgress] is collected, `"read <path>"` when [getRemoteFile] runs. */
+    val fetchEvents = mutableListOf<String>()
+
+    override fun remoteFileFetchProgress(path: String): Flow<RemoteFetchProgress> =
+        remoteFetchProgress.onStart { fetchEvents += "watch $path" }
+
     override suspend fun getRemoteFile(path: String): RepositoryResult<ByteArray> {
         getRemoteFileCalls += path
+        fetchEvents += "read $path"
+        beforeRemoteFile()
         remoteFileError?.let { return RepositoryResult.Error(it) }
         return remoteFileBytes?.let { RepositoryResult.Success(it) } ?: error("getRemoteFile not stubbed")
     }

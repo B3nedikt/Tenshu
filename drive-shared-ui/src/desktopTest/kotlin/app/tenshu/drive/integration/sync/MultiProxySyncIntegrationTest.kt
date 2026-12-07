@@ -90,7 +90,7 @@ class MultiProxySyncIntegrationTest {
             )
             syncManager1.initialize("phrase-1")
 
-            proxy1.executionContext.initSyncService(
+            proxy1.sessionContext.initSyncService(
                 syncManager = syncManager1,
                 cryptoManager = crypto1,
                 coroutineScope = device1,
@@ -122,7 +122,7 @@ class MultiProxySyncIntegrationTest {
             )
             syncManager2.initialize("phrase-1") // SAME PHRASE
 
-            proxy2.executionContext.initSyncService(
+            proxy2.sessionContext.initSyncService(
                 syncManager = syncManager2,
                 cryptoManager = crypto2,
                 coroutineScope = device2,
@@ -140,11 +140,11 @@ class MultiProxySyncIntegrationTest {
                 ),
                 properties = emptyMap(),
             )
-            proxy1.executionContext.saveData(entity)
+            proxy1.sessionContext.saveData(entity)
 
             // 4. Wait for polling and verify Device 2 receives it
             var receivedData: SyntheticTestData? = null
-            val dataId = proxy1.executionContext.getDataId(entity)!!
+            val dataId = proxy1.sessionContext.getDataId(entity)!!
 
             repeat(100) {
                 receivedData = proxy2.database.getData(dataId) as? SyntheticTestData

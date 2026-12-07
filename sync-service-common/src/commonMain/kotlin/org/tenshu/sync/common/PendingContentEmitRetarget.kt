@@ -2,7 +2,7 @@ package org.tenshu.sync.common
 
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.sync.SyncService
@@ -33,7 +33,7 @@ import org.tenshu.sync.SyncService
  * across the upgrade survives a move made after it.
  */
 fun retargetPendingContentEmits(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     oldDataId: DataId,
     newDataId: DataId,
     oldFilePath: String,
@@ -43,15 +43,15 @@ fun retargetPendingContentEmits(
     val newHash = newDataId.getDataIdHash().toString()
     if (oldHash == newHash) return
 
-    val ref = pendingContentEmitsRef(executionContext)
-    val moved = executionContext.database.getArrayData(ref)
+    val ref = pendingContentEmitsRef(sessionContext)
+    val moved = sessionContext.database.getArrayData(ref)
         ?.filterIsInstance<PendingContentEmit>()
         ?.toList()
         ?.filter { it.targetEntityId.getDataIdHash().toString() == oldHash }
         ?: return
     if (moved.isEmpty()) return
 
-    executionContext.database.transaction {
+    sessionContext.database.transaction {
         moved.forEach { entry ->
             val propertyId = entry.propertyId.get()
             val contentId = entry.contentId.get()
@@ -61,7 +61,7 @@ fun retargetPendingContentEmits(
                 PendingContentEmit.keyOf(targetEntityIdHash = newHash, propertyId = propertyId)
             }
             val retargeted = PendingContentEmit.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 emitKey = newKey,
                 targetEntityId = newDataId,
                 propertyId = propertyId,
@@ -74,24 +74,24 @@ fun retargetPendingContentEmits(
                 contentId = contentId,
             )
             val oldEntryId = DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = PendingContentEmit.ID,
                 keyValue = entry.emitKey.get(),
             )
-            executionContext.database.removeFromArray(ref, oldEntryId)
+            sessionContext.database.removeFromArray(ref, oldEntryId)
             // ⚠⚠ Delete the ROW too when the key changes, not just the membership — the same leak
             // `SyncObserver.clearDeferredContent` exists to avoid. Every counter and the drain read
             // the ARRAY, so an orphaned row reports as nothing pending and accumulates silently,
             // reading exactly like a stuck upload when inspected.
-            if (newKey != entry.emitKey.get()) executionContext.deleteData(oldEntryId)
-            executionContext.database.addToArray(ref, retargeted)
+            if (newKey != entry.emitKey.get()) sessionContext.deleteData(oldEntryId)
+            sessionContext.database.addToArray(ref, retargeted)
         }
     }
 }
 
-private fun pendingContentEmitsRef(executionContext: ExecutionContext) = ArrayDatabaseReference(
+private fun pendingContentEmitsRef(sessionContext: SessionContext) = ArrayDatabaseReference(
     arrayId = DataId.RelationDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = PendingContentEmit.ID,
         relationId = SyncService.Collections.PENDING_CONTENT_EMITS,
     ),

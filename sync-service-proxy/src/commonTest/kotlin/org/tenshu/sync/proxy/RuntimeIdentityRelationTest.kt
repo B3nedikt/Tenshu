@@ -39,9 +39,9 @@ class RuntimeIdentityRelationTest {
     fun controlLaunchedLast_doesNotTellFitThatControlHostsIt() = runTest {
         val store = InMemoryObjectStore()
         val fit = proxy(store)
-        fit.executionContext.initRuntimeIdentity(FIT, appVersion = "1.4")
+        fit.sessionContext.initRuntimeIdentity(FIT, appVersion = "1.4")
         val control = proxy(store)
-        control.executionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.0")
+        control.sessionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.0")
 
         val fitsOwn = fit.service().runtimeIdentity(FIT).first()
         assertEquals(false, fitsOwn.isControlHosted(), "Fit's own proxy hosts Fit, whoever launched last")
@@ -55,9 +55,9 @@ class RuntimeIdentityRelationTest {
     fun fitLaunchedLast_doesNotTellControlThatFitHostsIt() = runTest {
         val store = InMemoryObjectStore()
         val control = proxy(store)
-        control.executionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID)
+        control.sessionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID)
         val fit = proxy(store)
-        fit.executionContext.initRuntimeIdentity(FIT)
+        fit.sessionContext.initRuntimeIdentity(FIT)
 
         assertEquals(true, control.service().runtimeIdentity(RuntimeIdentity.CONTROL_APP_ID).first().isControlHosted())
         assertEquals(false, fit.service().runtimeIdentity(FIT).first().isControlHosted())
@@ -67,7 +67,7 @@ class RuntimeIdentityRelationTest {
     fun threeRuntimesOverOneStore_eachRowIsKeptAndEnumerable() = runTest {
         val store = InMemoryObjectStore()
         val writers = listOf(FIT, MAPS, RuntimeIdentity.CONTROL_APP_ID)
-        val proxies = writers.map { writer -> proxy(store).also { it.executionContext.initRuntimeIdentity(writer) } }
+        val proxies = writers.map { writer -> proxy(store).also { it.sessionContext.initRuntimeIdentity(writer) } }
 
         assertEquals(writers.toSet(), proxies.last().rows().map { it.key.get() }.toSet())
         writers.zip(proxies).forEach { (writer, proxy) ->
@@ -78,9 +78,9 @@ class RuntimeIdentityRelationTest {
     @Test
     fun severalWriters_theUnkeyedReadSaysUnknown_ratherThanPickingOne() = runTest {
         val store = InMemoryObjectStore()
-        proxy(store).executionContext.initRuntimeIdentity(FIT)
+        proxy(store).sessionContext.initRuntimeIdentity(FIT)
         val control = proxy(store)
-        control.executionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID)
+        control.sessionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID)
 
         assertNull(control.service().runtimeIdentity().first(), "two rows: any one could be a sibling's")
     }
@@ -92,7 +92,7 @@ class RuntimeIdentityRelationTest {
         // An Android or desktop app over Control's IPC does not know who hosts it, so it reads
         // without a key — and there is only Control's row to read.
         val control = proxy(InMemoryObjectStore())
-        control.executionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.0")
+        control.sessionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.0")
 
         val identity = control.service().runtimeIdentity().first()
         assertEquals(true, identity.isControlHosted())
@@ -102,9 +102,9 @@ class RuntimeIdentityRelationTest {
     @Test
     fun aRelaunch_replacesItsOwnRow_ratherThanAppendingASecond() = runTest {
         val store = InMemoryObjectStore()
-        proxy(store).executionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.0")
+        proxy(store).sessionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.0")
         val relaunched = proxy(store)
-        relaunched.executionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.1")
+        relaunched.sessionContext.initRuntimeIdentity(RuntimeIdentity.CONTROL_APP_ID, appVersion = "2.1")
 
         assertEquals(1, relaunched.rows().size)
         assertEquals("2.1", relaunched.service().runtimeIdentity().first()?.appVersion?.get())
@@ -114,8 +114,8 @@ class RuntimeIdentityRelationTest {
     fun noAppId_publishesNothing() = runTest {
         val proxy = proxy(InMemoryObjectStore())
 
-        proxy.executionContext.initRuntimeIdentity(appId = null)
-        proxy.executionContext.initRuntimeIdentity(appId = " ")
+        proxy.sessionContext.initRuntimeIdentity(appId = null)
+        proxy.sessionContext.initRuntimeIdentity(appId = " ")
 
         assertEquals(emptyList(), proxy.rows())
         assertNull(proxy.service().runtimeIdentity().first())
@@ -131,7 +131,7 @@ class RuntimeIdentityRelationTest {
     }
 
     private fun TestProxy.service(): SyncService {
-        val executor = LocalTaskExecutor(executionContext)
+        val executor = LocalTaskExecutor(sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = schemaRegistry,
@@ -151,7 +151,7 @@ class RuntimeIdentityRelationTest {
     )
 
     private fun TestProxy.rows(): List<RuntimeIdentity> =
-        executionContext.database.getArrayData(relation())?.mapNotNull { it as? RuntimeIdentity }?.toList().orEmpty()
+        sessionContext.database.getArrayData(relation())?.mapNotNull { it as? RuntimeIdentity }?.toList().orEmpty()
 
     private companion object {
         const val FIT = "app.tenshu.fit.ios"

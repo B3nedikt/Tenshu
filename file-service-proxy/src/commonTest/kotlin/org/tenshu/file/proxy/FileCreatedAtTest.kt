@@ -44,7 +44,7 @@ import kotlin.test.assertTrue
 class FileCreatedAtTest {
 
     private fun fileService(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -87,7 +87,7 @@ class FileCreatedAtTest {
         val sourceModified = 42L // the picked file's own last-modified, far in the past
 
         val result = UploadFileImplementation(proxy.fileDatabase).uploadFile(
-            proxy.executionContext,
+            proxy.sessionContext,
             "/",
             "old-photo.jpg",
             byteArrayOf(1, 2, 3),
@@ -145,7 +145,7 @@ class FileCreatedAtTest {
         clock.advance(7) // now = 1_007
 
         val result = UploadFileImplementation(proxy.fileDatabase).uploadFile(
-            proxy.executionContext,
+            proxy.sessionContext,
             "/",
             "b.txt",
             byteArrayOf(1),

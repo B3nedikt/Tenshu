@@ -32,5 +32,5 @@ fun createHealthProxy(
         // maintains `HealthService.Relations.WORKOUTS` on every saved `Workout`. Without it,
         // `RecordWorkout`'s `saveData` lands the entity in the DB but never in the relation,
         // so the workouts stream returns nothing.
-        it.executionContext.initHealthService()
+        it.sessionContext.initHealthService()
     }

@@ -15,7 +15,7 @@ import org.tenshu.sync.common.PushOutcome
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -84,16 +84,16 @@ class DrainSplitOnRejectionTest {
         elementSchemaId = SyncBlock.ID,
     )
 
-    private fun stub(body: (ExecutionContext) -> Unit) = object : SyncOperationImplementation {
+    private fun stub(body: (SessionContext) -> Unit) = object : SyncOperationImplementation {
         @Suppress("UNCHECKED_CAST")
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
             params: Map<String, Data>?,
         ): T {
-            body(executionContext)
+            body(sessionContext)
             return null as T
         }
     }
@@ -119,13 +119,13 @@ class DrainSplitOnRejectionTest {
         proxy.additionalImplementations[GetChanges.ID] = object : SyncOperationImplementation {
             @Suppress("UNCHECKED_CAST")
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
                 params: Map<String, Data>?,
             ): T = ChangesResponse.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 blocks = emptyList(),
                 peerTips = emptyList(),
                 nextCursor = 0L,
@@ -134,13 +134,13 @@ class DrainSplitOnRejectionTest {
         proxy.additionalImplementations[GetTombstones.ID] = object : SyncOperationImplementation {
             @Suppress("UNCHECKED_CAST")
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
                 params: Map<String, Data>?,
             ): T = TombstonesResponse.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 tombstones = emptyList(),
                 nextCursor = 0L,
             ) as T
@@ -154,7 +154,7 @@ class DrainSplitOnRejectionTest {
         )
         syncManager.initialize("mock phrase")
         syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() }?.let { deviceId ->
-            proxy.executionContext.saveData(
+            proxy.sessionContext.saveData(
                 DeviceSchemaVersion.create(
                     context = proxy.tContext,
                     deviceId = deviceId,
@@ -164,7 +164,7 @@ class DrainSplitOnRejectionTest {
             )
         }
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Stepped by hand via `drainNow`, so the loops are never started rather than started
@@ -177,7 +177,7 @@ class DrainSplitOnRejectionTest {
 
         val ownerId = requireNotNull(syncManager.currentOwnerId)
         repeat(queuedBlocks) { index ->
-            proxy.executionContext.database.addToArray(
+            proxy.sessionContext.database.addToArray(
                 blocksRef(proxy),
                 SyncBlock.create(
                     context = proxy.tContext,
@@ -189,7 +189,7 @@ class DrainSplitOnRejectionTest {
                 ),
             )
         }
-        proxy.executionContext.database.addToArray(
+        proxy.sessionContext.database.addToArray(
             tombstonesRef(proxy),
             DeleteBlock.create(
                 context = proxy.tContext,
@@ -204,7 +204,7 @@ class DrainSplitOnRejectionTest {
 
         components.scheduler.drainNow()
 
-        val queued = proxy.executionContext.database
+        val queued = proxy.sessionContext.database
             .getArrayData(tombstonesRef(proxy))?.toList()?.size ?: 0
         return tombstonePushes to queued
     }

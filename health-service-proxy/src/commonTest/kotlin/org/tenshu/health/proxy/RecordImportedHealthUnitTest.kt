@@ -41,7 +41,7 @@ class RecordImportedHealthUnitTest {
     fun batchedImportRoundTripsAllFiveKindsOverTheWire() = runTest {
         val testProxy = createHealthProxy(this)
         val client = serializingClientOf(testProxy)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val result = client.healthService.recordImportedHealth(
             workouts = listOf(
@@ -149,7 +149,7 @@ class RecordImportedHealthUnitTest {
     fun emptyListsAreValidOverTheWire() = runTest {
         val testProxy = createHealthProxy(this)
         val client = serializingClientOf(testProxy)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // Only one kind populated — the other four ride as (required) empty lists.
         val result = client.healthService.recordImportedHealth(
@@ -186,7 +186,7 @@ class RecordImportedHealthUnitTest {
     fun aStepsOnlyBatchDoesNotClobberAnEarlierRichBatch() = runTest {
         val testProxy = createHealthProxy(this)
         val client = serializingClientOf(testProxy)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         client.healthService.recordImportedHealth(
             dailyActivities = listOf(

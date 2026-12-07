@@ -28,13 +28,13 @@ class PlaceReconcilerStoreWideTest {
     @Test
     fun thePlaceReconcilerIsOneCopyOnTheProxy_builtOnTheProxyCaller() = runTest {
         val proxy = TestProxy(schemaRegistry = createPlaceTestRegistry(), coroutineScope = backgroundScope)
-        val maps = proxy.clientRegistry.getExecutionContext("app.maps").apply { initPlaceService(SemanticMergerRegistry()) }
-        val timeline = proxy.clientRegistry.getExecutionContext("app.timeline").apply { initPlaceService(SemanticMergerRegistry()) }
+        val maps = proxy.clientRegistry.getSessionContext("app.maps").apply { initPlaceService(SemanticMergerRegistry()) }
+        val timeline = proxy.clientRegistry.getSessionContext("app.timeline").apply { initPlaceService(SemanticMergerRegistry()) }
         val store = proxy.clientRegistry.proxy
 
         assertEquals(listOf("proxy"), storeWideCopiesOf(store, listOf(maps, timeline, store.caller)) { it is PlaceReconciler })
         val reconciler = store.observerRegistry.ofType<PlaceReconciler>().single()
-        assertSame(store.caller, reconciler.executionContext, "built on the installing session, it writes and launches as that app")
+        assertSame(store.caller, reconciler.sessionContext, "built on the installing session, it writes and launches as that app")
     }
 
     /**
@@ -45,7 +45,7 @@ class PlaceReconcilerStoreWideTest {
     @Test
     fun theInstallingSessionEnds_andAPlaceSavedLaterIsStillReconciled() = runTest {
         val proxy = TestProxy(schemaRegistry = createPlaceTestRegistry(), coroutineScope = backgroundScope)
-        val maps = proxy.clientRegistry.getExecutionContext("app.maps").apply { initPlaceService(SemanticMergerRegistry()) }
+        val maps = proxy.clientRegistry.getSessionContext("app.maps").apply { initPlaceService(SemanticMergerRegistry()) }
         val store = proxy.clientRegistry.proxy
         maps.sessionScope.cancel()
         runCurrent()

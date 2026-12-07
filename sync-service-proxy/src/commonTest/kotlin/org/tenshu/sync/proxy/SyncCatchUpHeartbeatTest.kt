@@ -71,7 +71,7 @@ class SyncCatchUpHeartbeatTest {
     fun theWriterBeats_everyInterval_whileCatchingUp_andNotOtherwise() = runTest {
         val proxy = proxy()
         val clock = wall()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a", clock, timing)
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a", clock, timing)
         runCurrent()
         advanceTimeBy(10 * h)
         assertNull(proxy.beat("app.a"), "idle: no heartbeat row is ever written")
@@ -159,7 +159,7 @@ class SyncCatchUpHeartbeatTest {
     @Test
     fun stop_endsTheBeat_andClearsTheRow() = runTest {
         val proxy = proxy()
-        val catchUp = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a", wall(), timing)
+        val catchUp = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a", wall(), timing)
         catchUp.raise()
 
         catchUp.stop()
@@ -174,13 +174,13 @@ class SyncCatchUpHeartbeatTest {
     @Test
     fun aRelaunch_clearsItsOwnStaleBeat_andAnOrdinaryLaunchWritesNone() = runTest {
         val proxy = proxy()
-        proxy.executionContext.initSyncCatchUp(backgroundScope.child(), "app.a", wall(), timing).raise()
+        proxy.sessionContext.initSyncCatchUp(backgroundScope.child(), "app.a", wall(), timing).raise()
         assertEquals(true, proxy.beat("app.a")?.first)
 
-        proxy.executionContext.initSyncCatchUp(backgroundScope, "app.a", wall(), timing)
+        proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.a", wall(), timing)
         assertEquals(false, proxy.beat("app.a")?.first, "its own start clears it, synchronously")
 
-        proxy.executionContext.initSyncCatchUp(backgroundScope, "app.b", wall(), timing)
+        proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.b", wall(), timing)
         assertNull(proxy.beat("app.b"), "an ordinary launch costs no heartbeat write")
     }
 
@@ -192,8 +192,8 @@ class SyncCatchUpHeartbeatTest {
         val clock = wall()
         val photosScope = backgroundScope.child()
         val controlScope = backgroundScope.child() // the process we will kill
-        proxy.executionContext.initSyncCatchUp(photosScope, "app.photos", clock, timing)
-        val control = proxy.executionContext.initSyncCatchUp(controlScope, "app.control", clock, timing)
+        proxy.sessionContext.initSyncCatchUp(photosScope, "app.photos", clock, timing)
+        val control = proxy.sessionContext.initSyncCatchUp(controlScope, "app.control", clock, timing)
         val photos = Observed(proxy.service().catchUpOnThisStore("app.photos", clock), backgroundScope)
         runCurrent()
         assertEquals(false, photos.last)
@@ -225,7 +225,7 @@ class SyncCatchUpHeartbeatTest {
     fun aSiblingThatFinishesNormally_clearsThisAppsReaderPromptly() = runTest {
         val proxy = proxy()
         val clock = wall()
-        val control = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
+        val control = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
         val photos = Observed(proxy.service().catchUpOnThisStore("app.photos", clock), backgroundScope)
         control.raise()
         runCurrent()
@@ -246,7 +246,7 @@ class SyncCatchUpHeartbeatTest {
         val (control, photos) = deafPair()
         val clock = wall()
         val controlScope = backgroundScope.child()
-        control.executionContext.initSyncCatchUp(controlScope, "app.control", clock, timing).raise()
+        control.sessionContext.initSyncCatchUp(controlScope, "app.control", clock, timing).raise()
         val seen = Observed(photos.service().catchUpOnThisStore("app.photos", clock), backgroundScope)
         runCurrent()
         assertEquals(true, seen.last, "the first read sees Control's beat")
@@ -263,7 +263,7 @@ class SyncCatchUpHeartbeatTest {
     fun onAStoreThatDoesNotHearASibling_aNormalFinishIsSeenWithinOneInterval() = runTest {
         val (control, photos) = deafPair()
         val clock = wall()
-        val writer = control.executionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
+        val writer = control.sessionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
         writer.raise()
         val seen = Observed(photos.service().catchUpOnThisStore("app.photos", clock), backgroundScope)
         runCurrent()
@@ -317,7 +317,7 @@ class SyncCatchUpHeartbeatTest {
         // a reader with no own row turns into `false` between two `true`s.
         val proxy = proxy()
         val clock = wall()
-        val control = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
+        val control = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
         val lists = mutableListOf<List<String>>()
         proxy.service().syncCatchUpHeartbeats.flow()
             .onEach { r -> lists += r.getOrNull()?.toList().orEmpty().map { it.key.get() } }
@@ -342,7 +342,7 @@ class SyncCatchUpHeartbeatTest {
         val counting = CountingObjectStore(InMemoryObjectStore())
         val proxy = proxy(counting)
         val clock = wall()
-        val control = proxy.executionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
+        val control = proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.control", clock, timing)
         control.raise()
         runCurrent()
         val before = counting.writes
@@ -377,7 +377,7 @@ class SyncCatchUpHeartbeatTest {
         val clock = wall()
         var reads = 0
         val probed = { reads++; clock() }
-        proxy.executionContext.initSyncCatchUp(backgroundScope, "app.photos", clock, timing)
+        proxy.sessionContext.initSyncCatchUp(backgroundScope, "app.photos", clock, timing)
         proxy.writeBeat("app.gone", catchingUp = true, atMillis = clock() - 10 * t) // long dead
         proxy.writeBeat("app.done", catchingUp = false, atMillis = clock())
         val photos = Observed(proxy.service().catchUpOnThisStore("app.photos", probed), backgroundScope)
@@ -419,7 +419,7 @@ class SyncCatchUpHeartbeatTest {
         val proxy = proxy()
         val clock = wall()
         val scope = backgroundScope.child()
-        proxy.executionContext.initSyncCatchUp(scope, "app.photos", clock, timing).raise()
+        proxy.sessionContext.initSyncCatchUp(scope, "app.photos", clock, timing).raise()
         scope.cancel()
         proxy.writeBeat("app.photos", catchingUp = false, atMillis = clock())
         val photos = Observed(proxy.service().catchUpOnThisStore("app.photos", clock), backgroundScope)
@@ -437,7 +437,7 @@ class SyncCatchUpHeartbeatTest {
         val proxy = proxy()
         val clock = wall()
         val scope = backgroundScope.child()
-        proxy.executionContext.initSyncCatchUp(scope, "app.control", clock, timing).raise()
+        proxy.sessionContext.initSyncCatchUp(scope, "app.control", clock, timing).raise()
         scope.cancel()
         advanceTimeBy(t + 1)
 
@@ -464,7 +464,7 @@ class SyncCatchUpHeartbeatTest {
         val before = f.pendingBlocks()
 
         advanceTimeBy(20 * h) // twenty beats
-        f.proxy.executionContext.saveData(
+        f.proxy.sessionContext.saveData(
             SyncCatchUpHeartbeat.create(f.proxy.tContext, "app.direct", catchingUp = true, beatAtMillis = 1),
         )
         runCurrent()
@@ -477,7 +477,7 @@ class SyncCatchUpHeartbeatTest {
             composite = SyntheticTestData.Factory.create(f.proxy.tContext, name = "x.txt", value = 1L),
             properties = emptyMap(),
         )
-        f.proxy.executionContext.saveData(entity, WriteOrigin.USER)
+        f.proxy.sessionContext.saveData(entity, WriteOrigin.USER)
         runCurrent()
         assertTrue(f.pendingBlocks().size > before.size, "a Syncable save does queue a block here")
         f.scheduler.stop()
@@ -534,7 +534,7 @@ class SyncCatchUpHeartbeatTest {
     }
 
     private fun TestProxy.service(): SyncService {
-        val executor = LocalTaskExecutor(executionContext)
+        val executor = LocalTaskExecutor(sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = schemaRegistry,
@@ -543,7 +543,7 @@ class SyncCatchUpHeartbeatTest {
         ).getService(SyncService.ID)
     }
 
-    private fun CatchUpFixture.pendingBlocks(): List<String> = proxy.executionContext.database.getArrayData(
+    private fun CatchUpFixture.pendingBlocks(): List<String> = proxy.sessionContext.database.getArrayData(
         ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = proxy.tContext,
@@ -568,7 +568,7 @@ private fun heartbeatRef(proxy: TestProxy) = ArrayDatabaseReference(
 
 /** [writer]'s heartbeat row as a reader of the relation would get it: `catchingUp to beatAt`. */
 internal fun TestProxy.beat(writer: String): Pair<Boolean, Long>? =
-    executionContext.database.getArrayData(heartbeatRef(this))
+    sessionContext.database.getArrayData(heartbeatRef(this))
         ?.mapNotNull { it as? SyncCatchUpHeartbeat }
         ?.firstOrNull { it.key.get() == writer }
         ?.let { it.catchingUp.get() to it.beatAtMillis.get() }
@@ -578,8 +578,8 @@ internal fun TestProxy.writeBeat(writer: String, catchingUp: Boolean, atMillis: 
     val ref = heartbeatRef(this)
     val id = DataId.StringDataId.create(context = tContext, type = SyncCatchUpHeartbeat.ID, keyValue = writer)
     val row = SyncCatchUpHeartbeat.create(tContext, writer, catchingUp, atMillis)
-    executionContext.database.transaction {
-        executionContext.database.removeFromArray(ref, id)
-        executionContext.database.addToArray(ref, row)
+    sessionContext.database.transaction {
+        sessionContext.database.removeFromArray(ref, id)
+        sessionContext.database.addToArray(ref, row)
     }
 }

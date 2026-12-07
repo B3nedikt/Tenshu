@@ -70,7 +70,7 @@ class ManifestSubstitutionSystemTest {
             system.advanceUntil(timeout = 20.seconds) {
                 manifestRefs(system, owner).size == 2 &&
                     listOf("/a.bin", "/b.bin").all {
-                        joiner.executionContext.database.getData(
+                        joiner.sessionContext.database.getData(
                             DataId.StringDataId.create(type = File.ID, keyValue = it),
                         ) != null
                     }
@@ -227,8 +227,8 @@ class ManifestSubstitutionSystemTest {
 
     /** Every byte a stream of [entity] yields, or null when none opens. */
     private suspend fun stream(joiner: TestClient, entity: DataId, propertyId: String): ByteArray? {
-        val resolver = joiner.executionContext.context.onDemandResolution()!!
-        val opening = resolver.openContentStream(joiner.executionContext, entity, propertyId) ?: return null
+        val resolver = joiner.sessionContext.context.onDemandResolution()!!
+        val opening = resolver.openContentStream(joiner.sessionContext, entity, propertyId) ?: return null
         try {
             return resolver.readContentRange(opening.handle, 0, opening.totalSize.toInt())
         } finally {

@@ -55,10 +55,10 @@ class AskMiaCreateEventTest {
             .events.getAll().getOrNull()?.toList().orEmpty().filterIsInstance<Event>()
 
     private fun TestProxy.seedCalendar(id: String = "cal-1", name: String = "Personal") {
-        executionContext.saveData(
+        sessionContext.saveData(
             Calendar.create(context = tContext, calendarId = id, name = name, colorArgb = 0)
         )
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = CalendarPreferences.DefaultCalendarId.id,
@@ -69,7 +69,7 @@ class AskMiaCreateEventTest {
 
     /** The calendar grant: since 2026-11-19 the only switch a calendar write needs (MQ-D6). */
     private fun TestProxy.grantCalendar(granted: Boolean) {
-        executionContext.saveData(
+        sessionContext.saveData(
             RealmSetting.create(
                 context = tContext,
                 preferenceId = MiaSource.CALENDAR.preference.id,
@@ -87,7 +87,7 @@ class AskMiaCreateEventTest {
     fun theCalendarGrantAloneOffersTheCard_evenOverAnOldWriteRow() = runTest {
         val proxy = createMiaProxy(backgroundScope)
         proxy.seedCalendar()
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             RealmSetting.create(
                 context = proxy.tContext,
                 preferenceId = "mia.grant.calendar.write",

@@ -42,7 +42,7 @@ class DataIdMigratorWireNameTest {
             .getDataIdHash().toString()
         val emitter = OverloadRecordingEmitter()
 
-        DataIdMigrator(testProxy.executionContext, emitter).migrate(oldDataId, newHash, File.ID)
+        DataIdMigrator(testProxy.sessionContext, emitter).migrate(oldDataId, newHash, File.ID)
 
         assertEquals(1, emitter.byId.size, "exactly one old-key tombstone")
         assertEquals(
@@ -58,7 +58,7 @@ class DataIdMigratorWireNameTest {
     }
 
     private suspend fun TestProxy.upload(path: String) {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(

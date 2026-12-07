@@ -25,7 +25,7 @@ class CreateFolderOperationTest {
         val testProxy = createFileProxy(backgroundScope)
         val path = "/myfolder"
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(
@@ -43,7 +43,7 @@ class CreateFolderOperationTest {
             ),
             isEntity = false
         )
-        val filesList = testProxy.executionContext.getArrayData(ref)!!.toList()
+        val filesList = testProxy.sessionContext.getArrayData(ref)!!.toList()
 
         assertEquals(1, filesList.size, "Folder should be in the root files list")
         val savedData = filesList[0]
@@ -64,7 +64,7 @@ class CreateFolderOperationTest {
         val path = "/myfolder"
 
         // 1. Create first time
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(
@@ -73,10 +73,10 @@ class CreateFolderOperationTest {
         )
 
         // 2. Create second time — Phase 3 of `docs/proposals/core-error-channel.md`:
-        // impls throw typed `TenshuException`; in-process `executionContext.executeAsync`
+        // impls throw typed `TenshuException`; in-process `sessionContext.executeAsync`
         // does not catch (the catch-all is at `LocalTaskExecutor`, on the wire path).
         val ex = kotlin.test.assertFailsWith<org.tenshu.core.TenshuException> {
-            testProxy.executionContext.executeAsync<Data>(
+            testProxy.sessionContext.executeAsync<Data>(
                 operationId = CreateFolder.ID,
                 caller = null,
                 params = mapOf(

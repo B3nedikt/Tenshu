@@ -20,12 +20,12 @@ class NotificationUuidUniquenessTest {
     fun `two notifications fired in the same ms have different uuids`() = runTest {
         val testProxy = createFileProxy(backgroundScope)
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/a".toTString())
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/b".toTString())
@@ -40,7 +40,7 @@ class NotificationUuidUniquenessTest {
             isEntity = false,
             elementSchemaId = Notification.ID
         )
-        val notifications = testProxy.executionContext.getArrayData(notificationsRef)
+        val notifications = testProxy.sessionContext.getArrayData(notificationsRef)
             ?.toList()
             ?.filterIsInstance<FolderAddedNotification>()
             ?: emptyList()

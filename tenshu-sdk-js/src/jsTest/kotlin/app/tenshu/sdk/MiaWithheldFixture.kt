@@ -36,7 +36,7 @@ internal object MiaWithheldFixture {
     private fun word(n: Int = 8) = (1..n).map { ('a'..'z').random() }.joinToString("")
 
     fun seed(): Seeded {
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         val device = word()
         val routine = word()
         ec.saveData(

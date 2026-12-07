@@ -90,8 +90,8 @@ class StreamRetryConnectivityTest {
 
         // ...and the recovered subscription is live, not a one-shot.
         val before = ticks.value
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1)
         )
         await(ticks) { it > before }
     }
@@ -149,7 +149,7 @@ class StreamRetryConnectivityTest {
                 extraConfigs = listOf(syntheticServiceModule)
             )
         },
-        initialization = { initSyntheticService() },
+        processInitialization = { initSyntheticService() },
     )
 
     private companion object {

@@ -6,7 +6,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.security.BouncyCastleEd25519Backend
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
@@ -94,9 +94,9 @@ class EntitlementEnforcementSystemTest {
             signature = ByteArray(0),
         )
         val signature = ed25519.sign(EntitlementSignature.DEV_SEED, unsigned.message())
-        client.executionContext.saveData(
+        client.sessionContext.saveData(
             Entitlement.create(
-                context = client.executionContext.context,
+                context = client.sessionContext.context,
                 ownerId = unsigned.ownerId,
                 publisherId = unsigned.publisherId,
                 productId = unsigned.productId,
@@ -225,11 +225,11 @@ class EntitlementEnforcementSystemTest {
             assertTrue(created is TResult.Success, "joiner createFolder should succeed; got $created")
 
             system.advanceUntil(timeout = 30.seconds) {
-                host.executionContext.rootFilePaths().contains(joinerPath)
+                host.sessionContext.rootFilePaths().contains(joinerPath)
             }
 
             assertTrue(
-                host.executionContext.rootFilePaths().contains(joinerPath),
+                host.sessionContext.rootFilePaths().contains(joinerPath),
                 "the host must see the joiner's folder — which is only possible if the joiner's " +
                     "own gated push was accepted, i.e. it presented the signed record it received " +
                     "by sync as X-Entitlement-Proof (a session-less device has no other credential)"
@@ -245,7 +245,7 @@ class EntitlementEnforcementSystemTest {
      * this device's local DB", not "what the SDK returned over the wire". (Private per test class,
      * matching the existing SystemTests; the duplication is pre-existing and tracked separately.)
      */
-    private fun ExecutionContext.rootFilePaths(): Set<String> =
+    private fun SessionContext.rootFilePaths(): Set<String> =
         rootFiles().map { entry ->
             when (entry) {
                 is Entity<*> -> entry.getFieldValue<TString>(File.Field.PATH).get()
@@ -254,7 +254,7 @@ class EntitlementEnforcementSystemTest {
             }
         }.toSet()
 
-    private fun ExecutionContext.rootFiles(): List<org.tenshu.core.Data> {
+    private fun SessionContext.rootFiles(): List<org.tenshu.core.Data> {
         val rootId = DataId.StringDataId.create(type = File.ID, keyValue = "/")
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(

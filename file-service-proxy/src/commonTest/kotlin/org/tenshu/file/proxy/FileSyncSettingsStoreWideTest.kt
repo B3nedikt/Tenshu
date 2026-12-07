@@ -7,7 +7,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.storeWideCopiesOf
 import org.tenshu.core.entity.DataId
@@ -32,8 +32,8 @@ import kotlin.test.assertEquals
 class FileSyncSettingsStoreWideTest {
 
     private val proxy = TestProxy(schemaRegistry = createFileTestRegistry())
-    private val drive = proxy.clientRegistry.getExecutionContext("app.drive").apply { initFileService() }
-    private val photos = proxy.clientRegistry.getExecutionContext("app.photos").apply { initFileService() }
+    private val drive = proxy.clientRegistry.getSessionContext("app.drive").apply { initFileService() }
+    private val photos = proxy.clientRegistry.getSessionContext("app.photos").apply { initFileService() }
     private val store = proxy.clientRegistry.proxy
 
     @Test
@@ -59,7 +59,7 @@ class FileSyncSettingsStoreWideTest {
         assertEquals(listOf("laptop", "phone", "tablet"), devicesWithASetting())
     }
 
-    private fun ExecutionContext.writeDefaultPolicy(
+    private fun SessionContext.writeDefaultPolicy(
         deviceId: String,
         policy: SyncPolicy,
         origin: WriteOrigin = WriteOrigin.USER,

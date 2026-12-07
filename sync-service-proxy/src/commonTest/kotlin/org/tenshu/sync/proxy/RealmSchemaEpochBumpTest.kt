@@ -172,10 +172,10 @@ class RealmSchemaEpochBumpTest {
 
         /** Queued blocks for the personal realm, or [realmId]'s shared queue. */
         fun pendingBlocks(realmId: String? = null): Int =
-            proxy.executionContext.database.getArrayData(pendingRef(realmId))?.toList()?.size ?: 0
+            proxy.sessionContext.database.getArrayData(pendingRef(realmId))?.toList()?.size ?: 0
 
         /** The personal realm's epoch row, or [realmId]'s. */
-        fun epoch(realmId: String? = null): RealmSchemaEpoch? = proxy.executionContext.database.getData(
+        fun epoch(realmId: String? = null): RealmSchemaEpoch? = proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = proxy.tContext,
                 type = RealmSchemaEpoch.ID,
@@ -184,7 +184,7 @@ class RealmSchemaEpochBumpTest {
         ) as? RealmSchemaEpoch
 
         suspend fun save(data: Data, origin: WriteOrigin = WriteOrigin.USER) {
-            proxy.executionContext.saveData(data, origin)
+            proxy.sessionContext.saveData(data, origin)
             // Two drains: the write's own emit, then the epoch row's re-entrant
             // save (it is Syncable, so it comes back through the same channel).
             observer.awaitEmitIdle()
@@ -227,8 +227,8 @@ class RealmSchemaEpochBumpTest {
             }
         }
 
-        val observer = SyncObserver(executionContext, syncManager, crypto, realmRegistry = registry)
-        executionContext.proxy.observerRegistry.add(observer)
+        val observer = SyncObserver(sessionContext, syncManager, crypto, realmRegistry = registry)
+        sessionContext.proxy.observerRegistry.add(observer)
         return Fixture(this, observer)
     }
 
@@ -349,7 +349,7 @@ class RealmSchemaEpochBumpTest {
         val f = TestProxy(createSyntheticTestRegistry(), coroutineScope = this).fixture()
 
         // A row already exists, recorded at a LOWER core than this build's.
-        f.proxy.executionContext.database.saveData(
+        f.proxy.sessionContext.database.saveData(
             RealmSchemaEpoch.create(
                 context = f.proxy.tContext,
                 versions = VersionVector.create(

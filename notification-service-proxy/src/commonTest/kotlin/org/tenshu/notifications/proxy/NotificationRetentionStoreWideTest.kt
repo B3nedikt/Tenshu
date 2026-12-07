@@ -5,7 +5,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.storeWideCopiesOf
 import org.tenshu.core.notifications.AppRegisteredNotification
@@ -28,7 +28,7 @@ class NotificationRetentionStoreWideTest {
         val store = proxy.clientRegistry.proxy
         assertEquals(
             listOf("proxy"),
-            storeWideCopiesOf(store, listOf(proxy.executionContext, control, drive, store.caller)) {
+            storeWideCopiesOf(store, listOf(proxy.sessionContext, control, drive, store.caller)) {
                 it is NotificationRetention
             },
         )
@@ -49,14 +49,14 @@ class NotificationRetentionStoreWideTest {
         assertEquals(NotificationRetention.RETAIN_ROWS, notices(caller).size)
     }
 
-    private fun kotlinx.coroutines.test.TestScope.twoSessions(proxy: TestProxy): Pair<ExecutionContext, ExecutionContext> {
-        fun session(clientId: String) = proxy.clientRegistry.getExecutionContext(clientId).also {
+    private fun kotlinx.coroutines.test.TestScope.twoSessions(proxy: TestProxy): Pair<SessionContext, SessionContext> {
+        fun session(clientId: String) = proxy.clientRegistry.getSessionContext(clientId).also {
             it.initNotificationService(tombstoneEmitterHolder = null, retentionScope = backgroundScope)
         }
         return session("control") to session("drive")
     }
 
-    private fun notices(context: ExecutionContext): List<Notification> =
+    private fun notices(context: SessionContext): List<Notification> =
         context.getArrayData(context.relationReference(NotificationService.Relations.NOTIFICATIONS))
             ?.toList().orEmpty().filterIsInstance<Notification>()
 }

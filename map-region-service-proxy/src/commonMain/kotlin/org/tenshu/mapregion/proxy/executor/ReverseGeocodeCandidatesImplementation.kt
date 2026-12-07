@@ -1,7 +1,7 @@
 package org.tenshu.mapregion.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -24,7 +24,7 @@ internal class ReverseGeocodeCandidatesImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -33,6 +33,6 @@ internal class ReverseGeocodeCandidatesImplementation(
         val latE7: TInteger = params.read(ReverseGeocodeCandidates.Params.LAT_E7)
         val lngE7: TInteger = params.read(ReverseGeocodeCandidates.Params.LNG_E7)
         val labels = geocoder?.candidates(latE7.get() / 1e7, lngE7.get() / 1e7).orEmpty()
-        return labels.joinToString(ReverseGeocodeCandidates.DELIMITER).toTString(executionContext.context) as T
+        return labels.joinToString(ReverseGeocodeCandidates.DELIMITER).toTString(sessionContext.context) as T
     }
 }

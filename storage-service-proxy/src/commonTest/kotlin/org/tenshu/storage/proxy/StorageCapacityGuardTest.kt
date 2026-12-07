@@ -1,7 +1,7 @@
 package org.tenshu.storage.proxy
 
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.storage.InsufficientStorageError
 import org.tenshu.storage.NoStorageError
 import org.tenshu.storage.test.FakeStorageProvider
@@ -18,17 +18,17 @@ import kotlin.test.assertTrue
  */
 class StorageCapacityGuardTest {
 
-    private fun executionContext(): ExecutionContext =
-        createStorageProxy(FakeStorageProvider()).executionContext
+    private fun sessionContext(): SessionContext =
+        createStorageProxy(FakeStorageProvider()).sessionContext
 
     @Test
     fun nullHolder_isNoOp() {
-        (null as StorageCapacityHolder?).ensureCapacity(executionContext(), requiredBytes = 100L)
+        (null as StorageCapacityHolder?).ensureCapacity(sessionContext(), requiredBytes = 100L)
     }
 
     @Test
     fun unknownFigures_isNoOp() {
-        StorageCapacityHolder().ensureCapacity(executionContext(), requiredBytes = 100L)
+        StorageCapacityHolder().ensureCapacity(sessionContext(), requiredBytes = 100L)
     }
 
     @Test
@@ -37,7 +37,7 @@ class StorageCapacityGuardTest {
             figures = StorageFigures(hasStorage = false, usedBytes = 0L, limitBytes = 0L)
         }
         val ex = assertFailsWith<TenshuException> {
-            holder.ensureCapacity(executionContext(), requiredBytes = 0L)
+            holder.ensureCapacity(sessionContext(), requiredBytes = 0L)
         }
         assertTrue(ex.error is NoStorageError)
     }
@@ -48,7 +48,7 @@ class StorageCapacityGuardTest {
             figures = StorageFigures(hasStorage = true, usedBytes = 900L, limitBytes = 1_000L)
         }
         val ex = assertFailsWith<TenshuException> {
-            holder.ensureCapacity(executionContext(), requiredBytes = 200L)
+            holder.ensureCapacity(sessionContext(), requiredBytes = 200L)
         }
         val error = ex.error
         assertTrue(error is InsufficientStorageError)
@@ -61,7 +61,7 @@ class StorageCapacityGuardTest {
         val holder = StorageCapacityHolder().apply {
             figures = StorageFigures(hasStorage = true, usedBytes = 10L, limitBytes = 1_000L)
         }
-        holder.ensureCapacity(executionContext(), requiredBytes = 100L)
+        holder.ensureCapacity(sessionContext(), requiredBytes = 100L)
     }
 
     @Test
@@ -69,9 +69,9 @@ class StorageCapacityGuardTest {
         val holder = StorageCapacityHolder().apply {
             figures = StorageFigures(hasStorage = true, usedBytes = 0L, limitBytes = 1_000L)
         }
-        holder.ensureCapacity(executionContext(), requiredBytes = 1_000L) // used+req == limit ⇒ ok
+        holder.ensureCapacity(sessionContext(), requiredBytes = 1_000L) // used+req == limit ⇒ ok
         assertFailsWith<TenshuException> {
-            holder.ensureCapacity(executionContext(), requiredBytes = 1_001L)
+            holder.ensureCapacity(sessionContext(), requiredBytes = 1_001L)
         }
     }
 
@@ -84,13 +84,13 @@ class StorageCapacityGuardTest {
         val holder = StorageCapacityHolder().apply {
             figures = StorageFigures(hasStorage = false, usedBytes = 0L, limitBytes = 0L)
         }
-        holder.ensureWithinQuota(executionContext(), requiredBytes = 5_000L)
+        holder.ensureWithinQuota(sessionContext(), requiredBytes = 5_000L)
     }
 
     @Test
     fun withinQuota_unknownOrNull_isNoOp() {
-        (null as StorageCapacityHolder?).ensureWithinQuota(executionContext(), requiredBytes = 100L)
-        StorageCapacityHolder().ensureWithinQuota(executionContext(), requiredBytes = 100L)
+        (null as StorageCapacityHolder?).ensureWithinQuota(sessionContext(), requiredBytes = 100L)
+        StorageCapacityHolder().ensureWithinQuota(sessionContext(), requiredBytes = 100L)
     }
 
     @Test
@@ -99,7 +99,7 @@ class StorageCapacityGuardTest {
             figures = StorageFigures(hasStorage = true, usedBytes = 900L, limitBytes = 1_000L)
         }
         val ex = assertFailsWith<TenshuException> {
-            holder.ensureWithinQuota(executionContext(), requiredBytes = 200L)
+            holder.ensureWithinQuota(sessionContext(), requiredBytes = 200L)
         }
         val error = ex.error
         assertTrue(error is InsufficientStorageError)
@@ -112,7 +112,7 @@ class StorageCapacityGuardTest {
         val holder = StorageCapacityHolder().apply {
             figures = StorageFigures(hasStorage = true, usedBytes = 10L, limitBytes = 1_000L)
         }
-        holder.ensureWithinQuota(executionContext(), requiredBytes = 100L)
+        holder.ensureWithinQuota(sessionContext(), requiredBytes = 100L)
     }
 
     @Test
@@ -127,7 +127,7 @@ class StorageCapacityGuardTest {
             relayRejected = true
         }
         val ex = assertFailsWith<TenshuException> {
-            holder.ensureWithinQuota(executionContext(), requiredBytes = 100L)
+            holder.ensureWithinQuota(sessionContext(), requiredBytes = 100L)
         }
         assertTrue(ex.error is InsufficientStorageError)
     }
@@ -143,7 +143,7 @@ class StorageCapacityGuardTest {
         }
         val ex = assertFailsWith<TenshuException> {
             // 800 bytes of raw headroom would take this; 200 bytes of *real* headroom will not.
-            holder.ensureWithinQuota(executionContext(), requiredBytes = 500L)
+            holder.ensureWithinQuota(sessionContext(), requiredBytes = 500L)
         }
         val error = ex.error
         assertTrue(error is InsufficientStorageError)
@@ -163,7 +163,7 @@ class StorageCapacityGuardTest {
             figures = StorageFigures(hasStorage = true, usedBytes = 200L, limitBytes = 1_000L)
             queuedContentBytes = 100L
         }
-        holder.ensureWithinQuota(executionContext(), requiredBytes = 500L)
+        holder.ensureWithinQuota(sessionContext(), requiredBytes = 500L)
     }
 
     @Test
@@ -174,7 +174,7 @@ class StorageCapacityGuardTest {
             figures = StorageFigures(hasStorage = false, usedBytes = 0L, limitBytes = 0L)
             queuedContentBytes = 10_000L
         }
-        holder.ensureWithinQuota(executionContext(), requiredBytes = 5_000L)
+        holder.ensureWithinQuota(sessionContext(), requiredBytes = 5_000L)
     }
 
     @Test
@@ -186,7 +186,7 @@ class StorageCapacityGuardTest {
             figures = StorageFigures(hasStorage = false, usedBytes = 0L, limitBytes = 0L)
             relayRejected = true
         }
-        holder.ensureWithinQuota(executionContext(), requiredBytes = 5_000L)
+        holder.ensureWithinQuota(sessionContext(), requiredBytes = 5_000L)
     }
 
     @Test
@@ -197,9 +197,9 @@ class StorageCapacityGuardTest {
             figures = StorageFigures(hasStorage = true, usedBytes = 900L, limitBytes = 1_000L)
             queuedContentBytes = 10L
         }
-        holder.ensureWithinQuota(executionContext(), requiredBytes = 100L, releasedQueuedBytes = 10L)
+        holder.ensureWithinQuota(sessionContext(), requiredBytes = 100L, releasedQueuedBytes = 10L)
         val ex = assertFailsWith<TenshuException> {
-            holder.ensureWithinQuota(executionContext(), requiredBytes = 101L, releasedQueuedBytes = 500L)
+            holder.ensureWithinQuota(sessionContext(), requiredBytes = 101L, releasedQueuedBytes = 500L)
         }
         assertEquals(100L, ((ex.error as InsufficientStorageError).availableBytes.get()), "limit - used, and no further")
     }

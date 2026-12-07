@@ -75,7 +75,7 @@ class ContentPlaneWiringTest {
             "Mode-B's per-realm content store must still resolve",
         )
         // ⚠⚠ Deliberately NOT asserted here: that the personal `SyncProcessor` is published
-        // into `syncProcessorHolder`. Reaching it needs `JsRuntime.executionContext`, because
+        // into `syncProcessorHolder`. Reaching it needs `JsRuntime.sessionContext`, because
         // plugin `initialize` runs inside `ClientRegistry`'s initialization hook rather than
         // under `awaitReady()` — and materialising that from THIS class breaks eight tests in
         // four other suites. The singleton runtime lets the first class to touch it fix the

@@ -6,7 +6,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.entity.DataId
@@ -80,7 +80,7 @@ private const val USAGE_FIRST_RETRIES = 5
  * session and by the backstop. A race costs one redundant derivation or fetch, or a figure one poll
  * stale; it was already reached from one app's several request threads and its backstop.
  */
-fun ExecutionContext.initEntitlementStorageReader(
+fun SessionContext.initEntitlementStorageReader(
     provider: EntitlementStorageProvider,
     ownerId: () -> String?,
     now: () -> Long,

@@ -38,7 +38,7 @@ class VisitTimeCorroborationTest {
         // Departed at t0+30min, the next dwell confirmed five minutes later one cell over.
         recordVisit(proxy, shop, t0 + halfHourSec * 1_000 + 300_000)
 
-        assertEquals(true, VisitTimeCorroboration(proxy.executionContext).sameVenue(a(cafe), a(shop)))
+        assertEquals(true, VisitTimeCorroboration(proxy.sessionContext).sameVenue(a(cafe), a(shop)))
     }
 
     @Test
@@ -48,7 +48,7 @@ class VisitTimeCorroborationTest {
         recordVisit(proxy, cafe, t0)
         recordVisit(proxy, shop, t0 + 600_000)
 
-        assertEquals(true, VisitTimeCorroboration(proxy.executionContext).sameVenue(a(cafe), a(shop)))
+        assertEquals(true, VisitTimeCorroboration(proxy.sessionContext).sameVenue(a(cafe), a(shop)))
     }
 
     @Test
@@ -59,7 +59,7 @@ class VisitTimeCorroborationTest {
         recordVisit(proxy, shop, t0 + 86_400_000L)
         recordVisit(proxy, shop, t0 + 3 * 86_400_000L)
 
-        assertEquals(false, VisitTimeCorroboration(proxy.executionContext).sameVenue(a(cafe), a(shop)))
+        assertEquals(false, VisitTimeCorroboration(proxy.sessionContext).sameVenue(a(cafe), a(shop)))
     }
 
     @Test
@@ -69,7 +69,7 @@ class VisitTimeCorroborationTest {
         val proxy = stackProxy(this)
         recordVisit(proxy, cafe, t0)
 
-        assertNull(VisitTimeCorroboration(proxy.executionContext).sameVenue(a(cafe), a(shop)))
+        assertNull(VisitTimeCorroboration(proxy.sessionContext).sameVenue(a(cafe), a(shop)))
     }
 
     @Test
@@ -82,7 +82,7 @@ class VisitTimeCorroborationTest {
         recordVisit(proxy, "cap:other2", t0 + 20_000_000)
 
         assertNull(
-            VisitTimeCorroboration(proxy.executionContext, windowSize = 2).sameVenue(a(cafe), a(shop)),
+            VisitTimeCorroboration(proxy.sessionContext, windowSize = 2).sameVenue(a(cafe), a(shop)),
         )
     }
 
@@ -92,7 +92,7 @@ class VisitTimeCorroborationTest {
         // where two cells are, and must not be mistaken for a stay.
         val proxy = stackProxy(this)
         recordVisit(proxy, cafe, t0)
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Moment.create(
                 context = proxy.tContext,
                 momentId = "workout:$t0",
@@ -105,7 +105,7 @@ class VisitTimeCorroborationTest {
             )
         )
 
-        assertNull(VisitTimeCorroboration(proxy.executionContext).sameVenue(a(cafe), a(shop)))
+        assertNull(VisitTimeCorroboration(proxy.sessionContext).sameVenue(a(cafe), a(shop)))
     }
 
     @Test
@@ -116,7 +116,7 @@ class VisitTimeCorroborationTest {
         val proxy = stackProxy(this)
         recordVisit(proxy, cafe, t0)
         recordVisit(proxy, shop, t0 + 86_400_000L)
-        val corroboration = VisitTimeCorroboration(proxy.executionContext)
+        val corroboration = VisitTimeCorroboration(proxy.sessionContext)
 
         assertEquals(false, corroboration.sameVenue(a(cafe, "Corner café"), a(shop, "Bookshop")))
         // …and the guard: the same pair, but the user named one of them ⇒ never even asked (that is
@@ -150,12 +150,12 @@ class VisitTimeCorroborationTest {
             coroutineScope = scope,
             implementationFactoryOverride = { id, _ -> timelineServiceProxyImplementationFactory(id) },
         ).also {
-            it.executionContext.initTimelineService(SemanticMergerRegistry())
-            it.executionContext.initPlaceService(SemanticMergerRegistry())
+            it.sessionContext.initTimelineService(SemanticMergerRegistry())
+            it.sessionContext.initPlaceService(SemanticMergerRegistry())
             // ⚠ Drop the passes: `MomentReconciliationPass` would fold same-cell captures into one
             // another and `PlaceReconciler` would write merges, both of which would make the fixtures
             // depend on what the *other* passes did rather than on the intervals under test.
-            val store = it.executionContext.proxy.observerRegistry
+            val store = it.sessionContext.proxy.observerRegistry
             store.snapshot()
                 .filter { observer ->
                     observer is MomentReconciliationPass || observer is PlaceRoleInferencePass ||
@@ -166,7 +166,7 @@ class VisitTimeCorroborationTest {
     }
 
     private fun recordVisit(proxy: TestProxy, placeId: String, atMs: Long) {
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Place.create(
                 context = proxy.tContext,
                 placeId = placeId,
@@ -175,7 +175,7 @@ class VisitTimeCorroborationTest {
                 capturedAt = UnixInstantDto(atMs),
             )
         )
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Moment.create(
                 context = proxy.tContext,
                 momentId = "cap-visit:$placeId:$atMs",

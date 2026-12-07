@@ -3,7 +3,7 @@ package org.tenshu.file.impl
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -39,7 +39,7 @@ internal class PhotosNearImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -54,11 +54,11 @@ internal class PhotosNearImplementation : AsyncOperationImplementation {
 
         val found = mutableListOf<Match>()
         val rootId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = "/",
         )
-        collect(executionContext, rootId, latE7, lngE7, radiusM.toDouble(), found)
+        collect(sessionContext, rootId, latE7, lngE7, radiusM.toDouble(), found)
 
         val photos = found
             // Nearest first: when the cap truncates, it drops the least-likely-to-be-meant.
@@ -68,7 +68,7 @@ internal class PhotosNearImplementation : AsyncOperationImplementation {
             .take(limit.toInt())
             .map {
                 CapturedPhoto.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     path = it.path,
                     capturedAtMs = it.capturedAtMs,
                     backedUp = it.backedUp,
@@ -90,23 +90,23 @@ internal class PhotosNearImplementation : AsyncOperationImplementation {
     )
 
     private fun collect(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         dataId: DataId,
         centreLatE7: Long,
         centreLngE7: Long,
         radiusM: Double,
         out: MutableList<Match>,
     ) {
-        val data = executionContext.database.getData(dataId, asEntity = true) ?: return
+        val data = sessionContext.database.getData(dataId, asEntity = true) ?: return
         if (data !is Entity<*>) return
-        val isFolder = executionContext.schemaProvider.getSchema(data.type.get())
+        val isFolder = sessionContext.schemaProvider.getSchema(data.type.get())
             ?.isSubtypeOf(Folder.ID) == true
         if (isFolder) {
             val filesField = data.getFieldValue<Data>(Folder.Fields.FILES)
-            val children = executionContext.resolveList(filesField) ?: emptySequence()
+            val children = sessionContext.resolveList(filesField) ?: emptySequence()
             children.forEach { child ->
-                executionContext.getDataId(child)
-                    ?.let { collect(executionContext, it, centreLatE7, centreLngE7, radiusM, out) }
+                sessionContext.getDataId(child)
+                    ?.let { collect(sessionContext, it, centreLatE7, centreLngE7, radiusM, out) }
             }
             return
         }

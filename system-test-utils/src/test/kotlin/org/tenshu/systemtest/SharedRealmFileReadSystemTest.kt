@@ -138,14 +138,14 @@ class SharedRealmFileReadSystemTest {
     private fun TestClient.deviceCount(): Int {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = IdentityService.Relations.DEVICES,
             ),
             isEntity = true,
             elementSchemaId = Device.ID,
         )
-        return executionContext.database.getArrayData(ref)?.toList()?.size ?: 0
+        return sessionContext.database.getArrayData(ref)?.toList()?.size ?: 0
     }
 
     private suspend fun pairHostAndJoiner(system: TestSystem): Pair<TestClient, TestClient> {

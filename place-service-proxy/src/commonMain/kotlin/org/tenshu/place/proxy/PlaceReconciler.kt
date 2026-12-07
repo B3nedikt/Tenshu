@@ -11,7 +11,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.UnixInstantDto
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.entity.DataId
@@ -70,7 +70,7 @@ import org.tenshu.core.time.UnixInstant
  */
 @OptIn(ExperimentalAtomicApi::class)
 class PlaceReconciler(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     /** Injected so tests are deterministic; production passes a real clock. */
     private val nowEpochMs: () -> Long,
     /**
@@ -99,7 +99,7 @@ class PlaceReconciler(
 
     private fun scheduleFlush() {
         if (!flushArmed.compareAndSet(expectedValue = false, newValue = true)) return
-        executionContext.sessionScope.launch {
+        sessionContext.sessionScope.launch {
             // ⚠ "After the commit" is the lock's doing, not the delay's: `transaction { }` holds the
             // store lock until it commits, so a flush that wakes while the writer is still inside
             // blocks on its first read and then sees the committed state.
@@ -202,9 +202,9 @@ class PlaceReconciler(
         val byId = places.associateBy { it.placeId }
         val now = nowEpochMs()
         merges.forEach { merge ->
-            executionContext.saveData(
+            sessionContext.saveData(
                 PlaceMerge.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     placeId = merge.placeId,
                     mergedInto = merge.mergedInto,
                     mergedAt = UnixInstantDto(now),
@@ -220,7 +220,7 @@ class PlaceReconciler(
             root = root,
             merged = merges.mapNotNull { byId[it.placeId] },
         ) ?: return
-        executionContext.saveData(rowOf(rootId, carried) ?: return)
+        sessionContext.saveData(rowOf(rootId, carried) ?: return)
     }
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
@@ -233,8 +233,8 @@ class PlaceReconciler(
 
     private fun loadPlaces(): List<PlaceClustering.Candidate> {
         val tags = loadNetworkTags()
-        return executionContext.database
-            .getArrayData(executionContext.relationReference(PlaceService.Relations.PLACES))
+        return sessionContext.database
+            .getArrayData(sessionContext.relationReference(PlaceService.Relations.PLACES))
             ?.toList()
             .orEmpty()
             .mapNotNull { row ->
@@ -244,8 +244,8 @@ class PlaceReconciler(
     }
 
     private fun loadMerges(): Map<String, String> =
-        executionContext.database
-            .getArrayData(executionContext.relationReference(PlaceService.Relations.MERGES))
+        sessionContext.database
+            .getArrayData(sessionContext.relationReference(PlaceService.Relations.MERGES))
             ?.toList()
             .orEmpty()
             .mapNotNull { row ->
@@ -257,8 +257,8 @@ class PlaceReconciler(
 
     /** `placeId → network tags`; empty until F4 syncs fingerprints, which is fine (§9.5 gate). */
     private fun loadNetworkTags(): Map<String, Set<String>> =
-        executionContext.database
-            .getArrayData(executionContext.relationReference(PlaceService.Relations.NETWORK_FINGERPRINTS))
+        sessionContext.database
+            .getArrayData(sessionContext.relationReference(PlaceService.Relations.NETWORK_FINGERPRINTS))
             ?.toList()
             .orEmpty()
             .mapNotNull { row ->
@@ -271,14 +271,14 @@ class PlaceReconciler(
 
     /** The stored [Place] row for [placeId], re-recorded with a user-authored [label]. */
     private fun rowOf(placeId: String, label: String): Place? {
-        val row = executionContext.database
-            .getArrayData(executionContext.relationReference(PlaceService.Relations.PLACES))
+        val row = sessionContext.database
+            .getArrayData(sessionContext.relationReference(PlaceService.Relations.PLACES))
             ?.toList()
             .orEmpty()
             .firstOrNull { string(it, Place.Fields.PLACE_ID) == placeId }
             ?: return null
         return Place.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             placeId = placeId,
             latE7 = int(row, Place.Fields.LAT_E7),
             lngE7 = int(row, Place.Fields.LNG_E7),

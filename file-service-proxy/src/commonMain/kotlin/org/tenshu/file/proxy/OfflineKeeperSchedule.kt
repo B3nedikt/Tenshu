@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.file.system.OfflineKeeper
 import org.tenshu.core.toTString
 import org.tenshu.sync.ConstraintSpec
@@ -28,7 +28,7 @@ const val OFFLINE_KEEPER_PERIOD_MS = 6L * 60 * 60 * 1000 // 6 hours
  * evict half runs on cellular too. Call from the proxy init hook
  * on a session scope (`Schedule` is async).
  */
-suspend fun ExecutionContext.registerOfflineKeeperSchedule(
+suspend fun SessionContext.registerOfflineKeeperSchedule(
     periodMs: Long = OFFLINE_KEEPER_PERIOD_MS,
 ) {
     try {
@@ -53,7 +53,7 @@ suspend fun ExecutionContext.registerOfflineKeeperSchedule(
     }
 }
 
-private suspend fun ExecutionContext.scheduleOfflineKeeper(periodMs: Long) {
+private suspend fun SessionContext.scheduleOfflineKeeper(periodMs: Long) {
     executeAsync<Data>(
         operationId = Schedule.ID,
         caller = null,

@@ -9,7 +9,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.reference.EntityListReferenceDto
 import org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -30,7 +30,7 @@ internal class DeleteReminderImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -38,13 +38,13 @@ internal class DeleteReminderImplementation(
     ): T {
         val reminderId: TString = params.read(DeleteReminder.Params.REMINDER_ID)
 
-        executionContext.deleteReminderCascade(reminderId.get(), tombstoneEmitter)
+        sessionContext.deleteReminderCascade(reminderId.get(), tombstoneEmitter)
         return null as T
     }
 }
 
 /** Removes a reminder and every state row filed under it, each with its tombstone ([deleteRow]). */
-internal fun ExecutionContext.deleteReminderCascade(reminderId: String, tombstoneEmitter: TombstoneEmitter?) {
+internal fun SessionContext.deleteReminderCascade(reminderId: String, tombstoneEmitter: TombstoneEmitter?) {
     allReminderStates()
         .filter { it.reminderId.get() == reminderId }
         .forEach { state -> deleteRow(ReminderState.ID, state.stateId.get(), tombstoneEmitter) }
@@ -52,7 +52,7 @@ internal fun ExecutionContext.deleteReminderCascade(reminderId: String, tombston
 }
 
 /** Every locally-known [Reminder]; a full scan, like [allEvents]. */
-internal fun ExecutionContext.allReminders(): List<Reminder> {
+internal fun SessionContext.allReminders(): List<Reminder> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.REMINDERS),
@@ -60,7 +60,7 @@ internal fun ExecutionContext.allReminders(): List<Reminder> {
     return resolveList(arrayRef)?.filterIsInstance<Reminder>()?.toList().orEmpty()
 }
 
-internal fun ExecutionContext.allReminderStates(): List<ReminderState> {
+internal fun SessionContext.allReminderStates(): List<ReminderState> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.REMINDER_STATES),

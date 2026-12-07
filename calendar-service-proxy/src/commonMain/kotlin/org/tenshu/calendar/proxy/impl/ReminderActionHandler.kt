@@ -6,7 +6,7 @@ import org.tenshu.calendar.common.reminder.CalendarAlerts
 import org.tenshu.calendar.eventId
 import org.tenshu.calendar.reminderId
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.get
@@ -33,7 +33,7 @@ import org.tenshu.core.toTString
  * here as well would double-plan on every button press.
  */
 internal class ReminderActionHandler(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val implementationFactory: OperationImplementationFactory,
     private val nowEpochMs: () -> Long,
     private val snoozeMinutes: Int = SNOOZE_MINUTES,
@@ -69,7 +69,7 @@ internal class ReminderActionHandler(
     }
 
     private fun reminderIdsFor(eventId: String): List<String> =
-        executionContext.allReminders()
+        sessionContext.allReminders()
             .filter { it.eventId.get() == eventId }
             .map { it.reminderId.get() }
 
@@ -81,9 +81,9 @@ internal class ReminderActionHandler(
     ) {
         val implementation =
             implementationFactory(SetReminderState.ID) as? SyncOperationImplementation ?: return
-        val context = executionContext.context
+        val context = sessionContext.context
         implementation.execute<Data?>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = implementationFactory,
             caller = null,

@@ -5,7 +5,7 @@ import org.tenshu.core.TByteArray
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -38,7 +38,7 @@ internal class ReplaceFileImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -53,7 +53,7 @@ internal class ReplaceFileImplementation(
             motionThumbnailRenderer = motionThumbnailRenderer,
             thumbnailLadderRenderer = thumbnailLadderRenderer,
         ).uploadFile(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
             data = data.get(),

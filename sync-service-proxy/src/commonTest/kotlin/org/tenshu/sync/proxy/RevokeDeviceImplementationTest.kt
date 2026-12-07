@@ -92,8 +92,8 @@ class RevokeDeviceImplementationTest {
             publicKey = byteArrayOf(0x01),
             isAuthorized = true
         )
-        testProxy.executionContext.saveData(device)
-        testProxy.executionContext.database.addToArray(devicesRelationRef(), device)
+        testProxy.sessionContext.saveData(device)
+        testProxy.sessionContext.database.addToArray(devicesRelationRef(), device)
         return DataId.StringDataId.create(testProxy.tContext, Device.ID, deviceId)
     }
 
@@ -103,7 +103,7 @@ class RevokeDeviceImplementationTest {
         val dataId = seedDevice(deviceId)
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -119,7 +119,7 @@ class RevokeDeviceImplementationTest {
 
         // It also disappears from the DEVICES relation array — the same path UI observers
         // (SyncDashboardViewModel) read from.
-        val remaining = testProxy.executionContext.getArrayData(devicesRelationRef())
+        val remaining = testProxy.sessionContext.getArrayData(devicesRelationRef())
             ?.toList()
             .orEmpty()
             .filterIsInstance<Entity<*>>()
@@ -149,15 +149,15 @@ class RevokeDeviceImplementationTest {
         val deviceId = "victim-device"
         seedDevice(deviceId)
         val ctx = testProxy.tContext
-        testProxy.executionContext.saveData(DeviceHardware.create(ctx, deviceId, "Google Pixel 8"))
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(DeviceHardware.create(ctx, deviceId, "Google Pixel 8"))
+        testProxy.sessionContext.saveData(
             DeviceSchemaVersion.create(ctx, deviceId, testProxy.schemaRegistry.currentVersionVector(ctx))
         )
         val hardwareId = DataId.StringDataId.create(ctx, DeviceHardware.ID, deviceId)
         val versionId = DataId.StringDataId.create(ctx, DeviceSchemaVersion.ID, deviceId)
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -181,7 +181,7 @@ class RevokeDeviceImplementationTest {
         // case the original precondition was right about.
         val ex = assertFailsWith<TenshuException> {
             impl.execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 operationContext = null,
                 implementationFactory = { null },
                 caller = null,
@@ -209,7 +209,7 @@ class RevokeDeviceImplementationTest {
         // must not make a lost device un-evictable.
         val deviceId = "row-less-but-real"
         // Evidence a real member left behind: this replica ingested a block authored by it.
-        testProxy.executionContext.saveData(
+        testProxy.sessionContext.saveData(
             DeviceLastSeen.create(
                 context = testProxy.tContext,
                 deviceId = deviceId,
@@ -226,7 +226,7 @@ class RevokeDeviceImplementationTest {
         )
 
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -260,7 +260,7 @@ class RevokeDeviceImplementationTest {
         val dataId = seedDevice(deviceId)
 
         implWithoutEmitter.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,

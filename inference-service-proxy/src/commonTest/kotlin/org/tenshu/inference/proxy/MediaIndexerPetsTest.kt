@@ -38,7 +38,7 @@ class MediaIndexerPetsTest {
     )
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -92,12 +92,12 @@ class MediaIndexerPetsTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(InferenceCapability.FACE_CLUSTERING) }
 
-        val withFacesOnly = indexer(store, FakePets()).index(proxy.executionContext, media("/a.jpg" to "cat"))
+        val withFacesOnly = indexer(store, FakePets()).index(proxy.sessionContext, media("/a.jpg" to "cat"))
         assertEquals(0, withFacesOnly.photosSearchedForPets, "face consent must not index pets")
         assertEquals(0, store.size())
 
         proxy.consentTo(pet)
-        val result = indexer(store, FakePets()).index(proxy.executionContext, media("/a.jpg" to "cat,dog", "/b.jpg" to ""))
+        val result = indexer(store, FakePets()).index(proxy.sessionContext, media("/a.jpg" to "cat,dog", "/b.jpg" to ""))
         assertEquals(2, result.photosSearchedForPets)
         assertEquals(2, result.petsEmbedded)
         assertEquals(2, result.petRecordsWritten, "the photograph with no animal is a record too")
@@ -109,10 +109,10 @@ class MediaIndexerPetsTest {
         val store = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(pet) }
         val backend = FakePets()
-        indexer(store, backend).index(proxy.executionContext, media("/a.jpg" to "", "/b.jpg" to "pdf"))
+        indexer(store, backend).index(proxy.sessionContext, media("/a.jpg" to "", "/b.jpg" to "pdf"))
         assertEquals(2, backend.asked)
 
-        val again = indexer(store, backend).index(proxy.executionContext, media("/a.jpg" to "", "/b.jpg" to "pdf"))
+        val again = indexer(store, backend).index(proxy.sessionContext, media("/a.jpg" to "", "/b.jpg" to "pdf"))
         assertEquals(2, backend.asked, "no animal and unreadable are both remembered")
         assertEquals(2, again.alreadyCurrent)
     }
@@ -123,7 +123,7 @@ class MediaIndexerPetsTest {
         val proxy = proxy().apply { consentTo(pet) }
         val backend = FakePets()
 
-        val result = indexer(store, backend).index(proxy.executionContext, media("/a.jpg" to "boom", "/b.jpg" to "cat"))
+        val result = indexer(store, backend).index(proxy.sessionContext, media("/a.jpg" to "boom", "/b.jpg" to "cat"))
         assertEquals(1, backend.asked, "latched after the first failure")
         assertEquals(2, result.petsFailed)
         assertFalse(store.visited("/a.jpg"))
@@ -135,11 +135,11 @@ class MediaIndexerPetsTest {
         val pets = InMemoryFaceTemplateStore()
         val faces = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(pet) }
-        indexer(pets, FakePets()).index(proxy.executionContext, media("/a.jpg" to "cat"))
+        indexer(pets, FakePets()).index(proxy.sessionContext, media("/a.jpg" to "cat"))
         faces.put("/a.jpg", listOf(StoredFace(FaceBox(0f, 0f, 1f, 1f), FloatArray(512) { 1f })), ModelProvenance("auraface", 1))
 
         proxy.write(pet.deviceConsent, false, deviceId = thisDevice)
-        val result = indexer(pets, FakePets(), faces = faces).index(proxy.executionContext, media("/a.jpg" to "cat"))
+        val result = indexer(pets, FakePets(), faces = faces).index(proxy.sessionContext, media("/a.jpg" to "cat"))
 
         assertTrue(result.petsCleared)
         assertNull(pets.provenance(), "pets.log is gone")
@@ -150,10 +150,10 @@ class MediaIndexerPetsTest {
     fun withdrawingFacesNeverTakesThePets() = runTest {
         val pets = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(pet) }
-        indexer(pets, FakePets()).index(proxy.executionContext, media("/a.jpg" to "cat"))
+        indexer(pets, FakePets()).index(proxy.sessionContext, media("/a.jpg" to "cat"))
 
         proxy.write(InferenceCapability.FACE_CLUSTERING.realmConsent, false)
-        indexer(pets, FakePets(), faces = InMemoryFaceTemplateStore()).index(proxy.executionContext, media("/b.jpg" to "dog"))
+        indexer(pets, FakePets(), faces = InMemoryFaceTemplateStore()).index(proxy.sessionContext, media("/b.jpg" to "dog"))
 
         assertEquals(2, pets.size())
     }
@@ -175,7 +175,7 @@ class MediaIndexerPetsTest {
             }
         }
 
-        val result = indexer(pets, withdrawnWhileFinding).index(proxy.executionContext, media("/a.jpg" to "cat"))
+        val result = indexer(pets, withdrawnWhileFinding).index(proxy.sessionContext, media("/a.jpg" to "cat"))
 
         assertEquals(1, result.petRecordsWritten, "the write itself did land")
         assertNull(pets.provenance(), "and the re-check after it deleted it again")
@@ -188,7 +188,7 @@ class MediaIndexerPetsTest {
         // ⚠⚠ Absence is "not asked", and must never be able to destroy the store.
         val pets = InMemoryFaceTemplateStore()
         pets.put("/a.jpg", emptyList(), ModelProvenance("dinov2-small-zeroshot", 1, 1001))
-        val result = indexer(pets, FakePets()).index(proxy().executionContext, media("/a.jpg" to "cat"))
+        val result = indexer(pets, FakePets()).index(proxy().sessionContext, media("/a.jpg" to "cat"))
         assertFalse(result.petsCleared)
         assertTrue(pets.visited("/a.jpg"))
     }
@@ -197,10 +197,10 @@ class MediaIndexerPetsTest {
     fun aPipelineChangeStartsTheStoreOver() = runTest {
         val pets = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(pet) }
-        indexer(pets, FakePets()).index(proxy.executionContext, media("/a.jpg" to "cat"))
+        indexer(pets, FakePets()).index(proxy.sessionContext, media("/a.jpg" to "cat"))
 
         val moved = FakePets(ModelProvenance("dinov2-small-zeroshot", 1, 2001))
-        val result = indexer(pets, moved).index(proxy.executionContext, media("/a.jpg" to "cat"))
+        val result = indexer(pets, moved).index(proxy.sessionContext, media("/a.jpg" to "cat"))
 
         assertTrue(result.petsCleared)
         assertEquals(1, moved.asked, "re-indexed under the new pipeline")
@@ -211,10 +211,10 @@ class MediaIndexerPetsTest {
     fun aDeletedPhotographsPetsLeaveWithIt() = runTest {
         val pets = InMemoryFaceTemplateStore()
         val proxy = proxy().apply { consentTo(pet) }
-        indexer(pets, FakePets()).index(proxy.executionContext, media("/a.jpg" to "cat", "/gone.jpg" to "dog"))
+        indexer(pets, FakePets()).index(proxy.sessionContext, media("/a.jpg" to "cat", "/gone.jpg" to "dog"))
 
         val result = indexer(pets, FakePets()).index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("/a.jpg" to "cat"),
             wholeLibrary = WholeLibrary(LivePaths { _, _ -> emptySet() }),
         )
@@ -225,10 +225,10 @@ class MediaIndexerPetsTest {
     @Test
     fun petsAloneAreEnoughForAPassToRun_andOnlyWhenTheModelsAreThere() = runTest {
         val proxy = proxy().apply { consentTo(pet) }
-        assertTrue(indexer(InMemoryFaceTemplateStore(), FakePets()).anyHalfMayRun(proxy.executionContext))
+        assertTrue(indexer(InMemoryFaceTemplateStore(), FakePets()).anyHalfMayRun(proxy.sessionContext))
         val absent = FakePets().apply { present = false }
-        assertFalse(indexer(InMemoryFaceTemplateStore(), absent).anyHalfMayRun(proxy.executionContext))
-        assertFalse(indexer(null, FakePets()).anyHalfMayRun(proxy.executionContext), "no store, no pets")
+        assertFalse(indexer(InMemoryFaceTemplateStore(), absent).anyHalfMayRun(proxy.sessionContext))
+        assertFalse(indexer(null, FakePets()).anyHalfMayRun(proxy.sessionContext), "no store, no pets")
     }
     // ── People & pets is told when only pets changed (`photos-pets.md` §10.18) ──────────────────────
 
@@ -247,7 +247,7 @@ class MediaIndexerPetsTest {
             passScope(),
         )
 
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(1L, runner.faceChanges.value, "the pets store changed, so People & pets did")
     }
@@ -257,10 +257,10 @@ class MediaIndexerPetsTest {
         val proxy = proxy().apply { consentTo(pet) }
         val pets = InMemoryFaceTemplateStore()
         val runner = MediaIndexRunner(indexer(pets, FakePets()), MediaSource { media("/a.jpg" to "cat") }, passScope())
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
         proxy.write(pet.deviceConsent, false, deviceId = thisDevice)
 
-        runner.runToCompletion(proxy.executionContext)
+        runner.runToCompletion(proxy.sessionContext)
 
         assertEquals(0, pets.size(), "precondition: the withdrawal cleared pets.log")
         assertEquals(2L, runner.faceChanges.value, "and the pets that vanished are a change too")

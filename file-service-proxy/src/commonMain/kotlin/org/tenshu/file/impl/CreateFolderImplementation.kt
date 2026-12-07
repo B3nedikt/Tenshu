@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -34,7 +34,7 @@ internal class CreateFolderImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -42,66 +42,66 @@ internal class CreateFolderImplementation(
     ): T {
         val path: TString = params.read(CreateFolder.Params.PATH)
 
-        val result = createFolder(executionContext, path.get())
+        val result = createFolder(sessionContext, path.get())
         if (result is TResult.Failure<*>) {
             throw TenshuException(result.error)
         }
         return (result as TResult.Success<*>).value as T
     }
 
-    internal fun createFolder(executionContext: ExecutionContext, path: String): TResult<Data?> {
-        executionContext.refuseDotSegments(CreateFolder.Params.PATH, path)
+    internal fun createFolder(sessionContext: SessionContext, path: String): TResult<Data?> {
+        sessionContext.refuseDotSegments(CreateFolder.Params.PATH, path)
 
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = File.ID,
             keyValue = path
         )
-        if (executionContext.database.getData(dataId) != null) {
+        if (sessionContext.database.getData(dataId) != null) {
             throw TenshuException(
                 AlreadyExistsError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Folder already exists at $path"
                 )
             )
         }
         // After the already-exists answer, which is what `/` itself gets: this refuses the nameless
         // keys (`""`, `//`) no row may be stored under.
-        executionContext.refuseStructuralFolder(CreateFolder.Params.PATH, path)
+        sessionContext.refuseStructuralFolder(CreateFolder.Params.PATH, path)
 
         // …and somewhere to hang it. Without this, `/Photos/a/b` with no `/Photos/a` wrote a
         // folder that no listing could show (see `requireParentFolder`).
-        executionContext.requireParentFolder(path)
+        sessionContext.requireParentFolder(path)
 
-        val now = executionContext.context.clock().nowEpochMillis()
+        val now = sessionContext.context.clock().nowEpochMillis()
         val folderEntity = Entity.create<Folder>(
-            context = executionContext.context,
-            composite = Folder.create(executionContext.context, path, files = emptyList()),
+            context = sessionContext.context,
+            composite = Folder.create(sessionContext.context, path, files = emptyList()),
         ) {
             set(File.Size, 0L)
             set(File.LastModifiedAt, now)
             set(File.CreatedAt, now)
         }
 
-        // Single `executionContext.saveData` is sufficient — both the local
+        // Single `sessionContext.saveData` is sufficient — both the local
         // parent-folder `FILES` membership (via `ParentFilesRelationMaintainer`)
         // and the outbound `SyncBlock` (via `SyncObserver`) are derived from
         // this one observer-triggering save. The previous explicit
         // `addDataToArray` was a workaround for the case where observers
         // didn't fire on `ProxyGateway`-wrapped contexts; that's fixed at
-        // the `ExecutionContext` layer (the proxy's one registry), so the
+        // the `SessionContext` layer (the proxy's one registry), so the
         // workaround now produces duplicate entries.
-        executionContext.saveData(folderEntity)
+        sessionContext.saveData(folderEntity)
 
-        // `Notification` is `Syncable`; `executionContext.saveData` fires
+        // `Notification` is `Syncable`; `sessionContext.saveData` fires
         // `SyncObserver` (outbound block) and `NotificationRelationMaintainer`
         // (local relation membership) symmetrically on host + joiner. The
         // earlier `addDataToArray` path went through `Database.saveData`,
         // bypassing `SyncObserver` so notifications never propagated.
         @OptIn(ExperimentalUuidApi::class)
-        executionContext.saveData(
+        sessionContext.saveData(
             FolderAddedNotification.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 uuid = Uuid.random().toString(),
                 timestamp = now,
                 path = path
@@ -113,9 +113,9 @@ internal class CreateFolderImplementation(
         // Co-emitted in the same drain as the folder's own SyncBlock. No-op when
         // deviceId is absent (test harnesses / pre-sync wirings).
         if (deviceId != null) {
-            executionContext.saveData(
+            sessionContext.saveData(
                 CreatedFileModification.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     fileId = path,
                     timestamp = now,
                     deviceId = deviceId,
@@ -123,6 +123,6 @@ internal class CreateFolderImplementation(
             )
         }
 
-        return TResult.Success.create<Data?>(context = executionContext.context, value = null)
+        return TResult.Success.create<Data?>(context = sessionContext.context, value = null)
     }
 }

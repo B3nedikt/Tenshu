@@ -21,7 +21,7 @@ import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -41,7 +41,7 @@ internal class CompleteContactHandshakeImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -62,15 +62,15 @@ internal class CompleteContactHandshakeImplementation(
             (params?.get(CompleteContactHandshake.Params.SAS_CONFIRMED) as? TBoolean)?.get() ?: false
 
         fun fail(message: String): Nothing =
-            throw TenshuException(GenericError.create(executionContext.context, message))
+            throw TenshuException(GenericError.create(sessionContext.context, message))
 
-        val inviteStore = ContactInviteLocalStore(executionContext)
+        val inviteStore = ContactInviteLocalStore(sessionContext)
         val row = inviteStore.get(inviteId.get())
             ?: fail("Unknown invite '${inviteId.get()}'.")
         if (row.status != ContactInvite.Status.PENDING && row.status != ContactInvite.Status.REDEEMED) {
             fail("Invite is ${row.status} — nothing to complete.")
         }
-        val now = executionContext.context.clock().nowEpochMillis()
+        val now = sessionContext.context.clock().nowEpochMillis()
         if (now >= row.expiresAtMs) {
             inviteStore.updateStatus(row, ContactInvite.Status.EXPIRED)
             fail("Invite expired.")
@@ -112,7 +112,7 @@ internal class CompleteContactHandshakeImplementation(
                 if (sasConfirmed && (clientShown.isEmpty() || rowClaim.isEmpty())) {
                     throw TenshuException(
                         InvalidParameter.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             name = CompleteContactHandshake.Params.SAS_CONFIRMED,
                             reason = InvalidParameter.Reasons.NOT_READY,
                         )
@@ -125,14 +125,14 @@ internal class CompleteContactHandshakeImplementation(
                     // from any other. See `CompleteContactHandshake.Refusal`.
                     throw TenshuException(
                         InvalidParameter.create(
-                            context = executionContext.context,
+                            context = sessionContext.context,
                             name = CompleteContactHandshake.Params.INVITE_ID,
                             reason = InvalidParameter.Reasons.ALREADY_CONSUMED,
                         )
                     )
                 }
                 val fingerprint = acceptHandshake(
-                    executionContext = executionContext,
+                    sessionContext = sessionContext,
                     row = row,
                     payload = payload,
                     keyPair = keyPair,
@@ -142,7 +142,7 @@ internal class CompleteContactHandshakeImplementation(
                     sasConfirmed = sasConfirmed,
                     inviteStore = inviteStore,
                 )
-                fingerprint.toTString(executionContext.context) as T
+                fingerprint.toTString(sessionContext.context) as T
             }
 
             CompleteContactHandshake.Decision.REJECT -> {
@@ -156,7 +156,7 @@ internal class CompleteContactHandshakeImplementation(
                 )
                 inviteStore.updateStatus(row, ContactInvite.Status.REJECTED)
                 components.responseStash.remove(row.inviteId)
-                "".toTString(executionContext.context) as T
+                "".toTString(sessionContext.context) as T
             }
 
             else -> fail("Unknown decision '${decision.get()}'.")
@@ -202,7 +202,7 @@ internal class CompleteContactHandshakeImplementation(
     }
 
     private suspend fun acceptHandshake(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         row: ContactInviteLocalStore.InviteRow,
         payload: InviteResponsePayload,
         keyPair: SyncCryptoManager.KeyPair,
@@ -212,26 +212,26 @@ internal class CompleteContactHandshakeImplementation(
         sasConfirmed: Boolean,
         inviteStore: ContactInviteLocalStore,
     ): String {
-        val now = executionContext.context.clock().nowEpochMillis()
+        val now = sessionContext.context.clock().nowEpochMillis()
 
         // Link-to-existing re-points personId only — trust never transfers by
         // linking (contact doc §6.3); a fresh thin Person otherwise.
         val targetPersonId = existingPersonId.ifEmpty {
             val person = Person.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 personId = generateId(),
                 // The proxy emits no display copy (ADR 0016): an empty name
                 // stays empty and the UI substitutes its localised "unnamed".
                 displayName = newPersonName.ifEmpty { payload.selfAssertedName },
             )
-            executionContext.saveData(person)
+            sessionContext.saveData(person)
             person.personId.get()
         }
 
         val fingerprint = identityFingerprint(payload.identityPublicKey)
-        executionContext.saveData(
+        sessionContext.saveData(
             TenshuIdentity.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 fingerprint = fingerprint,
                 publicKey = payload.identityPublicKey,
                 personId = targetPersonId,

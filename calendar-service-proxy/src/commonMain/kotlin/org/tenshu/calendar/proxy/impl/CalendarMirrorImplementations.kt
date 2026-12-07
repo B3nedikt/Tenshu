@@ -11,7 +11,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.reference.EntityListReferenceDto
 import org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -25,16 +25,16 @@ internal class SaveCalendarMirrorImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val string = { id: String -> params.read<TString>(id).get() }
-        executionContext.saveData(
+        sessionContext.saveData(
             CalendarMirror.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 mirrorId = string(SaveCalendarMirror.Params.MIRROR_ID),
                 calendarId = string(SaveCalendarMirror.Params.CALENDAR_ID),
                 deviceId = string(SaveCalendarMirror.Params.DEVICE_ID),
@@ -56,15 +56,15 @@ internal class SaveCalendarMirrorStampImplementation : SyncOperationImplementati
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        executionContext.saveData(
+        sessionContext.saveData(
             CalendarMirrorStamp.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 mirrorId = params.read<TString>(SaveCalendarMirrorStamp.Params.MIRROR_ID).get(),
                 deviceId = params.read<TString>(SaveCalendarMirrorStamp.Params.DEVICE_ID).get(),
                 lastRefreshedEpochMs =
@@ -88,14 +88,14 @@ internal class DeleteCalendarMirrorImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val mirrorId: TString = params.read(DeleteCalendarMirror.Params.MIRROR_ID)
-        executionContext.deleteMirrorRow(mirrorId.get(), tombstoneEmitter)
+        sessionContext.deleteMirrorRow(mirrorId.get(), tombstoneEmitter)
         return null as T
     }
 }
@@ -114,7 +114,7 @@ internal class DeleteCalendarMirrorImplementation(
  * before it hears of the stop, leaving an orphan nothing reads (a stamp is only read beside its
  * mirror), and a restarted mirror writes its own device's stamp first.
  */
-internal fun ExecutionContext.deleteMirrorRow(mirrorId: String, tombstoneEmitter: TombstoneEmitter?) {
+internal fun SessionContext.deleteMirrorRow(mirrorId: String, tombstoneEmitter: TombstoneEmitter?) {
     deleteRow(CalendarMirror.ID, mirrorId, tombstoneEmitter)
     allMirrorStamps()
         .filter { it.mirrorId.get() == mirrorId }
@@ -122,7 +122,7 @@ internal fun ExecutionContext.deleteMirrorRow(mirrorId: String, tombstoneEmitter
 }
 
 /** Every locally-known [CalendarMirrorStamp]; a full scan, like [allMirrors]. */
-internal fun ExecutionContext.allMirrorStamps(): List<CalendarMirrorStamp> {
+internal fun SessionContext.allMirrorStamps(): List<CalendarMirrorStamp> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.MIRROR_STAMPS),
@@ -131,7 +131,7 @@ internal fun ExecutionContext.allMirrorStamps(): List<CalendarMirrorStamp> {
 }
 
 /** Every locally-known [CalendarMirror]; a full scan, like [allEvents]. */
-internal fun ExecutionContext.allMirrors(): List<CalendarMirror> {
+internal fun SessionContext.allMirrors(): List<CalendarMirror> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.MIRRORS),

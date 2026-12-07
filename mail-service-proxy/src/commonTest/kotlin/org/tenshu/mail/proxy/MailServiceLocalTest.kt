@@ -68,9 +68,9 @@ class MailServiceLocalTest {
 
     /** A row written the way the collector writes a received message: every state stamp `0`. */
     private fun TestProxy.seedReceived(messageId: String, sentAt: Long = 400L) {
-        executionContext.saveData(
+        sessionContext.saveData(
             MailMessage.create(
-                executionContext.context,
+                sessionContext.context,
                 MailMessageValues(
                     messageId = messageId,
                     threadId = "thread-$messageId",
@@ -325,9 +325,9 @@ class MailServiceLocalTest {
             MailParty(role = "SENDER_ON_BEHALF", address = "assistant@example.org"),
             MailParty.to("fp-me"),
         )
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             MailMessage.create(
-                proxy.executionContext.context,
+                proxy.sessionContext.context,
                 MailMessageValues(
                     messageId = "r1", threadId = "r1", origin = MailOrigin.RECEIVED, parties = parties,
                     subject = "s", body = "b", sentAtEpochMs = 400L, editedAtEpochMs = 400L,

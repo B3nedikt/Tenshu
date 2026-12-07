@@ -44,7 +44,7 @@ class SyncEngineElectionConcurrencyTest {
             ).also { it.initialize("mock phrase") }
             val holder = SyncEngineHolder()
             // Minted up front, so the only thing the threads race on is the election itself.
-            val sessions = (0 until SESSIONS).map { proxy.clientRegistry.getExecutionContext("app-$it") }
+            val sessions = (0 until SESSIONS).map { proxy.clientRegistry.getSessionContext("app-$it") }
             val built = Collections.synchronizedList(mutableListOf<SyncProxyComponents>())
             val barrier = CyclicBarrier(SESSIONS)
             val pool = Executors.newFixedThreadPool(SESSIONS)

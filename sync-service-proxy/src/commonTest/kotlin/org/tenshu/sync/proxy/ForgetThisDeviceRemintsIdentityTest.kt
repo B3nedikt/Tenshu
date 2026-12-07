@@ -15,7 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.delegate.SecureStorageDelegate
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -159,7 +159,7 @@ class ForgetThisDeviceRemintsIdentityTest {
             syncManager = manager,
             revokeDevice = { _ -> NoRevoke() },
             nowMs = { 0L },
-        ).execute<TString>(testProxy.executionContext, null, testProxy.executionContext.implementationFactory, null, null)
+        ).execute<TString>(testProxy.sessionContext, null, testProxy.sessionContext.implementationFactory, null, null)
             .get().orEmpty()
 
         assertTrue(outcome.contains("⚠ new device key NOT saved"), "Forget must not report a clean forget: $outcome")
@@ -223,7 +223,7 @@ private class FailingKeyStorage(private val inner: SecureStorageDelegate) : Secu
 private class NoRevoke : AsyncOperationImplementation {
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,

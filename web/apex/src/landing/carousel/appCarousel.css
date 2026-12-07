@@ -211,11 +211,13 @@ a.hub-name:hover {
    iPhone or browser viewer instead, with or without the script. ⚠ generate.ts (storySet) names only
    a set the entry has, so this never hides every viewer. */
 .hub:not(.is-enhanced) [data-hub-set="mac"] .hub-views > .hub-viewer:not([data-hub-platform="mac"]),
+.hub:not(.is-enhanced) [data-hub-set="linux"] .hub-views > .hub-viewer:not([data-hub-platform="linux"]),
 .hub:not(.is-enhanced) [data-hub-set="ios"] .hub-views > .hub-viewer:not([data-hub-platform="ios"]),
 .hub:not(.is-enhanced) [data-hub-set="web"] .hub-views > .hub-viewer:not([data-hub-platform="web"]) {
   display: none;
 }
 .hub:not(.is-enhanced) [data-hub-set="mac"] .hub-views > .hub-viewer[data-hub-platform="mac"],
+.hub:not(.is-enhanced) [data-hub-set="linux"] .hub-views > .hub-viewer[data-hub-platform="linux"],
 .hub:not(.is-enhanced) [data-hub-set="ios"] .hub-views > .hub-viewer[data-hub-platform="ios"],
 .hub:not(.is-enhanced) [data-hub-set="web"] .hub-views > .hub-viewer[data-hub-platform="web"] {
   display: block;
@@ -460,12 +462,14 @@ a.hub-name:hover {
    own 16:10. A browser capture (the Web story) is drawn the same way: the web app's own header
    says where it runs. */
 .hub-shot.hub-shot--mac,
+.hub-shot.hub-shot--linux,
 .hub-shot.hub-shot--web {
   border-radius: 10px;
   background: none;
   box-shadow: var(--device-shadow);
 }
 .hub .hub-shot--mac .shot,
+.hub .hub-shot--linux .shot,
 .hub .hub-shot--web .shot {
   width: 100%;
   margin: 0;
@@ -665,16 +669,19 @@ a.hub-name:hover {
   display: none;
 }
 .hub-stage:has(> [data-hub-set="mac"]),
+.hub-stage:has(> [data-hub-set="linux"]),
 .hub-stage:has(> [data-hub-set="web"]) {
   /* The phone gives the stage its width (--phone-w); a Mac window's is a share of the column, so
      the stage takes the column's whole width instead of shrinking to nothing around it. */
   align-self: stretch;
 }
 .hub-stage [data-hub-set="mac"] .hub-device,
+.hub-stage [data-hub-set="linux"] .hub-device,
 .hub-stage [data-hub-set="web"] .hub-device {
   width: min(100%, 32rem);
 }
 .hub-stage .hub-viewer[data-hub-platform="mac"] .hub-shots,
+.hub-stage .hub-viewer[data-hub-platform="linux"] .hub-shots,
 .hub-stage .hub-viewer[data-hub-platform="web"] .hub-shots {
   width: 100%;
   height: auto;
@@ -711,6 +718,7 @@ a.hub-name:hover {
 }
 /* Under a Mac or browser window (an app page, one set, so no switch) the controls are centred on it. */
 .hub-stage [data-hub-set="mac"] .hub-controls,
+.hub-stage [data-hub-set="linux"] .hub-controls,
 .hub-stage [data-hub-set="web"] .hub-controls {
   justify-content: center;
 }

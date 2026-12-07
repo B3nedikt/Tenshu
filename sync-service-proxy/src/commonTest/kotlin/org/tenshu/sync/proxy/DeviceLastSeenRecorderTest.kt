@@ -33,7 +33,7 @@ class DeviceLastSeenRecorderTest {
     }
 
     private fun recorder() = DeviceLastSeenRecorder(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         ownDeviceId = { own },
     )
 
@@ -50,7 +50,7 @@ class DeviceLastSeenRecorderTest {
             type = DeviceLastSeen.ID,
             keyValue = deviceId,
         )
-        return (testProxy.executionContext.database.getData(id) as? DeviceLastSeen)?.lastSeenMs?.get()
+        return (testProxy.sessionContext.database.getData(id) as? DeviceLastSeen)?.lastSeenMs?.get()
     }
 
     @Test

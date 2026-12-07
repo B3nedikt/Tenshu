@@ -526,7 +526,7 @@ function Viewer({
             aria-label={rotates ? label(i) : undefined}
           >
             <ShotLink entry={entry}>
-              <Shot shot={shot} eager={i === current ? eager : undefined} priority sizes={platform === 'mac' || platform === 'web' ? CAROUSEL_MAC_SHOT_SIZES : CAROUSEL_SHOT_SIZES} />
+              <Shot shot={shot} eager={i === current ? eager : undefined} priority sizes={platform === 'mac' || platform === 'linux' || platform === 'web' ? CAROUSEL_MAC_SHOT_SIZES : CAROUSEL_SHOT_SIZES} />
             </ShotLink>
           </div>
         ))}

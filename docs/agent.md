@@ -57,8 +57,8 @@ In practice:
   its [Improvement Roadmap](proposals/protocol-improvements.md) for details.
 * **[:core-client](../core-client/client-agent.md)**: Request Objects (ROs), RequestChain, Reactive
   Streams & Paging.
-* **[:core-proxy](../core-proxy/proxy-agent.md)**: ExecutionContext, Task Execution, Dependency
-  Management.
+* **[:core-proxy](../core-proxy/proxy-agent.md)**: an empty module; its guide covers the proxy runtime
+  in `:core-common` (`proxy/`): SessionContext, Task Execution, Dependency Management.
 * **[:ui-map](../ui-map/ui-map-agent.md)**: Map surface composables and renderer election.
 * **[:basemap-core](../basemap-core/basemap-core-agent.md)**: Basemap tile stack shared by the
   map surfaces.
@@ -235,9 +235,9 @@ Each layer of a service (common, client, proxy) typically provides its own `tMod
 that registers only the artifacts relevant to that layer (e.g. the client module registers RO
 factories; the proxy module registers implementation factories).
 
-### `ExecutionContext` and its collaborators
+### `SessionContext` and its collaborators
 
-`ExecutionContext` (`:core-common/proxy/ExecutionContext.kt`) is the per-session container
+`SessionContext` (`:core-common/proxy/SessionContext.kt`) is the per-session container
 every `OperationImplementation` receives. After the 2026-05-13 decomposition
 ([ADR 0008](adr/0008-execution-context-decomposition.md)), it's a thin orchestrator
 (~200 lines) holding four constructor-injected collaborators — `ReferenceResolver`,
@@ -307,7 +307,7 @@ local (in-process) and remote (IPC/Network) communication.
       `CoroutineContext` for cancellation.
 * **TaskExecutor Types**:
     * **`LocalTaskExecutor`**: Used by proxy-side apps (e.g., `control`) to execute operations via
-      their `OperationImplementation` against the `ExecutionContext`. Implements
+      their `OperationImplementation` against the `SessionContext`. Implements
       `AsyncTaskExecutor` — `execute` calls `evaluateCallstack(allowDeferring = false)` and throws
       `SynchronousViolationException` on an `AsyncReference`; `executeAsync` is the full loop that
       catches `AsyncReference` and `await()`s before resuming.
@@ -546,9 +546,9 @@ implementations.
 
 * **`:core`**: Absolute root interfaces (`Data`, `Composite`, `Service`) and schema DSL. No
   side-specific dependencies.
-* **`:core-common`**: Common DTO base classes and basic serialization logic.
+* **`:core-common`**: Common DTO base classes, basic serialization logic, and the proxy runtime (`proxy/`).
 * **`:core-client`**: Client-side specific extensions and configuration.
-* **`:core-proxy`**: Proxy-side specific extensions and configuration.
+* **`:core-proxy`**: An empty module; the proxy runtime lives in `:core-common`.
 * **`:core-paging`**: Paging primitives shared by the client and UI layers.
 * **`:core-aidl`**: Android Binder interface definitions.
 * **`:core-test-utils`**: Shared testing infrastructure.
@@ -652,7 +652,7 @@ objects:
   `TenshuClient`. The positive test for whether something *should* be a `TComponent` lives in
   §4 ("`TComponent` vs plain DI") — that section is canonical; don't restate the test here.
 * **Constructor Injection via Factories**: If an implementation requires access to platform services
-  (TComponents) or the execution context, it should receive them via its constructor. This is
+  (TComponents) or the session context, it should receive them via its constructor. This is
   typically handled by Trait or Implementation factories which are provided with `TContext` during
   instantiation.
 * **Execution strategies & scopes live with the proxy.** The trait-driven execution modes

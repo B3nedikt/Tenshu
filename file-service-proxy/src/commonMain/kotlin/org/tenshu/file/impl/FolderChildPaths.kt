@@ -7,7 +7,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.ArrayOperationContext
 import org.tenshu.core.common.proxy.DatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.entity.optionalFieldValue
 import org.tenshu.core.file.File
@@ -25,7 +25,7 @@ import org.tenshu.core.file.Folder
  *
  * Used by `MoveFile`'s pre-mutation walk and [MoveNeedsLocalBytes].
  */
-internal fun ExecutionContext.folderChildPathsOrNull(folderRow: Data): List<String>? {
+internal fun SessionContext.folderChildPathsOrNull(folderRow: Data): List<String>? {
     val filesField = runCatching {
         when (folderRow) {
             is Entity<*> -> folderRow.optionalFieldValue<Data>(Folder.Fields.FILES)

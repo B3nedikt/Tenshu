@@ -31,14 +31,14 @@ import kotlin.test.assertTrue
 class ParentFolderValidationTest {
 
     private suspend fun TestProxy.createFolder(path: String) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString(tContext)),
         )
 
     private suspend fun TestProxy.upload(parentPath: String, fileName: String) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -49,7 +49,7 @@ class ParentFolderValidationTest {
         )
 
     private suspend fun TestProxy.move(sourcePath: String, targetPath: String) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -59,7 +59,7 @@ class ParentFolderValidationTest {
         )
 
     private fun TestProxy.row(path: String): Data? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(type = File.ID, keyValue = path)
         )
 

@@ -3,7 +3,7 @@ package org.tenshu.inference.proxy
 import kotlinx.coroutines.flow.StateFlow
 import org.tenshu.core.Data
 import org.tenshu.core.common.impl.StreamElementValueDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -17,7 +17,7 @@ import org.tenshu.inference.PeopleIndexChanges
  * current value at subscribe, then every later one, for as long as the subscriber keeps the stream.
  *
  * ⚠⚠ Unlike [MediaIndexProgressImplementation] this never ends by itself — a change can come at any
- * time — so its feeder is bound to the stream id ([ExecutionContext.launchStreamJob]): the
+ * time — so its feeder is bound to the stream id ([SessionContext.launchStreamJob]): the
  * subscriber's `EndStream`, a resubscribe of the same id, or the session's end cancels it. A plain
  * `sessionScope.launch` would leak one collector per subscribe for the life of the session.
  *
@@ -30,17 +30,17 @@ internal class PeopleIndexChangesImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val streamId: Long = params.read<TInteger>(PeopleIndexChanges.Params.STREAM_ID).get()
-        val context = executionContext.context
-        val connection = executionContext.clientConnection
+        val context = sessionContext.context
+        val connection = sessionContext.clientConnection
 
-        executionContext.launchStreamJob(streamId) {
+        sessionContext.launchStreamJob(streamId) {
             // ⚠ A `StateFlow` replays its value, so the subscriber's baseline is the first element,
             // and it conflates: a burst of passes is one element with the latest count, never a lost one.
             revision.collect { value -> connection.send(StreamElementValueDto(streamId, value.toTInteger(context))) }

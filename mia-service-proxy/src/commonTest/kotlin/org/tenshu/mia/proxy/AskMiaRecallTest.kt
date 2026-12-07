@@ -43,7 +43,7 @@ class AskMiaRecallTest {
     private fun MiaAnswer.titles(): List<String> = hitList().map { it.title.get() }
 
     private fun TestProxy.seedPlace(id: String, label: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Place.create(
                 context = tContext,
                 placeId = id,
@@ -57,7 +57,7 @@ class AskMiaRecallTest {
     }
 
     private fun TestProxy.seedMomentAt(id: String, placeId: String, atMs: Long, title: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Moment.create(
                 context = tContext,
                 momentId = id,

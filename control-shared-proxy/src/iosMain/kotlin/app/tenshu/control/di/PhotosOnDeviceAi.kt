@@ -32,7 +32,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.proxy.ClientRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.fold
 import org.tenshu.core.get
@@ -1290,7 +1290,7 @@ object PhotosOnDeviceAi {
      * Whether the user has agreed to search by description, for the realm **and** on this
      * device: the two switches `photosLike` itself refuses without (`hasInferenceConsent`).
      *
-     * Read the way an operation reads them, through this app's own [ExecutionContext], which
+     * Read the way an operation reads them, through this app's own [SessionContext], which
      * the client registry mints outside an operation too (`ProxyModule`'s task executor resolves
      * it the same way). The read needs the context's database and nothing of a running task.
      *
@@ -1300,8 +1300,8 @@ object PhotosOnDeviceAi {
     internal fun searchConsented(koin: Koin): Boolean = runCatching {
         // A test's stand-in for the read; nothing binds one in production.
         koin.getOrNull<SearchConsent>()?.let { return@runCatching it.given() }
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         context.hasInferenceConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH, koin.get<SyncManager>().currentDeviceId)
     }.getOrElse {
         println("PhotosOnDeviceAi -> consent could not be read, so it is not assumed: $it")
@@ -1439,8 +1439,8 @@ object PhotosOnDeviceAi {
      * construction opens the stores.
      */
     internal fun wakeWork(koin: Koin): WakeWork {
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         val device: String = koin.get<SyncManager>().currentDeviceId
         if (context.isIndexingPaused(device)) return WakeWork.NOT_ASKED
         val permitted = context.permittedInference(koin.get<InferenceBackendRegistry>(), device)
@@ -1473,15 +1473,15 @@ object PhotosOnDeviceAi {
 
     /** With no cursor yet, the modification log's end becomes it ([ArrivedPhotoPaths.markEndIfUnmarked]). */
     internal fun markArrivalsLogEnd(koin: Koin) {
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         koin.get<ArrivedPhotoPaths>().markEndIfUnmarked(context)
     }
 
     /** Whether a half may run (consent, model, pause) — what the arrivals trigger asks before it reads the log. */
     internal suspend fun arrivalsMayRun(koin: Koin): Boolean {
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         return koin.get<MediaIndexer>().anyHalfMayRun(context)
     }
 
@@ -1493,8 +1493,8 @@ object PhotosOnDeviceAi {
      * front, heat, Low Power Mode, a known battery); a refusal still deletes what a withdrawal owes.
      */
     internal suspend fun runArrivalsBatch(koin: Koin): PathsBatch? {
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         val queue: ArrivalQueue = koin.get()
         val asked: Int = queue.size
         return koin.get<MediaIndexRunner>().runArrivalsBatch(context, queue, NEW_ARRIVALS_BATCH_CAP)
@@ -1518,8 +1518,8 @@ object PhotosOnDeviceAi {
      * anywhere else in this graph.
      */
     internal fun lookForArrivals(koin: Koin): Boolean {
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         val queue: ArrivalQueue = koin.get()
         val look: ArrivedPhotoPaths.Look = koin.get<ArrivedPhotoPaths>().read(context)
         look.paths.forEach(queue::add)
@@ -1541,8 +1541,8 @@ object PhotosOnDeviceAi {
      * [PassOutcome.FAILED]; a cancellation (the wake's expiry) cancels the pass.
      */
     internal suspend fun runWakePass(koin: Koin): PassOutcome {
-        val context: ExecutionContext =
-            koin.get<ClientRegistry>().getExecutionContext(koin.get<String>(named("platformPackageName")))
+        val context: SessionContext =
+            koin.get<ClientRegistry>().getSessionContext(koin.get<String>(named("platformPackageName")))
         return runWakePassOver(koin.get<MediaIndexRunner>(), context) { result ->
             // ⚠ What the device runbook's three nights record: how much of the library a wake got through.
             val summary = "visited=${result.imagesVisited} embedded=${result.embedded} current=${result.alreadyCurrent} deferred=${result.deferred} paused=${result.paused}"

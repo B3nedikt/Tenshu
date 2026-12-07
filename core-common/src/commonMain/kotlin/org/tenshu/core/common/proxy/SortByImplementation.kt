@@ -35,7 +35,7 @@ import org.tenshu.core.trait.Comparable
 internal class SortByImplementation : SyncOperationImplementation {
 
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -46,12 +46,12 @@ internal class SortByImplementation : SyncOperationImplementation {
         val keys: List<Pair<List<Data>, Boolean>> =
             parseSortKeys(params) ?: error("No selector provided")
 
-        val array = executionContext.resolveList(caller)
+        val array = sessionContext.resolveList(caller)
             ?: error("sortBy must be called on a list. Caller: $caller")
 
         // Per element, extract its key value for every sort key (in order).
         val keyed: List<Pair<Data, List<Data?>>> = array.toList().map { element ->
-            element to keys.map { (selector, _) -> extractListKey(executionContext, element, selector) }
+            element to keys.map { (selector, _) -> extractListKey(sessionContext, element, selector) }
         }
 
         // Lexicographic comparator: first key whose comparison is non-zero decides,
@@ -67,7 +67,7 @@ internal class SortByImplementation : SyncOperationImplementation {
         val sorted = keyed.sortedWith(comparator).map { it.first }
 
         @Suppress("UNCHECKED_CAST")
-        return sorted.toTList(executionContext.context) as T
+        return sorted.toTList(sessionContext.context) as T
     }
 
 }
@@ -101,7 +101,7 @@ internal class SortByImplementation : SyncOperationImplementation {
  * relation reads go through `resolveProperty` — which this arm now does.
  */
 internal fun extractListKey(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     element: Data,
     selector: List<Data>,
 ): Data? {
@@ -113,13 +113,13 @@ internal fun extractListKey(
         // design: a row with no [DataId], or one that never reached the store (an
         // in-memory fixture), simply has no key — `null` sorts per
         // [compareSortKeys]'s missing-key rule rather than throwing mid-listing.
-        val dataId = executionContext.getDataId(element) ?: return null
-        val stored = executionContext.database.getData(dataId, asEntity = true) as? Entity<*>
+        val dataId = sessionContext.getDataId(element) ?: return null
+        val stored = sessionContext.database.getData(dataId, asEntity = true) as? Entity<*>
         return stored?.getProperty(propertyId)
     }
 
     val elementWithContext = if (element is Entity<*>) {
-        val dataId = executionContext.getDataId(element)
+        val dataId = sessionContext.getDataId(element)
         if (dataId != null) EntityDatabaseReference(element, dataId) else element
     } else element
 
@@ -130,7 +130,7 @@ internal fun extractListKey(
     // unset stored property — is no key: it sorts last and is skipped by an aggregate (§3.2).
     val result = try {
         evaluateCallstack(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             contextData = elementWithContext as Composite,
             callstack = selector,
             allowDeferring = false

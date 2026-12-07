@@ -8,6 +8,7 @@ import app.tenshu.ingest.backup.StorageStatusModel
 import app.tenshu.liststate.ListLoadState
 import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 
@@ -137,6 +138,15 @@ interface FilesRepository : BackupDataPlane {
      * Android's Binder watchdog timeout).
      */
     suspend fun getRemoteFile(path: String): RepositoryResult<ByteArray>
+
+    /**
+     * How far Control has got fetching [path]'s content for a [getRemoteFile] that is running or about to
+     * (`drive-content-preview.md` §2.2). Only observes: subscribe just before the read, cancel right after it.
+     *
+     * Completes **empty** when there is nothing to report: the bytes were already on the device, or the Control
+     * answering predates this report. Empty is never a failure; the read's own result says how it went.
+     */
+    fun remoteFileFetchProgress(path: String): Flow<RemoteFetchProgress> = emptyFlow()
 
     /**
      * Open a seekable content stream for the file at [path] (D2b streaming,
@@ -638,3 +648,6 @@ data class InboundSharedRealm(
     val sharedRealmId: String,
     val name: String?,
 )
+
+/** [writtenBytes] of a file's content fetched so far; [totalBytes] is `null` until Control knows the size. */
+data class RemoteFetchProgress(val writtenBytes: Long, val totalBytes: Long?)

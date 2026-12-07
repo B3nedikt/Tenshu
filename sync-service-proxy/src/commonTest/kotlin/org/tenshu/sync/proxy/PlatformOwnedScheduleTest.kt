@@ -18,7 +18,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -62,7 +62,7 @@ class PlatformOwnedScheduleTest {
         val cancelled = CompletableDeferred<Unit>()
 
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -132,8 +132,8 @@ class PlatformOwnedScheduleTest {
     }
 
     private suspend fun TestProxy.schedule(opId: String, key: String) {
-        val ctx = executionContext.context
-        executionContext.executeAsync<Data>(
+        val ctx = sessionContext.context
+        sessionContext.executeAsync<Data>(
             operationId = Schedule.ID,
             caller = null,
             params = mapOf(
@@ -147,7 +147,7 @@ class PlatformOwnedScheduleTest {
     }
 
     private suspend fun TestProxy.keys(): List<String> =
-        executionContext.executeAsync<TList<Data>>(operationId = ListScheduled.ID, caller = null)
+        sessionContext.executeAsync<TList<Data>>(operationId = ListScheduled.ID, caller = null)
             .toList().map { (it as ScheduleItem).dedupKey.get() }
 
     @Test
@@ -158,7 +158,7 @@ class PlatformOwnedScheduleTest {
         f.proxy.schedule(loopOp.id.get(), "loop-job")
 
         val loop = ScheduleDrainLoop(
-            executionContext = f.proxy.executionContext,
+            sessionContext = f.proxy.sessionContext,
             coroutineScope = CoroutineScope(Dispatchers.Default),
             tickIntervalMs = 10,
             platformScheduler = scheduler,
@@ -202,7 +202,7 @@ class PlatformOwnedScheduleTest {
         withContext(Dispatchers.Default) {
             withTimeout(10_000) {
                 // The worker's coroutine, as WorkManager runs it.
-                val job = launch { f.proxy.executionContext.dispatchScheduledOp(ownedOp.id.get()) }
+                val job = launch { f.proxy.sessionContext.dispatchScheduledOp(ownedOp.id.get()) }
                 f.owned.started.await()
 
                 // The OS stops the job: its 10-minute limit, a constraint lost.
@@ -227,7 +227,7 @@ class PlatformOwnedScheduleTest {
         withContext(Dispatchers.Default) {
             withTimeout(10_000) {
                 val run = async {
-                    runCatching { f.proxy.executionContext.dispatchScheduledOp(ownedOp.id.get()) }
+                    runCatching { f.proxy.sessionContext.dispatchScheduledOp(ownedOp.id.get()) }
                 }
                 f.owned.started.await()
 
@@ -250,7 +250,7 @@ class PlatformOwnedScheduleTest {
     @Test
     fun theInstalledDispatcherStopsTheOpWithItsJob() = runTest {
         val f = fixture(scheduler = null, hold = true)
-        val holder = ScheduledOpDispatcherHolder().also { it.install(f.proxy.executionContext) }
+        val holder = ScheduledOpDispatcherHolder().also { it.install(f.proxy.sessionContext) }
         withContext(Dispatchers.Default) {
             withTimeout(10_000) {
                 val job = launch { holder.dispatch!!(ownedOp.id.get()) }

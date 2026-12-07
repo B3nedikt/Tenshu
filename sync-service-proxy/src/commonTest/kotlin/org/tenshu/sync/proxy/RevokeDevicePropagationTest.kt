@@ -61,8 +61,8 @@ class RevokeDevicePropagationTest {
             publicKey = byteArrayOf(0x01),
             isAuthorized = true
         )
-        proxyA.executionContext.saveData(victimDevice)
-        proxyA.executionContext.database.addToArray(devicesRelationRef(proxyA), victimDevice)
+        proxyA.sessionContext.saveData(victimDevice)
+        proxyA.sessionContext.database.addToArray(devicesRelationRef(proxyA), victimDevice)
         val victimDataId = DataId.StringDataId.create(proxyA.tContext, Device.ID, victimId)
 
         // Wait for Proxy B to receive the seed via SyncBlock propagation.
@@ -79,7 +79,7 @@ class RevokeDevicePropagationTest {
         // it to the relay via PushTombstone.
         val revokeImpl = RevokeDeviceImplementation(componentsA.tombstoneEmitter)
         revokeImpl.execute<Data>(
-            executionContext = proxyA.executionContext,
+            sessionContext = proxyA.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -123,7 +123,7 @@ class RevokeDevicePropagationTest {
             context = proxy.tContext
         )
         syncManager.initialize("shared-realm-phrase")
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager = syncManager,
             cryptoManager = crypto,
             coroutineScope = scope,

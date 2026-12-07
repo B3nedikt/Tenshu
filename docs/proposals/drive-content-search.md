@@ -5,7 +5,8 @@ PDF readers on desktop (§12), on Android 15 and later (§20) and on iOS (§21, 
 ⭐ **Search inside documents is live on Android and desktop (§15):** Control offers the switch and
 Drive's search shows documents that contain the query.** ⭐ **CS-5a (§18): on macOS, scanned PDFs are
 read with Vision under `TEXT_IN_IMAGES`; CS-5b (§19): images too, and a photographed receipt's
-amounts count.**
+amounts count.** ⭐ **On iOS too (§23), in Drive's own process, with the switch in Drive's Settings;
+⚠ the real Vision is not yet seen reading on iOS (§23.4).**
 CS-0 (as-built §11): Drive's search shows pictures that look like the query, from the index Photos
 already built. CS-1 (as-built §10): the device-local text pipeline. ⚠⚠ **The text pipeline works
 and no device runs it**: the document pass has no production call site (§10.5) and no screen
@@ -1568,7 +1569,8 @@ them, not only the Mac that read them.
 ### 18.6 What is still not true
 
 - ~~Photographed receipts are not read.~~ Read since CS-5b (§19).
-- **No OCR on Android, Linux, Windows or iOS** (CS5-D1). The switch is not offered there.
+- **No OCR on Android, Linux or Windows** (CS5-D1). The switch is not offered there. iOS reads
+  scans since §23.
 - **The Drive desktop viewer** renders a layered scan without its text: `:drive-shared-ui` has
   PDFBox but not `jbig2-imageio`.
 - **Vision is pinned to revision 3**, which macOS 13 brought. The desktop apps need macOS 14
@@ -1671,7 +1673,7 @@ counts in Mia's spend question. macOS only, as CS-5a (CS5-D1).
   lines curve.
 - **A photo without a total word** (a card terminal slip that prints only the amount) counts
   nothing. Its text is still searchable.
-- **No OCR off macOS** (CS5-D1).
+- **No OCR off macOS and iOS** (CS5-D1, §23).
 - **A HEIC that macOS fails to decode is stamped unreadable**, a timeout included:
   `MacImageDecoder` answers `null` for both. And a decode helper that hangs holds the pass, as it
   already could for a thumbnail.
@@ -1899,7 +1901,7 @@ Drive's process (threat-model note of 2026-12-05).
   stamped as it goes, and the next foreground continues.
 - **No real iPhone.** Every iOS number here is from the simulator; PDFKit on a device and its
   memory on a large PDF are unmeasured. The PDF caps bound the bytes, not PDFKit's own structures.
-- **No OCR on iOS** (CS5-D1): a scan is stamped with no text.
+- ~~No OCR on iOS~~: scans and images are read since §23, while `TEXT_IN_IMAGES` is on.
 
 ---
 
@@ -2004,3 +2006,133 @@ factory over the new client. Both consumers had read them once.
   `anInstallDuringABuild_leavesTheBindingBehindTheCount`. Mutants killed: the source read once, the
   count not moved, the binding not stamped, the count read after the factory. ⚠ The Swift rebuild itself has no test; it
   compiles (`ios-smoke.sh --build-only drive`), and a rebuild was not provoked on a simulator.
+
+---
+
+## 23. As built — iOS: text in scans and images, read by Vision in Drive (2026-12-06)
+
+CS-5a and CS-5b (§18, §19) on the iPhone. A scanned PDF's pages and the images in Drive (a
+photographed receipt, a screenshot) are read by Vision in **Drive's** process, into the index §21
+put there, under the same `TEXT_IN_IMAGES` switch and the same pass rules. The switch is in Drive's
+Settings, under *Search inside documents* (§22).
+
+### 23.1 Decisions
+
+- **CS5-D17 — The Mac's engine, pinned the same way.** `VisionTextRecognition` runs
+  `VNRecognizeTextRequest` at revision 3, the accurate level, language correction on and
+  `de-DE`/`en-US`/`fr-FR`, as `MacTextVision` does. Revision 3 came with iOS 16, the app's floor.
+  Its id is the Mac's, `vision3`. Where Vision does not list revision 3, no OCR reader is bound and
+  the switch is not offered (`VisionTextRecognition.isAvailable`).
+- **CS5-D18 — The engine is handed a `CGImage`, not packed pixels.** `IosPageOcr.read(CGImageRef)`
+  is the iOS twin of `PageOcr`. A page is drawn once, grey on white, into a CoreGraphics bitmap
+  (`greyOnWhite`), and Vision reads that image. The page never exists as a Kotlin array.
+- **CS5-D19 — ImageIO decodes straight to the reading size.** `IosImageOcrTextExtractor` refuses
+  past 32 MiB, reads the header's size and refuses past 60 megapixels, then asks
+  `CGImageSourceCreateThumbnailAtIndex` for the image with its long edge at most 3000 pixels, never
+  enlarged and turned upright by its EXIF orientation. ⚠ ImageIO subsamples a JPEG or HEIC while
+  decoding but decodes a PNG whole first, so a PNG's peak is bounded by the pixel cap alone (about
+  240 MB at 60 megapixels). The bytes stay in memory: no temporary file.
+- **CS5-D20 — The PDF reader is the §21 reader with an engine.** `IosPdfTextExtractor(ocr = …)`
+  follows `PdfBoxTextExtractor`: a page whose text holds no letter and no digit is drawn at 200 dpi
+  (long edge at most 3000) and read by the engine. Its id becomes `iosPdfOcr-vision3+layout2`.
+  The caps are the same: 30 OCR pages, 60 s once one is read. An engine failure is `NotNow`, a
+  mixed document's amounts come from its text layer, and a blank read is plain text. A page turned
+  a quarter is read upright with its sides swapped. PDFKit's `drawWithBox` turns it and moves the
+  crop box's origin itself.
+- **CS5-D21 — Offered where this graph reads scans, and drawn under the document switch.**
+  `documentSearchCapabilities(documentIndex)` adds `TEXT_IN_IMAGES` only when the index is here
+  and `readsTextInImages`. `DocumentSearchRepository.over` reads the consents of the same features.
+  The Swift section shows only while *Search inside documents* is on, because the scans are read
+  into that index. Turning it off realm-wide asks first, with Control's words. Control's
+  description now says "Each device you allow", not "Each Mac", and its macOS-only offer is
+  unchanged.
+
+### 23.2 As built
+
+- `file-service-proxy` iosMain:
+  - `IosTextRecognition.kt`: `IosPageOcr`, `VisionTextRecognition` and `greyOnWhite`.
+  - `IosImageOcrTextExtractor.kt`: the image reader.
+  - `IosPdfTextExtractor.kt`: `ocr`, `maxOcrPages`, `ocrBudgetMillis`, `render`.
+- `OwnedTextIndex.kt`: `ownedTextIndexModule(pageOcr = …)` binds `PLATFORM_OCR_TEXT_EXTRACTORS`
+  to the two readers over Vision, or to nothing. From there the common wiring is the Mac's:
+  - `ocrTextExtractors()` puts them ahead of the plain set.
+  - The walk uses them while `TEXT_IN_IMAGES` is on for the realm and this device.
+  - `RunnerDocumentIndexSource.readsTextInImages` offers the switch.
+- `DocumentSearchRepository.kt`: `documentSearchCapabilities`.
+- `DriveDocumentSearchBinding`:
+  - `imagesOffered`, `imagesOn` and `imagesOnHere`;
+  - `setImagesOn` and `setImagesOnHere`, through `ModelsViewModel`, so the write order is the
+    Models screen's.
+- `DocumentSearchSettingsView.swift`: the section, its confirmation and its device lines, with
+  German in `Localizable.xcstrings`.
+
+### 23.3 What the tests pin
+
+All iOS tests run on the simulator. ⚠⚠ **None of them runs the real Vision.** In the simulator's
+test runner, `VNRecognizeTextRequest` succeeds with no observations on a drawn page with plain text
+(3,113 dark pixels). That held at the accurate and fast levels, at the default revision, and with
+`usesCPUOnly`. Each test's engine is a recorder, and it **counts the ink** of every page it is
+handed, so a page drawn white or off the canvas fails a test.
+
+- `IosPdfOcrTest` (11):
+  - the stamp;
+  - an A4 scan reaches the engine at 1653×2339 with its ink;
+  - a typed page never reaches the engine;
+  - a mixed document is OCR, with `mentionText` from its layer;
+  - a quarter-turned page is read at 2339×1653, its ink in the corner the turn moves it to;
+  - a 5000×2500 pt page is drawn at 3000×1500;
+  - an engine failure is `NotNow`;
+  - a blank scan is plain text;
+  - no engine means no text;
+  - the 30-page cap is marked truncated;
+  - the 60 s budget holds once a page is read.
+- `IosImageOcrTest` (9):
+  - the formats and the stamp;
+  - a 4000×1000 image is read at 3000×750, and a 120×60 JPEG at its own size;
+  - a transparent PNG is read on white, with only its text dark;
+  - an engine failure is `NotNow`;
+  - no text is plain text;
+  - pieces become lines;
+  - a refused, non-image or empty file is `Failed` before the engine;
+  - an image declaring 64 megapixels is refused before it is decoded. The fixture is a complete
+    1-bit white PNG of a few kilobytes: ImageIO reports no size for a large image whose pixel data
+    is missing.
+- `DriveOwnedTextIndexTest.scansAndImages_haveReadersOnlyWithAnEngine`, and
+  `ContentSearchWiringTest`: Drive's graph binds the readers over Vision.
+- `DocumentSearchRepositoryTest.theScansSwitch_isOfferedOnlyWhereThePassReadsScans`.
+- `DriveDocumentSearchTest`: the switch is offered, reads both answers, and writes
+  `TEXT_IN_IMAGES` alone; it is not offered without OCR.
+- Mutants killed, one per guard:
+  - the pixel cap removed;
+  - every page sent to OCR;
+  - `mentionText` dropped;
+  - an engine failure made `Failed`;
+  - the quarter-turn swap removed;
+  - the OCR page cap removed;
+  - the OCR budget ignored;
+  - the edge cap removed;
+  - the white fill removed;
+  - the binding made empty;
+  - the switch always offered;
+  - `setImagesOn` writing the document consent;
+  - `imagesOffered` made always true;
+  - a page drawn upside down (both the upright and the quarter-turned page fail).
+- ⚠ One mutant survives: dropping the reader's own "never enlarged" clamp. ImageIO's thumbnail
+  never enlarges either, so the test pins what happens and the clamp is a second guard.
+
+### 23.4 What is still not true
+
+- ⚠⚠ **Vision has not been seen to read a page on iOS.** The engine half is the Mac's settings
+  through the same API, and the Mac's `MacTextVision` tests read real text at the same revision.
+  The iOS call itself is covered only by its compile and by the simulator's empty answer (an empty
+  list, no error, the pinned revision run). A real iPhone is the first place it can read anything.
+- **No real iPhone** (§21.5): memory and time on a device are unmeasured, HEIC decoding through
+  ImageIO included. The image and page bounds cap the decoded size, not ImageIO's or PDFKit's own
+  working memory.
+- **A PNG near the pixel cap peaks at about 240 MB** in Drive's process (CS5-D19). Unmeasured on
+  a phone; the cap is the Mac's.
+- **Foreground only** (§21.5): about a second a page on a Mac, so a folder of scans takes several
+  visits to Drive.
+- **Images in Drive only.** The phone's photo library is Photos', and Photos has no text index.
+- What §19.5 lists for the Mac holds here too: not measured on real receipts, no levelling past
+  about 6°, a device that reads less wins.

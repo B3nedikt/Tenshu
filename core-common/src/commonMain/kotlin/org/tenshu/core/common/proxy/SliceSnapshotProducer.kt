@@ -38,7 +38,7 @@ interface SliceSnapshotProducer : TComponent {
      * store. It must still be *bounded*: this list is the writer's work queue, so a producer
      * that returns every row of an unbounded relation makes the pass unbounded too.
      */
-    fun sliceKeys(executionContext: ExecutionContext, relationId: String): List<String>
+    fun sliceKeys(sessionContext: SessionContext, relationId: String): List<String>
 
     /**
      * The sealed entry block for one slice, or `null` when it cannot be produced right now
@@ -53,7 +53,7 @@ interface SliceSnapshotProducer : TComponent {
      * never cuts a slice to fit: a slice is whole or absent.
      */
     fun encodeSlice(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relationId: String,
         sliceKey: String,
     ): EncodedSlice?
@@ -66,14 +66,14 @@ interface SliceSnapshotProducer : TComponent {
      * has to be a coordinate the service can name a priori — for `Folder.FILES` the root path;
      * for a time-bucketed relation, today's bucket.
      *
-     * ⚠ Takes the [executionContext] purely so a time-bucketed producer can reach a **clock**.
+     * ⚠ Takes the [sessionContext] purely so a time-bucketed producer can reach a **clock**.
      * A day-keyed seed is "today", which is not a constant — that is the one thing separating
      * this from `Folder.FILES`, whose seed is the literal string `"/"`.
      *
      * Empty by default: a service with no seed simply bootstraps by replaying the log.
      */
     fun bootstrapSliceKeys(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relationId: String,
     ): List<String> = emptyList()
 
@@ -107,7 +107,7 @@ interface SliceSnapshotProducer : TComponent {
      * newer than the tombstone, so the log still delivers it.
      */
     fun applySlice(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         relationId: String,
         sliceKey: String,
         entries: ByteArray,

@@ -1,7 +1,7 @@
 package org.tenshu.storage.proxy.impl
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -32,7 +32,7 @@ internal class CheckCapacityImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -44,12 +44,12 @@ internal class CheckCapacityImplementation(
         val figures = storageCapacityHolder?.figures
         val result = when {
             figures == null -> CapacityResult.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 fits = true,
                 availableBytes = Long.MAX_VALUE,
             )
             !figures.hasStorage -> CapacityResult.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 fits = false,
                 availableBytes = 0L,
             )
@@ -66,7 +66,7 @@ internal class CheckCapacityImplementation(
                     if (storageCapacityHolder?.relayRejected == true) 0L
                     else availableAfterQueue(figures, storageCapacityHolder?.queuedContentBytes ?: 0L)
                 CapacityResult.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     fits = required <= available,
                     availableBytes = available,
                 )

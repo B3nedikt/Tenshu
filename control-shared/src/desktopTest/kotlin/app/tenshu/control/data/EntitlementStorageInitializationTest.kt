@@ -50,7 +50,7 @@ class EntitlementStorageInitializationTest {
         val account = MutableStateFlow<PublisherAccount?>(null)
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
 
-        proxy.executionContext.initEntitlementStorage(
+        proxy.sessionContext.initEntitlementStorage(
             provider = provider,
             accountFlow = account,
             ownerId = { "owner-x" },
@@ -89,7 +89,7 @@ class EntitlementStorageInitializationTest {
         val account = MutableStateFlow<PublisherAccount?>(null)
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
 
-        proxy.executionContext.initEntitlementStorage(
+        proxy.sessionContext.initEntitlementStorage(
             provider = provider,
             accountFlow = account,
             ownerId = { "owner-x" },
@@ -115,7 +115,7 @@ class EntitlementStorageInitializationTest {
         val account = MutableStateFlow<PublisherAccount?>(null)
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
 
-        proxy.executionContext.initEntitlementStorage(
+        proxy.sessionContext.initEntitlementStorage(
             provider = provider,
             accountFlow = account,
             ownerId = { "owner-x" },
@@ -126,7 +126,7 @@ class EntitlementStorageInitializationTest {
             mintClient = DevSeedEntitlementMintClient(sign = { it }, now = { 5_000L }),
         )
 
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entitlement.create(
                 context = proxy.tContext,
                 ownerId = "owner-x",

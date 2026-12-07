@@ -87,7 +87,7 @@ class DelegatedAdmissionApprovalTest {
 
     private suspend fun approve(deviceId: String) {
         impl.execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,
@@ -109,7 +109,7 @@ class DelegatedAdmissionApprovalTest {
         // The host UI's poll: approve admits only a request this session has shown a SAS for
         // (threat model T-P-14).
         GetPendingPairingRequestsImplementation(relay, syncManager, crypto).execute<Data>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = { null },
             caller = null,

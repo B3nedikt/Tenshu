@@ -22,7 +22,7 @@ class StoreWideObserversTest {
     @Test
     fun aContextOnAnotherProxyWhoseRegistryHasNoCopy_isNotReported() {
         store.observerRegistry.add(Probe())
-        val contexts = listOf(home.clientRegistry.getExecutionContext("a"), other.clientRegistry.getExecutionContext("b"))
+        val contexts = listOf(home.clientRegistry.getSessionContext("a"), other.clientRegistry.getSessionContext("b"))
 
         assertEquals(listOf("proxy"), storeWideCopiesOf(store, contexts) { it is Probe })
     }
@@ -31,7 +31,7 @@ class StoreWideObserversTest {
     fun twoContextsOnOneOtherProxy_reportItsCopyOnce() {
         store.observerRegistry.add(Probe())
         other.clientRegistry.proxy.observerRegistry.add(Probe())
-        val contexts = listOf(other.clientRegistry.getExecutionContext("b"), other.clientRegistry.getExecutionContext("c"))
+        val contexts = listOf(other.clientRegistry.getSessionContext("b"), other.clientRegistry.getSessionContext("c"))
 
         assertEquals(listOf("proxy", "b"), storeWideCopiesOf(store, contexts) { it is Probe })
     }

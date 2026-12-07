@@ -15,8 +15,8 @@ WAS DU TUN KANNST
 
 WIE DRIVE DEINE DATEIEN PRIVAT HÄLT
 - Deine Dateien werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden. Die Server von Tenshu speichern nur verschlüsselte Daten und haben nicht die Schlüssel, um sie zu lesen.
-- Auch Datei- und Ordnernamen werden verschlüsselt, außer dem Namen einer Datei, die du per Link teilst (siehe unten). Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
-- Ein Freigabelink trägt seinen eigenen Schlüssel, im Teil des Links nach #k=. Dein Browser sendet diesen Teil nie an unseren Server, deshalb kann der Server die Datei ausliefern, sie aber nicht öffnen. Wenn du eine Datei per Link teilst, speichert der Server Name, Typ und Größe dieser Datei mit ihr.
+- Auch Datei- und Ordnernamen werden verschlüsselt. Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
+- Ein Freigabelink trägt seinen eigenen Schlüssel, im Teil des Links nach #k=. Dein Browser sendet diesen Teil nie an unseren Server, deshalb kann der Server die Datei ausliefern, sie aber nicht öffnen. Wenn du eine Datei per Link teilst, kann der Server die Größe der Datei erkennen, aber nicht ihren Namen oder Typ.
 - Ohne Speicherplan verlässt nichts dein Gerät. Erst wenn du in Tenshu Control die Synchronisierung einschaltest, gehen deine Dateien verschlüsselt an die Server von Tenshu.
 
 VORAUSSETZUNGEN

@@ -70,9 +70,9 @@ class ShareReconcilerTest {
             schemaRegistry.registerConfig(syncServiceCommonModule)
             schemaRegistry.registerConfig(fileServiceCommonModule)
             schemaRegistry.registerConfig(identityServiceCommonModule)
-            executionContext.installRelationMaintainer()
+            sessionContext.installRelationMaintainer()
         }
-        val ctx get() = proxy.executionContext
+        val ctx get() = proxy.sessionContext
         private val crypto = proxy.tContext.syncCryptoManager()
         private val manager = SyncManagerImpl(crypto, InMemorySecureStorageDelegate(), proxy.tContext).apply {
             initialize("personal phrase placeholder words go here now")
@@ -138,7 +138,7 @@ class ShareReconcilerTest {
             rowVersions[fileId]?.let { SharedRowVersion(it, fileId in writtenHere) }
         }
         val files = SharedRealmFiles(
-            executionContext = ctx,
+            sessionContext = ctx,
             realmRegistry = registry,
             placer = { contentId, _ ->
                 if (contentId in backfillPlaceFails) RealmContentDescribe.Failed else RealmContentDescribe.Described(listOf("blob-x"))
@@ -156,7 +156,7 @@ class ShareReconcilerTest {
             publications = publications,
         )
         val reconciler = ShareReconciler(
-            executionContext = ctx,
+            sessionContext = ctx,
             realmRegistry = registry,
             files = files,
             publications = publications,

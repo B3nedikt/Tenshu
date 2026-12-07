@@ -49,7 +49,7 @@ class AskMiaPhotosAtPlaceTest {
     private fun MiaAnswer.hitList(): List<MiaHit> = hits.toList().filterIsInstance<MiaHit>()
 
     private fun TestProxy.seedPlace(id: String, label: String, lat: Double, lng: Double) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Place.create(
                 context = tContext,
                 placeId = id,

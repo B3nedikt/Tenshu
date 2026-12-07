@@ -70,16 +70,16 @@ class DeviceRecordEnforcementTest {
         syncManager.initialize(phrase)
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
-            tombstoneRegistry = TombstoneRegistry(testProxy.executionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
+            tombstoneRegistry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
         )
     }
 
     private fun syncTest(body: suspend TestScope.() -> Unit): TestResult = runTest { setup(); body() }
 
-    private fun records() = DeviceRecords(testProxy.executionContext, syncManager, crypto)
+    private fun records() = DeviceRecords(testProxy.sessionContext, syncManager, crypto)
 
     private fun removalRecord(deviceId: String, signature: ByteArray? = null): DeviceRecord {
         val ownerId = syncManager.currentOwnerId!!
@@ -136,17 +136,17 @@ class DeviceRecordEnforcementTest {
             blockId = "delete-record-$atMillis",
             ownerId = syncManager.currentOwnerId!!,
             hlc = HybridLogicalClock.create(testProxy.tContext, atMillis, 0L, "realm-key-holder"),
-            targetEntityIdHash = testProxy.executionContext.getDataId(data)!!.wireIdIn(syncManager),
+            targetEntityIdHash = testProxy.sessionContext.getDataId(data)!!.wireIdIn(syncManager),
             targetEntityType = DeviceRecord.ID,
         ),
         syncManager.getDerivedKeys()!!.sharedIdentityKey,
     )
 
-    private fun recordRow(data: Data) = testProxy.database.getData(testProxy.executionContext.getDataId(data)!!)
+    private fun recordRow(data: Data) = testProxy.database.getData(testProxy.sessionContext.getDataId(data)!!)
 
     @Test
     fun aValidA1Record_marksTheDeviceRemoved() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("removed-device"))
+        testProxy.sessionContext.saveData(removalRecord("removed-device"))
         assertTrue(records().isRemoved("removed-device"))
         assertFalse(records().isRemoved("other-device"))
     }
@@ -154,7 +154,7 @@ class DeviceRecordEnforcementTest {
     /** ⚠⚠ The resurrection: a rename the removed device pushed before its cut must not bring it back. */
     @Test
     fun anIncomingDeviceRow_forARemovedDevice_isDroppedAtIngest() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("removed-device"))
+        testProxy.sessionContext.saveData(removalRecord("removed-device"))
 
         processor.processSyncBlock(ingestBlock(deviceEntity("removed-device"), "late-rename"))
 
@@ -163,7 +163,7 @@ class DeviceRecordEnforcementTest {
 
     @Test
     fun anIncomingDeviceRow_forAnyOtherDevice_isUnaffected() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("removed-device"))
+        testProxy.sessionContext.saveData(removalRecord("removed-device"))
 
         processor.processSyncBlock(ingestBlock(deviceEntity("live-device"), "live-row"))
 
@@ -173,7 +173,7 @@ class DeviceRecordEnforcementTest {
     /** ⚠⚠ Anyone with the realm key can write a row; only the A1 signature makes it a record. */
     @Test
     fun aRecordThatDoesNotVerify_changesNothing() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("live-device", signature = ByteArray(64) { 7 }))
+        testProxy.sessionContext.saveData(removalRecord("live-device", signature = ByteArray(64) { 7 }))
 
         assertFalse(records().isRemoved("live-device"))
         processor.processSyncBlock(ingestBlock(deviceEntity("live-device"), "live-row"))
@@ -183,17 +183,17 @@ class DeviceRecordEnforcementTest {
     @Test
     fun anArrivingRecord_takesTheRowOutOfTheStoreAndTheRelation() = syncTest {
         val row = deviceEntity("removed-device")
-        testProxy.executionContext.saveData(row)
-        testProxy.executionContext.database.addToArray(testProxy.executionContext.relationReference(IdentityService.Relations.DEVICES), row)
-        val observer = DeviceRecordObserver(testProxy.executionContext, records())
+        testProxy.sessionContext.saveData(row)
+        testProxy.sessionContext.database.addToArray(testProxy.sessionContext.relationReference(IdentityService.Relations.DEVICES), row)
+        val observer = DeviceRecordObserver(testProxy.sessionContext, records())
         val record = removalRecord("removed-device")
 
-        testProxy.executionContext.saveData(record)
+        testProxy.sessionContext.saveData(record)
         observer.onDataSaved(record, WriteOrigin.SYNC_INGEST)
 
         assertNull(deviceRow("removed-device"))
         val listed = testProxy.database
-            .getArrayData(testProxy.executionContext.relationReference(IdentityService.Relations.DEVICES))
+            .getArrayData(testProxy.sessionContext.relationReference(IdentityService.Relations.DEVICES))
             ?.toList().orEmpty()
         assertTrue(listed.isEmpty(), "the device list no longer shows it")
     }
@@ -202,7 +202,7 @@ class DeviceRecordEnforcementTest {
 
     @Test
     fun aNewerA1Readmission_liftsTheRemoval_andTheRowIsAcceptedAgain() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("removed-device"))
+        testProxy.sessionContext.saveData(removalRecord("removed-device"))
         records().saveReadmission("removed-device", HlcStamp(6_000L, 0L, "owner-device").encode(), crypto.deriveMasterKeyPair(phrase))
 
         assertFalse(records().isRemoved("removed-device"))
@@ -212,7 +212,7 @@ class DeviceRecordEnforcementTest {
 
     @Test
     fun anOlderReadmission_doesNotLiftIt() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("removed-device"))
+        testProxy.sessionContext.saveData(removalRecord("removed-device"))
         records().saveReadmission("removed-device", HlcStamp(4_000L, 0L, "owner-device").encode(), crypto.deriveMasterKeyPair(phrase))
 
         assertTrue(records().isRemoved("removed-device"))
@@ -244,8 +244,8 @@ class DeviceRecordEnforcementTest {
 
     @Test
     fun reEmitAll_sendsOnlyValidRecords() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("removed-device"))
-        testProxy.executionContext.saveData(removalRecord("forged-device", signature = ByteArray(64) { 7 }))
+        testProxy.sessionContext.saveData(removalRecord("removed-device"))
+        testProxy.sessionContext.saveData(removalRecord("forged-device", signature = ByteArray(64) { 7 }))
 
         assertEquals(1, records().reEmitAll())
     }
@@ -273,8 +273,8 @@ class DeviceRecordEnforcementTest {
     /** Manage devices' "Removed" section: the deciding removal per removed device, nothing else. */
     @Test
     fun removals_listTheDecidingRemoval_andDropAReadmittedDevice() = syncTest {
-        testProxy.executionContext.saveData(removalRecord("removed-device"))
-        testProxy.executionContext.saveData(removalRecord("readmitted-device"))
+        testProxy.sessionContext.saveData(removalRecord("removed-device"))
+        testProxy.sessionContext.saveData(removalRecord("readmitted-device"))
         records().saveReadmission("readmitted-device", HlcStamp(6_000L, 0L, "owner-device").encode(), crypto.deriveMasterKeyPair(phrase))
 
         val removals = records().removals()

@@ -74,7 +74,7 @@ class AppsWebTest : SdkRuntimeTest() {
     @Test
     fun anAuthorisedDeviceIsNamedAndARevokedOneIsNot() = GlobalScope.promise {
         JsRuntime.awaitReady()
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         val pixel = "apps-web-test-pixel"
         val old = "apps-web-test-old-phone"
         ec.saveData(Device.create(ec.context, deviceId = pixel, name = "Pixel 9", publicKey = ByteArray(32)))

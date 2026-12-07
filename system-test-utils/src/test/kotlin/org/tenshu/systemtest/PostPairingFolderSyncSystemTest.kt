@@ -6,7 +6,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.File
@@ -104,10 +104,10 @@ class PostPairingFolderSyncSystemTest {
             // polling on both sides this is plenty of time for the host to
             // drain + joiner to pull.
             system.advanceUntil(timeout = 30.seconds) {
-                joiner.executionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
+                joiner.sessionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
             }
 
-            val joinerPaths = joiner.executionContext.rootFilePaths()
+            val joinerPaths = joiner.sessionContext.rootFilePaths()
             assertTrue(
                 folderPath in joinerPaths,
                 "Joiner should see host-created folder $folderPath; got $joinerPaths"
@@ -175,10 +175,10 @@ class PostPairingFolderSyncSystemTest {
             }
 
             system.advanceUntil(timeout = 30.seconds) {
-                joiner.executionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
+                joiner.sessionContext.rootFilePaths().containsAll(setOf(folderPath, filePath))
             }
 
-            val joinerPaths = joiner.executionContext.rootFilePaths()
+            val joinerPaths = joiner.sessionContext.rootFilePaths()
             assertTrue(folderPath in joinerPaths, "Joiner missing $folderPath; got $joinerPaths")
             assertTrue(filePath in joinerPaths, "Joiner missing $filePath; got $joinerPaths")
         } finally {
@@ -186,7 +186,7 @@ class PostPairingFolderSyncSystemTest {
         }
     }
 
-    private fun ExecutionContext.rootFilePaths(): Set<String> {
+    private fun SessionContext.rootFilePaths(): Set<String> {
         val rootId = DataId.StringDataId.create(type = File.ID, keyValue = "/")
         val ref = ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(

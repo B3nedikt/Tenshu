@@ -5,7 +5,13 @@
   "taglines": {"de-DE": "Deine Kontakte, verschl\u00fcsselt"},
   "featureScreens": ["android/phone/en/01-contacts", "android/phone/en/02-contact"],
   "screenshots": {
-    "local": "build/store/play-captures/contacts"
+    "manifest": [
+      "android/phone/en/01-contacts",
+      "android/phone/en/02-contact",
+      "android/phone/en/04-duplicates",
+      "android/phone/en/05-merge",
+      "android/phone/en/07-invite"
+    ]
   },
   "localeScreenshots": {"de-DE": {"manifest": ["android/phone/de/01-contacts", "android/phone/de/02-contact", "android/phone/de/04-duplicates", "android/phone/de/05-merge", "android/phone/de/07-invite"]}}
 }

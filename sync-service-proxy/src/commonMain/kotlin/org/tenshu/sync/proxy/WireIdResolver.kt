@@ -12,7 +12,7 @@ import org.tenshu.sync.common.SyncManager
  *
  * `WireEntityId.of` needs a key, and the three callers that need a wire id sit at different depths:
  * `SyncObserver` has realm keys in hand, `SyncProcessor` has them via the same context, and
- * `TombstoneRegistry` has **none** — it takes an `ExecutionContext` and an HLC ticker and nothing
+ * `TombstoneRegistry` has **none** — it takes an `SessionContext` and an HLC ticker and nothing
  * else. Threading a key into it would put realm crypto in a class whose job is an index; threading
  * *this* in gives it the one answer it needs.
  *

@@ -17,7 +17,7 @@ import org.tenshu.core.common.parser.BinaryParser
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LaneAwareDataObserver
 import org.tenshu.core.common.proxy.Session
 import org.tenshu.sync.common.PerSessionSyncBlockEmitter
@@ -89,7 +89,7 @@ import org.tenshu.sync.common.SubtreeReapOrdering
 import org.tenshu.sync.common.TombstoneEmitter
 
 /**
- * Observes data changes in the [ExecutionContext] and generates [SyncBlock]s
+ * Observes data changes in the [SessionContext] and generates [SyncBlock]s
  * for data marked with the [Syncable] trait.
  *
  * Also implements [TombstoneEmitter] so operation implementations in other modules
@@ -97,7 +97,7 @@ import org.tenshu.sync.common.TombstoneEmitter
  * without pulling in this module directly.
  */
 class SyncObserver(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val tombstoneRegistry: TombstoneRegistry? = null,
@@ -127,13 +127,13 @@ class SyncObserver(
     private val wakeSignal: SyncWakeSignal? = null,
     /**
      * Scope the Facet A emit consumer runs on. Defaults to the session's
-     * [ExecutionContext.sessionScope] (ADR 0014 cancels+joins it on teardown) —
+     * [SessionContext.sessionScope] (ADR 0014 cancels+joins it on teardown) —
      * the same shape [SyncScheduler]/[ScheduleDrainLoop] use (an injected scope,
      * not a direct `sessionScope.launch`, which also keeps this off the
      * detach-discipline scan in `PhaseL2CancellationTest`). `initSyncService`
      * passes its background scope. §A.6 covers the service tier.
      */
-    private val coroutineScope: CoroutineScope = executionContext.sessionScope,
+    private val coroutineScope: CoroutineScope = sessionContext.sessionScope,
     /**
      * Multi-realm routing (`sync-multi-realm-runtime.md`). When set,
      * each data block is emitted to *its entity's* realm — keys + a per-realm
@@ -159,7 +159,7 @@ class SyncObserver(
      * Where each tombstone's cascade is journalled before the block is queued, for `PushTombstone` to
      * read back at push time (`content-plane-cr2-b3-wire-spec.md`). Store-backed, so the default is the production shape.
      */
-    private val tombstoneCascades: TombstoneCascades = TombstoneCascades(DatabaseTombstoneCascadeStore(executionContext)),
+    private val tombstoneCascades: TombstoneCascades = TombstoneCascades(DatabaseTombstoneCascadeStore(sessionContext)),
     /** Shared by every session of one runtime — see [EmitKeyLocks]. A default only for tests. */
     internal val emitKeyLocks: EmitKeyLocks = EmitKeyLocks(),
     /**
@@ -188,7 +188,7 @@ class SyncObserver(
 ) : LaneAwareDataObserver, TombstoneEmitter, PerSessionSyncBlockEmitter, FileContentSyncEmitter {
 
     /** The proxy whose registry this observer is on: the one its engine's building session is on. */
-    internal val engineProxy: org.tenshu.core.common.proxy.ProxyContext get() = executionContext.proxy
+    internal val engineProxy: org.tenshu.core.common.proxy.ProxyContext get() = sessionContext.proxy
 
     // Facet A (ADR 0015): outbound block generation is
     // decoupled from the saveData thread. onDataSaved only enqueues; a single
@@ -239,7 +239,7 @@ class SyncObserver(
      * written into every sealed envelope.
      */
     private val blockStamp: ByteArray by lazy {
-        BlockPayloadEnvelope.stampOf(executionContext.schemaProvider, executionContext.context)
+        BlockPayloadEnvelope.stampOf(sessionContext.schemaProvider, sessionContext.context)
     }
 
     /**
@@ -250,7 +250,7 @@ class SyncObserver(
      * behind — see [RealmSchemaEpochWriter].
      */
     private val epochWriter: RealmSchemaEpochWriter by lazy {
-        RealmSchemaEpochWriter(executionContext, realmRegistry)
+        RealmSchemaEpochWriter(sessionContext, realmRegistry)
     }
 
     // Locked-window hold (re-emit on enable). A Syncable save or file-content emit that lands
@@ -419,7 +419,7 @@ class SyncObserver(
 
     private val laneJournalRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SyncDelta.ID,
             relationId = SyncService.Collections.PENDING_LANE_DELTAS
         ),
@@ -807,15 +807,15 @@ class SyncObserver(
             val lane = lanes[laneId] ?: return processSavedData(data)
             var handoff: EmitHandoff = EmitHandoff.Queued
             val type = if (data is Entity<*>) data.type.get() else data.id
-            val schema = executionContext.schemaProvider.getSchema(type) ?: data.schema
-            val entityId = executionContext.getDataId(data)
+            val schema = sessionContext.schemaProvider.getSchema(type) ?: data.schema
+            val entityId = sessionContext.getDataId(data)
             if (schema.hasTrait(Syncable.ID)) {
                 handoff = handoff and stageDelta(lane, data, entityId, propertyId = null)
             }
             if (data is Entity<*>) {
                 data.properties.forEach { (ref, value) ->
                     val propertyId = ref.get()
-                    val propSchema = executionContext.schemaProvider.getSchema(propertyId)
+                    val propSchema = sessionContext.schemaProvider.getSchema(propertyId)
                     if (propSchema?.hasTrait(Syncable.ID) == true) {
                         handoff = handoff and stageDelta(lane, value, entityId, propertyId)
                     }
@@ -846,7 +846,7 @@ class SyncObserver(
             // ⚠⚠ The delta's HLC is what an ingest compares against, echo included ([TombstoneRegistry.recordEmittedWrite]).
             if (propertyId == null) tombstoneRegistry?.recordEmittedWrite(value, hlc)
             val delta = SyncDelta.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 hlc = hlc,
                 value = value,
                 targetEntityIdHash = targetHash,
@@ -861,7 +861,7 @@ class SyncObserver(
             // ⚠⚠ This row IS the save's durable handoff. `addToArray` throws when it
             // cannot write, and the checkpoint and the replay remove it only once its batch is queued
             // (see [sealBatch]).
-            executionContext.database.addToArray(laneJournalRef, delta)
+            sessionContext.database.addToArray(laneJournalRef, delta)
             // ⚠⚠ A spilled lane holds nothing in memory; the journal row is the handoff ([Lane.spilled]).
             if (lane.spilled) return EmitHandoff.Queued
             lane.journaled += delta
@@ -899,8 +899,8 @@ class SyncObserver(
                 }
             }
             lane.journaled.forEach { delta ->
-                executionContext.getDataId(delta)?.let {
-                    executionContext.database.removeFromArray(laneJournalRef, it)
+                sessionContext.getDataId(delta)?.let {
+                    sessionContext.database.removeFromArray(laneJournalRef, it)
                 }
             }
             lane.staged.clear()
@@ -928,7 +928,7 @@ class SyncObserver(
         /** Consumer-thread only: the D6 replay — seal whatever the durable journal still holds. */
         internal fun replayLaneJournalOnConsumer() {
             if (!syncManager.isEnabled()) return
-            val lingering = executionContext.database.getArrayData(laneJournalRef)
+            val lingering = sessionContext.database.getArrayData(laneJournalRef)
                 ?.toList()
                 ?.filterIsInstance<SyncDelta>()
                 .orEmpty()
@@ -966,8 +966,8 @@ class SyncObserver(
                 return
             }
             lingering.forEach { delta ->
-                executionContext.getDataId(delta)?.let {
-                    executionContext.database.removeFromArray(laneJournalRef, it)
+                sessionContext.getDataId(delta)?.let {
+                    sessionContext.database.removeFromArray(laneJournalRef, it)
                 }
             }
         }
@@ -1383,7 +1383,7 @@ class SyncObserver(
      * [SchemaRegistry], i.e. a wiring that cannot name content-bearing types at all).
      */
     private val contentDeclarations =
-        (executionContext.schemaProvider as? SchemaRegistry)?.let(::ContentDeclarationsCache)
+        (sessionContext.schemaProvider as? SchemaRegistry)?.let(::ContentDeclarationsCache)
 
     /**
      * ⭐ `content-plane-cr2-quorumless.md` §10.12 Q7: a save that **names content**, or that **replaces a stored row that
@@ -1401,14 +1401,14 @@ class SyncObserver(
     override fun admitsToLane(data: Data, origin: WriteOrigin, syncLaneId: String, source: Session?): Boolean {
         if (origin == WriteOrigin.SYNC_INGEST || origin == WriteOrigin.DERIVED) return true
         // ⚠ A shared file that pushes an edge needs a holder, which only a standalone block has (§4.2).
-        SharedFileContentEdges.of(executionContext, data)?.let { return it.isEmpty() }
+        SharedFileContentEdges.of(sessionContext, data)?.let { return it.isEmpty() }
         val declarations = contentDeclarations?.get() ?: return true
         val edges = declarations.edgesOf(data) ?: return false
         // The type and every ancestor reference no content: nothing a batch could hide.
         if (edges.isEmpty()) return true
         if (edges.any { it.contentId != null }) return false
-        val dataId = executionContext.getDataId(data) ?: return true
-        val stored = runCatching { executionContext.database.getData(dataId, asEntity = true) }.getOrNull()
+        val dataId = sessionContext.getDataId(data) ?: return true
+        val stored = runCatching { sessionContext.database.getData(dataId, asEntity = true) }.getOrNull()
             ?: return true
         val storedEdges = declarations.edgesOf(stored) ?: return false
         return storedEdges.none { it.contentId != null }
@@ -1425,7 +1425,7 @@ class SyncObserver(
      */
     private fun edgesOfRow(data: Data): List<ContentEdge> {
         // ⭐ `shared-realm-lifecycle.md` §4.2: a shared file's edge is gated by its realm's reclaim marker.
-        SharedFileContentEdges.of(executionContext, data)?.let { return it }
+        SharedFileContentEdges.of(sessionContext, data)?.let { return it }
         val declarations = contentDeclarations?.get() ?: return emptyList()
         return declarations.edgesOf(data) ?: run {
             println(
@@ -1454,8 +1454,8 @@ class SyncObserver(
         val declarations = contentDeclarations?.get() ?: return null
         val edges = declarations.edgesOf(data) ?: return null
         if (edges.isEmpty()) return null
-        val dataId = executionContext.getDataId(data) ?: return null
-        val stored = runCatching { executionContext.database.getData(dataId, asEntity = true) }.getOrNull()
+        val dataId = sessionContext.getDataId(data) ?: return null
+        val stored = runCatching { sessionContext.database.getData(dataId, asEntity = true) }.getOrNull()
             ?: return null
         // ⚠ Non-regenerable only: a regenerable rung is never `content_freed` (the relay un-frees it on
         // the push that names it, B4 §1.3), so nothing has to wait for it.
@@ -1511,7 +1511,7 @@ class SyncObserver(
 
     private val pendingContentEmitsRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PendingContentEmit.ID,
             relationId = SyncService.Collections.PENDING_CONTENT_EMITS,
         ),
@@ -1529,7 +1529,7 @@ class SyncObserver(
      * remove-then-add inside one transaction is what makes it last-wins, the same idiom
      * `initSyncHealth` uses for its single-row relation.
      *
-     * Raw `database.*` (not `ExecutionContext`) — a pure local sidecar that must not re-fire
+     * Raw `database.*` (not `SessionContext`) — a pure local sidecar that must not re-fire
      * observers, mirroring `DataIdMigrator.beginMarker`.
      */
     private fun journalDeferredContent(target: ContentTarget) {
@@ -1548,7 +1548,7 @@ class SyncObserver(
         val parkedHash = existing?.contentHash?.get().orEmpty()
         val resumeStillApplies = parkedHash.isEmpty() || target.contentHash == null || parkedHash == target.contentHash
         val entry = PendingContentEmit.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             emitKey = emitKey,
             targetEntityId = target.holder,
             propertyId = target.propertyId,
@@ -1562,13 +1562,13 @@ class SyncObserver(
             contentId = target.contentId.orEmpty(),
         )
         val entryId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PendingContentEmit.ID,
             keyValue = emitKey,
         )
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(pendingContentEmitsRef, entryId)
-            executionContext.database.addToArray(pendingContentEmitsRef, entry)
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(pendingContentEmitsRef, entryId)
+            sessionContext.database.addToArray(pendingContentEmitsRef, entry)
         }
     }
 
@@ -1700,7 +1700,7 @@ class SyncObserver(
          */
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): Int {
-        val pending = executionContext.database.getArrayData(pendingContentEmitsRef)
+        val pending = sessionContext.database.getArrayData(pendingContentEmitsRef)
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
             ?: return 0
@@ -1861,12 +1861,12 @@ class SyncObserver(
         val holder = entry.targetEntityId
         val propertyId = entry.propertyId.get()
         val filePath = entry.filePath.get()
-        val port = executionContext.context.externalPropertyWriter()
+        val port = sessionContext.context.externalPropertyWriter()
         // ⚠ Null is "retired" OR "unreadable" — `resolveContentId` swallows a failed read. Every
         // branch below that acts on a null does so only in the direction that keeps content.
-        val holderContentId = port?.resolveContentId(executionContext, holder, propertyId)
+        val holderContentId = port?.resolveContentId(sessionContext, holder, propertyId)
         val holderNamesIt = holderContentId == contentId
-        val holderPath = port?.resolveExternalPath(executionContext, holder, propertyId)
+        val holderPath = port?.resolveExternalPath(sessionContext, holder, propertyId)
         val expectedHash = entry.contentHash.get().ifEmpty { null }
         val bytesHere = fileDatabase?.fileSize(filePath) != null
 
@@ -2011,11 +2011,11 @@ class SyncObserver(
         val propertyId = entry.propertyId.get()
         val filePath = entry.filePath.get()
         val target = resolveContentTarget(holder, propertyId, filePath)
-        val rowExists = executionContext.database.getData(holder) != null
+        val rowExists = sessionContext.database.getData(holder) != null
         // ⚠ "Its row is gone" condemns the entry only for a property a content-addressed writer
         // owns — there the content id died with the row. A wiring whose writer never addresses by
         // content asks only whether the bytes are still there.
-        val addressedByContent = executionContext.context.externalPropertyWriter()?.supports(propertyId) == true
+        val addressedByContent = sessionContext.context.externalPropertyWriter()?.supports(propertyId) == true
         val identityLost = !rowExists && addressedByContent
         val gone = identityLost || fileDatabase?.fileSize(filePath) == null
         if (gone) {
@@ -2078,7 +2078,7 @@ class SyncObserver(
      * as "5 files". The bytes still sum every entry — the thumbnails do cross the metered link.
      */
     suspend fun deferredContentFigures(): DeferredContentFigures {
-        val pending = executionContext.database.getArrayData(pendingContentEmitsRef)
+        val pending = sessionContext.database.getArrayData(pendingContentEmitsRef)
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
             ?: return DeferredContentFigures()
@@ -2090,9 +2090,9 @@ class SyncObserver(
 
     /** The parked entry for one `(entity, property)`, or `null` when nothing is journalled. */
     private fun readDeferredContent(emitKey: String): PendingContentEmit? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = PendingContentEmit.ID,
                 keyValue = emitKey,
             )
@@ -2125,7 +2125,7 @@ class SyncObserver(
     ) {
         val emitKey = target.emitKey
         val entry = PendingContentEmit.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             emitKey = emitKey,
             targetEntityId = targetEntityId,
             propertyId = propertyId,
@@ -2138,13 +2138,13 @@ class SyncObserver(
             contentId = target.contentId.orEmpty(),
         )
         val entryId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PendingContentEmit.ID,
             keyValue = emitKey,
         )
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(pendingContentEmitsRef, entryId)
-            executionContext.database.addToArray(pendingContentEmitsRef, entry)
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(pendingContentEmitsRef, entryId)
+            sessionContext.database.addToArray(pendingContentEmitsRef, entry)
         }
     }
 
@@ -2195,21 +2195,21 @@ class SyncObserver(
      * resolving the whole target (no content-hash read), which a key does not need.
      */
     private fun currentEmitKey(holder: DataId, propertyId: String): String =
-        executionContext.context.externalPropertyWriter()
-            ?.resolveContentId(executionContext, holder, propertyId)
+        sessionContext.context.externalPropertyWriter()
+            ?.resolveContentId(sessionContext, holder, propertyId)
             ?.let { PendingContentEmit.contentIdKeyOf(it, propertyId) }
             ?: emitKeyFor(holder, propertyId)
 
     /** [ContentTarget] as the row at [holder] states it now. */
     private suspend fun resolveContentTarget(holder: DataId, propertyId: String, filePath: String): ContentTarget {
-        val port = executionContext.context.externalPropertyWriter()
-        val contentId = port?.resolveContentId(executionContext, holder, propertyId)
+        val port = sessionContext.context.externalPropertyWriter()
+        val contentId = port?.resolveContentId(sessionContext, holder, propertyId)
         return ContentTarget(
             holder = holder,
             propertyId = propertyId,
             filePath = filePath,
             contentId = contentId,
-            contentHash = contentId?.let { port.resolveContentHash(executionContext, holder, propertyId) },
+            contentHash = contentId?.let { port.resolveContentHash(sessionContext, holder, propertyId) },
         )
     }
 
@@ -2231,7 +2231,7 @@ class SyncObserver(
     private fun clearDeferredContentIfUnchanged(entry: PendingContentEmit): Boolean {
         val key = entry.emitKey.get()
         var cleared = false
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val current = readDeferredContent(key)
             val unchanged = current == null || (
                 current.filePath.get() == entry.filePath.get() &&
@@ -2247,12 +2247,12 @@ class SyncObserver(
 
     private fun clearDeferredContent(emitKey: String) {
         val entryId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PendingContentEmit.ID,
             keyValue = emitKey,
         )
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(pendingContentEmitsRef, entryId)
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(pendingContentEmitsRef, entryId)
             // ⚠⚠ Delete the ROW too, not just the membership. Removing only from the array leaves
             // the `PendingContentEmit` entity behind for every intent ever cleared — a leak that is
             // invisible by construction, because every counter and the drain itself read the
@@ -2266,7 +2266,7 @@ class SyncObserver(
             //
             // ⚠ Safe to delete: `PendingContentEmit` carries only `DataIdProvider` — it is NOT
             // Syncable, so this emits no tombstone and cannot reach a peer.
-            executionContext.database.deleteData(entryId)
+            sessionContext.database.deleteData(entryId)
         }
     }
 
@@ -2331,11 +2331,11 @@ class SyncObserver(
     private fun sealBatch(deltas: List<SyncDelta>): EmitHandoff {
         // Keys gone: the caller keeps the journal for replay.
         val realm = syncManager.currentRealmContext() ?: return EmitHandoff.NotQueued("no realm to seal the lane batch in")
-        val payload = DeltaBatchPayload.create(executionContext.context, deltas)
+        val payload = DeltaBatchPayload.create(sessionContext.context, deltas)
         // ⭐ sync-envelope-authentication.md §3.2: the envelope is bound into the payload's AEAD.
         val block = EnvelopeAuth.sealSyncBlock(
             crypto = cryptoManager,
-            context = executionContext.context,
+            context = sessionContext.context,
             blockId = generateId(),
             ownerId = realm.ownerId,
             hlc = syncManager.hlcManager.tick(),
@@ -2345,14 +2345,14 @@ class SyncObserver(
         )
         val pendingBlocksRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncBlock.ID,
                 relationId = SyncService.Collections.PENDING_BLOCKS
             ),
             isEntity = false,
             elementSchemaId = SyncBlock.ID
         )
-        executionContext.database.addToArray(pendingBlocksRef, block)
+        sessionContext.database.addToArray(pendingBlocksRef, block)
         wakeSignal?.wake()
         return EmitHandoff.Queued
     }
@@ -2361,8 +2361,8 @@ class SyncObserver(
     private fun processSavedData(data: Data, cleared: Set<String> = emptySet()): EmitHandoff {
         var queued: EmitHandoff = EmitHandoff.Queued
         val type = if (data is Entity<*>) data.type.get() else data.id
-        val schema = executionContext.schemaProvider.getSchema(type) ?: data.schema
-        val entityId = executionContext.getDataId(data)
+        val schema = sessionContext.schemaProvider.getSchema(type) ?: data.schema
+        val entityId = sessionContext.getDataId(data)
         if (schema.hasTrait(Syncable.ID)) {
             queued = queued and generateSyncBlock(
                 data = data,
@@ -2376,7 +2376,7 @@ class SyncObserver(
         if (data is Entity<*>) {
             data.properties.forEach { (ref, value) ->
                 val propertyId = ref.get()
-                val propSchema = executionContext.schemaProvider.getSchema(propertyId)
+                val propSchema = sessionContext.schemaProvider.getSchema(propertyId)
                 if (propSchema?.hasTrait(Syncable.ID) == true) {
                     queued = queued and generateSyncBlock(
                         data = value,
@@ -2405,12 +2405,12 @@ class SyncObserver(
         if (origin == WriteOrigin.SYNC_INGEST || origin == WriteOrigin.DERIVED) return
         val declarations = contentDeclarations?.get() ?: return
         if (!declarations.referencesContent(dataId.type.get())) return
-        val row = runCatching { executionContext.database.getData(dataId, asEntity = true) }.getOrNull() ?: return
+        val row = runCatching { sessionContext.database.getData(dataId, asEntity = true) }.getOrNull() ?: return
         // Non-regenerable only, as in [prepareSave].
         val named = declarations.edgesOf(row)?.filter { !it.regenerable }?.mapNotNull { it.contentId }?.toSet().orEmpty()
         if (named.isEmpty()) return
         val holder = wireIds.ofOrNull(dataId) ?: return
-        RemovedContentsStore(executionContext).record(holder, named)
+        RemovedContentsStore(sessionContext).record(holder, named)
     }
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
@@ -2536,7 +2536,7 @@ class SyncObserver(
         val ownerId = syncManager.currentRealmContext()?.ownerId ?: return null
 
         val block = DeleteBlock.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             blockId = generateId(),
             ownerId = ownerId,
             hlc = authoredAt ?: syncManager.hlcManager.tick(),
@@ -2560,14 +2560,14 @@ class SyncObserver(
         // Queue for outbound relay push (mirror of pendingBlocks for SyncBlock).
         val pendingTombstonesRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = DeleteBlock.ID,
                 relationId = SyncService.Collections.PENDING_TOMBSTONES
             ),
             isEntity = false,
             elementSchemaId = DeleteBlock.ID
         )
-        executionContext.database.addToArray(pendingTombstonesRef, block)
+        sessionContext.database.addToArray(pendingTombstonesRef, block)
         // Explicit tombstone emit is always user-originated — shortcut the
         // scheduler's poll interval so the delete reaches the relay promptly.
         wakeSignal?.wake()
@@ -2661,7 +2661,7 @@ class SyncObserver(
         val blocks = targets.mapIndexed { index, target ->
             val named = resolved[index]!!
             DeleteBlock.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 blockId = generateId(),
                 // ⚠ The personal realm, for the same reason as the single path above: this queue is
                 // drained against the personal relay, which 403s any other owner.
@@ -2677,14 +2677,14 @@ class SyncObserver(
 
         val pendingTombstonesRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = DeleteBlock.ID,
                 relationId = SyncService.Collections.PENDING_TOMBSTONES
             ),
             isEntity = false,
             elementSchemaId = DeleteBlock.ID
         )
-        executionContext.database.addAllToArray(pendingTombstonesRef, blocks)
+        sessionContext.database.addAllToArray(pendingTombstonesRef, blocks)
         wakeSignal?.wake()
         return blocks.map { it.blockId.get() }
     }
@@ -2695,7 +2695,7 @@ class SyncObserver(
      * clear on every envelope (threat model T-GR-05). The personal realm keeps `syncManager.hlcManager`.
      */
     private fun clockFor(realm: RealmContext): HLCManager =
-        realmRegistry?.clockFor(realm, executionContext.context) ?: syncManager.hlcManager
+        realmRegistry?.clockFor(realm, sessionContext.context) ?: syncManager.hlcManager
 
     /** [EmitHandoff.Queued] once the block is queued; ⚠ not when there was no realm to make it in (nothing queued). */
     /**
@@ -2727,7 +2727,7 @@ class SyncObserver(
         // entity update; non-null names the property slot the joiner
         // should write to after decryption.
         val wrapped = DataBlockPayload.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             propertyId = propertyId,
             value = data
         )
@@ -2745,7 +2745,7 @@ class SyncObserver(
         // (⭐ sync-envelope-authentication.md §3.2) so the relay cannot re-stamp hlc/target/blockId.
         val block = EnvelopeAuth.sealSyncBlock(
             crypto = cryptoManager,
-            context = executionContext.context,
+            context = sessionContext.context,
             blockId = generateId(),
             ownerId = ownerId,
             hlc = blockHlc,
@@ -2770,7 +2770,7 @@ class SyncObserver(
         }
         val pendingBlocksRef = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SyncBlock.ID,
                 relationId = pendingRelationId
             ),
@@ -2781,12 +2781,12 @@ class SyncObserver(
         // ⚠⚠ Durable BEFORE the block is queued: from the `addToArray` below the drain may push it,
         // and a push that finds no edges recorded sends none.
         // ⭐ B4 spec §2.3: with the content ids the save cleared, which only a whole-row block can say.
-        PendingBlockEdgeStore(executionContext).save(
+        PendingBlockEdgeStore(sessionContext).save(
             block.blockId.get(),
             edges,
             cleared = if (propertyId == null && targetEntityId != null) cleared else emptySet(),
         )
-        executionContext.database.addToArray(pendingBlocksRef, block)
+        sessionContext.database.addToArray(pendingBlocksRef, block)
         // Reached only on user-originated saves (onDataSaved early-returns on
         // SYNC_INGEST) and explicit property emits — both user-perceptible.
         // Wake the scheduler so the block drains within one short-poll window.
@@ -2987,7 +2987,7 @@ class SyncObserver(
      */
     suspend fun reuploadForRevive(holder: DataId, propertyId: String, contentId: String): ReviveUpload {
         val path = runCatching {
-            executionContext.context.externalPropertyWriter()?.resolveExternalPath(executionContext, holder, propertyId)
+            sessionContext.context.externalPropertyWriter()?.resolveExternalPath(sessionContext, holder, propertyId)
         }.getOrNull()?.takeIf { it.isNotBlank() }
         val db = fileDatabase ?: return ReviveUpload.NoLocalBytes
         if (path == null || db.fileSize(path) == null) return ReviveUpload.NoLocalBytes
@@ -3015,7 +3015,7 @@ class SyncObserver(
         override suspend fun currentSequence(): Long = emitKeyLocks.currentSequence()
 
         override suspend fun currentContentOf(holder: DataId, propertyId: String): String? =
-            executionContext.context.externalPropertyWriter()?.resolveContentId(executionContext, holder, propertyId)
+            sessionContext.context.externalPropertyWriter()?.resolveContentId(sessionContext, holder, propertyId)
     }
 
     /** The published-marker key, or null for a legacy holder-keyed emit (no contentId) — never skipped. */
@@ -3238,8 +3238,8 @@ class SyncObserver(
         chunkRefs: List<String>,
     ): Boolean {
         if (chunkRefs.isEmpty()) return false
-        val port = executionContext.context.externalPropertyWriter() ?: return false
-        val named = runCatching { port.resolveContentId(executionContext, holder, propertyId) }.getOrNull()
+        val port = sessionContext.context.externalPropertyWriter() ?: return false
+        val named = runCatching { port.resolveContentId(sessionContext, holder, propertyId) }.getOrNull()
         if (named != contentId) return false
         val realm = routedRealm(holder) ?: return false
         val store = if (realmRegistry == null || realmRegistry.isPersonal(realm)) {
@@ -3317,7 +3317,7 @@ class SyncObserver(
                 false -> ContentResolvability.ABSENT
                 else -> ContentResolvability.UNKNOWN
             } to emptyList()
-        val parser = BinaryParser(executionContext.context.schemaProvider(), executionContext.context.dataFactory())
+        val parser = BinaryParser(sessionContext.context.schemaProvider(), sessionContext.context.dataFactory())
         val identityKeys = listOf(realm.derivedKeys.sharedIdentityKey) +
             realm.historicalDerivedKeys.map { it.sharedIdentityKey }
         val opened = identityKeys.firstNotNullOfOrNull { key ->
@@ -3387,13 +3387,13 @@ class SyncObserver(
      */
     override suspend fun discardSupersededContent(targetEntityId: DataId, superseded: List<Pair<String, String>>) {
         val holderHash = targetEntityId.getDataIdHash()
-        val port = executionContext.context.externalPropertyWriter()
+        val port = sessionContext.context.externalPropertyWriter()
         for ((contentId, propertyId) in superseded) {
             val key = PendingContentEmit.contentIdKeyOf(contentId, propertyId)
             withEmitKey(key) {
                 val entry = readDeferredContent(key) ?: return@withEmitKey
                 if (entry.targetEntityId.getDataIdHash() != holderHash) return@withEmitKey
-                if (port?.resolveContentId(executionContext, targetEntityId, propertyId) == contentId) return@withEmitKey
+                if (port?.resolveContentId(sessionContext, targetEntityId, propertyId) == contentId) return@withEmitKey
                 clearDeferredContent(key)
             }
         }
@@ -3407,7 +3407,7 @@ class SyncObserver(
      * handful of candidates, so the journal is read a handful of times.
      */
     override suspend fun hasQueuedContentAt(filePath: String): Boolean =
-        executionContext.database.getArrayData(pendingContentEmitsRef)
+        sessionContext.database.getArrayData(pendingContentEmitsRef)
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
             ?.any { it.filePath.get() == filePath }
@@ -3606,7 +3606,7 @@ class SyncObserver(
                 val landed = landedLock.withLock { landedByIndex[index] }
                 if (landed != null) {
                     return@mapChunksBounded FileChunkRef.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         ref = "blob-$landed",
                         cipherHash = landed,
                     )
@@ -3650,7 +3650,7 @@ class SyncObserver(
                 countChunkLanded()
 
                 FileChunkRef.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     ref = ref,
                     cipherHash = cipherHashHex
                 )
@@ -3747,7 +3747,7 @@ class SyncObserver(
         // carry it on the manifest — the reader unwraps it with its volume key(s) to decrypt.
         val wrappedCek = cryptoManager.encryptWithAad(cek, volumeKey, cekWrapAad(fileId))
         val manifest = FileContentManifestPayload.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             fileId = fileId,
             propertyId = propertyId,
             chunkCount = chunkCount,
@@ -3870,7 +3870,7 @@ class SyncObserver(
             // ⭐ sync-envelope-authentication.md §3.2: a manifest BLOCK binds its envelope like any other.
             val block = EnvelopeAuth.sealSyncBlock(
                 crypto = cryptoManager,
-                context = executionContext.context,
+                context = sessionContext.context,
                 blockId = generateId(),
                 ownerId = ownerId,
                 hlc = clockFor(realm).tick(),
@@ -3888,14 +3888,14 @@ class SyncObserver(
                 }
             val pendingBlocksRef = ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = SyncBlock.ID,
                     relationId = pendingRelationId
                 ),
                 isEntity = false,
                 elementSchemaId = SyncBlock.ID
             )
-            executionContext.database.addToArray(pendingBlocksRef, block)
+            sessionContext.database.addToArray(pendingBlocksRef, block)
         }
         // User-originated upload path — wake the scheduler so any pending outbound
         // (the entity metadata block, and the legacy manifest block) drains promptly.
@@ -3943,7 +3943,7 @@ class SyncObserver(
         isOwnedRealm(realmId) && runtime.pulls.completeSince(0L) && realmHasNoRows(realmId)
 
     override suspend fun admitRealmRows(realmId: String, copies: List<RealmContentCopy>): Boolean {
-        val reclaims = RealmReclaims(executionContext)
+        val reclaims = RealmReclaims(sessionContext)
         val runtime = realmRegistry?.runtimeFor(realmId) ?: return true
         val store = runtime.contentBlobStore
         val contents = copies.filter { it.contentId.isNotEmpty() }.associate { it.contentId to it.refs }
@@ -4016,15 +4016,15 @@ class SyncObserver(
      */
     internal fun sealsUnderCurrentKey(realmId: String): Boolean = runCatching {
         val runtime = realmRegistry?.runtimeFor(realmId) ?: return false
-        val membership = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId),
+        val membership = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.SharedRealmMembership.ID, realmId),
         ) as? org.tenshu.identity.SharedRealmMembership ?: return false
         val myEnc = syncManager.getRealmEncryptionKeyPair() ?: return false
         val current = cryptoManager.deriveSharedRealmKeys(
             cryptoManager.unwrapKeyForIdentity(membership.wrappedMasterKey.get(), myEnc.privateKey),
         )
         if (runtime.context.derivedKeys != current) return false
-        val retired = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey)
+        val retired = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEnc.privateKey)
         runtime.context.retiredKeys.map { it.keys }.containsAll(retired.map { it.keys })
     }.getOrDefault(false)
 
@@ -4034,25 +4034,25 @@ class SyncObserver(
     internal fun personalDeletionPointOf(dataId: DataId): HybridLogicalClock? = tombstoneRegistry?.deletionPointOf(dataId)
 
     private fun isOwnedRealm(realmId: String): Boolean = runCatching {
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
         ) != null
     }.getOrDefault(false)
 
     private fun realmHasNoRows(realmId: String): Boolean {
         val root = ArrayDatabaseReference(
             arrayId = DataId.EntityPropertyDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = org.tenshu.core.collection.list.TList.ID,
                 parentEntity = DataId.StringDataId.create(
-                    executionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, SharedFile.ROOT_PARENT),
+                    sessionContext.context, SharedFile.ID, SharedFile.compositeKey(realmId, SharedFile.ROOT_PARENT),
                 ),
                 propertyId = SharedFile.CHILDREN_RELATION_ID,
             ),
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        return executionContext.getArrayData(root)?.toList().isNullOrEmpty()
+        return sessionContext.getArrayData(root)?.toList().isNullOrEmpty()
     }
 
     /**
@@ -4122,7 +4122,7 @@ class SyncObserver(
         val personalChunks = personal.manifest.chunks.toList().map { it.ref.get() }
         val current = runtime.context.derivedKeys
         val retired = runtime.context.historicalDerivedKeys
-        val manifests = KeyScopedManifests(executionContext, cryptoManager)
+        val manifests = KeyScopedManifests(sessionContext, cryptoManager)
         val original = manifestContentRef(contentId)
         val currentScoped = keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey))
         var missing = false
@@ -4181,7 +4181,7 @@ class SyncObserver(
         val runtime = realmRegistry?.runtimeFor(realmId) ?: return false
         val store = runtime.contentBlobStore ?: return false
         val current = runtime.context.derivedKeys
-        val manifests = KeyScopedManifests(executionContext, cryptoManager)
+        val manifests = KeyScopedManifests(sessionContext, cryptoManager)
         for (ref in listOf(manifestContentRef(contentId), keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey)))) {
             val cipher = manifests.fetch(store, ref) ?: continue
             if (manifests.open(cipher, contentId, current) != null) return true
@@ -4229,8 +4229,8 @@ class SyncObserver(
         val manifestCipher: ByteArray = (personalStore.getChunk(manifestRef) as? TResult.Success)?.value?.get()
             ?: return if (personalStore.hasChunk(manifestRef) == false) PersonalContentMissing else null
         val parser = BinaryParser(
-            executionContext.context.schemaProvider(),
-            executionContext.context.dataFactory(),
+            sessionContext.context.schemaProvider(),
+            sessionContext.context.dataFactory(),
         )
         val manifest = (runCatching {
             val plain = cryptoManager.decrypt(manifestCipher, personalRealm.derivedKeys.sharedIdentityKey)
@@ -4302,7 +4302,7 @@ class SyncObserver(
         val reWrappedCek =
             cryptoManager.encryptWithAad(personal.cek, targetKeys.sharedVolumeKey, cekWrapAad(contentId))
         val reKeyed = FileContentManifestPayload.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             fileId = contentId,
             propertyId = targetPropertyId,
             chunkCount = manifest.chunkCount.get().toInt(),

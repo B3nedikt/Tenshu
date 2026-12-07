@@ -41,7 +41,7 @@ class PrimaryHandlerPreferenceTest {
     @Test
     fun aChoiceWrittenAsAnOrdinaryRealmSettingIsReadBack() = runTest {
         val proxy = backgroundScope.proxy()
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             RealmSetting.create(
                 context = proxy.tContext,
                 preferenceId = PrimaryHandler.preferenceId(placeType),
@@ -51,7 +51,7 @@ class PrimaryHandlerPreferenceTest {
 
         assertEquals(
             "app.tenshu.maps",
-            proxy.executionContext.preferredHandlerFor(placeType),
+            proxy.sessionContext.preferredHandlerFor(placeType),
         )
     }
 
@@ -61,7 +61,7 @@ class PrimaryHandlerPreferenceTest {
         // choice must get the default behaviour rather than none.
         val proxy = backgroundScope.proxy()
 
-        assertNull(proxy.executionContext.preferredHandlerFor(placeType))
+        assertNull(proxy.sessionContext.preferredHandlerFor(placeType))
     }
 
     @Test
@@ -71,7 +71,7 @@ class PrimaryHandlerPreferenceTest {
         // matching no candidate — harmless today, but it would make "cleared" and "nonsense" the
         // same state, so a later stricter check could not tell them apart.
         val proxy = backgroundScope.proxy()
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             RealmSetting.create(
                 context = proxy.tContext,
                 preferenceId = PrimaryHandler.preferenceId(placeType),
@@ -79,7 +79,7 @@ class PrimaryHandlerPreferenceTest {
             )
         )
 
-        assertNull(proxy.executionContext.preferredHandlerFor(placeType))
+        assertNull(proxy.sessionContext.preferredHandlerFor(placeType))
     }
 
     @Test

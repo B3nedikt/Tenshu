@@ -260,7 +260,7 @@ kotlin {
         getByName("commonTest") {
             dependencies {
                 implementation(libs.kotlin.test)
-                // `TestProxy` — a real ExecutionContext + store, so the entitlement
+                // `TestProxy` — a real SessionContext + store, so the entitlement
                 // record→credential wiring can be driven end-to-end rather than mocked
                 // (docs/tech-debt.md "Entitlement enforcement is untested end-to-end").
                 implementation(project(":core-test-utils"))

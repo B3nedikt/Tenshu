@@ -6,7 +6,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -104,7 +104,7 @@ internal class AskMiaImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -113,7 +113,7 @@ internal class AskMiaImplementation(
         val utterance = (params?.get(AskMia.Params.UTTERANCE) as? TString)?.get().orEmpty()
         val nowMs = (params?.get(AskMia.Params.NOW_EPOCH_MS) as? TInteger)?.get() ?: 0L
         val zoneId = (params?.get(AskMia.Params.TIME_ZONE_ID) as? TString)?.get().orEmpty()
-        return answerUtterance(executionContext, implementationFactory, utterance, nowMs, zoneId) as T
+        return answerUtterance(sessionContext, implementationFactory, utterance, nowMs, zoneId) as T
     }
 
     /**
@@ -121,22 +121,22 @@ internal class AskMiaImplementation(
      * that is not an answer to its question (§25, CL-D5): it is planned exactly as a new `askMia`.
      */
     internal suspend fun answerUtterance(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         utterance: String,
         nowMs: Long,
         zoneId: String,
     ): MiaAnswer {
-        val granted = executionContext.readMiaGrants()
+        val granted = sessionContext.readMiaGrants()
         val plan = planFor(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             implementationFactory = implementationFactory,
             utterance = utterance,
             nowMs = nowMs,
             zone = zoneOf(zoneId),
             granted = granted,
         )
-        return answerPlan(executionContext, implementationFactory, plan, granted, zoneId)
+        return answerPlan(sessionContext, implementationFactory, plan, granted, zoneId)
     }
 
     /**
@@ -144,37 +144,37 @@ internal class AskMiaImplementation(
      * command a reply completed (§25): from this point it is the same plan `askMia` would have had.
      */
     internal suspend fun answerPlan(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         plan: QueryPlan,
         granted: Set<MiaSource>,
         zoneId: String,
     ): MiaAnswer {
-        val context = executionContext.context
+        val context = sessionContext.context
 
         // ⚠⚠ NOT `ANSWERED`: nothing was searched, and an empty `ANSWERED` renders as "… —
         // nothing matched." (§14.1). `NO_MATCH` is the verdict the neighbouring refusals use for
         // "understood, and not going to" — the write grant, a suspended routine.
         if (plan is QueryPlan.ActionWithheld || plan is QueryPlan.Dismissed) {
-            return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, plan.explanation)
+            return answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, plan.explanation)
         }
 
         // §25: a question back, held under a single-use token until the reply comes.
         if (plan is QueryPlan.Clarify) {
-            return clarification(executionContext, plan)
+            return clarification(sessionContext, plan)
         }
 
         // MQ-D4a: a write never lowers, so it is settled before the chain path.
         if (plan is QueryPlan.CreateEvent) {
-            return eventConfirmation(executionContext, plan, zoneOf(zoneId))
+            return eventConfirmation(sessionContext, plan, zoneOf(zoneId))
         }
         // RE-5, same rule: the name resolution is a direct row read, not a chain.
         if (plan is QueryPlan.RunRoutine) {
-            return routineConfirmation(executionContext, plan, granted)
+            return routineConfirmation(sessionContext, plan, granted)
         }
 
         val callstack = QueryPlanLowering(context).lower(plan)
-            ?: return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, plan.explanation)
+            ?: return answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, plan.explanation)
 
         when (val verdict = MiaChainValidator.validate(callstack, QueryPlanLowering.policyFor(granted))) {
             is MiaChainValidator.Verdict.Refused -> {
@@ -182,36 +182,36 @@ internal class AskMiaImplementation(
                 // the policy forbids — a bug on our side, not a user error. It should
                 // never appear; if it does, it is the most interesting line in the log.
                 println("Mia: chain refused by the validator — ${verdict.reason}")
-                return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+                return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
             }
 
             MiaChainValidator.Verdict.Allowed -> Unit
         }
 
         val task = context.dataFactory().createList<Data>(callstack)
-        val result = LocalTaskExecutor(executionContext).executeAsync(task)
+        val result = LocalTaskExecutor(sessionContext).executeAsync(task)
 
         // ⭐ Track A stage two: the chain above resolved WHERE, not what. It needs the raw
         // `Place` rows (their coordinates), which `MiaHit` deliberately does not carry.
         if (plan is QueryPlan.FindPhotosAtPlace && result is TResult.Success<*>) {
-            return photosAtPlace(executionContext, plan, granted, result.value as? Data)
+            return photosAtPlace(sessionContext, plan, granted, result.value as? Data)
         }
 
         // ⭐ Track B: the same join, reading moments instead of photos.
         if (plan is QueryPlan.RecallAtPlace && result is TResult.Success<*>) {
-            return recallAtPlace(executionContext, plan, granted, result.value as? Data)
+            return recallAtPlace(sessionContext, plan, granted, result.value as? Data)
         }
 
         // ⭐ A4: the documents that mention it, then the amounts on them, added up per currency.
         // ⚠ Only on success: a refusal of the search falls through to the shared handling below,
         // which turns each `ContentSearchUnavailable` reason into its sentence.
         if (plan is QueryPlan.SumPaid && result is TResult.Success<*>) {
-            return sumPaid(executionContext, plan, granted, result.value as? Data, zoneOf(zoneId))
+            return sumPaid(sessionContext, plan, granted, result.value as? Data, zoneOf(zoneId))
         }
 
         // ⭐ The calendar read: one op call, and the occurrences come back resolved (§15.1).
         if (plan is QueryPlan.QueryCalendar && result is TResult.Success<*>) {
-            return queryCalendar(executionContext, plan, result.value as? Data)
+            return queryCalendar(sessionContext, plan, result.value as? Data)
         }
 
         val hits = when (result) {
@@ -223,10 +223,10 @@ internal class AskMiaImplementation(
             // one rule for every derived row, rather than trusting each producer's own filter.
             is TResult.Success<*> if plan is QueryPlan.FindPhotosOfLabel || plan is QueryPlan.FindPhotosLike ||
                 plan is QueryPlan.FindFilesContaining ->
-                liveCitations(executionContext, plan, granted, result.value as? Data)
-                    ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+                liveCitations(sessionContext, plan, granted, result.value as? Data)
+                    ?: return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
 
-            is TResult.Success<*> -> hitsOf(executionContext, result.value as? Data)
+            is TResult.Success<*> -> hitsOf(sessionContext, result.value as? Data)
             else -> {
                 val error = (result as? TResult.Failure<*>)?.error
                 // ⚠⚠ MQ-4: the ONE failure a user can act on. IN-4b made `photosLike` throw rather
@@ -236,7 +236,7 @@ internal class AskMiaImplementation(
                 // earned. The reasons are separated because they need different responses.
                 (error as? SemanticSearchUnavailable)?.let {
                     return answer(
-                        executionContext,
+                        sessionContext,
                         MiaAnswer.VERDICT_UNAVAILABLE,
                         semanticUnavailableText(it.reason.get(), photoSearch),
                     )
@@ -246,20 +246,20 @@ internal class AskMiaImplementation(
                 // documents nobody searched.
                 (error as? ContentSearchUnavailable)?.let {
                     return answer(
-                        executionContext,
+                        sessionContext,
                         MiaAnswer.VERDICT_UNAVAILABLE,
                         contentSearchUnavailableText(it.reason.get()),
                     )
                 }
                 println("Mia: chain execution failed for plan ${plan::class.simpleName} — $error")
-                return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+                return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
             }
         }
 
         // MQ-D7: a mutating plan stops here. The chain above RESOLVED which device the user
         // meant — a read — and what comes back is something to tap, not something done.
         if (plan is QueryPlan.ControlDevice) {
-            if (plan.level == null) return confirmation(executionContext, plan, hits)
+            if (plan.level == null) return confirmation(sessionContext, plan, hits)
             // ⚠⚠ A level only goes to a device that has one. A plug told to `setLevel` would refuse
             // on the hub, after the user had confirmed, so the devices without the capability are
             // dropped here and a match with none says so before any card is shown.
@@ -271,13 +271,13 @@ internal class AskMiaImplementation(
             // ⚠ The chain searched only dimmable devices, so an empty answer may still name real
             // devices that cannot dim. One plain name read tells "can't be dimmed" from "no such
             // device", rather than calling a plug that exists unknown.
-            if (levelled.isEmpty() && anyDeviceNamed(executionContext, plan.text, granted)) {
-                return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, "“${plan.text}” can't be dimmed.")
+            if (levelled.isEmpty() && anyDeviceNamed(sessionContext, plan.text, granted)) {
+                return answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, "“${plan.text}” can't be dimmed.")
             }
-            return confirmation(executionContext, plan, levelled)
+            return confirmation(sessionContext, plan, levelled)
         }
 
-        return answer(executionContext, MiaAnswer.VERDICT_ANSWERED, plan.explanation, hits)
+        return answer(sessionContext, MiaAnswer.VERDICT_ANSWERED, plan.explanation, hits)
     }
 
     /**
@@ -293,12 +293,12 @@ internal class AskMiaImplementation(
      * exactly backwards.
      */
     private suspend fun photosAtPlace(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan.FindPhotosAtPlace,
         granted: Set<MiaSource>,
         placeRows: Data?,
     ): MiaAnswer = placeJoin(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         granted = granted,
         placeRows = placeRows,
         limit = plan.limit,
@@ -326,12 +326,12 @@ internal class AskMiaImplementation(
      * concatenation would answer about whichever place happened to resolve first.
      */
     private suspend fun recallAtPlace(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan.RecallAtPlace,
         granted: Set<MiaSource>,
         placeRows: Data?,
     ): MiaAnswer = placeJoin(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         granted = granted,
         placeRows = placeRows,
         limit = plan.limit,
@@ -359,7 +359,7 @@ internal class AskMiaImplementation(
      * like it is lying.
      */
     private suspend fun placeJoin(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         granted: Set<MiaSource>,
         placeRows: Data?,
         limit: Int,
@@ -382,11 +382,11 @@ internal class AskMiaImplementation(
             // same shape as "I couldn't find a device called X" and "I don't know which calendar
             // to use". `UNAVAILABLE` stays what it is elsewhere in this file: the validator said
             // no, or execution failed.
-            return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, unknownPlace)
+            return answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, unknownPlace)
         }
 
-        val lowering = QueryPlanLowering(executionContext.context)
-        val executor = LocalTaskExecutor(executionContext)
+        val lowering = QueryPlanLowering(sessionContext.context)
+        val executor = LocalTaskExecutor(sessionContext)
         val policy = QueryPlanLowering.policyFor(granted)
         val byReference = linkedMapOf<String, MiaHit>()
 
@@ -395,10 +395,10 @@ internal class AskMiaImplementation(
             if (MiaChainValidator.validate(callstack, policy) !is MiaChainValidator.Verdict.Allowed) {
                 continue
             }
-            val task = executionContext.context.dataFactory().createList<Data>(callstack)
+            val task = sessionContext.context.dataFactory().createList<Data>(callstack)
             val result = executor.executeAsync(task)
             if (result !is TResult.Success<*>) continue
-            hitsOf(executionContext, result.value as? Data).forEach { hit ->
+            hitsOf(sessionContext, result.value as? Data).forEach { hit ->
                 // ⚠ `getOrPut`, not `putIfAbsent`: the latter is a JVM-only extension over
                 // `java.util.Map` and does not resolve on Kotlin/JS, which is a compile error in a
                 // `commonMain` file. Same first-wins semantics — the value is non-null, so the two
@@ -415,7 +415,7 @@ internal class AskMiaImplementation(
             .take(limit)
 
         return answer(
-            executionContext,
+            sessionContext,
             MiaAnswer.VERDICT_ANSWERED,
             explanation(places.take(3).map { it.label.get() }),
             found,
@@ -442,7 +442,7 @@ internal class AskMiaImplementation(
      * planner ran would be about us, not about their question.
      */
     private suspend fun planFor(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         utterance: String,
         nowMs: Long,
@@ -452,7 +452,7 @@ internal class AskMiaImplementation(
         val deterministic = QueryPlanner.plan(utterance, nowMs, zone, actionOffer, granted)
         if (!isSecondGuessable(deterministic)) return deterministic
 
-        val chosen = classifyIntent(executionContext, implementationFactory, utterance)
+        val chosen = classifyIntent(sessionContext, implementationFactory, utterance)
             ?: return deterministic
 
         // ⚠ `planForIntent` returns null when the utterance cannot fill the intent the model
@@ -508,11 +508,11 @@ internal class AskMiaImplementation(
      * is `null`. There is nothing here a user could act on, so there is nothing to report.
      */
     private suspend fun classifyIntent(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         utterance: String,
     ): MiaIntent? {
-        val context = executionContext.context
+        val context = sessionContext.context
         val candidates = MiaIntent.selectable.map {
             IntentCandidate.create(context = context, intentId = it.id, description = it.description)
         }
@@ -520,7 +520,7 @@ internal class AskMiaImplementation(
         val result = runCatchingCancellable {
             dispatchOperationForResult(
                 operationId = ClassifyIntent.ID,
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 implementationFactory = implementationFactory,
                 params = mapOf(
                     ClassifyIntent.Params.UTTERANCE to utterance.toTString(context),
@@ -561,7 +561,7 @@ internal class AskMiaImplementation(
      * around it, including the override read whose failure this method used to have to survive.
      */
     private fun queryCalendar(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan.QueryCalendar,
         occurrenceRows: Data?,
     ): MiaAnswer {
@@ -575,13 +575,13 @@ internal class AskMiaImplementation(
 
         val hits = occurrences.take(plan.limit).map { occurrence ->
             MiaHit.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 // ⭐ The OCCURRENCE, not the series — §15.6's open item, closed. A
                 // `CompositeEntityDataId` carries `(eventId, recurrenceId)` as two parts, so the
                 // tap lands on the instance the user was shown rather than on the series' first
                 // occurrence years ago. This is the case CO-D5 deleted the `locator` parameter for.
                 target = OccurrenceId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     eventId = occurrence.eventId.get(),
                     recurrenceId = occurrence.recurrenceId.get(),
                 ),
@@ -592,7 +592,7 @@ internal class AskMiaImplementation(
         }
 
         return answer(
-            executionContext,
+            sessionContext,
             MiaAnswer.VERDICT_ANSWERED,
             // ⚠⚠ Saturation is SAID, not hidden — a long agenda served in the confident voice of
             // a complete one is the failure §15.1 named. ⚠ It is now a genuinely rare case: the
@@ -637,16 +637,16 @@ internal class AskMiaImplementation(
      * to add to it" is actionable where a generic no is not.
      */
     private fun eventConfirmation(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan.CreateEvent,
         zone: TimeZone,
     ): MiaAnswer {
         // ⚠ The calendar grant, read again here: a reply can complete an event after the user
         // turned Calendar off, and that revocation must hold. There is no separate write switch
         // (removed 2026-11-19): MQ-D7's card, showing the resolved row, is the gate for a write.
-        if (MiaSource.CALENDAR !in executionContext.readMiaGrants()) {
+        if (MiaSource.CALENDAR !in sessionContext.readMiaGrants()) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I'm not allowed to use your calendar. You can turn that back on in Mia's settings.",
             )
@@ -654,16 +654,16 @@ internal class AskMiaImplementation(
 
         // ⚠ Refuse BEFORE showing a confirmation. `SaveEvent` throws when no default calendar
         // is set, and a cell whose button is guaranteed to fail is worse than an honest no.
-        val calendar = CalendarSlots.defaultCalendar(executionContext)
+        val calendar = CalendarSlots.defaultCalendar(sessionContext)
             ?: return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I don't know which calendar to use. Set a default one in Calendar first.",
             )
 
         val end = CalendarSlots.impliedEnd(
             start = plan.startLocal,
-            minutes = CalendarSlots.defaultDurationMinutes(executionContext),
+            minutes = CalendarSlots.defaultDurationMinutes(sessionContext),
             zone = zone,
         )
         val token = newToken()
@@ -696,15 +696,15 @@ internal class AskMiaImplementation(
                     explanation = plan.explanation,
                 ),
             )
-            listOf(MiaChoice.create(executionContext.context, label = choice.label, reply = choice.reply))
+            listOf(MiaChoice.create(sessionContext.context, label = choice.label, reply = choice.reply))
         }.orEmpty()
 
         return answer(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             verdict = MiaAnswer.VERDICT_CONFIRM,
             explanation = plan.explanation,
             action = MiaAction.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 token = token,
                 alternatives = alternatives,
                 title = plan.title,
@@ -736,35 +736,35 @@ internal class AskMiaImplementation(
      * contradiction.
      */
     private fun routineConfirmation(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan.RunRoutine,
         granted: Set<MiaSource>,
     ): MiaAnswer {
         if (MiaSource.ROUTINES !in granted) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I'm not allowed to see your routines. You can turn that back on in Mia's settings.",
             )
         }
 
         val needle = plan.text.trim()
-        val matches = routines(executionContext)
+        val matches = routines(sessionContext)
             .filter { it.name.contains(needle, ignoreCase = true) }
 
         return when (matches.size) {
             0 -> answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I couldn't find a routine called \u201C$needle\u201D.",
             )
 
-            1 -> routineCard(executionContext, matches.single(), plan.explanation)
+            1 -> routineCard(sessionContext, matches.single(), plan.explanation)
 
             // ⭐ §25, CL-3: several routines match, so ask which, with one chip per candidate.
             // The reply is read against these candidates only, never against the realm.
             else -> clarification(
-                executionContext,
+                sessionContext,
                 QueryPlan.Clarify(
                     op = RunRoutineNow.ID,
                     heard = emptyMap(),
@@ -785,11 +785,11 @@ internal class AskMiaImplementation(
      * honest no. ⚠ Also the path a picked candidate takes (CL-3), so the state is the one read at the
      * pick, not the one read when the question was asked.
      */
-    private fun routineCard(executionContext: ExecutionContext, row: RoutineRow, explanation: String): MiaAnswer {
+    private fun routineCard(sessionContext: SessionContext, row: RoutineRow, explanation: String): MiaAnswer {
         val (routineId, name, suspended, enabled) = row
         if (suspended) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "\u201C$name\u201D is suspended \u2014 the engine stopped it after it " +
                     "misbehaved. You can look at it in Home's Automations tab.",
@@ -798,11 +798,11 @@ internal class AskMiaImplementation(
         val token = newToken()
         actions.put(token = token, action = PendingMiaAction.Routine(routineId, name))
         return answer(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             verdict = MiaAnswer.VERDICT_CONFIRM,
             explanation = explanation,
             action = MiaAction.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 token = token,
                 // ⚠ The RESOLVED routine's own name, never the fragment typed.
                 title = "Run $name",
@@ -812,11 +812,11 @@ internal class AskMiaImplementation(
     }
 
     /** `(routineId, name, suspended, enabled)` for every routine in the realm. */
-    private fun routines(executionContext: ExecutionContext): List<RoutineRow> =
-        (executionContext.database.getArrayData(
+    private fun routines(sessionContext: SessionContext): List<RoutineRow> =
+        (sessionContext.database.getArrayData(
             ArrayDatabaseReference(
                 arrayId = DataId.RelationDataId.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     type = TList.ID,
                     relationId = RoutineService.Relations.ROUTINES,
                 ),
@@ -858,12 +858,12 @@ internal class AskMiaImplementation(
      * MQ-D4's disambiguation rule with actuation behind it.
      */
     private fun confirmation(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan.ControlDevice,
         hits: List<MiaHit>,
     ): MiaAnswer = when (hits.size) {
         0 -> answer(
-            executionContext,
+            sessionContext,
             MiaAnswer.VERDICT_NO_MATCH,
             "I couldn't find a device called “${plan.text}”.",
         )
@@ -873,7 +873,7 @@ internal class AskMiaImplementation(
             // ⚠ The key out of the row's own id. `IssueDeviceCommand` takes a bare `deviceId`, so
             // the citation's `DataId` is unwrapped exactly here and nowhere else — the id stays
             // the address everywhere above this line.
-            deviceCard(executionContext, hit.deviceKey(), hit.title.get(), hit.subtitle.get(), plan.on, plan.explanation, plan.level)
+            deviceCard(sessionContext, hit.deviceKey(), hit.title.get(), hit.subtitle.get(), plan.on, plan.explanation, plan.level)
         }
 
         // ⭐ §25, CL-3: several devices match, so ask which, with one chip per candidate.
@@ -882,7 +882,7 @@ internal class AskMiaImplementation(
         else -> {
             val collides = hits.groupBy { it.title.get() }.filterValues { it.size > 1 }.keys
             clarification(
-                executionContext,
+                sessionContext,
                 QueryPlan.Clarify(
                     op = IssueDeviceCommand.ID,
                     // ⚠ The on/off (or the level) the user said, carried so the pick does not re-read
@@ -903,7 +903,7 @@ internal class AskMiaImplementation(
 
     /** The card for one resolved device: what will happen, and the token that makes it happen. */
     private fun deviceCard(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         deviceId: String,
         name: String,
         detail: String,
@@ -914,11 +914,11 @@ internal class AskMiaImplementation(
         val token = newToken()
         actions.put(token = token, action = PendingMiaAction.Device(deviceId = deviceId, deviceName = name, on = on, level = level))
         return answer(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             verdict = MiaAnswer.VERDICT_CONFIRM,
             explanation = explanation,
             action = MiaAction.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 token = token,
                 // ⚠ The RESOLVED device's own name, not the fragment the user typed — the point of
                 // the cell is to show what will actually happen.
@@ -940,7 +940,7 @@ internal class AskMiaImplementation(
      * id, so one deleted or suspended meanwhile is refused rather than offered.
      */
     internal fun confirmCandidate(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         clarify: QueryPlan.Clarify,
         choice: Choice,
         granted: Set<MiaSource>,
@@ -949,7 +949,7 @@ internal class AskMiaImplementation(
         val source = clarify.source
         if (source !in granted) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I'm not allowed to use that any more. You can turn it back on in Mia's settings.",
             )
@@ -959,7 +959,7 @@ internal class AskMiaImplementation(
                 // A Boolean is on/off; an Int is a level (see the clarification above).
                 val heard = clarify.heard[IssueDeviceCommand.Params.ARG_VALUE]
                 deviceCard(
-                    executionContext,
+                    sessionContext,
                     deviceId = id,
                     name = choice.label,
                     detail = "",
@@ -968,10 +968,10 @@ internal class AskMiaImplementation(
                     level = heard as? Int,
                 )
             }
-            RunRoutineNow.ID -> routines(executionContext).firstOrNull { it.routineId == id }
-                ?.let { routineCard(executionContext, it, clarify.explanation) }
-                ?: answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, "That routine isn't there any more.")
-            else -> answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, "That question is no longer open. Ask me again.")
+            RunRoutineNow.ID -> routines(sessionContext).firstOrNull { it.routineId == id }
+                ?.let { routineCard(sessionContext, it, clarify.explanation) }
+                ?: answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, "That routine isn't there any more.")
+            else -> answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, "That question is no longer open. Ask me again.")
         }
     }
 
@@ -1000,9 +1000,9 @@ internal class AskMiaImplementation(
      * routes on, and what the chat cell picks a glyph from. A near-miss here produces a citation
      * that renders perfectly and opens nothing.
      */
-    private fun rowId(executionContext: ExecutionContext, type: String, key: String): DataId =
+    private fun rowId(sessionContext: SessionContext, type: String, key: String): DataId =
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = type,
             keyValue = key,
         )
@@ -1049,19 +1049,19 @@ internal class AskMiaImplementation(
      * the main path does not: a short list served in the confident voice of a complete one.
      */
     private suspend fun liveCitations(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan,
         granted: Set<MiaSource>,
         firstRows: Data?,
     ): List<MiaHit>? {
-        val lowering = QueryPlanLowering(executionContext.context)
+        val lowering = QueryPlanLowering(sessionContext.context)
         val (limit, widen) = when (plan) {
             is QueryPlan.FindPhotosOfLabel -> plan.limit to { take: Int -> lowering.lowerLabelSearch(plan.text, take) }
             is QueryPlan.FindPhotosLike -> plan.limit to { take: Int -> lowering.lowerPhotosLike(plan.text, take) }
             is QueryPlan.FindFilesContaining -> plan.limit to { take: Int -> lowering.lowerFilesContaining(plan.text, take) }
             else -> error("not a cited-path plan: ${plan::class.simpleName}")
         }
-        val executor = LocalTaskExecutor(executionContext)
+        val executor = LocalTaskExecutor(sessionContext)
         val policy = QueryPlanLowering.policyFor(granted)
         // ⚠ Across rounds, so a wider round only asks about paths it has not already settled.
         val live = mutableMapOf<String, Boolean>()
@@ -1070,10 +1070,10 @@ internal class AskMiaImplementation(
         var rows = (firstRows as? TList<*>)?.toList().orEmpty()
         while (true) {
             val unsettled = rows.mapNotNull(::citedPath).distinct().filterNot { it in live }
-            val found = livePaths(executionContext, lowering, executor, unsettled) ?: return null
+            val found = livePaths(sessionContext, lowering, executor, unsettled) ?: return null
             unsettled.forEach { live[it] = it in found }
 
-            val hits = hitsOf(executionContext, rows.filter { row -> citedPath(row)?.let { live[it] } != false })
+            val hits = hitsOf(sessionContext, rows.filter { row -> citedPath(row)?.let { live[it] } != false })
             val exhausted = rows.size < requested
             if (hits.size >= limit || exhausted || requested >= QueryPlanLowering.MAX_ROWS) {
                 return hits.take(limit)
@@ -1085,7 +1085,7 @@ internal class AskMiaImplementation(
                 println("Mia: widened ${plan::class.simpleName} chain refused at take=$requested")
                 return null
             }
-            val result = executor.executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+            val result = executor.executeAsync(sessionContext.context.dataFactory().createList<Data>(callstack))
             if (result !is TResult.Success<*>) {
                 println("Mia: widened ${plan::class.simpleName} chain failed — ${(result as? TResult.Failure<*>)?.error}")
                 return null
@@ -1110,7 +1110,7 @@ internal class AskMiaImplementation(
      * `File.ContentHash`; only the best-ranked of them is read.
      */
     private suspend fun sumPaid(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         plan: QueryPlan.SumPaid,
         granted: Set<MiaSource>,
         matchRows: Data?,
@@ -1120,18 +1120,18 @@ internal class AskMiaImplementation(
         // it cannot tell DOCUMENT_TEXT apart. So the grant is checked HERE, not left to the fact
         // that stage one would have been refused (MQ-D10's defence in depth).
         if (MiaSource.DOCUMENT_TEXT !in granted) {
-            return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+            return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
         }
         val text = plan.text
         val matches = (matchRows as? TList<*>)?.toList().orEmpty().filterIsInstance<FileTextMatch>()
         val nothing = "None of your documents mention \u201C$text\u201D, so there is nothing to add up."
-        if (matches.isEmpty()) return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, nothing)
+        if (matches.isEmpty()) return answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, nothing)
         val searchCapped = matches.size >= FilesContaining.MAX_RESULTS
 
-        val lowering = QueryPlanLowering(executionContext.context)
-        val executor = LocalTaskExecutor(executionContext)
-        val hashes = liveFileHashes(executionContext, lowering, executor, matches.map { it.filePath.get() }.distinct())
-            ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+        val lowering = QueryPlanLowering(sessionContext.context)
+        val executor = LocalTaskExecutor(sessionContext)
+        val hashes = liveFileHashes(sessionContext, lowering, executor, matches.map { it.filePath.get() }.distinct())
+            ?: return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
 
         // One content per hash, in the search's order; each content cited at its best-ranked path.
         val byKey = LinkedHashMap<String, Pair<String, String>>()
@@ -1144,7 +1144,7 @@ internal class AskMiaImplementation(
             val existing = byKey[key]
             if (existing == null) byKey[key] = contentId to path else if (existing.first != contentId) duplicates++
         }
-        if (byKey.isEmpty()) return answer(executionContext, MiaAnswer.VERDICT_NO_MATCH, nothing)
+        if (byKey.isEmpty()) return answer(sessionContext, MiaAnswer.VERDICT_NO_MATCH, nothing)
         val pathOf = byKey.values.associate { it }
         val allContentIds = byKey.values.map { it.first }.distinct()
 
@@ -1153,8 +1153,8 @@ internal class AskMiaImplementation(
         // of receipts would all fall on one day.
         var undated = 0
         val contentIds = plan.window?.let { window ->
-            val days = readFacts(executionContext, executor, lowering.lowerDocumentFacts(allContentIds, QueryPlanLowering.MENTIONS_LIMIT))
-                ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+            val days = readFacts(sessionContext, executor, lowering.lowerDocumentFacts(allContentIds, QueryPlanLowering.MENTIONS_LIMIT))
+                ?: return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
             val first = Instant.fromEpochMilliseconds(window.startMs).toLocalDateTime(zone).date.toEpochDays()
             val last = Instant.fromEpochMilliseconds(window.endMsExclusive - 1).toLocalDateTime(zone).date.toEpochDays()
             undated = allContentIds.count { days[it] == null }
@@ -1166,23 +1166,23 @@ internal class AskMiaImplementation(
         } else ""
         if (contentIds.isEmpty()) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "None of the documents that mention \u201C$text\u201D is dated ${plan.window?.label}.$undatedNote",
             )
         }
 
         var fromTotals = false
-        var read = readMentions(executionContext, executor, lowering.lowerMentionsOnLines(contentIds, text, QueryPlanLowering.MENTIONS_LIMIT))
-            ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+        var read = readMentions(sessionContext, executor, lowering.lowerMentionsOnLines(contentIds, text, QueryPlanLowering.MENTIONS_LIMIT))
+            ?: return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
         // ⚠⚠ The saturation check is on what the READ returned, before any narrowing below: a full
         // read may have stopped short, and a total over it would look complete and be low.
         var saturated = read.size >= QueryPlanLowering.MENTIONS_LIMIT
         var rows = read.filter { namesTheThing(it.line.get(), text) }
         if (rows.isEmpty() && !saturated) {
             fromTotals = true
-            read = readMentions(executionContext, executor, lowering.lowerTotalMentions(contentIds, QueryPlanLowering.MENTIONS_LIMIT))
-                ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+            read = readMentions(sessionContext, executor, lowering.lowerTotalMentions(contentIds, QueryPlanLowering.MENTIONS_LIMIT))
+                ?: return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
             saturated = read.size >= QueryPlanLowering.MENTIONS_LIMIT
             // ⚠⚠ ONE total per document, the last on it: a receipt prints "Summe" and then "Zu
             // zahlen", an invoice "Total" and then "Amount due" — the same money twice.
@@ -1190,7 +1190,7 @@ internal class AskMiaImplementation(
         }
         if (saturated) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_UNAVAILABLE,
                 "\u201C$text\u201D matches more amounts than I can add up in one go, so I won't give you a total that may be short.",
             )
@@ -1198,7 +1198,7 @@ internal class AskMiaImplementation(
         val documents = contentIds.size
         if (rows.isEmpty()) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I found ${count(documents, "document")} that ${if (documents == 1) "mentions" else "mention"} " +
                     "\u201C$text\u201D, but no amount on ${if (documents == 1) "it" else "them"} I could read.",
@@ -1236,10 +1236,10 @@ internal class AskMiaImplementation(
         }
         if (counted.isEmpty()) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I only found $quoteNote for \u201C$text\u201D \u2014 nothing that says it was paid.",
-                hitsFor(executionContext, rows, pathOf),
+                hitsFor(sessionContext, rows, pathOf),
             )
         }
 
@@ -1253,7 +1253,7 @@ internal class AskMiaImplementation(
                 continue
             }
             val sum = addExactly(totals[currency] ?: 0L, minor)
-                ?: return answer(executionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
+                ?: return answer(sessionContext, MiaAnswer.VERDICT_UNAVAILABLE, UNAVAILABLE_TEXT)
             totals[currency] = sum
         }
 
@@ -1305,7 +1305,7 @@ internal class AskMiaImplementation(
             )
         }
 
-        return answer(executionContext, MiaAnswer.VERDICT_ANSWERED, sentence.toString(), hitsFor(executionContext, rows, pathOf))
+        return answer(sessionContext, MiaAnswer.VERDICT_ANSWERED, sentence.toString(), hitsFor(sessionContext, rows, pathOf))
     }
 
     /**
@@ -1342,12 +1342,12 @@ internal class AskMiaImplementation(
         }
     }
 
-    private fun hitsFor(executionContext: ExecutionContext, rows: List<AmountMention>, pathOf: Map<String, String>): List<MiaHit> =
+    private fun hitsFor(sessionContext: SessionContext, rows: List<AmountMention>, pathOf: Map<String, String>): List<MiaHit> =
         rows.map { row ->
             val path = pathOf[row.contentId.get()] ?: ""
             MiaHit.create(
-                context = executionContext.context,
-                target = rowId(executionContext, File.ID, path),
+                context = sessionContext.context,
+                target = rowId(sessionContext, File.ID, path),
                 title = path.substringAfterLast('/'),
                 subtitle = row.line.get(),
                 atMs = MiaHit.UNKNOWN_AT_MS,
@@ -1361,7 +1361,7 @@ internal class AskMiaImplementation(
 
     /** `path → contentHash` (`null` when unhashed) for each of [paths] that is a live, untrashed file. */
     private suspend fun liveFileHashes(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         lowering: QueryPlanLowering,
         executor: LocalTaskExecutor,
         paths: List<String>,
@@ -1374,7 +1374,7 @@ internal class AskMiaImplementation(
                 println("Mia: content-hash read refused by the validator — ${verdict.reason}")
                 return null
             }
-            val result = executor.executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+            val result = executor.executeAsync(sessionContext.context.dataFactory().createList<Data>(callstack))
             if (result !is TResult.Success<*>) {
                 println("Mia: content-hash read failed — ${(result as? TResult.Failure<*>)?.error}")
                 return null
@@ -1391,7 +1391,7 @@ internal class AskMiaImplementation(
 
     /** `contentId → epochDay` (absent when undated) of one validated facts read, or `null` on failure. */
     private suspend fun readFacts(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         executor: LocalTaskExecutor,
         callstack: List<Data>,
     ): Map<String, Long?>? {
@@ -1400,7 +1400,7 @@ internal class AskMiaImplementation(
             println("Mia: document facts read refused by the validator — ${verdict.reason}")
             return null
         }
-        val result = executor.executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+        val result = executor.executeAsync(sessionContext.context.dataFactory().createList<Data>(callstack))
         if (result !is TResult.Success<*>) {
             println("Mia: document facts read failed — ${(result as? TResult.Failure<*>)?.error}")
             return null
@@ -1411,7 +1411,7 @@ internal class AskMiaImplementation(
 
     /** One validated mention read, or `null` when it was refused or failed. */
     private suspend fun readMentions(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         executor: LocalTaskExecutor,
         callstack: List<Data>,
     ): List<AmountMention>? {
@@ -1420,7 +1420,7 @@ internal class AskMiaImplementation(
             println("Mia: mention read refused by the validator — ${verdict.reason}")
             return null
         }
-        val result = executor.executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+        val result = executor.executeAsync(sessionContext.context.dataFactory().createList<Data>(callstack))
         if (result !is TResult.Success<*>) {
             println("Mia: mention read failed — ${(result as? TResult.Failure<*>)?.error}")
             return null
@@ -1471,15 +1471,15 @@ internal class AskMiaImplementation(
      * per hit, and each reply is bounded by its chunk rather than by the realm.
      */
     /** Whether any device at all matches [text] by name: one bounded, validated read. */
-    private suspend fun anyDeviceNamed(executionContext: ExecutionContext, text: String, granted: Set<MiaSource>): Boolean {
-        val callstack = QueryPlanLowering(executionContext.context).lowerDeviceSearch(text, limit = 1)
+    private suspend fun anyDeviceNamed(sessionContext: SessionContext, text: String, granted: Set<MiaSource>): Boolean {
+        val callstack = QueryPlanLowering(sessionContext.context).lowerDeviceSearch(text, limit = 1)
         if (MiaChainValidator.validate(callstack, QueryPlanLowering.policyFor(granted)) is MiaChainValidator.Verdict.Refused) return false
-        val result = LocalTaskExecutor(executionContext).executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+        val result = LocalTaskExecutor(sessionContext).executeAsync(sessionContext.context.dataFactory().createList<Data>(callstack))
         return ((result as? TResult.Success<*>)?.value as? TList<*>)?.toList().orEmpty().isNotEmpty()
     }
 
     private suspend fun livePaths(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         lowering: QueryPlanLowering,
         executor: LocalTaskExecutor,
         paths: List<String>,
@@ -1493,7 +1493,7 @@ internal class AskMiaImplementation(
                 println("Mia: existence read refused by the validator — ${verdict.reason}")
                 return null
             }
-            val result = executor.executeAsync(executionContext.context.dataFactory().createList<Data>(callstack))
+            val result = executor.executeAsync(sessionContext.context.dataFactory().createList<Data>(callstack))
             if (result !is TResult.Success<*>) {
                 println("Mia: existence read failed — ${(result as? TResult.Failure<*>)?.error}")
                 return null
@@ -1507,16 +1507,16 @@ internal class AskMiaImplementation(
         return found
     }
 
-    private fun hitsOf(executionContext: ExecutionContext, value: Data?): List<MiaHit> =
-        hitsOf(executionContext, (value as? TList<*>)?.toList().orEmpty())
+    private fun hitsOf(sessionContext: SessionContext, value: Data?): List<MiaHit> =
+        hitsOf(sessionContext, (value as? TList<*>)?.toList().orEmpty())
 
-    private fun hitsOf(executionContext: ExecutionContext, rows: List<Any?>): List<MiaHit> {
-        val context = executionContext.context
+    private fun hitsOf(sessionContext: SessionContext, rows: List<Any?>): List<MiaHit> {
+        val context = sessionContext.context
         return rows.mapNotNull { row ->
             when (row) {
                 is CapturedPhoto -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, File.ID, row.path.get()),
+                    target = rowId(sessionContext, File.ID, row.path.get()),
                     title = row.path.get().substringAfterLast('/'),
                     subtitle = row.path.get().substringBeforeLast('/', "/"),
                     atMs = row.capturedAt.get(),
@@ -1536,7 +1536,7 @@ internal class AskMiaImplementation(
                 // capture time and re-reading the file for one field is not worth a second chain.
                 is MediaLabel -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, File.ID, row.filePath.get()),
+                    target = rowId(sessionContext, File.ID, row.filePath.get()),
                     title = row.filePath.get().substringAfterLast('/'),
                     subtitle = row.label.get(),
                     atMs = 0,
@@ -1548,7 +1548,7 @@ internal class AskMiaImplementation(
                 // even reaches p = 0.5). Ranking is what the score is for; the ORDER carries it.
                 is SimilarPhoto -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, File.ID, row.filePath.get()),
+                    target = rowId(sessionContext, File.ID, row.filePath.get()),
                     title = row.filePath.get().substringAfterLast('/'),
                     subtitle = row.filePath.get().substringBeforeLast('/', "/"),
                     // ⚠ MiaHit's documented "unknown", as for a label row: the op returns a path
@@ -1563,7 +1563,7 @@ internal class AskMiaImplementation(
                 // and the ORDER carries it. `atMs` is MiaHit's documented "unknown".
                 is FileTextMatch -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, File.ID, row.filePath.get()),
+                    target = rowId(sessionContext, File.ID, row.filePath.get()),
                     title = row.filePath.get().substringAfterLast('/'),
                     subtitle = row.snippet.get(),
                     atMs = MiaHit.UNKNOWN_AT_MS,
@@ -1571,7 +1571,7 @@ internal class AskMiaImplementation(
 
                 is Place -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, Place.ID, row.placeId.get()),
+                    target = rowId(sessionContext, Place.ID, row.placeId.get()),
                     title = row.label.get(),
                     subtitle = row.city.get(),
                     atMs = row.capturedAt.get(),
@@ -1579,7 +1579,7 @@ internal class AskMiaImplementation(
 
                 is Moment -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, Moment.ID, row.momentId.get()),
+                    target = rowId(sessionContext, Moment.ID, row.momentId.get()),
                     title = row.title.get(),
                     // The moment's own category ("Visit", "Activity", "Movement") is the
                     // most useful second line, and it is already a plain string.
@@ -1589,7 +1589,7 @@ internal class AskMiaImplementation(
 
                 is Workout -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, Workout.ID, row.workoutId.get()),
+                    target = rowId(sessionContext, Workout.ID, row.workoutId.get()),
                     title = row.title.get().ifEmpty { row.activityType.get() },
                     subtitle = row.activityType.get(),
                     atMs = row.start.get(),
@@ -1597,7 +1597,7 @@ internal class AskMiaImplementation(
 
                 is HomeDevice -> MiaHit.create(
                     context = context,
-                    target = rowId(executionContext, HomeDevice.ID, row.deviceId.get()),
+                    target = rowId(sessionContext, HomeDevice.ID, row.deviceId.get()),
                     title = row.name.get(),
                     subtitle = row.room.get(),
                 )
@@ -1611,7 +1611,7 @@ internal class AskMiaImplementation(
                         ?: return@mapNotNull null
                     MiaHit.create(
                         context = context,
-                        target = rowId(executionContext, File.ID, path),
+                        target = rowId(sessionContext, File.ID, path),
                         title = path.substringAfterLast('/'),
                         subtitle = path.substringBeforeLast('/', "/"),
                         atMs = row.get(File.CreatedAt)?.get() ?: MiaHit.UNKNOWN_AT_MS,
@@ -1631,15 +1631,15 @@ internal class AskMiaImplementation(
      * (no write grant, no default calendar) walks the user through a request that then fails.
      * The refusal is the same sentence the confirmation would have given.
      */
-    private fun clarification(executionContext: ExecutionContext, plan: QueryPlan.Clarify): MiaAnswer {
+    private fun clarification(sessionContext: SessionContext, plan: QueryPlan.Clarify): MiaAnswer {
         if (plan.source == MiaSource.CALENDAR) {
-            calendarRefusal(executionContext)?.let { return it }
+            calendarRefusal(sessionContext)?.let { return it }
         }
         val token = newToken()
         actions.putClarification(token, plan)
-        val context = executionContext.context
+        val context = sessionContext.context
         return answer(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             verdict = MiaAnswer.VERDICT_CLARIFY,
             explanation = plan.explanation,
             clarification = MiaClarification.create(
@@ -1658,20 +1658,20 @@ internal class AskMiaImplementation(
     }
 
     /** Why a calendar write would be refused, or `null` when it would not. */
-    private fun calendarRefusal(executionContext: ExecutionContext): MiaAnswer? {
+    private fun calendarRefusal(sessionContext: SessionContext): MiaAnswer? {
         // ⚠ The calendar grant, read again here: a reply can complete an event after the user
         // turned Calendar off, and that revocation must hold. There is no separate write switch
         // (removed 2026-11-19): MQ-D7's card, showing the resolved row, is the gate for a write.
-        if (MiaSource.CALENDAR !in executionContext.readMiaGrants()) {
+        if (MiaSource.CALENDAR !in sessionContext.readMiaGrants()) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I'm not allowed to use your calendar. You can turn that back on in Mia's settings.",
             )
         }
-        if (CalendarSlots.defaultCalendar(executionContext) == null) {
+        if (CalendarSlots.defaultCalendar(sessionContext) == null) {
             return answer(
-                executionContext,
+                sessionContext,
                 MiaAnswer.VERDICT_NO_MATCH,
                 "I don't know which calendar to use. Set a default one in Calendar first.",
             )
@@ -1680,7 +1680,7 @@ internal class AskMiaImplementation(
     }
 
     private fun answer(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         verdict: String,
         explanation: String,
         hits: List<MiaHit> = emptyList(),
@@ -1692,7 +1692,7 @@ internal class AskMiaImplementation(
         // cannot draw.
         actions.cite(citedFilePaths(hits))
         return MiaAnswer.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             verdict = verdict,
             explanation = explanation,
             hits = hits,

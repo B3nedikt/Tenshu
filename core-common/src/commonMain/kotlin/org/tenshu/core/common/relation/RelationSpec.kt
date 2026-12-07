@@ -1,7 +1,7 @@
 package org.tenshu.core.common.relation
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 
 /**
@@ -31,7 +31,7 @@ sealed interface RelationScope {
      *    *is* a `Data`), because a delete carries no row.
      *
      * That asymmetry is not in §9.2 — the doc specifies a single
-     * `(ExecutionContext, Data)` lambda without saying what the delete path
+     * `(SessionContext, Data)` lambda without saying what the delete path
      * feeds it. Deriving the parent from the element's id is what
      * `ParentFilesRelationMaintainer` already does on delete (it reads the path
      * out of the `StringDataId`), so an implementation that handles both shapes
@@ -40,7 +40,7 @@ sealed interface RelationScope {
      */
     data class EntityField(
         val fieldRef: String,
-        val parentOf: (ExecutionContext, Data) -> DataId.EntityDataId?,
+        val parentOf: (SessionContext, Data) -> DataId.EntityDataId?,
     ) : RelationScope
 
     /**
@@ -49,7 +49,7 @@ sealed interface RelationScope {
      */
     data class EntityProperty(
         val propertyId: String,
-        val parentOf: (ExecutionContext, Data) -> DataId.EntityDataId?,
+        val parentOf: (SessionContext, Data) -> DataId.EntityDataId?,
     ) : RelationScope
 }
 
@@ -80,7 +80,7 @@ sealed interface RelationScope {
  *    so writer and reader agree by construction rather than by two hand-written
  *    constants happening to match;
  *  - **the element's key**, at maintenance time, from
- *    [ExecutionContext.getDataId] — which resolves the registered
+ *    [SessionContext.getDataId] — which resolves the registered
  *    `DataIdProvider` trait *and* the identity-root type (`findIdentityRoot`), so
  *    a subtype's row keys under its root exactly as the store writes it. Every
  *    hand-rolled `keyOf`/`compositeKeyOf`/`shareIdOf`/`uuidOf` helper is

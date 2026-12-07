@@ -220,13 +220,13 @@ class ContainerGateCostBenchmarkTest {
         private val keys = requireNotNull(syncManager.getDerivedKeys())
         private val serializer = BinarySerializer()
         val registry = TombstoneRegistry(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             localEventHlc = { syncManager.hlcManager.tick() },
         )
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = registry,
@@ -241,7 +241,7 @@ class ContainerGateCostBenchmarkTest {
                     override fun emit(targetEntityId: DataId, targetEntityType: String, revokedDeviceId: String?): String? = null
                 }
             }
-            testProxy.executionContext.initFileService(tombstoneEmitterHolder = holder)
+            testProxy.sessionContext.initFileService(tombstoneEmitterHolder = holder)
         }
 
         private val wireIds = WireIdResolver(syncManager)

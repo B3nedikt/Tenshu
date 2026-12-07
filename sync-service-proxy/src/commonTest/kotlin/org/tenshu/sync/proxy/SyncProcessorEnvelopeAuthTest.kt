@@ -56,13 +56,13 @@ class SyncProcessorEnvelopeAuthTest {
         )
         syncManager.initialize("mock phrase")
         registry = TombstoneRegistry(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             wireIdFor = WireIdResolver(syncManager)::ofOrNull,
             localEventHlc = { syncManager.hlcManager.tick() },
         )
         processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = registry,
@@ -80,7 +80,7 @@ class SyncProcessorEnvelopeAuthTest {
             composite = SyntheticTestData.Factory.create(proxy.tContext, name, 1L),
             properties = emptyMap(),
         )
-        proxy.executionContext.saveData(data)
+        proxy.sessionContext.saveData(data)
         return data
     }
 
@@ -92,7 +92,7 @@ class SyncProcessorEnvelopeAuthTest {
         blockId: String = "t-$phys",
     ) = DeleteBlock.create(proxy.tContext, blockId, "user-1", hlc(phys), target, type, revoked)
 
-    private fun wireIdOf(data: Data) = proxy.executionContext.getDataId(data)!!.wireIdIn(syncManager)
+    private fun wireIdOf(data: Data) = proxy.sessionContext.getDataId(data)!!.wireIdIn(syncManager)
 
     private fun clock() = syncManager.hlcManager.current().physicalTime.get()
 
@@ -101,7 +101,7 @@ class SyncProcessorEnvelopeAuthTest {
     @Test
     fun anUntaggedTombstone_deletesNothing_andMovesNoClock() = runTest {
         val data = savedEntity("kept")
-        val id = proxy.executionContext.getDataId(data)!!
+        val id = proxy.sessionContext.getDataId(data)!!
         val before = clock()
         val rejectionsBefore = EnvelopeRejections.tombstoneCount
 
@@ -120,7 +120,7 @@ class SyncProcessorEnvelopeAuthTest {
 
         processor.processDeleteBlock(forged)
 
-        assertNotNull(proxy.database.getData(proxy.executionContext.getDataId(data)!!))
+        assertNotNull(proxy.database.getData(proxy.sessionContext.getDataId(data)!!))
     }
 
     /** ⭐ A forged Device tombstone must not move the realm epoch (the Device-tombstone count). */
@@ -156,7 +156,7 @@ class SyncProcessorEnvelopeAuthTest {
             untagged("other-wire-id", phys = 1_000L, blockId = "g", revoked = "device-b"),
         ).forEach { processor.processDeleteBlock(withTag(it)) }
 
-        assertNotNull(proxy.database.getData(proxy.executionContext.getDataId(victim)!!))
+        assertNotNull(proxy.database.getData(proxy.sessionContext.getDataId(victim)!!))
         assertEquals(0, registry.tombstoneCountForType(Device.ID))
         assertNull(registry.tombstoneHlcFor("other-wire-id"))
     }
@@ -164,7 +164,7 @@ class SyncProcessorEnvelopeAuthTest {
     @Test
     fun aGenuineTombstone_stillDeletes() = runTest {
         val data = savedEntity("doomed")
-        val id = proxy.executionContext.getDataId(data)!!
+        val id = proxy.sessionContext.getDataId(data)!!
         processor.processDeleteBlock(
             EnvelopeAuth.tagTombstone(proxy.tContext, untagged(wireIdOf(data), phys = clock() + 1_000L), key)
         )
@@ -203,12 +203,12 @@ class SyncProcessorEnvelopeAuthTest {
 
         processor.processSyncBlock(restamped)
 
-        assertNull(proxy.database.getData(proxy.executionContext.getDataId(old)!!), "not merged")
+        assertNull(proxy.database.getData(proxy.sessionContext.getDataId(old)!!), "not merged")
         assertTrue(clock() < future, "clock not dragged by an unverified envelope")
 
         // The same block, un-tampered, applies — so the drop above is the binding, not the fixture.
         processor.processSyncBlock(genuine)
-        assertNotNull(proxy.database.getData(proxy.executionContext.getDataId(old)!!))
+        assertNotNull(proxy.database.getData(proxy.sessionContext.getDataId(old)!!))
     }
 
     private companion object {

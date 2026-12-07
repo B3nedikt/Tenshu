@@ -58,7 +58,7 @@ class FileModificationEmitTest {
             isEntity = false,
             elementSchemaId = FileModification.ID
         )
-        return executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.typeId(): String = (this as? Entity<*>)?.type?.get() ?: id
@@ -70,14 +70,14 @@ class FileModificationEmitTest {
     }
 
     private suspend fun TestProxy.createFolder(path: String): Data? =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString(tContext))
         )
 
     private suspend fun TestProxy.upload(parent: String, name: String): Data? =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -88,7 +88,7 @@ class FileModificationEmitTest {
         )
 
     private suspend fun TestProxy.replace(parent: String, name: String, bytes: ByteArray = byteArrayOf(4, 5, 6, 7)): Data? =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = ReplaceFile.ID,
             caller = null,
             params = mapOf(
@@ -99,7 +99,7 @@ class FileModificationEmitTest {
         )
 
     private suspend fun TestProxy.move(source: String, target: String): Data? =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -109,7 +109,7 @@ class FileModificationEmitTest {
         )
 
     private suspend fun TestProxy.delete(path: String): Data? =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to path.toTString(tContext))

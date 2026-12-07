@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -33,7 +33,7 @@ internal class ReadSharedFileImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -43,15 +43,15 @@ internal class ReadSharedFileImplementation(
         val fileId: TString = params.read(ReadSharedFile.Params.FILE_ID)
 
         val sharedFileDataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = SharedFile.ID,
             keyValue = SharedFile.compositeKey(realmId.get(), fileId.get()),
         )
 
         // Drive the OnDemand fetch + realm-aware reassembly (a no-op locally if the
         // bytes are already present). Mirrors the chain's `relations(SharedFile.Data)`.
-        executionContext.context.onDemandResolution()?.resolve(
-            executionContext = executionContext,
+        sessionContext.context.onDemandResolution()?.resolve(
+            sessionContext = sessionContext,
             entityId = sharedFileDataId,
             propertyId = SharedFile.DATA_PROPERTY_ID,
             params = null,

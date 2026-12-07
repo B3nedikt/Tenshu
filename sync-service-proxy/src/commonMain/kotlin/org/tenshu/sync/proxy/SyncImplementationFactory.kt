@@ -74,6 +74,7 @@ import org.tenshu.sync.proxy.impl.CancelScheduledImplementation
 import org.tenshu.sync.proxy.impl.ClearBiometricSetupImplementation
 import org.tenshu.sync.proxy.impl.RelaxToHeadlessImplementation
 import org.tenshu.sync.proxy.impl.CloseContentStreamImplementation
+import org.tenshu.sync.proxy.impl.ContentFetchProgressImplementation
 import org.tenshu.sync.proxy.impl.OpenContentStreamImplementation
 import org.tenshu.sync.proxy.impl.ReadContentRangeImplementation
 import org.tenshu.sync.proxy.impl.AcceptSharedRealmGrantImplementation
@@ -211,6 +212,7 @@ fun syncProxyImplementationFactory(
         OpenContentStream.ID -> OpenContentStreamImplementation()
         ReadContentRange.ID -> ReadContentRangeImplementation()
         CloseContentStream.ID -> CloseContentStreamImplementation()
+        org.tenshu.sync.ContentFetchProgress.ID -> ContentFetchProgressImplementation()
         // ⭐ sync-envelope-authentication.md §3.1: tagged at drain under the key of the realm it names.
         PushTombstone.ID -> PushTombstoneImplementation(relay) { ownerId ->
             (realmRegistry?.runtimeFor(ownerId)?.context

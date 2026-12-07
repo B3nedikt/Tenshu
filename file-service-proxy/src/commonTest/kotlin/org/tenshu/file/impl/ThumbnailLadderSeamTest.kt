@@ -6,7 +6,7 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.common.impl.TByteArrayDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -46,7 +46,7 @@ class ThumbnailLadderSeamTest {
             requested.map { Outcome.Encoded(byteArrayOf(it.px.toByte())) }
         }
 
-        val renders = minter.renderStills(proxy.executionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
+        val renders = minter.renderStills(proxy.sessionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
 
         assertEquals(rungs.map { it.px.toByte() }, renders.map { assertIs<ThumbnailClassMinter.Render.Bytes>(it).bytes.single() })
         assertEquals(0, previews.calls, "a handled ladder never falls back to a per-rung render")
@@ -70,7 +70,7 @@ class ThumbnailLadderSeamTest {
             )
         }
 
-        val renders = minter.renderStills(proxy.executionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
+        val renders = minter.renderStills(proxy.sessionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
 
         assertIs<ThumbnailClassMinter.Render.Declined>(renders[0])
         assertIs<ThumbnailClassMinter.Render.Declined>(renders[1], "the cap is the mint's invariant, re-checked here")
@@ -83,7 +83,7 @@ class ThumbnailLadderSeamTest {
         val proxy = createFileProxy(backgroundScope)
         val minter = minterWith { _, _, _ -> error("codec fell over") }
 
-        val renders = minter.renderStills(proxy.executionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
+        val renders = minter.renderStills(proxy.sessionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
 
         assertEquals(rungs.size, renders.size)
         // ⚠ The backfill records a decline for good and retries a failure; a crash read as a decline
@@ -98,7 +98,7 @@ class ThumbnailLadderSeamTest {
         proxy.additionalImplementations[GetPreview.ID] = previews
         val minter = minterWith { _, _, _ -> null }
 
-        val renders = minter.renderStills(proxy.executionContext, "/a.pdf", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
+        val renders = minter.renderStills(proxy.sessionContext, "/a.pdf", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
 
         assertEquals(rungs.size, previews.calls, "today's path: one GetPreview per rung")
         renders.forEach { assertIs<ThumbnailClassMinter.Render.Bytes>(it) }
@@ -111,7 +111,7 @@ class ThumbnailLadderSeamTest {
         proxy.additionalImplementations[GetPreview.ID] = previews
         val minter = ThumbnailClassMinter(fileDatabase = InMemoryFileDatabase())
 
-        val renders = minter.renderStills(proxy.executionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
+        val renders = minter.renderStills(proxy.sessionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
 
         assertEquals(rungs.size, previews.calls)
         assertTrue(renders.all { it is ThumbnailClassMinter.Render.Bytes })
@@ -131,7 +131,7 @@ class ThumbnailLadderSeamTest {
             lane = lane,
         )
 
-        minter.renderStills(proxy.executionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
+        minter.renderStills(proxy.sessionContext, "/a.jpg", byteArrayOf(9), rungs, GetPreview.Params.FORMAT_JPEG)
 
         assertTrue(lane.dispatches > 0, "the ladder render was dispatched onto the lane")
     }
@@ -152,7 +152,7 @@ class ThumbnailLadderSeamTest {
         var calls = 0
 
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,

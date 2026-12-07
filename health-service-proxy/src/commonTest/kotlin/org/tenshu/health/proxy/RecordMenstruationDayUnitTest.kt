@@ -22,7 +22,7 @@ class RecordMenstruationDayUnitTest {
     @Test
     fun recordMenstruationDayRoundTrips() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val menstruationDay = MenstruationDay.create(
             context = context,
@@ -65,7 +65,7 @@ class RecordMenstruationDayUnitTest {
     @Test
     fun reRecordingSameDayFoldsToOneRow() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         testProxy.handleRequest(
             byteArrayOf(

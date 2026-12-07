@@ -29,7 +29,7 @@ import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.common.proxy.CallstackMaterializer
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.Database
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.LocalClientConnection
 import org.tenshu.core.common.proxy.forwardStreamElementsInOrder
@@ -41,6 +41,7 @@ import org.tenshu.sync.common.RealmContext
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import org.tenshu.contact.proxy.ContactPhotosPropertyWriter
 import org.tenshu.sync.proxy.RealmRegistryHolder
+import org.tenshu.sync.proxy.attachToSyncEngine
 import org.tenshu.sync.proxy.SyncProcessorHolder
 import org.tenshu.sync.proxy.impl.OnDemandResolutionImpl
 import org.tenshu.sync.proxy.perRealmDeviceRelay
@@ -108,8 +109,8 @@ import org.tenshu.sync.proxy.SyncSchedulerHolder
 //     TraitResolver / PureOperationRunner / DataFactory / SchemaProvider /
 //     RoProvider / OperationResolver;
 //   - per-service schemas, the Database, CallstackMaterializer,
-//     ClientRegistry, and a default ExecutionContext;
-//   - the executor side: LocalTaskExecutor over the default ExecutionContext,
+//     ClientRegistry, and a default SessionContext;
+//   - the executor side: LocalTaskExecutor over the default SessionContext,
 //     DefaultInteractorProvider in tContext.components under
 //     InteractorProvider.COMPONENT_ID, and the LocalClientConnection →
 //     dispatcher bridge;
@@ -653,15 +654,15 @@ internal object JsRuntime : RuntimeContext {
             // swallows every `Throwable`, so without one this fails silently for ever while
             // looking wired (`drive-xxlarge-thumbnail-rung.md` §9.7). Omitting it means a browser
             // never declares a class it pulled, the gap the Android and desktop wirings call out.
-            onPull = { executionContext, _, propertyId ->
-                wantedThumbnailClasses.notePull(executionContext, propertyId)
+            onPull = { sessionContext, _, propertyId ->
+                wantedThumbnailClasses.notePull(sessionContext, propertyId)
             },
         )
     }
-    // ⚠⚠ Forward EVERY method, not just `resolve`. `OnDemandResolution` gives its three streaming
-    // methods permissive defaults (`null`, `null`, `false`) so that non-streaming resolvers and
+    // ⚠⚠ Forward EVERY method, not just `resolve`. `OnDemandResolution` gives its streaming and
+    // progress methods permissive defaults (`null`, `null`, `false`, `null`) so that non-streaming resolvers and
     // test fakes keep compiling — so a production wrapper that overrides only `resolve` silently
-    // becomes one of those fakes. The delegate implements all three.
+    // becomes one of those fakes. The delegate implements them all.
     //
     // Unforwarded, `openContentStream` answers null for every file: the op throws "Content stream
     // unavailable — file not synced yet or realm locked", the streaming download falls back to a
@@ -673,23 +674,26 @@ internal object JsRuntime : RuntimeContext {
     // default that answers "nothing" is indistinguishable from an unwired seam.
     private val onDemandResolution: OnDemandResolution = object : OnDemandResolution {
         override suspend fun resolve(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: org.tenshu.core.entity.DataId,
             propertyId: String,
             params: org.tenshu.core.collection.list.TList<org.tenshu.core.Data>?,
-        ) = onDemandResolutionDelegate.resolve(executionContext, entityId, propertyId, params)
+        ) = onDemandResolutionDelegate.resolve(sessionContext, entityId, propertyId, params)
 
         override suspend fun openContentStream(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: org.tenshu.core.entity.DataId,
             propertyId: String,
-        ) = onDemandResolutionDelegate.openContentStream(executionContext, entityId, propertyId)
+        ) = onDemandResolutionDelegate.openContentStream(sessionContext, entityId, propertyId)
 
         override suspend fun readContentRange(handle: String, offset: Long, length: Int) =
             onDemandResolutionDelegate.readContentRange(handle, offset, length)
 
         override fun closeContentStream(handle: String) =
             onDemandResolutionDelegate.closeContentStream(handle)
+
+        override fun contentFetchProgress(entityType: String, entityKey: String, propertyId: String) =
+            onDemandResolutionDelegate.contentFetchProgress(entityType, entityKey, propertyId)
     }
 
     // ⚠⚠ Without this the content plane is unreachable, however well it is wired. A
@@ -726,32 +730,32 @@ internal object JsRuntime : RuntimeContext {
             propertyWriterDelegate.supports(propertyId)
 
         override fun write(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: org.tenshu.core.entity.DataId,
             propertyId: String,
             value: org.tenshu.core.Data,
-        ) = propertyWriterDelegate.write(executionContext, targetEntityId, propertyId, value)
+        ) = propertyWriterDelegate.write(sessionContext, targetEntityId, propertyId, value)
 
         override fun resolveExternalPath(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: org.tenshu.core.entity.DataId,
             propertyId: String,
         ): String? =
-            propertyWriterDelegate.resolveExternalPath(executionContext, targetEntityId, propertyId)
+            propertyWriterDelegate.resolveExternalPath(sessionContext, targetEntityId, propertyId)
 
         override fun resolveContentId(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: org.tenshu.core.entity.DataId,
             propertyId: String,
         ): String? =
-            propertyWriterDelegate.resolveContentId(executionContext, targetEntityId, propertyId)
+            propertyWriterDelegate.resolveContentId(sessionContext, targetEntityId, propertyId)
 
         override fun resolveContentHash(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: org.tenshu.core.entity.DataId,
             propertyId: String,
         ): String? =
-            propertyWriterDelegate.resolveContentHash(executionContext, targetEntityId, propertyId)
+            propertyWriterDelegate.resolveContentHash(sessionContext, targetEntityId, propertyId)
 
         /**
          * ⚠⚠ Deliberately NOT forwarded: the web keeps no verified copies (`drive-streaming-preview.md` §3.6). Its
@@ -759,7 +763,7 @@ internal object JsRuntime : RuntimeContext {
          * Drive reads a shared file through `readSharedFile`, not a stream. `null` streams from the relay as before.
          */
         override fun verifiedCopyRecordPath(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: org.tenshu.core.entity.DataId,
             propertyId: String,
         ): String? = null
@@ -995,15 +999,15 @@ internal object JsRuntime : RuntimeContext {
         CallstackMaterializer(schemaRegistry, tContext)
     }
 
-    // Mirrors `platformProxyInitialization` in `:control-shared`'s
+    // Mirrors the process initialisation in `:control-shared`'s
     // PlatformProxyModule.kt, but driven per-plugin. Each plugin's `initialize`
-    // runs inside ClientRegistry's `initialization` hook in plugin order
+    // runs inside ClientRegistry's `proxyInitialization`, once per graph, on the
+    // proxy caller (`core-session-proxy-context.md` SC-D6), in plugin order
     // (files → notifications no-op → identity → sync): files creates the `/`
-    // root entity, identity does its setup, sync spins up the SyncProcessor /
-    // SyncObserver / SyncScheduler chain and publishes the tombstone emitter
-    // back into the shared holder. `this` is the registry-provided
-    // ExecutionContext (the receiver `initFileService()` runs against); `JsRuntime` is the
-    // RuntimeContext sync init pulls its deps from.
+    // root entity, identity does its setup, sync builds the sync engine and
+    // publishes the tombstone emitter back into the shared holder. `JsRuntime` is
+    // the RuntimeContext sync init pulls its deps from. The session hook attaches
+    // the one session's part in that engine.
     // Explicit `Lazy` so [augment] can run a late plugin's init against the
     // already-built context.
     private val clientRegistryLazy: Lazy<ClientRegistry> = lazy {
@@ -1016,17 +1020,26 @@ internal object JsRuntime : RuntimeContext {
             pureOperationRunner = pureOperationRunner,
             baseContext = tContext,
             serviceScope = serviceScope,
-            initialization = {
+            proxyInitialization = {
+                proxyAttemptsRun++
                 JsRuntimeBuilder.orderedPlugins.forEach { plugin ->
-                    plugin.initialize(this, this@JsRuntime)
+                    plugin.initialize(caller, this@JsRuntime)
                 }
             },
+            initialization = { attachToSyncEngine() },
         )
     }
     val clientRegistry: ClientRegistry get() = clientRegistryLazy.value
 
-    val executionContext: ExecutionContext by lazy {
-        clientRegistry.getExecutionContext(DEFAULT_CLIENT_ID)
+    /** How many attempts at the proxy's initialisation have started; [augment] compares it across its read. */
+    private var proxyAttemptsRun = 0
+
+    // The open streams of this runtime's sessions, for the sync scheduler's poll cadence: the
+    // engine is built on the proxy caller, which no session streams through.
+    override val clientStreamCount: kotlinx.coroutines.flow.StateFlow<Int> get() = clientRegistry.clientStreamCount
+
+    val sessionContext: SessionContext by lazy {
+        clientRegistry.getSessionContext(DEFAULT_CLIENT_ID)
     }
 
     // Bridges the per-session LocalClientConnection's stream-element output
@@ -1034,7 +1047,7 @@ internal object JsRuntime : RuntimeContext {
     // interactors. Mirrors the AsyncTaskExecutor wiring in
     // :control-shared/.../di/ProxyModule.kt.
     val taskExecutor: AsyncTaskExecutor by lazy {
-        val context = executionContext
+        val context = sessionContext
         val connection = context.clientConnection
         if (connection is LocalClientConnection) {
             // In wire order, on one consumer — see `forwardStreamElementsInOrder`.
@@ -1157,7 +1170,14 @@ internal object JsRuntime : RuntimeContext {
             plugin.operationFactory(this)?.let { factoryChainLazy.value += it }
         }
         if (clientRegistryLazy.isInitialized()) {
-            plugin.initialize(executionContext, this)
+            // On the proxy caller, like the first-party plugins. Reading [sessionContext] runs the
+            // proxy's initialisation if no session has been minted yet, and that attempt already
+            // initialises [plugin] (registered before this hook fired): it is not initialised twice.
+            initializeLatePlugin(
+                attemptsRun = { proxyAttemptsRun },
+                caller = { sessionContext.proxy.caller },
+                initialize = { caller -> plugin.initialize(caller, this) },
+            )
         }
     }
 
@@ -1169,6 +1189,17 @@ internal object JsRuntime : RuntimeContext {
     init {
         JsRuntimeBuilder.installAugmentHook(::augment)
     }
+}
+
+/**
+ * Initialises a plugin registered after the runtime was built, on the [caller] it reads, unless
+ * that read ran an attempt at the proxy's initialisation: the attempt initialises every registered
+ * plugin, this one included. `LatePluginInitializationTest` pins it.
+ */
+internal inline fun <C> initializeLatePlugin(attemptsRun: () -> Int, caller: () -> C, initialize: (C) -> Unit) {
+    val before = attemptsRun()
+    val context = caller()
+    if (attemptsRun() == before) initialize(context)
 }
 
 /**

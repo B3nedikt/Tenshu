@@ -3,7 +3,7 @@ package org.tenshu.file.common
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.relation.RelationScope
 import org.tenshu.core.common.relation.RelationSpec
 import org.tenshu.core.entity.DataId
@@ -22,9 +22,9 @@ import org.tenshu.core.file.shared.SharedFile
  * explains why these declare here rather than on a schema.
  *
  * The shared shape: an element's parent is derived from the element's own key,
- * which is what lets one `(ExecutionContext, Data) -> DataId.EntityDataId?`
+ * which is what lets one `(SessionContext, Data) -> DataId.EntityDataId?`
  * lambda serve both observer paths (the saved row on save, the element's own
- * `DataId` on delete — `ExecutionContext.getDataId` returns a `DataId`
+ * `DataId` on delete — `SessionContext.getDataId` returns a `DataId`
  * unchanged, so the two collapse into one expression).
  */
 
@@ -124,7 +124,7 @@ val SharedFileChildrenMembership = RelationSpec(
 )
 
 /** The `File`-rooted entity id for [path] — the array's parent key. */
-private fun fileEntityId(context: ExecutionContext, path: String): DataId.EntityDataId =
+private fun fileEntityId(context: SessionContext, path: String): DataId.EntityDataId =
     DataId.StringDataId.create(
         context = context.context,
         type = File.ID,
@@ -136,7 +136,7 @@ private fun fileEntityId(context: ExecutionContext, path: String): DataId.Entity
  * resolves it from a saved row, and a `DataId` is returned unchanged, so a
  * delete's bare id works without a second lambda.
  */
-private fun keyOf(context: ExecutionContext, element: Data): String? =
+private fun keyOf(context: SessionContext, element: Data): String? =
     (context.getDataId(element) as? DataId.StringDataId)?.keyValue?.get()
 
 /** A `TString` field off a row; `null` for a bare `DataId` (the delete path). */

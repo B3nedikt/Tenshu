@@ -3,7 +3,7 @@ package org.tenshu.ingest.proxy.executor
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -22,7 +22,7 @@ internal class SetSourceEnabledImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -34,14 +34,14 @@ internal class SetSourceEnabledImplementation : SyncOperationImplementation {
 
         val key = IngestSource.keyOf(sourceId.get(), deviceId.get())
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = IngestSource.ID,
             keyValue = key
         )
-        val existing = executionContext.database.getData(dataId) as? IngestSource ?: return null as T
+        val existing = sessionContext.database.getData(dataId) as? IngestSource ?: return null as T
 
         val merged = IngestSource.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             sourceId = existing.sourceId.get(),
             appId = existing.appId.get(),
             deviceId = existing.deviceId.get(),
@@ -54,7 +54,7 @@ internal class SetSourceEnabledImplementation : SyncOperationImplementation {
             pendingCount = existing.pendingCount?.get(),
             lastError = existing.lastError?.get(),
         )
-        executionContext.saveData(merged)
+        sessionContext.saveData(merged)
 
         return null as T
     }

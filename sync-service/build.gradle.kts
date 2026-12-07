@@ -31,6 +31,8 @@ kotlin {
             dependencies {
                 api(project(":core"))
                 api(project(":identity-service"))
+                // The contentFetchProgress stream surfaces as a Flow.
+                implementation(libs.kotlinx.coroutines)
             }
         }
     }

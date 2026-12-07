@@ -90,14 +90,14 @@ class DotSegmentPathsTest {
         return Harness(proxy, store)
     }
 
-    private suspend fun TestProxy.mkdir(path: String) = executionContext.executeAsync<Data>(
+    private suspend fun TestProxy.mkdir(path: String) = sessionContext.executeAsync<Data>(
         operationId = CreateFolder.ID,
         caller = null,
         params = mapOf(CreateFolder.Params.PATH to path.toTString(tContext)),
     )
 
     private suspend fun TestProxy.put(parent: String, name: String, bytes: ByteArray = byteArrayOf(1, 2, 3)) =
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -107,7 +107,7 @@ class DotSegmentPathsTest {
             ),
         )
 
-    private suspend fun TestProxy.mv(from: String, to: String) = executionContext.executeAsync<Data>(
+    private suspend fun TestProxy.mv(from: String, to: String) = sessionContext.executeAsync<Data>(
         operationId = MoveFile.ID,
         caller = null,
         params = mapOf(
@@ -116,7 +116,7 @@ class DotSegmentPathsTest {
         ),
     )
 
-    private suspend fun TestProxy.rm(path: String) = executionContext.executeAsync<Data>(
+    private suspend fun TestProxy.rm(path: String) = sessionContext.executeAsync<Data>(
         operationId = DeleteFile.ID,
         caller = null,
         params = mapOf(DeleteFile.Params.PATH to path.toTString(tContext)),
@@ -125,19 +125,19 @@ class DotSegmentPathsTest {
     private fun TestProxy.id(path: String) =
         DataId.StringDataId.create(context = tContext, type = File.ID, keyValue = path)
 
-    private fun TestProxy.row(path: String): Data? = executionContext.database.getData(id(path))
+    private fun TestProxy.row(path: String): Data? = sessionContext.database.getData(id(path))
 
     private fun TestProxy.listing(path: String): List<String> {
-        val row = assertNotNull(executionContext.database.getData(id(path), asEntity = true), "no folder at $path")
-        return assertNotNull(executionContext.folderChildPathsOrNull(row), "unreadable listing of $path")
+        val row = assertNotNull(sessionContext.database.getData(id(path), asEntity = true), "no folder at $path")
+        return assertNotNull(sessionContext.folderChildPathsOrNull(row), "unreadable listing of $path")
     }
 
     private fun TestProxy.contentIdOf(path: String): String? =
-        (executionContext.resolveProperty(assertNotNull(row(path)), propertyRef(File.ContentId.id)) as? TString)?.get()
+        (sessionContext.resolveProperty(assertNotNull(row(path)), propertyRef(File.ContentId.id)) as? TString)?.get()
 
     /** A file row as an older build could store it: no op would write this key now. */
     private fun TestProxy.storedFile(path: String, contentId: String = "content-of-$path") {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<File>(context = tContext, composite = File.create(tContext, path)) {
                 set(File.ContentId, contentId)
                 set(File.Size, 3L)
@@ -146,7 +146,7 @@ class DotSegmentPathsTest {
     }
 
     private fun TestProxy.storedFolder(path: String) {
-        executionContext.saveData(Folder.create(tContext, path, files = emptyList()))
+        sessionContext.saveData(Folder.create(tContext, path, files = emptyList()))
     }
 
     private suspend fun assertRefused(block: suspend () -> Unit) {
@@ -234,7 +234,7 @@ class DotSegmentPathsTest {
 
         assertRefused {
             UploadFileImplementation(h.store).uploadFile(
-                executionContext = h.proxy.executionContext,
+                sessionContext = h.proxy.sessionContext,
                 parentPath = "/dir/..",
                 fileName = "c.txt",
                 data = byteArrayOf(7),
@@ -355,7 +355,7 @@ class DotSegmentPathsTest {
         val writer = FileBytesPropertyWriter(h.store)
 
         writer.write(
-            h.proxy.executionContext,
+            h.proxy.sessionContext,
             h.proxy.id("/dir/../c.txt"),
             File.Data.id,
             byteArrayOf(7).toTByteArray(h.proxy.tContext),
@@ -377,7 +377,7 @@ class DotSegmentPathsTest {
         assertEquals(
             "/dir/..",
             FileBytesPropertyWriter(h.store)
-                .resolveExternalPath(h.proxy.executionContext, h.proxy.id("/dir/.."), File.Data.id),
+                .resolveExternalPath(h.proxy.sessionContext, h.proxy.id("/dir/.."), File.Data.id),
         )
     }
 
@@ -467,7 +467,7 @@ class DotSegmentPathsTest {
         proxy.storedFile("/..")
         proxy.fileDatabase.writeRawByteArray("/..", byteArrayOf(1))
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = EvictFileBytes.ID,
             caller = null,
             params = mapOf(EvictFileBytes.Params.PATH to "/..".toTString(proxy.tContext)),
@@ -483,7 +483,7 @@ class DotSegmentPathsTest {
         proxy.put("/", "real.bin")
         proxy.storedFile("/..")
         proxy.fileDatabase.writeRawByteArray("/..", byteArrayOf(1, 2, 3, 4))
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<DeviceSetting>(
                 context = proxy.tContext,
                 composite = DeviceSetting.create(
@@ -495,7 +495,7 @@ class DotSegmentPathsTest {
             ),
         )
 
-        proxy.executionContext.executeAsync<Data>(operationId = OfflineKeeper.ID, caller = null, params = null)
+        proxy.sessionContext.executeAsync<Data>(operationId = OfflineKeeper.ID, caller = null, params = null)
 
         assertNull(proxy.fileDatabase.fileSize("/real.bin"), "the sweep ran")
         assertNotNull(proxy.fileDatabase.readBytes("/.."), "and left this key alone")
@@ -510,7 +510,7 @@ class DotSegmentPathsTest {
         proxy.fileDatabase.writeRawByteArray("/bucket/..", byteArrayOf(1))
         proxy.fileDatabase.writeRawByteArray("/bucket/real.bin", byteArrayOf(2))
 
-        proxy.executionContext.deleteData(proxy.id("/bucket"), origin = WriteOrigin.SYNC_INGEST)
+        proxy.sessionContext.deleteData(proxy.id("/bucket"), origin = WriteOrigin.SYNC_INGEST)
 
         assertNull(proxy.row("/bucket/.."), "the row is reaped")
         assertNull(proxy.fileDatabase.readBytes("/bucket/real.bin"), "the sweep ran")
@@ -534,8 +534,8 @@ class DotSegmentPathsTest {
         }
 
         FolderMerger(proxy.fileDatabase).reapMembersDeletedAt(
-            proxy.executionContext,
-            assertNotNull(proxy.executionContext.database.getData(proxy.id("/bucket"), asEntity = true)),
+            proxy.sessionContext,
+            assertNotNull(proxy.sessionContext.database.getData(proxy.id("/bucket"), asEntity = true)),
             point,
             ordering,
         )
@@ -550,13 +550,13 @@ class DotSegmentPathsTest {
         val device = "test-device"
         val proxy = createFileProxy(backgroundScope, deviceId = device)
         proxy.fileDatabase.writeRawByteArray("/x/../c.txt", byteArrayOf(1))
-        proxy.executionContext.writeOrphanedBytesCandidates(
+        proxy.sessionContext.writeOrphanedBytesCandidates(
             device,
             listOf(OrphanedBytesCandidates.Entry("/x/../c.txt", removedAtMs = 0L)),
         )
 
         val outcome = OrphanedBytesSweep(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             fileDatabase = proxy.fileDatabase,
             deviceId = { device },
             now = { Long.MAX_VALUE / 2 },

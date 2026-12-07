@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 
 /**
  * Unit-level coverage of `StreamRegistry` in isolation — complements
- * `ExecutionContextStreamTest`'s integration tests (which exercise the
+ * `SessionContextStreamTest`'s integration tests (which exercise the
  * registry through `TestProxy` + real `DatabaseImpl`). The pieces tested
  * here aren't observable through the integration fixture without
  * inspecting registry-internal state directly:
@@ -52,19 +52,19 @@ class StreamRegistryTest {
         val harness = createRegistryHarness()
         val ref = makeArrayRef("/folder")
 
-        harness.registry.setDatabaseListener(harness.executionContext, streamId = 7L, ref, emptyList())
+        harness.registry.setDatabaseListener(harness.sessionContext, streamId = 7L, ref, emptyList())
         assertEquals(listOf(7L), harness.connection.forgotten)
 
-        harness.registry.removeDatabaseListener(harness.executionContext, streamId = 7L)
+        harness.registry.removeDatabaseListener(harness.sessionContext, streamId = 7L)
         assertEquals(listOf(7L, 7L), harness.connection.forgotten)
     }
 
     @Test
     fun removeDatabaseListener_forUnknownStreamId_isNoOp() = runTest {
-        val (registry, executionContext, db) = createRegistryHarness()
+        val (registry, sessionContext, db) = createRegistryHarness()
 
         // Unknown stream id — no prior setDatabaseListener call.
-        registry.removeDatabaseListener(executionContext, streamId = 999L)
+        registry.removeDatabaseListener(sessionContext, streamId = 999L)
 
         assertEquals(0, db.removeArrayListenerCalls.size, "must not touch database for unknown stream")
         assertEquals(0, db.setArrayListenerCalls.size, "must not call setArrayListener")
@@ -72,10 +72,10 @@ class StreamRegistryTest {
 
     @Test
     fun clear_dropsAllState_subsequentRegistrationStartsFresh() = runTest {
-        val (registry, executionContext, db) = createRegistryHarness()
+        val (registry, sessionContext, db) = createRegistryHarness()
         val ref = makeArrayRef("/folder")
 
-        registry.setDatabaseListener(executionContext, streamId = 1L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 1L, ref, emptyList())
         assertEquals(1, db.setArrayListenerCalls.size, "first stream subscribes the array listener")
 
         registry.clear()
@@ -84,14 +84,14 @@ class StreamRegistryTest {
         // removeDatabaseListener for the same id is a no-op, *and* a new
         // setDatabaseListener on the same ref freshly subscribes the database
         // listener again (proving the refToStreamCount map was cleared too).
-        registry.removeDatabaseListener(executionContext, streamId = 1L)
+        registry.removeDatabaseListener(sessionContext, streamId = 1L)
         assertEquals(
             0,
             db.removeArrayListenerCalls.size,
             "clear must drop the ref so remove is a no-op",
         )
 
-        registry.setDatabaseListener(executionContext, streamId = 1L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 1L, ref, emptyList())
         assertEquals(
             2,
             db.setArrayListenerCalls.size,
@@ -101,12 +101,12 @@ class StreamRegistryTest {
 
     @Test
     fun multipleStreamsOnSameRef_shareSingleDatabaseListener() = runTest {
-        val (registry, executionContext, db) = createRegistryHarness()
+        val (registry, sessionContext, db) = createRegistryHarness()
         val ref = makeArrayRef("/shared")
 
-        registry.setDatabaseListener(executionContext, streamId = 10L, ref, emptyList())
-        registry.setDatabaseListener(executionContext, streamId = 11L, ref, emptyList())
-        registry.setDatabaseListener(executionContext, streamId = 12L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 10L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 11L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 12L, ref, emptyList())
 
         assertEquals(
             1,
@@ -117,23 +117,23 @@ class StreamRegistryTest {
 
     @Test
     fun activeStreamCount_ticksWithRegistrationsAndClear() = runTest {
-        val (registry, executionContext, _) = createRegistryHarness()
+        val (registry, sessionContext, _) = createRegistryHarness()
         val refA = makeArrayRef("/a")
         val refB = makeArrayRef("/b")
 
         assertEquals(0, registry.activeStreamCount.value, "starts at zero")
 
-        registry.setDatabaseListener(executionContext, streamId = 30L, refA, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 30L, refA, emptyList())
         assertEquals(1, registry.activeStreamCount.value, "increment on first register")
 
-        registry.setDatabaseListener(executionContext, streamId = 31L, refB, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 31L, refB, emptyList())
         assertEquals(2, registry.activeStreamCount.value, "increment on second register")
 
-        registry.removeDatabaseListener(executionContext, streamId = 30L)
+        registry.removeDatabaseListener(sessionContext, streamId = 30L)
         assertEquals(1, registry.activeStreamCount.value, "decrement on remove")
 
         // Unknown stream id is a no-op; must not double-decrement.
-        registry.removeDatabaseListener(executionContext, streamId = 999L)
+        registry.removeDatabaseListener(sessionContext, streamId = 999L)
         assertEquals(1, registry.activeStreamCount.value, "unknown stream removal stays at 1")
 
         registry.clear()
@@ -142,17 +142,17 @@ class StreamRegistryTest {
 
     @Test
     fun removeDatabaseListener_keepsUnderlyingListenerUntilLastSubscriberLeaves() = runTest {
-        val (registry, executionContext, db) = createRegistryHarness()
+        val (registry, sessionContext, db) = createRegistryHarness()
         val ref = makeArrayRef("/refcount")
 
-        registry.setDatabaseListener(executionContext, streamId = 20L, ref, emptyList())
-        registry.setDatabaseListener(executionContext, streamId = 21L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 20L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 21L, ref, emptyList())
         assertEquals(1, db.setArrayListenerCalls.size)
         assertEquals(0, db.removeArrayListenerCalls.size)
 
         // Removing the first stream must NOT detach the database listener — the
         // second stream is still subscribed.
-        registry.removeDatabaseListener(executionContext, streamId = 20L)
+        registry.removeDatabaseListener(sessionContext, streamId = 20L)
         assertEquals(
             0,
             db.removeArrayListenerCalls.size,
@@ -160,7 +160,7 @@ class StreamRegistryTest {
         )
 
         // Removing the last stream detaches it.
-        registry.removeDatabaseListener(executionContext, streamId = 21L)
+        registry.removeDatabaseListener(sessionContext, streamId = 21L)
         assertEquals(
             1,
             db.removeArrayListenerCalls.size,
@@ -181,7 +181,7 @@ class StreamRegistryTest {
      */
     @Test
     fun aStreamStillHoldingAnotherReferenceToAnArrayKeepsHearingIt() = runTest {
-        val (registry, executionContext, db) = createRegistryHarness(
+        val (registry, sessionContext, db) = createRegistryHarness(
             // Unconfined, so a fired listener has re-evaluated by the time the fire returns.
             sessionScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler)),
         )
@@ -192,11 +192,11 @@ class StreamRegistryTest {
             if (read == ref) {
                 evaluations++
                 // Only the first evaluation reads the array through the second shape as well.
-                if (evaluations == 1) executionContext.getArrayData(sameArrayOtherShape)
+                if (evaluations == 1) sessionContext.getArrayData(sameArrayOtherShape)
             }
         }
 
-        registry.setDatabaseListener(executionContext, streamId = 40L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 40L, ref, emptyList())
         assertEquals(1, evaluations, "the initial evaluation")
 
         db.fireAdded()
@@ -222,14 +222,14 @@ class StreamRegistryTest {
         val harness = createRegistryHarness(
             sessionScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler)),
         )
-        val (registry, executionContext, db) = harness
+        val (registry, sessionContext, db) = harness
         val ref = makeArrayRef("/folder")
-        registry.setDatabaseListener(executionContext, streamId = 50L, ref, emptyList())
+        registry.setDatabaseListener(sessionContext, streamId = 50L, ref, emptyList())
         assertEquals(1, harness.connection.sent.size, "the initial snapshot")
 
         db.rows = listOf("x".toTString())
         db.onGetArrayData = { read ->
-            if (read == ref) registry.removeDatabaseListener(executionContext, streamId = 50L)
+            if (read == ref) registry.removeDatabaseListener(sessionContext, streamId = 50L)
         }
         db.fireAdded()
 
@@ -250,13 +250,13 @@ class StreamRegistryTest {
     @Test
     fun signalOnly_aLeafAddSignalsWithoutReevaluating() = runTest {
         val harness = unconfinedHarness()
-        val (registry, executionContext, db) = harness
+        val (registry, sessionContext, db) = harness
         val ref = makeArrayRef("/folder")
         db.rows = listOf("existing".toTString())
         var evaluations = 0
         db.onGetArrayData = { if (it == ref) evaluations++ }
 
-        registry.setDatabaseListener(executionContext, streamId = 60L, ref, emptyList(), signalOnly = true)
+        registry.setDatabaseListener(sessionContext, streamId = 60L, ref, emptyList(), signalOnly = true)
         assertEquals(1, evaluations, "the subscribe discovery")
         assertEquals(0, harness.connection.sent.size, "a signal-only subscribe sends nothing")
 
@@ -275,10 +275,10 @@ class StreamRegistryTest {
     @Test
     fun signalOnly_aWriteDuringADrainIsSignalledAfterIt() = runTest {
         val harness = unconfinedHarness()
-        val (registry, executionContext, db) = harness
+        val (registry, sessionContext, db) = harness
         val ref = makeArrayRef("/folder")
         // Empty at subscribe: the stream has seen no row type, so the first add must rediscover.
-        registry.setDatabaseListener(executionContext, streamId = 61L, ref, emptyList(), signalOnly = true)
+        registry.setDatabaseListener(sessionContext, streamId = 61L, ref, emptyList(), signalOnly = true)
 
         db.rows = listOf("added".toTString())
         var firedDuring = false
@@ -301,11 +301,11 @@ class StreamRegistryTest {
     @Test
     fun signalOnly_anUnseenRowTypeRediscoversOnce() = runTest {
         val harness = unconfinedHarness()
-        val (registry, executionContext, db) = harness
+        val (registry, sessionContext, db) = harness
         val ref = makeArrayRef("/folder")
         var evaluations = 0
         db.onGetArrayData = { if (it == ref) evaluations++ }
-        registry.setDatabaseListener(executionContext, streamId = 62L, ref, emptyList(), signalOnly = true)
+        registry.setDatabaseListener(sessionContext, streamId = 62L, ref, emptyList(), signalOnly = true)
         assertEquals(1, evaluations)
 
         db.rows = listOf("added".toTString())
@@ -325,7 +325,7 @@ class StreamRegistryTest {
     @Test
     fun signalOnly_aWindowedStreamRediscoversOnEveryWrite() = runTest {
         val harness = unconfinedHarness()
-        val (registry, executionContext, db) = harness
+        val (registry, sessionContext, db) = harness
         val ref = makeArrayRef("/folder")
         db.rows = listOf("added".toTString(), "other".toTString())
         var evaluations = 0
@@ -334,7 +334,7 @@ class StreamRegistryTest {
             OperationDto(params = mapOf(Take.Params.N to 1.toTInteger()), schema = Take.Schema),
         )
 
-        registry.setDatabaseListener(executionContext, streamId = 64L, ref, window, signalOnly = true)
+        registry.setDatabaseListener(sessionContext, streamId = 64L, ref, window, signalOnly = true)
         val afterSubscribe = evaluations
         assertTrue(afterSubscribe >= 1, "the subscribe discovery")
 
@@ -348,10 +348,10 @@ class StreamRegistryTest {
     @Test
     fun signalOnly_anEndedStreamSendsNothing() = runTest {
         val harness = unconfinedHarness()
-        val (registry, executionContext, db) = harness
+        val (registry, sessionContext, db) = harness
         val ref = makeArrayRef("/folder")
-        registry.setDatabaseListener(executionContext, streamId = 63L, ref, emptyList(), signalOnly = true)
-        registry.removeDatabaseListener(executionContext, streamId = 63L)
+        registry.setDatabaseListener(sessionContext, streamId = 63L, ref, emptyList(), signalOnly = true)
+        registry.removeDatabaseListener(sessionContext, streamId = 63L)
 
         db.fireAdded()
 
@@ -374,7 +374,7 @@ class StreamRegistryTest {
 
     private data class Harness(
         val registry: StreamRegistry,
-        val executionContext: ExecutionContext,
+        val sessionContext: SessionContext,
         val database: RecordingDatabase,
         val connection: RecordingConnection = RecordingConnection(),
     )
@@ -400,7 +400,7 @@ class StreamRegistryTest {
         val database = RecordingDatabase()
         val registry = StreamRegistry()
         val connection = RecordingConnection()
-        val executionContext = ExecutionContext(
+        val sessionContext = SessionContext(
             context = tContext,
             database = database,
             traitResolver = tContext.traitResolver(),
@@ -411,7 +411,7 @@ class StreamRegistryTest {
             sessionScope = sessionScope,
             streamRegistry = registry,
         )
-        return Harness(registry, executionContext, database, connection)
+        return Harness(registry, sessionContext, database, connection)
     }
 
     private class RecordingDatabase : Database {

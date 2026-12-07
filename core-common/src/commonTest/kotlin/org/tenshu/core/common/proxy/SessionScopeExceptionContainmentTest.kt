@@ -45,7 +45,7 @@ class SessionScopeExceptionContainmentTest {
         )
 
         val registry = registry(serviceScope)
-        val context = registry.getExecutionContext("client1", "session1")
+        val context = registry.getSessionContext("client1", "session1")
 
         context.sessionScope.launch { error("a background task failed") }
 

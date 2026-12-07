@@ -56,7 +56,7 @@ class SharedFileSchemaTest {
         )
         val entity = Entity.create<SharedFile>(context = p.tContext, composite = sharedFile)
 
-        val dataId = p.executionContext.getDataId(entity)
+        val dataId = p.sessionContext.getDataId(entity)
 
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(SharedFile.ID, dataId.type.get())

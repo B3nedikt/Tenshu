@@ -16,7 +16,7 @@ import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.CallstackMaterializer
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.Database
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.LocalClientConnection
 import org.tenshu.core.common.proxy.forwardStreamElementsInOrder
@@ -59,10 +59,10 @@ class TestProxy(
     // which binds to the last param.
     objectStore: ObjectStore = InMemoryObjectStore(),
     lock: DatabaseLock = TestDatabaseLock(),
-    /** As `ClientRegistry.mintSystemSession`: the registry mints the proxy's own session first. */
-    mintSystemSession: Boolean = false,
+    /** As `ClientRegistry.proxyInitialization`: the process's work, once, before the first session. */
+    proxyInitialization: org.tenshu.core.common.proxy.ProxyContext.() -> Unit = {},
     /** As `ClientRegistry.initialization`: runs on every session this proxy mints. */
-    sessionInitialization: ExecutionContext.() -> Unit = {},
+    sessionInitialization: SessionContext.() -> Unit = {},
     private val implementationFactoryOverride: ((String, TestProxy) -> OperationImplementation?)? = null,
 ) {
 
@@ -131,15 +131,15 @@ class TestProxy(
     // LocalTaskExecutor (core-background-processing.md §8).
     val localTaskExecutor: AsyncTaskExecutor = object : CancellableLocalTaskExecutor, CancellableReadTaskExecutor {
         override fun execute(task: TList<Data>): TResult<Data> {
-            return LocalTaskExecutor(executionContext).execute(task).also(::observeReply)
+            return LocalTaskExecutor(sessionContext).execute(task).also(::observeReply)
         }
 
         override suspend fun executeAsync(task: TList<Data>): TResult<Data> {
-            return LocalTaskExecutor(executionContext).executeAsync(task).also(::observeReply)
+            return LocalTaskExecutor(sessionContext).executeAsync(task).also(::observeReply)
         }
 
         override suspend fun executeAsyncCancellable(task: TList<Data>): TResult<Data> {
-            return LocalTaskExecutor(executionContext).executeAsyncCancellable(task).also(::observeReply)
+            return LocalTaskExecutor(sessionContext).executeAsyncCancellable(task).also(::observeReply)
         }
 
         // ⚠⚠ The two-arg (sync-lane) variant must be forwarded too. Its interface default
@@ -150,11 +150,11 @@ class TestProxy(
             task: TList<Data>,
             taskId: String?,
         ): TResult<Data> {
-            return LocalTaskExecutor(executionContext).executeAsyncCancellable(task, taskId).also(::observeReply)
+            return LocalTaskExecutor(sessionContext).executeAsyncCancellable(task, taskId).also(::observeReply)
         }
 
         override suspend fun executeAsyncCancellableRead(task: TList<Data>): TResult<Data> {
-            return LocalTaskExecutor(executionContext).executeAsyncCancellableRead(task).also(::observeReply)
+            return LocalTaskExecutor(sessionContext).executeAsyncCancellableRead(task).also(::observeReply)
         }
     }
 
@@ -174,13 +174,20 @@ class TestProxy(
 
     val interactorProvider = DefaultInteractorProvider { localTaskExecutor }
 
+    /**
+     * Trait lookups go to the proxy's resolver, not through a session: a store read inside the
+     * proxy's initialisation holds the store's lock, and minting a session there would wait on that
+     * same initialisation.
+     */
+    private val proxyTraits = object : TraitResolver {
+        override fun <T : Trait> getTrait(typeId: String, traitId: String): T? =
+            clientRegistry.proxy.traitResolver.getTrait(typeId, traitId)
+    }
+
     val tContext: TContext = createTestContext(
         schemaRegistry = schemaRegistry,
         interactorProvider = interactorProvider,
-        traitResolver = object : TraitResolver {
-            override fun <T : Trait> getTrait(typeId: String, traitId: String): T? =
-                executionContext.traitResolver.getTrait(typeId, traitId)
-        },
+        traitResolver = proxyTraits,
         pureOperationRunner = object : PureOperationRunner {
             override fun <T : Data?> execute(operation: Operation, caller: Data?): T =
                 PureOperationRunnerImplementation({ tContext }) { operationImplementationFactory }.execute(
@@ -198,15 +205,9 @@ class TestProxy(
             context = tContext,
             schemaProvider = schemaRegistry,
             dataFactory = schemaRegistry,
-            traitResolver = object : TraitResolver {
-                override fun <T : Trait> getTrait(typeId: String, traitId: String): T? =
-                    executionContext.traitResolver.getTrait(typeId, traitId)
-            }
+            traitResolver = proxyTraits
         ),
-        traitResolver = object : TraitResolver {
-            override fun <T : Trait> getTrait(typeId: String, traitId: String): T? =
-                executionContext.traitResolver.getTrait(typeId, traitId)
-        },
+        traitResolver = proxyTraits,
         lock = lock
     )
 
@@ -225,11 +226,11 @@ class TestProxy(
         baseContext = tContext,
         serviceScope = effectiveScope,
         initialization = sessionInitialization,
-        mintSystemSession = mintSystemSession,
+        proxyInitialization = proxyInitialization,
     )
 
-    val executionContext: ExecutionContext by lazy {
-        clientRegistry.getExecutionContext("test-client")
+    val sessionContext: SessionContext by lazy {
+        clientRegistry.getSessionContext("test-client")
     }
 
     val gateway = ProxyGateway(
@@ -246,7 +247,7 @@ class TestProxy(
      * preflight); `SchemaSessionGateTest` covers the gate itself.
      */
     fun admitSchemaSession(clientId: String) {
-        clientRegistry.getExecutionContext(clientId).sessionAnnouncement.announcedVector =
+        clientRegistry.getSessionContext(clientId).sessionAnnouncement.announcedVector =
             schemaRegistry.currentVersionVector(tContext)
     }
 

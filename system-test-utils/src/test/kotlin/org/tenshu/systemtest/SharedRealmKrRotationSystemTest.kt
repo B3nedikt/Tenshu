@@ -267,8 +267,8 @@ class SharedRealmKrRotationSystemTest {
             bob.tenshuClient.syncService.acceptSharedRealmGrant(alice.ownFingerprint()).successValue()
 
             val stuckKey = assertNotNull(alice.membershipWrappedKey(realmId))
-            fun retire(atMillis: Long) = alice.executionContext.saveData(
-                RetainedRealmKey.create(alice.executionContext.context, realmId, sha256(stuckKey).toHexString(), stuckKey, retiredAt = atMillis),
+            fun retire(atMillis: Long) = alice.sessionContext.saveData(
+                RetainedRealmKey.create(alice.sessionContext.context, realmId, sha256(stuckKey).toHexString(), stuckKey, retiredAt = atMillis),
             )
 
             // Behind: wait, and refuse to grant.
@@ -344,20 +344,20 @@ class SharedRealmKrRotationSystemTest {
 
             // Charlie is unknown to this device when the rotation runs: his roster row (which a re-key needs) is not
             // here yet, as when it has not synced from the owner device that granted him.
-            val rosterId = DataId.StringDataId.create(alice.executionContext.context, GrantedMembership.ID, charlieMemberId)
+            val rosterId = DataId.StringDataId.create(alice.sessionContext.context, GrantedMembership.ID, charlieMemberId)
             val charlieAuthority = charlieAuthHex.hexToByteArray()
             // ⚠ First let Alice's own pull pass the roster row's block: its echo would otherwise put the row back
             // (ingest LWW ignores newer local writes — tech-debt.md) and the rotation would know Charlie after all.
             val registry = assertNotNull(alice.koinApp.koin.get<RealmRegistryHolder>().realmRegistry)
             val observed = registry.personalPulls.observe()
             system.advanceUntil(timeout = 25.seconds) { registry.personalPulls.completeSince(observed) }
-            alice.executionContext.database.deleteData(rosterId)
+            alice.sessionContext.database.deleteData(rosterId)
             val charlieKey = assertNotNull(charlie.membershipWrappedKey(realmId))
             alice.tenshuClient.syncService.removeSharedRealmMember(realmId, bobMemberId).successValue()
             val charlieAddress = org.tenshu.core.common.util.deriveRekeyAddress(
                 alice.syncManager.getRealmEncryptionKeyPair()!!.publicKey,
-                assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.executionContext).byFingerprint(charlie.ownFingerprint())).a13PublicKey,
-                assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.executionContext).byFingerprint(charlie.ownFingerprint())).grantSeed,
+                assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.sessionContext).byFingerprint(charlie.ownFingerprint())).a13PublicKey,
+                assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.sessionContext).byFingerprint(charlie.ownFingerprint())).grantSeed,
                 realmId,
             ).toHexString()
             val relay = alice.koinApp.koin.get<org.tenshu.sync.common.SyncRelay>()
@@ -365,8 +365,8 @@ class SharedRealmKrRotationSystemTest {
             assertContentEquals(charlieKey, charlie.membershipWrappedKey(realmId))
 
             // His roster row arrives; Alice's next poll catches him up.
-            alice.executionContext.saveData(
-                GrantedMembership.create(alice.executionContext.context, charlieMemberId, realmId, charlieAuthority),
+            alice.sessionContext.saveData(
+                GrantedMembership.create(alice.sessionContext.context, charlieMemberId, realmId, charlieAuthority),
             )
             alice.tenshuClient.syncService.pollPendingGrants()
             system.advanceUntil(timeout = 25.seconds) {
@@ -413,7 +413,7 @@ class SharedRealmKrRotationSystemTest {
             }
 
             // Where Charlie's re-keys arrive, and the relay's own copy of whatever lands there.
-            val charlieContact = assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.executionContext).byFingerprint(charlie.ownFingerprint()))
+            val charlieContact = assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.sessionContext).byFingerprint(charlie.ownFingerprint()))
             val aliceEnc = alice.syncManager.getRealmEncryptionKeyPair()!!
             val address = org.tenshu.core.common.util.deriveRekeyAddress(
                 aliceEnc.publicKey, charlieContact.a13PublicKey, charlieContact.grantSeed, realmId,
@@ -426,9 +426,9 @@ class SharedRealmKrRotationSystemTest {
             // K1, as the owner holds it while it is current — and its generation then.
             val aliceK1Wrapped = assertNotNull(alice.membershipWrappedKey(realmId))
             val k1Generation = assertNotNull(
-                alice.executionContext.database.getData(
+                alice.sessionContext.database.getData(
                     DataId.StringDataId.create(
-                        alice.executionContext.context,
+                        alice.sessionContext.context,
                         org.tenshu.identity.RealmKeyGeneration.ID,
                         org.tenshu.identity.RealmKeyGeneration.compositeKey(realmId, sha256(aliceK1Wrapped).toHexString()),
                     ),
@@ -455,7 +455,7 @@ class SharedRealmKrRotationSystemTest {
 
             // ⚠⚠ And a genuine master-signed answer from an owner device still on K1 — what a lagging device would send
             // to a (possibly forged) key request: fresh `issuedAt`, but K1's own, older generation. Refused.
-            val crypto = alice.executionContext.context.syncCryptoManager()
+            val crypto = alice.sessionContext.context.syncCryptoManager()
             val k1 = crypto.unwrapKeyForIdentity(aliceK1Wrapped, aliceEnc.privateKey)
             val master = assertNotNull(alice.ownedRealmMaster(realmId))
             val charlieAuthority = charlieAuthorityOf(alice, realmId, charlie.ownFingerprint())
@@ -516,7 +516,7 @@ class SharedRealmKrRotationSystemTest {
                 alice.tenshuClient.identityService.getRealmMembers(realmId).successValue().toList().size >= 3
             }
 
-            val charlieContact = assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.executionContext).byFingerprint(charlie.ownFingerprint()))
+            val charlieContact = assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.sessionContext).byFingerprint(charlie.ownFingerprint()))
             val aliceEnc = alice.syncManager.getRealmEncryptionKeyPair()!!
             val rekeyAddress = org.tenshu.core.common.util.deriveRekeyAddress(
                 aliceEnc.publicKey, charlieContact.a13PublicKey, charlieContact.grantSeed, realmId,
@@ -544,7 +544,7 @@ class SharedRealmKrRotationSystemTest {
 
     /** Whether this member's current realm key is the one [owner]'s [ownerWrapped] wraps (each wraps to its own A13). */
     private fun TestClient.realmKeyMatches(realmId: String, owner: TestClient, ownerWrapped: ByteArray): Boolean {
-        val crypto = executionContext.context.syncCryptoManager()
+        val crypto = sessionContext.context.syncCryptoManager()
         val mine = crypto.unwrapKeyForIdentity(membershipWrappedKey(realmId)!!, syncManager.getRealmEncryptionKeyPair()!!.privateKey)
         val theirs = crypto.unwrapKeyForIdentity(ownerWrapped, owner.syncManager.getRealmEncryptionKeyPair()!!.privateKey)
         return mine.contentEquals(theirs)
@@ -572,8 +572,8 @@ class SharedRealmKrRotationSystemTest {
             val bobKey = assertNotNull(bob.membershipWrappedKey(realmId))
 
             // The forger: everything the colluding relay and a removed member know, but no realm master key.
-            val crypto = alice.executionContext.context.syncCryptoManager()
-            val bobContact = assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.executionContext).byFingerprint(bob.ownFingerprint()))
+            val crypto = alice.sessionContext.context.syncCryptoManager()
+            val bobContact = assertNotNull(org.tenshu.sync.proxy.GrantContactDirectory(alice.sessionContext).byFingerprint(bob.ownFingerprint()))
             val aliceEnc = alice.syncManager.getRealmEncryptionKeyPair()!!
             val address = org.tenshu.core.common.util.deriveGrantAddress(aliceEnc.publicKey, bobContact.a13PublicKey, bobContact.grantSeed)
             val attackerKey = crypto.generateSharedRealmMasterKey()
@@ -647,8 +647,8 @@ class SharedRealmKrRotationSystemTest {
             // Bob's owner-side rows, as a device that never applied the removal would still hold them.
             val bobRow = assertNotNull(alice.memberRow(realmId, bobMemberId))
             val bobRoster = assertNotNull(
-                alice.executionContext.database.getData(
-                    DataId.StringDataId.create(alice.executionContext.context, GrantedMembership.ID, bobMemberId),
+                alice.sessionContext.database.getData(
+                    DataId.StringDataId.create(alice.sessionContext.context, GrantedMembership.ID, bobMemberId),
                 ),
             )
             val charlieBeforeRemoval = assertNotNull(charlie.membershipWrappedKey(realmId))
@@ -657,18 +657,18 @@ class SharedRealmKrRotationSystemTest {
                 charlie.tenshuClient.syncService.pollPendingGrants() // Charlie adopts the removal's key
                 !charlie.membershipWrappedKey(realmId).contentEquals(charlieBeforeRemoval)
             }
-            alice.executionContext.saveData(bobRow)
-            alice.executionContext.saveData(bobRoster)
+            alice.sessionContext.saveData(bobRow)
+            alice.sessionContext.saveData(bobRoster)
             val bobKey = assertNotNull(bob.membershipWrappedKey(realmId))
             val charlieKey = assertNotNull(charlie.membershipWrappedKey(realmId))
 
             // The recovery: Alice's current key, retired long ago. A grant runs it first, once Alice has caught up
             // on both streams since she found the realm stuck — the first attempts are refused.
             val current = assertNotNull(alice.membershipWrappedKey(realmId))
-            alice.executionContext.saveData(
+            alice.sessionContext.saveData(
                 // Past the 24 h window but inside the 48 h one, where the caught-up gate holds.
                 RetainedRealmKey.create(
-                    alice.executionContext.context, realmId, sha256(current).toHexString(), current,
+                    alice.sessionContext.context, realmId, sha256(current).toHexString(), current,
                     retiredAt = System.currentTimeMillis() - 25 * 60 * 60 * 1000L,
                 ),
             )
@@ -699,17 +699,17 @@ class SharedRealmKrRotationSystemTest {
 
     private fun TestClient.writeRealmNote(realmId: String, name: String) {
         val key = "$realmId::note-$name"
-        val note = executionContext.context.create<Notification>(
+        val note = sessionContext.context.create<Notification>(
             type = Notification.ID,
-            fields = listOf(key.toTString(executionContext.context), UnixInstantDto(0L)),
+            fields = listOf(key.toTString(sessionContext.context), UnixInstantDto(0L)),
         )
-        executionContext.saveData(note)
+        sessionContext.saveData(note)
     }
 
     private fun TestClient.realmNote(realmId: String, name: String): Data? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = Notification.ID,
                 keyValue = "$realmId::note-$name",
             ),
@@ -721,9 +721,9 @@ class SharedRealmKrRotationSystemTest {
     // ---- realm key state (white-box, via the proxy's RealmRegistry) ------------------
 
     private fun TestClient.membershipWrappedKey(realmId: String): ByteArray? {
-        val row = executionContext.database.getData(
+        val row = sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SharedRealmMembership.ID,
                 keyValue = realmId,
             ),
@@ -733,30 +733,30 @@ class SharedRealmKrRotationSystemTest {
     }
 
     private fun TestClient.ownedRealmMaster(realmId: String): org.tenshu.identity.OwnedRealmMaster? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
         ) as? org.tenshu.identity.OwnedRealmMaster
 
     private fun TestClient.retainedKeys(realmId: String): List<RetainedRealmKey> =
-        executionContext.database
-            .getArrayData(executionContext.relationReference(org.tenshu.identity.IdentityService.Relations.RETAINED_REALM_KEYS))
+        sessionContext.database
+            .getArrayData(sessionContext.relationReference(org.tenshu.identity.IdentityService.Relations.RETAINED_REALM_KEYS))
             ?.toList().orEmpty().mapNotNull { it as? RetainedRealmKey }.filter { it.sharedRealmId.get() == realmId }
 
     /** The A26 public key [owner] granted the member whose contact fingerprint is [memberFingerprint]. */
     private fun charlieAuthorityOf(owner: TestClient, realmId: String, memberFingerprint: String): ByteArray {
-        val member = owner.executionContext.database
-            .getArrayData(owner.executionContext.relationReference(org.tenshu.identity.IdentityService.Relations.MEMBERS))
+        val member = owner.sessionContext.database
+            .getArrayData(owner.sessionContext.relationReference(org.tenshu.identity.IdentityService.Relations.MEMBERS))
             ?.toList().orEmpty().mapNotNull { it as? Member }
             .first { it.realmId.get() == realmId && it.contactFingerprint.get() == memberFingerprint }
-        val roster = owner.executionContext.database.getData(
-            DataId.StringDataId.create(owner.executionContext.context, GrantedMembership.ID, member.memberId.get()),
+        val roster = owner.sessionContext.database.getData(
+            DataId.StringDataId.create(owner.sessionContext.context, GrantedMembership.ID, member.memberId.get()),
         ) as GrantedMembership
         return roster.memberAuthorityPublicKey.get()
     }
 
     private fun TestClient.ownedRealmMasterPublicKey(realmId: String): ByteArray? =
-        (executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
+        (sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.OwnedRealmMaster.ID, realmId),
         ) as? org.tenshu.identity.OwnedRealmMaster)?.masterPublicKey?.get()
 
     private fun TestClient.realmKeyringSize(realmId: String): Int =
@@ -813,14 +813,14 @@ class SharedRealmKrRotationSystemTest {
     private fun TestClient.readRelation(relationId: String, schemaId: String): List<Data> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = relationId,
             ),
             isEntity = false,
             elementSchemaId = schemaId,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.stringField(fieldId: String): String? = when (this) {
@@ -833,7 +833,7 @@ class SharedRealmKrRotationSystemTest {
     private fun <T : Data?> TResult<T>.successValue(): T = (this as TResult.Success).value as T
 
     private fun TestClient.memberRow(realmId: String, memberId: String): Data? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
         )
 }

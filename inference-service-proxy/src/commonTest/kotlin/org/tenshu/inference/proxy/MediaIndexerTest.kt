@@ -42,7 +42,7 @@ class MediaIndexerTest {
     )
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -107,7 +107,7 @@ class MediaIndexerTest {
                     type = MediaLabel.ID,
                     keyValue = MediaLabel.labelKey(filePath, capability, label),
                 )
-                executionContext.database.getData(id)?.let { label }
+                sessionContext.database.getData(id)?.let { label }
             }
         }
 
@@ -117,7 +117,7 @@ class MediaIndexerTest {
         var reads = 0
         val watched = listOf(IndexableMedia("/photos/a.jpg") { reads++; byteArrayOf(1) })
 
-        val result = indexer().index(proxy.executionContext, watched, capability)
+        val result = indexer().index(proxy.sessionContext, watched, capability)
 
         // ⚠⚠ Not merely "no rows written" — the bytes are never even fetched. A pass that reads a
         // library it has no consent to look at has already done the thing consent was about.
@@ -131,7 +131,7 @@ class MediaIndexerTest {
         val proxy = proxy().apply { consent() }
 
         val result = indexer(registry = InferenceBackendRegistry.Empty)
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         // ⚠ The production state until a model exists. "Nothing can do this here" is an ordinary
         // answer — the pass reports it rather than failing.
@@ -142,7 +142,7 @@ class MediaIndexerTest {
     fun aConsentedPassWritesLabelsWithTheirProvenance() = runTest {
         val proxy = proxy().apply { consent() }
 
-        val result = indexer().index(proxy.executionContext, media("a.jpg"), capability)
+        val result = indexer().index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertTrue(result.labelled >= 1)
         assertTrue(proxy.labelsOf("/photos/a.jpg").contains("cat"))
@@ -151,9 +151,9 @@ class MediaIndexerTest {
     @Test
     fun asecondPassSkipsWhatIsAlreadyCurrent() = runTest {
         val proxy = proxy().apply { consent() }
-        indexer().index(proxy.executionContext, media("a.jpg"), capability)
+        indexer().index(proxy.sessionContext, media("a.jpg"), capability)
 
-        val second = indexer().index(proxy.executionContext, media("a.jpg"), capability)
+        val second = indexer().index(proxy.sessionContext, media("a.jpg"), capability)
 
         // ⚠⚠ The whole reason `producedBy` exists: without it a second pass re-runs the model over
         // a library it has already read — hours of battery to produce byte-identical rows.
@@ -164,10 +164,10 @@ class MediaIndexerTest {
     @Test
     fun aNewerModelReIndexes() = runTest {
         val proxy = proxy().apply { consent() }
-        indexer(provenance = ModelProvenance("fake", 1)).index(proxy.executionContext, media("a.jpg"), capability)
+        indexer(provenance = ModelProvenance("fake", 1)).index(proxy.sessionContext, media("a.jpg"), capability)
 
         val afterUpgrade = indexer(provenance = ModelProvenance("fake", 2))
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertEquals(0, afterUpgrade.alreadyCurrent)
         assertTrue(afterUpgrade.labelled >= 1)
@@ -180,9 +180,9 @@ class MediaIndexerTest {
         val silent = FakeInferenceBackend(tags = emptyList())
 
         indexer(InferenceBackendRegistry(listOf(silent)))
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
         val second = indexer(InferenceBackendRegistry(listOf(silent)))
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         // ⚠⚠ "It ran" and "it found something" are different facts. Judging currency on "has any
         // label" would re-read every unremarkable photo on every pass, forever.
@@ -201,7 +201,7 @@ class MediaIndexerTest {
             IndexableMedia("/photos/b.jpg") { byteArrayOf(2) },
         )
 
-        val result = indexer().index(proxy.executionContext, items, capability)
+        val result = indexer().index(proxy.sessionContext, items, capability)
 
         // ⚠⚠ Consent is re-read per FILE. A check hoisted to the top of the pass would keep
         // grinding through a library the user just switched off — for minutes, or hours.
@@ -213,7 +213,7 @@ class MediaIndexerTest {
         val proxy = proxy().apply { consent() }
 
         val result = indexer().index(
-            proxy.executionContext,
+            proxy.sessionContext,
             listOf(IndexableMedia("/photos/gone.jpg") { null }),
             capability,
         )
@@ -233,7 +233,7 @@ class MediaIndexerTest {
         val embeddings = InMemoryEmbeddingStore()
 
         val result = indexer(embeddings = embeddings)
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         // ⭐ IN-D8's argument made concrete: the library walk is the expensive part, so the vector
         // comes out of the same visit as the labels rather than a second pass over every photo.
@@ -251,7 +251,7 @@ class MediaIndexerTest {
         val embeddings = InMemoryEmbeddingStore()
 
         val result = indexer(embeddings = embeddings)
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertTrue(result.labelled >= 1, "labels are still written")
         assertEquals(0, result.embedded)
@@ -270,7 +270,7 @@ class MediaIndexerTest {
         }
 
         val result = indexer(embeddings = embeddings)
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         // ⚠ Counted and carried on, like an unreadable file: a pass that meets a stale sink
         // half-way through a library should finish and report, not abort three hours of work.
@@ -286,7 +286,7 @@ class MediaIndexerTest {
             consent(InferenceCapability.SEMANTIC_IMAGE_SEARCH)
         }
 
-        val result = indexer(embeddings = null).index(proxy.executionContext, media("a.jpg"), capability)
+        val result = indexer(embeddings = null).index(proxy.sessionContext, media("a.jpg"), capability)
 
         // ⚠ The wiring a build without a sink still gets: labels, and no claim to have indexed
         // anything for search.
@@ -308,7 +308,7 @@ class MediaIndexerTest {
         proxy.consent()
 
         val result = indexer().index(
-            proxy.executionContext,
+            proxy.sessionContext,
             media("a.jpg", "b.jpg", "c.jpg"),
             capability,
         )
@@ -328,8 +328,8 @@ class MediaIndexerTest {
         proxy.consent()
         val photos = media("a.jpg", "b.jpg")
 
-        indexer().index(proxy.executionContext, photos, capability)
-        val second = indexer().index(proxy.executionContext, photos, capability)
+        indexer().index(proxy.sessionContext, photos, capability)
+        val second = indexer().index(proxy.sessionContext, photos, capability)
 
         assertEquals(0, second.consideredImages)
         assertEquals(emptyMap(), second.labelFiringCounts)
@@ -350,7 +350,7 @@ class MediaIndexerTest {
         var reads = 0
         val watched = (1..5).map { IndexableMedia("/photos/$it.jpg") { reads++; byteArrayOf(1) } }
 
-        val result = indexer().index(proxy.executionContext, watched, capability)
+        val result = indexer().index(proxy.sessionContext, watched, capability)
 
         assertTrue(result.paused, "the pass must say it stopped because it was asked to")
         assertEquals(0, reads, "a paused pass reads nothing")
@@ -381,7 +381,7 @@ class MediaIndexerTest {
             }
         }
 
-        val result = indexer().index(proxy.executionContext, watched, capability)
+        val result = indexer().index(proxy.sessionContext, watched, capability)
 
         assertTrue(result.paused)
         assertEquals(listOf("1.jpg"), seen, "only the image in flight when the pause landed")
@@ -407,7 +407,7 @@ class MediaIndexerTest {
         val holder = IndexProgressHolder()
 
         // First pass indexes a.jpg, so the second pass skips it.
-        indexer(progress = holder).index(proxy.executionContext, media("a.jpg"), capability)
+        indexer(progress = holder).index(proxy.sessionContext, media("a.jpg"), capability)
 
         var doneWhenSecondImageRan: Int? = null
         val mixed = listOf(
@@ -420,7 +420,7 @@ class MediaIndexerTest {
             },
         )
 
-        indexer(progress = holder).index(proxy.executionContext, mixed, capability)
+        indexer(progress = holder).index(proxy.sessionContext, mixed, capability)
 
         // ⚠ 2, not 1: the skipped a.jpg advanced the bar too. A bar that only moved on newly
         // indexed photographs would sit still through an entire incremental pass and read as stuck.
@@ -443,7 +443,7 @@ class MediaIndexerTest {
             IndexableMedia("/photos/c.jpg") { byteArrayOf(1) },
         )
 
-        indexer(progress = holder).index(proxy.executionContext, photos, capability)
+        indexer(progress = holder).index(proxy.sessionContext, photos, capability)
 
         assertEquals(3, totalSeen)
     }
@@ -459,7 +459,7 @@ class MediaIndexerTest {
         proxy.consent()
         val holder = IndexProgressHolder()
 
-        indexer(progress = holder).index(proxy.executionContext, media("a.jpg"), capability)
+        indexer(progress = holder).index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertNull(holder.progress.value)
     }
@@ -472,7 +472,7 @@ class MediaIndexerTest {
         proxy.write(IndexingPaused, true, deviceId = thisDevice)
         val holder = IndexProgressHolder()
 
-        val result = indexer(progress = holder).index(proxy.executionContext, media("a.jpg"), capability)
+        val result = indexer(progress = holder).index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertTrue(result.paused)
         assertNull(holder.progress.value)
@@ -503,7 +503,7 @@ class MediaIndexerTest {
         val embeddings = InMemoryEmbeddingStore()
 
         val result = indexer(registry = searchOnlyRegistry(), embeddings = embeddings)
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertEquals(0, result.skippedNoBackend)
         assertEquals(1, result.embedded)
@@ -516,7 +516,7 @@ class MediaIndexerTest {
         val proxy = proxy().apply { consent(InferenceCapability.SEMANTIC_IMAGE_SEARCH) }
         val embeddings = InMemoryEmbeddingStore()
 
-        val result = indexer(embeddings = embeddings).index(proxy.executionContext, media("a.jpg"), capability)
+        val result = indexer(embeddings = embeddings).index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertEquals(0, result.skippedNoConsent)
         assertEquals(1, result.embedded)
@@ -535,10 +535,10 @@ class MediaIndexerTest {
             consent()
             consent(InferenceCapability.SEMANTIC_IMAGE_SEARCH)
         }
-        indexer(embeddings = InMemoryEmbeddingStore()).index(proxy.executionContext, media("a.jpg"), capability)
+        indexer(embeddings = InMemoryEmbeddingStore()).index(proxy.sessionContext, media("a.jpg"), capability)
 
         val secondDevice = InMemoryEmbeddingStore()
-        val result = indexer(embeddings = secondDevice).index(proxy.executionContext, media("a.jpg"), capability)
+        val result = indexer(embeddings = secondDevice).index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertEquals(1, result.embedded)
         assertEquals(0, result.labelled, "the labels arrived by sync and are current")
@@ -553,11 +553,11 @@ class MediaIndexerTest {
             consent(InferenceCapability.SEMANTIC_IMAGE_SEARCH)
         }
         val embeddings = InMemoryEmbeddingStore()
-        indexer(embeddings = embeddings).index(proxy.executionContext, media("a.jpg", "b.jpg"), capability)
+        indexer(embeddings = embeddings).index(proxy.sessionContext, media("a.jpg", "b.jpg"), capability)
 
         val reads = mutableListOf<String>()
         val second = indexer(embeddings = embeddings)
-            .index(proxy.executionContext, counted(reads, "a.jpg", "b.jpg"), capability)
+            .index(proxy.sessionContext, counted(reads, "a.jpg", "b.jpg"), capability)
 
         assertEquals(emptyList(), reads)
         assertEquals(2, second.alreadyCurrent)
@@ -577,7 +577,7 @@ class MediaIndexerTest {
         val reads = mutableListOf<String>()
 
         val result = indexer(embeddings = foreign)
-            .index(proxy.executionContext, counted(reads, "a.jpg", "b.jpg", "c.jpg"), capability)
+            .index(proxy.sessionContext, counted(reads, "a.jpg", "b.jpg", "c.jpg"), capability)
 
         assertEquals(listOf("a.jpg"), reads)
         assertEquals(3, result.embeddingsRejected)
@@ -620,11 +620,11 @@ class MediaIndexerTest {
         val proxy = proxy().apply { consent(InferenceCapability.SEMANTIC_IMAGE_SEARCH) }
         val registry = InferenceBackendRegistry(listOf(PickyBackend(undecodable = setOf("bytes of b.raw"))))
         val embeddings = InMemoryEmbeddingStore()
-        indexer(registry, embeddings = embeddings).index(proxy.executionContext, media("a.jpg", "b.raw"), capability)
+        indexer(registry, embeddings = embeddings).index(proxy.sessionContext, media("a.jpg", "b.raw"), capability)
 
         val reads = mutableListOf<String>()
         indexer(registry, embeddings = embeddings)
-            .index(proxy.executionContext, counted(reads, "a.jpg", "b.raw"), capability)
+            .index(proxy.sessionContext, counted(reads, "a.jpg", "b.raw"), capability)
 
         assertEquals(emptyList(), reads)
     }
@@ -650,7 +650,7 @@ class MediaIndexerTest {
                 "bytes of b.jpg".encodeToByteArray()
             },
         )
-        val first = indexer(registry, embeddings = embeddings).index(proxy.executionContext, items, capability)
+        val first = indexer(registry, embeddings = embeddings).index(proxy.sessionContext, items, capability)
         assertEquals(1, first.embeddingsFailed)
         assertEquals(1, first.embedded)
         assertEquals(1, embeddings.size(), "the failed photo has no vector")
@@ -659,7 +659,7 @@ class MediaIndexerTest {
         backend.modelFailing = false
 
         val result = indexer(registry, embeddings = embeddings)
-            .index(proxy.executionContext, media("a.jpg", "b.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg", "b.jpg"), capability)
 
         assertEquals(1, result.embedded, "b.jpg is embedded once the model works again")
     }
@@ -683,7 +683,7 @@ class MediaIndexerTest {
         val reads = mutableListOf<String>()
 
         val result = indexer(InferenceBackendRegistry(listOf(failingOn("b.jpg"))), embeddings = embeddings)
-            .index(proxy.executionContext, counted(reads, "a.jpg", "b.jpg", "c.jpg", "d.jpg"), capability)
+            .index(proxy.sessionContext, counted(reads, "a.jpg", "b.jpg", "c.jpg", "d.jpg"), capability)
 
         assertEquals(listOf("a.jpg", "b.jpg", "c.jpg", "d.jpg"), reads)
         assertEquals(3, result.embedded)
@@ -712,7 +712,7 @@ class MediaIndexerTest {
         val all = names(EMBED_FAILURE_STREAK_LIMIT + 4)
 
         val result = indexer(InferenceBackendRegistry(listOf(backend)), embeddings = embeddings)
-            .index(proxy.executionContext, counted(reads, *all), capability)
+            .index(proxy.sessionContext, counted(reads, *all), capability)
 
         assertEquals(all.take(EMBED_FAILURE_STREAK_LIMIT), reads, "asked exactly the limit, not every photo")
         assertEquals(EMBED_FAILURE_STREAK_LIMIT, result.embeddingsFailed)
@@ -739,7 +739,7 @@ class MediaIndexerTest {
         val result = indexer(
             InferenceBackendRegistry(listOf(failingOn(*bad, *more, *last))),
             embeddings = InMemoryEmbeddingStore(),
-        ).index(proxy.executionContext, counted(reads, *walk), capability)
+        ).index(proxy.sessionContext, counted(reads, *walk), capability)
 
         assertEquals(walk.toList(), reads, "every photo is asked")
         assertEquals(2, result.embedded)
@@ -758,7 +758,7 @@ class MediaIndexerTest {
         val bad = names(EMBED_FAILURE_STREAK_LIMIT, "bad")
 
         val result = indexer(InferenceBackendRegistry(listOf(failingOn(*bad))), embeddings = InMemoryEmbeddingStore())
-            .index(proxy.executionContext, media("good.jpg", *bad), capability)
+            .index(proxy.sessionContext, media("good.jpg", *bad), capability)
 
         assertEquals(1, result.embedded)
         assertEquals(EMBED_FAILURE_STREAK_LIMIT, result.embeddingsFailed)
@@ -777,12 +777,12 @@ class MediaIndexerTest {
         val embeddings = InMemoryEmbeddingStore()
         val all = names(EMBED_FAILURE_STREAK_LIMIT + 2)
         val indexer = indexer(InferenceBackendRegistry(listOf(backend)), embeddings = embeddings)
-        val first = indexer.index(proxy.executionContext, media(*all), capability)
+        val first = indexer.index(proxy.sessionContext, media(*all), capability)
         assertTrue(first.embeddingStoodDown)
         assertEquals(2, first.embeddingsNotAttempted)
         backend.modelFailing = false
 
-        val second = indexer.index(proxy.executionContext, media(*all), capability)
+        val second = indexer.index(proxy.sessionContext, media(*all), capability)
 
         assertEquals(all.size, second.embedded, "every photo, including the ones never asked about")
         assertEquals(0, second.embeddingsFailed)
@@ -808,7 +808,7 @@ class MediaIndexerTest {
         val reads = mutableListOf<String>()
         val walk = arrayOf("first.jpg", bad[0], "x.raw", *bad.drop(1).toTypedArray(), "good.jpg")
         val stopped = indexer(InferenceBackendRegistry(listOf(backend())), embeddings = across)
-            .index(proxy.executionContext, counted(reads, *walk), capability)
+            .index(proxy.sessionContext, counted(reads, *walk), capability)
         assertTrue(stopped.embeddingStoodDown)
         assertEquals(walk.toList() - "good.jpg", reads)
         assertEquals(1, stopped.embeddingsNotAttempted)
@@ -819,7 +819,7 @@ class MediaIndexerTest {
         val short = InMemoryEmbeddingStore()
         val under = arrayOf("first.jpg", *bad.drop(1).toTypedArray(), "x.raw", "good.jpg")
         val carried = indexer(InferenceBackendRegistry(listOf(backend())), embeddings = short)
-            .index(proxy.executionContext, media(*under), capability)
+            .index(proxy.sessionContext, media(*under), capability)
         assertFalse(carried.embeddingStoodDown)
         assertEquals(2, carried.embedded)
         assertTrue(short.visited("/photos/x.raw"))
@@ -843,7 +843,7 @@ class MediaIndexerTest {
             embeddings = InMemoryEmbeddingStore(),
             progress = holder,
             conditions = IndexingConditions { false },
-        ).index(proxy.executionContext, counted(reads, "a.jpg", "b.jpg"), capability)
+        ).index(proxy.sessionContext, counted(reads, "a.jpg", "b.jpg"), capability)
 
         assertTrue(result.deferred)
         assertEquals(emptyList(), reads)
@@ -869,7 +869,7 @@ class MediaIndexerTest {
             registry = searchOnlyRegistry(),
             embeddings = InMemoryEmbeddingStore(),
             conditions = IndexingConditions { ready },
-        ).index(proxy.executionContext, photos, capability)
+        ).index(proxy.sessionContext, photos, capability)
 
         assertTrue(result.deferred)
         assertEquals(listOf("1.jpg"), seen)
@@ -882,7 +882,7 @@ class MediaIndexerTest {
         val proxy = proxy().apply { consent(InferenceCapability.SEMANTIC_IMAGE_SEARCH) }
 
         val result = MediaIndexer(searchOnlyRegistry(), { thisDevice }, embeddings = InMemoryEmbeddingStore())
-            .index(proxy.executionContext, media("a.jpg"), capability)
+            .index(proxy.sessionContext, media("a.jpg"), capability)
 
         assertTrue(result.deferred)
         assertEquals(0, result.embedded)
@@ -920,7 +920,7 @@ class MediaIndexerTest {
 
         assertFailsWith<IllegalStateException> {
             indexer.index(
-                proxy.executionContext,
+                proxy.sessionContext,
                 listOf(IndexableMedia("/a.jpg") { throw IllegalStateException("disk full") }),
             )
         }

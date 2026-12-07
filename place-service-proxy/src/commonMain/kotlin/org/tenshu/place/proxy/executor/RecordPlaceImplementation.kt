@@ -1,7 +1,7 @@
 package org.tenshu.place.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -13,7 +13,7 @@ internal class RecordPlaceImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -21,11 +21,11 @@ internal class RecordPlaceImplementation : SyncOperationImplementation {
     ): T {
         val place: Place = params.read(RecordPlace.Params.PLACE)
 
-        // Persist via `ExecutionContext.saveData` — fires `SyncObserver` (outbound
+        // Persist via `SessionContext.saveData` — fires `SyncObserver` (outbound
         // SyncBlock) and the generic `RelationMaintainer` (adds to
         // `PlaceService.Relations.PLACES`). Never `Database.saveData` /
         // `addDataToArray`, which bypass `SyncObserver` and never propagate.
-        executionContext.saveData(place)
+        sessionContext.saveData(place)
 
         return null as T
     }

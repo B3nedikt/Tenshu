@@ -7,7 +7,7 @@ package org.tenshu.core.common.proxy
  * `SyncProcessor.processSyncBlock` ingesting a peer's block, otherwise the
  * observer echoes the inbound block back to the relay (infinite ping-pong).
  *
- * Threading [WriteOrigin] through [ExecutionContext.saveData] / [ObserverRegistry.onDataSaved]
+ * Threading [WriteOrigin] through [SessionContext.saveData] / [ObserverRegistry.onDataSaved]
  * is the principled alternative to a shared-mutable `SyncIngestMarker` boolean.
  * Different threads carry their own [WriteOrigin] parameter on each call; no
  * cross-thread visibility hazard.

@@ -42,7 +42,7 @@ class ShareFolderIntoRealmOperationTest {
     private val realm = "realm-owner-1"
 
     private fun env(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val tenshu = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -68,7 +68,7 @@ class ShareFolderIntoRealmOperationTest {
             isEntity = false,
             elementSchemaId = SharedFile.ID,
         )
-        return proxy.executionContext.getArrayData(ref)?.toList() ?: emptyList()
+        return proxy.sessionContext.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun Data.field(id: String): String = when (this) {
@@ -173,7 +173,7 @@ class ShareFolderIntoRealmOperationTest {
             elementSchemaId = SharedFile.ID,
         )
         assertTrue(
-            proxy.executionContext.getArrayData(otherRef)?.toList().isNullOrEmpty(),
+            proxy.sessionContext.getArrayData(otherRef)?.toList().isNullOrEmpty(),
             "no placements leak into another realm",
         )
     }

@@ -5,7 +5,7 @@ import kotlinx.atomicfu.locks.withLock
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.security.ownerIdForMasterPublicKey
 import org.tenshu.core.entity.DataId
@@ -59,7 +59,7 @@ import org.tenshu.sync.common.encodeAdmissionCertChain
  * would wait on the store's lock while an ingest transaction holding that lock waits on this one.
  */
 class AdmissionMigrationObserver(
-    internal val executionContext: ExecutionContext,
+    internal val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
 ) : DataObserver {
@@ -128,9 +128,9 @@ class AdmissionMigrationObserver(
             syncManager.getDeviceSigningKeyPair().privateKey,
             admissionKeyAnnouncementMessage(ownDeviceId, keyPair.publicKey),
         )
-        executionContext.saveData(
+        sessionContext.saveData(
             AdmissionKeyAnnouncement.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = ownDeviceId,
                 publicKey = keyPair.publicKey,
                 signature = signature,
@@ -200,9 +200,9 @@ class AdmissionMigrationObserver(
         )
         // Claimed before the save: of two threads that got this far, one mints.
         if (!guardLock.withLock { mintedThisSession.add(deviceId) }) return
-        executionContext.saveData(
+        sessionContext.saveData(
             AdmissionCertGrant.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = deviceId,
                 masterPublicKey = master.publicKey,
                 certChain = encodeAdmissionCertChain(listOf(cert)),
@@ -262,17 +262,17 @@ class AdmissionMigrationObserver(
     }
 
     private fun readAnnouncement(deviceId: String): AdmissionKeyAnnouncement? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, AdmissionKeyAnnouncement.ID, deviceId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, AdmissionKeyAnnouncement.ID, deviceId),
         ) as? AdmissionKeyAnnouncement
 
     private fun readGrant(deviceId: String): AdmissionCertGrant? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, AdmissionCertGrant.ID, deviceId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, AdmissionCertGrant.ID, deviceId),
         ) as? AdmissionCertGrant
 
     private fun readDevice(deviceId: String): Device? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, Device.ID, deviceId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, Device.ID, deviceId),
         ) as? Device
 }

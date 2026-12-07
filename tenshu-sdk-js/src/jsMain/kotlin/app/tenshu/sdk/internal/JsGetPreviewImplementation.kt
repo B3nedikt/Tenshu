@@ -4,7 +4,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -32,7 +32,7 @@ import org.tenshu.core.number.TInteger
  *
  * ⚠⚠ **Consequence, and the thing to not get wrong:** `GetPreview` has two call paths and
  * only one of them can await.
- *  1. The dispatcher path — `executionContext.execute*(GetPreview.ID, …)`, which
+ *  1. The dispatcher path — `sessionContext.execute*(GetPreview.ID, …)`, which
  *     `executeAsync` resolves through an `AsyncReference`. This implementation serves it.
  *  2. The in-chain path — `File.Preview`, a *synchronous* dynamic property. It cannot await,
  *     so against this implementation it resolves an unawaited `AsyncReference` rather than
@@ -47,7 +47,7 @@ internal class JsGetPreviewImplementation : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -72,7 +72,7 @@ internal class JsGetPreviewImplementation : AsyncOperationImplementation {
         // The bytes this device holds. `executeAsync`, not `execute`: it costs nothing when
         // `GetData` resolves to a synchronous implementation (the await loop returns on the
         // first pass) and is correct if it ever does not.
-        val bytes = executionContext.executeAsync<TByteArray?>(
+        val bytes = sessionContext.executeAsync<TByteArray?>(
             operationId = GetData.ID,
             caller = file,
         )?.get()
@@ -89,6 +89,6 @@ internal class JsGetPreviewImplementation : AsyncOperationImplementation {
             quality = quality?.let { it.coerceIn(1, 100) / 100.0 } ?: DEFAULT_QUALITY,
         ) ?: return null as T
 
-        return rendered.toTByteArray(executionContext.context) as T
+        return rendered.toTByteArray(sessionContext.context) as T
     }
 }

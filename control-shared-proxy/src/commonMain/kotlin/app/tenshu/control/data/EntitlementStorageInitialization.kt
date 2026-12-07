@@ -5,7 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.identity.EntitlementSignature
 import org.tenshu.identity.EntitlementUnverifiedError
 import org.tenshu.storage.proxy.EntitlementMintClient
@@ -56,7 +56,7 @@ fun productIdForPlan(plan: PublisherAccount.Plan): String = when (plan) {
 /** Pseudo-operation id for the read-path verification failure; ⚠ named so it stays greppable. */
 private const val ENTITLEMENT_READ_OPERATION_ID = "tenshu/storage/read/entitlementVerify"
 
-fun ExecutionContext.initEntitlementStorage(
+fun SessionContext.initEntitlementStorage(
     provider: EntitlementStorageProvider,
     accountFlow: Flow<PublisherAccount?>,
     ownerId: () -> String?,
@@ -108,10 +108,10 @@ fun ExecutionContext.initEntitlementStorage(
  * One reader per proxy and [provider], store-wide (`core-session-proxy-context.md` SC1b): a later
  * session's call installs nothing, and an entitlement saved through any session or by ingest reaches
  * the one reader. Pass the proxy's scope as [scope], so its backstop outlives every session.
- * ⚠ The unverified-record error recorder is the installing context's (the system session on Control's
- * hosts), until the proxy carries one of its own: the unverified report reads it.
+ * ⚠ The unverified-record error recorder is the installing context's (the proxy's caller on Control's
+ * hosts): the unverified report reads it.
  */
-fun ExecutionContext.initEntitlementStorageReading(
+fun SessionContext.initEntitlementStorageReading(
     provider: EntitlementStorageProvider,
     ownerId: () -> String?,
     scope: CoroutineScope,
@@ -171,7 +171,7 @@ fun ExecutionContext.initEntitlementStorageReading(
  * ⚠ Per process. Each call starts its own collectors and its own renewal loop on [scope], and one
  * set is enough for a process: the account and the redeemed grants are process singletons.
  */
-fun ExecutionContext.initEntitlementStorageWriting(
+fun SessionContext.initEntitlementStorageWriting(
     accountFlow: Flow<PublisherAccount?>,
     ownerId: () -> String?,
     scope: CoroutineScope,

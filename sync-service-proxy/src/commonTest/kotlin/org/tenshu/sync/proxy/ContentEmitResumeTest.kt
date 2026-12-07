@@ -45,20 +45,20 @@ class ContentEmitResumeTest {
     ) : ExternalPropertyWriter {
         override fun supports(propertyId: String): Boolean = true
         override fun write(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
             value: org.tenshu.core.Data,
         ) = Unit
 
         override fun resolveContentId(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentId
 
         override fun resolveContentHash(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentHash
@@ -90,10 +90,10 @@ class ContentEmitResumeTest {
             proxy = proxy,
             sink = sink,
             observer = SyncObserver(
-                executionContext = proxy.executionContext,
+                sessionContext = proxy.sessionContext,
                 syncManager = sm,
                 cryptoManager = crypto,
-                tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+                tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
                 contentBlobStore = sink,
                 fileDatabase = fdb,
                 chunkTransferConcurrency = 1,
@@ -107,7 +107,7 @@ class ContentEmitResumeTest {
         DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, path)
 
     private fun parked(h: Harness, id: DataId): PendingContentEmit? =
-        h.proxy.executionContext.database.getData(
+        h.proxy.sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = h.proxy.tContext,
                 type = PendingContentEmit.ID,

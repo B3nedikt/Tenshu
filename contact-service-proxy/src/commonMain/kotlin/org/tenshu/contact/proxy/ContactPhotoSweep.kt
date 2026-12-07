@@ -4,7 +4,7 @@ import kotlinx.coroutines.sync.withLock
 import org.tenshu.contact.ContactSource
 import org.tenshu.contact.proxy.impl.sourceRows
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.LaneAwareDataObserver
 import org.tenshu.core.common.proxy.Session
@@ -66,14 +66,14 @@ internal class ContactPhotoCandidates(private val store: () -> FileDatabase) {
  * tick, so recording is best-effort: a lost note costs disk, never data.
  */
 internal class ContactPhotoSupersededRecorder(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val candidates: ContactPhotoCandidates,
 ) : LaneAwareDataObserver {
 
     override fun prepareSave(data: Data, origin: WriteOrigin, source: Session?): Any? {
-        val dataId = runCatching { executionContext.getDataId(data) }.getOrNull() as? DataId.StringDataId ?: return null
+        val dataId = runCatching { sessionContext.getDataId(data) }.getOrNull() as? DataId.StringDataId ?: return null
         if (dataId.type.get() != ContactSource.ID) return null
-        return storedContentIdOf(executionContext.database.getData(dataId, asEntity = true))
+        return storedContentIdOf(sessionContext.database.getData(dataId, asEntity = true))
     }
 
     override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?, source: Session?) {
@@ -88,13 +88,13 @@ internal class ContactPhotoSupersededRecorder(
     override fun beforeDataDeleted(dataId: DataId, origin: WriteOrigin) {
         val id = dataId as? DataId.StringDataId ?: return
         if (id.type.get() != ContactSource.ID) return
-        storedContentIdOf(executionContext.database.getData(dataId, asEntity = true))?.let(::record)
+        storedContentIdOf(sessionContext.database.getData(dataId, asEntity = true))?.let(::record)
     }
 
     override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
 
     private fun record(contentId: String) {
-        runCatching { executionContext.database.transaction { candidates.add(contentId) } }
+        runCatching { sessionContext.database.transaction { candidates.add(contentId) } }
             .onFailure { println("ContactPhotoSweep -> could not record $contentId as a candidate: $it") }
     }
 }
@@ -110,19 +110,19 @@ internal class ContactPhotoSupersededRecorder(
  * content the relay has not received yet.
  */
 internal suspend fun sweepSupersededContactPhotos(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     components: ContactProxyComponents,
 ): Int = components.sourceWriteLock.withLock {
     val candidates = ContactPhotoCandidates(components.fileDatabase)
-    val pending = executionContext.database.transaction { candidates.read() }
+    val pending = sessionContext.database.transaction { candidates.read() }
     if (pending.isEmpty()) return@withLock 0
     val owed = pending.filterTo(mutableSetOf()) { id ->
         components.syncBlockEmitterHolder?.fileContentEmitter?.hasQueuedContentAt(contactPhotosPath(id)) == true
     }
-    executionContext.database.transaction {
-        val referenced = sourceRows(executionContext).mapNotNullTo(mutableSetOf()) { row ->
+    sessionContext.database.transaction {
+        val referenced = sourceRows(sessionContext).mapNotNullTo(mutableSetOf()) { row ->
             storedContentIdOf(
-                executionContext.database.getData(contactSourceDataId(executionContext, row.sourceKey.get()), asEntity = true)
+                sessionContext.database.getData(contactSourceDataId(sessionContext, row.sourceKey.get()), asEntity = true)
             )
         }
         var deleted = 0
@@ -154,7 +154,7 @@ internal suspend fun sweepSupersededContactPhotos(
  * runtime, which runs it from its sync scheduler's maintenance hook. Cheap when
  * there is nothing to do: one read of the candidate file.
  */
-suspend fun ExecutionContext.sweepContactPhotos(components: ContactProxyComponents): Int =
+suspend fun SessionContext.sweepContactPhotos(components: ContactProxyComponents): Int =
     sweepSupersededContactPhotos(this, components)
 
 /**
@@ -163,7 +163,7 @@ suspend fun ExecutionContext.sweepContactPhotos(components: ContactProxyComponen
  * caller or ingest is noted once. It reads through the proxy caller and writes only the device-local
  * candidate file, so it needs no session's. Part of `initContactService`.
  */
-internal fun ExecutionContext.installContactPhotoRecorder(photoStore: () -> FileDatabase) {
+internal fun SessionContext.installContactPhotoRecorder(photoStore: () -> FileDatabase) {
     val store = proxy
     store.observerRegistry.addIfAbsent(
         phase = ObserverPhase.POLICY,

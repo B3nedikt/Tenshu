@@ -347,7 +347,7 @@
       "apple": "Ein Abonnement aus dem App Store von Apple kannst nur du selbst kündigen, in den Einstellungen deiner Apple-ID. Das Löschen deines Kontos kündigt es nicht.",
       "data": "Deine synchronisierten Daten auf den Servern von Tenshu sind Ende-zu-Ende-verschlüsselt, Tenshu kann sie also nicht lesen. Wenn du dein Konto löschst, werden sie nach einer Schonfrist von 30 Tagen zur endgültigen Löschung vorgemerkt; einmal gelöscht, lassen sie sich nicht wiederherstellen, auch nicht von Tenshu. Wenn du dich innerhalb dieser 30 Tage mit demselben Gerät wieder anmeldest, bleiben deine Dateien erhalten.",
       "kept": "Aufbewahrt: deine Rechnungen und der Nachweis, dass du den Bedingungen zugestimmt hast. Das Gesetz verpflichtet uns, sie für eine feste Frist (etwa 10 Jahre) aufzubewahren, deshalb werden sie nicht gelöscht. Sie enthalten deine E-Mail-Adresse nicht mehr.",
-      "devices": "Unberührt: alles auf deinen eigenen Geräten, zum Beispiel heruntergeladene oder offline verfügbare Dateien. Wenn du die Apps entfernst, wird auch das entfernt.",
+      "devices": "Unberührt: alles auf deinen eigenen Geräten, zum Beispiel heruntergeladene oder offline verfügbare Dateien. Auf dem Smartphone oder Tablet wird das mit den Apps entfernt. Auf einem Computer bleiben nach dem Deinstallieren die Ordner von Tenshu zurück (der Datenordner und unter Windows der Ordner „Tenshu Drive“ mit deinen Downloads); die löschst du selbst.",
       "permanent": "Das Löschen deines Kontos ist endgültig und kann nicht rückgängig gemacht werden."
     },
     "email": {

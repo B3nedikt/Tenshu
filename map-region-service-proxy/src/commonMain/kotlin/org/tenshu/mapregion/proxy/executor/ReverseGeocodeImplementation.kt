@@ -1,7 +1,7 @@
 package org.tenshu.mapregion.proxy.executor
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -28,7 +28,7 @@ internal class ReverseGeocodeImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -38,7 +38,7 @@ internal class ReverseGeocodeImplementation(
         val lngE7: TInteger = params.read(ReverseGeocodePlace.Params.LNG_E7)
         val found = geocoder?.place(latE7.get() / 1e7, lngE7.get() / 1e7)
         return GeocodedPlace.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             label = found?.label.orEmpty(),
             city = found?.city.orEmpty(),
             countryCode = found?.countryCode.orEmpty(),

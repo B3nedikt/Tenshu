@@ -19,7 +19,7 @@ import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -41,7 +41,7 @@ internal class LinkTenshuIdentityImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -50,8 +50,8 @@ internal class LinkTenshuIdentityImplementation : SyncOperationImplementation {
         val fingerprint: TString = params.read(LinkTenshuIdentity.Params.FINGERPRINT)
         val personId: TString = params.read(LinkTenshuIdentity.Params.PERSON_ID)
 
-        val moved = relinkIdentity(executionContext, fingerprint.get(), personId.get())
-        return moved.toTBoolean(executionContext.context) as T
+        val moved = relinkIdentity(sessionContext, fingerprint.get(), personId.get())
+        return moved.toTBoolean(sessionContext.context) as T
     }
 }
 
@@ -67,7 +67,7 @@ internal class MergePersonsImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -84,55 +84,55 @@ internal class MergePersonsImplementation : SyncOperationImplementation {
         if (source.isEmpty() || target.isEmpty() || source == target) {
             throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Merge needs two different contacts (source='$source', target='$target').",
                 )
             )
         }
-        if (readPerson(executionContext, target) == null) {
+        if (readPerson(sessionContext, target) == null) {
             throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Merge target '$target' does not exist.",
                 )
             )
         }
 
         // Keys: each keeps its own verification, because verification lives on the key.
-        identityFingerprintsOf(executionContext, source).forEach { fingerprint ->
-            relinkIdentity(executionContext, fingerprint, target)
+        identityFingerprintsOf(sessionContext, source).forEach { fingerprint ->
+            relinkIdentity(sessionContext, fingerprint, target)
         }
 
         // Source records: moved, never merged into one. A person legitimately has several,
         // and the detail screen already renders their union — combining the payloads
         // here would be exactly the regenerate-don't-merge mistake Q6 forbids.
-        sourceKeysOf(executionContext, source).forEach { sourceKey ->
-            relinkSource(executionContext, sourceKey, target)
+        sourceKeysOf(sessionContext, source).forEach { sourceKey ->
+            relinkSource(sessionContext, sourceKey, target)
         }
 
         // Photo: the target's wins when it has one. Only a contact with no picture inherits.
-        if (avatarOf(executionContext, target) == null) {
-            avatarOf(executionContext, source)?.let { bytes ->
-                executionContext.saveData(
+        if (avatarOf(sessionContext, target) == null) {
+            avatarOf(sessionContext, source)?.let { bytes ->
+                sessionContext.saveData(
                     PersonAvatar.create(
-                        context = executionContext.context,
+                        context = sessionContext.context,
                         personId = target,
                         imageData = bytes,
                     )
                 )
             }
         }
-        deleteAvatarOf(executionContext, source)
+        deleteAvatarOf(sessionContext, source)
 
         // Everything the source owned now points at the target, so this deletes a bare row.
-        executionContext.deleteData(
+        sessionContext.deleteData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = Person.ID,
                 keyValue = source,
             )
         )
-        return true.toTBoolean(executionContext.context) as T
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
@@ -140,22 +140,22 @@ internal class MergePersonsImplementation : SyncOperationImplementation {
 
 /** `true` when a row existed and was moved. */
 private fun relinkIdentity(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     fingerprint: String,
     personId: String,
 ): Boolean {
     if (fingerprint.isEmpty()) return false
-    val identity = executionContext.database.getData(
+    val identity = sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TenshuIdentity.ID,
             keyValue = fingerprint,
         )
     ) as? TenshuIdentity ?: return false
 
-    executionContext.saveData(
+    sessionContext.saveData(
         TenshuIdentity.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             fingerprint = identity.fingerprint.get(),
             publicKey = identity.publicKey.get(),
             personId = personId,
@@ -177,22 +177,22 @@ private fun relinkIdentity(
 }
 
 private fun relinkSource(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     sourceKey: String,
     personId: String,
 ) {
     if (sourceKey.isEmpty()) return
     // ⚠ The read and the re-save in one store transaction: a photo relocation or
     // an edit landing between them would otherwise be overwritten with the card read here.
-    executionContext.database.transaction {
-        val stored = executionContext.database.getData(
-            contactSourceDataId(executionContext, sourceKey),
+    sessionContext.database.transaction {
+        val stored = sessionContext.database.getData(
+            contactSourceDataId(sessionContext, sourceKey),
             asEntity = true,
         )
         val card = storedCardOf(stored) ?: return@transaction
 
         saveContactSourceRow(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             sourceKey = sourceKey,
             personId = personId,
             // ⚠ Carried verbatim. This is the one field the whole source-record design exists to keep
@@ -205,11 +205,11 @@ private fun relinkSource(
     }
 }
 
-private fun readPerson(executionContext: ExecutionContext, personId: String): Person? {
+private fun readPerson(sessionContext: SessionContext, personId: String): Person? {
     if (personId.isEmpty()) return null
-    return executionContext.database.getData(
+    return sessionContext.database.getData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Person.ID,
             keyValue = personId,
         )
@@ -218,20 +218,20 @@ private fun readPerson(executionContext: ExecutionContext, personId: String): Pe
 
 /** Fingerprints back-linked to [personId]. Empty back-links are excluded (the Q7a rule). */
 private fun identityFingerprintsOf(
-    executionContext: ExecutionContext,
+    sessionContext: SessionContext,
     personId: String,
 ): List<String> {
     if (personId.isEmpty()) return emptyList()
     val ref = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = ContactService.Relations.TENSHU_IDENTITIES,
         ),
         isEntity = false,
         elementSchemaId = TenshuIdentity.ID,
     )
-    return executionContext.database.getArrayData(ref)
+    return sessionContext.database.getArrayData(ref)
         ?.mapNotNull { data -> data as? TenshuIdentity }
         ?.filter { it.personId.get() == personId }
         ?.map { it.fingerprint.get() }

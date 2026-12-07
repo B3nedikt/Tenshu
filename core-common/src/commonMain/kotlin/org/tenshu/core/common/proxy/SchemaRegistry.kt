@@ -238,9 +238,9 @@ class SchemaRegistry(
      * across configs is preserved.
      *
      * Memoised (invalidated by [registerConfig]) because R2 gave it a *read*-path
-     * caller: `ExecutionContext.relationReference` derives a reader's array
+     * caller: `SessionContext.relationReference` derives a reader's array
      * reference from the same spec the maintainer writes through (D4), and
-     * per-request `ExecutionContext`s would otherwise re-walk the whole module
+     * per-request `SessionContext`s would otherwise re-walk the whole module
      * graph on every op.
      */
     fun relationSpecs(): List<org.tenshu.core.common.relation.RelationSpec> =
@@ -354,7 +354,7 @@ class SchemaRegistry(
      * This is the *only* route from "a type" to "its rows" — there is no type-wide
      * enumeration in [Database]; a row is reachable only through the array that holds
      * it. What is returned is the relation's **lookup key**, not a resolved reference,
-     * so the caller hands it straight to `ExecutionContext.resolveServiceData` and
+     * so the caller hands it straight to `SessionContext.resolveServiceData` and
      * gets the very same `ArrayDatabaseReference` an ordinary chain read builds —
      * see [ServiceDataArrayBinding][org.tenshu.core.relation.ServiceDataArrayBinding].
      *

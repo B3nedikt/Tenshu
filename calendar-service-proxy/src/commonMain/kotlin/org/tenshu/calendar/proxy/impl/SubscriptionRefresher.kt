@@ -16,7 +16,7 @@ import org.tenshu.calendar.proxy.normalizeIcsUrl
 import org.tenshu.core.Data
 import org.tenshu.core.common.impl.reference.EntityListReferenceDto
 import org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.common.util.runCatchingCancellable
@@ -50,14 +50,14 @@ internal class SubscriptionRefresher(
 
     /** @return how many feeds were fetched and applied. */
     suspend fun refreshAll(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
     ): Int {
         var applied = 0
         // ⚠ Snapshotted before the first fetch: the loop writes rows of the same
         // type it is iterating, and re-reading mid-loop would be a live collection
         // under mutation.
-        val subscriptions = executionContext.allSubscriptions()
+        val subscriptions = sessionContext.allSubscriptions()
         for (subscription in subscriptions) {
             if (!subscription.enabled.get()) continue
             val url = normalizeIcsUrl(subscription.url.get()) ?: continue
@@ -68,9 +68,9 @@ internal class SubscriptionRefresher(
 
             when (outcome) {
                 is IcsFetchOutcome.Fetched -> {
-                    apply(executionContext, implementationFactory, subscription, outcome.text)
+                    apply(sessionContext, implementationFactory, subscription, outcome.text)
                     stamp(
-                        executionContext,
+                        sessionContext,
                         implementationFactory,
                         subscription,
                         etag = outcome.etag,
@@ -81,7 +81,7 @@ internal class SubscriptionRefresher(
                 // empty calendar here would delete every event the feed holds.
                 IcsFetchOutcome.NotModified -> {
                     stamp(
-                        executionContext,
+                        sessionContext,
                         implementationFactory,
                         subscription,
                         etag = subscription.etag.get(),
@@ -97,7 +97,7 @@ internal class SubscriptionRefresher(
     }
 
     private fun apply(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         subscription: CalendarSubscription,
         text: String,
@@ -109,7 +109,7 @@ internal class SubscriptionRefresher(
         // ⚠⚠ Namespaced by this calendar (`CalendarEventIds`), so two feeds that share a `UID`
         // each keep their own row instead of taking turns owning one. Snapshotted before the
         // writes, so a series and its overrides resolve to the same id.
-        val inCalendar = executionContext.allEvents()
+        val inCalendar = sessionContext.allEvents()
             .filter { it.calendarId.get() == calendarId }
             .mapTo(mutableSetOf()) { it.eventId.get() }
         val idOf = { event: ImportedEvent -> CalendarEventIds.inCalendar(calendarId, idFor(event), inCalendar) }
@@ -118,20 +118,20 @@ internal class SubscriptionRefresher(
         series.forEach { event ->
             val eventId = idOf(event)
             seen += eventId
-            write(executionContext, implementationFactory, eventId, calendarId, event)
+            write(sessionContext, implementationFactory, eventId, calendarId, event)
         }
 
         // ⚠⚠ The sweep. Anything in this calendar the feed no longer names is gone
         // — see the class KDoc for why that is safe here and nowhere else.
-        executionContext.allEvents()
+        sessionContext.allEvents()
             .filter { it.calendarId.get() == calendarId && it.eventId.get() !in seen }
-            .forEach { deleteEventCascade(executionContext, it.eventId.get(), tombstoneEmitter) }
+            .forEach { deleteEventCascade(sessionContext, it.eventId.get(), tombstoneEmitter) }
 
         // ⚠ Overrides last, and *after* the sweep: an override whose series was
         // just deleted has nothing to modify, and one whose series survived must
         // not be swept along with the removals.
         exceptions.forEach { event ->
-            writeOverride(executionContext, implementationFactory, idOf(event), event)
+            writeOverride(sessionContext, implementationFactory, idOf(event), event)
         }
     }
 
@@ -150,7 +150,7 @@ internal class SubscriptionRefresher(
         }
 
     private fun write(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         eventId: String,
         calendarId: String,
@@ -158,9 +158,9 @@ internal class SubscriptionRefresher(
     ) {
         val implementation =
             implementationFactory(SaveEvent.ID) as? SyncOperationImplementation ?: return
-        val context = executionContext.context
+        val context = sessionContext.context
         implementation.execute<Data?>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = implementationFactory,
             caller = null,
@@ -186,7 +186,7 @@ internal class SubscriptionRefresher(
         // whatever the publisher wrote — CA-6a's D1 promise does not stop at the
         // import button.
         (implementationFactory(SaveEventSource.ID) as? SyncOperationImplementation)?.execute<Data?>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = implementationFactory,
             caller = null,
@@ -199,16 +199,16 @@ internal class SubscriptionRefresher(
     }
 
     private fun writeOverride(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         eventId: String,
         event: ImportedEvent,
     ) {
         val implementation = implementationFactory(SaveEventOverride.ID)
             as? SyncOperationImplementation ?: return
-        val context = executionContext.context
+        val context = sessionContext.context
         implementation.execute<Data?>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = implementationFactory,
             caller = null,
@@ -240,16 +240,16 @@ internal class SubscriptionRefresher(
     }
 
     private fun stamp(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
         subscription: CalendarSubscription,
         etag: String,
     ) {
         val implementation =
             implementationFactory(SaveSubscription.ID) as? SyncOperationImplementation ?: return
-        val context = executionContext.context
+        val context = sessionContext.context
         implementation.execute<Data?>(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             operationContext = null,
             implementationFactory = implementationFactory,
             caller = null,
@@ -268,7 +268,7 @@ internal class SubscriptionRefresher(
     }
 }
 
-internal fun ExecutionContext.allSubscriptions(): List<CalendarSubscription> {
+internal fun SessionContext.allSubscriptions(): List<CalendarSubscription> {
     val arrayRef = resolveServiceData(
         service = ServiceTypeReferenceDto(CalendarService.ID),
         ref = EntityListReferenceDto(CalendarService.Relations.SUBSCRIPTIONS),
@@ -277,9 +277,9 @@ internal fun ExecutionContext.allSubscriptions(): List<CalendarSubscription> {
 }
 
 /** The subscription that owns [calendarId], if any — the read-only test. */
-internal fun ExecutionContext.subscriptionFor(calendarId: String): CalendarSubscription? =
+internal fun SessionContext.subscriptionFor(calendarId: String): CalendarSubscription? =
     allSubscriptions().firstOrNull { it.calendarId.get() == calendarId }
 
-internal fun ExecutionContext.deleteSubscriptionRow(subscriptionId: String, tombstoneEmitter: TombstoneEmitter?) {
+internal fun SessionContext.deleteSubscriptionRow(subscriptionId: String, tombstoneEmitter: TombstoneEmitter?) {
     deleteRow(CalendarSubscription.ID, subscriptionId, tombstoneEmitter)
 }

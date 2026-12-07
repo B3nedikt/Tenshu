@@ -9,7 +9,7 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinarySerializer
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -68,7 +68,7 @@ class MultiRealmPullIsolationTest {
 
         // Sanity: the shared entity isn't in the DB yet.
         assertNull(
-            fixture.proxy.executionContext.database.getData(sharedDataId),
+            fixture.proxy.sessionContext.database.getData(sharedDataId),
             "precondition: shared entity not yet ingested",
         )
 
@@ -84,7 +84,7 @@ class MultiRealmPullIsolationTest {
         fixture.components.scheduler.tickOnce()
 
         // The shared block decrypted under the shared keys and applied.
-        val applied = fixture.proxy.executionContext.database.getData(sharedDataId) as? SyntheticTestData
+        val applied = fixture.proxy.sessionContext.database.getData(sharedDataId) as? SyntheticTestData
         assertNotNull(applied, "shared-realm block must apply when pulled under its own keys")
         assertEquals("shared-1::shared.txt", applied.name.get())
         assertEquals(7L, applied.value.get())
@@ -111,7 +111,7 @@ class MultiRealmPullIsolationTest {
 
         // Personal keys can't decrypt a shared-keyed block → it's dropped, not applied.
         assertNull(
-            fixture.proxy.executionContext.database.getData(sharedDataId),
+            fixture.proxy.sessionContext.database.getData(sharedDataId),
             "a shared-realm block must NOT decrypt under the personal realm's keys",
         )
     }
@@ -138,7 +138,7 @@ class MultiRealmPullIsolationTest {
         // ⚠ Derived, never hardcoded: a literal stops being *above* current the moment
         // the service version moves, and a fence test whose premise is a literal stops
         // testing the fence.
-        fixture.proxy.executionContext.database.saveData(
+        fixture.proxy.sessionContext.database.saveData(
             RealmSchemaEpoch.create(
                 context = fixture.proxy.tContext,
                 epochId = RealmRegistry.epochKeyFor("shared-1"),
@@ -162,7 +162,7 @@ class MultiRealmPullIsolationTest {
         fixture.components.scheduler.tickOnce()
 
         assertNull(
-            fixture.proxy.executionContext.database.getData(fixture.sharedEntityDataId),
+            fixture.proxy.sessionContext.database.getData(fixture.sharedEntityDataId),
             "a fenced shared realm must not ingest — that is the whole point of the fence",
         )
         val runtime = fixture.components.realmRegistry.sharedRuntimesWithRelay().single()
@@ -215,7 +215,7 @@ class MultiRealmPullIsolationTest {
             revokeDevice = { _ -> NoOpRevoke() },
             nowMs = { 0L },
             realmRegistry = fixture.components.realmRegistry,
-        ).execute<Data?>(fixture.proxy.executionContext, null, fixture.proxy.executionContext.implementationFactory, null, null)
+        ).execute<Data?>(fixture.proxy.sessionContext, null, fixture.proxy.sessionContext.implementationFactory, null, null)
         fixture.components.scheduler.tickOnce()
 
         assertEquals(0, relay.getChangesCalls, "no shared-realm pull may run after Forget")
@@ -226,7 +226,7 @@ class MultiRealmPullIsolationTest {
             "no context holds the forgotten id",
         )
         assertNull(
-            fixture.proxy.executionContext.database.getData(fixture.sharedEntityDataId),
+            fixture.proxy.sessionContext.database.getData(fixture.sharedEntityDataId),
             "the wiped store must not be refilled from the realm the device left",
         )
     }
@@ -250,7 +250,7 @@ class MultiRealmPullIsolationTest {
                 object : org.tenshu.core.common.proxy.executor.AsyncOperationImplementation {
                     @Suppress("UNCHECKED_CAST")
                     override suspend fun <T : Data?> execute(
-                        executionContext: ExecutionContext,
+                        sessionContext: SessionContext,
                         operationContext: OperationContext?,
                         implementationFactory: OperationImplementationFactory,
                         caller: Any?,
@@ -264,7 +264,7 @@ class MultiRealmPullIsolationTest {
             },
             nowMs = { 0L },
             realmRegistry = registry,
-        ).execute<Data?>(fixture.proxy.executionContext, null, fixture.proxy.executionContext.implementationFactory, null, null)
+        ).execute<Data?>(fixture.proxy.sessionContext, null, fixture.proxy.sessionContext.implementationFactory, null, null)
 
         assertEquals(false, registeredDuringForget, "registration is refused while a forget runs")
         assertTrue(registry.sharedRealms().isEmpty(), "and no runtime survives the forget")
@@ -290,7 +290,7 @@ class MultiRealmPullIsolationTest {
 
         assertEquals(1, relay.getChangesCalls, "precondition: the fetch ran")
         assertNull(
-            fixture.proxy.executionContext.database.getData(fixture.sharedEntityDataId),
+            fixture.proxy.sessionContext.database.getData(fixture.sharedEntityDataId),
             "a fetch answered after its realm was forgotten must not be applied",
         )
     }
@@ -303,7 +303,7 @@ class MultiRealmPullIsolationTest {
         fixture.components.realmRegistry.register(fixture.sharedRealm, sharedRelay)
 
         // The PERSONAL epoch is ahead (bare key), the shared realm's is absent.
-        fixture.proxy.executionContext.database.saveData(
+        fixture.proxy.sessionContext.database.saveData(
             RealmSchemaEpoch.create(
                 context = fixture.proxy.tContext,
                 versions = VersionVector.create(
@@ -319,7 +319,7 @@ class MultiRealmPullIsolationTest {
         fixture.components.scheduler.tickOnce()
 
         assertNotNull(
-            fixture.proxy.executionContext.database.getData(fixture.sharedEntityDataId),
+            fixture.proxy.sessionContext.database.getData(fixture.sharedEntityDataId),
             "the shared realm is current, so its collaboration must keep running",
         )
     }
@@ -352,7 +352,7 @@ class MultiRealmPullIsolationTest {
         )
         syncManager.initialize("personal phrase placeholder words go here now")
 
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager,
             crypto,
             // Stepped by hand via `tickOnce`, so the loops are never started rather than started
@@ -379,7 +379,7 @@ class MultiRealmPullIsolationTest {
             composite = SyntheticTestData.Factory.create(proxy.tContext, name = "shared-1::shared.txt", value = 7L),
             properties = emptyMap(),
         )
-        val sharedDataId = proxy.executionContext.getDataId(entity)!!
+        val sharedDataId = proxy.sessionContext.getDataId(entity)!!
         val payload = DataBlockPayload.create(proxy.tContext, propertyId = null, value = entity)
         val serialized = BlockPayloadEnvelope.seal(BinarySerializer().serialize(payload), proxy.versionStampBytes())
         val block = org.tenshu.sync.common.EnvelopeAuth.sealSyncBlock(
@@ -399,7 +399,7 @@ class MultiRealmPullIsolationTest {
     private fun changesReturning(proxy: TestProxy, vararg blocks: SyncBlock) =
         object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -407,14 +407,14 @@ class MultiRealmPullIsolationTest {
             ): T {
                 @Suppress("UNCHECKED_CAST")
                 return ChangesResponse.create(
-                    executionContext.context, blocks.toList(), emptyList(), 1L
+                    sessionContext.context, blocks.toList(), emptyList(), 1L
                 ) as T
             }
         }
 
     private fun emptyChanges() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -422,14 +422,14 @@ class MultiRealmPullIsolationTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return ChangesResponse.create(
-                executionContext.context, emptyList(), emptyList(), 0L
+                sessionContext.context, emptyList(), emptyList(), 0L
             ) as T
         }
     }
 
     private fun emptyTombstones() = object : SyncOperationImplementation {
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -437,7 +437,7 @@ class MultiRealmPullIsolationTest {
         ): T {
             @Suppress("UNCHECKED_CAST")
             return TombstonesResponse.create(
-                executionContext.context, emptyList(), 0L
+                sessionContext.context, emptyList(), 0L
             ) as T
         }
     }
@@ -496,7 +496,7 @@ private class CountingSharedRelay(
 private class NoOpRevoke : org.tenshu.core.common.proxy.executor.AsyncOperationImplementation {
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,

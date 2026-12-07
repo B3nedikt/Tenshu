@@ -5,7 +5,13 @@
   "taglines": {"de-DE": "Privater, verschl\u00fcsselter Kalender"},
   "featureScreens": ["android/phone/en/01-month", "android/phone/en/07-week"],
   "screenshots": {
-    "local": "build/store/play-captures/calendar"
+    "manifest": [
+      "android/phone/en/01-month",
+      "android/phone/en/07-week",
+      "android/phone/en/02-agenda",
+      "android/phone/en/03-event",
+      "android/phone/en/05-calendars"
+    ]
   },
   "localeScreenshots": {"de-DE": "en-US"}
 }

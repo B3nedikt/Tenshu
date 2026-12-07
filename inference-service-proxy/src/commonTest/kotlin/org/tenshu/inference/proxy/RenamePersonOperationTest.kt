@@ -71,7 +71,7 @@ class RenamePersonOperationTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -82,7 +82,7 @@ class RenamePersonOperationTest {
     }
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -113,11 +113,11 @@ class RenamePersonOperationTest {
         keyValue = MediaLabel.labelKey(filePath, capability, name),
     )
 
-    private fun TestProxy.stored(filePath: String, name: String): Any? = executionContext.database.getData(labelId(filePath, name))
+    private fun TestProxy.stored(filePath: String, name: String): Any? = sessionContext.database.getData(labelId(filePath, name))
 
     /** A row a MODEL wrote under a person's name — which no rename may promote or remove. */
     private fun TestProxy.modelRow(filePath: String, name: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<MediaLabel>(
                 context = tContext,
                 composite = MediaLabel.create(

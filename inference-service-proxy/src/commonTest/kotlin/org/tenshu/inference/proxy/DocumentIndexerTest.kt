@@ -45,7 +45,7 @@ class DocumentIndexerTest {
             put("/other.md", "c2", "nothing of note")
         }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(2, result.indexed)
         assertEquals(listOf("c1"), index.find("marmalade"))
@@ -68,10 +68,10 @@ class DocumentIndexerTest {
             put("/empty.txt", "c4", "   ")
         }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
         assertEquals(4, library.totalReads, "precondition: the first pass read every document once")
 
-        val second = indexer.index(proxy.executionContext, library.completeWalk())
+        val second = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(4, library.totalReads, "the second pass read bytes: ${library.reads}")
         assertEquals(4, second.alreadyCurrent)
@@ -85,7 +85,7 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(0, library.totalReads)
         assertEquals(1, result.skippedNoConsent)
@@ -99,7 +99,7 @@ class DocumentIndexerTest {
         val proxy = proxy().apply { write(capability.realmConsent, true) }
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        val result = indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(0, library.totalReads)
         assertEquals(1, result.skippedNoConsent)
@@ -116,7 +116,7 @@ class DocumentIndexerTest {
         }
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(0, library.totalReads)
     }
@@ -134,7 +134,7 @@ class DocumentIndexerTest {
             if (path == "/a.txt") proxy.write(capability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
         }
 
-        val result = indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, library.totalReads, "documents were read after consent was withdrawn: ${library.reads}")
         assertEquals(2, result.skippedNoConsent)
@@ -154,13 +154,13 @@ class DocumentIndexerTest {
         }
         val indexer = indexer(index)
 
-        val first = indexer.index(proxy.executionContext, library.completeWalk())
+        val first = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, first.failed)
         assertEquals(1, first.indexed, "the document after the failure was not indexed")
         assertEquals(PLAIN_TEXT, index.stampOf("c1"), "the failed content carries no stamp")
 
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
         assertEquals(1, library.reads["/broken.txt"], "a failed document was handed to the same extractor again")
     }
 
@@ -176,13 +176,13 @@ class DocumentIndexerTest {
         library.onRead = { path -> if (path == "/hostile.txt") throw IllegalStateException("stack of a parser") }
         val indexer = indexer(index)
 
-        val first = indexer.index(proxy.executionContext, library.completeWalk())
+        val first = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, first.failed)
         assertEquals(1, first.indexed)
         assertEquals(listOf("c2"), index.find("quinces"))
 
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
         assertEquals(1, library.reads["/hostile.txt"])
     }
 
@@ -196,10 +196,10 @@ class DocumentIndexerTest {
             put("/broken.txt", "c2", DocumentText.Failed("not text"))
         }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
 
         val newer = ExtractorStamp("plainText", 2)
-        indexer.index(proxy.executionContext, library.completeWalk(newer))
+        indexer.index(proxy.sessionContext, library.completeWalk(newer))
 
         assertEquals(4, library.totalReads)
         assertEquals(newer, index.stampOf("c1"))
@@ -217,12 +217,12 @@ class DocumentIndexerTest {
         val library = FakeLibrary().apply { put("/remote.txt", "c1", DocumentText.NotOnDevice) }
         val indexer = indexer(index)
 
-        val first = indexer.index(proxy.executionContext, library.completeWalk())
+        val first = indexer.index(proxy.sessionContext, library.completeWalk())
         assertEquals(1, first.notOnDevice)
         assertNull(index.stampOf("c1"))
 
         library.put("/remote.txt", "c1", "the bytes arrived with marmalade")
-        val second = indexer.index(proxy.executionContext, library.completeWalk())
+        val second = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, second.indexed)
         assertEquals(listOf("c1"), index.find("marmalade"))
@@ -234,7 +234,7 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/a.txt", "c1", DocumentText.ReadFailed("EIO")) }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, result.readFailed)
         assertNull(index.stampOf("c1"))
@@ -247,12 +247,12 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/old.txt", "c1", "apricots") }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
 
         // Renamed: the same content at another path.
         library.files.remove("/old.txt")
         library.put("/new.txt", "c1", "apricots")
-        val renamed = indexer.index(proxy.executionContext, library.completeWalk())
+        val renamed = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, renamed.alreadyCurrent)
         assertEquals(0, library.reads["/new.txt"] ?: 0, "a rename read the file")
@@ -261,7 +261,7 @@ class DocumentIndexerTest {
 
         // Overwritten: the same path, other content.
         library.put("/new.txt", "c2", "quinces")
-        val overwritten = indexer.index(proxy.executionContext, library.completeWalk())
+        val overwritten = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, overwritten.indexed)
         assertEquals(listOf("c2"), index.find("quinces"))
@@ -274,7 +274,7 @@ class DocumentIndexerTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val library = FakeLibrary().apply { put("/a.txt", null, "apricots") }
 
-        val result = indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, result.noContentId)
         assertEquals(0, library.totalReads)
@@ -290,10 +290,10 @@ class DocumentIndexerTest {
             put("/deleted.txt", "c2", "zanzibar")
         }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
 
         library.files.remove("/deleted.txt")
-        val result = indexer.index(proxy.executionContext, library.completeWalk())
+        val result = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, result.pathsForgotten)
         assertEquals(1, result.contentsForgotten)
@@ -315,10 +315,10 @@ class DocumentIndexerTest {
             put("/b.txt", "c2", "quinces")
         }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
 
         library.files.remove("/b.txt")
-        val result = indexer.index(proxy.executionContext, library.partialWalk())
+        val result = indexer.index(proxy.sessionContext, library.partialWalk())
 
         assertEquals(0, result.pathsForgotten + result.contentsForgotten)
         assertEquals(listOf("c2"), index.find("quinces"))
@@ -337,11 +337,11 @@ class DocumentIndexerTest {
             put("/moving.txt", "c2", "quinces")
         }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
 
         // The walk comes back without `/moving.txt`, and the point read still finds it.
         val walkWithoutIt = DocumentWalk.complete(library.documents().filter { it.filePath != "/moving.txt" }, library.live)
-        val result = indexer.index(proxy.executionContext, walkWithoutIt)
+        val result = indexer.index(proxy.sessionContext, walkWithoutIt)
 
         assertEquals(0, result.pathsForgotten)
         assertEquals(listOf("c2"), index.find("quinces"))
@@ -357,11 +357,11 @@ class DocumentIndexerTest {
             put("/b.txt", "c2", "quinces")
         }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
 
         val unanswering = LiveDocuments { _, _ -> throw IllegalStateException("the realm root does not read") }
         val result = indexer.index(
-            proxy.executionContext,
+            proxy.sessionContext,
             DocumentWalk.complete(library.documents().filter { it.filePath == "/a.txt" }, unanswering),
         )
 
@@ -383,7 +383,7 @@ class DocumentIndexerTest {
         }
         library.onRead = { path -> if (path == "/a.txt") index.clear() }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(result.indexLost)
         assertEquals(0, result.indexed, "a document that did not land was reported indexed")
@@ -400,11 +400,11 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
         assertEquals(1, index.indexedCount())
 
         proxy.write(capability.realmConsent, false)
-        val result = indexer.index(proxy.executionContext, library.completeWalk())
+        val result = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(result.clearedOnWithdrawal)
         assertEquals(0, index.indexedCount())
@@ -418,7 +418,7 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         index.put(index.generation(), "c1", PLAIN_TEXT, "apricots", "textLayer", false)
 
-        val result = indexer(index).index(proxy.executionContext, FakeLibrary().completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, FakeLibrary().completeWalk())
 
         assertFalse(result.clearedOnWithdrawal)
         assertEquals(1, index.indexedCount())
@@ -433,11 +433,11 @@ class DocumentIndexerTest {
             put("/b.txt", "c2", "quinces")
         }
         val indexer = indexer(index)
-        indexer.index(proxy.executionContext, library.completeWalk())
+        indexer.index(proxy.sessionContext, library.completeWalk())
         library.files.remove("/b.txt")
         proxy.write(IndexingPaused, true, deviceId = CONTENT_SEARCH_DEVICE)
 
-        val result = indexer.index(proxy.executionContext, library.completeWalk())
+        val result = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(result.paused)
         assertEquals(1, result.notAttempted)
@@ -453,7 +453,7 @@ class DocumentIndexerTest {
         index.breakStep("another tokenizer")
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(result.rebuilt)
         assertEquals(1, result.indexed)
@@ -467,9 +467,9 @@ class DocumentIndexerTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        val none = indexer(index = null).index(proxy.executionContext, library.completeWalk())
+        val none = indexer(index = null).index(proxy.sessionContext, library.completeWalk())
         val index = InMemoryTextIndex()
-        val closed = indexer(index, gate = { false }).index(proxy.executionContext, library.completeWalk())
+        val closed = indexer(index, gate = { false }).index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(none.noIndex && closed.noIndex)
         assertEquals(0, library.totalReads)
@@ -490,7 +490,7 @@ class DocumentIndexerTest {
             put("/h.txt", "c8", DocumentText.Extracted("long", "textLayer", truncated = true))
         }
 
-        val r = indexer(InMemoryTextIndex()).index(proxy.executionContext, library.completeWalk())
+        val r = indexer(InMemoryTextIndex()).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(
             r.documentsWalked,
@@ -522,7 +522,7 @@ class DocumentIndexerTest {
             put("/b.txt", "c2", "quinces")
         }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, result.writeFailed, result.summaryLine())
         assertEquals(1, result.indexed, "the document after the failed one was still indexed")
@@ -543,7 +543,7 @@ class DocumentIndexerTest {
         }
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(0, rebuilds)
         assertEquals(true, result.indexUnavailable)
@@ -557,7 +557,7 @@ class DocumentIndexerTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val real = InMemoryTextIndex()
         val moved = FakeLibrary().apply { put("/old/a.txt", "c1", "apricots") }
-        indexer(real).index(proxy.executionContext, moved.completeWalk())
+        indexer(real).index(proxy.sessionContext, moved.completeWalk())
         assertEquals(listOf("c1"), real.find("apricots"), "precondition")
 
         // The file moved; the pass sees only the new path, and linking it fails.
@@ -566,7 +566,7 @@ class DocumentIndexerTest {
                 throw TextIndexWriteFailed("the disk is full")
         }
         val after = FakeLibrary().apply { put("/new/a.txt", "c1", "apricots") }
-        val result = indexer(index).index(proxy.executionContext, after.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, after.completeWalk())
 
         assertEquals(1, result.writeFailed, result.summaryLine())
         assertEquals(0, result.contentsForgotten, "the text was dropped as unlinked: ${result.summaryLine()}")
@@ -585,7 +585,7 @@ class DocumentIndexerTest {
         }
         val library = FakeLibrary().apply { repeat(10) { put("/f$it.txt", "c$it", "text $it") } }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(3, result.writeFailed, result.summaryLine())
         assertEquals(3, library.totalReads, "documents were still read after the disk had failed three times running")
@@ -601,7 +601,7 @@ class DocumentIndexerTest {
         }
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(true, result.indexUnavailable)
     }
@@ -615,7 +615,7 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/scan.pdf", "c1", DocumentText.Failed("no reader")) }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(result.completed)
         assertTrue(index.passCompleted())
@@ -631,7 +631,7 @@ class DocumentIndexerTest {
             put("/b.txt", "c2", DocumentText.ReadFailed("EIO"))
         }
 
-        val result = indexer(index).index(proxy.executionContext, library.completeWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(1, result.readFailed, "precondition")
         assertEquals(false, result.completed)
@@ -644,7 +644,7 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        val result = indexer(index).index(proxy.executionContext, library.partialWalk())
+        val result = indexer(index).index(proxy.sessionContext, library.partialWalk())
 
         assertEquals(false, result.completed)
         assertEquals(false, index.passCompleted())
@@ -662,7 +662,7 @@ class DocumentIndexerTest {
         }
         val indexer = DocumentIndexer(index, deviceId = { CONTENT_SEARCH_DEVICE }, conditions = IndexingConditions { idle })
 
-        val result = indexer.index(proxy.executionContext, library.completeWalk())
+        val result = indexer.index(proxy.sessionContext, library.completeWalk())
 
         assertTrue(result.deferred, "precondition")
         assertEquals(false, index.passCompleted())
@@ -674,7 +674,7 @@ class DocumentIndexerTest {
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
 
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(false, index.passCompleted())
     }
@@ -685,11 +685,11 @@ class DocumentIndexerTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val index = InMemoryTextIndex()
         val library = FakeLibrary().apply { put("/a.txt", "c1", "apricots") }
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
         assertTrue(index.passCompleted(), "precondition")
 
         proxy.write(capability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
-        indexer(index).index(proxy.executionContext, library.completeWalk())
+        indexer(index).index(proxy.sessionContext, library.completeWalk())
 
         assertEquals(false, index.passCompleted())
     }
@@ -699,12 +699,12 @@ class DocumentIndexerTest {
     fun aWithdrawalFoundBeforeAWalk_clearsTheMarker() = runTest {
         val proxy = proxy().apply { consentToDocumentText() }
         val index = InMemoryTextIndex()
-        indexer(index).index(proxy.executionContext, FakeLibrary().completeWalk())
+        indexer(index).index(proxy.sessionContext, FakeLibrary().completeWalk())
         assertTrue(index.passCompleted(), "precondition")
 
         proxy.write(capability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
 
-        assertEquals(DocumentPassReadiness.NO_CONSENT, indexer(index).readiness(proxy.executionContext))
+        assertEquals(DocumentPassReadiness.NO_CONSENT, indexer(index).readiness(proxy.sessionContext))
         assertEquals(false, index.passCompleted())
     }
 
@@ -729,16 +729,16 @@ class DocumentIndexerTest {
             write(capability.deviceConsent, false, deviceId = CONTENT_SEARCH_DEVICE)
         }
         val closed = Touches()
-        assertEquals(DocumentPassReadiness.NO_CONSENT, indexer(closed, gate = { false }).readiness(proxy.executionContext))
-        indexer(closed, gate = { false }).index(proxy.executionContext, FakeLibrary().completeWalk())
+        assertEquals(DocumentPassReadiness.NO_CONSENT, indexer(closed, gate = { false }).readiness(proxy.sessionContext))
+        indexer(closed, gate = { false }).index(proxy.sessionContext, FakeLibrary().completeWalk())
         assertEquals(0, closed.count, "a closed gate's index was touched")
 
         // Anti-vacuity: an open gate takes the same withdrawals to the index.
         val open = Touches()
-        indexer(open).readiness(proxy.executionContext)
+        indexer(open).readiness(proxy.sessionContext)
         assertTrue(open.count >= 2, "the withdrawals never reach an open index (${open.count})")
         val before = open.count
-        indexer(open).index(proxy.executionContext, FakeLibrary().completeWalk())
+        indexer(open).index(proxy.sessionContext, FakeLibrary().completeWalk())
         assertTrue(open.count > before, "the pass's withdrawal never clears an open index")
     }
 

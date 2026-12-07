@@ -34,7 +34,7 @@ class B3WireTypesRoundTripTest {
     }
     private val context = testProxy.tContext
     private val serializer = BinarySerializer()
-    private val parser = BinaryParser(testProxy.executionContext.schemaProvider, context.dataFactory())
+    private val parser = BinaryParser(testProxy.sessionContext.schemaProvider, context.dataFactory())
 
     private val hlc = HybridLogicalClock.create(context, 1_000L, 0L, "device-a")
 

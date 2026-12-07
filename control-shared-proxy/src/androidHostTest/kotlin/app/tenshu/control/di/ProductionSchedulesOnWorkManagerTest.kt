@@ -117,7 +117,7 @@ class ProductionSchedulesOnWorkManagerTest {
             storageDelegate = InMemorySecureStorageDelegate(),
             context = proxy.tContext,
         )
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.registerOfflineKeeperSchedule()
         ctx.registerThumbnailBackfillSchedule()
@@ -128,7 +128,7 @@ class ProductionSchedulesOnWorkManagerTest {
         // Both DrainSync variants: any connection, and the realm's Wi-Fi-only policy.
         for ((key, network) in listOf("drain-any" to ConstraintSpec.NETWORK_ANY, "drain-wifi" to ConstraintSpec.NETWORK_UNMETERED)) {
             BackgroundSyncScheduler(
-                executionContext = ctx,
+                sessionContext = ctx,
                 constraints = flowOf(ConstraintSpec.create(ctx.context, network = network)),
                 scope = this,
                 opId = DrainSync.ID,
@@ -166,7 +166,7 @@ class ProductionSchedulesOnWorkManagerTest {
         assertEquals(1, work.size, "the index pass has its job")
     }
 
-    private suspend fun org.tenshu.core.common.proxy.ExecutionContext.oneShot(
+    private suspend fun org.tenshu.core.common.proxy.SessionContext.oneShot(
         opId: String,
         key: String,
         network: String = ConstraintSpec.NETWORK_ANY,

@@ -150,7 +150,7 @@ const DEVICE: Readonly<Record<PhonePlatform, string>> = { android: 'phone', ios:
 /** Whose bezel a pre-framed capture on that platform carries. */
 const VENDOR: Readonly<Record<PhonePlatform, 'apple' | 'google'>> = { android: 'google', ios: 'apple' }
 /** The landing page's platforms: the phones (the Mac and Web sets are an app page's alone). */
-type PhonePlatform = Exclude<ShotPlatform, 'mac' | 'web'>
+type PhonePlatform = Exclude<ShotPlatform, 'mac' | 'linux' | 'web'>
 
 /** Captures in [lang], or English where that language has none of a screen (as on the support pages). */
 export function landingShots(

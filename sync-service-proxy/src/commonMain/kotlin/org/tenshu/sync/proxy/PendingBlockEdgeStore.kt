@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy
 
 import org.tenshu.core.common.content.ContentEdge
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.common.PendingBlockEdges
 import org.tenshu.sync.common.clearedContentIds
@@ -15,10 +15,10 @@ import org.tenshu.sync.common.edgeList
  * the push. Stateless over the local store, so every session's observer, the scheduler's drains and
  * `PushBlock` see the same rows without sharing an instance.
  *
- * ⚠ Written through the `Database` API only, never `ExecutionContext.saveData`, so no observer sees
+ * ⚠ Written through the `Database` API only, never `SessionContext.saveData`, so no observer sees
  * it and nothing about it is ever synced.
  */
-class PendingBlockEdgeStore(private val executionContext: ExecutionContext) {
+class PendingBlockEdgeStore(private val sessionContext: SessionContext) {
 
     /**
      * Persists [edges] against [blockId], with the content ids the save [cleared] (CR-2 B4 §2.3). Both
@@ -26,7 +26,7 @@ class PendingBlockEdgeStore(private val executionContext: ExecutionContext) {
      */
     fun save(blockId: String, edges: List<ContentEdge>, cleared: Set<String> = emptySet()) {
         if (edges.isEmpty() && cleared.isEmpty()) return
-        executionContext.database.saveData(PendingBlockEdges.create(executionContext.context, blockId, edges, cleared))
+        sessionContext.database.saveData(PendingBlockEdges.create(sessionContext.context, blockId, edges, cleared))
     }
 
     /** The edges recorded against [blockId], or empty. */
@@ -36,15 +36,15 @@ class PendingBlockEdgeStore(private val executionContext: ExecutionContext) {
     fun clearedOf(blockId: String): Set<String> = row(blockId)?.clearedContentIds().orEmpty()
 
     private fun row(blockId: String): PendingBlockEdges? =
-        executionContext.database.getData(rowId(blockId)) as? PendingBlockEdges
+        sessionContext.database.getData(rowId(blockId)) as? PendingBlockEdges
 
     /** Drops [blockId]'s edges once its block is retired. Absent rows are ignored. */
     fun delete(blockId: String) {
-        executionContext.database.deleteData(rowId(blockId))
+        sessionContext.database.deleteData(rowId(blockId))
     }
 
     private fun rowId(blockId: String): DataId = DataId.StringDataId.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         type = PendingBlockEdges.ID,
         keyValue = blockId,
     )

@@ -427,7 +427,7 @@ class PhotosLibraryContractTest : SdkRuntimeTest() {
 
     /** A label as `NameFaceGroupImplementation` writes it — or, with another capability, a model's tag. */
     private fun label(path: String, name: String, capability: org.tenshu.inference.InferenceCapability) {
-        val ec = JsRuntime.executionContext
+        val ec = JsRuntime.sessionContext
         ec.saveData(
             org.tenshu.core.entity.Entity.create<org.tenshu.inference.MediaLabel>(
                 context = ec.context,

@@ -7,7 +7,7 @@ import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -42,7 +42,7 @@ internal class RecoveryClaimImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -78,7 +78,7 @@ internal class RecoveryClaimImplementation(
             // with the offending word before any relay round-trip.
             throw TenshuException(
                 InvalidParameter.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     name = RecoveryClaim.Params.RECOVERY_PHRASE,
                     reason = InvalidParameter.Reasons.BAD_FORMAT,
                 )
@@ -122,7 +122,7 @@ internal class RecoveryClaimImplementation(
         // already unlocked on is a harmless re-claim of the same device key.
         val residentOwnerId = syncManager.residentOwnerId
         if (residentOwnerId != null && residentOwnerId != ownerId) {
-            throw TenshuException(DeviceAlreadySetUpError.create(executionContext.context))
+            throw TenshuException(DeviceAlreadySetUpError.create(sessionContext.context))
         }
 
         // Step 1: fetch challenge. ⚠ Names no realm (F8).
@@ -187,7 +187,7 @@ internal class RecoveryClaimImplementation(
             syncManager.seedCurrentRealmEpoch(realmEpoch)
 
             val ownDevice = org.tenshu.identity.Device.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = deviceId,
                 name = deviceName.get(),
                 publicKey = deviceKeyPair.publicKey,
@@ -201,11 +201,11 @@ internal class RecoveryClaimImplementation(
             // peer still holding the removal drops an incoming row for that id at ingest
             // (`SyncProcessor.isRemovedDeviceBlock`) and never replays it, so the row must travel after
             // the record that lifts the removal.
-            org.tenshu.sync.proxy.DeviceRecords(executionContext, syncManager, cryptoManager)
+            org.tenshu.sync.proxy.DeviceRecords(sessionContext, syncManager, cryptoManager)
                 .saveReadmission(deviceId, admittedAtHlc, masterKeyPair)
             // Saving is sufficient: `initIdentityService` registers a DataObserver
             // that maintains `IdentityService.Relations.DEVICES` automatically.
-            executionContext.saveData(ownDevice)
+            sessionContext.saveData(ownDevice)
         }
 
         if (result is TResult.Failure<*>) {

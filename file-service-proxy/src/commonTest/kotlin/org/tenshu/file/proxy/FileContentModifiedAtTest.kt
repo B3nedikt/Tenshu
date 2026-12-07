@@ -48,7 +48,7 @@ import kotlin.test.assertTrue
 class FileContentModifiedAtTest {
 
     private fun fileService(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -156,7 +156,7 @@ class FileContentModifiedAtTest {
     fun rowFromBeforeTheProperty_readsAbsent_andFallsBackToCreatedAt() = runTest {
         val proxy = createFileProxy(backgroundScope, clock = FakeClock(initial = 1_000L))
         val fileService = fileService(proxy)
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<File>(
                 context = proxy.tContext,
                 composite = File.create(proxy.tContext, "/legacy.jpg"),

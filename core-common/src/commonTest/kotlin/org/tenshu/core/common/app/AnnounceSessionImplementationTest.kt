@@ -47,9 +47,9 @@ class AnnounceSessionImplementationTest {
             AnnounceSession.Params.REQUIRES to requires,
         )
         return AnnounceSessionImplementation().execute(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             operationContext = null,
-            implementationFactory = proxy.executionContext.implementationFactory,
+            implementationFactory = proxy.sessionContext.implementationFactory,
             caller = null,
             params = params,
         )
@@ -81,7 +81,7 @@ class AnnounceSessionImplementationTest {
         assertFalse(admission.updateClient.get())
         assertEquals(0, admission.mismatches.toList().size)
         assertEquals(current.toMap(), admission.proxyVector.toMap())
-        val session = testProxy.executionContext.sessionAnnouncement
+        val session = testProxy.sessionContext.sessionAnnouncement
         assertTrue(session.announced)
         assertEquals("app.tenshu.drive", session.announcedAppId)
         assertEquals(current.toMap(), session.announcedVector!!.toMap())
@@ -99,8 +99,8 @@ class AnnounceSessionImplementationTest {
         assertEquals(AppService.ID, mismatch.serviceId.get())
         assertEquals((live + 1).toLong(), mismatch.clientRequires.get())
         assertEquals(live.toLong(), mismatch.proxyCurrent.get())
-        assertFalse(testProxy.executionContext.sessionAnnouncement.announced)
-        assertNull(testProxy.executionContext.sessionAnnouncement.announcedVector)
+        assertFalse(testProxy.sessionContext.sessionAnnouncement.announced)
+        assertNull(testProxy.sessionContext.sessionAnnouncement.announcedVector)
     }
 
     @Test

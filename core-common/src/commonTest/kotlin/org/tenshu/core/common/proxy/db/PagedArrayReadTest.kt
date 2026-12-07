@@ -100,7 +100,7 @@ class PagedArrayReadTest {
 
         fun dataIdOf(name: String): DataId = proxy.database.getArrayData(ref)!!
             .first { (it as SyntheticTestData).name.get() == name }
-            .let { proxy.executionContext.getDataId(it)!! }
+            .let { proxy.sessionContext.getDataId(it)!! }
     }
 
     private val page = ARRAY_READ_PAGE_SIZE

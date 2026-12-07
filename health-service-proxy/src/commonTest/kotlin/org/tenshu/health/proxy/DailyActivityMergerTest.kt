@@ -15,7 +15,7 @@ class DailyActivityMergerTest {
     @Test
     fun mergeUnionsTheFieldsEachSideKnows() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         // This device ran a Takeout import; the peer only has Health Connect's step count.
         val existing = DailyActivity.create(
@@ -25,7 +25,7 @@ class DailyActivityMergerTest {
         val incoming = DailyActivity.create(context, date = "2026-07-11", steps = 7_500)
 
         val merged = DailyActivityMerger()
-            .merge(testProxy.executionContext, existing, incoming) as DailyActivity
+            .merge(testProxy.sessionContext, existing, incoming) as DailyActivity
 
         assertEquals("2026-07-11", merged.date.get())
         assertEquals(7_500L, merged.steps.get())
@@ -38,7 +38,7 @@ class DailyActivityMergerTest {
     @Test
     fun mergeFillsInLocallyMissingFieldsFromThePeer() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val existing = DailyActivity.create(context, date = "2026-07-11", steps = 7_500)
         val incoming = DailyActivity.create(
@@ -47,7 +47,7 @@ class DailyActivityMergerTest {
         )
 
         val merged = DailyActivityMerger()
-            .merge(testProxy.executionContext, existing, incoming) as DailyActivity
+            .merge(testProxy.sessionContext, existing, incoming) as DailyActivity
 
         assertEquals(8_000L, merged.steps.get())
         assertEquals(6_000L, merged.distanceM.get())
@@ -57,7 +57,7 @@ class DailyActivityMergerTest {
     @Test
     fun mergingARowWithItselfIsANoOp() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val row = DailyActivity.create(
             context, date = "2026-07-11",
@@ -65,7 +65,7 @@ class DailyActivityMergerTest {
         )
 
         val merged = DailyActivityMerger()
-            .merge(testProxy.executionContext, row, row) as DailyActivity
+            .merge(testProxy.sessionContext, row, row) as DailyActivity
 
         assertEquals(8_000L, merged.steps.get())
         assertEquals(6_000L, merged.distanceM.get())
@@ -80,13 +80,13 @@ class DailyActivityMergerTest {
     @Test
     fun rowsForDifferentDaysAreNotBlended() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val existing = DailyActivity.create(context, date = "2026-07-10", distanceM = 6_000)
         val incoming = DailyActivity.create(context, date = "2026-07-11", steps = 7_500)
 
         val merged = DailyActivityMerger()
-            .merge(testProxy.executionContext, existing, incoming) as DailyActivity
+            .merge(testProxy.sessionContext, existing, incoming) as DailyActivity
 
         assertEquals("2026-07-11", merged.date.get())
         assertEquals(0L, merged.distanceM.get())

@@ -170,7 +170,7 @@ class AskMiaSourcesTest {
     // reason no per-service init is needed here.
 
     private fun TestProxy.seedMoment(id: String, atMs: Long, title: String, kind: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Moment.create(
                 context = tContext,
                 momentId = id,
@@ -183,7 +183,7 @@ class AskMiaSourcesTest {
     }
 
     private fun TestProxy.seedWorkout(id: String, startMs: Long, activity: String, title: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Workout.create(
                 context = tContext,
                 workoutId = id,
@@ -198,7 +198,7 @@ class AskMiaSourcesTest {
     }
 
     private fun TestProxy.seedPlace(id: String, label: String, city: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Place.create(
                 context = tContext,
                 placeId = id,
@@ -212,7 +212,7 @@ class AskMiaSourcesTest {
     }
 
     private fun TestProxy.seedDevice(id: String, name: String, room: String) {
-        executionContext.saveData(
+        sessionContext.saveData(
             HomeDevice.create(
                 context = tContext,
                 deviceId = id,

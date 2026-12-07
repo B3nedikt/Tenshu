@@ -32,7 +32,7 @@ class ReapRemovalOutboxTest {
         val sink: InMemoryContentBlobStore,
         val components: SyncProxyComponents,
     ) {
-        val outbox get() = ReapRemovalOutbox(proxy.executionContext)
+        val outbox get() = ReapRemovalOutbox(proxy.sessionContext)
         fun fileAt(path: String) = DataId.StringDataId.create(proxy.tContext, "tenshu/file/system/file", path)
         fun nameOf(path: String) = WireIdResolver(syncManager).of(fileAt(path))
         fun hlc(physical: Long) = HybridLogicalClock.create(proxy.tContext, physical, 0L, "device-t")
@@ -47,7 +47,7 @@ class ReapRemovalOutboxTest {
             context = proxy.tContext,
         ).apply { initialize("mock phrase") }
         val sink = InMemoryContentBlobStore(proxy.tContext)
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager, crypto, startBackgroundLoops = false, contentBlobStore = store?.invoke(sink) ?: sink,
             platformScheduler = NoOpPlatformScheduler,
         )
@@ -164,6 +164,6 @@ class ReapRemovalOutboxTest {
         r.components.tombstoneRegistry.recordReap(r.fileAt("/f/a.jpg"), r.hlc(1_000))
 
         // "After a restart": a fresh outbox over the same store, nothing in memory.
-        assertEquals(1, ReapRemovalOutbox(r.proxy.executionContext).pending().size)
+        assertEquals(1, ReapRemovalOutbox(r.proxy.sessionContext).pending().size)
     }
 }

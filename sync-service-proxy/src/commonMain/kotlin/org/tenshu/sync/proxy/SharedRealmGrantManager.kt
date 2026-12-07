@@ -20,7 +20,7 @@ import org.tenshu.sync.common.MembershipRecordVerifier
 import org.tenshu.contact.common.sealGrant
 import org.tenshu.contact.common.unsealGrant
 import org.tenshu.core.TResult
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.util.deriveGrantAddress
 import org.tenshu.core.common.util.deriveRekeyAddress
 import org.tenshu.core.common.util.deriveKeyRequestAddress
@@ -81,7 +81,7 @@ import org.tenshu.core.common.relation.relationReference
  */
 @OptIn(ExperimentalStdlibApi::class)
 class SharedRealmGrantManager(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     private val relay: SyncRelay,
@@ -91,8 +91,8 @@ class SharedRealmGrantManager(
     private val nowMs: () -> Long,
 ) {
 
-    private val directory = GrantContactDirectory(executionContext)
-    private val membershipRecords = MembershipRecords(executionContext, cryptoManager)
+    private val directory = GrantContactDirectory(sessionContext)
+    private val membershipRecords = MembershipRecords(sessionContext, cryptoManager)
 
     /**
      * Grant [personId] membership of shared realm [realmId]. Returns the minted
@@ -190,9 +190,9 @@ class SharedRealmGrantManager(
         // memberId, so the owner can revoke by member later (the Member row carries
         // only the hash; the owner discards the A26 private half).
         val memberId = sha256(authority.publicKey).toHexString()
-        executionContext.saveData(
+        sessionContext.saveData(
             GrantedMembership.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 memberId = memberId,
                 realmId = realmId,
                 memberAuthorityPublicKey = authority.publicKey,
@@ -200,8 +200,8 @@ class SharedRealmGrantManager(
         )
         // RO D7: the owner writes this member's `Member` row once their acceptance arrives — note what to poll.
         val grantedKeyId = sha256(ownMembership.wrappedMasterKey.get()).toHexString()
-        executionContext.saveData(
-            AwaitedAcceptance.create(executionContext.context, memberId, realmId, contact.fingerprint, grantedKeyId),
+        sessionContext.saveData(
+            AwaitedAcceptance.create(sessionContext.context, memberId, realmId, contact.fingerprint, grantedKeyId),
         )
         // GR-7 catch-up: the grant itself delivered this key.
         recordDelivery(realmId, memberId, grantedKeyId, issuedAt)
@@ -311,21 +311,21 @@ class SharedRealmGrantManager(
             derivedKeys = cryptoManager.deriveSharedRealmKeys(kr),
             deviceSigningKeyPair = perRealmDeviceKey,
             masterKeyPair = null,
-            retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey),
+            retiredKeys = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEnc.privateKey),
         )
         if (!realmRegistry.isRegistered(realmId)) {
             realmRegistry.register(realmContext, grantedRelayFactory(realmContext))
         }
 
         // GR-7: where this realm's re-keys will arrive — the per-realm address of the contact that granted it.
-        executionContext.saveData(
-            org.tenshu.identity.RealmGrantor.create(executionContext.context, realmId, grantorFingerprint, payload.keyGeneration),
+        sessionContext.saveData(
+            org.tenshu.identity.RealmGrantor.create(sessionContext.context, realmId, grantorFingerprint, payload.keyGeneration),
         )
 
         // Persist A26 (+ its capability) so this and every future device self-binds.
-        executionContext.saveData(
+        sessionContext.saveData(
             MemberAuthorityKey.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 sharedRealmId = realmId,
                 publicKey = capability.memberAuthorityPublicKey,
                 privateKey = payload.memberAuthorityPrivateKey,
@@ -335,9 +335,9 @@ class SharedRealmGrantManager(
         realmRegistry.sharedRealmEnder?.onRejoined(realmId)
 
         // Save our membership row (Kr wrapped to our A13 — the auto-join form).
-        executionContext.saveData(
+        sessionContext.saveData(
             SharedRealmMembership.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 sharedRealmId = realmId,
                 wrappedMasterKey = payload.wrappedRealmKey,
                 role = SharedRealmMembership.Role.MEMBER,
@@ -435,9 +435,9 @@ class SharedRealmGrantManager(
                 applyRekey(payload, myEnc, contact.fingerprint)
                 continue
             }
-            executionContext.saveData(
+            sessionContext.saveData(
                 PendingGrant.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     grantorFingerprint = contact.fingerprint,
                     sealedGrant = sealedBytes,
                     address = address.toHexString(),
@@ -521,8 +521,8 @@ class SharedRealmGrantManager(
         return !payload.capability.memberAuthorityPublicKey.contentEquals(own.publicKey.get())
     }
 
-    private fun storedAuthority(realmId: String): MemberAuthorityKey? = executionContext.database.getData(
-        DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+    private fun storedAuthority(realmId: String): MemberAuthorityKey? = sessionContext.database.getData(
+        DataId.StringDataId.create(sessionContext.context, MemberAuthorityKey.ID, realmId),
     ) as? MemberAuthorityKey
 
     /** GR-6: discard a quarantined [PendingGrant] (decline). The blob is lost; the owner can re-grant. */
@@ -571,7 +571,7 @@ class SharedRealmGrantManager(
         // accepted has no row, so their own wait names them.
         val removedPerson = readRealmMembers(realmId).firstOrNull { it.memberId.get() == memberId }
             ?.contactFingerprint?.get()?.takeIf { it.isNotEmpty() }
-            ?: (executionContext.database.getData(awaitedAcceptanceDataId(memberId)) as? AwaitedAcceptance)
+            ?: (sessionContext.database.getData(awaitedAcceptanceDataId(memberId)) as? AwaitedAcceptance)
                 ?.granteeFingerprint?.get().orEmpty()
         val authorityPublicKey = roster.memberAuthorityPublicKey.get()
         // ⚠⚠ First, and failing the removal if any is refused: nothing is revoked or rotated yet, so a retry is clean.
@@ -594,17 +594,17 @@ class SharedRealmGrantManager(
 
         // Tombstone the member's Member row (cross-member propagation of the removal
         // rides Kr rotation in GR-7; the relay revocation is the immediate cutoff).
-        executionContext.deleteData(
+        sessionContext.deleteData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = Member.ID,
                 keyValue = Member.compositeKey(realmId, memberId),
             ),
         )
         // Drop the owner-side roster row, and stop waiting for an acceptance (revoke-before-accept, D6).
-        executionContext.deleteData(grantedMembershipDataId(memberId))
-        if (executionContext.database.getData(awaitedAcceptanceDataId(memberId)) != null) {
-            executionContext.deleteData(awaitedAcceptanceDataId(memberId))
+        sessionContext.deleteData(grantedMembershipDataId(memberId))
+        if (sessionContext.database.getData(awaitedAcceptanceDataId(memberId)) != null) {
+            sessionContext.deleteData(awaitedAcceptanceDataId(memberId))
         }
 
         // GR-7: rotate Kr and re-grant Kr′ to the remaining members. The Member-row
@@ -635,14 +635,14 @@ class SharedRealmGrantManager(
         if (readOwnedRealmMaster(realmId) != null) {
             throw SharedRealmGrantException("you own this folder — stop sharing it instead")
         }
-        val authority = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+        val authority = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, MemberAuthorityKey.ID, realmId),
         ) as? MemberAuthorityKey ?: throw SharedRealmGrantException("you are not a member of this folder")
         val ender = realmRegistry.sharedRealmEnder
             ?: throw SharedRealmGrantException("this device cannot remove shared folders")
         val authorityPublicKey = authority.publicKey.get()
-        val grantor = (executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmGrantor.ID, realmId),
+        val grantor = (sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.RealmGrantor.ID, realmId),
         ) as? org.tenshu.identity.RealmGrantor)?.grantorFingerprint?.get()
             ?.let { directory.byFingerprint(it) }
             ?.takeIf { it.isGrantable }
@@ -661,9 +661,9 @@ class SharedRealmGrantManager(
         val address = grantor?.let {
             org.tenshu.core.common.util.deriveLeaveAddress(it.a13PublicKey, myEnc.publicKey, it.grantSeed, realmId)
         }
-        executionContext.saveData(
+        sessionContext.saveData(
             org.tenshu.identity.OutboundLeave.create(
-                executionContext.context,
+                sessionContext.context,
                 realmId = realmId,
                 memberAuthorityPublicKey = authorityPublicKey,
                 address = address?.toHexString().orEmpty(),
@@ -688,7 +688,7 @@ class SharedRealmGrantManager(
         val realm = runtime.context
         if (realm.masterKeyPair != null) return
         val realmRelay = runtime.relay ?: return
-        val authoredAt = realmRegistry.clockFor(realm, executionContext.context)?.tick() ?: return
+        val authoredAt = realmRegistry.clockFor(realm, sessionContext.context)?.tick() ?: return
         val stamp = authoredAt.toStamp()
         val authority = org.tenshu.sync.common.DeviceAccessRevocation.Authority.SELF
         realmRelay.revokeDeviceAccess(
@@ -705,15 +705,15 @@ class SharedRealmGrantManager(
 
     /** Member side: drop every queued leave notice; a delivered one is kept, marked (see [org.tenshu.identity.OutboundLeave]). */
     private suspend fun deliverOutboundLeaves() {
-        val ref = executionContext.relationReference(IdentityService.Relations.OUTBOUND_LEAVES)
-        val queued = executionContext.database.getArrayData(ref)?.toList().orEmpty()
+        val ref = sessionContext.relationReference(IdentityService.Relations.OUTBOUND_LEAVES)
+        val queued = sessionContext.database.getArrayData(ref)?.toList().orEmpty()
             .mapNotNull { it as? org.tenshu.identity.OutboundLeave }
             .filter { !it.delivered.get() && it.sealedLeave.get().isNotEmpty() && it.address.get().isNotEmpty() }
         for (row in queued) {
             if (relay.dropGrant(row.address.get(), row.sealedLeave.get()) is TResult.Failure<*>) continue
-            executionContext.saveData(
+            sessionContext.saveData(
                 org.tenshu.identity.OutboundLeave.create(
-                    executionContext.context, row.realmId.get(), row.memberAuthorityPublicKey.get(),
+                    sessionContext.context, row.realmId.get(), row.memberAuthorityPublicKey.get(),
                     row.address.get(), row.sealedLeave.get(), delivered = true,
                 ),
             )
@@ -756,13 +756,13 @@ class SharedRealmGrantManager(
                     println("SharedRealmGrantManager -> refusing a leave notice for $memberId that does not verify")
                     continue
                 }
-                executionContext.saveData(
-                    org.tenshu.identity.ReceivedLeave.create(executionContext.context, realmId, memberId, notice.leftAt),
+                sessionContext.saveData(
+                    org.tenshu.identity.ReceivedLeave.create(sessionContext.context, realmId, memberId, notice.leftAt),
                 )
             }
         }
-        val received = executionContext.database
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.RECEIVED_LEAVES))
+        val received = sessionContext.database
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.RECEIVED_LEAVES))
             ?.toList().orEmpty().mapNotNull { it as? org.tenshu.identity.ReceivedLeave }
         for (leave in received) {
             val realmId = leave.realmId.get()
@@ -773,9 +773,9 @@ class SharedRealmGrantManager(
                 runCatchingCancellable { removeMember(realmId, memberId) }
                     .onFailure { println("SharedRealmGrantManager -> a member's leave waits (will retry): ${it.message}"); continue }
             }
-            executionContext.deleteData(
+            sessionContext.deleteData(
                 DataId.StringDataId.create(
-                    executionContext.context, org.tenshu.identity.ReceivedLeave.ID,
+                    sessionContext.context, org.tenshu.identity.ReceivedLeave.ID,
                     org.tenshu.identity.ReceivedLeave.compositeKey(realmId, memberId),
                 ),
             )
@@ -832,13 +832,13 @@ class SharedRealmGrantManager(
             }
             membershipRecords.saveRevocation(revocation, masterKeyPair.publicKey)
             count++
-            val memberRow = DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId))
-            if (executionContext.database.getData(memberRow) != null) executionContext.deleteData(memberRow)
-            if (executionContext.database.getData(grantedMembershipDataId(memberId)) != null) {
-                executionContext.deleteData(grantedMembershipDataId(memberId))
+            val memberRow = DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId))
+            if (sessionContext.database.getData(memberRow) != null) sessionContext.deleteData(memberRow)
+            if (sessionContext.database.getData(grantedMembershipDataId(memberId)) != null) {
+                sessionContext.deleteData(grantedMembershipDataId(memberId))
             }
-            if (executionContext.database.getData(awaitedAcceptanceDataId(memberId)) != null) {
-                executionContext.deleteData(awaitedAcceptanceDataId(memberId))
+            if (sessionContext.database.getData(awaitedAcceptanceDataId(memberId)) != null) {
+                sessionContext.deleteData(awaitedAcceptanceDataId(memberId))
             }
         }
         return count
@@ -846,14 +846,14 @@ class SharedRealmGrantManager(
 
     /** The newest *Stop sharing* time of [realmId] this device knows (its synced [org.tenshu.identity.RealmStop]), or 0. */
     private fun newestStopOf(realmId: String): Long =
-        (executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmStop.ID, realmId),
+        (sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.RealmStop.ID, realmId),
         ) as? org.tenshu.identity.RealmStop)?.deletedAt?.toEpochMilliseconds() ?: 0L
 
     /** Realms this device owns, holds the master of, and has not stopped sharing. */
     private fun ownedLiveRealms(): List<String> =
-        (executionContext.database.getArrayData(
-            executionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS),
+        (sessionContext.database.getArrayData(
+            sessionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS),
         )?.toList().orEmpty())
             .mapNotNull { it as? SharedRealmMembership }
             .filter { it.role.get() == SharedRealmMembership.Role.OWNER }
@@ -861,7 +861,7 @@ class SharedRealmGrantManager(
             .filter { readOwnedRealmMaster(it) != null && realmRegistry.sharedRealmStopper?.isStopped(it) != true }
 
     private fun awaitedAcceptancesOf(realmId: String): List<AwaitedAcceptance> =
-        executionContext.database.getArrayData(executionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES))
+        sessionContext.database.getArrayData(sessionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES))
             ?.toList().orEmpty().mapNotNull { it as? AwaitedAcceptance }.filter { it.realmId.get() == realmId }
 
     /**
@@ -885,7 +885,7 @@ class SharedRealmGrantManager(
         val revoked = membershipRecords.revokedMembers(realmId)
         for ((orphanId, capability) in membershipRecords.members(realmId)) {
             if (orphanId == except || orphanId in revoked) continue
-            val wait = executionContext.database.getData(awaitedAcceptanceDataId(orphanId)) as? AwaitedAcceptance
+            val wait = sessionContext.database.getData(awaitedAcceptanceDataId(orphanId)) as? AwaitedAcceptance
             if (wait == null || wait.granteeFingerprint.get() != person) continue
             run {
                 val at = nowMs()
@@ -900,8 +900,8 @@ class SharedRealmGrantManager(
                     throw SharedRealmGrantException("relay revocation of a waiting member key failed")
                 }
                 membershipRecords.saveRevocation(orphanRevocation, masterKeyPair.publicKey)
-                if (executionContext.database.getData(grantedMembershipDataId(orphanId)) != null) {
-                    executionContext.deleteData(grantedMembershipDataId(orphanId))
+                if (sessionContext.database.getData(grantedMembershipDataId(orphanId)) != null) {
+                    sessionContext.deleteData(grantedMembershipDataId(orphanId))
                 }
             }
         }
@@ -1042,15 +1042,15 @@ class SharedRealmGrantManager(
      * ⚠ Owned realms are skipped: an owner device rotates, it is never re-keyed by a drop.
      */
     private suspend fun pickUpRekeys(myEnc: SyncCryptoManager.KeyPair) {
-        val memberships = executionContext.database
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS))
+        val memberships = sessionContext.database
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS))
             ?.toList().orEmpty().mapNotNull { it as? SharedRealmMembership }
         for (membership in memberships) {
             val realmId = membership.sharedRealmId.get()
             if (readOwnedRealmMaster(realmId) != null) continue
             val grantor = (
-                executionContext.database.getData(
-                    DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmGrantor.ID, realmId),
+                sessionContext.database.getData(
+                    DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.RealmGrantor.ID, realmId),
                 ) as? org.tenshu.identity.RealmGrantor
                 )?.grantorFingerprint?.get()
             val contacts = grantor?.let { listOfNotNull(directory.byFingerprint(it)) } ?: directory.all()
@@ -1083,8 +1083,8 @@ class SharedRealmGrantManager(
         // for realm B alone would destroy an unread one for realm A. The due set decides WHEN to send, not WHAT.
         val outstanding = realmRegistry.keyRequests.behindRealms().filter { readOwnedRealmMaster(it) == null && isExistingMember(it) }
         val byGrantor = outstanding.mapNotNull { realmId ->
-            val grantorRow = executionContext.database.getData(
-                DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmGrantor.ID, realmId),
+            val grantorRow = sessionContext.database.getData(
+                DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.RealmGrantor.ID, realmId),
             ) as? org.tenshu.identity.RealmGrantor ?: return@mapNotNull null
             // ⚠⚠ Only a block written after the key we hold came to be can need a newer one. Every pull from 0 (each
             // start, each re-key) meets the blocks from before we joined, sealed under keys we were never given —
@@ -1093,8 +1093,8 @@ class SharedRealmGrantManager(
             // ⚠ No skew allowance: two rotations inside it would leave a member that lost the second unable to ever ask.
             if (latest <= grantorRow.lastKeyGeneration.toEpochMilliseconds()) return@mapNotNull null
             val grantor = grantorRow.grantorFingerprint.get()
-            val authority = executionContext.database.getData(
-                DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, realmId),
+            val authority = sessionContext.database.getData(
+                DataId.StringDataId.create(sessionContext.context, MemberAuthorityKey.ID, realmId),
             ) as? MemberAuthorityKey ?: return@mapNotNull null
             Triple(grantor, realmId, authority)
         }.groupBy({ it.first }, { it.second to it.third })
@@ -1144,8 +1144,8 @@ class SharedRealmGrantManager(
                 val roster = readGrantedMembership(memberId) ?: continue
                 if (roster.realmId.get() != realmId) continue
                 if (!roster.memberAuthorityPublicKey.get().contentEquals(entry.memberAuthorityPublicKey)) continue
-                val row = executionContext.database.getData(
-                    DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+                val row = sessionContext.database.getData(
+                    DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
                 ) as? Member ?: continue
                 if (!MemberRowAttestation.isValid(row, verifier) || row.contactFingerprint.get() != contact.fingerprint) continue
                 if (membershipRecords.isRevoked(realmId, memberId)) continue
@@ -1198,9 +1198,9 @@ class SharedRealmGrantManager(
 
     /** The owner's [org.tenshu.identity.RealmKeyGeneration] row for key [keyId] of [realmId], if this device holds it. */
     private fun generationRow(realmId: String, keyId: String): org.tenshu.identity.RealmKeyGeneration? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                executionContext.context,
+                sessionContext.context,
                 org.tenshu.identity.RealmKeyGeneration.ID,
                 org.tenshu.identity.RealmKeyGeneration.compositeKey(realmId, keyId),
             ),
@@ -1219,15 +1219,15 @@ class SharedRealmGrantManager(
 
     /** GR-7 catch-up: note that [memberId] was sent the key [keyId] ([RealmKeyDelivery]). */
     private fun recordDelivery(realmId: String, memberId: String, keyId: String, issuedAt: Long) {
-        executionContext.saveData(
-            org.tenshu.identity.RealmKeyDelivery.create(executionContext.context, realmId, memberId, keyId, issuedAt),
+        sessionContext.saveData(
+            org.tenshu.identity.RealmKeyDelivery.create(sessionContext.context, realmId, memberId, keyId, issuedAt),
         )
     }
 
     private fun lastDelivery(realmId: String, memberId: String): org.tenshu.identity.RealmKeyDelivery? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                executionContext.context,
+                sessionContext.context,
                 org.tenshu.identity.RealmKeyDelivery.ID,
                 org.tenshu.identity.RealmKeyDelivery.compositeKey(realmId, memberId),
             ),
@@ -1246,10 +1246,10 @@ class SharedRealmGrantManager(
      * idempotent on the member side: a key they already hold is not adopted twice.
      */
     private suspend fun catchUpRekeys(myEnc: SyncCryptoManager.KeyPair) {
-        val awaiting = executionContext.database
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES))
+        val awaiting = sessionContext.database
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES))
             ?.toList().orEmpty().mapNotNull { (it as? AwaitedAcceptance)?.memberId?.get() }.toSet()
-        val byRealm = executionContext.database.getArrayData(executionContext.relationReference(IdentityService.Relations.MEMBERS))
+        val byRealm = sessionContext.database.getArrayData(sessionContext.relationReference(IdentityService.Relations.MEMBERS))
             ?.toList().orEmpty().mapNotNull { it as? Member }.groupBy { it.realmId.get() }
         for ((realmId, members) in byRealm) {
             if (readOwnedRealmMaster(realmId) == null) continue
@@ -1288,8 +1288,8 @@ class SharedRealmGrantManager(
      * the realm's runtime seals under that same key, or the re-emitted rows would go out under the old one.
      */
     private suspend fun finishRewraps(myEnc: SyncCryptoManager.KeyPair) {
-        val memberships = executionContext.database
-            .getArrayData(executionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS))
+        val memberships = sessionContext.database
+            .getArrayData(sessionContext.relationReference(IdentityService.Relations.SHARED_REALM_MEMBERSHIPS))
             ?.toList().orEmpty().mapNotNull { it as? SharedRealmMembership }
         for (membership in memberships) {
             val realmId = membership.sharedRealmId.get()
@@ -1299,7 +1299,7 @@ class SharedRealmGrantManager(
             // (finding 3): another device's pass never saw them.
             val owedForQueue = realmRegistry.runtimeFor(realmId)?.queuedAcrossRotation == true
             if (readRealmRewrap(realmId)?.keyId?.get() == keyId && !owedForQueue) continue
-            val retired = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey)
+            val retired = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEnc.privateKey)
             if (retired.isEmpty()) continue // never rotated: everything is under the one key
             val masterKeyPair = runCatchingCancellable { ownerMasterKeyPair(realmId, myEnc) }.getOrNull() ?: continue
             if (runCatchingCancellable { mustWaitForRotation(realmId, myEnc, masterKeyPair) }.getOrDefault(true)) continue
@@ -1321,7 +1321,7 @@ class SharedRealmGrantManager(
             val store = runtime.contentBlobStore ?: continue
             val generation = keyGenerationOf(realmId)
             val outcome = RealmRewrapPass(
-                executionContext, cryptoManager,
+                sessionContext, cryptoManager,
                 awaitSealed = { drainOwnEmitters() },
                 checkpoint = { realmRegistry.rewrapCheckpoint?.invoke(it) },
                 publications = realmRegistry.sharedRealmFiles?.publications,
@@ -1332,15 +1332,15 @@ class SharedRealmGrantManager(
             if (outcome != RealmRewrapPass.Outcome.COMPLETE) continue
             runtime.queuedAcrossRotation = false
             // Names the key it re-sealed under: if a newer one synced in meanwhile, that key still has no pass.
-            executionContext.saveData(
-                org.tenshu.identity.RealmRewrap.create(executionContext.context, realmId, keyId, generation),
+            sessionContext.saveData(
+                org.tenshu.identity.RealmRewrap.create(sessionContext.context, realmId, keyId, generation),
             )
         }
     }
 
     private fun readRealmRewrap(realmId: String): org.tenshu.identity.RealmRewrap? =
-        executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmRewrap.ID, realmId),
+        sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.RealmRewrap.ID, realmId),
         ) as? org.tenshu.identity.RealmRewrap
 
     /**
@@ -1384,13 +1384,13 @@ class SharedRealmGrantManager(
             // ⚠ A recovery re-retires a key that is already retired: keep the first `retiredAt`. A fresh one would
             // win LWW on every other owner device stuck on that key and restart their 24 h wait, chaining.
             val retiredAt = (
-                executionContext.database.getData(
-                    DataId.StringDataId.create(executionContext.context, RetainedRealmKey.ID, RetainedRealmKey.compositeKey(realmId, keyId)),
+                sessionContext.database.getData(
+                    DataId.StringDataId.create(sessionContext.context, RetainedRealmKey.ID, RetainedRealmKey.compositeKey(realmId, keyId)),
                 ) as? RetainedRealmKey
                 )?.retiredAt?.get() ?: nowMs()
-            executionContext.saveData(
+            sessionContext.saveData(
                 RetainedRealmKey.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     sharedRealmId = realmId,
                     keyId = keyId,
                     wrappedMasterKey = oldWrapped,
@@ -1411,9 +1411,9 @@ class SharedRealmGrantManager(
             // the recovery); only the recovery's time valve rotates without it, and says so.
             val revoked = membershipRecords.revokedMembers(realmId) +
                 (generationRow(realmId, sha256(oldWrapped).toHexString())?.revokedMemberIds() ?: emptySet())
-            executionContext.saveData(
+            sessionContext.saveData(
                 org.tenshu.identity.RealmKeyGeneration.create(
-                    executionContext.context, realmId, sha256(newWrapped).toHexString(),
+                    sessionContext.context, realmId, sha256(newWrapped).toHexString(),
                     generation = maxOf(nowMs(), keyGenerationOf(realmId) + 1),
                     revokedMembers = revoked,
                 ),
@@ -1424,9 +1424,9 @@ class SharedRealmGrantManager(
         // yet registered this session, this save fires SharedRealmJoinObserver, which
         // registers the realm with the new key + keyring; the owner (always registered)
         // and an already-registered member take the manual re-register below instead.
-        executionContext.saveData(
+        sessionContext.saveData(
             SharedRealmMembership.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 sharedRealmId = realmId,
                 wrappedMasterKey = newWrapped,
                 role = current.role.get(),
@@ -1449,7 +1449,7 @@ class SharedRealmGrantManager(
                 realmId = realmId,
                 derivedKeys = newKeys,
                 masterKeyPair = masterKeyPair,
-                retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey),
+                retiredKeys = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEnc.privateKey),
                 personalPublicKey = syncManager.getDeviceSigningKeyPair().publicKey,
                 reuse = existing,
             )
@@ -1458,8 +1458,8 @@ class SharedRealmGrantManager(
 
     private fun readRealmMembers(realmId: String): List<Member> {
         // Derived from the relation's declared spec (§9.2 / D4).
-        val ref = executionContext.relationReference(IdentityService.Relations.MEMBERS)
-        return (executionContext.database.getArrayData(ref)?.toList() ?: emptyList())
+        val ref = sessionContext.relationReference(IdentityService.Relations.MEMBERS)
+        return (sessionContext.database.getArrayData(ref)?.toList() ?: emptyList())
             .mapNotNull { it as? Member }
             .filter { it.realmId.get() == realmId }
     }
@@ -1483,7 +1483,7 @@ class SharedRealmGrantManager(
         )
         relay.admitMember(
             capability.realmId, capability, binding,
-            admittedAtHlc = realmRegistry.admissionStampFor(capability.realmId, executionContext.context),
+            admittedAtHlc = realmRegistry.admissionStampFor(capability.realmId, sessionContext.context),
         ).failing {
             throw SharedRealmGrantException("relay rejected the member device admission")
         }
@@ -1532,13 +1532,13 @@ class SharedRealmGrantManager(
             realmId = realmId,
             derivedKeys = cryptoManager.deriveSharedRealmKeys(kr),
             masterKeyPair = masterKeyPair,
-            retiredKeys = buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey),
+            retiredKeys = buildRealmKeyring(sessionContext, cryptoManager, realmId, myEnc.privateKey),
             personalPublicKey = syncManager.getDeviceSigningKeyPair().publicKey,
         )
         runCatchingCancellable {
             OwnerRealmDevice.admitSelf(
                 cryptoManager, realm, relay,
-                admittedAtHlc = realmRegistry.admissionStampFor(realmId, executionContext.context),
+                admittedAtHlc = realmRegistry.admissionStampFor(realmId, sessionContext.context),
             )
         }
         // MR-1 §3.5: this device just registered the realm as an owner for this session, so its
@@ -1554,15 +1554,15 @@ class SharedRealmGrantManager(
         masterKeyPair: SyncCryptoManager.KeyPair,
     ) {
         val dataId = DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = Member.ID,
             keyValue = Member.compositeKey(realmId, ownerMemberId),
         )
         // ⚠ An existing row is kept only if it verifies: one written before MR-3 is unsigned, and would
         // otherwise leave the owner unlisted for ever (`GetRealmMembers` lists signed rows only).
-        val existing = executionContext.database.getData(dataId) as? Member
+        val existing = sessionContext.database.getData(dataId) as? Member
         if (existing != null && MemberRowAttestation.isValid(existing, verifier)) return
-        executionContext.saveData(
+        sessionContext.saveData(
             signedMemberRow(realmId, ownerMemberId, "", ownerFingerprint, Member.Role.OWNER, nowMs(), masterKeyPair),
         )
     }
@@ -1588,8 +1588,8 @@ class SharedRealmGrantManager(
             return false
         }
         // ⚠ A pure re-key (no A26 shipped) is for the member key we hold — never one lifted from another grant.
-        val ownAuthority = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, MemberAuthorityKey.ID, payload.realmId),
+        val ownAuthority = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, MemberAuthorityKey.ID, payload.realmId),
         ) as? MemberAuthorityKey
         if (payload.memberAuthorityPrivateKey.isEmpty() && ownAuthority != null &&
             !payload.capability.memberAuthorityPublicKey.contentEquals(ownAuthority.publicKey.get())
@@ -1599,8 +1599,8 @@ class SharedRealmGrantManager(
         }
         // ⚠⚠ Newer than the last one adopted, or refused: a skipped re-key replayed later is genuinely signed and names a
         // key this device never held, so its retired keyring cannot catch it ([RealmGrantor.lastKeyGeneration]).
-        val grantor = executionContext.database.getData(
-            DataId.StringDataId.create(executionContext.context, org.tenshu.identity.RealmGrantor.ID, payload.realmId),
+        val grantor = sessionContext.database.getData(
+            DataId.StringDataId.create(sessionContext.context, org.tenshu.identity.RealmGrantor.ID, payload.realmId),
         ) as? org.tenshu.identity.RealmGrantor
         val generation = payload.keyGeneration
         val lastGeneration = grantor?.lastKeyGeneration?.toEpochMilliseconds()
@@ -1611,7 +1611,7 @@ class SharedRealmGrantManager(
         // ⚠ The relay can re-serve an older genuine drop from the same address: its key is one a later rotation
         // retired here, and adopting it would roll the realm back onto the key a removed member holds.
         val retired = DataId.StringDataId.create(
-            executionContext.context,
+            sessionContext.context,
             RetainedRealmKey.ID,
             RetainedRealmKey.compositeKey(payload.realmId, sha256(payload.wrappedRealmKey).toHexString()),
         )
@@ -1625,7 +1625,7 @@ class SharedRealmGrantManager(
             println("SharedRealmGrantManager -> refusing a re-key for ${payload.realmId}: another key of the generation we hold")
             return false
         }
-        if (executionContext.database.getData(retired) != null || isRetiredKey(payload.realmId, newKr, myEnc)) {
+        if (sessionContext.database.getData(retired) != null || isRetiredKey(payload.realmId, newKr, myEnc)) {
             println("SharedRealmGrantManager -> refusing a re-key for ${payload.realmId}: it names a key already retired here")
             return false
         }
@@ -1637,8 +1637,8 @@ class SharedRealmGrantManager(
         // ordering check and its key requests from now on, not never.
         val grantorFingerprint = grantor?.grantorFingerprint?.get() ?: viaContactFingerprint
         if (grantorFingerprint != null) {
-            executionContext.saveData(
-                org.tenshu.identity.RealmGrantor.create(executionContext.context, payload.realmId, grantorFingerprint, generation),
+            sessionContext.saveData(
+                org.tenshu.identity.RealmGrantor.create(sessionContext.context, payload.realmId, grantorFingerprint, generation),
             )
         }
         // ⚠ Only a key that actually changed settles a request: a lagging owner (or a late duplicate) repeating the key we
@@ -1675,7 +1675,7 @@ class SharedRealmGrantManager(
     /** Whether [kr] is a key in this realm's retired keyring here (the wrapped bytes differ per wrap, so compare keys). */
     private fun isRetiredKey(realmId: String, kr: ByteArray, myEnc: SyncCryptoManager.KeyPair): Boolean {
         val derived = cryptoManager.deriveSharedRealmKeys(kr)
-        return buildRealmKeyring(executionContext, cryptoManager, realmId, myEnc.privateKey).any { it.keys == derived }
+        return buildRealmKeyring(sessionContext, cryptoManager, realmId, myEnc.privateKey).any { it.keys == derived }
     }
 
     /** True iff this device already holds a [SharedRealmMembership] for [realmId] (so an inbound grant is a re-key). */
@@ -1694,18 +1694,18 @@ class SharedRealmGrantManager(
     }
 
     private fun readMembership(realmId: String): SharedRealmMembership? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = SharedRealmMembership.ID,
                 keyValue = realmId,
             ),
         ) as? SharedRealmMembership
 
     private fun readOwnedRealmMaster(realmId: String): OwnedRealmMaster? =
-        executionContext.database.getData(
+        sessionContext.database.getData(
             DataId.StringDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = OwnedRealmMaster.ID,
                 keyValue = realmId,
             ),
@@ -1736,9 +1736,9 @@ class SharedRealmGrantManager(
             ),
         )
         val address = deriveAcceptanceAddress(grantor.a13PublicKey, myEnc.publicKey, grantor.grantSeed, realmId)
-        executionContext.saveData(
+        sessionContext.saveData(
             OutboundAcceptance.create(
-                executionContext.context,
+                sessionContext.context,
                 realmId = realmId,
                 address = address.toHexString(),
                 sealedAcceptance = sealAcceptance(cryptoManager, payload, grantor.a13PublicKey, address),
@@ -1755,8 +1755,8 @@ class SharedRealmGrantManager(
      * says "Create a free account to join this folder" instead of leaving them silently "Invited".
      */
     private suspend fun deliverOutboundAcceptances() {
-        val ref = executionContext.relationReference(IdentityService.Relations.OUTBOUND_ACCEPTANCES)
-        val queued = executionContext.database.getArrayData(ref)?.toList().orEmpty().mapNotNull { it as? OutboundAcceptance }
+        val ref = sessionContext.relationReference(IdentityService.Relations.OUTBOUND_ACCEPTANCES)
+        val queued = sessionContext.database.getArrayData(ref)?.toList().orEmpty().mapNotNull { it as? OutboundAcceptance }
         for (row in queued) {
             val result = relay.dropGrant(row.address.get(), row.sealedAcceptance.get())
             if (result is TResult.Failure<*>) {
@@ -1765,17 +1765,17 @@ class SharedRealmGrantManager(
                 // A successful drop deletes the row, which is what clears it.
                 val needsAccount = row.needsAccount.get() || TenshuException(result.error).isEntitlementRejection()
                 if (needsAccount != row.needsAccount.get()) {
-                    executionContext.saveData(
+                    sessionContext.saveData(
                         OutboundAcceptance.create(
-                            executionContext.context, row.realmId.get(), row.address.get(), row.sealedAcceptance.get(),
+                            sessionContext.context, row.realmId.get(), row.address.get(), row.sealedAcceptance.get(),
                             needsAccount = needsAccount,
                         ),
                     )
                 }
                 continue
             }
-            executionContext.deleteData(
-                DataId.StringDataId.create(executionContext.context, OutboundAcceptance.ID, row.realmId.get()),
+            sessionContext.deleteData(
+                DataId.StringDataId.create(sessionContext.context, OutboundAcceptance.ID, row.realmId.get()),
             )
         }
     }
@@ -1791,18 +1791,18 @@ class SharedRealmGrantManager(
      * owner device got there first.
      */
     private suspend fun processAwaitedAcceptances(myEnc: SyncCryptoManager.KeyPair) {
-        val ref = executionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES)
-        val awaited = executionContext.database.getArrayData(ref)?.toList().orEmpty().mapNotNull { it as? AwaitedAcceptance }
+        val ref = sessionContext.relationReference(IdentityService.Relations.AWAITED_ACCEPTANCES)
+        val awaited = sessionContext.database.getArrayData(ref)?.toList().orEmpty().mapNotNull { it as? AwaitedAcceptance }
         // First retire waits that are already over: the member was removed, or their row is written.
         val open = awaited.filter { wait ->
             val realmId = wait.realmId.get()
             val memberId = wait.memberId.get()
-            val memberRowId = DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId))
+            val memberRowId = DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId))
             // ⚠ Only a row that verifies counts as "already written": a squatted or stale row must not retire the wait.
-            val existingRow = executionContext.database.getData(memberRowId) as? Member
+            val existingRow = sessionContext.database.getData(memberRowId) as? Member
             val over = membershipRecords.isRevoked(realmId, memberId) ||
                 (existingRow != null && MemberRowAttestation.isValid(existingRow, verifier))
-            if (over) executionContext.deleteData(awaitedAcceptanceDataId(memberId))
+            if (over) sessionContext.deleteData(awaitedAcceptanceDataId(memberId))
             !over
         }
         // ⚠⚠ One pickup per ADDRESS, not per wait. Two grants of the same realm to the same contact (granted twice
@@ -1839,7 +1839,7 @@ class SharedRealmGrantManager(
             }
             // The member's row, written and signed by us (RO D7, MR-3).
             ensureOwnerMemberRow(realmId, sha256(masterKeyPair.publicKey).toHexString(), sha256(myEnc.publicKey).toHexString(), masterKeyPair)
-            executionContext.saveData(
+            sessionContext.saveData(
                 signedMemberRow(
                     realmId, memberId, acceptance.displayName, acceptance.contactFingerprint, Member.Role.MEMBER,
                     acceptance.acceptedAt, masterKeyPair,
@@ -1861,7 +1861,7 @@ class SharedRealmGrantManager(
             // realm once, so an older grant of the same realm to them can never be accepted (theirs was replaced in
             // the one-slot grant mailbox, or arrives as a re-key, which keeps no A26). ⚠ Its capability stays valid at
             // the relay, harmlessly: no device ever holds that A26's private key, so nothing can present it.
-            for (other in waits) executionContext.deleteData(awaitedAcceptanceDataId(other.memberId.get()))
+            for (other in waits) sessionContext.deleteData(awaitedAcceptanceDataId(other.memberId.get()))
         }
     }
 
@@ -1882,13 +1882,13 @@ class SharedRealmGrantManager(
         signedAt: Long = maxOf(
             nowMs(),
             (
-                (executionContext.database.getData(
-                    DataId.StringDataId.create(executionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
+                (sessionContext.database.getData(
+                    DataId.StringDataId.create(sessionContext.context, Member.ID, Member.compositeKey(realmId, memberId)),
                 ) as? Member)?.signedAt?.toEpochMilliseconds() ?: 0L
                 ) + 1,
         ),
     ): Member = Member.create(
-        context = executionContext.context,
+        context = sessionContext.context,
         realmId = realmId,
         memberId = memberId,
         displayName = displayName,
@@ -1968,11 +1968,11 @@ class SharedRealmGrantManager(
     private fun retiredRowForCurrentKey(realmId: String): RetainedRealmKey? {
         val wrapped = readMembership(realmId)?.wrappedMasterKey?.get() ?: return null
         val retiredId = DataId.StringDataId.create(
-            executionContext.context,
+            sessionContext.context,
             RetainedRealmKey.ID,
             RetainedRealmKey.compositeKey(realmId, sha256(wrapped).toHexString()),
         )
-        return executionContext.database.getData(retiredId) as? RetainedRealmKey
+        return sessionContext.database.getData(retiredId) as? RetainedRealmKey
     }
 
     /**
@@ -1986,11 +1986,11 @@ class SharedRealmGrantManager(
      * ⚠ A consumer that is gone drained nothing, and reads as not drained.
      */
     internal suspend fun drainOwnEmitters(): Boolean {
-        val enginesParts = executionContext.proxy.observerRegistry.ofType<org.tenshu.sync.common.SyncBlockEmitter>()
+        val enginesParts = sessionContext.proxy.observerRegistry.ofType<org.tenshu.sync.common.SyncBlockEmitter>()
             .filterIsInstance<org.tenshu.sync.common.PerSessionSyncBlockEmitter>()
             .map { it.emitterFor(null) }
         val emitters = mutableListOf<org.tenshu.sync.common.SyncBlockEmitter>()
-        for (emitter in executionContext.sessionSyncBlockEmitters() + enginesParts) {
+        for (emitter in sessionContext.sessionSyncBlockEmitters() + enginesParts) {
             if (emitters.none { it === emitter }) emitters += emitter
         }
         val drained = withTimeoutOrNull(EMIT_DRAIN_TIMEOUT) {
@@ -2009,43 +2009,43 @@ class SharedRealmGrantManager(
     private fun carriedARetiredKey(realmId: String, wait: AwaitedAcceptance): Boolean {
         val keyId = wait.grantedKeyId.get()
         val retiredId = DataId.StringDataId.create(
-            executionContext.context,
+            sessionContext.context,
             RetainedRealmKey.ID,
             RetainedRealmKey.compositeKey(realmId, keyId),
         )
-        return executionContext.database.getData(retiredId) != null
+        return sessionContext.database.getData(retiredId) != null
     }
 
     private fun awaitedAcceptanceDataId(memberId: String): DataId.StringDataId =
-        DataId.StringDataId.create(executionContext.context, AwaitedAcceptance.ID, memberId)
+        DataId.StringDataId.create(sessionContext.context, AwaitedAcceptance.ID, memberId)
 
     private fun readGrantedMembership(memberId: String): GrantedMembership? =
-        executionContext.database.getData(grantedMembershipDataId(memberId)) as? GrantedMembership
+        sessionContext.database.getData(grantedMembershipDataId(memberId)) as? GrantedMembership
 
     private fun grantedMembershipDataId(memberId: String): DataId.StringDataId =
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = GrantedMembership.ID,
             keyValue = memberId,
         )
 
     private fun readPendingGrant(grantorFingerprint: String): PendingGrant? =
-        executionContext.database.getData(pendingGrantDataId(grantorFingerprint)) as? PendingGrant
+        sessionContext.database.getData(pendingGrantDataId(grantorFingerprint)) as? PendingGrant
 
     private fun deletePendingGrant(grantorFingerprint: String) {
-        executionContext.deleteData(pendingGrantDataId(grantorFingerprint))
+        sessionContext.deleteData(pendingGrantDataId(grantorFingerprint))
     }
 
     private fun pendingGrantDataId(grantorFingerprint: String): DataId.StringDataId =
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PendingGrant.ID,
             keyValue = grantorFingerprint,
         )
 
     private fun readAllPendingGrants(): List<PendingGrant> {
-        val ref = executionContext.relationReference(IdentityService.Relations.PENDING_GRANTS)
-        return (executionContext.database.getArrayData(ref)?.toList() ?: emptyList())
+        val ref = sessionContext.relationReference(IdentityService.Relations.PENDING_GRANTS)
+        return (sessionContext.database.getArrayData(ref)?.toList() ?: emptyList())
             .mapNotNull { it as? PendingGrant }
     }
 

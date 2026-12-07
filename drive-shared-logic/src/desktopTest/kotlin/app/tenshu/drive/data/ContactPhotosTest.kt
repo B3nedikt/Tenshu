@@ -88,10 +88,10 @@ class ContactPhotosTest {
     )
 
     private fun seedPerson(proxy: TestProxy, personId: String, displayName: String) {
-        proxy.executionContext.saveData(Person.create(context = proxy.tContext, personId = personId, displayName = displayName))
+        proxy.sessionContext.saveData(Person.create(context = proxy.tContext, personId = personId, displayName = displayName))
     }
 
     private fun seedAvatar(proxy: TestProxy, personId: String, bytes: ByteArray) {
-        proxy.executionContext.saveData(PersonAvatar.create(context = proxy.tContext, personId = personId, imageData = bytes))
+        proxy.sessionContext.saveData(PersonAvatar.create(context = proxy.tContext, personId = personId, imageData = bytes))
     }
 }

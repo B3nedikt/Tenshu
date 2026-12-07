@@ -306,7 +306,7 @@ fun wakeOutcomeOf(result: IndexPassResult): PassOutcome =
  */
 suspend fun runWakePassOver(
     runner: MediaIndexRunner,
-    executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+    sessionContext: org.tenshu.core.common.proxy.SessionContext,
     reported: (IndexPassResult) -> Unit = {},
 ): PassOutcome {
     val now: PassStanding = runner.standing.value
@@ -314,7 +314,7 @@ suspend fun runWakePassOver(
         println("ProcessingWake -> a pass the user started is running: the wake leaves it alone")
         return PassOutcome.REFUSED
     }
-    val result: IndexPassResult = runner.runToCompletion(executionContext, manual = false)
+    val result: IndexPassResult = runner.runToCompletion(sessionContext, manual = false)
     reported(result)
     return wakeOutcomeOf(result)
 }

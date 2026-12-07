@@ -31,7 +31,7 @@ class DeviceRelationMaintainerTest {
     @BeforeTest
     fun setup() {
         testProxy = createIdentityProxy()
-        testProxy.executionContext.initIdentityService()
+        testProxy.sessionContext.initIdentityService()
     }
 
     @Test
@@ -44,7 +44,7 @@ class DeviceRelationMaintainerTest {
             isAuthorized = true,
             admittedAtEpoch = 0L
         )
-        testProxy.executionContext.saveData(device)
+        testProxy.sessionContext.saveData(device)
 
         assertDeviceIds(listOf("dev-1"))
     }
@@ -67,8 +67,8 @@ class DeviceRelationMaintainerTest {
             isAuthorized = true,
             admittedAtEpoch = 1L
         )
-        testProxy.executionContext.saveData(device)
-        testProxy.executionContext.saveData(updated)
+        testProxy.sessionContext.saveData(device)
+        testProxy.sessionContext.saveData(updated)
 
         assertDeviceIds(listOf("dev-1"))
     }
@@ -87,7 +87,7 @@ class DeviceRelationMaintainerTest {
             admittedAtEpoch = 0L
         )
         repeat(2) {
-            testProxy.executionContext.database.addToArray(devicesRef(), pollutedDevice)
+            testProxy.sessionContext.database.addToArray(devicesRef(), pollutedDevice)
         }
         assertDeviceIds(listOf("dev-1", "dev-1"), "Array should be polluted by setup")
 
@@ -100,7 +100,7 @@ class DeviceRelationMaintainerTest {
             isAuthorized = true,
             admittedAtEpoch = 1L
         )
-        testProxy.executionContext.saveData(freshDevice)
+        testProxy.sessionContext.saveData(freshDevice)
 
         assertDeviceIds(listOf("dev-1"))
     }
@@ -116,7 +116,7 @@ class DeviceRelationMaintainerTest {
     )
 
     private fun assertDeviceIds(expected: List<String>, message: String? = null) {
-        val actual = testProxy.executionContext.getArrayData(devicesRef())
+        val actual = testProxy.sessionContext.getArrayData(devicesRef())
             ?.filterIsInstance<Entity<*>>()
             ?.map { it.getFieldValue<TString>(Device.Fields.DEVICE_ID).get() }
             ?.toList()

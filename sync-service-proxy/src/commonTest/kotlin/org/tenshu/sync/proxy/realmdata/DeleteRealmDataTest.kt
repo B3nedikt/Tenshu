@@ -326,7 +326,7 @@ class DeleteRealmDataTest {
         )
 
         fun rows(relationId: String, elementTypeId: String): List<Data> =
-            proxy.executionContext.database
+            proxy.sessionContext.database
                 .getArrayData(arrayRef(relationId, elementTypeId))
                 ?.toList()
                 ?: emptyList()
@@ -335,7 +335,7 @@ class DeleteRealmDataTest {
             DataId.StringDataId.create(context = context, type = typeId, keyValue = key)
 
         fun stored(typeId: String, key: String): Data? =
-            proxy.executionContext.database.getData(dataIdOf(typeId, key))
+            proxy.sessionContext.database.getData(dataIdOf(typeId, key))
 
         /**
          * Writes one row: the entity (carrying the createdAt property) into the
@@ -358,13 +358,13 @@ class DeleteRealmDataTest {
                     set(createdAtProperty, createdAt)
                 }
             }
-            proxy.executionContext.saveData(entity)
+            proxy.sessionContext.saveData(entity)
             // ⚠ The ENTITY, not the bare composite: `addToArray` persists the member
             // row too, so adding the composite would overwrite the just-saved row and
             // silently drop its value properties (createdAt among them). Production
             // maintainers add whatever `onDataSaved` handed them — which for an entity
             // save is the entity.
-            proxy.executionContext.database.addToArray(arrayRef(relationId, typeId), entity)
+            proxy.sessionContext.database.addToArray(arrayRef(relationId, typeId), entity)
         }
 
         fun seedNote(key: String, createdAt: Long) =
@@ -385,8 +385,8 @@ class DeleteRealmDataTest {
                 fields = listOf(key.toTString(context), UnixInstantDto(at)),
             )
             val entity = Entity.create<Composite>(context, composite) {}
-            proxy.executionContext.saveData(entity)
-            proxy.executionContext.database.addToArray(arrayRef(DATEDS_REL, DATED_ID), entity)
+            proxy.sessionContext.saveData(entity)
+            proxy.sessionContext.database.addToArray(arrayRef(DATEDS_REL, DATED_ID), entity)
         }
     }
 
@@ -400,7 +400,7 @@ class DeleteRealmDataTest {
         proxy.additionalImplementations[DeleteRealmData.ID] =
             DeleteRealmDataImplementation(emitter)
 
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val environment = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -497,7 +497,7 @@ class DeleteRealmDataTest {
                 probedRows += targets.size
                 // Every row of this batch must still be readable at emit time.
                 val liveHashes = f.rows(NOTES_REL, NOTE_ID)
-                    .mapNotNull { f.proxy.executionContext.getDataId(it)?.getDataIdHash()?.toString() }
+                    .mapNotNull { f.proxy.sessionContext.getDataId(it)?.getDataIdHash()?.toString() }
                     .toSet()
                 rowsAlreadyGone += targets.count { it.entityId.getDataIdHash().toString() !in liveHashes }
             },
@@ -565,7 +565,7 @@ class DeleteRealmDataTest {
         )
         val tombstoned = emitter.emitted.map { it.first }.toSet()
         val remaining = f.rows(NOTES_REL, NOTE_ID)
-            .mapNotNull { f.proxy.executionContext.getDataId(it)?.getDataIdHash()?.toString() }
+            .mapNotNull { f.proxy.sessionContext.getDataId(it)?.getDataIdHash()?.toString() }
             .toSet()
         assertTrue(
             (tombstoned intersect remaining).isEmpty(),
@@ -582,7 +582,7 @@ class DeleteRealmDataTest {
         // point is that only the OPERATION emits, never the delete itself
         // (SyncObserver.onDataDeleted is a no-op by design, §3).
         f.seedPlain("a-child")
-        f.proxy.executionContext.proxy.observerRegistry.add(
+        f.proxy.sessionContext.proxy.observerRegistry.add(
             object : DataObserver {
                 override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
 
@@ -590,7 +590,7 @@ class DeleteRealmDataTest {
                     if ((dataId as? DataId.StringDataId)?.type?.get() != NOTE_ID) return
                     // Raw store delete, no observer fanout — the child is removed
                     // silently, exactly as a cascade should be.
-                    f.proxy.executionContext.database
+                    f.proxy.sessionContext.database
                         .deleteData(f.dataIdOf(PLAIN_ID, "a-child"))
                 }
             }

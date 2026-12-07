@@ -23,7 +23,7 @@ class RecordWorkoutUnitTest {
     @Test
     fun recordWorkoutRoundTrips() = runTest {
         val testProxy = createHealthProxy(this)
-        val context = testProxy.executionContext.context
+        val context = testProxy.sessionContext.context
 
         val workout = Workout.create(
             context = context,

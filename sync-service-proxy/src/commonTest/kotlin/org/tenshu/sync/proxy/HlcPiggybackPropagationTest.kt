@@ -91,7 +91,7 @@ class HlcPiggybackPropagationTest {
             context = proxy.tContext
         )
         syncManager.initialize("piggyback-realm-phrase")
-        val components = proxy.executionContext.initSyncService(
+        val components = proxy.sessionContext.initSyncService(
             syncManager = syncManager,
             cryptoManager = crypto,
             coroutineScope = scope,

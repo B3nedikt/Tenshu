@@ -73,7 +73,7 @@ class SharedRealmIngestBoundaryTest {
             additionalComponents = mapOf(ExternalPropertyWriter.ID to FileBytesPropertyWriter(files)),
         )
         val context: TContext = proxy.tContext
-        val execution = proxy.executionContext
+        val execution = proxy.sessionContext
         val crypto = context.syncCryptoManager()
         val syncManager = SyncManagerImpl(
             context = context,
@@ -86,7 +86,7 @@ class SharedRealmIngestBoundaryTest {
         val repairs = mutableListOf<String>()
         val processor = SyncProcessor(
             wireIdResolver = wireIds,
-            executionContext = execution,
+            sessionContext = execution,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = tombstones,
@@ -106,7 +106,7 @@ class SharedRealmIngestBoundaryTest {
         )
         val personalProcessor = SyncProcessor(
             wireIdResolver = wireIds,
-            executionContext = execution,
+            sessionContext = execution,
             syncManager = syncManager,
             cryptoManager = crypto,
             tombstoneRegistry = tombstones,
@@ -540,7 +540,7 @@ class SharedRealmIngestBoundaryTest {
         assertFailsWith<IllegalArgumentException> {
             SyncProcessor(
                 wireIdResolver = f.wireIds,
-                executionContext = f.execution,
+                sessionContext = f.execution,
                 syncManager = f.syncManager,
                 cryptoManager = f.crypto,
                 tombstoneRegistry = f.tombstones,

@@ -35,7 +35,7 @@ class BulkWriteTaskSystemTest {
         repeat(count) { i ->
             val result = host.tenshuClient.healthService.recordWorkout(
                 Workout.create(
-                    context = host.executionContext.context,
+                    context = host.sessionContext.context,
                     workoutId = "$prefix-$i",
                     activityType = "Running",
                     source = "system-test",
@@ -103,7 +103,7 @@ class BulkWriteTaskSystemTest {
             // beautifully on the count above.
             repeat(count) { i ->
                 assertTrue(
-                    host.executionContext.database.getData(
+                    host.sessionContext.database.getData(
                         org.tenshu.core.entity.DataId.StringDataId.create(
                             type = Workout.ID,
                             keyValue = "batched-$i",

@@ -94,7 +94,14 @@ struct FileViewer<OwnerActions: View>: View {
     @ViewBuilder private var viewer: some View {
         switch model.content {
         case .loading:
-            ProgressView()
+            VStack(spacing: 16) {
+                ProgressView()
+                // How far a slow download has got, once its size is known (`drive-content-preview.md` §2.2).
+                if let figures = model.fetchFigures {
+                    Text("\(figures.written) of \(figures.total)")
+                        .foregroundStyle(.secondary)
+                }
+            }
         case .unavailable(let reason):
             if let reason {
                 // Already copy, from the shared error catalogue.
@@ -226,6 +233,16 @@ final class FileViewerModel: ObservableObject {
 
     var actionsEnabled: Bool {
         !isBusy && DriveFileViewerSurface.shared.phase(state: state) != "loading"
+    }
+
+    /// The downloaded and total size, after the same moment as Android's figures so a file already here never
+    /// flashes them; `nil` before Control reports a size.
+    var fetchFigures: (written: String, total: String)? {
+        guard state.slow, state.totalBytes > 0 else { return nil }
+        return (
+            ByteSizeFormatKt.formatByteSize(sizeInBytes: state.bytesRead),
+            ByteSizeFormatKt.formatByteSize(sizeInBytes: state.totalBytes)
+        )
     }
 
     var progress: Double {

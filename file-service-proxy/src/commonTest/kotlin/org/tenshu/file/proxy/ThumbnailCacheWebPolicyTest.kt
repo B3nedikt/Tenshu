@@ -139,7 +139,7 @@ class ThumbnailCacheWebPolicyTest {
 
     private suspend fun TestProxy.sweep(policy: ThumbnailCachePolicy, emitter: FileContentSyncEmitter? = null) {
         val db = if (unknownWriteTimes) NoWriteTimes(fileDatabase) else fileDatabase
-        executionContext.evictThumbnailCache(
+        sessionContext.evictThumbnailCache(
             fileDatabase = db,
             deviceId = deviceId,
             syncBlockEmitterHolder = emitter?.let { SyncBlockEmitterHolder().apply { fileContentEmitter = it } },
@@ -151,7 +151,7 @@ class ThumbnailCacheWebPolicyTest {
         fileDatabase.fileSize(FileBytesPropertyWriter.thumbnailPath(contentId, GetStoredThumbnail.CLASS_XLARGE))
 
     private suspend fun TestProxy.uploadWithThumbnails(name: String, readStampMs: Long?): String {
-        executionContext.executeAsync<Data>(
+        sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf<String, Data>(
@@ -161,8 +161,8 @@ class ThumbnailCacheWebPolicyTest {
             ),
         )
         val dataId = DataId.StringDataId.create(context = tContext, type = File.ID, keyValue = "/$name")
-        val row = assertNotNull(executionContext.database.getData(dataId))
-        val contentId = assertNotNull((executionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get())
+        val row = assertNotNull(sessionContext.database.getData(dataId))
+        val contentId = assertNotNull((sessionContext.resolveProperty(row, propertyRef(File.ContentId.id)) as? TString)?.get())
         fileDatabase.writeRawByteArray(FileBytesPropertyWriter.thumbnailPath(contentId, GetStoredThumbnail.CLASS_XLARGE), ByteArray(300))
         for (small in listOf(GetStoredThumbnail.CLASS_LIST, GetStoredThumbnail.CLASS_LARGE)) {
             fileDatabase.writeRawByteArray(FileBytesPropertyWriter.thumbnailPath(contentId, small), ByteArray(50))
@@ -177,7 +177,7 @@ class ThumbnailCacheWebPolicyTest {
     }
 
     private fun <T> TestProxy.writeSetting(preference: Preference<T>, value: T) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<DeviceSetting>(
                 context = tContext,
                 composite = DeviceSetting.create(

@@ -1,7 +1,7 @@
 package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -14,7 +14,7 @@ internal class GetUnlockStatusImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -22,7 +22,7 @@ internal class GetUnlockStatusImplementation(
     ): T {
         val status = syncManager.getUnlockStatus()
         return UnlockStatus.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             isSetUp = status.isSetUp,
             isLocked = status.isLocked,
             hasPassphrase = status.hasPassphrase,

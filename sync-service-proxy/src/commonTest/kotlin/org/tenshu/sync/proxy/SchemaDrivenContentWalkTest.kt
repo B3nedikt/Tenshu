@@ -5,7 +5,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createSyntheticTestRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.db.DbEntryMapper
@@ -45,7 +45,7 @@ class SchemaDrivenContentWalkTest {
      */
     private fun TestProxy.saveFile(path: String, contentId: String? = "cid-$path") {
         val composite = org.tenshu.core.file.File.create(tContext, path)
-        executionContext.saveData(
+        sessionContext.saveData(
             if (contentId == null) composite
             else Entity.create<org.tenshu.core.file.File>(context = tContext, composite = composite) {
                 set(org.tenshu.core.file.File.ContentId, contentId)
@@ -88,14 +88,14 @@ class SchemaDrivenContentWalkTest {
     private class StubWriter(private val contentIdFor: (String) -> String?) : ExternalPropertyWriter {
         override fun supports(propertyId: String) = true
         override fun write(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: DataId,
             propertyId: String,
             value: Data,
         ) = Unit
 
         override fun resolveContentId(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String? = contentIdFor(propertyId)
@@ -124,15 +124,15 @@ class SchemaDrivenContentWalkTest {
         store: ObjectStore,
         fallback: (suspend () -> DeclarableContent.Result)? = null,
     ): SchemaDrivenContentWalk {
-        val registry = proxy.executionContext.schemaProvider as SchemaRegistry
+        val registry = proxy.sessionContext.schemaProvider as SchemaRegistry
         return SchemaDrivenContentWalk(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             objectStore = store,
             mapper = DbEntryMapper(
                 proxy.tContext,
                 registry,
                 registry,
-                proxy.executionContext.traitResolver,
+                proxy.sessionContext.traitResolver,
             ),
             fallback = fallback,
         )
@@ -218,7 +218,7 @@ class SchemaDrivenContentWalkTest {
         val store = InMemoryObjectStore()
         val proxy = declaringProxy(store, StubWriter { propertyId -> "cid-" + propertyId })
         proxy.saveFile("/photo.jpg")
-        proxy.executionContext.saveData(
+        proxy.sessionContext.saveData(
             Entity.create<org.tenshu.core.health.Workout>(
                 context = proxy.tContext,
                 composite = org.tenshu.core.health.Workout.create(
@@ -436,11 +436,11 @@ class SchemaDrivenContentWalkTest {
         val proxy = declaringProxy(store, StubWriter { "port-answer" })
         proxy.saveFile("/photo.jpg")
 
-        val registry = proxy.executionContext.schemaProvider as SchemaRegistry
+        val registry = proxy.sessionContext.schemaProvider as SchemaRegistry
         val result = SchemaDrivenContentWalk(
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             objectStore = store,
-            mapper = DbEntryMapper(proxy.tContext, registry, registry, proxy.executionContext.traitResolver),
+            mapper = DbEntryMapper(proxy.tContext, registry, registry, proxy.sessionContext.traitResolver),
             fallback = null,
             edgesOf = { error("the declaration could not be read for this row") },
         ).enumerate()

@@ -2,7 +2,7 @@ package org.tenshu.file.proxy
 
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.preference.DeviceSetting
@@ -17,7 +17,7 @@ import org.tenshu.preference.Setting
  */
 
 /** Replace the `(deviceId, preferenceId)` row's value. */
-internal suspend fun ExecutionContext.writeDeviceSettingValue(
+internal suspend fun SessionContext.writeDeviceSettingValue(
     deviceId: String,
     preferenceId: String,
     value: Data,
@@ -39,7 +39,7 @@ internal suspend fun ExecutionContext.writeDeviceSettingValue(
  * one is typed to the sync-rule reader's own adapters, and sharing would mean a module for two
  * eight-line reads.
  */
-internal fun ExecutionContext.readDeviceSettingData(deviceId: String, preferenceId: String): Data? {
+internal fun SessionContext.readDeviceSettingData(deviceId: String, preferenceId: String): Data? {
     val dataId = DataId.StringDataId.create(
         context = context,
         type = DeviceSetting.ID,

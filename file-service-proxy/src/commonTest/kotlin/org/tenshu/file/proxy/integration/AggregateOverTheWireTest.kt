@@ -67,7 +67,7 @@ class AggregateOverTheWireTest {
     private suspend fun seeded(): Seeded {
         val clock = FakeClock(initial = 1_000L)
         val proxy = createFileProxy(clock = clock)
-        val local = LocalTaskExecutor(proxy.executionContext)
+        val local = LocalTaskExecutor(proxy.sessionContext)
         val seeding: FileService = TenshuEnvironment(
             taskExecutor = local,
             schemaRegistry = proxy.schemaRegistry,

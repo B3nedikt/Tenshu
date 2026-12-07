@@ -47,7 +47,7 @@ class TripMergeTest {
         val mergerRegistry = SemanticMergerRegistry().apply { register(TripMerger()) }
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             mergerRegistry = mergerRegistry,
@@ -75,9 +75,9 @@ class TripMergeTest {
         processor.processSyncBlock(block)
 
         // The merged trip carries the UNION of both devices' members.
-        val dataId = testProxy.executionContext.getDataId(localTrip)!!
+        val dataId = testProxy.sessionContext.getDataId(localTrip)!!
         val finalTrip = testProxy.database.getData(dataId) as Trip
-        val members = testProxy.executionContext.resolveListField(finalTrip, Trip.Fields.MEMBERSHIP)
+        val members = testProxy.sessionContext.resolveListField(finalTrip, Trip.Fields.MEMBERSHIP)
             .filterIsInstance<TripMember>()
             .map { it.momentId.get() }
             .toSet()

@@ -44,7 +44,7 @@ class StreamResubscribeIntegrationTest {
     @Test
     fun resubscribe_keepsALiveFlowWorking_andStillDeliversLaterWrites() = runTest(timeout = TIMEOUT) {
         val proxy = proxy(backgroundScope)
-        proxy.executionContext.put("alpha", 1)
+        proxy.sessionContext.put("alpha", 1)
 
         val seen = subscribe(proxy.client, backgroundScope)
         awaitNames(seen, setOf("alpha"))
@@ -57,7 +57,7 @@ class StreamResubscribeIntegrationTest {
         // detached the listener would look identical until the next write never arrived.
         awaitNames(seen, setOf("alpha"))
 
-        proxy.executionContext.put("beta", 2)
+        proxy.sessionContext.put("beta", 2)
         awaitNames(seen, setOf("alpha", "beta"))
     }
 
@@ -91,10 +91,10 @@ class StreamResubscribeIntegrationTest {
         schemaRegistryFactory = { tContextProvider ->
             createDefaultSchemaRegistry(tContextProvider, extraConfigs = listOf(syntheticServiceModule))
         },
-        initialization = { initSyntheticService() },
+        processInitialization = { initSyntheticService() },
     )
 
-    private fun ExecutionContext.put(name: String, value: Long) =
+    private fun SessionContext.put(name: String, value: Long) =
         saveData(SyntheticTestData.Factory.create(context, name, value))
 
     private fun subscribe(client: TenshuClient, scope: CoroutineScope): MutableStateFlow<Set<String>> {

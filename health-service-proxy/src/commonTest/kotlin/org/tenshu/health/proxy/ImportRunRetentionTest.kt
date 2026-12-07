@@ -32,12 +32,12 @@ class ImportRunRetentionTest {
         startedAt: Long,
         kind: String = HealthSource.KIND_HEALTH_CONNECT,
         deviceId: String = DEVICE,
-    ): Data? = executionContext.executeAsync(
+    ): Data? = sessionContext.executeAsync(
         operationId = RecordImportRun.ID,
         caller = null,
         params = mapOf(
             RecordImportRun.Params.RUN to HealthImportRun.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 deviceId = deviceId,
                 kind = kind,
                 startedAt = startedAt,
@@ -53,14 +53,14 @@ class ImportRunRetentionTest {
     private fun TestProxy.runs(): List<HealthImportRun> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 type = TList.ID,
                 relationId = HealthService.Relations.IMPORT_RUNS
             ),
             isEntity = false,
             elementSchemaId = HealthImportRun.ID
         )
-        return executionContext.getArrayData(ref)?.toList()?.filterIsInstance<HealthImportRun>()
+        return sessionContext.getArrayData(ref)?.toList()?.filterIsInstance<HealthImportRun>()
             ?: emptyList()
     }
 

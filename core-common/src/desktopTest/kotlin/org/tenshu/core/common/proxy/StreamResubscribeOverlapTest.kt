@@ -107,9 +107,9 @@ class StreamResubscribeOverlapTest {
                 schemaRegistryFactory = { tContextProvider ->
                     createDefaultSchemaRegistry(tContextProvider, extraConfigs = listOf(syntheticServiceModule))
                 },
-                initialization = { initSyntheticService() },
+                processInitialization = { initSyntheticService() },
             )
-            val context = proxy.executionContext
+            val context = proxy.sessionContext
             context.saveData(SyntheticTestData.Factory.create(context.context, "alpha", 1))
 
             // The outgoing collector: subscribed, then cleared — its end is held at the proxy.
@@ -383,7 +383,7 @@ class StreamResubscribeOverlapTest {
 
         fun wrapping(real: SyncOperationImplementation) = object : SyncOperationImplementation {
             override fun <T : Data?> execute(
-                executionContext: ExecutionContext,
+                sessionContext: SessionContext,
                 operationContext: OperationContext?,
                 implementationFactory: OperationImplementationFactory,
                 caller: Any?,
@@ -394,7 +394,7 @@ class StreamResubscribeOverlapTest {
                     entered.countDown()
                     gate.await(WAIT_MS, TimeUnit.MILLISECONDS)
                 }
-                return real.execute(executionContext, operationContext, implementationFactory, caller, params)
+                return real.execute(sessionContext, operationContext, implementationFactory, caller, params)
             }
         }
     }

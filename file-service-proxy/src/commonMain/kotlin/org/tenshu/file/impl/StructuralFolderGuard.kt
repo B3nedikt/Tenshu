@@ -2,7 +2,7 @@ package org.tenshu.file.impl
 
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.file.isStructuralFolderPath
 
 /**
@@ -12,7 +12,7 @@ import org.tenshu.core.file.isStructuralFolderPath
  * Called before the op's first mutation, so a refusal leaves no row changed and no tombstone emitted.
  * The ops are the guard for every caller; a client is never trusted to withhold the path.
  */
-internal fun ExecutionContext.refuseStructuralFolder(parameter: String, path: String) {
+internal fun SessionContext.refuseStructuralFolder(parameter: String, path: String) {
     if (!isStructuralFolderPath(path)) return
     throw TenshuException(
         InvalidParameter.create(

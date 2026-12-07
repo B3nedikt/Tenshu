@@ -8,7 +8,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
 import org.tenshu.core.number.TInteger
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -33,7 +33,7 @@ internal class AndroidFileUploadImplementation(
 ) : AsyncOperationImplementation {
 
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -48,7 +48,7 @@ internal class AndroidFileUploadImplementation(
             (params?.get(UploadSourceFile.Params.SOURCE_MODIFIED_AT) as? TInteger)?.get()
 
         val result = uploadFile(
-            executionContext = executionContext,
+            sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
             contentUri = uri.get(),
@@ -64,7 +64,7 @@ internal class AndroidFileUploadImplementation(
     // suspend: the shared core now chunks + content-plane-PUTs file
     // bytes (docs/adr/0017-file-content-two-plane-channel.md P1), which is network IO.
     private suspend fun uploadFile(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         parentPath: String,
         fileName: String,
         contentUri: String,
@@ -76,7 +76,7 @@ internal class AndroidFileUploadImplementation(
         // unscoped lookup could pick up a descriptor a *different* client had planted under
         // the same uri. The sender's identity is attested (uid → package), so this binds the
         // bytes we upload to the client that actually sent them.
-        val clientId = executionContext.clientId
+        val clientId = sessionContext.clientId
             ?: error("Upload has no client identity — refusing to read a descriptor for $contentUri")
         val parcelFileDescriptor = fileDescriptorCache.getFrom(clientId, contentUri)
             ?: error("File descriptor not found for $contentUri")
@@ -105,7 +105,7 @@ internal class AndroidFileUploadImplementation(
             storageCapacityHolder,
             motionThumbnailRenderer = motionThumbnailRenderer,
         ).uploadFile(
-            executionContext,
+            sessionContext,
             parentPath,
             fileName,
             fileBytes,

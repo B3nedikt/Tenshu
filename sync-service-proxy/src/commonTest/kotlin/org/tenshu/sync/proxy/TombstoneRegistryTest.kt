@@ -68,7 +68,7 @@ class TombstoneRegistryTest {
 
     @Test
     fun recordAndLookup() {
-        val registry = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val registry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         val block = makeBlock(idHash = "hash-1", physicalTime = 100L)
         registry.record(block)
 
@@ -79,13 +79,13 @@ class TombstoneRegistryTest {
 
     @Test
     fun lookup_unknownHash_returnsNull() {
-        val registry = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val registry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         assertNull(registry.tombstoneHlcFor("never-seen"))
     }
 
     @Test
     fun record_keepsHighestHlc() {
-        val registry = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val registry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         registry.record(makeBlock(idHash = "h", physicalTime = 100L))
         registry.record(makeBlock(idHash = "h", physicalTime = 200L))
         // Older HLC arriving after a newer one should not regress the registry.
@@ -96,11 +96,11 @@ class TombstoneRegistryTest {
 
     @Test
     fun persistsAcrossRestart() {
-        val first = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val first = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         first.record(makeBlock(idHash = "persist-me", physicalTime = 42L))
 
         // "Restart": fresh registry against the same Database should rehydrate.
-        val second = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val second = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         val hlc = second.tombstoneHlcFor("persist-me")
 
         assertNotNull(hlc, "Tombstone should survive a registry restart against the same DB")
@@ -109,7 +109,7 @@ class TombstoneRegistryTest {
 
     @Test
     fun tombstoneCountForType_tracksDistinctEntities() {
-        val registry = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val registry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         // Two distinct Device-typed tombstones — counts as 2 for "device".
         registry.record(makeBlock("d1", 100L, type = "device"))
         registry.record(makeBlock("d2", 110L, type = "device"))
@@ -126,29 +126,29 @@ class TombstoneRegistryTest {
 
     @Test
     fun tombstoneCountForType_persistsAcrossRestart() {
-        val first = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val first = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         first.record(makeBlock("d1", 100L, type = "device"))
         first.record(makeBlock("d2", 110L, type = "device"))
 
         // Fresh registry rebuilds counts from the persisted store on init — load-bearing
         // because `SyncManager.currentRealmEpoch` is read before any new tombstones flow
         // in after restart.
-        val second = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val second = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         assertEquals(2, second.tombstoneCountForType("device"))
     }
 
     @Test
     fun resolveDataId_populatedBySaveSideEffect() {
-        val registry = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val registry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
 
         val data = Entity.create<SyntheticTestData>(
             context = testProxy.tContext,
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "alpha", 1L),
             properties = emptyMap()
         )
-        testProxy.executionContext.saveData(data)
+        testProxy.sessionContext.saveData(data)
 
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         val resolved = registry.resolveDataId(dataId.getDataIdHash().toString())
 
         assertNotNull(resolved, "DataObserver should populate the side-cache on save")
@@ -158,20 +158,20 @@ class TombstoneRegistryTest {
     @Test
     fun resolveDataId_persistsAcrossRestart() {
         // An entity's metadata syncs in (its create is applied) in one session...
-        val first = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val first = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         val data = Entity.create<SyntheticTestData>(
             context = testProxy.tContext,
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "beta", 2L),
             properties = emptyMap()
         )
-        testProxy.executionContext.saveData(data)
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        testProxy.sessionContext.saveData(data)
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         val idHash = dataId.getDataIdHash().toString()
 
         // "Restart": a fresh registry starts with an empty in-memory map. Before the fix the
         // mapping was lost here and resolveDataId returned null, so on-demand file-content
         // (FileContentManifestApplier) could never resolve the target and silently no-op'd.
-        val second = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val second = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         val resolved = second.resolveDataId(idHash)
 
         assertNotNull(
@@ -192,10 +192,10 @@ class TombstoneRegistryTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "delta", 4L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         val idHash = dataId.getDataIdHash().toString()
 
-        val registry = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val registry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         assertNull(
             registry.resolveDataId(idHash),
             "precondition: no mapping until something writes it"
@@ -216,15 +216,15 @@ class TombstoneRegistryTest {
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "epsilon", 5L),
             properties = emptyMap()
         )
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         val idHash = dataId.getDataIdHash().toString()
 
-        TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming).rememberDataId(dataId)
+        TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming).rememberDataId(dataId)
 
         // "Restart": a fresh registry starts with an empty in-memory map; the durable record
         // rememberDataId wrote must still resolve the mapping — so a hydrated entity healed
         // on one open stays healed across the next launch.
-        val second = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val second = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         val resolved = second.resolveDataId(idHash)
 
         assertNotNull(resolved, "rememberDataId must persist the mapping across restart")
@@ -233,20 +233,20 @@ class TombstoneRegistryTest {
 
     @Test
     fun resolveDataId_afterDelete_returnsNull() {
-        val registry = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val registry = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         val data = Entity.create<SyntheticTestData>(
             context = testProxy.tContext,
             composite = SyntheticTestData.Factory.create(testProxy.tContext, "gamma", 3L),
             properties = emptyMap()
         )
-        testProxy.executionContext.saveData(data)
-        val dataId = testProxy.executionContext.getDataId(data)!!
+        testProxy.sessionContext.saveData(data)
+        val dataId = testProxy.sessionContext.getDataId(data)!!
         val idHash = dataId.getDataIdHash().toString()
 
-        testProxy.executionContext.deleteData(dataId)
+        testProxy.sessionContext.deleteData(dataId)
 
         // Durable record is removed on delete — a fresh registry must not resurrect the mapping.
-        val second = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val second = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         assertNull(second.resolveDataId(idHash))
     }
 
@@ -259,11 +259,11 @@ class TombstoneRegistryTest {
         // real iPhone 2026-08-04: 10,523 members => 6,316 ms, ~96% of a 6.5 s launch, and growing
         // with the tombstone population. The registry's read is a point lookup, so the population
         // never had to be resident at all.
-        val seeding = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val seeding = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         repeat(200) { seeding.record(makeBlock(idHash = "e$it", physicalTime = 100L + it)) }
 
         store.reads = 0
-        TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming) // "restart"
+        TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming) // "restart"
 
         assertEquals(
             0, store.reads,
@@ -276,10 +276,10 @@ class TombstoneRegistryTest {
     fun aLookupStillCostsOneReadAndCachesIt() {
         // The other half: startup does no work because the cost moved to the point lookup, which
         // must stay O(1) — and must not re-read what it already resolved.
-        val seeding = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val seeding = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         repeat(50) { seeding.record(makeBlock(idHash = "e$it", physicalTime = 100L + it)) }
 
-        val restarted = TombstoneRegistry(testProxy.executionContext, wireIdFor = localTestNaming)
+        val restarted = TombstoneRegistry(testProxy.sessionContext, wireIdFor = localTestNaming)
         store.reads = 0
         assertNotNull(restarted.tombstoneHlcFor("e7"), "the tombstone survives the restart")
         val first = store.reads

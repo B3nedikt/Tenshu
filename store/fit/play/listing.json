@@ -5,7 +5,13 @@
   "taglines": {"de-DE": "Training und Gesundheit, privat"},
   "featureScreens": ["android/phone/en/01-home", "android/phone/en/03-workout"],
   "screenshots": {
-    "local": "build/store/play-captures/fit"
+    "manifest": [
+      "android/phone/en/01-home",
+      "android/phone/en/02-history",
+      "android/phone/en/03-workout",
+      "android/phone/en/05-browse",
+      "android/phone/en/06-sleep"
+    ]
   },
   "localeScreenshots": {"de-DE": {"manifest": ["android/phone/de/01-home", "android/phone/de/02-history", "android/phone/de/03-workout", "android/phone/de/05-browse", "android/phone/de/06-sleep"]}}
 }

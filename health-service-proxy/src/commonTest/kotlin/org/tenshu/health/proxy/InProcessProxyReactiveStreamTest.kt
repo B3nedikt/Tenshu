@@ -60,7 +60,7 @@ class InProcessProxyReactiveStreamTest {
                         extraConfigs = listOf(healthServiceCommonModule, healthServiceClientModule),
                     )
                 },
-                initialization = { initHealthService() },
+                processInitialization = { initHealthService() },
             )
             val client = proxy.client
 

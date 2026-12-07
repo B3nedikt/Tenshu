@@ -73,7 +73,7 @@ class MemberSerializationTest {
             joinedAt = 0L,
         )
         val entity = Entity.create<Member>(context = proxy.tContext, composite = member)
-        val dataId = proxy.executionContext.getDataId(entity)
+        val dataId = proxy.sessionContext.getDataId(entity)
         assertTrue(dataId is DataId.StringDataId)
         assertEquals(Member.ID, dataId.type.get())
         // The realm-prefixed key routes the row into the shared realm (SharedFile precedent).

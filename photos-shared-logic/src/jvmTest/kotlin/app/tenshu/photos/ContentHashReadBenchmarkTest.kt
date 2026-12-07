@@ -83,7 +83,7 @@ class ContentHashReadBenchmarkTest {
             objectStore = openSqliteObjectStore(createTempDirectory("content-bench").resolve("objects.db").toString(), scope),
             lock = ReentrantLockDatabaseLock(),
             implementationFactoryOverride = { id, p -> fileServiceProxyImplementationFactory(id, p.fileDatabase) },
-        ).also { it.executionContext.initFileService() }
+        ).also { it.sessionContext.initFileService() }
         val replies = ReplySizes.measure(proxy)
         val client = DefaultTenshuClient(
             TenshuEnvironment(

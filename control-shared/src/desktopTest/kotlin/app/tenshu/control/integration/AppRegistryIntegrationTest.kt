@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * `TenshuAppRegistry` over the real in-process SDK chain (Track A A1): the
+ * `TenshuAppRegistry` over the real in-process SDK chain (`control-app-registration.md`): the
  * registry reads `AppRegistration` / `AppGrant` from `AppService`'s synced
  * relations, joins them with the bundled Drive manifest, and routes grant /
  * uninstall writes back through the operations. Complements the proxy-level

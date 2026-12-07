@@ -1,14 +1,21 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package org.tenshu.sdk.ios
 
 import app.tenshu.control.di.OwnedTextIndex
 import app.tenshu.control.di.PassThrottle
+import app.tenshu.control.di.PLATFORM_OCR_TEXT_EXTRACTORS
 import app.tenshu.control.di.PLATFORM_TEXT_EXTRACTORS
 import app.tenshu.control.di.ownedTextIndexModule
 import kotlinx.coroutines.runBlocking
 import org.koin.core.Koin
 import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
+import org.tenshu.file.proxy.OcrPiece
 import org.tenshu.file.proxy.TextExtractor
+import org.tenshu.file.proxy.ios.IosPageOcr
+import org.tenshu.file.proxy.ios.VisionTextRecognition
+import platform.CoreGraphics.CGImageRef
 import org.tenshu.inference.proxy.DocumentPassStart
 import org.tenshu.inference.proxy.ExtractorStamp
 import org.tenshu.inference.proxy.InferenceStoreGate
@@ -33,7 +40,7 @@ class DriveOwnedTextIndexTest {
 
     private class Device(var owner: String? = "owner-a", var epoch: Long = 1, var excluded: Boolean = true)
 
-    private fun graph(root: String, device: Device): Koin = koinApplication {
+    private fun graph(root: String, device: Device, pageOcr: IosPageOcr? = null): Koin = koinApplication {
         modules(
             ownedTextIndexModule(
                 root = root,
@@ -43,6 +50,7 @@ class DriveOwnedTextIndexTest {
                 foreground = { true },
                 runtimeServes = { true },
                 cancelPass = {},
+                pageOcr = { pageOcr },
             ),
         )
     }.koin
@@ -71,6 +79,25 @@ class DriveOwnedTextIndexTest {
     fun itReadsPdfs() {
         val koin = graph(root(), Device())
         assertTrue(koin.get<List<TextExtractor>>(named(PLATFORM_TEXT_EXTRACTORS)).any { it.handles("invoice.pdf") })
+    }
+
+    /**
+     * §23: with an engine, scans and images have readers in the OCR set, the engine's id in each
+     * stamp; without one the set is empty, which is what keeps `TEXT_IN_IMAGES` from being offered.
+     */
+    @Test
+    fun scansAndImages_haveReadersOnlyWithAnEngine() {
+        val engine = object : IosPageOcr {
+            override val id = "fake1"
+            override fun read(image: CGImageRef): List<OcrPiece> = emptyList()
+        }
+        val readers = graph(root(), Device(), pageOcr = engine).get<List<TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS))
+        for (name in listOf("scan.pdf", "receipt.jpg", "screenshot.PNG", "photo.heic")) assertTrue(readers.any { it.handles(name) }, name)
+        assertTrue(readers.all { "fake1" in it.id }, readers.map { it.id }.toString())
+
+        assertEquals(emptyList(), graph(root(), Device()).get<List<TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)))
+        // ⚠ The production default: this simulator's Vision runs the pinned revision.
+        assertTrue(VisionTextRecognition.isAvailable)
     }
 
     /** ⚠⚠ The words of one realm's documents are never answered in the next one. */

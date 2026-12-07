@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TenshuException
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -44,7 +44,7 @@ internal class ScheduleImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -56,11 +56,11 @@ internal class ScheduleImplementation(
         val retryPolicy: RetryPolicy = params.read(Schedule.Params.RETRY_POLICY)
         val dedupKey: TString = params.read(Schedule.Params.DEDUP_KEY)
 
-        val schema = executionContext.schemaProvider.getSchema(opId.get()) as? OperationSchema
+        val schema = sessionContext.schemaProvider.getSchema(opId.get()) as? OperationSchema
         if (schema == null || !schema.isHeadlessSafe()) {
             throw TenshuException(
                 GenericError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Operation '${opId.get()}' is not HeadlessSafe; refusing " +
                         "to schedule (core-background-processing.md §6.4 fail-closed)."
                 )
@@ -68,7 +68,7 @@ internal class ScheduleImplementation(
         }
 
         val item = ScheduleItem.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             dedupKey = dedupKey.get(),
             opId = opId.get(),
             scheduleSpec = scheduleSpec,
@@ -76,12 +76,12 @@ internal class ScheduleImplementation(
             retryPolicy = retryPolicy
         )
 
-        val ref = scheduledItemsRef(executionContext)
-        executionContext.database.transaction {
+        val ref = scheduledItemsRef(sessionContext)
+        sessionContext.database.transaction {
             // ⚠⚠ Bump BEFORE the row write (see [ScheduleRunState]): a run of this key that is in
             // flight must stand down rather than overwrite this registration through their shared id.
             runState.bump(dedupKey.get())
-            writeScheduleItem(executionContext, ref, item)
+            writeScheduleItem(sessionContext, ref, item)
         }
 
         // Hand the OS scheduler the same item (advisory; desktop/test wirings pass
@@ -100,10 +100,10 @@ internal class ScheduleImplementation(
             // So the registration is undone and the failure is the caller's to report.
             // ⚠ An item the loop still drives keeps its row: there the loop is a real driver and the
             // OS hand-off only buys app-closed wakes, as before.
-            if (scheduler.ownsDispatch(item, punctual = schema.isPunctual())) withdraw(executionContext, ref, dedupKey.get(), scheduler)
+            if (scheduler.ownsDispatch(item, punctual = schema.isPunctual())) withdraw(sessionContext, ref, dedupKey.get(), scheduler)
             throw TenshuException(
                 GenericError.create(
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     message = "Operation '${opId.get()}' could not be handed to the platform " +
                         "scheduler (key '${dedupKey.get()}'): $e",
                 )
@@ -115,15 +115,15 @@ internal class ScheduleImplementation(
 
     /** Removes [dedupKey]'s row and any OS work under it, as `CancelScheduled` does. */
     private fun withdraw(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         ref: org.tenshu.core.common.proxy.ArrayDatabaseReference,
         dedupKey: String,
         scheduler: PlatformScheduler,
     ) {
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             runState.bump(dedupKey)
-            scheduleItemFor(executionContext, ref, dedupKey)?.let { existing ->
-                executionContext.database.removeFromArray(ref, executionContext.getDataId(existing)!!)
+            scheduleItemFor(sessionContext, ref, dedupKey)?.let { existing ->
+                sessionContext.database.removeFromArray(ref, sessionContext.getDataId(existing)!!)
             }
         }
         runCatching { scheduler.cancel(dedupKey) }

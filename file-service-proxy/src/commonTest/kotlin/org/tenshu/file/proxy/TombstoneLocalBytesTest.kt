@@ -19,7 +19,7 @@ import kotlin.test.assertNull
  * **Does a delete that arrives from another device free this device's disk?**
  *
  * `SyncProcessor.processDeleteBlock` applies an ingested tombstone as exactly one store call —
- * `executionContext.deleteData(dataId, origin = WriteOrigin.SYNC_INGEST)` — so driving that call is
+ * `sessionContext.deleteData(dataId, origin = WriteOrigin.SYNC_INGEST)` — so driving that call is
  * driving the peer's whole ingest path, observer fanout included. That is what these tests do; no
  * sync stack is needed to answer the question, and mocking one would only move the answer.
  *
@@ -38,11 +38,11 @@ class TombstoneLocalBytesTest {
             context = proxy.tContext,
             composite = File.create(proxy.tContext, "/photo.jpg"),
         )
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
         proxy.fileDatabase.writeRawByteArray("/photo.jpg", bytes)
         assertEquals(4096L, proxy.fileDatabase.fileSize("/photo.jpg"))
 
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = DeleteFile.ID,
             caller = null,
             params = mapOf(DeleteFile.Params.PATH to "/photo.jpg".toTString()),
@@ -64,7 +64,7 @@ class TombstoneLocalBytesTest {
             context = proxy.tContext,
             composite = File.create(proxy.tContext, "/photo.jpg"),
         )
-        proxy.executionContext.saveData(entity)
+        proxy.sessionContext.saveData(entity)
         proxy.fileDatabase.writeRawByteArray("/photo.jpg", bytes)
 
         val dataId = DataId.StringDataId.create(
@@ -73,10 +73,10 @@ class TombstoneLocalBytesTest {
             keyValue = "/photo.jpg",
         )
         // Byte-for-byte what SyncProcessor.processDeleteBlock does on the receiving device.
-        proxy.executionContext.deleteData(dataId, origin = WriteOrigin.SYNC_INGEST)
+        proxy.sessionContext.deleteData(dataId, origin = WriteOrigin.SYNC_INGEST)
 
         assertNull(
-            proxy.executionContext.database.getData(dataId),
+            proxy.sessionContext.database.getData(dataId),
             "precondition: the row is gone, so the tombstone did apply",
         )
         assertNotNull(
@@ -94,7 +94,7 @@ class TombstoneLocalBytesTest {
     @Test
     fun anIngestedTombstoneForAFolder_doesFreeItsChildrensBytes() = runTest {
         val proxy = createFileProxy()
-        proxy.executionContext.executeAsync<Data>(
+        proxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/album".toTString()),
@@ -103,7 +103,7 @@ class TombstoneLocalBytesTest {
             context = proxy.tContext,
             composite = File.create(proxy.tContext, "/album/photo.jpg"),
         )
-        proxy.executionContext.saveData(child)
+        proxy.sessionContext.saveData(child)
         proxy.fileDatabase.writeRawByteArray("/album/photo.jpg", bytes)
 
         val childId = DataId.StringDataId.create(
@@ -116,14 +116,14 @@ class TombstoneLocalBytesTest {
             type = File.ID,
             keyValue = "/album",
         )
-        proxy.executionContext.deleteData(folderId, origin = WriteOrigin.SYNC_INGEST)
+        proxy.sessionContext.deleteData(folderId, origin = WriteOrigin.SYNC_INGEST)
 
         // ⚠ Assert the FIXTURE before the subject. `ParentFilesRelationMaintainer` derives
         // membership from the save, and if it had not, the reaper would have seen no children at
         // all — so this test would report "the cascade is broken", a product bug that is not there.
         // The child's ROW going is the proof that the cascade actually traversed a real link.
         assertNull(
-            proxy.executionContext.database.getData(childId),
+            proxy.sessionContext.database.getData(childId),
             "precondition: the cascade must have reached the child at all",
         )
         assertNull(

@@ -56,11 +56,13 @@ fun SettingsScreen(
     onBackgroundIngestClick: () -> Unit = {},
     onRecoverySetupClick: () -> Unit,
     onForgetDeviceClick: () -> Unit,
-    onUnlockClick: () -> Unit,
+    /** `null` hides the entry: a build without app unlock (Windows, [unlockSettingsShown]). */
+    onUnlockClick: (() -> Unit)?,
     onErrorsClick: () -> Unit = {},
     onOfflineMapsClick: () -> Unit = {},
     onModelsClick: () -> Unit = {},
-    onAdvancedClick: () -> Unit = {},
+    /** `null` hides the entry; its only page today is Security, the app lock. */
+    onAdvancedClick: (() -> Unit)? = {},
     onLicencesClick: () -> Unit = {},
 ) {
     SettingsScreenContent(
@@ -86,11 +88,13 @@ fun SettingsScreenContent(
     onBackgroundIngestClick: () -> Unit = {},
     onRecoverySetupClick: () -> Unit,
     onForgetDeviceClick: () -> Unit,
-    onUnlockClick: () -> Unit,
+    /** `null` hides the entry: a build without app unlock (Windows, [unlockSettingsShown]). */
+    onUnlockClick: (() -> Unit)?,
     onErrorsClick: () -> Unit = {},
     onOfflineMapsClick: () -> Unit = {},
     onModelsClick: () -> Unit = {},
-    onAdvancedClick: () -> Unit = {},
+    /** `null` hides the entry; its only page today is Security, the app lock. */
+    onAdvancedClick: (() -> Unit)? = {},
     onLicencesClick: () -> Unit = {},
 ) {
     Scaffold(
@@ -128,14 +132,16 @@ fun SettingsScreenContent(
                     leadingContent = { Icon(Icons.Default.Cloud, contentDescription = null) },
                     onClick = onBackgroundIngestClick
                 )
-                AppListItem(
-                    headline = stringResource(Res.string.settings_unlock_headline),
-                    supportingText = stringResource(Res.string.settings_unlock_support),
-                    leadingContent = {
-                        Icon(Icons.Default.Fingerprint, contentDescription = null)
-                    },
-                    onClick = onUnlockClick
-                )
+                if (onUnlockClick != null) {
+                    AppListItem(
+                        headline = stringResource(Res.string.settings_unlock_headline),
+                        supportingText = stringResource(Res.string.settings_unlock_support),
+                        leadingContent = {
+                            Icon(Icons.Default.Fingerprint, contentDescription = null)
+                        },
+                        onClick = onUnlockClick
+                    )
+                }
                 // Direct shortcut into the §7.4 phrase-capture flow per the
                 // onboarding-low-friction redesign. The full sync dashboard
                 // also surfaces the phrase under "Synchronization & Devices",
@@ -187,12 +193,14 @@ fun SettingsScreenContent(
                 )
                 // Settings → Advanced (control-keep-device-unlocked.md §4.4): expert
                 // settings hub — the soft app-lock lives under Advanced → Security.
-                AppListItem(
-                    headline = stringResource(Res.string.settings_advanced_headline),
-                    supportingText = stringResource(Res.string.settings_advanced_support),
-                    leadingContent = { Icon(Icons.Default.Tune, contentDescription = null) },
-                    onClick = onAdvancedClick,
-                )
+                if (onAdvancedClick != null) {
+                    AppListItem(
+                        headline = stringResource(Res.string.settings_advanced_headline),
+                        supportingText = stringResource(Res.string.settings_advanced_support),
+                        leadingContent = { Icon(Icons.Default.Tune, contentDescription = null) },
+                        onClick = onAdvancedClick,
+                    )
+                }
                 // Per-platform entries: the menu-bar agent on desktop (slice 1E), "Let other apps
                 // open your Drive files" on Android (cross-app-file-access.md D-D).
                 PlatformSettingsSection()

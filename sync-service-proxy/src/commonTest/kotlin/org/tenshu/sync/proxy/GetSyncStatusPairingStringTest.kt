@@ -40,9 +40,9 @@ class GetSyncStatusPairingStringTest {
     /** Run the GetSyncStatus op against [sm] and return the produced status. */
     private fun runGetSyncStatus(sm: SyncManagerImpl): SyncStatus {
         val status = GetSyncStatusImplementation(sm).execute<SyncStatus>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
-            implementationFactory = testProxy.executionContext.implementationFactory,
+            implementationFactory = testProxy.sessionContext.implementationFactory,
             caller = null,
             params = null,
         )

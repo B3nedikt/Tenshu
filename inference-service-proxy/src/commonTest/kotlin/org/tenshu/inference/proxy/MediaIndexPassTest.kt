@@ -3,7 +3,7 @@ package org.tenshu.inference.proxy
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.IndexingPaused
 import org.tenshu.inference.MediaIndexPass
@@ -61,7 +61,7 @@ class MediaIndexPassTest {
     )
 
     private fun <T> TestProxy.write(preference: Preference<T>, value: T, deviceId: String? = null) {
-        executionContext.saveData(
+        sessionContext.saveData(
             if (deviceId == null) {
                 Entity.create<RealmSetting>(
                     context = tContext,
@@ -91,7 +91,7 @@ class MediaIndexPassTest {
     }
 
     private suspend fun runPass(proxy: TestProxy) {
-        proxy.executionContext.executeAsync<org.tenshu.core.Data>(
+        proxy.sessionContext.executeAsync<org.tenshu.core.Data>(
             operationId = MediaIndexPass.ID,
             caller = null,
         )
@@ -109,8 +109,8 @@ class MediaIndexPassTest {
 
         // ⚠ The marker is what proves the pass ran over each file — it is written even when the
         // model has no opinion, which is what stops a re-read on every future pass.
-        assertTrue(p.executionContext.isCurrentForAnyStamp("/a.jpg"))
-        assertTrue(p.executionContext.isCurrentForAnyStamp("/b.jpg"))
+        assertTrue(p.sessionContext.isCurrentForAnyStamp("/a.jpg"))
+        assertTrue(p.sessionContext.isCurrentForAnyStamp("/b.jpg"))
     }
 
     /**
@@ -147,7 +147,7 @@ class MediaIndexPassTest {
         runPass(p)
 
         assertEquals(emptyList(), reads)
-        assertTrue(!p.executionContext.isCurrentForAnyStamp("/a.jpg"))
+        assertTrue(!p.sessionContext.isCurrentForAnyStamp("/a.jpg"))
     }
 
     /** ⚠ With no backend the pass is a counted no-op, not a failure — the honest state pre-model. */
@@ -176,7 +176,7 @@ class MediaIndexPassTest {
     fun aMissingScheduleOperationDoesNotEscapeAsAnUncaughtThrow() = runTest {
         // The assertion IS the absence of a throw: `runTest` fails on one, and the production
         // caller has no catch of its own.
-        proxy(media()).executionContext.registerMediaIndexSchedule()
+        proxy(media()).sessionContext.registerMediaIndexSchedule()
     }
 
     // --- Media pipeline P4: a deferred pass asks the scheduler to come back soon ---------------
@@ -229,5 +229,5 @@ class MediaIndexPassTest {
 }
 
 /** Did any model stamp mark [path] as indexed? — the marker `MediaIndexer` writes per file. */
-private fun ExecutionContext.isCurrentForAnyStamp(path: String): Boolean =
+private fun SessionContext.isCurrentForAnyStamp(path: String): Boolean =
     isCurrent(path, InferenceCapability.CONTENT_TAGGING, org.tenshu.inference.ModelProvenance("fake", 1))

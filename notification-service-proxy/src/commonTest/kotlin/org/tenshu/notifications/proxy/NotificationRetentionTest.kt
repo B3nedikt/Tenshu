@@ -53,12 +53,12 @@ class NotificationRetentionTest {
         save(proxy, "old", timestamp = 1 * day)
         save(proxy, "kept", timestamp = 35 * day)
         save(proxy, "newest", timestamp = 40 * day)
-        proxy.executionContext.saveData(dismissed(proxy, dismissedNotificationMarker("old")))
-        proxy.executionContext.saveData(dismissed(proxy, dismissedNotificationMarker("kept")))
-        proxy.executionContext.saveData(dismissed(proxy, "grant:someone"))
+        proxy.sessionContext.saveData(dismissed(proxy, dismissedNotificationMarker("old")))
+        proxy.sessionContext.saveData(dismissed(proxy, dismissedNotificationMarker("kept")))
+        proxy.sessionContext.saveData(dismissed(proxy, "grant:someone"))
         advanceUntilIdle()
 
-        val removed = NotificationRetention(proxy.executionContext, scope = this, tombstones = null).prune()
+        val removed = NotificationRetention(proxy.sessionContext, scope = this, tombstones = null).prune()
 
         assertEquals(1, removed)
         assertEquals(setOf("kept", "newest"), notificationUuids(proxy))
@@ -85,7 +85,7 @@ class NotificationRetentionTest {
         seedOneAgedNoticeWithMarker(proxy)
         val emitter = RecordingEmitter()
 
-        NotificationRetention(proxy.executionContext, scope = this, tombstones = holderOf(emitter)).prune()
+        NotificationRetention(proxy.sessionContext, scope = this, tombstones = holderOf(emitter)).prune()
 
         assertEquals(
             setOf(AppRegisteredNotification.ID, DismissedRequest.ID),
@@ -101,23 +101,23 @@ class NotificationRetentionTest {
         seedOneAgedNoticeWithMarker(proxy)
 
         // Sync not up yet: the holder exists but its emitter does not.
-        NotificationRetention(proxy.executionContext, scope = this, tombstones = TombstoneEmitterHolder()).prune()
+        NotificationRetention(proxy.sessionContext, scope = this, tombstones = TombstoneEmitterHolder()).prune()
         assertEquals(setOf("old", "kept"), notificationUuids(proxy), "no emitter yet ⇒ wait, never delete locally")
 
         // The emitter could not name the rows for the wire.
-        NotificationRetention(proxy.executionContext, scope = this, tombstones = holderOf(RecordingEmitter(refuse = true))).prune()
+        NotificationRetention(proxy.sessionContext, scope = this, tombstones = holderOf(RecordingEmitter(refuse = true))).prune()
         assertEquals(setOf("old", "kept"), notificationUuids(proxy), "unnameable ⇒ keep the ids that could tombstone them later")
     }
 
     private fun kotlinx.coroutines.test.TestScope.seedOneAgedNoticeWithMarker(proxy: TestProxy) {
         save(proxy, "old", timestamp = 1 * day)
         save(proxy, "kept", timestamp = 40 * day)
-        proxy.executionContext.saveData(dismissed(proxy, dismissedNotificationMarker("old")))
+        proxy.sessionContext.saveData(dismissed(proxy, dismissedNotificationMarker("old")))
         settle()
         // The wired observer (no sync in this proxy) prunes on the first local save; put both back.
         // Saves within the 20-save interval trigger no further pass.
         save(proxy, "old", timestamp = 1 * day)
-        proxy.executionContext.saveData(dismissed(proxy, dismissedNotificationMarker("old")))
+        proxy.sessionContext.saveData(dismissed(proxy, dismissedNotificationMarker("old")))
         settle()
     }
 
@@ -140,7 +140,7 @@ class NotificationRetentionTest {
     fun syncIngest_neverTriggersAPass() = runTest {
         val proxy = createNotificationProxy(this)
         repeat(NotificationRetention.RETAIN_ROWS + 1) {
-            proxy.executionContext.saveData(notice(proxy, "n$it", it.toLong()), origin = WriteOrigin.SYNC_INGEST)
+            proxy.sessionContext.saveData(notice(proxy, "n$it", it.toLong()), origin = WriteOrigin.SYNC_INGEST)
         }
         settle()
 
@@ -157,19 +157,19 @@ class NotificationRetentionTest {
     }
 
     private fun notice(proxy: TestProxy, uuid: String, timestamp: Long) =
-        AppRegisteredNotification.create(proxy.executionContext.context, uuid = uuid, timestamp = timestamp, appName = "App")
+        AppRegisteredNotification.create(proxy.sessionContext.context, uuid = uuid, timestamp = timestamp, appName = "App")
 
     private fun save(proxy: TestProxy, uuid: String, timestamp: Long) =
-        proxy.executionContext.saveData(notice(proxy, uuid, timestamp))
+        proxy.sessionContext.saveData(notice(proxy, uuid, timestamp))
 
     private fun dismissed(proxy: TestProxy, requestId: String) =
-        DismissedRequest.create(proxy.executionContext.context, requestId)
+        DismissedRequest.create(proxy.sessionContext.context, requestId)
 
     private fun notificationUuids(proxy: TestProxy): Set<String> =
-        proxy.executionContext.getArrayData(proxy.executionContext.relationReference(NotificationService.Relations.NOTIFICATIONS))
+        proxy.sessionContext.getArrayData(proxy.sessionContext.relationReference(NotificationService.Relations.NOTIFICATIONS))
             ?.toList().orEmpty().filterIsInstance<Notification>().map { it.uuid.get() }.toSet()
 
     private fun markers(proxy: TestProxy): Set<String> =
-        proxy.executionContext.getArrayData(proxy.executionContext.relationReference(NotificationService.Relations.DISMISSED_REQUESTS))
+        proxy.sessionContext.getArrayData(proxy.sessionContext.relationReference(NotificationService.Relations.DISMISSED_REQUESTS))
             ?.toList().orEmpty().filterIsInstance<DismissedRequest>().map { it.requestId.get() }.toSet()
 }

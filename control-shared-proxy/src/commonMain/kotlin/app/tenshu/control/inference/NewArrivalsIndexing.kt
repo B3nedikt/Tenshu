@@ -9,7 +9,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
 import org.tenshu.core.common.proxy.ProxyContext
 import org.tenshu.core.common.proxy.WriteOrigin
@@ -75,7 +75,7 @@ fun interface ArrivalIndexScheduler {
  * arrival would be batched until the process restarts. A batch that needs a context reads through
  * [ProxyContext.caller].
  */
-fun ExecutionContext.installNewArrivalsIndexing(scheduler: ProxyContext.() -> ArrivalIndexScheduler) {
+fun SessionContext.installNewArrivalsIndexing(scheduler: ProxyContext.() -> ArrivalIndexScheduler) {
     val store = proxy
     store.observerRegistry.addIfAbsent(
         phase = ObserverPhase.POLICY,
@@ -111,7 +111,7 @@ private class LazyArrivalScheduler(build: () -> ArrivalIndexScheduler) : Arrival
  * schema is looked up, and a bare composite carries its own schema.
  */
 class NewArrivalsObserver(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val scheduler: ArrivalIndexScheduler,
 ) : DataObserver {
 
@@ -120,7 +120,7 @@ class NewArrivalsObserver(
             is Entity<*> -> {
                 val typeId = data.type.get()
                 if (!typeId.startsWith(FileModification.ID)) return
-                executionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
+                sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema
             }
             is Composite -> data.schema.takeIf { it.id.get().startsWith(FileModification.ID) }
             else -> null

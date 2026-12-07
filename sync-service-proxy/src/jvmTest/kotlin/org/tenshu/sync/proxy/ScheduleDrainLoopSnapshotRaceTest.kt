@@ -22,7 +22,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.db.DatabaseLock
 import org.tenshu.core.common.proxy.db.ReentrantLockDatabaseLock
@@ -117,7 +117,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
         val cancelled = CompletableDeferred<Unit>()
 
         override suspend fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -142,7 +142,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
         @Volatile var finished = false
 
         override fun <T : Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -183,8 +183,8 @@ class ScheduleDrainLoopSnapshotRaceTest {
         }
 
     private suspend fun TestProxy.scheduleOneShot() {
-        val ctx = executionContext.context
-        executionContext.executeAsync<Data>(
+        val ctx = sessionContext.context
+        sessionContext.executeAsync<Data>(
             operationId = Schedule.ID,
             caller = null,
             params = mapOf(
@@ -198,7 +198,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
     }
 
     private suspend fun TestProxy.row(): ScheduleItem =
-        executionContext.executeAsync<TList<Data>>(operationId = ListScheduled.ID, caller = null)
+        sessionContext.executeAsync<TList<Data>>(operationId = ListScheduled.ID, caller = null)
             .toList().single() as ScheduleItem
 
     private suspend fun realTime(block: suspend () -> Unit) =
@@ -228,7 +228,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             p.scheduleOneShot()
-            val loop = ScheduleDrainLoop(p.executionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler)
+            val loop = ScheduleDrainLoop(p.sessionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler)
 
             val first = loop.tick()
             realTime { op.started.await() }
@@ -264,7 +264,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             p.scheduleOneShot()
-            val loop = ScheduleDrainLoop(p.executionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler)
+            val loop = ScheduleDrainLoop(p.sessionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler)
 
             // What a `Schedule` for the key does first, landing just before the tick reads the rows.
             lock.armForThisThread(before = { runState.bump(opId) })
@@ -307,7 +307,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
         val p = proxy(lock, op, runState)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         p.scheduleOneShot()
-        return Stopping(lock, op, p, scope, ScheduleDrainLoop(p.executionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler))
+        return Stopping(lock, op, p, scope, ScheduleDrainLoop(p.sessionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler))
     }
 
     private fun Stopping.close() {
@@ -407,7 +407,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
      * 5 — `stop()` after the op was dispatched. This run is **cancelled, not prevented**: it stops
      * waiting for its op, writes no outcome and frees its key. `stop()` itself waits for none of it.
      *
-     * ⚠⚠ **The op is not what gets cancelled.** `ExecutionContext.executeAsync` starts an async op
+     * ⚠⚠ **The op is not what gets cancelled.** `SessionContext.executeAsync` starts an async op
      * on the *session's* scope and the run only awaits it, so cancelling the run abandons the wait;
      * the op carries on until it ends or its session does. Pinned here as it is, so a change to
      * that shows up: this was already so when the loop awaited the op itself.
@@ -550,7 +550,7 @@ class ScheduleDrainLoopSnapshotRaceTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             p.scheduleOneShot()
-            val loop = ScheduleDrainLoop(p.executionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler)
+            val loop = ScheduleDrainLoop(p.sessionContext, scope, tickIntervalMs = 10, runState = runState, platformScheduler = NoOpPlatformScheduler)
             loop.start()
             assertEquals(true, op.started.await(10, TimeUnit.SECONDS))
 

@@ -34,7 +34,7 @@ import org.tenshu.core.trait.TerminalOperation
  * (`core-client-resubscription.md`), so a reader compares values rather than counting emissions.
  *
  * ⚠ The stream stays open until the subscriber ends it; the proxy's feeder is bound to the stream
- * id (`ExecutionContext.launchStreamJob`), so an `EndStream` stops it.
+ * id (`SessionContext.launchStreamJob`), so an `EndStream` stops it.
  */
 fun InferenceService.peopleIndexChanges(): Flow<Long> = flow {
     val requestObject = findOperation<PeopleIndexChanges>(PeopleIndexChanges.ID).peopleIndexChanges()

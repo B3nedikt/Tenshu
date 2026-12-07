@@ -5,7 +5,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.schema.migration.PayloadUpcaster
 import org.tenshu.core.security.SyncCryptoManager
@@ -71,7 +71,7 @@ import org.tenshu.sync.common.SyncManager
  *   own `Kr` and belongs with the namespaced-epoch-key work.
  */
 internal class PendingBlockRestamper(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val cryptoManager: SyncCryptoManager,
     /** The personal-realm outbound queues, in drain order. */
@@ -82,7 +82,7 @@ internal class PendingBlockRestamper(
 
     /** This runtime's stamp — byte-identical to the one [SyncObserver] seals with. */
     private val currentStamp: ByteArray by lazy {
-        BlockPayloadEnvelope.stampOf(executionContext.schemaProvider, executionContext.context)
+        BlockPayloadEnvelope.stampOf(sessionContext.schemaProvider, sessionContext.context)
     }
 
     /**
@@ -90,11 +90,11 @@ internal class PendingBlockRestamper(
      * registered chains ⇒ no version-keyed upcast exists ⇒ nothing here to do.
      */
     private val upcaster: PayloadUpcaster? by lazy {
-        val schemas = executionContext.schemaProvider as? SchemaRegistry ?: return@lazy null
+        val schemas = sessionContext.schemaProvider as? SchemaRegistry ?: return@lazy null
         if (schemas.schemaMigrations().isEmpty()) return@lazy null
         PayloadUpcaster(
             live = schemas,
-            context = executionContext.context,
+            context = sessionContext.context,
             deviceIdProvider = { syncManager.currentRealmContext()?.deviceId ?: "" },
         )
     }
@@ -196,12 +196,12 @@ internal class PendingBlockRestamper(
      */
     private fun readQueue(queue: ArrayDatabaseReference): QueueRead {
         try {
-            return QueueRead(executionContext.database.getArrayData(queue)?.toList().orEmpty(), missing = 0)
+            return QueueRead(sessionContext.database.getArrayData(queue)?.toList().orEmpty(), missing = 0)
         } catch (_: IllegalStateException) {
             // A member's row is gone. Fall through and read them one at a time.
         }
 
-        val memberCount = executionContext.database.getArrayMemberHashes(queue)?.size
+        val memberCount = sessionContext.database.getArrayMemberHashes(queue)?.size
         if (memberCount == null) {
             // A store that cannot enumerate members cannot be read member-wise either. Skipping
             // the queue loses this pass's repair for it — the blocks stay queued, stale-stamped —
@@ -218,7 +218,7 @@ internal class PendingBlockRestamper(
         var missing = 0
         for (i in 0 until memberCount) {
             val one = try {
-                executionContext.database.getArrayDataWindow(queue, projection = null, offset = i, limit = 1)
+                sessionContext.database.getArrayDataWindow(queue, projection = null, offset = i, limit = 1)
             } catch (_: IllegalStateException) {
                 null
             }
@@ -281,7 +281,7 @@ internal class PendingBlockRestamper(
             is PayloadUpcaster.UpcastResult.Current -> Outcome.Reseal(
                 block = EnvelopeAuth.sealSyncBlock(
                     crypto = cryptoManager,
-                    context = executionContext.context,
+                    context = sessionContext.context,
                     // Identity preserved: the relay dedupes by blockId, and the HLC is
                     // this write's position in the realm's causal order — a restamp is
                     // a re-encoding, never a new event. The same envelope is re-bound.
@@ -304,10 +304,10 @@ internal class PendingBlockRestamper(
      * crash between the two can never leave the queue holding neither.
      */
     private fun replace(queue: ArrayDatabaseReference, old: SyncBlock, new: SyncBlock) {
-        val dataId = executionContext.getDataId(old) ?: return
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(queue, dataId)
-            executionContext.database.addToArray(queue, new)
+        val dataId = sessionContext.getDataId(old) ?: return
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(queue, dataId)
+            sessionContext.database.addToArray(queue, new)
         }
     }
 
@@ -319,10 +319,10 @@ internal class PendingBlockRestamper(
      * reseal), so deleting there would destroy what the paired `addToArray` re-adds.
      */
     private fun remove(queue: ArrayDatabaseReference, block: SyncBlock) {
-        val dataId = executionContext.getDataId(block) ?: return
-        executionContext.database.transaction {
-            executionContext.database.removeFromArray(queue, dataId)
-            executionContext.deleteRetiredBlock(block)
+        val dataId = sessionContext.getDataId(block) ?: return
+        sessionContext.database.transaction {
+            sessionContext.database.removeFromArray(queue, dataId)
+            sessionContext.deleteRetiredBlock(block)
         }
     }
 }

@@ -461,7 +461,7 @@ class PhotosFaceModelTest {
     // ─── the switch, through the Models screen's own repository ─────────────────────────────────
 
     private fun PhotosLocalRuntime.Assembly.consentToFaces(realm: Boolean?, device: Boolean?) {
-        val context = koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        val context = koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
         val capability = InferenceCapability.FACE_CLUSTERING
         if (realm != null) {
             context.saveData(
@@ -495,7 +495,7 @@ class PhotosFaceModelTest {
 
     /** Whether the name typed for [path] is still stored (the synced `MediaLabel` row). */
     private fun PhotosLocalRuntime.Assembly.named(path: String, name: String): Boolean {
-        val context = koin.get<ClientRegistry>().getExecutionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
+        val context = koin.get<ClientRegistry>().getSessionContext(PhotosLocalRuntime.PHOTOS_CLIENT_ID)
         val id = DataId.StringDataId.create(context = context.context, type = MediaLabel.ID, keyValue = MediaLabel.labelKey(path, InferenceCapability.FACE_CLUSTERING, name))
         return context.database.getData(id) != null
     }

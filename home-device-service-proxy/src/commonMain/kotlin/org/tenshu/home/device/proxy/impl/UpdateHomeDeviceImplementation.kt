@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TString
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -25,7 +25,7 @@ internal class UpdateHomeDeviceImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -37,8 +37,8 @@ internal class UpdateHomeDeviceImplementation : SyncOperationImplementation {
         val room: TString = params.read(UpdateHomeDevice.Params.ROOM)
         val setRoom: TBoolean = params.read(UpdateHomeDevice.Params.SET_ROOM)
 
-        val context = executionContext.context
-        val existing = executionContext.database.getData(
+        val context = sessionContext.context
+        val existing = sessionContext.database.getData(
             DataId.StringDataId.create(
                 context = context,
                 type = HomeDevice.ID,
@@ -73,7 +73,7 @@ internal class UpdateHomeDeviceImplementation : SyncOperationImplementation {
             extras = existing.extras,
         )
 
-        executionContext.saveData(updated)
+        sessionContext.saveData(updated)
 
         return null as T
     }

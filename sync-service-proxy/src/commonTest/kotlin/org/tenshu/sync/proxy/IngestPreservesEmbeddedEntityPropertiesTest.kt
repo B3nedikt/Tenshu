@@ -66,7 +66,7 @@ class IngestPreservesEmbeddedEntityPropertiesTest {
         val mergerRegistry = SemanticMergerRegistry().apply { register(FolderMerger()) }
         val processor = SyncProcessor(
             wireIdResolver = WireIdResolver(syncManager),
-            executionContext = proxy.executionContext,
+            sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
             mergerRegistry = mergerRegistry,
@@ -76,7 +76,7 @@ class IngestPreservesEmbeddedEntityPropertiesTest {
         // carrying value properties — the shape `UploadFileImplementation` leaves behind
         // (it mints `contentId` and sets it in the same save that creates the file).
         val filePath = "/shared/doc.bin"
-        proxy.executionContext.saveData(Folder.create(context, "/shared", files = listOf(File.create(context, filePath))))
+        proxy.sessionContext.saveData(Folder.create(context, "/shared", files = listOf(File.create(context, filePath))))
         val fileEntity = Entity.create<File>(
             context = context,
             composite = File.create(context, filePath),
@@ -84,17 +84,17 @@ class IngestPreservesEmbeddedEntityPropertiesTest {
             set(File.ContentId, "content-id-1")
             set(File.Size, 5L)
         }
-        proxy.executionContext.saveData(fileEntity)
-        val fileDataId = assertNotNull(proxy.executionContext.getDataId(fileEntity))
+        proxy.sessionContext.saveData(fileEntity)
+        val fileDataId = assertNotNull(proxy.sessionContext.getDataId(fileEntity))
 
-        fun storedContentId(): String? = proxy.executionContext.database
+        fun storedContentId(): String? = proxy.sessionContext.database
             .getData(fileDataId, asEntity = true)
-            ?.let { proxy.executionContext.resolveProperty(it, propertyRef(File.ContentId.id)) as? TString }
+            ?.let { proxy.sessionContext.resolveProperty(it, propertyRef(File.ContentId.id)) as? TString }
             ?.get()
 
-        fun storedSize(): Long? = proxy.executionContext.database
+        fun storedSize(): Long? = proxy.sessionContext.database
             .getData(fileDataId, asEntity = true)
-            ?.let { proxy.executionContext.resolveProperty(it, propertyRef(File.Size.id)) as? TInteger }
+            ?.let { proxy.sessionContext.resolveProperty(it, propertyRef(File.Size.id)) as? TInteger }
             ?.get()
 
         assertEquals("content-id-1", storedContentId(), "precondition: the property is stored")

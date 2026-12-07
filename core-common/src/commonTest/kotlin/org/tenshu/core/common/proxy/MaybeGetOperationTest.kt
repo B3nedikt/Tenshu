@@ -31,7 +31,7 @@ class MaybeGetOperationTest {
         val value = "test-value".toTString(context)
         val some = Maybe.Some.create(context, value)
 
-        val result = testProxy.executionContext.execute<Data>(
+        val result = testProxy.sessionContext.execute<Data>(
             operationId = Get.ID,
             caller = some,
             params = emptyMap()
@@ -47,7 +47,7 @@ class MaybeGetOperationTest {
 
         val empty = Maybe.Empty.create<Data>(context)
 
-        val result: Data? = testProxy.executionContext.execute<Data>(
+        val result: Data? = testProxy.sessionContext.execute<Data>(
             operationId = Get.ID,
             caller = empty,
             params = emptyMap()
@@ -85,7 +85,7 @@ class MaybeGetOperationTest {
         )
         val some = Maybe.Some.create(context, entity)
 
-        val result = testProxy.executionContext.execute<Data>(
+        val result = testProxy.sessionContext.execute<Data>(
             operationId = Get.ID,
             caller = some,
             params = emptyMap()
@@ -110,7 +110,7 @@ class MaybeGetOperationTest {
         )
 
         val result = evaluateCallstack(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             contextData = some,
             callstack = callstack
         )
@@ -122,7 +122,7 @@ class MaybeGetOperationTest {
     fun testMaybeRoGetIntegration() = runTest {
         val testProxy = TestProxy()
         val context = testProxy.tContext
-        val executor = LocalTaskExecutor(testProxy.executionContext)
+        val executor = LocalTaskExecutor(testProxy.sessionContext)
 
         val value = "test-value".toTString(context)
         val some = Maybe.Some.create(context, value)
@@ -158,13 +158,13 @@ class MaybeGetOperationTest {
         val resolveCalls = mutableListOf<Triple<org.tenshu.core.entity.DataId, String, org.tenshu.core.collection.list.TList<Data>?>>()
         val stubResolution = object : org.tenshu.core.common.proxy.OnDemandResolution {
             override suspend fun resolve(
-                executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+                sessionContext: org.tenshu.core.common.proxy.SessionContext,
                 entityId: org.tenshu.core.entity.DataId,
                 propertyId: String,
                 params: org.tenshu.core.collection.list.TList<Data>?
             ): TResult<Data?> {
                 resolveCalls += Triple(entityId, propertyId, params)
-                return TResult.Success.create<Data?>(executionContext.context, null)
+                return TResult.Success.create<Data?>(sessionContext.context, null)
             }
         }
         val testProxy = TestProxy(
@@ -194,7 +194,7 @@ class MaybeGetOperationTest {
         val some = Maybe.Some.create<Data>(context, entityWithPending)
 
         // Sync `execute` returns an AsyncReference because pending markers exist.
-        val syncResult = testProxy.executionContext.execute<Data>(
+        val syncResult = testProxy.sessionContext.execute<Data>(
             operationId = org.tenshu.core.Get.ID,
             caller = some,
             params = emptyMap()
@@ -223,13 +223,13 @@ class MaybeGetOperationTest {
         var resolveCalled = false
         val stubResolution = object : org.tenshu.core.common.proxy.OnDemandResolution {
             override suspend fun resolve(
-                executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+                sessionContext: org.tenshu.core.common.proxy.SessionContext,
                 entityId: org.tenshu.core.entity.DataId,
                 propertyId: String,
                 params: org.tenshu.core.collection.list.TList<Data>?
             ): TResult<Data?> {
                 resolveCalled = true
-                return TResult.Success.create<Data?>(executionContext.context, null)
+                return TResult.Success.create<Data?>(sessionContext.context, null)
             }
         }
         val testProxy = TestProxy(
@@ -242,7 +242,7 @@ class MaybeGetOperationTest {
         val value = "plain-value".toTString(context)
         val some = Maybe.Some.create(context, value)
 
-        val result = testProxy.executionContext.execute<Data>(
+        val result = testProxy.sessionContext.execute<Data>(
             operationId = org.tenshu.core.Get.ID,
             caller = some,
             params = emptyMap()

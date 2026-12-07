@@ -17,3 +17,7 @@ actual val faceClusteringRunsHere: Boolean =
         runCatching { app.tenshu.macos.MacFaceVision.isAvailable }.getOrDefault(false)
 
 actual val pairingScanHintsSameComputer: Boolean = true
+
+/** Off on Windows until Windows Hello lands; macOS and Linux keep the entries. */
+actual val unlockSettingsShown: Boolean =
+    !System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)

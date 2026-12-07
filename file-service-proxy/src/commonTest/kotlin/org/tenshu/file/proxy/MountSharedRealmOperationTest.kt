@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 class MountSharedRealmOperationTest {
 
     private fun env(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val tenshu = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -43,7 +43,7 @@ class MountSharedRealmOperationTest {
     private fun placement(proxy: TestProxy, realmId: String): Entity<Placement>? {
         val dataId = DataId.StringDataId.create(proxy.tContext, Placement.ID, realmId)
         @Suppress("UNCHECKED_CAST")
-        return proxy.executionContext.database.getData(dataId, asEntity = true) as? Entity<Placement>
+        return proxy.sessionContext.database.getData(dataId, asEntity = true) as? Entity<Placement>
     }
 
     @Test

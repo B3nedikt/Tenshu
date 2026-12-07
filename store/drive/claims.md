@@ -15,8 +15,8 @@ listing too (House Rule 2) — it is a public promise.
 - source: AGENTS.md — House Rule 1
 - source: docs/sync/threat-model.md — invariant I1; the keys (A1–A4) never reach the relay in the clear
 
-> File and folder names are encrypted too, except the name of a file you share by link (see below).
-- source: docs/sync/threat-model.md — asset A6 (metadata): names are inside the encrypted payload; T-S-02: a share link stores its file's name, type and size on the relay
+> File and folder names are encrypted too.
+- source: docs/sync/threat-model.md — asset A6 (metadata): names are inside the encrypted payload; T-S-02 (amended 2026-10-27): a share link's file name reaches the relay only sealed under K_share
 
 > The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
 - source: docs/sync/threat-model.md — asset A6 (metadata) and T-T-07 (metadata analysis)
@@ -29,8 +29,9 @@ listing too (House Rule 2) — it is a public promise.
 - source: docs/adr/0018-file-sharing-mode-a.md — the fragment is never sent in an HTTP request
 - source: docs/file-sharing.md — §11 threat-model summary
 
-> When you share a file by link, the server stores that file's name, type and size with it.
-- source: docs/sync/threat-model.md — T-S-02 (share links) and the I1 carve-out for Mode-A link sharing
+> When you share a file by link, the server can tell the file's size, but not its name or type.
+- source: docs/sync/threat-model.md — T-S-02: the relay learns the file's size from the chunk count and the last chunk's length, but not its name or MIME type, which reach it only sealed under K_share (amended 2026-10-27, relay-metadata-minimisation.md F3)
+- source: sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/mailbox/ShareStore.kt — the share record keeps name and type only inside `sealedMeta`
 
 > Without a storage plan, nothing leaves your device.
 - source: docs/adr/0019-storage-capacity-gating.md — no subscription ⇒ zero relay traffic
@@ -60,9 +61,9 @@ Whether the German says the same thing is review's job. The wording follows the 
 - source: AGENTS.md — House Rule 1
 - source: docs/sync/threat-model.md — invariant I1; the keys (A1–A4) never reach the relay in the clear
 
-> Auch Datei- und Ordnernamen werden verschlüsselt, außer dem Namen einer Datei, die du per Link teilst (siehe unten).
-- translates: "File and folder names are encrypted too, except the name of a file you share by link (see below)."
-- source: docs/sync/threat-model.md — asset A6 (metadata): names are inside the encrypted payload; T-S-02: a share link stores its file's name, type and size on the relay
+> Auch Datei- und Ordnernamen werden verschlüsselt.
+- translates: "File and folder names are encrypted too."
+- source: docs/sync/threat-model.md — asset A6 (metadata): names are inside the encrypted payload; T-S-02 (amended 2026-10-27): a share link's file name reaches the relay only sealed under K_share
 
 > Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
 - translates: "The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync."
@@ -78,9 +79,10 @@ Whether the German says the same thing is review's job. The wording follows the 
 - source: docs/adr/0018-file-sharing-mode-a.md — the fragment is never sent in an HTTP request
 - source: docs/file-sharing.md — §11 threat-model summary
 
-> Wenn du eine Datei per Link teilst, speichert der Server Name, Typ und Größe dieser Datei mit ihr.
-- translates: "When you share a file by link, the server stores that file's name, type and size with it."
-- source: docs/sync/threat-model.md — T-S-02 (share links) and the I1 carve-out for Mode-A link sharing
+> Wenn du eine Datei per Link teilst, kann der Server die Größe der Datei erkennen, aber nicht ihren Namen oder Typ.
+- translates: "When you share a file by link, the server can tell the file's size, but not its name or type."
+- source: docs/sync/threat-model.md — T-S-02: the relay learns the file's size from the chunk count and the last chunk's length, but not its name or MIME type, which reach it only sealed under K_share (amended 2026-10-27, relay-metadata-minimisation.md F3)
+- source: sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/mailbox/ShareStore.kt — the share record keeps name and type only inside `sealedMeta`
 
 > Ohne Speicherplan verlässt nichts dein Gerät.
 - translates: "Without a storage plan, nothing leaves your device."

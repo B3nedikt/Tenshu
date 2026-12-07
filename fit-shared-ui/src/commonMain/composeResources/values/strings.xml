@@ -599,4 +599,7 @@
     <string name="fit_run_failed">Failed</string>
     <string name="fit_run_permission">Permission needed</string>
     <string name="fit_run_nothing">Nothing found</string>
+    <!-- The desktop shell's File menu (fit-desktop Main.kt); its own window menu bar. -->
+    <string name="fit_desktop_menu_file">File</string>
+    <string name="fit_desktop_menu_import">Import activity file…</string>
 </resources>

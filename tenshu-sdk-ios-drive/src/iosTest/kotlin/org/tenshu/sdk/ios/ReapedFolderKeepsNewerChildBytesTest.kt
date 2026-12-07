@@ -67,10 +67,10 @@ class ReapedFolderKeepsNewerChildBytesTest {
 
     /** `/<top>/sub` from before the delete, holding one older and one newer file with bytes. */
     private suspend fun TestProxy.seed(top: String, ordering: Ordering) {
-        executionContext.saveData(Folder.create(tContext, top, files = emptyList()))
-        executionContext.saveData(Folder.create(tContext, "$top/sub", files = emptyList()))
-        executionContext.saveData(File.create(tContext, "$top/sub/older.bin"))
-        executionContext.saveData(File.create(tContext, "$top/sub/newer.bin"))
+        sessionContext.saveData(Folder.create(tContext, top, files = emptyList()))
+        sessionContext.saveData(Folder.create(tContext, "$top/sub", files = emptyList()))
+        sessionContext.saveData(File.create(tContext, "$top/sub/older.bin"))
+        sessionContext.saveData(File.create(tContext, "$top/sub/newer.bin"))
         bytes.writeRawByteArray("$top/sub/older.bin", byteArrayOf(1))
         bytes.writeRawByteArray("$top/sub/newer.bin", byteArrayOf(2, 3))
         ordering.versions["$top/sub"] = hlc(OLDER)
@@ -95,14 +95,14 @@ class ReapedFolderKeepsNewerChildBytesTest {
     fun aFolderTombstoneKeepsTheBytesOfANewerChild() = runTest {
         val ordering = Ordering()
         val proxy = TestProxy(schemaRegistry = createFileTestRegistry(), coroutineScope = backgroundScope)
-        proxy.executionContext.initFileService(
+        proxy.sessionContext.initFileService(
             tombstoneEmitterHolder = TombstoneEmitterHolder().apply { emitter = Emitter(ordering) },
             fileDatabase = bytes,
         )
         proxy.seed("/bucket", ordering)
         ordering.points["/bucket"] = proxy.hlc(DELETED_AT)
 
-        proxy.executionContext.deleteData(proxy.id("/bucket"), origin = WriteOrigin.SYNC_INGEST)
+        proxy.sessionContext.deleteData(proxy.id("/bucket"), origin = WriteOrigin.SYNC_INGEST)
 
         proxy.assertOnlyTheNewerChildSurvived("/bucket")
     }
@@ -112,7 +112,7 @@ class ReapedFolderKeepsNewerChildBytesTest {
     fun aRecreatedFolderKeepsTheBytesOfANewerChild() = runTest {
         val ordering = Ordering()
         val proxy = TestProxy(schemaRegistry = createFileTestRegistry(), coroutineScope = backgroundScope)
-        proxy.executionContext.initFileService(
+        proxy.sessionContext.initFileService(
             tombstoneEmitterHolder = TombstoneEmitterHolder().apply { emitter = Emitter(ordering) },
             fileDatabase = bytes,
         )
@@ -122,7 +122,7 @@ class ReapedFolderKeepsNewerChildBytesTest {
         val folder = assertNotNull(proxy.database.getData(proxy.id("/recreated"), asEntity = true))
 
         FolderMerger(fileDatabase = bytes)
-            .reapMembersDeletedAt(proxy.executionContext, folder, point, ordering)
+            .reapMembersDeletedAt(proxy.sessionContext, folder, point, ordering)
 
         proxy.assertOnlyTheNewerChildSurvived("/recreated")
     }

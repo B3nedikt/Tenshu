@@ -3,7 +3,7 @@ package org.tenshu.sync.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -25,7 +25,7 @@ internal class GetSyncLogBeforeImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -38,11 +38,11 @@ internal class GetSyncLogBeforeImplementation(
             is SyncRelay.SyncLogFetch.Found -> result.response as T
 
             SyncRelay.SyncLogFetch.RelayUnsupported -> throw TenshuException(
-                RelayRouteUnsupportedError.create(executionContext.context, "/sync/log?before=")
+                RelayRouteUnsupportedError.create(sessionContext.context, "/sync/log?before=")
             )
 
             is SyncRelay.SyncLogFetch.Error -> throw TenshuException(
-                GenericError.create(executionContext.context, result.message)
+                GenericError.create(sessionContext.context, result.message)
             )
         }
     }

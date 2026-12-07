@@ -2,7 +2,7 @@ package org.tenshu.sync.proxy.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -26,24 +26,24 @@ internal class CancelScheduledImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
         val dedupKey: TString = params.read(CancelScheduled.Params.DEDUP_KEY)
-        val ref = scheduledItemsRef(executionContext)
+        val ref = scheduledItemsRef(sessionContext)
 
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             // ⚠⚠ Bump BEFORE the removal, and even when no row matches (see [ScheduleRunState]): a
             // run of this key that is in flight must not write the row back when it completes.
             runState.bump(dedupKey.get())
-            val existing = scheduleItemFor(executionContext, ref, dedupKey.get())
+            val existing = scheduleItemFor(sessionContext, ref, dedupKey.get())
             if (existing != null) {
-                executionContext.database.removeFromArray(
+                sessionContext.database.removeFromArray(
                     ref,
-                    executionContext.getDataId(existing)!!
+                    sessionContext.getDataId(existing)!!
                 )
             }
         }

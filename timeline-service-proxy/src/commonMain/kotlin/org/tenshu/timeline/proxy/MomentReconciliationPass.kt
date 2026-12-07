@@ -8,7 +8,7 @@ import kotlinx.coroutines.launch
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import org.tenshu.core.common.proxy.DataObserver
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.readOrderedWindow
 import org.tenshu.core.common.relation.relationReference
@@ -56,7 +56,7 @@ import org.tenshu.timeline.common.ReconcilableMoment
  */
 @OptIn(ExperimentalAtomicApi::class)
 class MomentReconciliationPass(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     /**
      * How many of the most recent moments to reconcile per run. 200 comfortably spans the window in
      * which two devices' captures of one real-world moment can arrive, while keeping the resident set
@@ -91,7 +91,7 @@ class MomentReconciliationPass(
 
     private fun scheduleReconcile() {
         if (!pendingFlush.compareAndSet(expectedValue = false, newValue = true)) return
-        executionContext.sessionScope.launch {
+        sessionContext.sessionScope.launch {
             delay(COALESCE_MS)
             // ⚠ Cleared BEFORE the work, so a save arriving *during* a reconcile arms the next
             // flush instead of being swallowed by the one already running.
@@ -149,8 +149,8 @@ class MomentReconciliationPass(
             // different windows then flip the field between their answers indefinitely, and that is
             // exactly what happened: 99.8% of all realm traffic, sustained, around the clock.
             // The peer does not need to be told; it derives the same verdict from the same rule.
-            executionContext.saveData(
-                row.withSupersededBy(target, executionContext),
+            sessionContext.saveData(
+                row.withSupersededBy(target, sessionContext),
                 origin = WriteOrigin.DERIVED,
             )
         }
@@ -159,8 +159,8 @@ class MomentReconciliationPass(
     // ── store access ───────────────────────────────────────────────────────────
 
     private fun readRecentMoments(): List<MomentRow> =
-        executionContext.readOrderedWindow(
-            reference = executionContext.relationReference(TimelineService.Relations.MOMENTS),
+        sessionContext.readOrderedWindow(
+            reference = sessionContext.relationReference(TimelineService.Relations.MOMENTS),
             orderByFieldId = Moment.Fields.TIMESTAMP,
             limit = windowSize,
             descending = true,
@@ -169,7 +169,7 @@ class MomentReconciliationPass(
                 Moment.Fields.SUBJECT, Moment.Fields.DURATION_SEC, Moment.Fields.SUPERSEDED_BY,
                 Moment.Fields.SOURCES,
             ),
-        ).mapNotNull { MomentRow.of(it, executionContext) }
+        ).mapNotNull { MomentRow.of(it, sessionContext) }
 
     /**
      * `placeId → (latE7, lngE7)` — the join a `Visit`'s cluster key needs. Places are few.
@@ -180,8 +180,8 @@ class MomentReconciliationPass(
      * — no coordinates means no evidence that two visits are the same place.
      */
     private fun readPlaceCoords(): Map<String, Pair<Long, Long>> = runCatching {
-        executionContext.database
-            .getArrayData(executionContext.relationReference(PlaceService.Relations.PLACES))
+        sessionContext.database
+            .getArrayData(sessionContext.relationReference(PlaceService.Relations.PLACES))
             ?.toList()
             .orEmpty()
             .mapNotNull { row ->
@@ -223,7 +223,7 @@ class MomentReconciliationPass(
             )
         }
 
-        fun withSupersededBy(target: String, ctx: ExecutionContext): Moment = Moment.create(
+        fun withSupersededBy(target: String, ctx: SessionContext): Moment = Moment.create(
             context = ctx.context,
             momentId = momentId,
             timestamp = timestamp,
@@ -236,7 +236,7 @@ class MomentReconciliationPass(
         )
 
         companion object {
-            fun of(row: Data, ctx: ExecutionContext): MomentRow? {
+            fun of(row: Data, ctx: SessionContext): MomentRow? {
                 val id = string(row, Moment.Fields.MOMENT_ID)
                 if (id.isBlank()) return null
                 val subject = subjectOf(row)

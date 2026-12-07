@@ -64,8 +64,8 @@ class StreamSubscribeRetryTest {
 
         // ...and the recovered subscription is live, not a one-shot.
         val before = ticks.value
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1)
         )
         await(ticks) { it > before }
     }
@@ -74,8 +74,8 @@ class StreamSubscribeRetryTest {
     fun flow_recoversAfterTheSubscribeFailed() = runTest(timeout = TIMEOUT) {
         val subscribeFails = MutableStateFlow(true)
         val proxy = proxy(backgroundScope, subscribeFails)
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1)
         )
 
         val results = MutableStateFlow<List<String>>(emptyList())
@@ -100,8 +100,8 @@ class StreamSubscribeRetryTest {
         // been and gone by now.
         assertEquals(1, failures.value, "a retry storm must not re-notify the consumer each time")
 
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "beta", 2)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "beta", 2)
         )
         await(results) { it.toSet() == setOf("alpha", "beta") }
     }
@@ -130,10 +130,10 @@ class StreamSubscribeRetryTest {
             schemaRegistryFactory = { tContextProvider ->
                 createDefaultSchemaRegistry(tContextProvider, extraConfigs = listOf(syntheticServiceModule))
             },
-            initialization = { initSyntheticService() },
+            processInitialization = { initSyntheticService() },
         )
-        proxy.executionContext.saveData(
-            SyntheticTestData.Factory.create(proxy.executionContext.context, "alpha", 1)
+        proxy.sessionContext.saveData(
+            SyntheticTestData.Factory.create(proxy.sessionContext.context, "alpha", 1)
         )
 
         val results = MutableStateFlow<List<String>>(emptyList())
@@ -168,7 +168,7 @@ class StreamSubscribeRetryTest {
         private val real: org.tenshu.core.common.proxy.executor.OperationImplementation,
     ) : org.tenshu.core.common.proxy.executor.AsyncOperationImplementation {
         override suspend fun <T : org.tenshu.core.Data?> execute(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             operationContext: OperationContext?,
             implementationFactory: OperationImplementationFactory,
             caller: Any?,
@@ -178,10 +178,10 @@ class StreamSubscribeRetryTest {
             if (!refuse.value) {
                 @Suppress("UNCHECKED_CAST")
                 return (real as org.tenshu.core.common.proxy.executor.AsyncOperationImplementation)
-                    .execute(executionContext, operationContext, implementationFactory, caller, params)
+                    .execute(sessionContext, operationContext, implementationFactory, caller, params)
             }
             val streamId = (params!![Stream.Params.STREAM_ID] as org.tenshu.core.number.TInteger).get()
-            executionContext.clientConnection.send(
+            sessionContext.clientConnection.send(
                 org.tenshu.core.common.impl.StreamElementEndDto(
                     streamId,
                     org.tenshu.core.common.impl.InternalErrorDto(internalDetail = "IPC: refused"),
@@ -212,7 +212,7 @@ class StreamSubscribeRetryTest {
                     extraConfigs = listOf(syntheticServiceModule)
                 )
             },
-            initialization = { initSyntheticService() },
+            processInitialization = { initSyntheticService() },
         )
 
     private companion object {

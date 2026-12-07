@@ -7,7 +7,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.common.TenshuEnvironment
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.request.LocalRequestChain
 import org.tenshu.inference.IndexPassRefused
@@ -33,7 +33,7 @@ class StartDocumentIndexPassTest {
         val library = FakeLibrary().apply { put("/notes.txt", "c1", "remember the marmalade") }
         val runner = DocumentPassRunner(
             indexer = DocumentIndexer(index, deviceId = { CONTENT_SEARCH_DEVICE }),
-            source = DocumentSource { _: ExecutionContext -> library.completeWalk() },
+            source = DocumentSource { _: SessionContext -> library.completeWalk() },
             exclusion = PassExclusion.shared(),
             conditions = object : IndexingConditions {
                 override fun allowIndexing() = false
@@ -62,7 +62,7 @@ class StartDocumentIndexPassTest {
     )
 
     private fun service(proxy: TestProxy): InferenceService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,

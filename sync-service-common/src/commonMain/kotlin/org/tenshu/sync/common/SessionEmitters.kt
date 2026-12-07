@@ -1,6 +1,6 @@
 package org.tenshu.sync.common
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.Session
 
 /**
@@ -20,24 +20,24 @@ interface PerSessionSyncBlockEmitter : SyncBlockEmitter {
 /**
  * The block emitters of the session [this] context belongs to: the ones its own saves go through.
  * Looked up on the proxy's store-wide registry, each
- * [PerSessionSyncBlockEmitter] answering with this session's part ([ExecutionContext.session], the
+ * [PerSessionSyncBlockEmitter] answering with this session's part ([SessionContext.session], the
  * same for every per-request context of the session). Empty where no emitter is registered (a wiring
  * without sync).
  */
-fun ExecutionContext.sessionSyncBlockEmitters(): List<SyncBlockEmitter> =
+fun SessionContext.sessionSyncBlockEmitters(): List<SyncBlockEmitter> =
     proxy.observerRegistry.ofType<SyncBlockEmitter>()
         .map { if (it is PerSessionSyncBlockEmitter) it.emitterFor(session) else it }
 
 /**
- * Waits until every save made through [executionContext]'s session is sealed into an outbound
+ * Waits until every save made through [sessionContext]'s session is sealed into an outbound
  * block ([SyncBlockEmitter.awaitEmitIdle]).
  *
  * ⚠⚠ What an operation calls between saving an entity and emitting its bytes. The saves went
  * through the executing session's part, so that is the queue to wait for. Falls back to the
  * holder's emitter where no emitter is registered.
  */
-suspend fun SyncBlockEmitterHolder?.awaitEmitIdle(executionContext: ExecutionContext) {
-    awaitEmitIdleResult(executionContext)
+suspend fun SyncBlockEmitterHolder?.awaitEmitIdle(sessionContext: SessionContext) {
+    awaitEmitIdleResult(sessionContext)
 }
 
 /**
@@ -45,7 +45,7 @@ suspend fun SyncBlockEmitterHolder?.awaitEmitIdle(executionContext: ExecutionCon
  * ([EmitWaitResult]). Sealed where there is no emitter at all: a wiring without sync has nothing
  * to wait for.
  */
-suspend fun SyncBlockEmitterHolder?.awaitEmitIdleResult(executionContext: ExecutionContext): EmitWaitResult {
-    val own = executionContext.sessionSyncBlockEmitters().ifEmpty { listOfNotNull(this?.emitter) }
+suspend fun SyncBlockEmitterHolder?.awaitEmitIdleResult(sessionContext: SessionContext): EmitWaitResult {
+    val own = sessionContext.sessionSyncBlockEmitters().ifEmpty { listOfNotNull(this?.emitter) }
     return EmitWaitResult.of(own.map { it.awaitEmitIdleResult() })
 }

@@ -16,7 +16,7 @@ class WorkoutChangesStoreWideTest {
     @Test
     fun theCounterIsOneCopyOnTheProxy() = GlobalScope.promise {
         JsRuntime.awaitReady()
-        val context = JsRuntime.executionContext
+        val context = JsRuntime.sessionContext
         assertEquals(1, context.proxy.observerRegistry.snapshot().count { it === WorkoutChanges }, "on the proxy")
     }
 }

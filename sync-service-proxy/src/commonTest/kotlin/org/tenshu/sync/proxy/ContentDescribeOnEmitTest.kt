@@ -34,20 +34,20 @@ class ContentDescribeOnEmitTest {
     ) : ExternalPropertyWriter {
         override fun supports(propertyId: String): Boolean = true
         override fun write(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
             value: Data,
         ) = Unit
 
         override fun resolveContentId(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentId
 
         override fun resolveContentHash(
-            executionContext: org.tenshu.core.common.proxy.ExecutionContext,
+            sessionContext: org.tenshu.core.common.proxy.SessionContext,
             targetEntityId: DataId,
             propertyId: String,
         ): String = contentHash
@@ -80,10 +80,10 @@ class ContentDescribeOnEmitTest {
             proxy = proxy,
             sink = sink,
             observer = SyncObserver(
-                executionContext = proxy.executionContext,
+                sessionContext = proxy.sessionContext,
                 syncManager = sm,
                 cryptoManager = crypto,
-                tombstoneRegistry = TombstoneRegistry(proxy.executionContext, wireIdFor = localTestNaming),
+                tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
                 contentBlobStore = sink,
                 fileDatabase = fdb,
             ),

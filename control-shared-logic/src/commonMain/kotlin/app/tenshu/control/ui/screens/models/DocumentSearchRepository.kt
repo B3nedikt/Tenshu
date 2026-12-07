@@ -22,7 +22,7 @@ import kotlin.coroutines.CoroutineContext
  * What a screen of the **document switch alone** can do (`drive-content-search.md` §22): the one
  * feature, no models, no photo indexing section, no other devices.
  */
-val DocumentSearchCapabilities = ModelsCapabilities(
+val DocumentSearchCapabilities: ModelsCapabilities = ModelsCapabilities(
     cancel = false,
     cellularChoice = false,
     oneDownloadAtATime = false,
@@ -31,6 +31,18 @@ val DocumentSearchCapabilities = ModelsCapabilities(
     indexing = false,
     otherDevices = false,
 )
+
+/**
+ * [DocumentSearchCapabilities], with `TEXT_IN_IMAGES` where [documentIndex]'s pass reads scans
+ * (§23, Drive on an iPhone whose Vision runs the pinned revision). ⚠⚠ Nowhere else: a switch that
+ * changes nothing is what `controlModelsCapabilities` refuses too.
+ */
+fun documentSearchCapabilities(documentIndex: DocumentIndexSource): ModelsCapabilities =
+    if (documentIndex.indexedHere && documentIndex.readsTextInImages) {
+        DocumentSearchCapabilities.copy(features = DocumentSearchCapabilities.features + InferenceCapability.TEXT_IN_IMAGES)
+    } else {
+        DocumentSearchCapabilities
+    }
 
 /**
  * [ModelsRepository] for a screen that offers *Search inside documents* and nothing else: Drive's
@@ -54,7 +66,7 @@ class DocumentSearchRepository(
     private val startPass: suspend () -> IndexStartOutcome,
 ) : ModelsRepository, ModelsConsents by consents {
 
-    override val capabilities: ModelsCapabilities = DocumentSearchCapabilities
+    override val capabilities: ModelsCapabilities = documentSearchCapabilities(documentIndex)
 
     override fun models(): Flow<ModelsState> = flow {
         emit(ModelsState(ModelsAvailability.NotOffered(ModelsAvailability.NotOffered.Why.NOT_IN_THIS_BUILD)))
@@ -101,7 +113,8 @@ class DocumentSearchRepository(
             documentIndex: DocumentIndexSource,
             work: CoroutineContext = Dispatchers.Default,
         ): DocumentSearchRepository {
-            val consents = ClientModelsConsents(client, ClientModelsDevices(client), DocumentSearchCapabilities.features, work)
+            // ⚠ The same features the screen offers: a consent it draws is one it reads.
+            val consents = ClientModelsConsents(client, ClientModelsDevices(client), documentSearchCapabilities(documentIndex).features, work)
             return DocumentSearchRepository(
                 consents = consents,
                 documentIndex = documentIndex,

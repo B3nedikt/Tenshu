@@ -2,7 +2,7 @@ package app.tenshu.sdk.internal
 
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.core.health.ContentId
@@ -33,21 +33,21 @@ internal object WorkoutStreamsJournal {
      * `RecordWorkout` mints a fresh one per streams-carrying call, so a changed value shows a call
      * re-recorded the row.
      */
-    fun storedContentId(ec: ExecutionContext, workoutId: String): String? {
+    fun storedContentId(ec: SessionContext, workoutId: String): String? {
         val row = ec.database.getData(holder(ec, workoutId), asEntity = true) ?: return null
         return (ec.resolveProperty(row, propertyRef(Workout.ContentId.id)) as? TString)
             ?.get()?.takeIf { it.isNotBlank() }
     }
 
     /** Is an upload of [workoutId]'s `Workout.Streams` waiting in the content journal? */
-    fun uploadJournalled(ec: ExecutionContext, workoutId: String): Boolean = journalled(ec, workoutId) > 0
+    fun uploadJournalled(ec: SessionContext, workoutId: String): Boolean = journalled(ec, workoutId) > 0
 
     /**
      * How many journal entries name [workoutId]'s streams. ⚠ One at most: the entity-keyed intent
      * is replaced, not added to, by a re-record (`PendingContentEmit.emitKey`), so a retried import
      * queues nothing extra.
      */
-    fun journalled(ec: ExecutionContext, workoutId: String): Int {
+    fun journalled(ec: SessionContext, workoutId: String): Int {
         val hash = holder(ec, workoutId).getDataIdHash()
         return entries(ec).count {
             it.propertyId.get() == Workout.Streams.id && it.targetEntityId.getDataIdHash() == hash
@@ -59,7 +59,7 @@ internal object WorkoutStreamsJournal {
      * An empty string is an entry on the entity-keyed branch, which a workout whose row names
      * a content id must never be on (`WorkoutStreamsOnWebTest`).
      */
-    fun journalledContentIds(ec: ExecutionContext, workoutId: String): List<String> {
+    fun journalledContentIds(ec: SessionContext, workoutId: String): List<String> {
         val hash = holder(ec, workoutId).getDataIdHash()
         return entries(ec)
             .filter { it.propertyId.get() == Workout.Streams.id && it.targetEntityId.getDataIdHash() == hash }
@@ -75,17 +75,17 @@ internal object WorkoutStreamsJournal {
      * time under a dead id. Retired only while the row names other content (the seam checks).
      * Best-effort: the drain is the backstop.
      */
-    suspend fun discardSuperseded(ec: ExecutionContext, workoutId: String, supersededContentId: String) {
+    suspend fun discardSuperseded(ec: SessionContext, workoutId: String, supersededContentId: String) {
         val emitter = JsRuntime.syncBlockEmitterHolder.fileContentEmitter ?: return
         runCatching {
             emitter.discardSupersededContent(holder(ec, workoutId), listOf(supersededContentId to Workout.Streams.id))
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
-    private fun holder(ec: ExecutionContext, workoutId: String): DataId =
+    private fun holder(ec: SessionContext, workoutId: String): DataId =
         DataId.StringDataId.create(context = ec.context, type = Workout.ID, keyValue = workoutId)
 
-    private fun entries(ec: ExecutionContext): List<PendingContentEmit> {
+    private fun entries(ec: SessionContext): List<PendingContentEmit> {
         val ref = ArrayDatabaseReference(
             arrayId = DataId.RelationDataId.create(
                 context = ec.context,

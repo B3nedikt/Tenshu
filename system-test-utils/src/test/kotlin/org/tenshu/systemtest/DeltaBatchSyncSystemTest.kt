@@ -85,7 +85,7 @@ class DeltaBatchSyncSystemTest {
             assertTrue(uploadResult is TResult.Success, "organic upload should succeed; got $uploadResult")
 
             // ---- Hand-build the checkpoint container on the host. ----
-            val context = host.executionContext.context
+            val context = host.sessionContext.context
             val realm = host.syncManager.currentRealmContext()
                 ?: error("host realm context must exist after bootstrap")
 
@@ -142,12 +142,12 @@ class DeltaBatchSyncSystemTest {
                 isEntity = false,
                 elementSchemaId = SyncBlock.ID
             )
-            host.executionContext.database.addToArray(pendingBlocksRef, block)
+            host.sessionContext.database.addToArray(pendingBlocksRef, block)
 
             // ---- Joiner converges. ----
             @Suppress("UNCHECKED_CAST")
             fun joinerFile(path: String): Entity<out File>? =
-                joiner.executionContext.database.getData(
+                joiner.sessionContext.database.getData(
                     DataId.StringDataId.create(type = File.ID, keyValue = path),
                     asEntity = true
                 ) as? Entity<out File>

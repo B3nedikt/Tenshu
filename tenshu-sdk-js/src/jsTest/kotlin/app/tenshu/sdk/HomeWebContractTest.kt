@@ -19,7 +19,7 @@ import org.tenshu.core.collection.list.Filter
 import org.tenshu.core.collection.list.SearchAll
 import org.tenshu.core.collection.list.SortBy
 import org.tenshu.core.collection.list.Take
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
@@ -91,7 +91,7 @@ class HomeWebContractTest : SdkRuntimeTest() {
 
     private fun stamp() = "${Date.now().toLong()}-${(0..999_999).random()}"
 
-    private fun ingest(data: Data) = JsRuntime.executionContext.saveData(data, origin = WriteOrigin.SYNC_INGEST)
+    private fun ingest(data: Data) = JsRuntime.sessionContext.saveData(data, origin = WriteOrigin.SYNC_INGEST)
 
     private suspend fun ok(promise: Promise<dynamic>, what: String): dynamic {
         val result = promise.await()
@@ -492,26 +492,26 @@ class HomeWebContractTest : SdkRuntimeTest() {
             val counted: OperationImplementation = when (val delegate = implementationFactory(id)) {
                 is SyncOperationImplementation -> object : SyncOperationImplementation {
                     override fun <T : Data?> execute(
-                        executionContext: ExecutionContext,
+                        sessionContext: SessionContext,
                         operationContext: OperationContext?,
                         implementationFactory: OperationImplementationFactory,
                         caller: Any?,
                         params: Map<String, Data>?,
                     ): T {
                         counts[id] = (counts[id] ?: 0) + 1
-                        return delegate.execute(executionContext, operationContext, implementationFactory, caller, params)
+                        return delegate.execute(sessionContext, operationContext, implementationFactory, caller, params)
                     }
                 }
                 is AsyncOperationImplementation -> object : AsyncOperationImplementation {
                     override suspend fun <T : Data?> execute(
-                        executionContext: ExecutionContext,
+                        sessionContext: SessionContext,
                         operationContext: OperationContext?,
                         implementationFactory: OperationImplementationFactory,
                         caller: Any?,
                         params: Map<String, Data>?,
                     ): T {
                         counts[id] = (counts[id] ?: 0) + 1
-                        return delegate.execute(executionContext, operationContext, implementationFactory, caller, params)
+                        return delegate.execute(sessionContext, operationContext, implementationFactory, caller, params)
                     }
                 }
                 else -> throw AssertionError("core implements $id as ${delegate?.let { it::class.simpleName }}")

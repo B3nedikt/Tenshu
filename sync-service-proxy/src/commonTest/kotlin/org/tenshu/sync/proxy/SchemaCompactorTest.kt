@@ -112,7 +112,7 @@ class SchemaCompactorTest {
         }
 
     private fun TestProxy.compactor() = SchemaCompactor(
-        executionContext = executionContext,
+        sessionContext = sessionContext,
         store = store,
         mapper = mapperFor(this),
     )
@@ -121,7 +121,7 @@ class SchemaCompactorTest {
         p.tContext,
         p.schemaRegistry,
         p.schemaRegistry,
-        p.executionContext.traitResolver,
+        p.sessionContext.traitResolver,
     )
 
     private fun TestProxy.keyed(name: String): Data = tContext.create<Composite>(
@@ -139,8 +139,8 @@ class SchemaCompactorTest {
     @Test
     fun currentStateIsReEmittedThroughTheOrdinaryWritePath() = runTest {
         val p = proxy()
-        p.executionContext.saveData(p.keyed("a"))
-        p.executionContext.saveData(p.keyed("b"))
+        p.sessionContext.saveData(p.keyed("a"))
+        p.sessionContext.saveData(p.keyed("b"))
 
         val outcome = p.compactor().compact(
             serviceId = "tenshu/test/compaction/service",
@@ -162,7 +162,7 @@ class SchemaCompactorTest {
     @Test
     fun aRowWithNoDataIdProviderIsSkippedRatherThanGuessedAt() = runTest {
         val p = proxy()
-        p.executionContext.saveData(p.keyed("a"))
+        p.sessionContext.saveData(p.keyed("a"))
         // A keyless row placed straight into the store — it has no derivable key,
         // so `saveData` could only ever mint a NEW one, which would duplicate
         // rather than re-emit.
@@ -192,7 +192,7 @@ class SchemaCompactorTest {
     @Test
     fun theReceiptRecordsTheVersionTheStateWasLiftedTo() = runTest {
         val p = proxy()
-        p.executionContext.saveData(p.keyed("a"))
+        p.sessionContext.saveData(p.keyed("a"))
 
         p.compactor().compact(
             serviceId = "tenshu/test/compaction/service",
@@ -216,7 +216,7 @@ class SchemaCompactorTest {
             override fun rowsOfTypes(typeIds: Set<String>): List<ObjectStore.DbEntry>? = null
         }
         val compactor = SchemaCompactor(
-            executionContext = p.executionContext,
+            sessionContext = p.sessionContext,
             store = blind,
             mapper = mapperFor(p),
         )

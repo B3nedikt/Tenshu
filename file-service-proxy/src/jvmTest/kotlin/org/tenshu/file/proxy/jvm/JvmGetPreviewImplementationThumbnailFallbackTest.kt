@@ -4,7 +4,7 @@ import app.tenshu.macos.MacImageDecoder
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.common.impl.TByteArrayDto
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.NoOpPreviewCache
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -48,7 +48,7 @@ import kotlin.test.assertTrue
  *
  * The self-fetch wrinkle (a stored value property is not inline on the entity
  * composite — drive-synced-thumbnails.md §9) is exercised end-to-end here: the impl
- * resolves `File.Thumbnail` via `ExecutionContext.resolveProperty`, which re-fetches
+ * resolves `File.Thumbnail` via `SessionContext.resolveProperty`, which re-fetches
  * the entity by id from the durable DB and reads the stored cell.
  */
 @OptIn(ExperimentalEncodingApi::class)
@@ -90,7 +90,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         ) {
             set(File.ContentId, contentId)
         }
-        testProxy.executionContext.saveData(entity)
+        testProxy.sessionContext.saveData(entity)
         if (list != null) {
             testProxy.fileDatabase.writeRawByteArray(
                 FileBytesPropertyWriter.thumbnailPath(contentId, GetStoredThumbnail.CLASS_LIST), list
@@ -135,13 +135,13 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         preferOriginal: Boolean = false,
     ): TByteArray? {
         val params: Map<String, Data> = previewParams(width, height, generateFresh, preferOriginal)
-        // ⚠ The factory below is NOT what makes this byte-less: `ExecutionContext.execute`
-        // resolves `GetData` through the execution context's OWN factory, so this argument is
+        // ⚠ The factory below is NOT what makes this byte-less: `SessionContext.execute`
+        // resolves `GetData` through the session context's OWN factory, so this argument is
         // never consulted for it. What makes it byte-less is that nothing was written to
         // `fileDatabase` under this path.
         val noOpFactory = OperationImplementationFactory { _ -> null }
         return (impl as SyncOperationImplementation).execute<TByteArray>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = noOpFactory,
             caller = file,
@@ -174,7 +174,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         val impl = JvmGetPreviewImplementation(NoOpPreviewCache)
         val file = File.create(testProxy.tContext, "/no-thumb.png")
         val entity = Entity.create<File>(context = testProxy.tContext, composite = file) {}
-        testProxy.executionContext.saveData(entity)
+        testProxy.sessionContext.saveData(entity)
 
         val preview = invokePreview(impl, file, 100, 100)
 
@@ -269,7 +269,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
                 object : SyncOperationImplementation {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : Data?> execute(
-                        executionContext: ExecutionContext,
+                        sessionContext: SessionContext,
                         operationContext: OperationContext?,
                         implementationFactory: OperationImplementationFactory,
                         caller: Any?,
@@ -281,7 +281,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
             }
         }
         return (impl as SyncOperationImplementation).execute<TByteArray>(
-            executionContext = testProxy.executionContext,
+            sessionContext = testProxy.sessionContext,
             operationContext = null,
             implementationFactory = getDataFactory,
             caller = file,
@@ -336,7 +336,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         val impl = JvmGetPreviewImplementation(NoOpPreviewCache)
         val file = seedClassesFile("/held.jpg", list = listBytes, large = largeBytes, xlarge = xlargeBytes)
         // ⚠ Through the file database, not the factory argument: `GetData` resolves against the
-        // execution context's own implementation (see `invokePreview`'s note).
+        // session context's own implementation (see `invokePreview`'s note).
         testProxy.fileDatabase.writeRawByteArray("/held.jpg", photoBytes())
 
         val stretched = assertNotNull(invokePreview(impl, file, 1500, 1500))
@@ -590,7 +590,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         // the caller must be an **Entity** (a bare `File` is the upload-time shape and skips every
         // stored-class short-circuit by design), and the bytes must be written to the file database
         // under the file's own path — a stubbed `GetData` factory passed to `execute` is never
-        // consulted, because the impl resolves it through the execution context. Without both, this
+        // consulted, because the impl resolves it through the session context. Without both, this
         // test passes while proving nothing.
         val impl = JvmGetPreviewImplementation(NoOpPreviewCache)
         val entity = seedClassesEntity("/covered.jpg", xlarge = xlargeBytes)
@@ -716,7 +716,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         ) {
             set(File.ContentId, contentId)
         }
-        testProxy.executionContext.saveData(entity)
+        testProxy.sessionContext.saveData(entity)
         testProxy.fileDatabase.writeRawByteArray(
             FileBytesPropertyWriter.thumbnailPath(contentId, GetStoredThumbnail.CLASS_XLARGE), xlarge
         )
@@ -725,8 +725,8 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
                 FileBytesPropertyWriter.thumbnailPath(contentId, GetStoredThumbnail.CLASS_LARGE), large
             )
         }
-        val dataId = requireNotNull(testProxy.executionContext.getDataId(entity)) { "no data id" }
-        return testProxy.executionContext.database.getData(dataId, asEntity = true, projection = null)
+        val dataId = requireNotNull(testProxy.sessionContext.getDataId(entity)) { "no data id" }
+        return testProxy.sessionContext.database.getData(dataId, asEntity = true, projection = null)
             ?: error("seeded entity did not read back")
     }
 
@@ -736,7 +736,7 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         width: Int,
         height: Int,
     ): TByteArray? = (impl as SyncOperationImplementation).execute<TByteArray>(
-        executionContext = testProxy.executionContext,
+        sessionContext = testProxy.sessionContext,
         operationContext = null,
         implementationFactory = OperationImplementationFactory { _ -> null },
         caller = caller,

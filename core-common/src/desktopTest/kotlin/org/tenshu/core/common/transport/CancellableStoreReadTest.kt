@@ -86,7 +86,7 @@ class CancellableStoreReadTest {
             elementSchemaId = SyntheticTestData.ID,
         )
         repeat(rows) { i ->
-            rig.proxy.executionContext.database.addToArray(ref, SyntheticTestData.Factory.create(ctx, "row-$i", i.toLong()))
+            rig.proxy.sessionContext.database.addToArray(ref, SyntheticTestData.Factory.create(ctx, "row-$i", i.toLong()))
         }
         rig.storedArray = ref
         return rig to store
@@ -122,14 +122,14 @@ class CancellableStoreReadTest {
         store.armed.set(false)
         val ctx = rig.proxy.tContext
         val write = scope.launch {
-            rig.proxy.executionContext.database.addToArray(
+            rig.proxy.sessionContext.database.addToArray(
                 rig.storedArray!!,
                 SyntheticTestData.Factory.create(ctx, "after-cancel", -1),
             )
         }
         assertNotNull(withTimeoutOrNull(5_000) { write.join() }, "the database lock was left held by the cancelled read")
         // …and the next read sees every row, none of the abandoned read's state.
-        assertEquals(rows + 1, rig.proxy.executionContext.database.getArrayData(rig.storedArray!!)!!.count())
+        assertEquals(rows + 1, rig.proxy.sessionContext.database.getArrayData(rig.storedArray!!)!!.count())
     }
 
     /** The default stays: without a cancel, the stored read is served whole. */

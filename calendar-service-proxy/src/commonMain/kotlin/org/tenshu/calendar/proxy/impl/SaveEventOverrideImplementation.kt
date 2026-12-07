@@ -4,7 +4,7 @@ import org.tenshu.calendar.EventOverride
 import org.tenshu.calendar.SaveEventOverride
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -23,7 +23,7 @@ internal class SaveEventOverrideImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -32,9 +32,9 @@ internal class SaveEventOverrideImplementation : SyncOperationImplementation {
         val eventId: TString = params.read(SaveEventOverride.Params.EVENT_ID)
         val recurrenceId: TString = params.read(SaveEventOverride.Params.RECURRENCE_ID)
 
-        executionContext.saveData(
+        sessionContext.saveData(
             EventOverride.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 eventId = eventId.get(),
                 recurrenceId = recurrenceId.get(),
                 startLocal = params.optional(SaveEventOverride.Params.START_LOCAL),

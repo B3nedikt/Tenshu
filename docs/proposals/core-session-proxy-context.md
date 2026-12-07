@@ -3,17 +3,19 @@
 **Status:** SC0 built (2026-12-02; §9 is the as-built record). SC1a built (2026-12-02; §10).
 SC1b built (2026-12-02; §11), with four group C observers left per session for SC2. SC2a built
 (2026-12-05; §12): one `SyncObserver` on the proxy, a part per session inside it. SC2b built
-(2026-12-05; §13): every observer on the proxy, the session registry deleted. SC3 and SC4 are
-proposed, design only. This doc is the follow-up that
+(2026-12-05; §13): every observer on the proxy, the session registry deleted. SC3a built
+(2026-12-06; §14): the proxy's initialisation is an attempt thrown away whole when it fails. SC3b
+built (2026-12-06; §15): every host's process work runs there on the proxy's caller, each session
+attaches its part of the engine, and the system session is deleted. SC4 built (2026-12-07; §16): `ExecutionContext` is `SessionContext`. This doc is the follow-up that
 [`sync-runtime-process-owner.md`](sync-runtime-process-owner.md) §12 decided on and left for a
 design doc of its own: that track got every host to one sync engine owned by a process-lifetime
 *system session*; this doc replaces the system session with what it stands in for. Reviewed once
 against the code (2026-12-02); the corrections are folded in.
 
-**Scope:** `ExecutionContext` in `:core-common` and what it is split into; the observer registry
+**Scope:** `ExecutionContext` (`SessionContext` since SC4; the sections before §16 use the old name) in `:core-common` and what it is split into; the observer registry
 and the save path; the per-session state inside `SyncObserver`; where the process's own work
 runs (the sync engine, the holders an OS-woken worker reads, scheduled `HeadlessSafe` ops); the
-host initialisation hooks (`SessionInitParts`) and the `init*Service` functions they call. **Not**
+host initialisation hooks (`SessionInitParts` until SC3b) and the `init*Service` functions they call. **Not**
 in scope: permissions ([`core-semantic-permissions.md`](core-semantic-permissions.md); §6 says
 where the two meet), async observer dispatch
 ([`core-observer-async-dispatch.md`](core-observer-async-dispatch.md)), several processes sharing
@@ -456,8 +458,9 @@ schema).
 | SC1b | The rest of group B and all of group C, one per commit as in SC1a; each `init*Service` split into its proxy and session parts. The `drains` lock (§2), with `DeletedFolderSubtreeReaper`'s move. As built (§11): four observers that write rows a `SyncObserver` must see stay per session for SC2. | As SC1a, per moved observer. |
 | SC2a | The session through the lane-aware contract; one `SyncObserver` on the proxy with per-session parts; everything SC-D4 lists rewritten or deleted. SC-Q2, SC-Q3, SC-Q4 settled. As built: §12. | Rewritten to the new shape and green in meaning: `EndedSessionLeftoversTest`, `UnlockReplayOrderTest`, `SessionEmittersTest`, `LaterSessionRuntimeDutiesTest`, `TombstoneForALaterSessionsRowTest`; a save through two requests of one session lands in one part (ordering); `SyncObserverSessionPartsTest`. |
 | SC2b | The four group C observers §11 left per session move to the proxy; group B's and `ShareReconciler`'s writes switch to the proxy caller; the session registry deleted. As built (§13): the other-proxy fallback became a `check`; SC2a's open lane-reset question was a gap, fixed in SC2a's review. | Per moved observer as SC1a; the proxy caller's writes of each are emitted (sealed by the engine's part); Android smoke gate. |
-| SC3 | `proxyInitialization` / `sessionInitialization`, the attempt as a unit (SC-D6), holders and process consumers bound to the proxy caller, `clientStreamCount` on every host, the JS init path split; the system session, `SessionInitParts` and `ownsProcessWork` deleted. | Rewritten for the proxy attempt and green: the P2c cases of `ControlSystemSessionTest`, `ClientRegistryConcurrencyTest` and `ClientRegistryTest` (a refusal for now is retried on a fresh attempt; a fence leaves a graph that serves reads and installs nothing; no thread blocks on the attempt; a stale waiter starts nothing). Deleted or rewritten with their subject: `SessionInitPartsWiringTest`, `AndroidSystemSessionWiringTest`, `SystemSessionRuntimeOwnerTest`, `ClientRegistryTest`'s `afterAFence…` case. iOS simulator suites; Android smoke gate and the two Android device checks of the track's §6. |
-| SC4 | The rename. | Gate green; `scripts/check-agents-md-size.py` if a row names the type. |
+| SC3a | The install point as the attempt of SC-D6, in `ClientRegistry` only, bound by no host: a failed attempt's `ProxyContext` cancelled, destroyed and replaced; a fence serves sessions without the proxy's work; a refusal that may lift is retried by the next caller, a waiter from the refused attempt starts nothing; anything else final; waiters use the host's wait step. As built: §14. | The P2c rules ported to the install point and red without their guards (§14); the registry suites green; no host behaviour changes. |
+| SC3b | As built: §15. `proxyInitialization` / `sessionInitialization` bound by every host on SC3a's attempt, holders and process consumers bound to the proxy caller, `clientStreamCount` on every host, the JS init path split; the system session, `SessionInitParts` and `ownsProcessWork` deleted. | Rewritten for the proxy attempt and green: the P2c cases of `ControlSystemSessionTest`, `ClientRegistryConcurrencyTest` and `ClientRegistryTest` (a refusal for now is retried on a fresh attempt; a fence leaves a graph that serves reads and installs nothing; no thread blocks on the attempt; a stale waiter starts nothing). Deleted or rewritten with their subject: `SessionInitPartsWiringTest`, `AndroidSystemSessionWiringTest`, `SystemSessionRuntimeOwnerTest`, `ClientRegistryTest`'s `afterAFence…` case. iOS simulator suites; Android smoke gate and the two Android device checks of the track's §6. |
+| SC4 | The rename. As built: §16. | Gate green; `scripts/check-agents-md-size.py` if a row names the type. |
 
 **Why this order.** SC0 front-loads everything later phases would otherwise need from SC3 (the
 install point, the proxy caller, the scope), so SC1 has somewhere to put an observer and someone
@@ -1212,3 +1215,260 @@ test, two parts lagging differently over one row.
 **Not verified.** Nothing on a device; the Android smoke gate is the maintainer's, once for the
 stack. Of the iOS tests only `:core-common:iosSimulatorArm64Test` ran (1449, green); every other
 module's iOS tests compile only.
+
+## 14. As built (SC3a)
+
+**Scope.** `ClientRegistry`'s install point only. No host binds `proxyInitialization` yet, so no
+host's behaviour changes; SC3b moves the hosts' per-process work onto it and deletes the system
+session. The split follows SC0's pattern: the mechanism first, its first user next.
+
+**The attempt as a unit (SC-D6).** `ClientRegistry.proxy` is now the published `ProxyContext`,
+read through an atomic reference. `ensureProxyInitialised` runs one attempt on it: the relation
+maintainer, then the hook. On failure the attempt's proxy is thrown away whole (its scope
+cancelled, so what it launched ends; its caller destroyed; a fresh proxy with an empty observer
+registry published in its place), so nothing a failed attempt registered or started survives into
+the next one. No session is built before an attempt succeeds, so no context ever holds a discarded
+proxy; on the success path the published proxy is the one built at construction, as before.
+
+**The failure classes, as the system mint's (the track's §14.4):**
+- a fence (`StoreHandleFenced` in the cause chain): the registry serves sessions without the
+  proxy's work; the fresh proxy gets only its relation maintainer, and the hook never runs again.
+  That rests on a fence being for good for the registry's store;
+- a refusal that may lift (`RetryableStoreRefusal`): the call throws the store's own refusal and a
+  caller that arrives afterwards tries again; one that was already waiting for the attempt is
+  thrown its refusal and starts nothing (`lastRefusedProxyAttempt`, compared across the wait);
+- anything else, a re-entry from the hook's own thread included: final, latched, and every later
+  call throws `IllegalStateException` with it as the cause.
+
+⚠ **This reverses SC0's "a throw is not remembered".** SC0 left a failed run retried by the next
+lookup and recorded it as owed (§9): without the attempt as a unit a retry installed on top of the
+failed run's leftovers. With it, the retry is kept for the one failure it suits (a refusal that may
+lift) and everything else is final, as the system mint already was. SC0's tests that asserted the
+retry are rewritten to the new contract (`ProxyContextTest`'s install-point cases).
+
+**Waiting.** A waiter takes `proxyInitLock` in the host's `systemMintWait` steps when one is bound
+(iOS Control binds one), so no thread blocks on an attempt, as for the system mint. `shutdown`
+waits for a running attempt before ending the proxy, and `shutdownAndJoin` waits by suspending, so
+the proxy each ends is the one published last.
+
+**Tests.** `ProxyContextTest`: a re-entry is final, with and without a system session; any other
+throw is final, with and without one; a fence serves sessions, never reruns the hook, ends what the
+attempt launched, drops what it registered and keeps the relation maintainer; a refusal that may
+lift is thrown as the store's own and retried once on a fresh proxy, with nothing of the failed
+attempt left. `ClientRegistryConcurrencyTest`: a caller that must reopen a parked attempt's gate is
+not blocked on it; a waiter from a refused attempt is thrown its refusal and starts nothing, and a
+later caller tries once.
+
+**Mutations, each applied alone and restored; all red.** The failed attempt's proxy not replaced;
+its scope not cancelled; the stale-waiter rule removed; the wait step ignored (a blocking lock); an
+ordinary failure not latched; the fresh proxy after a fence without its relation maintainer.
+
+**What SC3b finds.** An install point that can carry the hosts' per-process work: the P2c failure
+handling now lives on it as well as on the system mint, so SC3b can move each host's `perProcess`
+block and the engine build into `proxyInitialization`, then delete the system mint with its
+handling. ⚠ A hook that synchronously reaches a session of its own registry on its own thread
+fails for good; the system session's hook was allowed to (it got the session it was inside). SC3b
+must check each host's per-process block for such a call before moving it. Two more rules for the
+hooks SC3b moves: ⚠ a hook must not hand its proxy, its proxy's caller or its scope to anything
+that outlives the attempt before the hook has returned, since a failed attempt's proxy is ended
+and replaced and such a reference would keep a dead one; and ⚠ a fenced attempt is invisible to
+sessions (nothing tells a session there is no proxy work), so once the system session is gone a
+fence means no sync engine runs at all, which SC3b must make visible or accept in writing.
+
+**Review fixes.** An attempt never starts once the registry is closed (a caller past the closed
+check before a shutdown would otherwise run one on the proxy shutdown had just ended), and a failed
+attempt publishes no fresh proxy after shutdown (shutdown ends only the proxy it finds, so a later
+one would never end). `shutdown` waits for a running attempt in the host's steps like any waiter.
+The gate test starts its waiting caller only once the attempt is parked, so that caller is the
+waiter.
+
+**Not verified.** Nothing on a device; the registry suites ran on the JVM (desktop) only so far.
+
+---
+
+## 15. As built (SC3b)
+
+**Scope.** Every host binds `proxyInitialization` and runs its process work there, on the proxy's
+caller; the system session and everything that chose between it and an app's session are deleted.
+One PR: the hosts' moves cannot land apart from the deletion (a host still minting a system session
+would run its process work twice), and the deletion is mostly removed lines. No stored or wire shape
+changed.
+
+**The hooks.** The session hook keeps its name, `initialization` on the registry and
+`platformProxyInitialization` in Koin: a rename touches every host and test for no change in
+meaning, and SC-D8 puts renames last. The process hook is new, under
+`PROXY_PROCESS_INITIALIZATION`, and `ProxyModule` runs it as `caller.processInitialization()` inside
+the registry's `proxyInitialization`. A host's session hook is now two statements: copy the
+recorder the caller built (`errorEventRecorder = proxy.caller.errorEventRecorder`) and
+`attachToSyncEngine()`.
+
+**Each host's move.**
+- **Android, desktop (and the Hub, which assembles desktop's module), iOS Control and every route-1
+  graph:** the whole of the old hook moved into the process hook, the three `parts.perX { }` blocks
+  unwrapped in place, so the statement order is the order the hosts wrote, unchanged (the old
+  scan's lists and the new one differ only by the bare DI lookups the old scan skipped and by the
+  `val x =` a block's value was assigned to). `initSyncService` is passed
+  `ClientRegistry.clientStreamCount` unconditionally, on every host, iOS route-1 included. Android's
+  calendar action holder is passed without the per-process guard: the hook now runs on one context.
+- **iOS:** Control's graph binds the wait step under `PROXY_INIT_WAIT` (`proxyInitWaitStep`, the
+  renamed `systemMintWaitStep`). ⚠ **The route-1 graph binds it too**, new: its process work now runs
+  inside the registry's attempt, so a main thread asking for a session waits on an attempt whose
+  worker can be parked at the shared store's gate, which only the main thread reopens.
+  `serviceVersionPin` asserts the step is bound on every graph it checks.
+- **JS:** `proxyInitialization` runs every ordered plugin's `initialize` on the caller;
+  `augment` runs a late plugin's on `proxy.caller`, unless reading the caller ran the proxy's attempt,
+  which initialised that plugin already (`initializeLatePlugin`; `LatePluginInitializationTest`); the session hook is `attachToSyncEngine()`;
+  the sync plugin passes `RuntimeContext.clientStreamCount` and no longer its own scope (the engine
+  runs on the proxy's scope, a child of the runtime's).
+- **`InProcessProxy`** takes a `processInitialization` run on the caller; **`TestProxy`** a
+  `proxyInitialization`. ⚠ `TestProxy`'s store resolved traits through a session of its own
+  registry, which deadlocks inside an attempt (the store's lock held, the attempt's lock awaited);
+  it now resolves through the proxy's resolver. The production stores use the DI resolver.
+- **`:system-test-utils`:** the hook moved as on the hosts, `activeStreamCount` fed, the entitlement
+  reader on the proxy's scope, and a session hook that attaches.
+
+**The engine.** Built once per graph, on the caller, by the process hook; a session attaches its part
+with `attachToSyncEngine()`, which finds the engine as the one `SyncObserver` on its proxy's
+registry, so a host with no `SyncEngineHolder` (JS, system tests) needs none. `checkMayBuild` keeps
+only the replacement of a dead engine the caller built (a failed attempt's); a dead engine anything
+else built is refused loudly.
+
+**Deleted.** `ClientRegistry.mintSystemSession`, `systemContext()` and the system mint's lock, wait
+and failure handling (`proxyInitWait` and `RefusedAttempt` remain, on the attempt);
+`MINT_SYSTEM_SESSION`; `ExecutionContext.ownsProcessWork` and `hostMintsSystemSession`;
+`SessionInitParts`; `checkMayBuild`'s owner rule. `quiesceSessionsAndJoin(processClientId)` keeps the
+named session always (there is no system session to tell it apart from).
+
+**§14's three checks, per moved block.**
+1. *No synchronous reach for a session on the hook's own thread.* None found. The process work's
+   in-process client readers (Control's constraint gate and Android's background-sync scheduler)
+   start collectors on `Dispatchers.Default`, which wait on the attempt on other threads; the
+   simulator, desktop and Robolectric graphs run the whole hook without a final failure.
+2. *Nothing handed the proxy, its caller or its scope that outlives the attempt.* ⚠ **Accepted, not
+   removed:** the holders and process consumers are bound to the caller during the hook, as they were
+   bound to the system session. On a refusal that may lift the next attempt binds them again (the
+   simulator's 30-access sweep ends with live holders every time). After a fence they keep the dead
+   attempt's caller, whose cancelled scope fails what runs through it, and the store refuses every
+   write anyway; a host rebuilds the graph.
+3. *A fenced attempt.* ⚠ **Accepted in writing, not surfaced:** a fenced graph serves reads, builds
+   no engine and runs no process work; each session's `attachToSyncEngine()` logs that it has nothing
+   to attach to. Nothing is lost by it: the store refuses every write for good, so there is nothing
+   to seal, and the two hosts that meet a fence rebuild their graph: Control on iOS
+   (`rebuildRealRuntime`) and each route-1 app, whose shared store fences too and whose not-ready
+   stand-in fences every access while it waits for Control (`FirstPartyLocalRuntime`, the
+   `graphInstalled(rebuild = …)` hand-off). A user-facing signal would belong to that rebuild, not
+   to the registry.
+   ⚠ **Route-1's fence behaviour changed here.** Before SC3b a route-1 app's sync wiring ran in its
+   session's hook, so a fence threw `StoreHandleFenced` out of `getExecutionContext` to the
+   session's first caller. Now the wiring runs in the proxy's attempt, which takes the fence; the
+   graph mints sessions with no engine and throws nothing, until the hand-off rebuilds it. That is
+   the safer side on iOS: a Kotlin throw that crosses into Swift can end the process.
+
+**Android's teardown (the track's §13.3): kept.** The constraint gate and the background-sync
+registration read preferences as streams through the in-process client, and a stream needs a
+session with a connection: the caller has none, and there is no store-direct reactive preference
+read. So `onDestroy` still keeps Control's own session, and the engine on the caller survives it.
+
+**Tests.** Rewritten with their subject: `SessionInitPartsWiringTest` → `ProxyInitializationWiringTest`
+(each host's process hook pinned statement by statement in order; the session hook exactly two
+statements; the registry running the hook on the caller; the stream count on every host; Android's
+`onDestroy`; the wait step on Control and route-1 and no system session named; the iOS rebuild
+order). `AndroidSystemSessionWiringTest` → `AndroidProxyInitializationWiringTest`;
+`SystemSessionRuntimeOwnerTest` → `ProxyRuntimeOwnerTest`; `SystemSessionRuntimeOwnerIntegrationTest`
+→ `ProxyRuntimeOwnerIntegrationTest`; `ControlSystemSessionTest` → `ControlProxyInitialisationTest`
+(its P2c cases on the proxy attempt, on the simulator); `RouteOneHasNoSystemSessionTest` →
+`RouteOneProxyInitializationTest`. `ClientRegistryTest`'s system-session cases, `afterAFence…`
+among them, are deleted (`ProxyContextTest`'s install-point cases cover the attempt);
+`ClientRegistryConcurrencyTest`'s are ported to the attempt. New: `OneSyncEnginePerGraphSystemTest`
+and `ProxyInitializationJsTest` (one engine per graph, the session attached). Per host, the engine
+is built once on the caller and every session attaches: the JVM fixture, the desktop graph,
+Android's graph (Robolectric), Control's and the route-1 graph on the simulator, JS, system tests.
+An iOS refusal that may lift is retried and ends with the engine built (the sweep and the
+after-publish case); a fence serves reads and builds nothing (the JVM fixture and the simulator's
+stand-in store); Android's teardown keeps the engine (the JVM fixture and Robolectric).
+
+**Shutdown and a session's unsealed leftovers.** A session's part, when its scope completes, hands
+what it left unsealed (held saves, queued saves; staged lane deltas are journalled and survive
+anyway) to the engine's part, if that part still answers. `shutdownAndJoin`, the exit path of
+desktop Control and the Hub, joins every session before it ends the proxy's scope, so the engine
+adopts them: `ProxyRuntimeOwnerTest.shutdownAndJoin_endsEverySessionsPart_whileTheEngineStillAdoptsItsLeftovers`
+pins it (red when the proxy is ended first). That is master's order too (sessions, then the system
+session, then the proxy). ⚠ **Pre-existing, not changed:** a teardown that cancels the graph's
+parent scope at once (iOS `closeProxyGraph`, the system-test harness's `TestSystem.shutdown`) or the
+non-joining `shutdown()` ends the engine with the sessions, and what was unsealed in memory is
+dropped; the session logs "no live sync engine took over". On master the same cancel dropped the
+same saves: Control's client parts were already on the system session's engine under the same root
+job, and a system-test session built an engine of its own on its own scope. The log is new in
+system tests only because their sessions now attach to one engine (master: 0 lines on
+`FolderSyncSystemTest`; this branch: 2, one per device). The rows themselves are in the store; what
+is lost is their sealing until a later save of the same row.
+
+**Mutations, each applied alone and restored; all red, each by a failing test (no compile error).**
+The session hook without `attachToSyncEngine()` (desktop: the wiring test and the desktop graph's
+integration test; Android: Robolectric); `attachToSyncEngine` attaching nothing (`ProxyRuntimeOwnerTest`);
+the system-test and JS session hooks without it (`OneSyncEnginePerGraphSystemTest`,
+`ProxyInitializationJsTest`); `ProxyModule` not running the process hook; desktop's stream count
+dropped; `quiesceSessionsAndJoin` keeping no session (`ClientRegistryTest`, `ProxyRuntimeOwnerTest`);
+`checkMayBuild`'s remaining rule removed; `shutdownAndJoin` ending the proxy before the sessions;
+the wait step unbound on Control's graph (`ControlProxyInitialisationTest`, simulator) and on the
+route-1 graph (the wiring test; `RouteOneProxyInitializationTest`, simulator).
+
+**What ran.** `:core-common` desktop and iOS simulator (1439, green); `:sync-service-proxy` jvm;
+`:control-shared-proxy` desktop and `testAndroidHostTest`; `:control-shared` desktop (the
+integration tests); `:tenshu-sdk-ios-control` (33) and `:tenshu-sdk-ios-core` (217, 2 skipped)
+simulator suites; `:tenshu-sdk-js:jsTest` (387, 4 skipped); `:system-test-utils`;
+`compileTestKotlinIosSimulatorArm64` and `compileTestKotlinJs`; `scripts/ios-smoke.sh --build-only`
+for Control and Fit (both compile); `scripts/run-gate.sh` once: 2671 test classes with fresh
+results, the only reds the three Vision OCR tests a sandboxed shell cannot run; the JS line red on
+one module, `:app-reachability`, whose test executable's link ran the Kotlin daemon out of memory
+(`GC overhead limit exceeded`, the build running beside other sessions' builds), green when run
+alone; both compile lanes green.
+
+**Not verified.** The Android smoke gate and the two Android device checks of the track's §6 were not
+run, and nothing ran on a device or a real iPhone. Swift beyond the two smoke builds is not compiled.
+
+**Open.** A store-direct reactive preference read would let Android's teardown end Control's own
+session too (§13.3 of the track). After a fence the holders keep the dead attempt's caller (above).
+
+---
+
+## 16. As built (SC4)
+
+`ExecutionContext` is `SessionContext`, in one mechanical commit as SC-D8 asked. Nothing about the
+type changed but its name: same package (`org.tenshu.core.common.proxy`), same members, same
+behaviour. The sections before this one keep the old name, because they record the code as it
+read when each phase shipped.
+
+**How.** A scripted rename over every tracked `.kt`, `.kts`, `.swift` and `.json` file: the
+substring `ExecutionContext` became `SessionContext` (so the compounds of the same concept moved
+with it: `ClientRegistry.getExecutionContext` is `getSessionContext`, the test classes
+`ExecutionContext*Test` are `SessionContext*Test`, and their files moved), and every identifier
+starting `executionContext` became `sessionContext` (`executionContextOrNull`,
+`executionContextProvider` included). `sessionExecutionContext`, the logging recorder's parameter,
+became `sessionContext` rather than `sessionSessionContext`.
+
+**Parameter and property names renamed too.** About 8100 `executionContext` names moved in the same
+pass. The one clash was `ProxyGateway.call`, which already held both: a `sessionContext` local (the
+session's context) and an `executionContext` local (the per-request one made by
+`withEvaluationScope`). The session's one is `sessionWide` now, renamed before the pass, so the
+per-request one could take the name.
+
+**Kept.** Nothing that is stored or on the wire carried the name: no serial name, Koin qualifier or
+`::class.simpleName` read it, no Swift, TypeScript or AIDL file names it, and the JS SDK's
+exported surface does not expose it (`JsRuntime` is internal). The string literals that did change
+are source-text matchers in `ProxyInitializationWiringTest`, which read the renamed source.
+Unchanged on purpose: ADR 0008's file name and the ADRs' text (decision records),
+`docs/how-to/android-release.md`'s note of a release's method diff, and other proposals' as-built
+narrative. Living docs (`docs/agent.md`, the module `*-agent.md` files, the how-tos, `testing.md`,
+`tech-debt.md`, `web/architecture.md`, `sync/design.md`, `protocol/desktop-ipc.md`) use the new
+name. No `AGENTS.md` row named the type. `scripts/comment-claims-baseline.json`'s three entries
+follow the moved files.
+
+**What ran.** `scripts/run-gate.sh` once: 2678 test classes with fresh results, all green; the JS
+test line green (29 modules); both compile lanes green. `scripts/android-smoke.sh` passed on a
+private emulator, on its second run: the first stopped at `:drive-android:packageDebug`, the known
+packaging flake, here an `OutOfMemoryError: Java heap space` inside the packager.
+`scripts/ios-smoke.sh --build-only control` compiles. No Swift names the type, so the other nine
+apps' Swift was not built.
+
+**Not verified.** Nothing ran on a device or a real iPhone.

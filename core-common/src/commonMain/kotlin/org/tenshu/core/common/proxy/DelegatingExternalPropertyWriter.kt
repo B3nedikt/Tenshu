@@ -30,35 +30,35 @@ class DelegatingExternalPropertyWriter(
     override fun supports(propertyId: String): Boolean = writerFor(propertyId) != null
 
     override fun write(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
         value: Data,
     ) {
-        writerFor(propertyId)?.write(executionContext, targetEntityId, propertyId, value)
+        writerFor(propertyId)?.write(sessionContext, targetEntityId, propertyId, value)
     }
 
     override fun resolveExternalPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
-    ): String? = writerFor(propertyId)?.resolveExternalPath(executionContext, targetEntityId, propertyId)
+    ): String? = writerFor(propertyId)?.resolveExternalPath(sessionContext, targetEntityId, propertyId)
 
     override fun resolveContentId(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
-    ): String? = writerFor(propertyId)?.resolveContentId(executionContext, targetEntityId, propertyId)
+    ): String? = writerFor(propertyId)?.resolveContentId(sessionContext, targetEntityId, propertyId)
 
     override fun resolveContentHash(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
-    ): String? = writerFor(propertyId)?.resolveContentHash(executionContext, targetEntityId, propertyId)
+    ): String? = writerFor(propertyId)?.resolveContentHash(sessionContext, targetEntityId, propertyId)
 
     override fun verifiedCopyRecordPath(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         targetEntityId: DataId,
         propertyId: String,
-    ): String? = writerFor(propertyId)?.verifiedCopyRecordPath(executionContext, targetEntityId, propertyId)
+    ): String? = writerFor(propertyId)?.verifiedCopyRecordPath(sessionContext, targetEntityId, propertyId)
 }

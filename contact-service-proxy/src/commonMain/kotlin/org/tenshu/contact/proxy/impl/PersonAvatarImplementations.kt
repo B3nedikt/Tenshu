@@ -11,7 +11,7 @@ import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -31,7 +31,7 @@ internal class SetPersonAvatarImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -44,21 +44,21 @@ internal class SetPersonAvatarImplementation : SyncOperationImplementation {
         if (bytes.size > PersonAvatar.MAX_IMAGE_BYTES) {
             throw TenshuException(
                 GenericError.create(
-                    executionContext.context,
+                    sessionContext.context,
                     "Contact photo is ${bytes.size} bytes; the limit is " +
                         "${PersonAvatar.MAX_IMAGE_BYTES}.",
                 )
             )
         }
 
-        executionContext.saveData(
+        sessionContext.saveData(
             PersonAvatar.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 personId = personId.get(),
                 imageData = bytes,
             )
         )
-        return true.toTBoolean(executionContext.context) as T
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
@@ -67,15 +67,15 @@ internal class ClearPersonAvatarImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
         val personId: TString = params.read(ClearPersonAvatar.Params.PERSON_ID)
-        deleteAvatarOf(executionContext, personId.get())
-        return true.toTBoolean(executionContext.context) as T
+        deleteAvatarOf(sessionContext, personId.get())
+        return true.toTBoolean(sessionContext.context) as T
     }
 }
 
@@ -84,7 +84,7 @@ internal class GetPersonAvatarImplementation : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -101,15 +101,15 @@ internal class GetPersonAvatarImplementation : SyncOperationImplementation {
             is Person -> person.personId.get()
             else -> ""
         }
-        val bytes = avatarOf(executionContext, personId) ?: ByteArray(0)
-        return bytes.toTByteArray(executionContext.context) as T
+        val bytes = avatarOf(sessionContext, personId) ?: ByteArray(0)
+        return bytes.toTByteArray(sessionContext.context) as T
     }
 }
 
 /** This person's stored image bytes, or `null` when there is no row. */
-internal fun avatarOf(executionContext: ExecutionContext, personId: String): ByteArray? {
+internal fun avatarOf(sessionContext: SessionContext, personId: String): ByteArray? {
     if (personId.isEmpty()) return null
-    return avatarRows(executionContext)
+    return avatarRows(sessionContext)
         .firstOrNull { it.personId.get() == personId }
         ?.imageData
         ?.get()
@@ -118,31 +118,31 @@ internal fun avatarOf(executionContext: ExecutionContext, personId: String): Byt
 /**
  * Delete this person's photo row if there is one — the delete cascade's avatar half (Q7a).
  */
-internal fun deleteAvatarOf(executionContext: ExecutionContext, personId: String) {
+internal fun deleteAvatarOf(sessionContext: SessionContext, personId: String) {
     if (personId.isEmpty()) return
     // Checked first because the row is keyed by personId and most contacts have no photo —
     // deleting a DataId that was never written is not something to ask the store to do.
-    if (avatarOf(executionContext, personId) == null) return
-    executionContext.deleteData(
+    if (avatarOf(sessionContext, personId) == null) return
+    sessionContext.deleteData(
         DataId.StringDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = PersonAvatar.ID,
             keyValue = personId,
         )
     )
 }
 
-private fun avatarRows(executionContext: ExecutionContext): List<PersonAvatar> {
+private fun avatarRows(sessionContext: SessionContext): List<PersonAvatar> {
     val ref = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
-            context = executionContext.context,
+            context = sessionContext.context,
             type = TList.ID,
             relationId = ContactService.Relations.AVATARS,
         ),
         isEntity = false,
         elementSchemaId = PersonAvatar.ID,
     )
-    return executionContext.database.getArrayData(ref)
+    return sessionContext.database.getArrayData(ref)
         ?.mapNotNull { data -> data as? PersonAvatar }
         ?.toList()
         .orEmpty()

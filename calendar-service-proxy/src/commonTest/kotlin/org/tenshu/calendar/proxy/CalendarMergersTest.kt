@@ -49,7 +49,7 @@ class CalendarMergersTest {
     @Test
     fun two_devices_deleting_different_occurrences_keep_both_deletions() = runTest {
         val proxy = createCalendarProxy(backgroundScope)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val phoneDeletedTheTenth = event("2026-08-10", context = ctx.context)
         val laptopDeletedTheSeventeenth = event("2026-08-17", context = ctx.context)
@@ -65,7 +65,7 @@ class CalendarMergersTest {
     @Test
     fun the_union_is_sorted_and_deduplicated() = runTest {
         val proxy = createCalendarProxy(backgroundScope)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val merged = EventMerger().merge(
             ctx,
@@ -84,7 +84,7 @@ class CalendarMergersTest {
     @Test
     fun everything_but_the_deletions_comes_from_the_incoming_state() = runTest {
         val proxy = createCalendarProxy(backgroundScope)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val merged = EventMerger().merge(
             ctx,
@@ -119,7 +119,7 @@ class CalendarMergersTest {
     @Test
     fun a_dismissal_survives_a_concurrent_snooze_whichever_arrives_second() = runTest {
         val proxy = createCalendarProxy(backgroundScope)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val dismissed = ReminderState.create(ctx.context, "rem", "2026-08-10T09:00", dismissed = true)
         val snoozed = ReminderState.create(
@@ -143,7 +143,7 @@ class CalendarMergersTest {
     @Test
     fun the_later_snooze_wins_over_the_earlier_one() = runTest {
         val proxy = createCalendarProxy(backgroundScope)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         val early = ReminderState.create(ctx.context, "rem", "r", snoozedUntilEpochMs = 1_000)
         val late = ReminderState.create(ctx.context, "rem", "r", snoozedUntilEpochMs = 9_000)

@@ -30,7 +30,7 @@ class ListSharedFolderCurrentParentTest {
     private val realm = "realm-owner-1"
 
     private fun env(proxy: TestProxy): FileService {
-        val executor = LocalTaskExecutor(proxy.executionContext)
+        val executor = LocalTaskExecutor(proxy.sessionContext)
         return TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = proxy.schemaRegistry,
@@ -40,7 +40,7 @@ class ListSharedFolderCurrentParentTest {
     }
 
     private fun TestProxy.save(fileId: String, parent: String, name: String, isFolder: Boolean = false) {
-        executionContext.saveData(
+        sessionContext.saveData(
             Entity.create<SharedFile>(
                 context = tContext,
                 composite = SharedFile.create(

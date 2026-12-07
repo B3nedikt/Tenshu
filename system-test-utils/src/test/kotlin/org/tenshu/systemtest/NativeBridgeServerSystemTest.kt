@@ -104,7 +104,7 @@ class NativeBridgeServerSystemTest {
 
             // --- The file entity propagates host → relay → joiner ---
             system.advanceUntil(timeout = 30.seconds) {
-                joiner.executionContext.database.getData(
+                joiner.sessionContext.database.getData(
                     DataId.StringDataId.create(type = File.ID, keyValue = filePath)
                 ) != null
             }

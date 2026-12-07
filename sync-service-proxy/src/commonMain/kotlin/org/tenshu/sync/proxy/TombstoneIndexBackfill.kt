@@ -1,6 +1,6 @@
 package org.tenshu.sync.proxy
 
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.db.DbEntryMapper
 import org.tenshu.core.common.proxy.db.ObjectStore
@@ -51,7 +51,7 @@ import org.tenshu.sync.common.SyncManager
  *    for the life of the process, with nothing persisted.
  */
 class TombstoneIndexBackfill internal constructor(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val syncManager: SyncManager,
     private val tombstoneRegistry: TombstoneRegistry,
     private val wireIds: WireIdResolver,
@@ -115,7 +115,7 @@ class TombstoneIndexBackfill internal constructor(
     fun runOnce(): Pass? {
         if (finished) return null
         val store = objectStore ?: return null
-        val registry = executionContext.schemaProvider as? SchemaRegistry ?: return null
+        val registry = sessionContext.schemaProvider as? SchemaRegistry ?: return null
         // ⚠⚠ Before anything is read: with no realm there is no wire name, and a pass that moved on
         // regardless would walk past every row it could not name.
         if (syncManager.currentRealmContext() == null) return null
@@ -127,14 +127,14 @@ class TombstoneIndexBackfill internal constructor(
 
         // ⚠ The position is an ordinary row: its load and store take the DatabaseLock like any other
         // row access (see `RetiredBlockSweeper.sweepOnce`).
-        var position = executionContext.database.transaction { store.loadTombstoneIndexBackfillCursor() } ?: START
+        var position = sessionContext.database.transaction { store.loadTombstoneIndexBackfillCursor() } ?: START
         if (position.afterHash == ObjectStore.SWEEP_COMPLETE) {
             finished = true
             return null
         }
 
         val types = syncableTypes(registry)
-        val mapper = DbEntryMapper(executionContext.context, registry, registry, executionContext.traitResolver)
+        val mapper = DbEntryMapper(sessionContext.context, registry, registry, sessionContext.traitResolver)
         val counts = Counts()
         var scans = 0
         while (true) {
@@ -171,7 +171,7 @@ class TombstoneIndexBackfill internal constructor(
 
         // Only once the page is indexed. A throw above leaves the position, so the page is walked
         // again, and a row indexed already is left as it is.
-        executionContext.database.transaction { store.storeTombstoneIndexBackfillCursor(position) }
+        sessionContext.database.transaction { store.storeTombstoneIndexBackfillCursor(position) }
         totals.add(counts)
         val done = position == COMPLETE
         if (done) {
@@ -197,13 +197,13 @@ class TombstoneIndexBackfill internal constructor(
         counts.examined++
         // One short transaction per row: the decode follows nested rows back into the store, and
         // the index write belongs with the read that showed the row is there.
-        executionContext.database.transaction {
+        sessionContext.database.transaction {
             val scanned = runCatching {
                 mapper.deSerialize(row) { hash -> store.getObject(hash) ?: error("missing nested row $hash") }
             }.getOrNull()
             // ⚠ A row with no key cannot be named, and one that does not decode cannot be keyed.
             // Both are counted and left alone.
-            val dataId = scanned?.let { executionContext.getDataId(it) }
+            val dataId = scanned?.let { sessionContext.getDataId(it) }
             if (dataId == null) {
                 counts.unreadable++
                 return@transaction
@@ -211,7 +211,7 @@ class TombstoneIndexBackfill internal constructor(
             // ⚠⚠ Read again, under the lock. The scan ran before it, and a row deleted in between
             // must not get an entry: nothing would ever take it out again, and a later row at the
             // same key is indexed by its own save.
-            if (executionContext.database.getData(dataId) == null) {
+            if (sessionContext.database.getData(dataId) == null) {
                 counts.gone++
                 return@transaction
             }
@@ -311,7 +311,7 @@ class TombstoneIndexBackfill internal constructor(
  * Runs [TombstoneIndexBackfill] at the end of each sync cycle: one bounded pass, after the pulls,
  * so it never delays one. A cycle only reaches its hooks with the realm enabled.
  */
-internal fun ExecutionContext.installTombstoneIndexBackfill(
+internal fun SessionContext.installTombstoneIndexBackfill(
     scheduler: SyncScheduler,
     syncManager: SyncManager,
     tombstoneRegistry: TombstoneRegistry,

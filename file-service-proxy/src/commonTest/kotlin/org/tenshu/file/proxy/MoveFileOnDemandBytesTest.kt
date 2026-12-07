@@ -8,7 +8,7 @@ import org.tenshu.core.collection.list.relations
 import org.tenshu.core.collection.list.search
 import org.tenshu.core.collection.list.select
 import org.tenshu.core.common.TenshuEnvironment
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OnDemandResolution
@@ -72,7 +72,7 @@ class MoveFileOnDemandBytesTest {
         )
 
         val bytes = ByteArray(1000) { (it % 251).toByte() }
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -90,7 +90,7 @@ class MoveFileOnDemandBytesTest {
         emitter.calls.clear()
         resolver.calls.clear()
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -120,7 +120,7 @@ class MoveFileOnDemandBytesTest {
     @Test
     fun aStoreThatCannotAnswerRefusesTheMoveBeforeDetachingTheRow() = runTest {
         val testProxy = createFileProxy(backgroundScope, deviceId = "device-1")
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -137,7 +137,7 @@ class MoveFileOnDemandBytesTest {
 
         assertFails {
             MoveFileImplementation(fileDatabase = unavailable).execute<Data>(
-                executionContext = testProxy.executionContext,
+                sessionContext = testProxy.sessionContext,
                 implementationFactory = OperationImplementationFactory { null },
                 params = mapOf(
                     MoveFile.Params.SOURCE_PATH to "/photo.jpg".toTString(testProxy.tContext),
@@ -160,7 +160,7 @@ class MoveFileOnDemandBytesTest {
             syncBlockEmitterHolder = holder,
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -172,7 +172,7 @@ class MoveFileOnDemandBytesTest {
         val originalContentId = testProxy.contentIdOf("/photo.jpg")
         emitter.calls.clear()
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -203,7 +203,7 @@ class MoveFileOnDemandBytesTest {
             onDemandResolution = resolver,
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -216,7 +216,7 @@ class MoveFileOnDemandBytesTest {
         testProxy.fileDatabase.deleteFile("/photo.jpg")
 
         // A move is pure metadata, so it succeeds offline — no fetch, no failure.
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -251,7 +251,7 @@ class MoveFileOnDemandBytesTest {
     fun move_preservesAllStoredValueProperties() = runTest {
         val testProxy = createFileProxy(backgroundScope, deviceId = "device-1")
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -268,7 +268,7 @@ class MoveFileOnDemandBytesTest {
         assertNotNull(before.createdAt, "upload stamps createdAt")
         assertEquals(1234L, before.size, "upload stamps size")
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -294,7 +294,7 @@ class MoveFileOnDemandBytesTest {
             tombstoneEmitter = tombstones,
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -306,7 +306,7 @@ class MoveFileOnDemandBytesTest {
         val oldHash = DataId.StringDataId.create(type = File.ID, keyValue = "/photo.jpg")
             .getDataIdHash().toString()
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -326,7 +326,7 @@ class MoveFileOnDemandBytesTest {
         // The old-path entity is gone from the local store too (not merely detached from
         // the parent listing).
         assertNull(
-            testProxy.executionContext.database.getData(
+            testProxy.sessionContext.database.getData(
                 DataId.StringDataId.create(type = File.ID, keyValue = "/photo.jpg")
             ),
             "the old-path entity must be removed from the local store",
@@ -342,12 +342,12 @@ class MoveFileOnDemandBytesTest {
             tombstoneEmitter = tombstones,
         )
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to "/myfolder".toTString(testProxy.tContext))
         )
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -359,7 +359,7 @@ class MoveFileOnDemandBytesTest {
         fun hashOf(path: String) =
             DataId.StringDataId.create(type = File.ID, keyValue = path).getDataIdHash().toString()
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -388,7 +388,7 @@ class MoveFileOnDemandBytesTest {
         val ctx = testProxy.tContext
 
         // Upload stamps a CreatedFileModification (the pinned history floor) at /photo.jpg.
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -403,7 +403,7 @@ class MoveFileOnDemandBytesTest {
         )
         clock.advance(1_000L)
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -438,7 +438,7 @@ class MoveFileOnDemandBytesTest {
             isEntity = false,
             elementSchemaId = org.tenshu.core.file.FileModification.ID,
         )
-        return executionContext.database.getArrayData(ref)?.toList() ?: emptyList()
+        return sessionContext.database.getArrayData(ref)?.toList() ?: emptyList()
     }
 
     private fun modFileId(row: Data): String? = when (row) {
@@ -463,7 +463,7 @@ class MoveFileOnDemandBytesTest {
         val testProxy = createFileProxy(backgroundScope, deviceId = "device-1")
         val ctx = testProxy.tContext
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = UploadFile.ID,
             caller = null,
             params = mapOf(
@@ -486,16 +486,16 @@ class MoveFileOnDemandBytesTest {
             val hlc = org.tenshu.core.time.HybridLogicalClock.create(
                 context = ctx, physicalTime = 1L, logicalCounter = 0L, deviceId = "seed",
             )
-            testProxy.executionContext.database.saveData(
+            testProxy.sessionContext.database.saveData(
                 org.tenshu.sync.common.SyncMetadata.create(ctx, hlc, targetDataIdHash = hash)
             )
         }
         seedMeta(oldHash)
         seedMeta(newHash)
-        assertNotNull(testProxy.executionContext.database.getData(metaId(oldHash)))
-        assertNotNull(testProxy.executionContext.database.getData(metaId(newHash)))
+        assertNotNull(testProxy.sessionContext.database.getData(metaId(oldHash)))
+        assertNotNull(testProxy.sessionContext.database.getData(metaId(newHash)))
 
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = MoveFile.ID,
             caller = null,
             params = mapOf(
@@ -507,11 +507,11 @@ class MoveFileOnDemandBytesTest {
         // The DataIdMigrator swept the stale local LWW tip at both hashes (§3.3.3.E) — else a
         // leftover high-HLC row at the new hash could silently drop the re-emitted block.
         assertNull(
-            testProxy.executionContext.database.getData(metaId(oldHash)),
+            testProxy.sessionContext.database.getData(metaId(oldHash)),
             "stale SyncMetadata at the old hash must be swept",
         )
         assertNull(
-            testProxy.executionContext.database.getData(metaId(newHash)),
+            testProxy.sessionContext.database.getData(metaId(newHash)),
             "stale SyncMetadata at the new hash must be swept",
         )
     }
@@ -555,7 +555,7 @@ class MoveFileOnDemandBytesTest {
      * file doesn't resolve.
      */
     private suspend fun org.tenshu.core.common.TestProxy.contentIdOf(filePath: String): String? {
-        val executor = LocalTaskExecutor(executionContext)
+        val executor = LocalTaskExecutor(sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = schemaRegistry,
@@ -573,7 +573,7 @@ class MoveFileOnDemandBytesTest {
 
     /** Read several stored value properties of a file through the select chain (see [contentIdOf]). */
     private suspend fun org.tenshu.core.common.TestProxy.valuePropsOf(filePath: String): FileValueProps? {
-        val executor = LocalTaskExecutor(executionContext)
+        val executor = LocalTaskExecutor(sessionContext)
         val env = TenshuEnvironment(
             taskExecutor = executor,
             schemaRegistry = schemaRegistry,
@@ -600,14 +600,14 @@ class MoveFileOnDemandBytesTest {
         var onResolve: (() -> Unit)? = null
 
         override suspend fun resolve(
-            executionContext: ExecutionContext,
+            sessionContext: SessionContext,
             entityId: DataId,
             propertyId: String,
             params: TList<Data>?,
         ): TResult<Data?> {
             calls += entityId to propertyId
             onResolve?.invoke()
-            return TResult.Success.create(executionContext.context, null)
+            return TResult.Success.create(sessionContext.context, null)
         }
     }
 

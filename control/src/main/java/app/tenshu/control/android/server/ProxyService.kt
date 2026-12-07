@@ -170,7 +170,7 @@ class ProxyService : Service() {
         // registry holds more than this service's Binder clients. Control's own UI talks to the
         // proxy in-process and holds no binding (`clientId` == our own package), and an
         // EPC-paired peer is not a Binder client at all; both would have their session
-        // cancelled and their ExecutionContext destroyed whenever the last bound app went
+        // cancelled and their SessionContext destroyed whenever the last bound app went
         // away. That is the same hazard `onDestroy` documents for `shutdownAndJoin()` — the
         // "Registering your realm" forever-spinner — reached by a different door.
         //
@@ -216,14 +216,15 @@ class ProxyService : Service() {
         // silently-swallowed CancellationException — the "Registering your
         // realm" forever-spinner); re-binding Binder clients mint fresh sessions after this.
         //
-        // ⚠⚠ Two sessions are NOT ended here (`sync-runtime-process-owner.md`, "As built (P2b)"):
-        //  - the proxy's own system session, which the registry never hands to a teardown short
-        //    of shutdown. The sync engine lives on it, WorkManager's workers reach it through
-        //    the holders it filled, and it is NOT rebuilt: a bind after this finds it running.
-        //  - Control's own in-process session, named by `packageName`. The system session's
-        //    constraint gate and background-sync registration read the realm's preferences
-        //    through it, and an in-process stream is not opened again on a replaced session, so
-        //    ending it would freeze both on their last value while the runtime runs on.
+        // ⚠⚠ Two things are NOT ended here (`core-session-proxy-context.md`, "As built (SC3b)"):
+        //  - the proxy, which the registry never hands to a teardown short of shutdown. The sync
+        //    engine runs on it, WorkManager's workers reach it through the holders its
+        //    initialisation filled, and it is NOT rebuilt: a bind after this finds it running.
+        //  - Control's own in-process session, named by `packageName`. The constraint gate and
+        //    the background-sync registration the proxy's initialisation started read the realm's
+        //    preferences through it, as streams, and an in-process stream is not opened again on a
+        //    replaced session, so ending it would freeze both on their last value while the
+        //    engine runs on.
         // onUnbind intentionally stays on the fire-and-forget unregisterClient()
         // path — never a join — so a detached Layer-2 task can outlive a routine
         // unbind.

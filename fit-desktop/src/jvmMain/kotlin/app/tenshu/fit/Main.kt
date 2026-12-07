@@ -25,6 +25,7 @@ import app.tenshu.fit.di.fitClientModule
 import app.tenshu.fit.di.fitModules
 import app.tenshu.fit.di.platformClientModule
 import app.tenshu.fit.ui.App
+import app.tenshu.fit.ui.desktopMenuLabels
 import app.tenshu.ui.map.LocalBasemapWindow
 import app.tenshu.ui.map.installDesktopDiagnostics
 import app.tenshu.ui.theme.TenshuTheme
@@ -51,7 +52,7 @@ import java.io.File
 // phone-portrait-ish — the design's primary frame is 412 px — but resizing exercises
 // the nav-rail / drawer branches of AdaptiveNavScaffold.
 //
-// P5.3b/§9.6b: a native File menu lets the user pick a Google Takeout .zip (or a bare GPX/TCX/FIT)
+// P5.3b/§9.6b: a File menu lets the user pick a Google Takeout .zip (or a bare GPX/TCX/FIT)
 // and import it through the repository's streaming importFiles (parser → shared HealthImportWriter,
 // reported via importStatus). The reactive projector flows re-emit as rows land — no manual refresh.
 fun main() {
@@ -95,11 +96,18 @@ fun main() {
     }
 }
 
+/**
+ * ⚠ Installed on every OS because it is desktop Fit's **only** import route: no `HealthFilePicker`
+ * is bound here, so the in-app import rows stay hidden. Off macOS it renders as an in-window Swing
+ * menu strip that does not follow the app theme (desktop-linux-port.md); binding a desktop picker is
+ * what would let it go macOS-only, as Timeline's has.
+ */
 @Composable
 private fun FrameWindowScope.ImportMenuBar(koin: Koin) {
+    val labels = desktopMenuLabels()
     MenuBar {
-        Menu("File", mnemonic = 'F') {
-            Item("Import activity file…", mnemonic = 'I') {
+        Menu(labels.file, mnemonic = labels.file.firstOrNull()) {
+            Item(labels.importFile, mnemonic = labels.importFile.firstOrNull()) {
                 pickAndImport(koin)
             }
         }

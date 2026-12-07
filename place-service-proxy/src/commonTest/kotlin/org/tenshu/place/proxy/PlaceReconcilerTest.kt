@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 
 /**
  * [PlaceReconciler] over a real proxy (`timeline-recognition-and-place-naming.md` §10.3, P4e) —
- * saving a `Place` through `ExecutionContext.saveData` and asserting the `PlaceMerge` rows the
+ * saving a `Place` through `SessionContext.saveData` and asserting the `PlaceMerge` rows the
  * observer wrote. Coordinates are the reported fragmentation (§8.2), moved by whole grid cells: the two "Office" cells, 73 m
  * apart.
  */
@@ -33,7 +33,7 @@ class PlaceReconcilerTest {
     @Test
     fun twoCellsOfOneVenueAreMergedWhenTheSecondIsWritten() = runTest {
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
         settle()
@@ -49,7 +49,7 @@ class PlaceReconcilerTest {
     fun theUserNameFollowsTheMergeOntoTheSurvivingRow() = runTest {
         // The reported flow: the user renamed the row that does NOT deterministically survive.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
         ctx.saveData(
@@ -68,7 +68,7 @@ class PlaceReconcilerTest {
         // Idempotence: the observer's own writes re-enter it, so a settled state must be a fixed
         // point. Re-saving the same place must not add a second (or contradictory) pointer.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
         ctx.saveData(place(proxy, officeB, lngE7 = 209_040_000))
@@ -85,7 +85,7 @@ class PlaceReconcilerTest {
     @Test
     fun aDistinctVenueIsLeftAlone() = runTest {
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
         ctx.saveData(place(proxy, "cap:491450000,218500000", latE7 = 491_450_000, lngE7 = 218_500_000))
         settle()
@@ -95,7 +95,7 @@ class PlaceReconcilerTest {
     @Test
     fun twoDifferentlyNamedUserPlacesAreNeverAutoMerged() = runTest {
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.saveData(place(proxy, "cap:1", label = "Café", labelSource = LabelSource.USER))
         ctx.saveData(
             place(proxy, "cap:2", lngE7 = 209_030_400, label = "Bookshop", labelSource = LabelSource.USER),
@@ -108,7 +108,7 @@ class PlaceReconcilerTest {
     fun aPeersPlaceArrivingBySyncReconcilesToo() = runTest {
         // The convergence case F1 structurally cannot cover: this device never wrote the second row.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
 
         // What `SyncProcessor` does when a peer's block lands: a save with the ingest origin, which
@@ -125,7 +125,7 @@ class PlaceReconcilerTest {
         // place writes no Place row (the §4.4 clobber guard), so the observer never fires for the
         // rows that most need merging — only the sweep reaches them.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
 
         // The pre-P4e world exactly: the relation maintainer ran (so the rows are readable), the
         // reconciler did not. Dropping the observer reproduces that without a bare `database.saveData`,
@@ -146,7 +146,7 @@ class PlaceReconcilerTest {
     @Test
     fun theSweepIsAFixedPoint() = runTest {
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.saveData(place(proxy, officeA, lngE7 = 209_030_000))
         ctx.saveData(place(proxy, officeB, lngE7 = 209_040_000))
         settle()
@@ -166,7 +166,7 @@ class PlaceReconcilerTest {
         // The café and the bookshop next door, through the real pass: adjacent cells, both named by
         // the geocoder, names disagreeing. Before §10.12 this folded on adjacency alone.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.removeTheReconciler()
         ctx.proxy.observerRegistry.add(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> false }))
 
@@ -181,7 +181,7 @@ class PlaceReconcilerTest {
     fun theSamePairMergesWhenTheirVisitsAbut() = runTest {
         // …and the converse, so the test above cannot be passing because the pass stopped working.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.removeTheReconciler()
         ctx.proxy.observerRegistry.add(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> true }))
 
@@ -198,7 +198,7 @@ class PlaceReconcilerTest {
         // untouched by a source that refuses everything. If this fails, corroboration has widened past
         // the ambiguous bucket and repeat visits to one venue will re-fragment.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.removeTheReconciler()
         ctx.proxy.observerRegistry.add(PlaceReconciler(ctx, { 42L }, PlaceCorroboration { _, _ -> false }))
 
@@ -220,7 +220,7 @@ class PlaceReconcilerTest {
         // The arbiter is the reconciler's only MOMENTS read, so "never consulted inside the
         // transaction" is "no MOMENTS read inside the transaction".
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         var inIngestTransaction = false
         var consultedInside = 0
         var consultedOutside = 0
@@ -262,7 +262,7 @@ class PlaceReconcilerTest {
     fun aBurstOfPlaceSavesIsReconciledOnlyAfterTheBurst() = runTest {
         // A sync page of places reads PLACES/MERGES once per flush, not once per row.
         val proxy = createPlaceProxy(this)
-        val ctx = proxy.executionContext
+        val ctx = proxy.sessionContext
         ctx.removeTheReconciler()
         val reconciler = PlaceReconciler(ctx, { 42L })
         ctx.proxy.observerRegistry.add(reconciler)
@@ -282,7 +282,7 @@ class PlaceReconcilerTest {
     // ── helpers ────────────────────────────────────────────────────────────────
 
     /** Takes the store-wide reconciler `initPlaceService` installed off the proxy, leaving the rest. */
-    private fun org.tenshu.core.common.proxy.ExecutionContext.removeTheReconciler() {
+    private fun org.tenshu.core.common.proxy.SessionContext.removeTheReconciler() {
         proxy.observerRegistry.snapshot().filterIsInstance<PlaceReconciler>().forEach(proxy.observerRegistry::remove)
     }
 
@@ -301,7 +301,7 @@ class PlaceReconcilerTest {
         labelSource: String = LabelSource.GEOCODED,
         accuracyM: Int = 90,
     ) = Place.create(
-        context = proxy.executionContext.context,
+        context = proxy.sessionContext.context,
         placeId = placeId,
         latE7 = latE7,
         lngE7 = lngE7,
@@ -312,8 +312,8 @@ class PlaceReconcilerTest {
     )
 
     private fun merges(proxy: org.tenshu.core.common.TestProxy): Map<String, String> =
-        proxy.executionContext.database
-            .getArrayData(proxy.executionContext.relationReference(PlaceService.Relations.MERGES))
+        proxy.sessionContext.database
+            .getArrayData(proxy.sessionContext.relationReference(PlaceService.Relations.MERGES))
             ?.toList()
             .orEmpty()
             .filterIsInstance<PlaceMerge>()
@@ -321,8 +321,8 @@ class PlaceReconcilerTest {
 
     /** `placeId → (label, labelSource)`. */
     private fun places(proxy: org.tenshu.core.common.TestProxy): Map<String, Pair<String, String>> =
-        proxy.executionContext.database
-            .getArrayData(proxy.executionContext.relationReference(PlaceService.Relations.PLACES))
+        proxy.sessionContext.database
+            .getArrayData(proxy.sessionContext.relationReference(PlaceService.Relations.PLACES))
             ?.toList()
             .orEmpty()
             .filterIsInstance<Place>()

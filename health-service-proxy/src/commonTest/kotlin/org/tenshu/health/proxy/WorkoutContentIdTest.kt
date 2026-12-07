@@ -41,7 +41,7 @@ class WorkoutContentIdTest {
         val proxy = createHealthProxy()
         val id = proxy.saveWorkout(workoutId = "w-1", contentId = null)
 
-        assertNull(writer().resolveContentId(proxy.executionContext, id, Workout.Streams.id))
+        assertNull(writer().resolveContentId(proxy.sessionContext, id, Workout.Streams.id))
     }
 
     @Test
@@ -49,7 +49,7 @@ class WorkoutContentIdTest {
         val proxy = createHealthProxy()
         val id = proxy.saveWorkout(workoutId = "w-1", contentId = "cid-abc")
 
-        assertEquals("cid-abc", writer().resolveContentId(proxy.executionContext, id, Workout.Streams.id))
+        assertEquals("cid-abc", writer().resolveContentId(proxy.sessionContext, id, Workout.Streams.id))
     }
 
     @Test
@@ -59,7 +59,7 @@ class WorkoutContentIdTest {
         val proxy = createHealthProxy()
         val id = proxy.saveWorkout(workoutId = "w-1", contentId = "cid-abc")
 
-        assertNull(writer().resolveContentId(proxy.executionContext, id, "tenshu/file/data"))
+        assertNull(writer().resolveContentId(proxy.sessionContext, id, "tenshu/file/data"))
     }
 
     @Test
@@ -74,7 +74,7 @@ class WorkoutContentIdTest {
         assertEquals(a, reRecorded, "precondition: the same workout, re-recorded")
         assertEquals(
             "cid-second",
-            writer().resolveContentId(proxy.executionContext, reRecorded, Workout.Streams.id),
+            writer().resolveContentId(proxy.sessionContext, reRecorded, Workout.Streams.id),
             "the live edge must name the NEW id; the old one is what becomes a CR-5 candidate",
         )
     }
@@ -115,11 +115,11 @@ class WorkoutContentIdTest {
 
         assertEquals(contentId, proxy.contentIdOf(id), "the summary must not clear the streams' content id")
         assertEquals(42L, proxy.durationOf(id), "while the summary's own fields still update")
-        val stored = proxy.executionContext.database.getData(id, asEntity = true)!!
+        val stored = proxy.sessionContext.database.getData(id, asEntity = true)!!
         assertEquals(
             listOf(contentId),
             org.tenshu.core.common.content.ContentDeclarations
-                .of(proxy.executionContext.schemaProvider as org.tenshu.core.common.proxy.SchemaRegistry)
+                .of(proxy.sessionContext.schemaProvider as org.tenshu.core.common.proxy.SchemaRegistry)
                 .edgesOf(stored)!!.map { it.contentId },
             "so the row B3d pushes still names the streams, and the relay keeps the edge",
         )
@@ -143,7 +143,7 @@ class WorkoutContentIdTest {
         val proxy = createHealthProxy()
         val id = proxy.recordWithStreams(workoutId = "w-1")
 
-        proxy.executionContext.saveData(proxy.bareWorkout("w-1"), origin = org.tenshu.core.common.proxy.WriteOrigin.SYNC_INGEST)
+        proxy.sessionContext.saveData(proxy.bareWorkout("w-1"), origin = org.tenshu.core.common.proxy.WriteOrigin.SYNC_INGEST)
 
         assertNull(proxy.contentIdOf(id))
     }
@@ -158,7 +158,7 @@ class WorkoutContentIdTest {
 
     // --- harness ------------------------------------------------------------------------------
 
-    private class Proxy(val executionContext: org.tenshu.core.common.proxy.ExecutionContext, val ctx: org.tenshu.core.core.TContext) {
+    private class Proxy(val sessionContext: org.tenshu.core.common.proxy.SessionContext, val ctx: org.tenshu.core.core.TContext) {
         fun bareWorkout(workoutId: String, durationSec: Long = 1) = Workout.create(
             context = ctx,
             workoutId = workoutId,
@@ -183,7 +183,7 @@ class WorkoutContentIdTest {
                 context = ctx,
                 composite = base,
             ) { if (contentId != null) set(Workout.ContentId, contentId) }
-            executionContext.saveData(entity)
+            sessionContext.saveData(entity)
             return DataId.StringDataId.create(ctx, Workout.ID, workoutId)
         }
     }
@@ -207,7 +207,7 @@ class WorkoutContentIdTest {
         )
         RecordWorkoutImplementation(fileDatabase = InMemoryFileDatabase())
             .execute<Data?>(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -223,7 +223,7 @@ class WorkoutContentIdTest {
     private suspend fun Proxy.recordSummary(workoutId: String, durationSec: Long): DataId {
         RecordWorkoutImplementation(fileDatabase = InMemoryFileDatabase())
             .execute<Data?>(
-                executionContext = executionContext,
+                sessionContext = sessionContext,
                 operationContext = null,
                 implementationFactory = OperationImplementationFactory { null },
                 caller = null,
@@ -233,14 +233,14 @@ class WorkoutContentIdTest {
     }
 
     private fun Proxy.contentIdOf(id: DataId): String? =
-        (executionContext.database.getData(id, asEntity = true) as? org.tenshu.core.entity.Entity<*>)
+        (sessionContext.database.getData(id, asEntity = true) as? org.tenshu.core.entity.Entity<*>)
             ?.getProperty<Data>(Workout.ContentId.id)?.let { it as? TString }?.get()
 
     private fun Proxy.durationOf(id: DataId): Long? =
-        (executionContext.database.getData(id) as? Workout)?.durationSec?.get()
+        (sessionContext.database.getData(id) as? Workout)?.durationSec?.get()
 
     private fun Proxy.storedPropertyIds(id: DataId): Set<String> =
-        (executionContext.database.getData(id, asEntity = true) as? org.tenshu.core.entity.Entity<*>)
+        (sessionContext.database.getData(id, asEntity = true) as? org.tenshu.core.entity.Entity<*>)
             ?.properties?.keys?.map { it.get() }?.toSet().orEmpty()
 
     private fun createHealthProxy(): Proxy {
@@ -249,6 +249,6 @@ class WorkoutContentIdTest {
                 registerConfig(org.tenshu.health.common.healthServiceCommonModule)
             },
         )
-        return Proxy(p.executionContext, p.tContext)
+        return Proxy(p.sessionContext, p.tContext)
     }
 }

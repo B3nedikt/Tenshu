@@ -43,7 +43,7 @@ class FolderListingIdentityTest {
         testProxy: org.tenshu.core.common.TestProxy,
         path: String,
     ) {
-        testProxy.executionContext.executeAsync<Data>(
+        testProxy.sessionContext.executeAsync<Data>(
             operationId = CreateFolder.ID,
             caller = null,
             params = mapOf(CreateFolder.Params.PATH to path.toTString(testProxy.tContext)),
@@ -53,7 +53,7 @@ class FolderListingIdentityTest {
     @Test
     fun detailReadIdentityEqualsWriteIdentity() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val ec = testProxy.executionContext
+        val ec = testProxy.sessionContext
 
         createFolder(testProxy, "/Q")
         createFolder(testProxy, "/Q/R")
@@ -80,7 +80,7 @@ class FolderListingIdentityTest {
     @Test
     fun detailChain_searchFilesGetAll_matchesWriteArray() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val ec = testProxy.executionContext
+        val ec = testProxy.sessionContext
 
         createFolder(testProxy, "/Q")
         createFolder(testProxy, "/Q/R")
@@ -88,7 +88,7 @@ class FolderListingIdentityTest {
         // Step 1: resolve /Q the way `navigateTo` does — search the root files
         // array by path (drives SearchByKeyFastPath).
         val searchResult = org.tenshu.core.common.proxy.evaluateCallstack(
-            executionContext = ec,
+            sessionContext = ec,
             contextData = rootFilesRef(testProxy),
             callstack = listOf(searchByPath("/Q")),
             allowDeferring = false,
@@ -97,7 +97,7 @@ class FolderListingIdentityTest {
 
         // Step 2: `.files.getAll()` on the search-materialised /Q entity.
         val filesResult = org.tenshu.core.common.proxy.evaluateCallstack(
-            executionContext = ec,
+            sessionContext = ec,
             contextData = qEntity,
             callstack = listOf(
                 createFileTestRegistry().getReference(Folder.Fields.FILES),
@@ -133,14 +133,14 @@ class FolderListingIdentityTest {
     @Test
     fun detailChain_windowed_matchesWriteArray() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val ec = testProxy.executionContext
+        val ec = testProxy.sessionContext
 
         createFolder(testProxy, "/Q")
         createFolder(testProxy, "/Q/R")
         createFolder(testProxy, "/Q/S")
 
         val searchResult = org.tenshu.core.common.proxy.evaluateCallstack(
-            executionContext = ec,
+            sessionContext = ec,
             contextData = rootFilesRef(testProxy),
             callstack = listOf(searchByPath("/Q")),
             allowDeferring = false,
@@ -157,7 +157,7 @@ class FolderListingIdentityTest {
             )
 
         val filesResult = org.tenshu.core.common.proxy.evaluateCallstack(
-            executionContext = ec,
+            sessionContext = ec,
             contextData = qEntity,
             callstack = listOf(
                 createFileTestRegistry().getReference(Folder.Fields.FILES),
@@ -177,7 +177,7 @@ class FolderListingIdentityTest {
 
     private fun rootFilesRef(testProxy: org.tenshu.core.common.TestProxy): ArrayDatabaseReference {
         @Suppress("UNCHECKED_CAST")
-        val rootFolder = testProxy.executionContext.resolveServiceData(
+        val rootFolder = testProxy.sessionContext.resolveServiceData(
             service = org.tenshu.core.common.impl.reference.ServiceTypeReferenceDto(
                 org.tenshu.core.file.FileService.Relations.DEFAULT_FILE_SYSTEM
             ),
@@ -189,7 +189,7 @@ class FolderListingIdentityTest {
         return ArrayDatabaseReference(
             arrayId = DataId.EntityFieldDataId.create(
                 type = TList.ID,
-                parentEntity = testProxy.executionContext.getDataId(rootFolder) as DataId.EntityDataId,
+                parentEntity = testProxy.sessionContext.getDataId(rootFolder) as DataId.EntityDataId,
                 fieldRef = Folder.Fields.FILES,
             ),
             isEntity = false,
@@ -213,7 +213,7 @@ class FolderListingIdentityTest {
     @Test
     fun detailReadArrayEqualsWriteArray() = runTest {
         val testProxy = createFileProxy(backgroundScope)
-        val ec = testProxy.executionContext
+        val ec = testProxy.sessionContext
 
         createFolder(testProxy, "/Q")
         createFolder(testProxy, "/Q/R")

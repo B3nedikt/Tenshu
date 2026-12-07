@@ -4,7 +4,7 @@ import org.tenshu.core.Data
 import org.tenshu.core.GenericError
 import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -33,13 +33,13 @@ internal class ReregisterDeviceImplementation(
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
         params: Map<String, Data>?
     ): T {
-        val ctx = executionContext.context
+        val ctx = sessionContext.context
         val registrar = RealmRegistrar(syncManager, cryptoManager, relay)
 
         // Master-identity (A1) holder only. The owner (CreateRealm) and any recovered
@@ -63,7 +63,7 @@ internal class ReregisterDeviceImplementation(
         // §5b R6b: an A1 re-registration records its re-admission, at the stamp the relay got.
         val result = registrar.reregisterThisDevice(
             masterKeyPair,
-            onReadmitted = org.tenshu.sync.proxy.DeviceRecords(executionContext, syncManager, cryptoManager).readmitSelf(masterKeyPair),
+            onReadmitted = org.tenshu.sync.proxy.DeviceRecords(sessionContext, syncManager, cryptoManager).readmitSelf(masterKeyPair),
         )
         if (result is TResult.Failure<*>) throw TenshuException(result.error)
         return null as T

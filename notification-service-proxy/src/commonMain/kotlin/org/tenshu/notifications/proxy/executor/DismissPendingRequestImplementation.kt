@@ -2,7 +2,7 @@ package org.tenshu.notifications.proxy.executor
 
 import org.tenshu.core.Data
 import org.tenshu.core.TString
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
@@ -14,7 +14,7 @@ internal class DismissPendingRequestImplementation : SyncOperationImplementation
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Data?> execute(
-        executionContext: ExecutionContext,
+        sessionContext: SessionContext,
         operationContext: OperationContext?,
         implementationFactory: OperationImplementationFactory,
         caller: Any?,
@@ -27,9 +27,9 @@ internal class DismissPendingRequestImplementation : SyncOperationImplementation
         // the "seen" marker) and the generic `RelationMaintainer` (local relation
         // membership → the in-process feed sees it). Re-dismissing the same id
         // overwrites the same entity (keyed), staying idempotent.
-        executionContext.saveData(
+        sessionContext.saveData(
             DismissedRequest.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 requestId = requestId,
             )
         )

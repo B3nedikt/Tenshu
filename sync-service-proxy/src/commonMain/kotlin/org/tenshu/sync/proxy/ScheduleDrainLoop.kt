@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.Data
-import org.tenshu.core.common.proxy.ExecutionContext
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.schema.OperationSchema
 import org.tenshu.core.trait.isHeadlessSafe
 import org.tenshu.core.trait.isPunctual
@@ -74,7 +74,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  */
 @OptIn(ExperimentalAtomicApi::class)
 class ScheduleDrainLoop(
-    private val executionContext: ExecutionContext,
+    private val sessionContext: SessionContext,
     private val coroutineScope: CoroutineScope,
     private val tickIntervalMs: Long = 1000L,
     private val runState: ScheduleRunState = ScheduleRunState.Default,
@@ -180,7 +180,7 @@ class ScheduleDrainLoop(
     internal suspend fun tick(): List<Job> = tick(runs.load())
 
     private suspend fun tick(runs: Job): List<Job> {
-        val ref = scheduledItemsRef(executionContext)
+        val ref = scheduledItemsRef(sessionContext)
         val started = mutableListOf<Job>()
 
         lock.withLock {
@@ -193,7 +193,7 @@ class ScheduleDrainLoop(
             // the generation it was written under without a `Database.transaction`, which on a
             // durable store enqueues a commit barrier — not something a 1 Hz read may do.
             val before = runState.snapshot()
-            val items = executionContext.database.getArrayData(ref)?.toList().orEmpty()
+            val items = sessionContext.database.getArrayData(ref)?.toList().orEmpty()
             val after = runState.snapshot()
 
             for (data in items) {
@@ -207,7 +207,7 @@ class ScheduleDrainLoop(
                 // Defence in depth (§6.4): the schedule op already rejected
                 // non-HeadlessSafe ops, but a wire-deserialised / older-build item
                 // could carry one. Fail it closed rather than dispatch.
-                val schema = executionContext.schemaProvider
+                val schema = sessionContext.schemaProvider
                     .getSchema(item.opId.get()) as? OperationSchema
                 if (schema == null || !schema.isHeadlessSafe()) {
                     complete(ref, item, key, generation, ScheduleItem.STATE_FAILED)
@@ -261,7 +261,7 @@ class ScheduleDrainLoop(
         // `null` ⇒ ran (returned or threw); a value ⇒ deferred by that many ms.
         var deferral: Long? = null
         val succeeded = try {
-            executionContext.executeAsync<Data>(
+            sessionContext.executeAsync<Data>(
                 operationId = item.opId.get(),
                 caller = null,
                 params = null
@@ -381,7 +381,7 @@ class ScheduleDrainLoop(
         key: String,
         generation: Long,
     ): Boolean =
-        runState.generationOf(key) == generation && scheduleItemFor(executionContext, ref, key) != null
+        runState.generationOf(key) == generation && scheduleItemFor(sessionContext, ref, key) != null
 
     /**
      * Writes a run's outcome onto the row it started from, and returns whether it was still that
@@ -401,15 +401,15 @@ class ScheduleDrainLoop(
         generation: Long,
         state: String,
         attempts: Int = old.attempts.get().toInt()
-    ): Boolean = executionContext.database.transaction {
+    ): Boolean = sessionContext.database.transaction {
         val moved = runState.generationOf(key) != generation
-        if (scheduleItemFor(executionContext, ref, key) == null) return@transaction false
+        if (scheduleItemFor(sessionContext, ref, key) == null) return@transaction false
         if (moved) return@transaction false
         writeScheduleItem(
-            executionContext,
+            sessionContext,
             ref,
             ScheduleItem.create(
-                context = executionContext.context,
+                context = sessionContext.context,
                 dedupKey = old.dedupKey.get(),
                 opId = old.opId.get(),
                 scheduleSpec = old.scheduleSpec,
@@ -434,7 +434,7 @@ class ScheduleDrainLoop(
      * ⚠⚠ **Not guaranteed: that nothing is still running.** A run whose op was already dispatched
      * is cancelled, not prevented, and what that cancels is the **run**, not the op:
      *
-     *  - an op that suspends is started by `ExecutionContext.executeAsync` on the *session's*
+     *  - an op that suspends is started by `SessionContext.executeAsync` on the *session's*
      *    scope, and the run only awaits it. The run stops waiting and records nothing — the row
      *    keeps its state and `attempts` — but **the op carries on** until it ends or its session
      *    is cancelled. That was so before P4 too, when the loop awaited the op itself;
