@@ -43,15 +43,15 @@ server-side publisher/commerce module. Concretely:
 
 | Piece | State | Where |
 |---|---|---|
-| `Entitlement` composite — `Syncable(Eager)`, keyed by `ownerId`, fields `ownerId/publisherId/productId/validFrom/validUntil/publisherSignature` | **Built** | `identity-service/.../identity/Entitlement.kt` |
-| `EntitlementDto` (wire) | **Built** | `identity-service-common/.../common/EntitlementDto.kt` |
-| `EntitlementSignature` — canonical message + **issuer-key registry** `publicKeyFor(publisherId)` + committed dev key `tenshu.dev` | **Built (dev key)** | `identity-service/.../identity/EntitlementSignature.kt` |
+| `Entitlement` composite — `Syncable(Eager)`, keyed by `ownerId`, fields `ownerId/publisherId/productId/validFrom/validUntil/publisherSignature` | **Built** | `services/identity/identity-service/.../identity/Entitlement.kt` |
+| `EntitlementDto` (wire) | **Built** | `services/identity/identity-service-common/.../common/EntitlementDto.kt` |
+| `EntitlementSignature` — canonical message + **issuer-key registry** `publicKeyFor(publisherId)` + committed dev key `tenshu.dev` | **Built (dev key)** | `services/identity/identity-service/.../identity/EntitlementSignature.kt` |
 | Verify-on-merge against the registry | **Built** | `sync-service-proxy` (`EntitlementVerifyOnMergeTest`) |
-| `EntitlementProducts` catalogue + `entitlementToFigures` + `EntitlementStorageProvider` (replaces `MockStorageProvider`) | **Built** | `control-shared/.../data/EntitlementStorageProvider.kt` |
-| `initEntitlementStorage` — reader (DataObserver) + writer (signs canonical message, upserts into realm) | **Built** | `control-shared/.../data/EntitlementStorageInitialization.kt` |
-| `StorageSyncGate` + `personalRealmSyncAllowed` + **joiner-bootstrap** (`joinedFundedRealm`) | **Built** | `control-shared/.../data/StorageSyncGate.kt` |
+| `EntitlementProducts` catalogue + `entitlementToFigures` + `EntitlementStorageProvider` (replaces `MockStorageProvider`) | **Built** | `apps/control/control-shared/.../data/EntitlementStorageProvider.kt` |
+| `initEntitlementStorage` — reader (DataObserver) + writer (signs canonical message, upserts into realm) | **Built** | `apps/control/control-shared/.../data/EntitlementStorageInitialization.kt` |
+| `StorageSyncGate` + `personalRealmSyncAllowed` + **joiner-bootstrap** (`joinedFundedRealm`) | **Built** | `apps/control/control-shared/.../data/StorageSyncGate.kt` |
 | `:storage-service` (+ `-common`/`-client`/`-proxy`/`-test-utils`) — the `hasStorage && fits` gate | **Built** (ADR 0019) | `storage-service*` modules |
-| `PublisherClient` / `MockPublisherClient` / `PublisherAccount` (`Free`/`Lifetime`/`Rei`) | **Built, mock only** | `control-shared/.../data/PublisherClient.kt` |
+| `PublisherClient` / `MockPublisherClient` / `PublisherAccount` (`Free`/`Lifetime`/`Rei`) | **Built, mock only** | `apps/control/control-shared/.../data/PublisherClient.kt` |
 | Server-side publisher / commerce service (mint, payments, key custody) | ⚠ **Built** (this row said "Does not exist" until 2026-08-11) | `include(":commerce-service")` is `settings.gradle.kts:207`; accounts, email-OTP, sessions, Stripe money path and the admin console all landed — see `commerce-accounts-and-sessions.md` §9 |
 | Relay-side entitlement verification / quota enforcement | **Does not exist** | relay stores ciphertext only; gating is client-side (honour-system) |
 
@@ -268,13 +268,13 @@ rationale; this is the build guide. Each numbered phase ≈ one PR unit.
 These implement D2's *device-facing* carrier and must keep working — do not rip them out when adding
 the server-side issuer:
 
-- `identity-service/.../identity/Entitlement.kt` — the `Syncable` composite. Schema is **wire
+- `services/identity/identity-service/.../identity/Entitlement.kt` — the `Syncable` composite. Schema is **wire
   contract**; field order in `EntitlementSignature.message(...)` is the signing contract. Don't reorder.
-- `identity-service/.../identity/EntitlementSignature.kt` — `message(...)`, `fieldsOf(...)`, and the
+- `services/identity/identity-service/.../identity/EntitlementSignature.kt` — `message(...)`, `fieldsOf(...)`, and the
   **issuer-key registry** `publicKeyFor(publisherId)`. This is the D4 seam.
-- `identity-service-common/.../common/EntitlementDto.kt`; verify-on-merge in `:sync-service-proxy`
+- `services/identity/identity-service-common/.../common/EntitlementDto.kt`; verify-on-merge in `:sync-service-proxy`
   (`EntitlementVerifyOnMergeTest`).
-- `control-shared/.../data/EntitlementStorageProvider.kt` (`EntitlementProducts`, `entitlementToFigures`),
+- `apps/control/control-shared/.../data/EntitlementStorageProvider.kt` (`EntitlementProducts`, `entitlementToFigures`),
   `EntitlementStorageInitialization.kt` (`initEntitlementStorage`), `StorageSyncGate.kt`.
 - `storage-service*` modules (ADR 0019).
 
@@ -300,10 +300,10 @@ non-whitelisted email gets no top-tier mint.
 
 ### 10.3 Phase 2 — move minting off-device
 
-- `control-shared/.../data/EntitlementStorageInitialization.kt`: the **writer** half currently signs
+- `apps/control/control-shared/.../data/EntitlementStorageInitialization.kt`: the **writer** half currently signs
   in-process with `DEV_SEED`. Change it to fetch the signed entitlement from `:commerce-service` (via a
   real `PublisherClient` impl) and write *that* into the realm. The reader half is unchanged.
-- `control-shared/.../data/PublisherClient.kt`: add the real impl behind the existing interface; keep
+- `apps/control/control-shared/.../data/PublisherClient.kt`: add the real impl behind the existing interface; keep
   `MockPublisherClient` gated on `TENSHU_BILLING_MOCK` (dev only).
 - `EntitlementSignature.DEV_*` becomes dev-only; release builds must reject `publisherId == "tenshu.dev"`
   (add a build-variant guard + test).

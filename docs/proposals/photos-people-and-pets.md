@@ -1385,7 +1385,7 @@ Findings from a read of the tree, for F5. ⚠ **Nothing was compiled** — these
   Precedents in-tree: LocalAuthentication, Security, Photos, UIKit, PDFKit and AVFoundation are all
   driven from K/N today. ⚠ A Swift shim additionally cannot work here: `InferenceBackend`'s members
   are `suspend`, and a Kotlin interface with a suspend member cannot be conformed to from Swift.
-- ⚠ **`macos-helpers/.../Vision.kt` is NOT a precedent** — it is JVM FFM (Panama) for *desktop*, and
+- ⚠ **`libs/macos-helpers/.../Vision.kt` is NOT a precedent** — it is JVM FFM (Panama) for *desktop*, and
   unreachable from K/N. Worth stating because it is the first thing a reader will find.
 - ⚠⚠ **No ONNX Runtime on iOS, and it is absent rather than stubbed**: no Apple ORT artifact in the
   version catalog, no iOS source set in `:inference-service-proxy`, and the DI says so outright —
@@ -1426,7 +1426,7 @@ says must be shared and therefore measured once rather than per platform.
 
 ### 12.1 What runs
 
-`inference-service-proxy/src/androidDeviceTest/.../FacePipelineMeasurementTest.kt`, built on IN-3m's
+`services/inference/inference-service-proxy/src/androidDeviceTest/.../FacePipelineMeasurementTest.kt`, built on IN-3m's
 harness (`inference-service.md` §15) and inheriting its rules: ⚠⚠ **not a gate, ever** — it skips
 with a printed reason when a model or the corpus is absent, it is out of `android-smoke.sh`, and it
 is unreachable from the JVM gate. ⚠⚠ **Not via `connectedAndroidTest`**, which uninstalls the test
@@ -1968,7 +1968,7 @@ later.
 
 ### 12.12 ⭐⭐ As built — F2 and F4 on Android (2026-09-24)
 
-- **`MediaPipeFaceBackend`** (`inference-service-proxy/src/androidMain/.../onnx/`). This is the F2m
+- **`MediaPipeFaceBackend`** (`services/inference/inference-service-proxy/src/androidMain/.../onnx/`). This is the F2m
   harness's chain moved, not re-derived: the bounded EXIF-upright decode, `FaceMesh`, `alignFace`,
   the nearest-neighbour resample and the ArcFace profile. The harness now calls the shipped
   `FaceMesh` and `FaceModel.ArcFaceTemplate`, so the measurement and the product cannot drift.
@@ -2114,7 +2114,7 @@ later.
   - ⚠⚠ **One process at a time** (2026-10-02). The earlier note here said one
     process reaches the store per device "on Android and desktop". That was wrong for desktop.
     - **Two desktop Controls can run over one data directory, and both serve.** There is no
-      single-instance guard (`control-desktop/.../Main.kt`, `ensureStartAtLoginDefault`). The
+      single-instance guard (`apps/control/control-desktop/.../Main.kt`, `ensureStartAtLoginDefault`). The
       second one unlinks and re-binds the IPC socket (`UnixSocketServer.start`:
       `Files.deleteIfExists(path)`), opens `objects.db` with the contention reported and not
       refused (`SqliteObjectStore`, `crossProcessContended`: *"a diagnostic, not a refusal"*), and

@@ -524,7 +524,7 @@ threat-model change beyond A34 (landed P5.1). **Next:** desktop/web FIT/TCX/GPX 
 Kotlin `desktopMain`/JS `HealthImporter` — fully verifiable without a device); **iOS HealthKit read
 in native Swift** (not cinterop — our iOS is native SwiftUI over the exported `*-shared-logic` seams,
 so a Swift `HealthKitImporter` feeds the shared `HealthImporter`/writer, mirroring
-`HealthConnectImporter`; gated on exporting the Fit seam into the iOS XCFramework + a `fit-ios/`
+`HealthConnectImporter`; gated on exporting the Fit seam into the iOS XCFramework + a `ios/fit-ios/`
 shell); then the recorder and route/HR-stream content-plane wiring.
 
 ### 9.5b Import status — the app says what the import did (P5.2b)
@@ -1853,7 +1853,7 @@ Android, desktop, and iOS — all shared `:fit-shared-logic` / `:fit-shared-ui`.
 
 ### 12.2 iOS is *not* "mocked" — it is honest-empty until EPC connects
 
-The iOS Browse tab is genuinely native SwiftUI (`fit-ios/Sources/BrowseView.swift`) bound to the same
+The iOS Browse tab is genuinely native SwiftUI (`ios/fit-ios/Sources/BrowseView.swift`) bound to the same
 shared `BrowseViewModel`. The runtime default is `NotConnectedFitRepository` (all
 `flowOf(emptyList())`) — the mock was retired from the iOS runtime (§11.7). An unconnected Fit shows
 blank cards + the "Can't reach Tenshu Control" banner, **not** fake data. Real data appears only when
@@ -3214,7 +3214,7 @@ strands the screen on nothing. Drive learned this the hard way; copy it.
 ⚠ **`:fit-shared-data` has no preference dependency** and `fitClientModule` (`FitClientModule.kt:45`)
 does not register `preferenceServiceClientModule` — Fit is the one app that never needed it. Both
 must be added. *Checked:* Control hosts `:preference-service-proxy`
-(`control-shared/build.gradle.kts:132`), so Fit declaring the service in its announce vector meets a
+(`apps/control/control-shared/build.gradle.kts:132`), so Fit declaring the service in its announce vector meets a
 proxy that already knows it — no announce-gate skew, no Control change. iOS already registers it
 (`EpcFitClient.kt:116`).
 
@@ -3478,7 +3478,7 @@ collision. The first fix moved a gap around and did not help, because the gap wa
 TopAppBar/SearchBar of their own"), and the shell compensates by applying `WindowInsets.systemBars`
 on their behalf. Because there was no bar, there was no **container**, and a container is M3's
 actual mechanism for separating a bar from content scrolled beneath it. The clipped row had nothing
-to be clipped *against*. ⚠ Fit is the outlier repo-wide: `ui-core/.../chrome/AppTopAppBar.kt` exists
+to be clipped *against*. ⚠ Fit is the outlier repo-wide: `ui/ui-core/.../chrome/AppTopAppBar.kt` exists
 and Drive, Control, Contacts, Home and Maps all use it.
 
 **Shipped:** `LargeTopAppBar` + `exitUntilCollapsedScrollBehavior`, hosted in a `Scaffold`, with a
@@ -3597,14 +3597,14 @@ has occupants; a tab destination with no back arrow and no actions is the small 
 
 #### As built
 
-- **`AppTopAppBar` gained `scrollBehavior`** (`ui-core/.../chrome/AppTopAppBar.kt`). ⚠⚠ Before this
+- **`AppTopAppBar` gained `scrollBehavior`** (`ui/ui-core/.../chrome/AppTopAppBar.kt`). ⚠⚠ Before this
   **no screen in the repo passed one** — three `scrollBehavior` references existed and all three
   were Fit's Profile. So every app had the container and never the signal: `AppBarTokens` defines
   `ContainerColor = Surface` and `OnScrollContainerColor = SurfaceContainer`, and that shift is
   M3's mechanism for separating a bar from content scrolled beneath it, but it only fires with a
   behaviour wired up. ⚠ **Pinned, not `enterAlways`** — pinned is a no-op at rest, so adopting it
   changes nothing until the user scrolls.
-- **`FitTopBar`** (`fit-shared-ui/.../components/FitTopBar.kt`) wraps it to keep Fit's
+- **`FitTopBar`** (`apps/fit/fit-shared-ui/.../components/FitTopBar.kt`) wraps it to keep Fit's
   `ChevronLeft` in one place instead of five. Delete it if Fit ever adopts the platform arrow.
 - **All five tabs** (Home, History, Record, Browse, Profile) now host a `Scaffold` + `FitTopBar` +
   `pinnedScrollBehavior`. ⚠ Home's title is the **nav label**, not the date: the eyebrow + date
@@ -4375,7 +4375,7 @@ the Reviewing branch: route sketch (reused `RoutePathView`), stat grid, title + 
 trim card, Save/Discard-with-confirm, recovered note, and the previously-unsurfaced §9.13
 saved-locally/save-failed alerts; Stop now parks the draft (one-shot `finish()` remains only as
 the interface default). New `RecordUiState.reviewPreview` feeds Swift the trim preview across the
-framework boundary. Green: fit-shared-logic/ui desktopTest, fit-android assembleDebug,
+framework boundary. Green: apps/fit/fit-shared-logic/ui desktopTest, fit-android assembleDebug,
 fit-shared-data iosSimulatorArm64, fit-ios sim xcodebuild. On-device pass (both platforms) = the
 remaining gate.
 
@@ -4411,7 +4411,7 @@ distance/HR line; `START_NOT_STICKY`), and the engine finish is split `stop()/co
 title/activity, Save/Discard-with-confirm). `finish()` survives as an interface-default one-shot so
 iOS Swift is untouched; all three engines implement the split; `start()` now gated on Idle (a start
 over a draft clobbered it). Shell-level navigation off the `Reviewing` flip covers in-app and
-notification Stop with one authority. Green: fit-shared-logic/ui desktopTest, fit-android
+notification Stop with one authority. Green: apps/fit/fit-shared-logic/ui desktopTest, fit-android
 assembleDebug, fit-shared-data iosSimulatorArm64, fit-ios sim xcodebuild. On-device pending.
 
 v0.36 · 2026-07-25 · **Workout completion designed (§13) + RC-0 notification-tap fix shipped** —
@@ -4483,7 +4483,7 @@ no chart (their `HealthSample` store is latest-per-metric until B2). Compose + i
 the three modes; `FitSurface.categoryViewModel(categoryId)` + `FitRoute.category(id)` threaded. §12
 records the investigation + phases (B2 time-series store, B3 Nutrition/Cycle build-or-hide, iOS
 `FitLocalRuntime` per §11.8). Shared-logic-only; no protocol/wire/store/threat-model change (A34).
-Green: fit-shared-logic/ui desktopTest, fit-android assembleDebug, fit-ios sim xcodebuild.
+Green: apps/fit/fit-shared-logic/ui desktopTest, fit-android assembleDebug, fit-ios sim xcodebuild.
 
 v0.29 · 2026-07-18 · **Decision: EPC is the third-party pattern; first-party Fit belongs on route-1**
 (§11.8) — the permanent "Can't reach Tenshu Control" banner was diagnosed on-device (iPhone 17e) as

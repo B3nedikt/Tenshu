@@ -257,7 +257,7 @@ The as-built shape deliberately diverges from the spec above:
   `cursor=` token beside `since=` would mean two cursors to keep consistent, plus
   server-side per-(owner, device) state — where today the relay holds none.
 - **The page size is a shared compile-time constant** (`SYNC_CHANGES_PAGE_LIMIT` = 500 in
-  `core-common/.../RelayProtocol.kt`), **not server-configured.** The client must know the
+  `platform/core-common/.../RelayProtocol.kt`), **not server-configured.** The client must know the
   limit to detect a truncated page, and that signal decides how far its cursor may
   advance. Sending it as a request parameter would put it on the `GetChanges` op's params
   — client-serialised positional composites — reshaping the wire and owing a format bump
@@ -1438,7 +1438,7 @@ Error bodies are typed (no internal exception text echoed; closes the
 - **`deviceId = base32(blake2b-256(devicePublicKey))`** — same shape. Stable per device.
   ⭐ **As built (workstream B, 2026-10-29, rides the protocol-1 re-cut):**
   `deviceId = lowerhex(SHA-256(LP("tenshu-device-id-v1") ‖ LP(devicePublicKey)))[0:32]`
-  (`deviceIdForPublicKey`, `sync-service-common/.../DeviceIdDerivation.kt`; vectors in
+  (`deviceIdForPublicKey`, `services/sync/sync-service-common/.../DeviceIdDerivation.kt`; vectors in
   `DeviceIdDerivationTest`). 128 bits, 32 characters, inside the `[A-Za-z0-9_-]` rule.
   `devicePublicKey` is the key the id is registered with: a device's A4 on its personal realm and
   on a shared realm it owns, the per-realm device key on a shared realm it joined as a member.
@@ -1600,35 +1600,35 @@ endpoint follows the existing pattern: route handler → SyncMailbox method
 
 ### Files added (Phase 2 — realm + new pairing shape)
 
-- `sync-relay-server/src/main/kotlin/.../routing/RealmRouting.kt` —
+- `servers/sync-relay-server/src/main/kotlin/.../routing/RealmRouting.kt` —
   `POST /sync/realm` handler.
-- `sync-relay-server/src/main/kotlin/.../routing/PairingRouting.kt` *(extend
+- `servers/sync-relay-server/src/main/kotlin/.../routing/PairingRouting.kt` *(extend
   existing)* — `POST /sync/pairing/ack` handler; rework
   `POST /sync/pairing/response` to require master delegation in the body.
-- `sync-relay-server/src/main/kotlin/.../mailbox/RealmStore.kt` — new
+- `servers/sync-relay-server/src/main/kotlin/.../mailbox/RealmStore.kt` — new
   per-owner state: `Map<ownerId, RealmRecord>` carrying
   `(masterPublicKey, createdAt)`. RealmRecord is a small data class.
-- `sync-relay-server/src/main/kotlin/.../mailbox/MasterDelegationVerifier.kt` —
+- `servers/sync-relay-server/src/main/kotlin/.../mailbox/MasterDelegationVerifier.kt` —
   Ed25519 signature verification helper used by `POST /sync/pairing/response`
   and `POST /sync/recovery-claim`.
 
 ### Files added (Phase 4 — recovery flow)
 
-- `sync-relay-server/src/main/kotlin/.../routing/RecoveryRouting.kt` — all
+- `servers/sync-relay-server/src/main/kotlin/.../routing/RecoveryRouting.kt` — all
   four endpoints at the time (`/sync/recovery-blob` GET+POST, since removed by F8; `/sync/recovery-challenge`,
   `/sync/recovery-claim`).
-- `sync-relay-server/src/main/kotlin/.../mailbox/RecoveryBlobStore.kt` —
+- `servers/sync-relay-server/src/main/kotlin/.../mailbox/RecoveryBlobStore.kt` —
   per-owner blob storage. `Map<ownerId, RecoveryBlob>` with manifest version.
-- `sync-relay-server/src/main/kotlin/.../mailbox/RecoveryChallengeStore.kt` —
+- `servers/sync-relay-server/src/main/kotlin/.../mailbox/RecoveryChallengeStore.kt` —
   per-owner challenge issuance with TTL.
 
 ### Files added (content plane; [ADR 0017](../adr/0017-file-content-two-plane-channel.md))
 
-- `sync-relay-server/src/main/kotlin/.../routing/ContentRouting.kt` —
+- `servers/sync-relay-server/src/main/kotlin/.../routing/ContentRouting.kt` —
   `configureContentRouting`: `PUT`/`GET /sync/content/{ref}`. JWT-authed +
   per-owner scoped via the shared `requireOwnerId` helper, exactly like
   `/sync/push`. Octet-stream body in/out; the relay never parses it.
-- `sync-relay-server/src/main/kotlin/.../mailbox/ContentBlobStore.kt` —
+- `servers/sync-relay-server/src/main/kotlin/.../mailbox/ContentBlobStore.kt` —
   per-owner opaque-blob store `Map<ownerId, Map<ref, (ciphertext,
   lastReferencedAt)>>` + the unreferenced-blob retention `gcSweep`. Mirrors
   `RecoveryBlobStore`'s zero-trust shape; in-memory (Postgres + object storage
@@ -1712,16 +1712,16 @@ moving to a real deployment.
 
 ### Tests
 
-- `sync-relay-server/src/test/kotlin/.../RealmRoutingTest.kt` —
+- `servers/sync-relay-server/src/test/kotlin/.../RealmRoutingTest.kt` —
   `POST /sync/realm` happy path; duplicate ownerId returns 409; bad master
   signature returns 400.
-- `sync-relay-server/src/test/kotlin/.../PairingRoutingTest.kt` *(extend)* —
+- `servers/sync-relay-server/src/test/kotlin/.../PairingRoutingTest.kt` *(extend)* —
   `POST /sync/pairing/response` requires valid master delegation; missing or
   forged delegation returns 4xx.
-- `sync-relay-server/src/test/kotlin/.../PairingLongPollTest.kt` —
+- `servers/sync-relay-server/src/test/kotlin/.../PairingLongPollTest.kt` —
   `wait=30s`; response arrives mid-wait, returned immediately; no response,
   204 after deadline.
-- `sync-relay-server/src/test/kotlin/.../RecoveryClaimTest.kt` — challenge-
+- `servers/sync-relay-server/src/test/kotlin/.../RecoveryClaimTest.kt` — challenge-
   response round-trip; valid master signature accepted; invalid rejected.
 - Integration tests (existing `MultiProxySyncIntegrationTest` shape) — add
   realm-bootstrap and pairing-response paths.
@@ -1739,7 +1739,7 @@ moving to a real deployment.
 crypto-verification helpers (`MasterDelegationVerifier`) need an Ed25519
 library — likely `BouncyCastle` already on the classpath via
 `SyncCryptoManager`'s implementation. Verify with
-`grep -i "bouncy\|ed25519" sync-relay-server/build.gradle.kts`; if missing,
+`grep -i "bouncy\|ed25519" servers/sync-relay-server/build.gradle.kts`; if missing,
 add the existing JVM-side dep.
 
 ---

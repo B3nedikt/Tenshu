@@ -739,7 +739,7 @@ init {
 
 - **`allFiles` was a fiction — there is no flat all-files collection.** Files
   live in per-folder `Folder.Fields.FILES` arrays. The fix is the new
-  **`traverse()` chain op** (`core/.../collection/list/Traverse.kt`): a recursive
+  **`traverse()` chain op** (`platform/core/.../collection/list/Traverse.kt`): a recursive
   depth-first walk of nested lists returning every node flattened — the same
   `walk` `searchAll` already does, extracted to `recursivelyWalk` and shared,
   minus the predicate. So `root.files.traverse()` *is* `allFiles`.

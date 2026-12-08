@@ -1,6 +1,6 @@
 // Marketing-page chrome per web-apex-landing.md §5. A fixed-height
 // (`h-14`, matching the hero's full-screen offset) three-zone bar:
-// brand lockup on the left, the Vision, Pricing, Roadmap, Docs + Support links centred, and the
+// brand lockup on the left, the Vision, Pricing, Docs + Support links centred, and the
 // smart CTA on the right. On phones the centre + right collapse — only
 // the brand and a "…" menu remain (see MarketingMobileMenu). Distinct
 // from `Layout`'s post-auth chrome — this header signals "you're not
@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { BrandLockup } from '../components/BrandLockup'
 import { LandingCta } from './LandingCta'
 import { MarketingMobileMenu } from './MarketingMobileMenu'
-import { DOCS_HREF, PRICING_HREF, ROADMAP_HREF, SUPPORT_HREF, VISION_HREF, type MarketingNavProps } from './marketingNav'
+import { DOCS_HREF, PRICING_HREF, SUPPORT_HREF, VISION_HREF, type MarketingNavProps } from './marketingNav'
 
 export function MarketingHeader({ supportHref = SUPPORT_HREF, current }: MarketingNavProps = {}) {
   const { t } = useTranslation('landing')
@@ -54,13 +54,6 @@ export function MarketingHeader({ supportHref = SUPPORT_HREF, current }: Marketi
             className={linkClass('pricing')}
           >
             {t('header.pricing')}
-          </a>
-          <a
-            href={ROADMAP_HREF}
-            aria-current={current === 'roadmap' ? 'page' : undefined}
-            className={linkClass('roadmap')}
-          >
-            {t('header.roadmap')}
           </a>
           <a href={DOCS_HREF} className="text-text-2 hover:text-text">
             {t('header.docs')}

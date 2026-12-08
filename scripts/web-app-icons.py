@@ -40,7 +40,7 @@ TOLERANCE = 1.5
 
 
 def source(app: str, name: str) -> Path:
-    return ROOT / f"{app}-ios" / "Resources" / "Assets.xcassets" / "AppIcon.appiconset" / name
+    return ROOT / "ios" / f"{app}-ios" / "Resources" / "Assets.xcassets" / "AppIcon.appiconset" / name
 
 
 def dark_backdrop() -> Image.Image:

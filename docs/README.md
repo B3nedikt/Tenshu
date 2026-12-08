@@ -36,7 +36,7 @@ Always-relevant references. Read these before changing any non-trivial code.
   things to be careful about across the codebase.
 
 Module-specific conventions live in `*-agent.md` files inside each module
-(e.g. `core/core-agent.md`, `ui-core/ui-agent.md`).
+(e.g. `platform/core/core-agent.md`, `ui/ui-core/ui-agent.md`).
 
 ---
 
@@ -92,8 +92,8 @@ Always-relevant guidance for writing platform-shaped code.
 - [`proposals/store-screenshot-stories.md`](proposals/store-screenshot-stories.md) — **Plan, no code.** One 3–5 frame story per app (Drive, Photos, Calendar, Contacts, Fit), desktop captures (automated windows, manual Finder/tray), seeded content owed; feeds the apex hero. ⚠ A platform's set drops a frame its build doesn't ship — never capture a flagged-off screen.
 - [`proposals/desktop-macos-distribution.md`](proposals/desktop-macos-distribution.md) — getting the macOS apps to users: Developer ID + notarization first, one suite `.pkg`, lockstep updates; the Mac App Store assessed and deferred. ⚠ Every Mach-O must be re-signed by our team, including dylibs inside jars.
 - [`proposals/desktop-windows-port.md`](proposals/desktop-windows-port.md) — Control on Windows: DPAPI key store, peer gate, tray, autostart, toasts/reminders; the Microsoft Store (MSIX) first, which also serves `winget --source msstore`, and a SignPath-signed per-machine MSI later. ⚠⚠ The transport is AF_UNIX, not named pipes. ⚠⚠ A per-user install cannot be protected by any certificate — the gate pins package identity or signer + `%ProgramFiles%`, never a signer alone.
-- [`proposals/desktop-linux-port.md`](proposals/desktop-linux-port.md) — **Platform layer built, nothing packaged for release** (peer gate, key store, tray, indexing probe). Linux: Ubuntu LTS x86-64 first, our own signed APT repository first, one `.deb` per app with an exact-version dependency on Control for lockstep; Snap, Flatpak and Flathub later. ⚠⚠ The Linux peer gate is the weakest of the three: it stops an impostor binary, not a same-user process borrowing a genuine launcher. ⚠ Only root-owned installs; an AppImage or user-local install cannot hold the gate.
-- [`proposals/desktop-linux-file-manager.md`](proposals/desktop-linux-file-manager.md) — **Design only.** Drive in Nautilus and the other Linux file managers: a FUSE mount served by the resident Control, online-only files read through the content stream into a private cache, Explorer's write decisions (D-X3-1 to 3) unchanged. ⚠⚠ `getattr`/`readdir` must never hydrate, and thumbnails go into the freedesktop cache from stored classes, never by reading the file.
+- [`proposals/desktop-linux-port.md`](proposals/desktop-linux-port.md) — **1.0.5 published to the signed APT repository** (all ten apps, arm64 and amd64; peer gate, key store, tray, indexing probe, the Linux gate lane `run-gate.sh --linux`). Linux: Ubuntu LTS x86-64 first, our own signed APT repository first, one `.deb` per app with an exact-version dependency on Control for lockstep; Snap, Flatpak and Flathub later. ⚠⚠ The Linux peer gate is the weakest of the three: it stops an impostor binary, not a same-user process borrowing a genuine launcher. ⚠ Only root-owned installs; an AppImage or user-local install cannot hold the gate.
+- [`proposals/desktop-linux-file-manager.md`](proposals/desktop-linux-file-manager.md) — **F0 to F5 built** (read, thumbnails, writes, the Nautilus extension, a packaged run). Drive in Nautilus and the other Linux file managers: a FUSE mount served by the resident Control, online-only files read through the content stream into a private cache, Explorer's write decisions (D-X3-1 to 3) unchanged. ⚠⚠ `getattr`/`readdir` must never hydrate, and thumbnails go into the freedesktop cache from stored classes, never by reading the file.
 
 *Deploy & operate*
 
@@ -104,6 +104,7 @@ Always-relevant guidance for writing platform-shaped code.
 - [`how-to/take-down-a-share-link.md`](how-to/take-down-a-share-link.md) — notice-and-action: taking one share link down by `shareId` (`deploy/share-takedown.sh`), verifying it, the audit row, telling the owner.
 - [`../deploy/scaleway-commerce/README.md`](../deploy/scaleway-commerce/README.md) — **the production commerce issuer** (Scaleway, Terraform).
 - [`how-to/move-commerce-to-scaleway.md`](how-to/move-commerce-to-scaleway.md) — commerce's provider move, incl. the one correct `docker compose` invocation.
+- [`how-to/servers-folder-move.md`](how-to/servers-folder-move.md) — what each relay/commerce host needs once, the first time it deploys a commit with the servers under `servers/`.
 - [`how-to/move-to-ovh.md`](how-to/move-to-ovh.md) — Scaleway → OVHcloud for relay, commerce and apex by copying the running boxes (`deploy/ovh-*`), a short window, DNS on Cloudflare; ⚠ the OVH free credit lasts 90 days.
 - [`how-to/back-up-the-commerce-database.md`](how-to/back-up-the-commerce-database.md) — commerce's nightly Postgres backup and restore.
 - [`how-to/box-health.md`](how-to/box-health.md) — disk checks and backup pings to a healthchecks.io dead man's switch on the three production boxes (`deploy/box-health/install.sh`); why: a full disk silently stopped commerce's backups for 23 days.
@@ -433,6 +434,18 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   (E2e, as built §7.8) — payload versions have left the relay entirely, so **a
   `TENSHU_STORAGE_FORMAT_VERSION` bump no longer owes a relay redeploy**. Op cut-off = proxy-side deregistration + typed error; polyfills = per-session
   adapters, deferred until third-party/SDK pressure exists.
+- [`proposals/core-schema-fence-relaxation.md`](proposals/core-schema-fence-relaxation.md) —
+  Design, not built. Two ways to stop a service bump from freezing every older device.
+  **Part 1** splits the per-service number: `version` stays the data version (store, migrations,
+  block stamp, realm epoch) and a new `apiVersion` + `apiFloor` gate only the app↔Control
+  announce, so an operation or return-shape change can never move the realm epoch; the shape
+  baseline classifies every type as data or API-only and names the number to bump. Helps
+  released 1.0.x readers without an update, because the fence compares what the *writer*
+  recorded. **Part 2** replaces the whole-realm pull stop with a per-service hold for leaf
+  services that declare it: block stamps scoped to the services a block contains, one block per
+  service group, a local ledger of set-aside blocks, replay after the update. ⚠ Core, sync,
+  identity and file-service skew keep the whole-realm fence. ⚠ Overlaps
+  `core-version-compatibility.md` (VC-2), which it would supersede in part — its Q1.
 - [`proposals/core-schema-skew-surface.md`](proposals/core-schema-skew-surface.md) —
   v0.1 — design, no code. The user-facing half that `core-schema-evolution.md` §7.3
   deferred. Audit finding: skew is detected **twice** (the `AnnounceSession` app↔proxy
@@ -614,6 +627,7 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   v0.7; through Phase 4 incl. client UI, with Ph4d WC-1…WC-6 complete. Account
   lifecycle, email-OTP sessions, self-MoR Stripe money path, admin console, and
   the OSS VAT export. The money-path invariants are in §9.4d.
+  §3.6 proposes (unbuilt) handling for devices left in a superseded realm.
 - [`proposals/commerce-store-link-out.md`](proposals/commerce-store-link-out.md) — decided
   2026-10-23: store builds sell through Apple IAP and Play Billing like OneDrive, Stripe stays for
   the web, desktop and a non-Play APK. Plus the research behind it: link-out terms (2026-10) and
@@ -717,6 +731,12 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   landed through Phase 3d.2b. Folder sharing's two-link model: `SharedFile` is
   content *inside* a realm, `Placement` is the per-member realm mount. The read
   surface is dedicated ops, not the chain DSL (§6 records why).
+- [`proposals/drive-shared-placements.md`](proposals/drive-shared-placements.md) —
+  **Proposal, nothing built.** A received share enters the member's Drive only as a `Placement`, after
+  accepting asks *Add to My Drive* or *Not now* (the same choice stays in *Shared with me*); Drive's Files
+  view draws it first, then each file manager, read-only with a shared badge. ⚠⚠ Shared files carry no size,
+  date or stills, so the file managers wait on PL1b's metadata. ⚠⚠ A member placement moves through its own op,
+  never `mountSharedRealm`, which on an owned realm would re-point the live folder.
 - [`proposals/shared-realm-lifecycle.md`](proposals/shared-realm-lifecycle.md) —
   **Proposal, nothing built.** Live shared folders, deletes and reclaiming their bytes, removal, leave,
   *Stop sharing*, account closure and `realm_allowance`. ⚠⚠ Absence is never a delete, and only a
@@ -737,7 +757,8 @@ hard to find by filename, or when the doc supersedes something a reader would ot
 - [`proposals/shared-realm-read-only-members.md`](proposals/shared-realm-read-only-members.md) —
   **Proposal, nothing built.** Members are view-only by default and editing is opt-in per
   member; enforced by the relay (role in the master-signed capability) and by clients (authored,
-  credential-checked blocks). Lifts GR's "no write tiers" v1 non-goal.
+  credential-checked blocks). Lifts GR's "no write tiers" v1 non-goal. §10 is how a reader knows
+  a content-plane manifest is genuine: its bytes must match a hash in the authored `SharedFile` row.
 - [`proposals/shared-realm-membership-records.md`](proposals/shared-realm-membership-records.md) —
   MR-1–MR-3, RO D7 and the "invited" state built (signed records and rows, owner-written members). A signed member list: the master-signed capability/revocation bytes, synced as
   records, decide who is in and with which role. The revocation source the read-only-members
@@ -790,10 +811,13 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   desktop's PDF text-layer reader (the first part of CS-2).
 - [`proposals/cross-app-file-access.md`](proposals/cross-app-file-access.md) — **P3 built
   (2026-11-01): Drive is a read-only root in the Android system file dialogs, hosted by Control
-  (§9).** Decisions D-A–D-H locked 2026-08-02; the rest has no code. Opened off `contacts-app.md` §5. Two opposite
-  gaps under one name: **inward**, no Tenshu app can pick a file *from* Drive (live instance —
-  Fit's Takeout import sends you to SAF even when the zip is in your Drive); **outward**, Drive
-  does not appear in the OS file dialogs the way Google Drive/OneDrive do. ⭐ Most of the
+  (§9).** The desktop half of P6 is built too, by the desktop ports (macOS File Provider, Linux
+  FUSE, Windows Cloud Files; §10). Decisions D-A–D-H locked 2026-08-02; P0–P2, P4, P5 and the web
+  half of P6 have no code. Opened off `contacts-app.md` §5. Two opposite
+  gaps under one name: **inward**, no Tenshu app can pick a file *from* Drive (live instance:
+  Fit's Takeout import goes through the system dialog, which on Android lists Drive only since
+  P3); **outward**, Drive was missing from the OS file dialogs the way Google Drive/OneDrive
+  appear, now built on Android (read-only) and desktop. ⭐ Most of the
   substrate already exists: the data path needs **no new IPC** (any app may link
   `:file-service-client`), `tenshu-rei.md` §2.2 already defines a **`Picker` capability class**
   as "default-grant per-invocation through a system-mediated picker in Control's UI" (= pick *is*
@@ -811,7 +835,8 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   rule, *the provider lives with the proxy*. D-D corrects v0.1: `queryChildDocuments` runs in the
   **system picker process**, so there is **no bulk filename leak** to apps and Android's picker is
   already the mediator Rei wanted; SAF grants + one master switch. D-E defers iOS behind
-  replica scoping (⚠ 107k rows cannot fit an extension). D-F closes a v0.1 guess — **Synced
+  replica scoping (⚠ 107k rows cannot fit an extension; v0.4 notes the SQLite replica weakens
+  that). D-F closes a v0.1 guess — **Synced
   Folders does not solve desktop** (ingest only). D-H keeps v1 read-only, since `uploadFiles` is
   `Picker`-class, and ⭐ saving then arrives free via `ACTION_CREATE_DOCUMENT` against P3.
 
@@ -878,7 +903,7 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   ⭐⭐ **v0.4 (§4.6) then superseded that fix**, after asking whether macOS has an official
   mechanism: it has **two**, split on the same line as iOS. For the *notification* —
   `UNUserNotificationCenter` + `UNCalendarNotificationTrigger`, which ⭐⭐ **is already running in
-  this repo**: `control-desktop/macos/TrayAgent/PendingRequestNotifier.swift` authorizes, posts
+  this repo**: `apps/control/control-desktop/macos/TrayAgent/PendingRequestNotifier.swift` authorizes, posts
   with stable ids and diffs add/remove against a known set, today with `trigger: nil` — a
   scheduled reminder is the same call with a trigger, and even the bundle-identity trap is
   already guarded (`Bundle.main.bundleIdentifier != nil`, "lights up in the signed `.app`"). For
@@ -910,7 +935,9 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   (⚠ no *directory* search ≠ no local search) / D3 one badged list / D5 manual contact = a
   source without a key / D7 merge stays user-assisted and last. §5 flags a **new end-user parity
   gap**: nothing lets another app pick a file *from* Drive, and Drive does not appear in the OS
-  file dialogs (Android `DocumentsProvider` / iOS File Provider) — its own track.
+  file dialogs (Android `DocumentsProvider` / iOS File Provider) — its own track. (As of
+  2026-12-07 the OS-dialog half is built on Android and desktop: `cross-app-file-access.md` §9,
+  §10.)
   **v0.2 resolves Q1–Q7** and, in doing so, corrects three v0.1 errors: ⚠ D1's content-refcount
   gate **does not reach Contacts** — a declared refcount shipped 2026-09-09
   (`content-plane-refcount.md`), but only `Syncable(OnDemand)` properties declare and no avatar is
@@ -1215,7 +1242,7 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   ⚠ The consent shape is the
   load-bearing part: `PlaceGeocodingControl`'s off-by-default revocable toggle, **not** an
   onboarding fork (§4). ⭐ §6.5 corrects the reflex that Compose/JVM desktop "can't reach
-  MapKit": `macos-helpers/ffi/ObjC.kt` already drives AppKit from the JVM, and the repo's
+  MapKit": `libs/macos-helpers/ffi/ObjC.kt` already drives AppKit from the JVM, and the repo's
   pattern (`MacCameraSession`) is *pull the pixels, draw them in Compose* — so a **static**
   map hero is `MKMapSnapshotter` → bitmap, with no window embedding at all. ⭐ **AM-5a probed
   the Maps entitlement and there isn't one to get**: a snapshot renders from a bundle carrying

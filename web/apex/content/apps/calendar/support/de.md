@@ -149,17 +149,17 @@ Kalender wählen, in den ihre Termine kommen.
   Herausgeber sieht deine IP-Adresse und dass du seinem Kalender folgst. Jedes deiner Geräte lädt
   ihn selbst. Die Server von Tenshu sehen den Abruf nie.
   {source: docs/sync/threat-model.md | Bedrohungsmodell, Asset A5, Kalender-Abos: Der Abruf ist direkt, einer pro Gerät, und das Relay sieht ihn nie}
-  {source: calendar-service-proxy/src/commonMain/kotlin/org/tenshu/calendar/proxy/KtorIcsSubscriptionFetcher.kt | Der Abruf: eine direkte HTTPS-Anfrage an den Herausgeber, ohne Cookies oder Zugangsdaten}
+  {source: services/calendar/calendar-service-proxy/src/commonMain/kotlin/org/tenshu/calendar/proxy/KtorIcsSubscriptionFetcher.kt | Der Abruf: eine direkte HTTPS-Anfrage an den Herausgeber, ohne Cookies oder Zugangsdaten}
 - **Calendar hat keine Werbung und keine Analyse-Tools.**
   {source: store/calendar/privacy-label.md | Datenschutzangaben von Calendar: kein Tracking, kein Werbe- oder Analyse-SDK}
-  {source: calendar-ios/Resources/PrivacyInfo.xcprivacy | Datenschutz-Manifest von Calendar für iOS: kein Tracking, nichts erhoben}
+  {source: ios/calendar-ios/Resources/PrivacyInfo.xcprivacy | Datenschutz-Manifest von Calendar für iOS: kein Tracking, nichts erhoben}
 - **Ohne Speicherplan bleiben deine Termine auf diesem Gerät.** Deine Termine gehen erst an die
   Server von Tenshu, verschlüsselt, wenn du die Synchronisierung einschaltest.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, Speicherkapazität: ohne Abo kein Relay-Verkehr}
 
 ::: ios
 - **Calendar liest die anderen Kalender auf deinem Gerät nicht.**
-  {source: calendar-ios/project.yml | Kein EventKit und keine Begründung für Kalenderzugriff}
+  {source: ios/calendar-ios/project.yml | Kein EventKit und keine Begründung für Kalenderzugriff}
   {source: store/calendar/privacy-label.md | „Calendar liest den Systemkalender nicht (kein EventKit)“}
 :::
 
@@ -167,7 +167,7 @@ Kalender wählen, in den ihre Termine kommen.
 - **Auf Android liest Calendar den Kalender deines Telefons nicht, und es kann selbst das
   Internet nicht nutzen.** Deine Termine erreichen deine anderen Geräte, und abonnierte Kalender
   erreichen Calendar, über Tenshu Control.
-  {source: calendar-android/src/main/AndroidManifest.xml | Android-Manifest: Die Berechtigung INTERNET ist entfernt, und keine Kalenderberechtigung ist deklariert}
+  {source: apps/calendar/calendar-android/src/main/AndroidManifest.xml | Android-Manifest: Die Berechtigung INTERNET ist entfernt, und keine Kalenderberechtigung ist deklariert}
   {source: docs/sync/threat-model.md | Bedrohungsmodell, Asset A5, Kalender-Abos: Der Abruf gehört Control, nie der App}
 :::
 

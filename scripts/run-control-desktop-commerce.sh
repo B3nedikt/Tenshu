@@ -9,7 +9,7 @@
 #   TENSHU_COMMERCE_URL=https://commerce.service.tenshu.app ./scripts/run-control-desktop-commerce.sh
 #   TENSHU_RELAY_URL=https://relay.tenshu.app ./scripts/run-control-desktop-commerce.sh
 #
-# What it sets (read by control-shared-proxy/.../PlatformProxyModule.kt via System.getenv):
+# What it sets (read by apps/control/control-shared-proxy/.../PlatformProxyModule.kt via System.getenv):
 #   TENSHU_BILLING_MOCK=false  -> use the real CommercePublisherClient, not the dev-seed
 #                                 self-signer. (Default is true = mock, no service.)
 #   TENSHU_COMMERCE_URL        -> the deployed issuer (default: commerce.service.tenshu.app, below).

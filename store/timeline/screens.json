@@ -6,7 +6,7 @@
     "light"
   ],
   "uiTests": [
-    "timeline-ios/Screenshots/TimelineScreenshots.swift"
+    "ios/timeline-ios/Screenshots/TimelineScreenshots.swift"
   ],
   "captured": {
     "01-today": {

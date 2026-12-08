@@ -6,7 +6,7 @@ B5r on `claude/cr2-b5r-relay` (as-built §6; ships `off`), the guard on `claude/
 
 > ⚠⚠ **Superseded in part by CR-2 B6 D1 (2026-10-04, `content-plane-cr2-b6-spec.md`): the deploy is armed
 > directly; there is no dry-run phase.** B6 removed every client-side free in the same PR, so this sweep is
-> the only freeing path, and `sync-relay-server/docker-compose.yml` defaults `CONTENT_SWEEP_MODE` to
+> the only freeing path, and `servers/sync-relay-server/docker-compose.yml` defaults `CONTENT_SWEEP_MODE` to
 > **`armed`**. `RelayConfig`'s own default stays `off`, and `off` / `dry_run` remain as overrides, but a
 > relay on either now frees **nothing** (a leak, never a loss). The dry-run comparison was given up knowingly
 > (B6 D1). D3's 410 routes are **gone** (removed in B6, so a 404 in every mode). The "dry-run first" text
@@ -144,7 +144,7 @@ The clock is kept by both edge stores (`SqliteContentEdgeStore`, the in-memory `
 `writeEdges` / `removeHolders`, and read through new `ContentEdgeRegistry` methods (`unreferencedSince`,
 `expiredUnreferenced`, `startClockIfUnreferenced`, …). `ContentFreeing` gains `seedClockOnce`, `seededAt`,
 `pendingSeedCount` and `heldBytes`; `free()` clears the clock row. The sweep is
-`sync-relay-server/.../storage/ContentSweepJob.kt`, scheduled in `Application.module` like the other gc
+`servers/sync-relay-server/.../storage/ContentSweepJob.kt`, scheduled in `Application.module` like the other gc
 loops (not launched in `off`). Config: `RelayConfig.contentSweepMode / contentGraceMs /
 contentSweepIntervalMs` from `CONTENT_SWEEP_MODE / CONTENT_GRACE_MS / CONTENT_SWEEP_INTERVAL_MS`, all three
 forwarded by `docker-compose.yml` (`ComposeEnvPassthroughTest` caught the omission). D3 and D5 are in

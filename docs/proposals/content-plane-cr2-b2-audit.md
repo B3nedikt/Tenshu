@@ -22,16 +22,16 @@ Abbreviations for the most-cited files:
 
 | short | path |
 |---|---|
-| `SO` | `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncObserver.kt` |
-| `SP` | `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProcessor.kt` |
-| `SS` | `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncScheduler.kt` |
-| `TR` | `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/TombstoneRegistry.kt` |
-| `FBW` | `file-service-proxy/src/commonMain/kotlin/org/tenshu/file/proxy/FileBytesPropertyWriter.kt` |
-| `UF` | `file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/UploadFileImplementation.kt` |
-| `MF` | `file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/MoveFileImplementation.kt` |
-| `DF` | `file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/DeleteFileImplementation.kt` |
-| `FSPI` | `file-service-proxy/src/commonMain/kotlin/org/tenshu/file/proxy/FileServiceProxyInitialization.kt` |
-| `RW` | `health-service-proxy/src/commonMain/kotlin/org/tenshu/health/proxy/executor/RecordWorkoutImplementation.kt` |
+| `SO` | `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncObserver.kt` |
+| `SP` | `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProcessor.kt` |
+| `SS` | `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncScheduler.kt` |
+| `TR` | `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/TombstoneRegistry.kt` |
+| `FBW` | `services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/proxy/FileBytesPropertyWriter.kt` |
+| `UF` | `services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/UploadFileImplementation.kt` |
+| `MF` | `services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/MoveFileImplementation.kt` |
+| `DF` | `services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/DeleteFileImplementation.kt` |
+| `FSPI` | `services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/proxy/FileServiceProxyInitialization.kt` |
+| `RW` | `services/health/health-service-proxy/src/commonMain/kotlin/org/tenshu/health/proxy/executor/RecordWorkoutImplementation.kt` |
 
 ---
 
@@ -50,15 +50,15 @@ Abbreviations for the most-cited files:
 
 | property | declared at | receiver |
 |---|---|---|
-| `File.Data` | `file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt:514-518` | `File` |
+| `File.Data` | `services/file/file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt:514-518` | `File` |
 | `File.Thumbnail` (LIST) | `File.kt:660-664` | `File` |
 | `File.ThumbnailLarge` | `File.kt:698-702` | `File` |
 | `File.ThumbnailXLarge` | `File.kt:732-736` | `File` |
 | `File.ThumbnailXXLarge` | `File.kt:760-764` | `File` |
 | `File.ThumbnailMotion` | `File.kt:788-792` | `File` |
-| `Workout.Streams` | `health-service/src/commonMain/kotlin/org/tenshu/core/health/Workout.kt:203-207` | `Workout` |
+| `Workout.Streams` | `services/health/health-service/src/commonMain/kotlin/org/tenshu/core/health/Workout.kt:203-207` | `Workout` |
 
-Plus one **unregistered** content slot: `SharedFile.DATA_PROPERTY_ID`, a bare `const` (`file-service/src/commonMain/kotlin/org/tenshu/core/file/shared/SharedFile.kt:143`), which `FBW:56-59` supports and answers a content id for (`FBW:159`).
+Plus one **unregistered** content slot: `SharedFile.DATA_PROPERTY_ID`, a bare `const` (`services/file/file-service/src/commonMain/kotlin/org/tenshu/core/file/shared/SharedFile.kt:143`), which `FBW:56-59` supports and answers a content id for (`FBW:159`).
 
 The row-side value that names the content:
 
@@ -68,19 +68,19 @@ The row-side value that names the content:
 | `Workout` | value property `Workout.ContentId` (`Workout.kt:273-274`) | whole entity |
 | `SharedFile` | composite field `CONTENT_ID` (`SharedFile.kt:218`, read at `FBW:159`) | whole entity |
 
-Value properties carry no `Syncable` trait (`core/src/commonMain/kotlin/org/tenshu/core/relation/Property.kt:163-170`), so they never get their own block; they ride inside the entity block (`SO:1381-1409`; parsed back at `core-common/.../parser/BinaryParser.kt:508-513`). **UNVERIFIED:** I read the parser, not `BinarySerializer`'s entity branch.
+Value properties carry no `Syncable` trait (`platform/core/src/commonMain/kotlin/org/tenshu/core/relation/Property.kt:163-170`), so they never get their own block; they ride inside the entity block (`SO:1381-1409`; parsed back at `platform/core-common/.../parser/BinaryParser.kt:508-513`). **UNVERIFIED:** I read the parser, not `BinarySerializer`'s entity branch.
 
 ### 1.2 Writer side: three independent greps
 
-- **Implementations of the port:** `FileBytesPropertyWriter` (`FBW:52`), `WorkoutStreamsPropertyWriter` (`health-service-proxy/.../WorkoutStreamsPropertyWriter.kt:34`), plus the delegating fan-out and the JS forwarding wrapper. Registered on Android/iOS/desktop as File + Workout (`control-shared-proxy/src/{androidMain,iosMain,desktopMain}/.../PlatformProxyModule.kt:836-838 / 678-680 / 823-825`), on web as File only (`tenshu-sdk-js/.../JsRuntime.kt:640-667`).
+- **Implementations of the port:** `FileBytesPropertyWriter` (`FBW:52`), `WorkoutStreamsPropertyWriter` (`services/health/health-service-proxy/.../WorkoutStreamsPropertyWriter.kt:34`), plus the delegating fan-out and the JS forwarding wrapper. Registered on Android/iOS/desktop as File + Workout (`apps/control/control-shared-proxy/src/{androidMain,iosMain,desktopMain}/.../PlatformProxyModule.kt:836-838 / 678-680 / 823-825`), on web as File only (`tenshu-sdk-js/.../JsRuntime.kt:640-667`).
 - **Everything that PUTs to the content plane** (`putChunk(` on a `ContentBlobStore`): `SO:2482`, `SO:2625` (emit), `SO:2826`, `SO:2855` (cross-realm share), `SliceSnapshotWriter.kt:85`. Nothing else. `ShareLinkImplementation.kt:229` uses `ShareRelayClient` (the Mode-A share store), not the content plane.
-- **Everything that creates or saves a `File` / `Workout` / `SharedFile` row:** `UF:353-401`, `MF:404-435`, `FileSliceSnapshotProducer.kt:195-203` (ingest origin), `ShareFolderIntoRealmImplementation.kt:120-131, 269-291`, `RW:85-96`, `RecordImportedHealthImplementation.kt:39` (bare `Workout`s), and one indirect path: a Folder block's embedded members (`core-common/.../proxy/db/DbEntryMapper.kt:630-636`).
+- **Everything that creates or saves a `File` / `Workout` / `SharedFile` row:** `UF:353-401`, `MF:404-435`, `FileSliceSnapshotProducer.kt:195-203` (ingest origin), `ShareFolderIntoRealmImplementation.kt:120-131, 269-291`, `RW:85-96`, `RecordImportedHealthImplementation.kt:39` (bare `Workout`s), and one indirect path: a Folder block's embedded members (`platform/core-common/.../proxy/db/DbEntryMapper.kt:630-636`).
 
 ⚠ **One more client path reaches these routes, and the audit's grep missed it**. On iOS route-1 Drive with the background bridge installed, `BackgroundUrlSessionContentBlobStore.putChunk` (`tenshu-sdk-ios/src/iosMain/kotlin/org/tenshu/sdk/ios/BackgroundUrlSessionContentBlobStore.kt:30-31`) only stages the chunk and enqueues it through `BackgroundUploadManager.stageAndEnqueue`. It returns success then, and `nsurlsessiond` performs the `PUT /sync/content/{ref}` later. It is not a new edge writer, so (a)'s table stands, but it bears on B4: "re-upload, then retry with REVIVE" can retry while the relay still lacks the refs the atomic revive verifies. B4 needs a background-upload completion barrier or an explicit retry policy.
 
-Apart from that, no other module talks to `/sync/content/*`: grep over `web/`, `hub/`, `commerce-service/`, `inference-service*`, `drive-ios/` etc. found only `RestContentBlobStore.kt`. Inference models, embeddings, face templates and map regions are device-local `FileDatabase` stores (e.g. `inference-service-proxy/.../DefaultEmbeddingStore.kt:12`), not content-plane content.
+Apart from that, no other module talks to `/sync/content/*`: grep over `web/`, `hub/`, `servers/commerce-service/`, `inference-service*`, `ios/drive-ios/` etc. found only `RestContentBlobStore.kt`. Inference models, embeddings, face templates and map regions are device-local `FileDatabase` stores (e.g. `services/inference/inference-service-proxy/.../DefaultEmbeddingStore.kt:12`), not content-plane content.
 
-**What this method could miss:** a writer that mutates `File.ContentId` through a raw `Database.saveData` (no observer) in a platform source set. I grepped `Entity.create<File|Workout|SharedFile>` and `set(…ContentId` across all source sets and found only the sites above; the Android/iOS upload variants delegate to `UploadFileImplementation.uploadFile` (`AndroidFileUploadImplementation.kt:101-107`, `AndroidFileReplaceImplementation.kt:60-64`, `IosSourceFileImplementations.kt:56-58, 97-100`). There is no copy operation (`file-service/src/commonMain/kotlin/org/tenshu/core/file/system/` has none).
+**What this method could miss:** a writer that mutates `File.ContentId` through a raw `Database.saveData` (no observer) in a platform source set. I grepped `Entity.create<File|Workout|SharedFile>` and `set(…ContentId` across all source sets and found only the sites above; the Android/iOS upload variants delegate to `UploadFileImplementation.uploadFile` (`AndroidFileUploadImplementation.kt:101-107`, `AndroidFileReplaceImplementation.kt:60-64`, `IosSourceFileImplementations.kt:56-58, 97-100`). There is no copy operation (`services/file/file-service/src/commonMain/kotlin/org/tenshu/core/file/system/` has none).
 
 ---
 
@@ -140,7 +140,7 @@ Three sites delete `File` rows with no tombstone and no block. All go through `e
 | site | where |
 |---|---|
 | `DeletedFolderSubtreeReaper` | `FSPI:205-227` |
-| `OrphanedFileSweeper` | `file-service-proxy/.../OrphanedFileSweeper.kt:151-165` |
+| `OrphanedFileSweeper` | `services/file/file-service-proxy/.../OrphanedFileSweeper.kt:151-165` |
 | `DeleteFile`'s own recursion (covered by W5's cascade) | `DF:154-201` |
 
 - **Verdict: gap, known in §10.2 for the reaper.** `OrphanedFileSweeper` is not named there and needs the same per-reap removal. See §3.4 for why the HLC of that removal is the hard part.
@@ -176,12 +176,12 @@ Three sites delete `File` rows with no tombstone and no block. All go through `e
 ### W10. Relation-slice snapshots
 
 - `SliceSnapshotWriter.kt:85-88` PUTs one sealed blob per slice at a deterministic ref. No holder, no property, no content id, no declare. Never had an edge, so G4 never frees it.
-- **Verdict: not an edge writer. Clean for B's loss direction**; it stays in the undescribed population the B0 reclaim must exclude (`sync-relay-server/.../mailbox/ContentInventory.kt:22`).
+- **Verdict: not an edge writer. Clean for B's loss direction**; it stays in the undescribed population the B0 reclaim must exclude (`servers/sync-relay-server/.../mailbox/ContentInventory.kt:22`).
 
 ### W11. Rows written inside a task lane (batch blocks)
 
 - A save tagged with an opened lane is staged, not emitted (`SO:1230-1257`, `SO:1259-1303`), and sealed into a null-target batch (`SO:1353-1367`).
-- Users today: Drive bulk upload (`drive-shared-logic/.../TenshuFilesRepository.kt:428`), Fit import (`fit-shared-data/.../FitProjectionRepository.kt:1088`), Takeout photo import (`timeline-shared-data/.../TakeoutPhotoImporter.kt:82`), timeline file import (`FileTimelineImporter.kt:131`). So `File` and `Workout` rows do ride batches.
+- Users today: Drive bulk upload (`apps/drive/drive-shared-logic/.../TenshuFilesRepository.kt:428`), Fit import (`apps/fit/fit-shared-data/.../FitProjectionRepository.kt:1088`), Takeout photo import (`apps/timeline/timeline-shared-data/.../TakeoutPhotoImporter.kt:82`), timeline file import (`FileTimelineImporter.kt:131`). So `File` and `Workout` rows do ride batches.
 - Each delta has holder hash, property and its own HLC in hand (`SO:1277-1284`), so option (ii) is mechanically a new fallback beside the existing ones at `SO:1271-1274`.
 - **Verdict: gap until diverted.** Cost fact for the maintainer: for a Drive bulk upload the `File` rows are the bulk of the lane's deltas, and for a Fit import every `Workout` row is content-bearing by type (W8), so option (ii) removes most of what those two lanes batch.
 
@@ -224,7 +224,7 @@ Three sites delete `File` rows with no tombstone and no block. All go through `e
 
 ### 3.1 The mechanism, for all three content-bearing types
 
-- `File`, `SharedFile` and `Workout` are all `Syncable(SyncStrategy.Eager)` with the default `ConflictStrategy.LastWriterWins` (`File.kt:60-62`, `SharedFile.kt:157-159`, `Workout.kt:116-118`; default at `core/src/commonMain/kotlin/org/tenshu/core/trait/Syncable.kt:146-148`).
+- `File`, `SharedFile` and `Workout` are all `Syncable(SyncStrategy.Eager)` with the default `ConflictStrategy.LastWriterWins` (`File.kt:60-62`, `SharedFile.kt:157-159`, `Workout.kt:116-118`; default at `platform/core/src/commonMain/kotlin/org/tenshu/core/trait/Syncable.kt:146-148`).
 - The merge branch runs only for `ConflictStrategy.Merge` (`SP:701-714`); everything else is a whole-row overwrite (`SP:715-718`).
 - No `SemanticMerger` is registered for any of the three. The eleven mergers are `Folder`, `DailyActivity`, `Event`, `ReminderState`, `Moment`, `Trip`, `Place`, `PlaceMerge`, `PlaceNetworkFingerprint`, `PlaceRole`, `RealmSchemaEpoch` (type ids via `override val typeId` in each; registrations at `PlatformProxyModule.kt` android `359-367`, `TimelineProxyInitialization.kt:44-45`, `PlaceProxyInitialization.kt:62-69`, `SyncProxyInitialization.kt:438`). The trait-based design in `sync-merge-strategies.md` is "Spec'd; not started", so there is no second merge mechanism.
 - The content id is part of the row (§1.1), and the row is replaced whole, on ingest (`SP:717`) and on local save (`DbEntryMapper.kt:451-475`).
@@ -236,7 +236,7 @@ Three sites delete `File` rows with no tombstone and no block. All go through `e
 ### 3.2 What the LWW comparison actually compares (three caveats)
 
 1. **It compares against the last INGESTED write only.** `isNewer = existingMetadata == null || hlc > existingMetadata.hlc` (`SP:686-689`), and `SyncMetadata` is written only on ingest (`SP:722-730`). A device's own un-echoed local write is invisible to it, unlike the tombstone path, which also reads `LocalWriteMetadata` (`SP:256-263`). So an older block from a peer **overwrites a newer local write** on that device.
-2. **Convergence then depends on the device re-ingesting its own block.** The relay serves every block of the owner past the cursor with no device filter (`sync-relay-server/.../storage/SqliteSyncMailbox.kt:77`, `180-184`), and I found no client-side own-device filter (grep for `hlc.deviceId` in `sync-service-proxy` shows only `DeviceLastSeenRecorder.kt:63`). The code comments rely on this echo (`SP:238-246`, `TR:86-88`). With the echo, both devices end on the higher-HLC row. **UNVERIFIED by test**; I did not find or run one that pins it.
+2. **Convergence then depends on the device re-ingesting its own block.** The relay serves every block of the owner past the cursor with no device filter (`servers/sync-relay-server/.../storage/SqliteSyncMailbox.kt:77`, `180-184`), and I found no client-side own-device filter (grep for `hlc.deviceId` in `sync-service-proxy` shows only `DeviceLastSeenRecorder.kt:63`). The code comments rely on this echo (`SP:238-246`, `TR:86-88`). With the echo, both devices end on the higher-HLC row. **UNVERIFIED by test**; I did not find or run one that pins it.
 3. **A row that is absent locally accepts any non-tombstoned block, whatever its HLC** (`SP:700`: `existingData == null || isNewer`), and the save then lowers `SyncMetadata` to that block's HLC.
 
 With one exception, none of these makes clients converge on X while the highest pushed edge names Y, as long as every device eventually ingests every block. They do mean the intermediate state on one device can be the lower-HLC row.
@@ -289,7 +289,7 @@ Additional facts the finding does not state:
 - W1 upload/replace, W4 move/rename, W7 workout with streams, W9's row shape, `DeleteWorkout`, `DeleteRealmData`: holder, property, content id and HLC are all in hand when the block or tombstone is built.
 - New content never takes the null-content-id branch (W13).
 - All three content-bearing types are whole-entity LWW with no semantic merger (§3.1).
-- The relay can use the client's comparison as shared code: `HlcStamp` / `compareHlc` already exist for that purpose (`core-common/.../util/HybridLogicalClockUtil.kt:14-40`).
+- The relay can use the client's comparison as shared code: `HlcStamp` / `compareHlc` already exist for that purpose (`platform/core-common/.../util/HybridLogicalClockUtil.kt:14-40`).
 - `content_edge` today has `declared_at` and no HLC (`SqliteContentEdgeStore.kt:22-28`), matching B3's "every existing row starts UNSTAMPED".
 
 ### (ii) Confirmed gaps
@@ -331,7 +331,7 @@ Additional facts the finding does not state:
 
 - **References can sit unpushed for an unbounded time.** Deferred moves are parked durably until the device is back online (`PendingMoveStore.kt`, `MF:95-97`); pushes are refused and retried while the relay answers `402` (`SS:212-217`, `tickWriteRefused` at `SS:421`); a locked realm holds saves in memory (`SO:464-467`).
 - **Uploads lag their row without bound** (metered gate, `507`, lock: `SO:1921`, `1935`, `2316`). This does not consume T, because the row's edge is already at the relay, but it means "content with an edge and no bytes" is a normal long-lived state.
-- **Only devices holding plaintext can revive.** Other devices are designed to drop plaintext one hour after applying a tombstone (`OrphanedBytesPolicy.DEFAULT_SETTLE_MS`, `file-service/.../sync/OrphanedBytesPolicy.kt:32`).
+- **Only devices holding plaintext can revive.** Other devices are designed to drop plaintext one hour after applying a tombstone (`OrphanedBytesPolicy.DEFAULT_SETTLE_MS`, `services/file/file-service/.../sync/OrphanedBytesPolicy.kt:32`).
 - **Existing windows on the relay:** tombstone-body retention 30 days (`RelayConfig.kt:312`), account-closure grace 30 days (`RelayConfig.kt:319`), enumeration minimum blob age 24 h (`ContentEnumerationAgeWindow.kt:54`), content time-sweep disabled (`RelayConfig.kt:348`), sweep cadence 24 h (`RelayConfig.kt:366`).
 - **A late device's reaper is the T-independent hazard** (§3.4): its removal is stamped when it comes back, however long that was.
 - **Slice snapshots are refreshed at most on the idle+charging maintenance path** (`SliceSnapshotWriter.kt:20-22`), so a joiner's provisional rows can name content ids older than any T.

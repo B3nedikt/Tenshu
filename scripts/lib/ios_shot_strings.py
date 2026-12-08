@@ -5,7 +5,7 @@
 
 Writes {English label: [labels in <lang>]} — the app's own translations from
 `<app-ios>/Resources/Localizable.xcstrings`, then SYSTEM below: the words of Apple's own sheets and
-alerts the walks tap, which no catalogue of ours holds. `ShotStrings` (ios-shell/UITestSupport) reads
+alerts the walks tap, which no catalogue of ours holds. `ShotStrings` (ios/ios-shell/UITestSupport) reads
 it through TEST_RUNNER_SHOTS_STRINGS and matches the English label OR any of these, so a wrong or
 missing entry here costs a lookup that fails loudly, never a wrong capture.
 """

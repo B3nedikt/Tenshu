@@ -185,7 +185,7 @@ compat shims) makes the sweep as cheap as it will ever be.
 
 The v0.1 sketch (§2) introduced `Task<out T>` as a first-class schema
 composite. Settled otherwise: **the typed return is the existing sealed
-`Interactor` hierarchy** (`core/.../Interactor.kt`, ADR 0012 — which already
+`Interactor` hierarchy** (`platform/core/.../Interactor.kt`, ADR 0012 — which already
 calls the interactor "the client-side task object"). Operations declare the
 interactor they resolve to; nothing new is invented:
 

@@ -36,8 +36,8 @@ depends on, and it also de-risks the JVM-less macOS path.
 > "Phase 1 — first PR"). Scope is build + CI only; no product code.
 >
 > **Read first:** `docs/proposals/ios-proxy-architecture.md` (Appendix especially),
-> `docs/tech-debt.md` (the iOS-targets entry), `core/build.gradle.kts` and
-> `core-common/build.gradle.kts` (existing iOS target declarations + the "expose a proper
+> `docs/tech-debt.md` (the iOS-targets entry), `platform/core/build.gradle.kts` and
+> `platform/core-common/build.gradle.kts` (existing iOS target declarations + the "expose a proper
 > XCFramework" comment), `tenshu-sdk-js/build.gradle.kts` (the umbrella-SDK pattern to mirror),
 > and House Rules #1–#7 in `AGENTS.md`.
 >

@@ -4,10 +4,10 @@
 #
 # This is the build half of the iOS crypto backends (Phase 6a of
 # docs/proposals/ios-proxy-architecture.md). The iOS `actual`s in
-# core-common/src/iosMain/.../security/CryptoBackendsModule.ios.kt bind to
+# platform/core-common/src/iosMain/.../security/CryptoBackendsModule.ios.kt bind to
 # libsodium through a cinterop def; this script produces the `libsodium.a`
 # + headers that def consumes. It is invoked per-target by the Gradle
-# `buildLibsodium<Target>` tasks in core-common/build.gradle.kts — you do
+# `buildLibsodium<Target>` tasks in platform/core-common/build.gradle.kts — you do
 # not normally run it by hand.
 #
 # Why build from source rather than vendor a binary or pull a Maven klib:

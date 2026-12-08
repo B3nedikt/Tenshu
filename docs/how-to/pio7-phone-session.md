@@ -203,16 +203,16 @@ vectors on the phone, named by OS build. §9.5 and Part C need them across the n
 
 ```bash
 export TENSHU_TEAM_ID=752LWAZMKZ
-inference-harness-ios/run-in3m.sh self-test                       # no phone; must print "self-test: OK"
-inference-harness-ios/run-in3m.sh report ./in3m-ios-before.txt    # what the phone holds from 2026-10-07
-inference-harness-ios/run-in3m.sh build device
-inference-harness-ios/run-in3m.sh install
-inference-harness-ios/run-in3m.sh push-models ~/tenshu-models/coreml-export-3fd1918106d4
-inference-harness-ios/run-in3m.sh push-photos <the JPEG corpus dir>
+ios/inference-harness-ios/run-in3m.sh self-test                       # no phone; must print "self-test: OK"
+ios/inference-harness-ios/run-in3m.sh report ./in3m-ios-before.txt    # what the phone holds from 2026-10-07
+ios/inference-harness-ios/run-in3m.sh build device
+ios/inference-harness-ios/run-in3m.sh install
+ios/inference-harness-ios/run-in3m.sh push-models ~/tenshu-models/coreml-export-3fd1918106d4
+ios/inference-harness-ios/run-in3m.sh push-photos <the JPEG corpus dir>
 ```
 
 - **Skip build + install** if the harness from 2026-10-07 is still installed and
-  `git log -- inference-harness-ios inference-service-proxy/src/iosMain` shows nothing since. An
+  `git log -- inference-harness-ios services/inference/inference-service-proxy/src/iosMain` shows nothing since. An
   install over an existing app keeps its container [I].
 - **Record:** the two sha256 values `push-models` verified, and the corpus id and count that
   `push-photos` printed. ⚠ *(2026-10-23)* `push-models` prints only *"copying …"*: it refuses a tar
@@ -230,11 +230,11 @@ front. ⚠ *(2026-10-23)* **Charge first.** A3's first try started at `.serious`
 its 20 minutes charging from 10 %, which heats it more than any pass. Start A1 above ~80 %.
 
 ```bash
-inference-harness-ios/run-in3m.sh run coreml-ane          # A1 cold
-inference-harness-ios/run-in3m.sh run coreml-ane          # A2 warm: start it as soon as A1 exits
+ios/inference-harness-ios/run-in3m.sh run coreml-ane          # A1 cold
+ios/inference-harness-ios/run-in3m.sh run coreml-ane          # A2 warm: start it as soon as A1 exits
 # A3: leave the phone idle on the charger for 20 minutes, unlock it, then:
-inference-harness-ios/run-in3m.sh run coreml-ane          # A3 +20 min idle
-inference-harness-ios/run-in3m.sh report ./in3m-ios-A.txt
+ios/inference-harness-ios/run-in3m.sh run coreml-ane          # A3 +20 min idle
+ios/inference-harness-ios/run-in3m.sh report ./in3m-ios-A.txt
 ```
 
 - `coreml-ane` is the shipped row (§4.1), and it is the row §15.13.1 says needs *"the warm run"*.
@@ -276,8 +276,8 @@ the row on the phone: swipe IN-3m away, open it, pick **`coreml-ane`** (the left
 `report`. ⚠ Check the header reads *unplugged*: a phone still on power at 100 % reads *full*.
 
 ```bash
-inference-harness-ios/run-in3m.sh run coreml-ane
-inference-harness-ios/run-in3m.sh report ./in3m-ios-A5.txt
+ios/inference-harness-ios/run-in3m.sh run coreml-ane
+ios/inference-harness-ios/run-in3m.sh report ./in3m-ios-A5.txt
 ```
 
 - **Record:** the battery at start and at end. ⚠ They are directional only, in 5 % steps (§4.1).
@@ -299,9 +299,9 @@ warm and then rebooted, it took ~100 ms (§15.14.4). `xcrun devicectl device reb
 reboots from the Mac; the phone then needs one unlock with the passcode.
 
 ```bash
-inference-harness-ios/run-in3m.sh run coreml-ane
-inference-harness-ios/run-in3m.sh run coreml-ane text
-inference-harness-ios/run-in3m.sh report ./in3m-ios-A6.txt
+ios/inference-harness-ios/run-in3m.sh run coreml-ane
+ios/inference-harness-ios/run-in3m.sh run coreml-ane text
+ios/inference-harness-ios/run-in3m.sh report ./in3m-ios-A6.txt
 ```
 
 - **Record:** each tower's `open` ms, and its footprint after open.
@@ -312,8 +312,8 @@ inference-harness-ios/run-in3m.sh report ./in3m-ios-A6.txt
 ### A7. (Optional) The compile and the disk again, for D14
 
 ```bash
-inference-harness-ios/run-in3m.sh run coreml-ane vision recompile
-inference-harness-ios/run-in3m.sh run coreml-ane text recompile
+ios/inference-harness-ios/run-in3m.sh run coreml-ane vision recompile
+ios/inference-harness-ios/run-in3m.sh run coreml-ane text recompile
 ```
 
 - **Record:** unpack / compile / first-open ms and the free space at each step.
@@ -332,9 +332,9 @@ before the push. ~50 photos answer A8's question (decode against predict); 200 a
 the windows.
 
 ```bash
-inference-harness-ios/run-in3m.sh push-photos <the HEIC sample dir>
-inference-harness-ios/run-in3m.sh run coreml-ane
-inference-harness-ios/run-in3m.sh report ./in3m-ios-A8.txt
+ios/inference-harness-ios/run-in3m.sh push-photos <the HEIC sample dir>
+ios/inference-harness-ios/run-in3m.sh run coreml-ane
+ios/inference-harness-ios/run-in3m.sh report ./in3m-ios-A8.txt
 ```
 
 - ⚠ After this push the harness measures the HEIC manifest. Going back to the JPEG corpus means
@@ -367,7 +367,7 @@ on the first download; deletes, kills that count, sign-out and the flag-off rein
 ### B0. Build and install Photos with the flag on (one install for B1–B9)
 
 Follow [`ios-signing.md`](ios-signing.md) §3 for the device build and install, with
-`photos-ios/PhotosIos.xcodeproj`, scheme `PhotosIos`, and `TENSHU_PHOTOS_ON_DEVICE_AI=YES` on the
+`ios/photos-ios/PhotosIos.xcodeproj`, scheme `PhotosIos`, and `TENSHU_PHOTOS_ON_DEVICE_AI=YES` on the
 `xcodebuild` line. Never edit `project.yml`'s `"NO"` (§14.2, *The build flag*).
 
 ```bash
@@ -570,8 +570,8 @@ build over it (the same `xcodebuild` line with `TENSHU_PHOTOS_ON_DEVICE_AI=NO`: 
 After Part A (and B, if run), update iOS, then:
 
 ```bash
-inference-harness-ios/run-in3m.sh run coreml-ane
-inference-harness-ios/run-in3m.sh report ./in3m-ios-C.txt
+ios/inference-harness-ios/run-in3m.sh run coreml-ane
+ios/inference-harness-ios/run-in3m.sh report ./in3m-ios-C.txt
 ```
 
 The harness writes the new OS build's vectors beside the old ones (§4.1, *the per-image vectors,

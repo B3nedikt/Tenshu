@@ -127,14 +127,14 @@ hinzufügen, bearbeiten oder importieren kannst du auf dem iPhone und iPad noch 
   {source: docs/sync/threat-model.md | Bedrohungsmodell, Asset A25 (einmalige Einladungen), T-CI-02 und T-CI-06 (Metadaten der Einladung)}
 - **Contacts hat keine Werbung und keine Analyse-Tools.**
   {source: store/contacts/privacy-label.md | Datenschutzangaben von Contacts: kein Tracking, kein Werbe- oder Analyse-SDK}
-  {source: contacts-ios/Resources/PrivacyInfo.xcprivacy | Datenschutz-Manifest von Contacts für iOS: kein Tracking, nichts erhoben}
+  {source: ios/contacts-ios/Resources/PrivacyInfo.xcprivacy | Datenschutz-Manifest von Contacts für iOS: kein Tracking, nichts erhoben}
 - **Ohne Speicherplan bleiben deine Kontakte auf diesem Gerät.** Deine Kontakte gehen erst an die
   Server von Tenshu, verschlüsselt, wenn du die Synchronisierung einschaltest.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, Speicherkapazität: ohne Abo kein Relay-Verkehr}
 
 ::: ios
 - **Contacts liest das Adressbuch auf deinem Gerät nicht.**
-  {source: contacts-ios/project.yml | Kein Contacts-Framework und keine Begründung für Kontaktzugriff}
+  {source: ios/contacts-ios/project.yml | Kein Contacts-Framework und keine Begründung für Kontaktzugriff}
   {source: store/contacts/privacy-label.md | „Contacts liest das System-Adressbuch nicht“}
 :::
 
@@ -143,8 +143,8 @@ hinzufügen, bearbeiten oder importieren kannst du auf dem iPhone und iPad noch 
   und es kann selbst das Internet nicht nutzen.** Wählst du eine einzelne Person aus, sieht
   Contacts nur diese Person. Deine Kontakte erreichen deine anderen Geräte über Tenshu Control,
   verschlüsselt.
-  {source: contacts-android/src/main/AndroidManifest.xml | Android-Manifest: Die Berechtigung INTERNET ist entfernt; READ_CONTACTS nur für den Import des ganzen Adressbuchs}
-  {source: contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt | Der Android-Import: die Kontaktauswahl des Systems, eine .vcf-Datei oder das Adressbuch nach Rückfrage}
+  {source: apps/contacts/contacts-android/src/main/AndroidManifest.xml | Android-Manifest: Die Berechtigung INTERNET ist entfernt; READ_CONTACTS nur für den Import des ganzen Adressbuchs}
+  {source: apps/contacts/contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt | Der Android-Import: die Kontaktauswahl des Systems, eine .vcf-Datei oder das Adressbuch nach Rückfrage}
 :::
 
 ## Häufige Probleme {#problems}

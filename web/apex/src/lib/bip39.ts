@@ -1,6 +1,6 @@
 // Thin re-exports + apex-side helpers around `@tenshu/sdk/core`'s
 // `Bip39`. The wordlist + decode logic both live in Kotlin
-// (`core-common/.../Bip39.kt` + `tenshu-sdk-js/.../Bip39.kt`); this
+// (`platform/core-common/.../Bip39.kt` + `tenshu-sdk-js/.../Bip39.kt`); this
 // file is purely about adapting the SDK surface to the shapes apex
 // callers want (e.g. a Set for fast prefix-validation lookups).
 import { Bip39 } from '@tenshu/sdk/core'

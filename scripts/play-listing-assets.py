@@ -65,7 +65,7 @@ def store_listing():
 
 
 def tile_path(app):
-    return os.path.join(ROOT, f"{app}-ios", "Resources", "Assets.xcassets", "AppIcon.appiconset", "icon_1024.png")
+    return os.path.join(ROOT, "ios", f"{app}-ios", "Resources", "Assets.xcassets", "AppIcon.appiconset", "icon_1024.png")
 
 
 def rounded(img, radius):

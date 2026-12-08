@@ -49,20 +49,20 @@ app_spec() {
     # applock-helper (RA-5) and appgroup-claim. This count is asserted after install, so a
     # helper added without updating it here reports a FAIL on a correct build — which is how
     # a gate stops being read.
-    control)  echo "app.tenshu.control.android|:control|:control-desktop|packageControlApp|TenshuControl.app|6|control-ios|ControlIos|app.tenshu.control.ios" ;;
+    control)  echo "app.tenshu.control.android|:control|:control-desktop|packageControlApp|TenshuControl.app|6|ios/control-ios|ControlIos|app.tenshu.control.ios" ;;
     # ⚠ Drive: 5 = TenshuFileProvider.appex, qr-scan-helper, image-decode-helper,
     # map-snapshot-helper and appgroup-claim.
-    drive)    echo "app.tenshu.drive.android|:drive-android|:drive-desktop|packageDesktopApp|TenshuDrive.app|5|drive-ios|DriveIos|app.tenshu.drive.ios" ;;
-    maps)     echo "app.tenshu.maps.android|:maps-android|:maps-desktop|packageDesktopApp|TenshuMaps.app|3|maps-ios|MapsIos|app.tenshu.maps.ios" ;;
-    home)     echo "app.tenshu.home.android|:home-android|:home-desktop|packageDesktopApp|TenshuHome.app|3|home-ios|HomeIos|app.tenshu.home.ios" ;;
-    calendar) echo "app.tenshu.calendar.android|:calendar-android|:calendar-desktop|packageDesktopApp|TenshuCalendar.app|3|calendar-ios|CalendarIos|app.tenshu.calendar.ios" ;;
-    timeline) echo "app.tenshu.timeline.android|:timeline-android|:timeline-desktop|packageDesktopApp|TenshuTimeline.app|3|timeline-ios|TimelineIos|app.tenshu.timeline.ios" ;;
-    mia)      echo "app.tenshu.mia.android|:mia-android|:mia-desktop|packageDesktopApp|TenshuMia.app|3|mia-ios|MiaIos|app.tenshu.mia.ios" ;;
+    drive)    echo "app.tenshu.drive.android|:drive-android|:drive-desktop|packageDesktopApp|TenshuDrive.app|5|ios/drive-ios|DriveIos|app.tenshu.drive.ios" ;;
+    maps)     echo "app.tenshu.maps.android|:maps-android|:maps-desktop|packageDesktopApp|TenshuMaps.app|3|ios/maps-ios|MapsIos|app.tenshu.maps.ios" ;;
+    home)     echo "app.tenshu.home.android|:home-android|:home-desktop|packageDesktopApp|TenshuHome.app|3|ios/home-ios|HomeIos|app.tenshu.home.ios" ;;
+    calendar) echo "app.tenshu.calendar.android|:calendar-android|:calendar-desktop|packageDesktopApp|TenshuCalendar.app|3|ios/calendar-ios|CalendarIos|app.tenshu.calendar.ios" ;;
+    timeline) echo "app.tenshu.timeline.android|:timeline-android|:timeline-desktop|packageDesktopApp|TenshuTimeline.app|3|ios/timeline-ios|TimelineIos|app.tenshu.timeline.ios" ;;
+    mia)      echo "app.tenshu.mia.android|:mia-android|:mia-desktop|packageDesktopApp|TenshuMia.app|3|ios/mia-ios|MiaIos|app.tenshu.mia.ios" ;;
     # ⚠ A row whose iOS module exists names it rather than carrying `-`: the selftest fails once
     # ios-smoke.sh knows the app (`photos-ios.md`).
-    photos)   echo "app.tenshu.photos.android|:photos-android|:photos-desktop|packageDesktopApp|TenshuPhotos.app|3|photos-ios|PhotosIos|app.tenshu.photos.ios" ;;
-    fit)      echo "app.tenshu.fit.android|:fit-android|:fit-desktop|packageDesktopApp|TenshuFit.app|3|fit-ios|FitIos|app.tenshu.fit.ios" ;;
-    contacts) echo "app.tenshu.contacts.android|:contacts-android|:contacts-desktop|packageDesktopApp|TenshuContacts.app|3|contacts-ios|ContactsIos|app.tenshu.contacts.ios" ;;
+    photos)   echo "app.tenshu.photos.android|:photos-android|:photos-desktop|packageDesktopApp|TenshuPhotos.app|3|ios/photos-ios|PhotosIos|app.tenshu.photos.ios" ;;
+    fit)      echo "app.tenshu.fit.android|:fit-android|:fit-desktop|packageDesktopApp|TenshuFit.app|3|ios/fit-ios|FitIos|app.tenshu.fit.ios" ;;
+    contacts) echo "app.tenshu.contacts.android|:contacts-android|:contacts-desktop|packageDesktopApp|TenshuContacts.app|3|ios/contacts-ios|ContactsIos|app.tenshu.contacts.ios" ;;
     *) echo "app-catalogue: unknown app '$1' (expected one of: ${TENSHU_APP_KEYS})" >&2; return 2 ;;
   esac
 }
@@ -84,6 +84,15 @@ app_field() {
     *) echo "app-catalogue: unknown field '$2'" >&2; return 2 ;;
   esac
   printf '%s\n' "$spec" | cut -d'|' -f"$index"
+}
+
+# The folder of one of an app's modules, relative to the repository root: every app module lives
+# in apps/<key>/, named after its Gradle project (settings.gradle.kts).
+# `app_module_dir drive androidModule` → apps/drive/drive-android
+app_module_dir() {
+  local module
+  module="$(app_field "$1" "$2")" || return 2
+  printf 'apps/%s/%s\n' "$1" "${module#:}"
 }
 
 # Every Android package, space separated — the list reset/reinstall iterate.

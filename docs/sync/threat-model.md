@@ -27,6 +27,9 @@ A14's gate, which **is enforcing on desktop as of 2026-07-28**
 methods were ungated through Phases 2–3, see T-C-15). The relay still sees ciphertext only:
 every bridge method runs the same proxy/file-service path (I1, House Rule #1). Landed with the macOS
 Phases 2–3 read/write bridge methods (`NativeBridgeServer.registerFileMethods` / `registerFileWriteMethods`).
+PL3 (2026-12-07, [`drive-shared-placements.md`](../proposals/drive-shared-placements.md) §13) amends **T-C-15** and
+**T-C-16**: a member's placements are items of the domain, read-only. No asset (A1–A4 / A9), relay surface, stored
+shape or sync-protocol change.
 **Android IPC caller-admission sub-amendment (2026-10-29, `docs/tech-debt.md` "The IPC surfaces
 authenticate a peer but never authorize it" #1):** adds **T-C-20**, the Android twin of T-C-11, and
 amends T-C-19. Before it, Control's exported `ProxyService` served any installed app: a
@@ -65,10 +68,17 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 
 **Android PDF note (2026-12-04, [`drive-content-search.md`](../proposals/drive-content-search.md) §20):** no new asset and no change to A1–A4, A9 or the sync protocol. On Android 15 and later, A47's text and A48's mentions may now come from PDFs read on the phone, under the same `TEXT_IN_DOCUMENTS` consent as on desktop. A new parser of untrusted bytes runs in Control's process: the framework's PDF engine, behind `PdfRenderer`, with the same CS-D3 budgets and the same lack of per-page interruption. The decrypted bytes are handed to it through an anonymous in-memory file, never a file on disk.
 
+**Synced-text sub-amendment (2026-12-07, [`drive-content-search.md`](../proposals/drive-content-search.md) §24):** adds asset **A49** (a document's extracted text, synced as derived content on the content plane) and threat **T-C-25** (§8.4). ⚠⚠ This is the CS-D6 surface the content-search sub-amendment below excluded: **the relay now stores one more per-file ciphertext** (once published), under an id derived from the file's content id, with one more edge register per `File` row from the day the slot exists. No change to A1–A4, A9 or the sync protocol's envelope; `RELAY_PROTOCOL_VERSION` does not move. Built in slices: the first adds the slot and its address; the second has the document pass publish a text layer's text and index marked contents from it (`ExtractedTextMark`, inference-service v9). The third adds the realm-wide withdrawal (CS3-D6) and drops local copies on any off. CS-3b adds the OCR slot (`File.TextOcr`, file-service v4) behind `TEXT_IN_IMAGES`, withdrawn alone under a realm-wide off of that switch (§24.10): one more edge register per `File` row.
+
+**Office documents note (2026-12-07, [`drive-content-search.md`](../proposals/drive-content-search.md) §25):** no new asset and no change to A1–A4, A9 or the sync protocol. A47's text and A48's mentions may now come from Word, Excel, PowerPoint and OpenDocument files, under the same `TEXT_IN_DOCUMENTS` consent, on every platform with an index; text read from them is published to the A49 text-layer slot like a PDF's. New parsers of untrusted bytes run in Control's process (Drive's on iOS), all in `commonMain` Kotlin: the ZIP directory reader (`:zip-archive`), a DEFLATE decoder (`inflateRaw`) that stops at a caller-set limit whatever the archive claims, and an XML text scanner that processes no DTD, so no declared entity is expanded and no external one fetched. Budgets: a file over 32 MiB is refused, each part is inflated to at most 8 MiB, a document's parts cost at most 32 MiB together (each what it inflates to or what is read for it, whichever is more), at most 4 096 parts and 1 Mi characters are kept. Encrypted documents are refused, never read.
+
 **Content-search sub-amendment (2026-12-01, [`drive-content-search.md`](../proposals/drive-content-search.md) §5, §10):** adds asset **A47** (the device-local document text index, and the snippets `filesContaining` returns) and threat **T-C-23** (§8.4). Two things are new on a device: a **plaintext derivative of A5 at rest** in Control's own storage on Android, desktop and a hub, and **document content on the IPC wire in a search result** — the first inference-service operation that returns content rather than a path. No asset (A1–A4 / A9), relay surface or sync-protocol change: nothing here is synced or written to the content plane, so the relay observes nothing it did not before (House Rule #1). ⚠⚠ The proposal's CS-D6 (extracted text synced as a derivative of the content) is **not** built and is **not** covered by this amendment: it changes what the relay stores per file and owes its own.
-**Mail-server sub-amendment (2026-11-24, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.5–§3.7):** adds asset **A46** (sealed mail queued on the mail server), surface **#21** (the `:mail-server` routes) and threat group **§8.27 (T-ML-01–08; T-ML-09–10 added by the amendment below)**. ⚠ `:mail-server` is a **new server, separate from the relay**: the relay gains no route, table or protocol change, and holds no mail. The server and the client that sends and collects through it are built and tested together; neither is deployed or wired into an app. Mail reuses each contact's handshake secret (`TenshuIdentity.grantSeed`, A24) as key material for a second purpose, under its own HKDF labels.
+**Mail-server sub-amendment (2026-11-24, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.5–§3.7):** adds asset **A46** (sealed mail queued on the mail server), surface **#21** (the `:mail-server` routes) and threat group **§8.27 (T-ML-01–08; T-ML-09–10 added by the amendment below; T-ML-11 by the content-plane one)**. ⚠ `:mail-server` is a **new server, separate from the relay**: the relay gains no route, table or protocol change, and holds no mail. The server and the client that sends and collects through it are built and tested together; neither is deployed or wired into an app. Mail reuses each contact's handshake secret (`TenshuIdentity.grantSeed`, A24) as key material for a second purpose, under its own HKDF labels.
 
 **Mail attachments sub-amendment (2026-11-25, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.8):** amends **A46** and **T-ML-04**, and adds **T-ML-09** and **T-ML-10**. ⚠⚠ **It corrects the paragraph above: the relay now holds mail attachments in transit.** No relay route, table or protocol change — an attachment is an ordinary Mode-A share (A17) on the existing `/share` routes — but the statement that the relay "holds no mail" is no longer true: it holds each attachment's **ciphertext** for up to 30 days, and learns which `ownerId` uploaded it. The share's id and `K_share` travel inside the sealed message (A46), not in a URL. The client is wired into the Control proxy (2026-11-25) and adds no asset or route by that; `:mail-server` is **not deployed**, so no build exchanges mail yet.
+
+**Mail content-plane sub-amendment (2026-12-07, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.6 *Toward parity* item 1, §3.8):** amends **A46**, **T-ML-09** and **T-ML-10**, and adds **T-ML-11**. ⚠⚠ **The relay's content plane now durably stores mail.** A long or HTML message body and every attachment's bytes are `OnDemand` content of the user's realm (`MailAttachment.Bytes`): CEK-sealed chunks, exactly as Drive file content (A5), kept **until every row naming them is deleted, plus the grace period T**, not 30 days. No relay route, table or protocol change: it is the existing content plane and the existing refcount by declared content edge. A received message's bytes enter the recipient's realm the same way, once one of the recipient's devices has fetched them from the share. The envelope gains one pointer for an off-row body (version 3), validated like an attachment pointer.
+
 **Shared-realm write-scope sub-amendment (2026-11-22):** adds **T-GR-09**, the client ingest rule that confines what a shared realm's stream may write on a device. Client-only: no asset (A1–A4 / A9), wire shape, stored shape or relay change (House Rule #1).
 
 **Member write guard sub-amendment (2026-11-23):** adds **T-GR-10**: the relay refuses every write into a shared realm from a member device, whatever credential it presents. Amends **T-GR-06** and **T-GR-08**, and closes T-GR-08's admit/revoke race. No asset (A1–A4 / A9), envelope or stored shape changes, and no `RELAY_PROTOCOL_VERSION` bump: the refusal is the `402` installed clients already handle.
@@ -88,7 +98,10 @@ same-user process reads it, a path that does not pass the A14 gate. Unlike Windo
 Control's private cache, encrypted and authenticated under a key in the device's secret store (A21), never as plaintext in
 a folder. F2 (same day) adds the one exception: freedesktop thumbnails, plaintext pictures from the stored still classes,
 in `~/.cache/thumbnails` while the switch is on, deleted when it goes off. F3 (same day) makes the mount writable: (c)
-added, and (b) extended to the staging where writes wait, authenticated before anything is uploaded from it. No asset
+added, and (b) extended to the staging where writes wait, authenticated before anything is uploaded from it. F4
+(2026-12-07) adds (d): the Nautilus extension's socket, which admits any same-user process (no peer gate) and answers
+words, never bytes or names. PL2 (2026-12-07, [`drive-shared-placements.md`](../proposals/drive-shared-placements.md)
+§12) adds (e): a member's placements in the mount, read-only. No asset
 (A1–A4 / A9), relay surface or sync-protocol change; the bytes come through the same content stream and file-service
 writes as every other client's (House Rule #1).
 **Windows Explorer sub-amendment (2026-11-10, [`desktop-windows-port.md`](../proposals/desktop-windows-port.md) §7.8, X1):**
@@ -96,7 +109,9 @@ adds **T-C-21** and a Windows paragraph to **T-C-16**. With the (off-by-default)
 switch on, Control hosts a Cloud Files sync root: the OS asks Control to decrypt and serve a file whenever **any**
 same-user process opens its placeholder — a path that does not pass the A14 gate — and downloaded files stay
 plaintext in an ordinary NTFS folder until freed. No asset (A1–A4 / A9), relay surface or sync-protocol change; the
-bytes come through the same file-service path as every other read (House Rule #1).
+bytes come through the same file-service path as every other read (House Rule #1). PL4 (2026-12-07,
+[`drive-shared-placements.md`](../proposals/drive-shared-placements.md) §14) adds (d): a member's placements in the
+folder, read-only. No asset, relay surface, stored shape or sync-protocol change.
 **install trust root** for a fresh install), attack surface #20 (app distribution outside Play) and
 threat group §8.23 (T-DA-01–05), and qualifies **TA4** for copies downloaded from tenshu.app. A41/A42
 are left to `sync-push-wake.md`, whose draft appendix holds them. No asset (A1–A4 / A9), relay surface
@@ -1495,6 +1510,17 @@ Explicitly not trusted:
   the app identity of `control-app-registration.md`), and Control's soft app-lock does not gate the provider — that lock is
   a control-plane curtain, not data-at-view protection (`control-keep-device-unlocked.md` §6.1).
   API < 26 offers no root at all.
+  *Amendment (a member's placements in the picker, PL5, 2026-12-07, `drive-shared-placements.md` §15):* a shared folder
+  the account added to Files is a folder of the root, so the system picker lists its names, sizes and dates, and an app
+  can be granted one of its files: the plaintext of a file **someone else** shared with this account then crosses to
+  that app, which is what the member could already do by exporting it from Drive. Its bytes come through the same
+  proxy descriptor, from the shared realm's content stream by the file's id; thumbnails are the realm's stored
+  classes only, never the original. Read-only as the rest (D-H), and the relay refuses a member's write anyway
+  (T-GR-10). ⚠ A shared file's id names the **file**, not a path (`shared:<realm>/<parent>/<file>`), so its grant
+  neither breaks on a move nor opens a different file; and every request checks that the realm is still a member's
+  placement that has not ended, so a grant can open nothing new once the share ends or the placement is removed
+  (within the 10 s the placements are cached). A file the app already has open keeps reading, as a personal one does. The master switch covers them like every other document. No asset, relay surface,
+  stored shape or sync-protocol change.
 - **A6. Metadata.** Device counts, HLCs, block sizes, block timing, owner IDs, sync
   frequency, tombstone existence (**keyed** entity id + HLC — EI-1; the id is an HMAC under a
   realm key the relay does not hold, so it names an entity without identifying it) and tombstone
@@ -2933,6 +2959,14 @@ Explicitly not trusted:
   fetches the bytes and keeps its own copy, and never reads an attachment from the share to show
   it. The relay stores, per attachment: the `shareId`, the uploader's `ownerId`, chunk count,
   sealed metadata and expiry (T-ML-09).
+  **Off-row bodies and the content plane (2026-12-07).** A body longer than 8 Ki characters, or
+  any HTML body, travels like an attachment (its own Mode-A share, pointer in the blob as
+  `bodyPart`), and the blob carries only its plain-text start. ⚠⚠ The durable copy of every
+  attachment and off-row body, in the sender's realm and in each recipient's, is now **content on
+  the relay's content plane**: chunks sealed under the realm's content keys like A5, addressed by
+  the row's content edge, freed only when the last row naming them is deleted and the grace
+  period T has passed. The relay holds that ciphertext for as long as the user keeps the message,
+  not for 30 days (T-ML-11).
 - **A47. Document text index and content-search snippets (derived from A5).** Two artifacts of
   one feature ([`drive-content-search.md`](../proposals/drive-content-search.md) §10), both
   **device-local and never realm data**.
@@ -3026,6 +3060,30 @@ Explicitly not trusted:
     under A47's two-proof rule. **Leaving**: a realm reset removes them with every other row.
   - ⚠ Not covered: amounts read out of images (OCR, CS-5), and a model-based extractor (A5 of the
     proposal), which would change what a line may be cut from. Threat: T-C-24.
+
+- **A49. Synced extracted text (derived from A5, content plane).** An `ExtractedText` blob per
+  file content and kind ([`drive-content-search.md`](../proposals/drive-content-search.md) §24): the
+  text one device read out of a document, with the reader's stamp and a truncated and a withdrawn
+  flag, stored on the content plane under its own derived content id (`File.TextLayer`, namespace
+  `text`, kind `layer`; and `File.TextOcr`, kind `ocr`, the document as read with OCR, CS-3b) and
+  sealed like every content blob. ⚠⚠ **Not a thumbnail:** for a text
+  document it is close to the whole of the content, and it gets the content's protection, not a
+  preview's. Owned by the file service (v2). **Lifetime** follows the file's edges: freed T after
+  the last one goes, and erased at account closure with the realm's content; regenerable, so never
+  the subject of `content_freed`. **Leaving** a realm-wide off of `TEXT_IN_DOCUMENTS` replaces each
+  published blob with a withdrawn one (§24, CS3-D6). **Marks:** an `ExtractedTextMark` row per
+  published content and kind (inference-service v9, synced eagerly) tells every device which
+  contents have text to fetch; it names a content id and a kind, never text. ⚠ **Built so far
+  (§24.7–§24.9):** the slot; the document pass publishing a text layer's text and indexing
+  marked contents from it; and the withdrawal: a pass that sees an explicit realm-wide off replaces
+  each marked blob it can place with a withdrawn one, then forgets the mark, and any off, this
+  device's own included, deletes the device's local copies. A mark the withdrawing device cannot
+  place (its file not synced there, or in the trash) is kept for a device that holds the file,
+  never forgotten. ⚠ **OCR text (CS-3b, §24.10)** is published and fetched only under
+  `TEXT_IN_IMAGES` as well, withdrawn alone under a realm-wide off of it, and with both kinds under a
+  documents off; any `TEXT_IN_IMAGES` off deletes the device's local OCR copies, found by the OCR
+  marks and by the device's own index (the marks may already be gone under a realm-wide off).
+  Threat: T-C-25.
 
 ## 6. Adversaries
 
@@ -3957,13 +4015,13 @@ defence, not a built one: no ordered-plane or content-plane ciphertext is padded
 padded seal in the sync stack is the Mode-A share descriptor's `sealedMeta`, §8.10). Concretely, the
 relay learns:
 - **Ordered plane.** A `SyncBlock`'s ciphertext length is its sealed plaintext
-  (`BlockPayloadEnvelope`: version stamp + payload composite, `sync-service-common/.../BlockPayloadEnvelope.kt:14`)
+  (`BlockPayloadEnvelope`: version stamp + payload composite, `services/sync/sync-service-common/.../BlockPayloadEnvelope.kt:14`)
   plus a 24-byte nonce and a 16-byte tag (`AeadBackend.kt`) and the length-framed envelope AAD
   (`EnvelopeAuth.sealSyncBlock`), whose fields the relay already holds. So the relay can subtract the
   overhead exactly and sees the size of every row write, which separates, say, a thumbnail-bearing
   row from a preference toggle.
 - **Content plane.** Plaintext is cut on a fixed **2 MiB** stride (`FileContentChunkSizeBytes`,
-  `core-common/.../WholeFileHash.kt:37`). Every chunk but the last carries exactly 2 MiB, and each
+  `platform/core-common/.../WholeFileHash.kt:37`). Every chunk but the last carries exactly 2 MiB, and each
   chunk's ciphertext is that plaintext plus a fixed overhead (nonce + tag, plus the length-framed
   `fileChunkAad` that `encryptWithAad` seals *inside* the ciphertext). The relay stores each chunk's
   length (`content_blob.byte_len`) and knows which refs make up one content (`content_ref`), so the
@@ -4177,13 +4235,13 @@ separate bucket) — that marker leaks a single strategy bit per block, not the 
 
 *Amendment (`relay-metadata-minimisation.md` F9 / N4, 2026-10-28): the tuple above under-states
 `hlc`.* `HybridLogicalClock` is `(physicalTime, logicalCounter, **deviceId**)`
-(`core/.../time/HybridLogicalClock.kt`), so every stored `SyncBlock` envelope **names the device
+(`platform/core/.../time/HybridLogicalClock.kt`), so every stored `SyncBlock` envelope **names the device
 that authored it**, and every `DeleteBlock` the device that deleted — at rest, for the life of the
 log, and in every backup. The relay-visible wire metadata is therefore
 `(blockId, ownerId, hlc = (physicalTime, logicalCounter, authoring deviceId), encryptedPayload,
 targetEntityIdHash?)`. The CR-2 registers carry it too (N4): `content_edge.stamp` and
 `holder_watermark.stamp` are the HLC in `physical:counter:deviceId` form (`HlcStamp.encode`,
-`core-common/.../HybridLogicalClockUtil.kt`), as is the device registry's `admitted_hlc_device`. So
+`platform/core-common/.../HybridLogicalClockUtil.kt`), as is the device registry's `admitted_hlc_device`. So
 the relay holds a per-device write and delete history per entity.
 **Decision: accepted for now.** What moving `deviceId` into the ciphertext would buy is narrower than
 it looks: every push is already authenticated **per device** — the relay verifies the device JWT
@@ -4500,7 +4558,7 @@ as built §6).* `RELAY_PROTOCOL_VERSION` stays **4**: the describe still accepts
 *⭐ Binding amendment (CR-2 B6, the device-side sweeps, 2026-10-04 — co-lands with the code per House Rule 2;
 spec [`content-plane-cr2-b6-spec.md`](../proposals/content-plane-cr2-b6-spec.md) §2, §5, as built §7).*
 **Clients no longer initiate frees at all.** The relay's sweep (B5r above) is the **only** path by which a
-user's durable content is freed, and the deploy runs it **`armed`** (`sync-relay-server/docker-compose.yml`;
+user's durable content is freed, and the deploy runs it **`armed`** (`servers/sync-relay-server/docker-compose.yml`;
 `RelayConfig`'s own default stays `off`). `RELAY_PROTOCOL_VERSION` stays **4**: routes are removed, none is
 reshaped, and no current client calls them.
 - **Removed on the device:** ST-3b's `ContentReclamationSweep` (with `ContentReclamationPolicy`'s liveness
@@ -5305,8 +5363,13 @@ whole-file reads and streams. I2 did not hold against AD5 for this path.
    what other members read. RO-2/RO-3 authored blocks do **not** close it, because they cover
    `SyncBlock`s and a content-plane manifest is not one
    ([`shared-realm-read-only-members.md`](../proposals/shared-realm-read-only-members.md) §5, §7).
-   **Residual: High for shared realms** until manifests carry an author signature; in a personal realm
+   **Residual: High for shared realms** until the selected design below ships; in a personal realm
    every key holder is the user's own device (A4 posture).
+   *Selected design, not built (2026-11-22; decisions accepted 2026-12-07):*
+   [`shared-realm-read-only-members.md`](../proposals/shared-realm-read-only-members.md) §10. A reader
+   checks the manifest's bytes against a hash in the authored `SharedFile` row, rather than a signature
+   on the manifest. It protects nothing until RO-3 enforces authored blocks, and the binding amendment
+   lands with its phase MA-2.
 2. **A relay can still deny.** It can withhold, corrupt or swap a manifest so the file is unavailable.
    Availability against AD5 was never claimed. A manifest that does not decrypt still reads as
    `UNKNOWN`, so `ensureContentOnRelay` on a device holding the bytes re-uploads them under the same
@@ -5437,7 +5500,7 @@ controls by writing.
   responses. Authentication does not mitigate it: any admitted device can reset
   its own cursor, and `since` is client-supplied.
 - **Defense.** Responses are capped at `SYNC_CHANGES_PAGE_LIMIT`
-  (`core-common/.../RelayProtocol.kt`), so peak response memory is a function
+  (`platform/core-common/.../RelayProtocol.kt`), so peak response memory is a function
   of that constant rather than of history length; clients walk the backlog one
   page per tick. Container heap raised off the 25% ergonomic default
   (defence-in-depth only — the cap is what bounds the cost). No confidentiality
@@ -5990,6 +6053,17 @@ large file that is seconds to minutes rather than an instant, and a crash can ex
 sweep. The obligations stay checklist items: the final materialisation must remain inside the
 sandbox container (never a world-readable global temp) and be cleaned on eviction (per-platform I8
 client-hardening checklist, §9).
+**A member's placements (PL3, 2026-12-07, `drive-shared-placements.md` §13).** A shared folder the account added to
+Files is a folder of the File Provider domain, so T-C-15 and this entry extend to it: a peer the bridge admits can read
+any file of that shared realm through `fetchContents`, which is what the member's own Drive can already open, and its
+bytes are materialised exactly as a personal file's are, through the same staging and into the same sandbox container.
+They come through the same content stream, by the realm's file id, checked against the listed content on both sides of
+the copy. **Nothing in it is written** (P-D4; the relay refuses a member's write anyway, T-GR-10): the items carry no
+write, add or delete capability, and the daemon refuses every create, change, move or delete inside (`read_only`) as
+well, since a capability is only what Finder offers. Moving, renaming or deleting the placement folder itself changes
+only the member's own `Placement` row (`placeSharedRealm`, with its refusals): the share stays in *Shared with me*, and
+nothing reaches the realm. Items now say whether they are a placement, inside one, or a folder the account shares: a
+bridge peer learns which of the account's folders are shares, nothing about anyone else's. Residual risk unchanged.
 **Windows (Cloud Files, 2026-11-10, `ExplorerSyncRoot`; `desktop-windows-port.md` §7.8).** There is no extension
 and no staging hand-off: Control writes the decrypted bytes straight into the placeholder through `CfExecute`. But
 the result is **plaintext in an ordinary folder** (`%USERPROFILE%\Tenshu Drive`), readable by every same-user
@@ -6304,6 +6378,20 @@ Invariants: I1, I8. Applies only while *Show Drive in File Explorer* is on (`des
   one unshared handle, and a downloaded copy whose bytes differ from its version's recorded hash is kept for upload
   instead (an edit Windows did not flag is never deleted). Switching the integration off keeps such a copy too, as an
   ordinary file.
+- **(d) A member's placements (PL4, 2026-12-07, `drive-shared-placements.md` §14).** A shared folder the account added
+  to Files is a folder of placeholders here, so (a) extends to it: any same-user process can have Control decrypt any
+  file of that shared realm by opening it, which is what the member's own Drive can already open, and a downloaded copy
+  is plaintext in the folder until freed, as a personal one is. The bytes come through the same content stream, by the
+  realm's file id named in the placeholder's identity, checked against a fresh listing before and after; the
+  thumbnail handler answers with the realm's stored classes, as for a personal file. **Nothing in it is written** (P-D4;
+  the relay refuses a member's write anyway, T-GR-10): (c)'s write path skips everything at or inside a shared row, so a
+  file planted or edited there, by the user or a stand-in (b), is not uploaded while the share is drawn there; deletes
+  and renames inside are never carried. ⚠ Once the share is not drawn there (un-filed, moved, ended), such a file is an
+  ordinary one of the folder, and (c) uploads it to the **personal** realm, never the shared one. Deleting, renaming or moving the placement folder changes only
+  the member's own `Placement` row (`placeSharedRealm`, with its refusals): the share stays in *Shared with me*, and
+  nothing reaches the realm. So a same-user process can un-file or move a member's placement by doing so in the folder,
+  as it could through Drive, and nothing more. A placeholder's identity naming a realm and file is not trusted to grant
+  anything: a fetch reads only what the member's own client can, and a planted identity is a stand-in's (b).
 Residual risk while the switch is on: **Medium** for (a) and (c), **Medium** for (b) since X3a (it now reaches the
 realm); none while it is off.
 
@@ -6351,7 +6439,33 @@ behind *Show Drive in the file manager* (off by default, device-local).
   write, as on Windows; ⚠ "last served" is per path, not per program, so a read by any other process moves it on, and a
   rename over a realm file, or a delete then create, sends the realm's version to `/Trash` rather than checking it
   (`desktop-linux-file-manager.md` §12.2). Symlinks and hard links are refused (`EPERM`); the freedesktop `.Trash-<uid>` is never made.
-Residual while the switch is on: **Medium** for (a) and (c), **Low** for (b); none while it is off.
+- **(d) The Nautilus extension's socket (F4, 2026-12-07).** Nautilus runs no launcher under `/opt/tenshu`, so it cannot
+  pass the Linux peer gate (A14); its extension talks to `drive-mount.sock` instead, a socket with no peer gate, open
+  while the mount is. ⚠ **Any same-user process can speak it.** The kernel refuses other users (the file is mode
+  `0600`), and a peer whose `SO_PEERCRED` uid is not this user's, or cannot be read, is closed with nothing written. It
+  takes only paths under the mount and answers one word per path (where the file's bytes are: online, local, keeping,
+  kept, syncing; or a keep, free or open outcome) and whether Drive is running; never bytes, names, or anything outside
+  the mount. What a caller gains is less than (a) and (c) give it already: which files are local (it can list and read
+  them), Control downloading a kept file whole (a read does as much) or dropping cached copies (fetched again on the next
+  read), and pins it sets or clears. The pins sit in staging, sealed as (b)'s records are, so an edit to them on disk
+  fails and keeps nothing. The one new effect is **Open in Tenshu Drive**: the caller can have Drive (started from its
+  `.desktop` file if not running) come to the front on a realm file's preview, Control pushing the cross-app open to
+  Drive's attested connection only. That steers the user's screen, as T-C-22 bounds for `openTarget`, to a realm file
+  of their own, with no action taken there.
+- **(e) A member's placements (PL2, 2026-12-07, `drive-shared-placements.md` §12).** A shared folder the account added
+  to Files is a folder of the mount, so (a) extends to it: any same-user process can have Control decrypt any file of
+  that shared realm by reading it, which is what the member's own Drive can already open. Its bytes come through the
+  same content stream, by the realm's file id, and are kept in the same authenticated cache under a key of their own
+  (`shared:<realm>:<content id>`, never a personal one); its thumbnails are the realm's stored classes (PL1c), written
+  and deleted as (a)'s are. **Nothing in it is written** (P-D4; the relay refuses a member's write anyway, T-GR-10):
+  creating, changing or renaming inside answers `EROFS`. A delete inside is answered and hidden but never sent: it waits
+  3 s for the placement's own `rmdir`, and is undone otherwise. That `rmdir`, a rename or move of the placement folder,
+  and the socket's new `unplace` verb change only the member's own `Placement` row (`placeSharedRealm`, with its
+  refusals): the share stays in *Shared with me*, nothing reaches the realm, and *Add* brings it back. (d)'s words gain a
+  flag saying a folder is a placement, inside one, or one the account shares: a same-user process learns which of its
+  folders are shares, nothing about anyone else's. No asset (A1–A4 / A9), relay surface, stored shape or sync-protocol
+  change.
+Residual while the switch is on: **Medium** for (a), (c) and (e), **Low** for (b) and (d); none while it is off.
 
 **T-C-22. A first-party app steers the user to another app's screen or a settings page (`openTarget`).**
 Actors: a compromised or buggy first-party app (on desktop only first-party apps pass the A14 gate,
@@ -6435,7 +6549,10 @@ and an operation that returns ranked matches with a snippet of the matching text
 - **(f) A hostile document.** Extraction parses untrusted bytes inside the proxy process. The one
   extractor that exists decodes plain text — no structure is parsed — under a 1 MiB read cap applied
   before the read; a failure or a throw is one counted document, never the end of a pass.
-  ⚠ PDF and office formats (CS-2, CS-4) bring real parsers and owe this item a second look.
+  ⚠ PDF and office formats (CS-2, CS-4) bring real parsers: each is listed in its note above
+  (PDFBox, the Android framework's engine, PDFKit, ImageIO; for Office documents a ZIP reader, a
+  DEFLATE decoder bounded by the caller and an XML scanner with no DTD processing, all in common
+  Kotlin, CS4-D2/D3) with its budgets. A throw from any is still one counted document.
 - **(g) The query as syntax.** A query is split into terms and each is passed to FTS5 as a quoted
   string or to `LIKE` with its wildcards escaped, bound as parameters; nothing in it is an operator
   (`queryCharactersAreTextNotSyntax`).
@@ -6478,6 +6595,51 @@ Invariants: I1 (the relay sees ciphertext only).
   one. ⚠ Not after an index rebuild or clear (it forgets what it held), and not for a content no
   device ever reconciles again (the only device that indexed it was removed): those stay until a
   realm switch-off or reset.
+Residual risk: **Low–Medium**, driven by (b). House Rule #1 unaffected.
+
+**T-C-25. A document's text synced on the content plane.**
+Actors: AD1 (a lost or stolen device of the realm), AD5 (the relay operator). Assets: A49, and A5
+by derivation. Invariants: I1 (the relay sees ciphertext only).
+- **(a) The relay.** *Mitigated by construction:* the blob is sealed like every content blob. ⚠ It
+  newly learns, per file, one more edge register and, once a blob is published, its size, and so
+  **that a file has extractable text** and roughly how much. Since CS3-D7 (2026-12-07,
+  `drive-content-search.md` §24.11) the text is DEFLATE-compressed before sealing wherever the
+  platform has a deflate (not the web), so the size is the compressed one: it now also reflects how
+  repetitive the text is. Not padded. A decoder refuses a claimed length over 4 MiB and any stream
+  that does not inflate to exactly its claim, so a realm device cannot make a reader inflate more.
+- **(b) A device holding text without the document.** ⚠⚠ **Accepted, by design:** that is the
+  feature. A device that never downloaded a document may hold its text at rest, in the local byte
+  store and in A47. Bounded by both halves of `TEXT_IN_DOCUMENTS`: a device fetches text only with
+  its own switch on, and only a realm with the realm switch on publishes any.
+- **(c) A blob addressed as the file.** *Mitigated:* a text slot never resolves to the file's own
+  content id or hash, so a text emit cannot replace a document's manifest
+  (`FileBytesPropertyWriterTest`). Nor is one written for a file that moved on to other content
+  since the walk: the publish checks the row's content, then emits bound to the slot's derived id,
+  so an overwrite in between cannot redirect it (`ExtractedTextSlotTest`).
+- **(d) A realm device's text believed over the bytes.** ⚠ *Accepted:* a marked content is indexed
+  from the published text even where the document is local (CS3-D5 case 1), so a realm device can
+  make every other device's search find words a document does not hold, or miss ones it does. The
+  same trust the realm already gives a member's file bytes and mention rows (A4, A48). Search
+  results only; nothing else reads the text.
+- **(e) Text left published after a realm-wide off.** *Mitigated, eventually:* every device whose
+  walk can place a marked content replaces its blob with a withdrawn one, and only then forgets
+  the mark (CS3-D6), so the record of what to withdraw outlives any failed upload. ⚠ *Accepted:*
+  until a device holding the file runs a pass, the text stays on the relay (sealed) and on devices
+  that fetched it but have not yet checked the off; a trashed file's blob is not withdrawn, and goes
+  with its last edge. ⚠ *Accepted (2026-12-07, `drive-content-search.md` §24.5):* a withdrawal
+  overwrites the slot's manifest in place, but the **old chunks stay on the relay** (sealed,
+  undescribed) until an operator reclaim; the automatic sweep never frees undescribed ciphertext.
+  They are reachable only through the old manifest, so only by a realm-key holder that fetched it
+  before the withdrawal, and they remain exposed to a later compromise of the realm key.
+- **(f) Text read out of pixels (CS-3b).** ⚠ *Accepted:* the OCR slot carries what a camera saw in a
+  photo (a receipt, a whiteboard, a street sign), not only a document's words: the text A47 and the
+  OCR mention rows already hold, newly on the relay (sealed) and on realm devices that never had the
+  photo. Bounded by both halves of `TEXT_IN_IMAGES` on the publishing and the fetching device.
+  ⚠ Since CS5-D22 (2026-12-08, `drive-content-search.md` §24.13) every device with a document
+  index offers that switch, so a fetching device may be one that reads no pixels itself (Android,
+  Linux, Windows); the bound is unchanged, and a device still holds OCR text only under its own yes.
+  The relay learns, by the edge register filling, **which photos have text in them**; never which have
+  none, since a blank reading is not published.
 Residual risk: **Low–Medium**, driven by (b). House Rule #1 unaffected.
 
 ### 8.5 Key management and revocation
@@ -6938,7 +7100,7 @@ Residual risk: **Low** post-revocation propagation. **Medium** during the window
 
 *Amendment (Fx, 2026-10-26: corrects the Defense above to match the code).* ⚠⚠ **Tombstones are
 not signed**, and no delegation chain is checked at merge. `DeleteBlock` has no signature, MAC or
-ciphertext field (`sync-service/.../DeleteBlock.kt`), and `processDeleteBlock` applies one after
+ciphertext field (`services/sync/sync-service/.../DeleteBlock.kt`), and `processDeleteBlock` applies one after
 HLC checks alone. So a tombstone is not rejected for coming from a revoked device; the receiver
 cannot tell who authored it at all. What bounds this threat in practice is the **relay**: after
 revocation it refuses the revoked device's JWT (T-K-02), so the device can no longer *push*. That
@@ -7382,7 +7544,7 @@ also surfaces the expiry / opens-cap options. Revocation is one tap from the *My
 (and from Control's Shares inventory, `control-ia.md` §5.3). No technical defence against
 re-forwarding by design — capability sharing means the URL *is* the permission.
 
-Two constraints bind the *share-out* affordance beside Copy (`drive-shared-ui/.../ShareText.kt`),
+Two constraints bind the *share-out* affordance beside Copy (`apps/drive/drive-shared-ui/.../ShareText.kt`),
 which hands the URL to a messenger:
 
 - **No web share-intent redirectors.** `wa.me/?text=…`, `t.me/share/url?url=…` and their
@@ -8247,14 +8409,31 @@ authority over anything outside that realm, so a shared-realm processor enforces
   `(realmId, fileId)`, and its `fileId` must be a single path segment, because that id names its place
   in local storage.
 - **Content.** A shared realm's bytes arrive only through a manifest for
-  `SharedFile.DATA_PROPERTY_ID` on a row that meets the rules above, checked when the content is
-  applied so that a row stored earlier is held to it too. A property block carries no content hash or
+  `SharedFile.DATA_PROPERTY_ID`, or for one of the three thumbnail properties
+  (`tenshu/file/sharedFile/thumbnail/{list,large,xlarge}`), on a row that meets the rules above, checked when the
+  content is applied so that a row stored earlier is held to it too. A property block carries no content hash or
   clock comparison, so a shared-realm processor applies none. Content repair runs only for such a row.
   A range stream is held to the same check when it opens, because it delivers the same bytes.
 
 The personal stream keeps its property-block path, because its writers are the user's own devices.
 Tombstones are outside this rule because shared realms do not apply them (T-GR-08).
 Pinned by `SharedRealmIngestBoundaryTest`.
+
+*Thumbnails (2026-12-07, PL1c, [`drive-shared-placements.md`](../proposals/drive-shared-placements.md) §11).* Amends
+**A5** and **T-GR-11**. A shared realm's content plane now also holds the owner's stored thumbnails (`LIST`, `LARGE`,
+`XLARGE`) of its files, copied by content id from the owner's personal manifests: the CEK is re-wrapped under the
+realm's volume key and the chunks copied by reference, so nothing is decrypted on the way and the relay still sees
+ciphertext only (HR1). A member could already read the file each thumbnail is made from, so a member learns nothing
+new; the relay sees up to three more blobs per file, and their sizes. ⚠⚠ Each class has its **own property id**,
+never `DATA_PROPERTY_ID`: the member writes them to `/.shared/<realmId>/.thumbnails/<fileId>/<class>`, under the
+realm's byte directory so ending access removes them, and never over the file's own bytes or its verified-copy
+record. ⚠ The row's `Thumbnails` slot lists the classes placed and the content edges follow it, one regenerable edge
+per class: an edge for a class never described would pause the realm's byte drain, and a copied class with no edge
+would not be freed before the realm is erased. A key rotation re-seals them with the row (`RealmRewrapPass`), and a
+class that cannot be re-sealed leaves the re-saved row's slot. ⚠ A `fileId` may not be `.thumbnails`, the folder
+they live in, or a key holder's row could put a file's bytes where the thumbnails are. A member reads one only through
+`readSharedThumbnail`, which answers `null` for a class the row does not list. Pinned by `SharedFileContentEdgesTest`,
+`ShareReconcilerTest` and `SharedFolderMemberContentSystemTest`.
 
 *Deletes (2026-11-24, SL-4).* A delete in a shared realm is still no tombstone. An owner device re-saves the row,
 and every row under it, with `parentFileId = ".removed"`, which no real id can equal. It travels on `/sync/push`,
@@ -8588,10 +8767,13 @@ never requires it), so the upgrade is issuance-only.
 Residual: **Accepted, documented** for as long as the minimal variant ships — the single residual
 de-anonymisation vector, removed by the blinding upgrade.
 *Amendment (`relay-metadata-minimisation.md` F13 / D11, 2026-10-28): what the relay learns from
-`sub`, and why it stays.* Commerce mints `sub = ownerId` (`commerce-service/.../TokenRouting.kt:48`),
+`sub`, and why it stays.* Commerce mints `sub = ownerId` (`servers/commerce-service/.../TokenRouting.kt:48`),
 and the token's `tier` and `quota` claims ride every gated write as `X-Entitlement`. So, with
 enforcement on, the relay learns **per write** the owner's tier (paid or free, and which plan) and
-quota in bytes. It persists none of it; a 402/403 logs the owner id (8-char prefix), not the claims.
+quota in bytes. It persists none of it; a 402/403 logs the owner id (8-char prefix), not the claims
+(correction, 2026-12-07: the `403 entitlement_owner_mismatch` line also logs the token's `sub`
+prefix, so it records two owners of one account; `commerce-accounts-and-sessions.md` §3.6.7
+proposes dropping it).
 That is the minimal variant's documented cost, not a new leak. **Decision (D11): keep `sub`.**
 Blinding would remove T-CB-02's owner binding — the relay's only anti-sharing check, which rejects a
 token whose `sub` ≠ the authenticated owner with `403 entitlement_owner_mismatch`
@@ -9684,7 +9866,7 @@ occupancy-adjacent telemetry.
 mosquitto speaks plaintext MQTT with no authentication in the shipped configuration, and
 anything that can reach it can publish `zigbee2mqtt/<device>/set` (switch everything) and
 subscribe to every state topic (watch the household).
-Defense: the broker **binds to 127.0.0.1 only** (`hub/deploy/mosquitto-tenshu.conf`, verified
+Defense: the broker **binds to 127.0.0.1 only** (`servers/hub/deploy/mosquitto-tenshu.conf`, verified
 with `ss -ltnp` in the how-to), so its reachability set is "processes on this node", which is
 the same trust boundary the hub's own data dir already sits inside; persistence is off, so the
 broker writes nothing about the household to disk. This also keeps the hub's posture intact —
@@ -10246,7 +10428,9 @@ the `shareId`.
   calls. So the relay alone can now link **sender → recipient devices** for mail with attachments
   — the join T-ML-04 said needed both hosts.
 - **Lifetime.** A share expires 30 days after the send, whether or not it was fetched. Nothing
-  revokes it earlier when the sender deletes the message.
+  revokes it earlier when the sender deletes the message. ⚠ This is the **transit** copy only:
+  since 2026-12-07 the durable copy is on the content plane of each realm that keeps the message
+  (T-ML-11).
 Defense: I1 by construction — the relay never holds a key. The pointer's secrecy rests on the
 mail seal (T-ML-01), not on the relay.
 Residual: **Medium / accepted** for the metadata: mail with attachments weakens the server split
@@ -10273,6 +10457,41 @@ Defense:
 Residual: **Low**. A contact can make the user's devices download up to 25 MiB per message; that
 is what an attachment is. ⚠ The file's **content** is whatever the contact sent: opening it is the
 app's and the user's risk, as with any mail.
+
+⚠ **The body part (2026-12-07)** is held to the same rules, plus: its type must be `text/plain`
+or `text/html`, its size at most 2 MiB, and it carries no `cid`. An HTML body is attacker-chosen
+markup. The desktop app never renders it: it shows `MailHtml.toPlainText` of it, which drops
+scripts, styles, frames, images and link targets, and drops control characters and
+bidirectional overrides whether raw or written as entities, so nothing in the body can load a remote resource or run (*client requirement*:
+whatever renders HTML later must not fetch remote content by default).
+
+**T-ML-11. Mail content at rest on the relay's content plane.**
+Actors: AD5 (the relay); a compromised device of the user. Assets: mail bodies and attachments
+(I1); the user's mail volume (metadata). Invariants: I1, I5.
+A device that holds a piece's bytes publishes them to the content plane of the user's realm, so
+every other device of the user can pull them after the share has expired.
+- **Content.** The chunks are sealed under the realm's content keys exactly like A5. The relay
+  holds no key; I1 is unchanged. The plaintext name, type and size are in the sealed row (A2), not
+  in the content plane.
+- **Metadata the relay gains.** Per piece: a content blob, its chunk count, and when it was
+  published, under the user's `ownerId`. Mail content is not marked as mail on the wire, but its
+  timing (published at a send or at a collection) and sizes can correlate with the share uploads
+  and fetches of T-ML-09, which the relay also sees. So the relay can now hold, for as long as the
+  user keeps a message, the ciphertext size of every attachment and long body the user sent or
+  received.
+- **Lifetime.** Durable: until every row naming the blob is deleted (delete-for-good tombstones
+  every piece row of the message), plus the grace period T. A draft's superseded content
+  versions stay until the draft is sent or deleted. ⚠ Owed: piece rows another device wrote
+  that arrive after a delete-for-good belong to no message, and nothing removes them yet, so
+  their bytes stay (`mail-private-email-service.md` §3.8 *Owed*). ⚠ The share copy of T-ML-09 is unchanged and
+  still expires after 30 days on its own.
+- **Freeing.** Every piece row declares its blob as its content edge on every save, so the relay
+  never frees bytes a row still names; a row written without it would let the relay free them
+  early (data loss, not exposure).
+Defense: I1 by construction. Deletion is the user's: delete-for-good cascades to every piece this
+device holds (the gap above is the exception).
+Residual: **Low** for content. **Accepted** for the metadata: it is the same exposure as any
+realm content (A5, T-T-07), now applied to mail.
 
 ## 9. Security Invariants Revisited
 
@@ -10374,7 +10593,7 @@ Decisions previously open; now locked in and reflected in the rest of this docum
    already infeasible to brute-force under reasonable KDF parameters, but backup blobs may live
    for decades and the cost of the extra 12 words is one screen of onboarding.
    Implementation notes: the recovery code is a standard BIP-39 mnemonic generated by
-   `core-common/.../util/Bip39.kt`. The BIP-39 PBKDF2 *seed* derivation is **not** used; the
+   `platform/core-common/.../util/Bip39.kt`. The BIP-39 PBKDF2 *seed* derivation is **not** used; the
    raw entropy decoded from the mnemonic is fed directly into Argon2id per T-RC-02. The
    implementation provides `encode()`, `generateMnemonic()`, and `decode()`; the `decode()`
    path raises typed `Bip39InvalidMnemonicException` subtypes (`UnknownWord`,

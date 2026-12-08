@@ -1,0 +1,235 @@
+package app.tenshu.mail
+
+import app.tenshu.mail.data.MailRepository
+import app.tenshu.mail.data.MailSyncSummary
+import app.tenshu.mail.model.MailContactOption
+import app.tenshu.mail.model.MailLabelInfo
+import app.tenshu.mail.model.MailMessageDetail
+import app.tenshu.mail.model.MailMessageSummary
+import app.tenshu.mail.model.MailPerson
+import app.tenshu.mail.model.MailResult
+import app.tenshu.mail.model.MailSearchEntry
+import app.tenshu.mail.ui.MailSearchPhase
+import app.tenshu.mail.ui.MailSearchViewModel
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.setMain
+import org.tenshu.mail.MailFolder
+import org.tenshu.mail.test.MailTestWorld
+import org.tenshu.viewmodel.test.vmTest
+
+/** The search field's view model: the debounce, an empty query, no results, and the real read. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MailSearchViewModelTest {
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    /** Serves [searchable] alone, and counts how often the bodies are read. */
+    private class SearchOnlyRepository(initial: List<MailSearchEntry>) : MailRepository {
+        val entries = MutableStateFlow(initial)
+        var reads = 0
+
+        override fun searchable(): Flow<List<MailSearchEntry>> = entries.onStart { reads++ }
+
+        override fun messages(): Flow<List<MailMessageSummary>> = error("not read by search")
+        override fun thread(threadId: String): Flow<List<MailMessageDetail>> = error("not read by search")
+        override fun contacts(): Flow<List<MailContactOption>> = error("not read by search")
+        override suspend fun message(messageId: String): MailMessageDetail? = error("not read by search")
+        override fun newDraftId(): String = error("not used by search")
+        override suspend fun saveDraft(messageId: String, recipientFingerprints: List<String>, subject: String, body: String, threadId: String?): MailResult<Unit> = error("search writes nothing")
+        override suspend fun send(messageId: String): MailResult<Unit> = error("search writes nothing")
+        override suspend fun move(messageIds: List<String>, folder: String): MailResult<Unit> = error("search writes nothing")
+        override suspend fun setRead(messageIds: List<String>, read: Boolean): MailResult<Unit> = error("search writes nothing")
+        override suspend fun delete(messageIds: List<String>): MailResult<Unit> = error("search writes nothing")
+        override suspend fun addAttachment(messageId: String, fileName: String, mimeType: String, bytes: ByteArray): MailResult<Unit> = error("search writes nothing")
+        override suspend fun removeAttachment(messageId: String, attachmentId: String): MailResult<Unit> = error("search writes nothing")
+        override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> = error("not read by search")
+        override suspend fun sync(): MailResult<MailSyncSummary> = error("search exchanges nothing")
+        override fun labels(): Flow<List<MailLabelInfo>> = error("not read by search")
+        override fun newLabelId(): String = error("not used by search")
+        override suspend fun createLabel(labelId: String, kind: String, name: String, color: String, parentId: String?): MailResult<Unit> = error("search writes nothing")
+        override suspend fun updateLabel(labelId: String, name: String, color: String, notify: Boolean): MailResult<Unit> = error("search writes nothing")
+        override suspend fun deleteLabel(labelId: String): MailResult<Unit> = error("search writes nothing")
+        override suspend fun reorderLabel(labelId: String, beforeLabelId: String?): MailResult<Unit> = error("search writes nothing")
+        override suspend fun applyLabel(messageIds: List<String>, labelId: String): MailResult<Unit> = error("search writes nothing")
+        override suspend fun removeLabel(messageIds: List<String>, labelId: String): MailResult<Unit> = error("search writes nothing")
+    }
+
+    /** Matching on the test's own dispatcher, so virtual time drives all of it. */
+    private fun search(repository: MailRepository) = MailSearchViewModel(repository, compute = Dispatchers.Main)
+
+    private fun entry(id: String, subject: String, body: String = "", at: Long = 1_000, folder: String = MailFolder.INBOX) = MailSearchEntry(
+        summary = MailMessageSummary(
+            messageId = id, threadId = id, own = false, sender = MailPerson("fp-ana", "", "Ana"), recipients = emptyList(),
+            subject = subject, preview = body.take(200), atEpochMs = at, folder = folder, read = true, draft = false, attachmentCount = 0,
+        ),
+        body = body,
+    )
+
+    private val mailbox = listOf(
+        entry("m1", "Lunch on Friday", body = "Are you free at noon?", at = 1_000),
+        entry("m2", "Invoice", body = "Lunch receipt attached", at = 2_000, folder = MailFolder.ARCHIVE),
+    )
+
+    @Test
+    fun a_burst_of_keystrokes_is_one_read_after_the_debounce() = vmTest { vms ->
+        val repository = SearchOnlyRepository(mailbox)
+        val search = vms.own(search(repository))
+
+        search.onQueryChanged("l")
+        search.onQueryChanged("lu")
+        search.onQueryChanged("lunch")
+        assertEquals("lunch", search.uiState.value.query)
+        assertEquals(MailSearchPhase.SEARCHING, search.uiState.value.phase)
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS - 1)
+        runCurrent()
+        assertEquals(0, repository.reads, "the mailbox was read before the typing stopped")
+
+        advanceTimeBy(2)
+        runCurrent()
+        val state = search.uiState.value
+        assertEquals(MailSearchPhase.ANSWERED, state.phase)
+        assertEquals(1, repository.reads)
+        // Newest first, across folders.
+        assertEquals(listOf("m2" to MailFolder.ARCHIVE, "m1" to MailFolder.INBOX), state.results.map { it.conversation.threadId to it.folder })
+    }
+
+    @Test
+    fun an_empty_query_reads_nothing_and_clears_at_once() = vmTest { vms ->
+        val repository = SearchOnlyRepository(mailbox)
+        val search = vms.own(search(repository))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(0, repository.reads, "an empty field read the bodies")
+        assertEquals(MailSearchPhase.IDLE, search.uiState.value.phase)
+
+        search.onQueryChanged("invoice")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(1, search.uiState.value.results.size)
+
+        search.onQueryChanged("   ")
+        val cleared = search.uiState.value
+        assertEquals(MailSearchPhase.IDLE, cleared.phase)
+        assertTrue(cleared.results.isEmpty() && !cleared.active, "a blank field still shows results")
+
+        // A mailbox change inside the debounce window must not bring the old results back.
+        repository.entries.update { it + entry("m3", "Another invoice", at = 3_000) }
+        runCurrent()
+        assertTrue(search.uiState.value.results.isEmpty())
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(MailSearchPhase.IDLE, search.uiState.value.phase)
+    }
+
+    @Test
+    fun the_same_query_typed_again_right_after_clearing_is_searched_again() = vmTest { vms ->
+        val search = vms.own(search(SearchOnlyRepository(mailbox)))
+        search.onQueryChanged("invoice")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        search.clear()
+        search.onQueryChanged("invoice")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(MailSearchPhase.ANSWERED, search.uiState.value.phase)
+        assertEquals(1, search.uiState.value.results.size)
+    }
+
+    @Test
+    fun a_query_nothing_matches_is_answered_with_no_results() = vmTest { vms ->
+        val search = vms.own(search(SearchOnlyRepository(mailbox)))
+        search.onQueryChanged("zebra")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        val state = search.uiState.value
+        assertEquals(MailSearchPhase.ANSWERED, state.phase)
+        assertTrue(state.results.isEmpty())
+        assertTrue(state.active, "no results is still a search, not the folder")
+    }
+
+    @Test
+    fun refining_a_query_reads_no_body_again_and_keeps_the_last_results_until_its_own_arrive() = vmTest { vms ->
+        val repository = SearchOnlyRepository(mailbox)
+        val search = vms.own(search(repository))
+        search.onQueryChanged("lunch")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(2, search.uiState.value.results.size)
+
+        search.onQueryChanged("lunch receipt")
+        val waiting = search.uiState.value
+        assertEquals(MailSearchPhase.SEARCHING, waiting.phase, "the old results were presented as the new query's answer")
+        assertEquals(2, waiting.results.size)
+        assertEquals("lunch", waiting.answeredQuery)
+
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        val answered = search.uiState.value
+        assertEquals(MailSearchPhase.ANSWERED, answered.phase)
+        assertEquals(listOf("m2"), answered.results.map { it.conversation.threadId })
+        assertEquals(1, repository.reads, "refining the query read every body again")
+    }
+
+    @Test
+    fun results_follow_the_mailbox_while_the_query_stands() = vmTest { vms ->
+        val repository = SearchOnlyRepository(mailbox)
+        val search = vms.own(search(repository))
+        search.onQueryChanged("invoice")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        repository.entries.update { it + entry("m3", "Second invoice", at = 3_000) }
+        runCurrent()
+        assertEquals(listOf("m3", "m2"), search.uiState.value.results.map { it.conversation.threadId })
+        assertEquals(1, repository.reads, "a change re-read the whole mailbox instead of following it")
+    }
+
+    @Test
+    fun the_real_repository_finds_a_message_by_its_body_and_by_its_recipient() = vmTest { vms ->
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice")
+        val bob = world.user("bob")
+        world.introduce(alice, bob)
+        alice.namePerson(bob, "Bob Brückner")
+        val aliceMail = alice.repository()
+        val bobMail = bob.repository()
+        val id = aliceMail.newDraftId()
+        val body = "x".repeat(300) + " the hidden word is marzipan"
+        assertIs<MailResult.Success<Unit>>(aliceMail.saveDraft(id, listOf(bob.fingerprint), "Hello", body))
+        assertIs<MailResult.Success<Unit>>(aliceMail.send(id))
+        assertIs<MailResult.Success<MailSyncSummary>>(aliceMail.sync())
+        assertIs<MailResult.Success<MailSyncSummary>>(bobMail.sync())
+
+        val bobSearch = vms.own(search(bobMail))
+        bobSearch.onQueryChanged("MARZIPAN")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        val received = bobSearch.uiState.first { it.results.isNotEmpty() }.results.single()
+        assertEquals(MailFolder.INBOX, received.folder)
+
+        val aliceSearch = vms.own(search(aliceMail))
+        aliceSearch.onQueryChanged("bruckner")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        val sent = aliceSearch.uiState.first { it.results.isNotEmpty() }.results.single()
+        assertEquals(MailFolder.SENT, sent.folder)
+        assertEquals(id, sent.conversation.latest.messageId)
+    }
+}

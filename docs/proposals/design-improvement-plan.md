@@ -12,7 +12,7 @@ stack (size classes, adaptive nav scaffold, content-width cap, window-state pers
 shortcuts) is in use; every public composable in `ui-core` has KDoc plus at least one `@Preview`
 via the shared `PreviewBox` harness.
 
-Module-level conventions live in [`ui-core/ui-agent.md`](../../ui-core/ui-agent.md). Design-system
+Module-level conventions live in [`ui/ui-core/ui-agent.md`](../../ui/ui-core/ui-agent.md). Design-system
 direction lives in [
 `docs/adr/0001-design-system-direction.md`](../adr/0001-design-system-direction.md).
 For the historical plan with full per-phase steps and acceptance criteria, see

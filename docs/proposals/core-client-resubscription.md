@@ -12,7 +12,7 @@
 - **Owner:** Benedikt
 - **Related:** [`drive-connectivity-service.md`](drive-connectivity-service.md) (the banner whose
   wrongness surfaced this) · [`protocol/desktop-ipc.md`](../protocol/desktop-ipc.md) ·
-  [`protocol/ios-ipc.md`](../protocol/ios-ipc.md) · `core/core-agent.md` §streams ·
+  [`protocol/ios-ipc.md`](../protocol/ios-ipc.md) · `platform/core/core-agent.md` §streams ·
   [`timeline-movement-capture.md`](timeline-movement-capture.md) §11 (why Control dies so often —
   ColorOS force-kills foreground services routinely)
 

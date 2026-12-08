@@ -359,10 +359,10 @@ if [ "$SKIP_BUILD" = 0 ]; then
   wants timeline && SCHEMES+=(TimelineIos)
   wants mia && SCHEMES+=(CalendarIos FitIos MiaIos)
   for scheme in "${SCHEMES[@]}"; do
-    (cd "$(echo "$scheme" | sed 's/Ios$//' | tr '[:upper:]' '[:lower:]')-ios" && xcodegen generate --quiet)
+    (cd "ios/$(echo "$scheme" | sed 's/Ios$//' | tr '[:upper:]' '[:lower:]')-ios" && xcodegen generate --quiet)
   done
   for scheme in "${SCHEMES[@]}"; do
-    dir="$(echo "$scheme" | sed 's/Ios$//' | tr '[:upper:]' '[:lower:]')-ios"
+    dir="ios/$(echo "$scheme" | sed 's/Ios$//' | tr '[:upper:]' '[:lower:]')-ios"
     log "building $scheme-Screenshots…"
     xcodebuild build-for-testing \
       -project "$dir/$scheme.xcodeproj" -scheme "$scheme-Screenshots" \
@@ -507,19 +507,19 @@ face_id_matches() { # $1 = UDID
 # tests forward to the apps. Extra `KEY=value` words (the sign-up's) follow the four arguments.
 run_tests() { # $1 = UDID, $2 = scheme, $3 = only-testing, $4 = result bundle, [$5… = KEY=value]
   local dir env=(TEST_RUNNER_STORE_FIXTURE_DIR="$FIXTURE")
-  dir="$(echo "$2" | sed 's/Ios$//' | tr '[:upper:]' '[:lower:]')-ios"
+  dir="ios/$(echo "$2" | sed 's/Ios$//' | tr '[:upper:]' '[:lower:]')-ios"
   if [ "$OFFLINE" = 0 ]; then
     env+=(TEST_RUNNER_TENSHU_DEV_RELAY="$DEV_RELAY" TEST_RUNNER_TENSHU_COMMERCE_URL="$DEV_COMMERCE"
           TEST_RUNNER_TENSHU_BILLING_MOCK=false)
   fi
   # Another language: the walk's English labels → this app's own (§4, ShotStrings in
-  # ios-shell/UITestSupport). An English run passes no table and looks up the English labels alone.
+  # ios/ios-shell/UITestSupport). An English run passes no table and looks up the English labels alone.
   if [ "$LANG_CODE" != en ]; then
     # ⚠ `run_tests` runs under `if`/`&&`, where `set -e` is off: without the `||` a failed table
     # would leave the runner on English labels only, failing much later at an unrelated wait.
-    python3 "$ROOT/scripts/lib/ios_shot_strings.py" "$dir" "$LANG_CODE" "$WORK/strings-$dir-$LANG_CODE.json" \
+    python3 "$ROOT/scripts/lib/ios_shot_strings.py" "$dir" "$LANG_CODE" "$WORK/strings-${dir##*/}-$LANG_CODE.json" \
       || { log "FAIL — the $LANG_CODE label table for $dir"; return 1; }
-    env+=(TEST_RUNNER_SHOTS_STRINGS="$WORK/strings-$dir-$LANG_CODE.json")
+    env+=(TEST_RUNNER_SHOTS_STRINGS="$WORK/strings-${dir##*/}-$LANG_CODE.json")
   fi
   env+=("${@:5}")
   rm -rf "$4"

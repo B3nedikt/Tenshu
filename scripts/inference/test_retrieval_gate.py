@@ -463,7 +463,7 @@ class Unpack(unittest.TestCase):
 
 class Corpus(unittest.TestCase):
     FILES = {"a.jpg": b"alpha", "b.jpg": b"beta"}
-    # The id `inference-harness-ios/run-in3m.sh self-test` and `CorpusManifestTest` hold for these
+    # The id `ios/inference-harness-ios/run-in3m.sh self-test` and `CorpusManifestTest` hold for these
     # two files: the gate's corpus id is the harness's construction, pinned from both sides.
     HARNESS_GOLDEN = "15e951bef9a4ab29c1bfc0514ffbc7caf68be0035c62386d7b5f8e88403b8109"
 

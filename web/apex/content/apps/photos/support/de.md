@@ -155,7 +155,7 @@ Auf dem iPhone und iPad sichert Photos selbst nichts: Das macht Tenshu Drive.
   {source: AGENTS.md | House Rule 1: Das Relay sieht nur Chiffretext}
 - **Photos hat keine Werbung und keine Analyse-Tools.**
   {source: store/photos/privacy-label.md | Datenschutzangaben von Photos: kein Tracking, kein Werbe- oder Analyse-SDK}
-  {source: photos-ios/Resources/PrivacyInfo.xcprivacy | Datenschutz-Manifest von Photos für iOS: kein Tracking, nichts erhoben}
+  {source: ios/photos-ios/Resources/PrivacyInfo.xcprivacy | Datenschutz-Manifest von Photos für iOS: kein Tracking, nichts erhoben}
 - **Ohne Speicherplan bleiben deine Fotos auf diesem Gerät.** Deine Fotos gehen erst an die
   Server von Tenshu, verschlüsselt, wenn du die Synchronisierung einschaltest.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, Speicherkapazität: ohne Abo kein Relay-Verkehr}
@@ -163,7 +163,7 @@ Auf dem iPhone und iPad sichert Photos selbst nichts: Das macht Tenshu Drive.
 ::: ios
 - **Photos liest die Fotomediathek auf deinem Gerät nicht.** Tenshu Drive sichert die Fotos, die
   du auswählst, und Photos zeigt sie aus deiner verschlüsselten Mediathek.
-  {source: photos-ios/project.yml | Kein PhotoKit und keine Begründung für den Zugriff auf die Fotomediathek}
+  {source: ios/photos-ios/project.yml | Kein PhotoKit und keine Begründung für den Zugriff auf die Fotomediathek}
   {source: store/photos/privacy-label.md | „Photos selbst liest keine Fotomediathek“}
 - **Das Gruppieren nach Personen geschieht auf deinem iPhone, und erst, wenn du es einschaltest.**
   Photos findet und vergleicht die Gesichter auf dem Gerät, mit Apples Vision und einem
@@ -178,14 +178,14 @@ Auf dem iPhone und iPad sichert Photos selbst nichts: Das macht Tenshu Drive.
   anderen Geräte über Tenshu Control, verschlüsselt. Erlaubst du Photos, deine Fotos und Videos
   zu sehen, nutzt es das nur, um die Ordner dieses Telefons für **Back up a folder** aufzulisten,
   und sichert nur die Ordner, die du einschaltest.
-  {source: photos-android/src/main/AndroidManifest.xml | Android-Manifest: Die Berechtigung INTERNET ist entfernt; READ_MEDIA_IMAGES und READ_MEDIA_VIDEO, um die Ordner des Telefons aufzulisten}
-  {source: photos-shared-ui/src/commonMain/kotlin/app/tenshu/photos/ui/screens/settings/SettingsScreen.kt | Einstellungen: Einen Ordner sichern, eine mit Drive geteilte Sicherung}
+  {source: apps/photos/photos-android/src/main/AndroidManifest.xml | Android-Manifest: Die Berechtigung INTERNET ist entfernt; READ_MEDIA_IMAGES und READ_MEDIA_VIDEO, um die Ordner des Telefons aufzulisten}
+  {source: apps/photos/photos-shared-ui/src/commonMain/kotlin/app/tenshu/photos/ui/screens/settings/SettingsScreen.kt | Einstellungen: Einen Ordner sichern, eine mit Drive geteilte Sicherung}
 - **Das Gruppieren nach Personen geschieht auf deinem Telefon, und erst, wenn du es
   einschaltest.** Tenshu Control findet die Gesichter auf dem Telefon. Die dafür verwendete
   Bibliothek MediaPipe sendet nichts an Google oder sonst jemanden. Die Gruppen liegen in deiner
   verschlüsselten Mediathek, wie deine Alben.
   {source: docs/proposals/inference-service.md | Inferenzdienst: Modelle auf dem Gerät, Zustimmung mit zwei Schaltern, ohne Antwort gilt Nein}
-  {source: control/src/main/AndroidManifest.xml | Android-Manifest von Control: Das Upload-Backend von Googles datatransport ist entfernt}
+  {source: apps/control/control/src/main/AndroidManifest.xml | Android-Manifest von Control: Das Upload-Backend von Googles datatransport ist entfernt}
 :::
 
 ## Häufige Probleme {#problems}

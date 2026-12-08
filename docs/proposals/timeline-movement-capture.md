@@ -918,7 +918,7 @@ The decisive finding. `deploy/tiles/regions.json` pins **Protomaps basemap v4**
 (`tileSchemaVersion: 4`, enforced by `scripts/tiles-build.sh`), which has a dedicated **`transit`
 layer** with fields `railway, highspeed, network, route, ref, service`, plus a `pois` layer carrying
 its own `railway` field. Decoding the bundled demo archive
-(`ui-map/src/androidMain/assets/tenshu_basemap.pmtiles`) confirms real features, not just schema:
+(`ui/ui-map/src/androidMain/assets/tenshu_basemap.pmtiles`) confirms real features, not just schema:
 `railway` values `rail`, `tram`, `platform`, `yard`, `siding`.
 
 And `regions.json` now carries a **`global` region**, so this is planet coverage — not
@@ -3457,7 +3457,7 @@ around one plaza:
 | `bus_stop` | 101 | yes |
 | `subway_entrance` | 131 | **no — all 11 within 400 m are unnamed** |
 
-The two archives are different Protomaps generations (`ui-map/ui-map-agent.md`), which is the same
+The two archives are different Protomaps generations (`ui/ui-map/ui-map-agent.md`), which is the same
 reason production rail rides `roads` and not `transit`. ⚠ Both stale claims are corrected in place;
 `MvtRealArchiveTest` is re-scoped to "*this bundled archive* has none", which is all a bundled-asset
 test can honestly pin — **and its filter read `pmap:kind` only, so a production-spelled `kind=station`

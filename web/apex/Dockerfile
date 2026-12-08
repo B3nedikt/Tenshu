@@ -31,7 +31,7 @@ COPY . .
 
 # Cap the build's heaps for small deploy hosts — the repo's gradle.properties is
 # tuned for a dev workstation and over-commits on a 4GB droplet (identical
-# reasoning to sync-relay-server/Dockerfile).
+# reasoning to servers/sync-relay-server/Dockerfile).
 RUN mkdir -p /root/.gradle && \
     printf 'org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8\norg.gradle.workers.max=2\norg.gradle.parallel=false\nkotlin.daemon.jvm.options=-Xmx1536m\nkotlin.native.jvmArgs=-Xmx1536m\n' \
     > /root/.gradle/gradle.properties
@@ -116,7 +116,7 @@ RUN bash -c '. /src/deploy/lib/web-apps.sh && rm -rf .apps-dist && mkdir .apps-d
 # ---- runtime base: Caddy + the site config, shared by both targets ---------
 #
 # ⚠ Split into `base` + two targets so `dist/` can come from either place WITHOUT duplicating the
-# runtime definition — the same shape as sync-relay-server/Dockerfile, for the same reason.
+# runtime definition — the same shape as servers/sync-relay-server/Dockerfile, for the same reason.
 #
 #   --target full      (default) builds the SPA inside the image. What CI uses: its runners are
 #                      amd64, so the Gradle + pnpm steps are native there.

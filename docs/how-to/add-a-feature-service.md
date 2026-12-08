@@ -27,7 +27,7 @@ one with a merger, a clock and a tombstone.
 
 | # | Where | Skipped, it fails | Caught by |
 |---|-------|-------------------|-----------|
-| 1 | Gradle: `control-shared-proxy/build.gradle.kts` | loudly on the platform you build; ⚠ **silently for iOS** off macOS | `compileKotlinIos*` (macOS only) |
+| 1 | Gradle: `apps/control/control-shared-proxy/build.gradle.kts` | loudly on the platform you build; ⚠ **silently for iOS** off macOS | `compileKotlinIos*` (macOS only) |
 | 2 | `coreSchemaConfigurations()` | ⚠⚠ **silently**: no row materialises on any device | nothing generic; add your types to `ProxySchemaCoverageTest` |
 | 3 | The factory chain, three platforms | ⚠ **silently** on the platform that lacks the arm | `ServiceFactoryChainWiringTest` |
 | 4 | `initXService()`, three platforms | ⚠⚠ **silently**: synced rows are stored but unfindable | nothing |
@@ -53,7 +53,7 @@ order under step 2, and a hook installed once per client session under step 6.
 
 ## 1. Gradle dependencies
 
-**`control-shared-proxy/build.gradle.kts`**, next to the `:photo-service` lines in each source set:
+**`apps/control/control-shared-proxy/build.gradle.kts`**, next to the `:photo-service` lines in each source set:
 
 | Source set | Add |
 |------------|-----|
@@ -72,17 +72,17 @@ order under step 2, and a hook installed once per client session under step 6.
   `:storage-service-proxy` and `:inference-service-proxy` are. Declared per platform it breaks the
   commonMain metadata compile and the iOS compile.
 
-**`control-shared/build.gradle.kts`** only when one of Control's own screens reads the service. A
+**`apps/control/control-shared/build.gradle.kts`** only when one of Control's own screens reads the service. A
 service wired for other apps needs nothing there.
 
-**`tenshu-sdk-js/build.gradle.kts`** and **`system-test-utils/build.gradle.kts`** are steps 8 and
+**`tenshu-sdk-js/build.gradle.kts`** and **`tooling/system-test-utils/build.gradle.kts`** are steps 8 and
 10.
 
 ---
 
 ## 2. The schema list
 
-**`control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt`**, function
+**`apps/control/control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt`**, function
 `coreSchemaConfigurations()`: add `xServiceCommonModule` and `xServiceClientModule`, as a pair.
 
 This one list is the service set of the Android proxy, the desktop proxy, the hub and every iOS
@@ -123,7 +123,7 @@ written**. That includes the hub (step 12) and the browser runtime (step 8).
 
 ## 3. The operation factory chain
 
-**`control-shared-proxy/src/{android,desktop,ios}Main/kotlin/app/tenshu/control/di/PlatformProxyModule.kt`**,
+**`apps/control/control-shared-proxy/src/{android,desktop,ios}Main/kotlin/app/tenshu/control/di/PlatformProxyModule.kt`**,
 in the `single<(String) -> OperationImplementation>(named("platformImplementationFactory"))`
 definition: add a `?: xServiceProxyImplementationFactory(operationType, …)` arm to the chain,
 next to `photoServiceProxyImplementationFactory`, in **all three** files.
@@ -207,9 +207,9 @@ instead (`initTimelineService(mergerRegistry)`, `initPlaceService(mergerRegistry
 Only for a service with work to do on every sync cycle (polling a mailbox, renewing something).
 
 Same three files, after `val components = initSyncService(…)`:
-`components.scheduler.addSyncCycleHook { … }`. Precedents: `InviteResponsePickup` (wired in the
-platform modules) and `BackgroundGrantPoll` (installed inside `:sync-service-proxy` by
-`installBackgroundGrantPoll`).
+`components.scheduler.addSyncCycleHook { … }`. Precedents: `InviteResponsePickup` and
+`MailSyncTick` (both wired in the platform modules) and `BackgroundGrantPoll` (installed inside
+`:sync-service-proxy` by `installBackgroundGrantPoll`).
 
 - ⚠⚠ **Without the hook the operation exists and nothing calls it.** Nothing moves and nothing
   errors.
@@ -224,10 +224,12 @@ platform modules) and `BackgroundGrantPoll` (installed inside `:sync-service-pro
   - A hook that **launches** work beside the tick starts one copy per session, concurrently.
     Either install it where the runtime is built, on the runtime scope, as
     `installBackgroundGrantPoll` does in `initSyncService`; or keep its "is one running, when
-    did the last one start" state in a Koin `single` that every session's hook shares.
+    did the last one start" state in a Koin `single` that every session's hook shares. Mail is
+    the example of the second: `single { MailSyncGate() }` in each platform module, handed to
+    every session's `MailSyncTick` (`mail-service-proxy`, `MailProxyWiring.kt`).
   - A session ends and its hook stays. A hook that launches on a session scope must do nothing
     once that scope is no longer active, and must not claim the shared interval when it does
-    nothing.
+    nothing. `MailSyncTick.onSyncCycle` returns before it touches the gate.
 - The hook must gate itself on local state and cost nothing when there is no work. ⚠ The scheduler
   catches and logs a throwing hook per tick, so a broken hook is silent too.
 - ⚠ `addSyncCycleHook` runs after the scheduler's enabled guard, so a sealed-realm process never
@@ -238,7 +240,7 @@ platform modules) and `BackgroundGrantPoll` (installed inside `:sync-service-pro
 
 ## 7. The service-version pin
 
-**`tenshu-sdk-ios-core/src/serviceVersionPin/kotlin/org/tenshu/sdk/ios/PinnedServiceVersions.kt`**:
+**`ios/tenshu-sdk-ios-core/src/serviceVersionPin/kotlin/org/tenshu/sdk/ios/PinnedServiceVersions.kt`**:
 add `"tenshu/x/service" to 1` to `SERVICES`, sorted by id.
 
 This is one committed file. The root build compiles it into the iOS test source set of every
@@ -298,7 +300,7 @@ so reads step 2's list.
 All in **`:system-test-utils`**. ⚠⚠ A new service passes every check here for the wrong reason
 until it is added: it is outside the graph, so its pin is absent rather than wrong.
 
-1. **`system-test-utils/build.gradle.kts`**: `:x-service-common` and `:x-service-client`, always
+1. **`tooling/system-test-utils/build.gradle.kts`**: `:x-service-common` and `:x-service-client`, always
    as a pair (element request objects are registered only in `-client`). Add `-proxy` only for a
    system test that runs the service's operations.
 2. **`ServiceGraphConfigs.kt`**, `serviceGraphConfigs()`: both modules. This list feeds
@@ -318,7 +320,7 @@ until it is added: it is outside the graph, so its pin is absent rather than wro
    ./gradlew :system-test-utils:test --tests '*PropertyKindBaselineEnforcementTest*' -Dtenshu.propertyKindBaseline.regenerate=true
    ```
 
-   The files are `system-test-utils/src/test/resources/schema-shape-baseline.txt` and
+   The files are `tooling/system-test-utils/src/test/resources/schema-shape-baseline.txt` and
    `property-kind-baseline.txt`. A new service relation appears in the second one as `CHILD_ROW`.
 
    ⚠⚠ **A baseline that regenerates to no change after you added types means the service is not
@@ -340,7 +342,7 @@ execute them and is green while the tree is red.
 
 Only for a service that talks to a server of its own.
 
-**`control-shared-proxy/build.gradle.kts`**: resolve the origin with `resolveProxyOrigin(key, env,
+**`apps/control/control-shared-proxy/build.gradle.kts`**: resolve the origin with `resolveProxyOrigin(key, env,
 default)`, add it to the `generateProxyRelayConfig` task (an `inputs.property`, and a `const val`
 in the generated `RelayConfig`), and read `RelayConfig.X_URL` as the last fallback in each
 platform module, behind the runtime `System.getenv` / `System.getProperty` reads. `COMMERCE_URL`
@@ -372,7 +374,7 @@ Nothing to edit. `HubRuntime` boots `buildProxyModule()` plus the **desktop**
 
 Only once an app dispatches the service's operations.
 
-**`control-shared-logic/src/commonMain/kotlin/app/tenshu/control/data/BundledAppManifestSource.kt`**:
+**`apps/control/control-shared-logic/src/commonMain/kotlin/app/tenshu/control/data/BundledAppManifestSource.kt`**:
 an `AppPermission` per operation the app dispatches, in that app's manifest, added **in the change
 that adds the caller**.
 

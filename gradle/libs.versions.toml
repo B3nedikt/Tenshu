@@ -108,11 +108,11 @@ onnxRuntime = "1.22.0"
 # this one — check that artifact's alignment on a bump.
 # ⚠ 1.x is a runtime swap, not a bump: it adds `com.google.ai.edge.litertlm:litertlm-android` (the
 # LiteRT-LM engine, ~21 MB) and moves the natives there. It needs a face-pipeline re-measurement.
-# ⚠ On a bump, read `RemoteLoggingClient` again: `control/src/noTelemetry` supplies exactly the
+# ⚠ On a bump, read `RemoteLoggingClient` again: `apps/control/control/src/noTelemetry` supplies exactly the
 # datatransport types and methods 0.10.35 calls, and a new call is a NoSuchMethodError outside Play.
 mediapipeTasksVision = "0.10.35"
 # The API half of Google's datatransport, as MediaPipe 0.10.35 asks for it. Compile-only, for the
-# stand-ins in `control/src/noTelemetry`: the copy that ships is whichever MediaPipe resolves.
+# stand-ins in `apps/control/control/src/noTelemetry`: the copy that ships is whichever MediaPipe resolves.
 datatransportApi = "3.0.0"
 # AboutLibraries — the open-source licence notices every app ships (`docs/oss-licences.md`). The plugin
 # (root build) writes each app's dependency + licence JSON at build time; `:ui-core` parses it itself.

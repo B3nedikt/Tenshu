@@ -33,8 +33,8 @@ rejected). Reserve:
 
 | Product | Name to reserve | Must equal |
 |---|---|---|
-| Control | **Tenshu Control** | `tenshu.msix.displayName` in `control-desktop/build.gradle.kts` |
-| Drive | **Tenshu Drive** | `tenshu.msix.displayName` in `drive-desktop/build.gradle.kts` |
+| Control | **Tenshu Control** | `tenshu.msix.displayName` in `apps/control/control-desktop/build.gradle.kts` |
+| Drive | **Tenshu Drive** | `tenshu.msix.displayName` in `apps/drive/drive-desktop/build.gradle.kts` |
 
 ⚠ The manifest's `DisplayName` must be one of the product's reserved names, or the upload is rejected ❓. If a name
 is taken and you reserve another, change `tenshu.msix.displayName` to match (and `store/<app>/<lang>/name.txt`).
@@ -56,11 +56,11 @@ Then the code change (🛠, one commit, both apps):
 1. The **identity name is pinned in Kotlin**, because the peer gate admits a package by
    `<identity name>_<publisher id>` (`desktop-windows-port.md` §3.2). Replace the provisional names everywhere they
    are spelled:
-   - Control: `extra["tenshu.msix.identityName"]` in `control-desktop/build.gradle.kts`,
-     `FirstPartyDesktopPeers.WINDOWS_CONTROL_PACKAGES` (`control-shared-logic/.../FirstPartyDesktopPeers.kt`) and
-     `ControlServerCheck.WINDOWS_CONTROL_PACKAGE` (`ui-core/.../ControlServerCheck.kt`).
-   - Drive: `extra["tenshu.msix.identityName"]` in `drive-desktop/build.gradle.kts` and
-     `ClientBinding.WindowsPackage("Tenshu.Drive")` in `control-shared-logic/.../BundledAppCatalogue.kt`.
+   - Control: `extra["tenshu.msix.identityName"]` in `apps/control/control-desktop/build.gradle.kts`,
+     `FirstPartyDesktopPeers.WINDOWS_CONTROL_PACKAGES` (`apps/control/control-shared-logic/.../FirstPartyDesktopPeers.kt`) and
+     `ControlServerCheck.WINDOWS_CONTROL_PACKAGE` (`ui/ui-core/.../ControlServerCheck.kt`).
+   - Drive: `extra["tenshu.msix.identityName"]` in `apps/drive/drive-desktop/build.gradle.kts` and
+     `ClientBinding.WindowsPackage("Tenshu.Drive")` in `apps/control/control-shared-logic/.../BundledAppCatalogue.kt`.
    - Tests that assert the real name: `WindowsDesktopPeersTest` (`"Tenshu.Drive" to "app.tenshu.drive"`),
      `ControlDataBridgeTest`. The `windows-helpers` tests use `Tenshu.Drive` as a fixture and can stay.
    - `packageMsix` refuses to build when a module's identity name is missing from its pin files
@@ -108,8 +108,8 @@ and Gradle then looks for a task named `.msix.store=true`.
 
 Output — the files to upload:
 
-- `control-desktop/build/msix/store/TenshuControl_<version>_x64.msix`
-- `drive-desktop/build/msix/store/TenshuDrive_<version>_x64.msix`
+- `apps/control/control-desktop/build/msix/store/TenshuControl_<version>_x64.msix`
+- `apps/drive/drive-desktop/build/msix/store/TenshuDrive_<version>_x64.msix`
 
 What Store mode does, and why:
 
@@ -139,8 +139,8 @@ publisher `CN=Tenshu Local Test`, `build/msix/<exe>.msix`.
 
 ## 5. 🛠 Versions
 
-- The MSIX version is the suite's `desktopMarketingVersion` (`control-desktop/build.gradle.kts`,
-  `drive-desktop/build.gradle.kts` — lockstep, HR #9) plus a fourth part `.0`: `1.0.1` → `1.0.1.0`.
+- The MSIX version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`,
+  `apps/drive/drive-desktop/build.gradle.kts` — lockstep, HR #9) plus a fourth part `.0`: `1.0.1` → `1.0.1.0`.
 - Store rules (Microsoft Learn, *Package version numbering*): four parts, each 0–65535, the **first not 0**, the
   **fourth 0** (reserved for the Store, which may change it). Store mode checks this and refuses otherwise.
 - Customers get the highest version that applies to their device, and two packages may not share version +
@@ -242,7 +242,7 @@ dependency.
   Main lets the Store auto-update the framework ❓. Toasts and scheduled toasts are in the framework.
 - ❓ Verify on a clean VM (the W4 exit gate): install Control from the Store, check the tray icon and a toast.
 - ⚠ Bumping `Microsoft.WindowsAppSDK` in the csproj means bumping `tenshu.msix.windowsAppRuntime` in
-  `control-desktop/build.gradle.kts` in the same change.
+  `apps/control/control-desktop/build.gradle.kts` in the same change.
 
 ## 9. 🔑 After publication — the W4 exit gate
 

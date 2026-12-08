@@ -18,7 +18,7 @@ model is missing, and giving desktop windows the window-edge margin they have ne
 Companion to [ADR 0001](../adr/0001-design-system-direction.md) §3 (which specified the current
 `compact → bar, medium → rail, expanded → drawer` mapping and is the direct origin of the defect),
 [`design-improvement-plan.md`](design-improvement-plan.md) Phase 7 (M3 Expressive, deferred on a
-blocker that has since expired) and [`ui-core/ui-agent.md`](../../ui-core/ui-agent.md) §8.
+blocker that has since expired) and [`ui/ui-core/ui-agent.md`](../../ui/ui-core/ui-agent.md) §8.
 
 **Trigger (2026-08-11):** maintainer observation that the desktop sidebar "is always displayed with
 the same length, even if all the texts in the row items are very short." That is correct, it is
@@ -32,7 +32,7 @@ breakpoint model grew from three classes to five.
 
 ### 0.1 There is exactly one side-navigation implementation
 
-`ui-core/src/commonMain/kotlin/app/tenshu/ui/layout/AdaptiveNavScaffold.kt` (348 lines) is the whole
+`ui/ui-core/src/commonMain/kotlin/app/tenshu/ui/layout/AdaptiveNavScaffold.kt` (348 lines) is the whole
 of it. No per-app sidebars, no second drawer, no custom rail anywhere in the repo. It branches three
 ways on `LocalWindowWidthSizeClass` (`AdaptiveNavScaffold.kt:149`):
 
@@ -42,11 +42,11 @@ ways on `LocalWindowWidthSizeClass` (`AdaptiveNavScaffold.kt:149`):
 | `Medium` | 195–220 | `Row { NavigationRail(fillMaxHeight) … Box(weight 1f) }` |
 | `Expanded` | 222–253 | `PermanentNavigationDrawer` + `PermanentDrawerSheet` wrapping an inner `Scaffold` |
 
-Eight apps consume it identically — Drive (`drive-shared-ui/.../App.kt:227`), Control
-(`control-shared/.../App.kt:205`), Fit (`fit-shared-ui/.../App.kt:151`), Timeline
-(`timeline-shared-ui/.../App.kt:144`), Home (`home-shared-ui/.../App.kt:76`), Mia
-(`mia-shared-ui/.../App.kt:76`), Contacts (`contacts-shared-ui/.../App.kt:119`). Maps
-(`maps-shared-ui/.../App.kt:52-59`) and Calendar (`calendar-shared-ui/.../App.kt:85-106`) have no
+Eight apps consume it identically — Drive (`apps/drive/drive-shared-ui/.../App.kt:227`), Control
+(`apps/control/control-shared/.../App.kt:205`), Fit (`apps/fit/fit-shared-ui/.../App.kt:151`), Timeline
+(`apps/timeline/timeline-shared-ui/.../App.kt:144`), Home (`apps/home/home-shared-ui/.../App.kt:76`), Mia
+(`apps/mia/mia-shared-ui/.../App.kt:76`), Contacts (`apps/contacts/contacts-shared-ui/.../App.kt:119`). Maps
+(`apps/maps/maps-shared-ui/.../App.kt:52-59`) and Calendar (`apps/calendar/calendar-shared-ui/.../App.kt:85-106`) have no
 nav chrome at all and are unaffected by everything below.
 
 **One file to fix; one file that breaks eight apps at once.** That asymmetry sets the testing bar in
@@ -104,7 +104,7 @@ Medium, which is why their rail has never looked wrong.
 > ⚠ **Superseded 2026-09-16:** every desktop app now uses `rememberPersistedWindowState`, and a first
 > launch opens centred at a screen-relative size (80 % × 90 % of the usable area, clamped to
 > 1024 × 768 … 1680 × 1050) — 1382 × 884 on a 16" MacBook, which is **Large** — where the rail started
-> expanded until §10 removed the expanded state. The rule lives in `ui-core/ui-agent.md` §8.
+> expanded until §10 removed the expanded state. The rule lives in `ui/ui-core/ui-agent.md` §8.
 
 **Widths**, from the M3 design tokens in AOSP (the spec site is JS-rendered and unfetchable; the
 tokens are the authoritative implementation):
@@ -187,7 +187,7 @@ recur.
 ### D2 — Grow `WindowWidthSizeClass` from three values to five
 
 Add `Large` (≥ 1200) and `ExtraLarge` (≥ 1600) to
-`ui-core/src/commonMain/kotlin/app/tenshu/ui/layout/WindowWidthSizeClass.kt:38-42`.
+`ui/ui-core/src/commonMain/kotlin/app/tenshu/ui/layout/WindowWidthSizeClass.kt:38-42`.
 
 **Keep our own enum.** The comment at `WindowWidthSizeClass.kt:24-27` — *"intentionally a small enum
 rather than a wrapper around `androidx.compose.material3.windowsizeclass.WindowSizeClass`, because
@@ -284,9 +284,9 @@ Glass. ADR 0001 §4 ("Material with iOS accommodations", not Cupertino) is uncha
 is strengthened by it.
 
 **The real iOS gap is a different one:** every iOS app navigates with SwiftUI `TabView` +
-`NavigationStack` (`drive-ios/.../PairedAppView.swift:18-49`, `calendar-ios/.../CalendarIosApp.swift:103-110`,
-`timeline-ios/.../TimelineIosApp.swift:164`, `contacts-ios/.../ContactsIosApp.swift:164`,
-`mia-ios/.../MiaIosApp.swift:28-33`). **`NavigationSplitView` appears nowhere in the Swift sources** —
+`NavigationStack` (`ios/drive-ios/.../PairedAppView.swift:18-49`, `ios/calendar-ios/.../CalendarIosApp.swift:103-110`,
+`ios/timeline-ios/.../TimelineIosApp.swift:164`, `ios/contacts-ios/.../ContactsIosApp.swift:164`,
+`ios/mia-ios/.../MiaIosApp.swift:28-33`). **`NavigationSplitView` appears nowhere in the Swift sources** —
 the only mention in the repo is aspirational prose at `milestones.md:258`. On iPad that means a tab
 bar where a sidebar belongs. Tracked as N5, gated behind the Compose work, and it belongs to
 [`ios-drive-parity.md`](ios-drive-parity.md)'s family of tracks rather than this one.
@@ -334,7 +334,7 @@ N1 and N2 are behaviour-preserving and can land together. N3 is the one that cha
 - `AdaptiveNavMetricsTest` — the §0.2 probe as a fixture: 0 dp compact, 80 dp medium rail, 300 dp
   drawer at 1024/1280/1700, drawer width independent of label length, and body flush to the
   trailing edge at every size class (pinning the §0.4 missing margin for N5).
-- `ui-core/ui-agent.md` §8 — updated for the five classes and the `>=` rule.
+- `ui/ui-core/ui-agent.md` §8 — updated for the five classes and the `>=` rule.
 
 ⚠ Two `AdaptiveNavMetricsTest` assertions were written to be **rewritten**, not preserved:
 `expandedAndAbove_drawerIsAlways300dp` disappears in N3, and `contentIsIndependentOfLabelLength`
@@ -459,7 +459,7 @@ crash. The evidence that matters is rendered:
   representative widths (599 / 800 / 1024 / 1280 / 1700) with both short and long labels, and
   asserts the content pane's left edge. This is the probe from §0.2 promoted to a fixture; it is the
   only test in the repo that would have caught the reported symptom.
-- **Render-and-look.** `timeline-shared-ui/src/desktopTest/.../TimelineShellRenderTest.kt:144-172`
+- **Render-and-look.** `apps/timeline/timeline-shared-ui/src/desktopTest/.../TimelineShellRenderTest.kt:144-172`
   is the existing precedent — it writes PNGs to `build/reports/` for a human to read, with
   deliberately weak assertions. Its own KDoc records why: the phone layout was correct at every size
   class the tests exercised, because there were none. Extend that pattern to at least one more app
@@ -483,7 +483,7 @@ would mislead the next person into re-deriving this sweep.
   Pin*). The blocker expired a month before this sweep and the doc still reads as blocked — which is
   a plausible reason nobody revisited the drawer. Phase 7's step 1 is already done; steps 2–5 should
   be re-scoped against `material3` 1.4.0 rather than "if a newer minor is available".
-- **[`ui-core/ui-agent.md`](../../ui-core/ui-agent.md) §8** describes the three-class model and the
+- **[`ui/ui-core/ui-agent.md`](../../ui/ui-core/ui-agent.md) §8** describes the three-class model and the
   drawer branch; update with N1/N3.
 - ADR 0001 §5 ("M3 Expressive — defer") should record that its stated preconditions are now met.
 

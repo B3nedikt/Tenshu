@@ -1,7 +1,7 @@
 # `Bip39.decode()` — Recovery Flow Primitive
 
 **Status:** ⚠ this said "Not started." until 2026-09-15, long after `decode()` shipped
-(`core-common/.../util/Bip39.kt`, tested by `CryptoTest`) and the recovery UI was wired on top
+(`platform/core-common/.../util/Bip39.kt`, tested by `CryptoTest`) and the recovery UI was wired on top
 of it. **Phase 1 is built.** ⚠⚠ Its Step 9 below is the part that aged badly — see the
 amendment there.
 **Scope:** `:core-common` (`commonMain` + `commonTest`); a follow-up PR wires the result
@@ -27,7 +27,7 @@ in a future PR; today it cannot be.
 
 ### Step 1.1 — Add the typed exception
 
-**File:** `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39.kt`
+**File:** `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39.kt`
 (extend the existing file).
 
 ```kotlin
@@ -157,7 +157,7 @@ with a forward pointer that keeps the design rationale visible:
 
 ### Step 1.4 — Tests
 
-**File:** `core-common/src/commonTest/kotlin/org/tenshu/core/common/util/CryptoTest.kt`
+**File:** `platform/core-common/src/commonTest/kotlin/org/tenshu/core/common/util/CryptoTest.kt`
 (extend the existing file).
 
 Coverage tier:
@@ -262,7 +262,7 @@ touches different layers, so keep it as a separate change.
 
 The threat model's T-RC-02 says raw entropy from `Bip39.decode(...)` is fed to Argon2id,
 producing the master identity key. Today `SyncRepository.getRecoveryPhrase()` only
-calls `Bip39.generateMnemonic()` (control-shared/.../SyncRepository.kt:90). Add a
+calls `Bip39.generateMnemonic()` (apps/control/control-shared/.../SyncRepository.kt:90). Add a
 counterpart:
 
 ```kotlin
@@ -321,10 +321,10 @@ a `:control-shared:test` unit, not buried in a one-off integration suite.
 ## References
 
 - [
-  `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39.kt`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39.kt)
+  `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39.kt`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39.kt)
   — the file being extended.
 - [
-  `core-common/src/commonTest/kotlin/org/tenshu/core/common/util/CryptoTest.kt`](../../core-common/src/commonTest/kotlin/org/tenshu/core/common/util/CryptoTest.kt)
+  `platform/core-common/src/commonTest/kotlin/org/tenshu/core/common/util/CryptoTest.kt`](../../platform/core-common/src/commonTest/kotlin/org/tenshu/core/common/util/CryptoTest.kt)
   — the test file being extended.
 - [`docs/sync/threat-model.md`](../sync/threat-model.md) §11.1 (recovery flow), §11.2
   (recovery code design), §11a (open items closed by this work), T-RC-02 (Argon2id

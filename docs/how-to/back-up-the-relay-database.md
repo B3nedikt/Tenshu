@@ -282,7 +282,7 @@ adds a step before 3 and one straight after 4):
 gunzip relay-20260914T031700Z.db.gz
 
 # 2. stop the relay
-cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml \
+cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml \
   --env-file /opt/tenshu/deploy.env stop relay
 
 # 3. put it in place — ⚠⚠ and delete any stale WAL beside it, or SQLite replays the OLD database's
@@ -291,7 +291,7 @@ mv relay-20260914T031700Z.db /mnt/relay_data/relay.db
 rm -f /mnt/relay_data/relay.db-wal /mnt/relay_data/relay.db-shm
 
 # 4. start, and verify counts before believing it
-docker compose -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env up -d relay
+docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env up -d relay
 sqlite3 -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM sync_block; SELECT COUNT(*) FROM device;"
 ```
 
@@ -325,7 +325,7 @@ hour, then confirm it reclaimed:
 
 ```bash
 # on the commerce box
-ssh root@<commerce-box> "cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml \
+ssh root@<commerce-box> "cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml \
   -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env restart commerce"
 ssh root@<commerce-box> 'docker logs --since 5m commerce-service-commerce-1 2>&1 | grep "Account-closure sweep"'
 # expect "… ×200 reclaimed" for the owners past grace; ⚠ a run of 401s means nothing was erased
@@ -766,7 +766,7 @@ moment (the rotation recreates the relay container, a few seconds of 502s).
       grep -v -E "^S3_(ACCESS|SECRET)_KEY=" $f > $t; cat >> $t
       [ "$(grep -c -E "^S3_(ACCESS|SECRET)_KEY=." $t)" = 2 ] && grep -q "^S3_BUCKET=." $t || { echo "STOP: not rotated" >&2; exit 1; }
       cat $t > $f && echo rotated
-      cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml --env-file $f up -d --force-recreate relay'
+      cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml --env-file $f up -d --force-recreate relay'
 curl -fsS https://relay.tenshu.app/health
 ```
 

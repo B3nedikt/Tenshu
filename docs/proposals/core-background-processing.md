@@ -25,9 +25,8 @@ is **resolved** — the two-plane content channel, [ADR 0017](../adr/0017-file-c
 see the §7.1 update note.)
 
 **Phase 4a-bis** (wake-on-save via a sync-vs-user save discriminator) **landed**
-on the Track-B branch `feat/background-processing` (commit `7c740326`,
-2026-05-15) as a self-contained `SyncWakeSignal` + scheduler glue; it reaches
-master when Track B merges. It is independent of Phase L2 below (different
+(2026-05-15) as a self-contained `SyncWakeSignal` + scheduler glue in
+`:sync-service-proxy`, and is on master. It is independent of Phase L2 below (different
 module: 4a-bis = `:sync-service-proxy`; L2 = `:core-common` transport).
 
 **Phase L2** (wire-level `TaskHandle` / cross-process cancellation, §8 "Phase
@@ -180,7 +179,7 @@ none of those distinctions.
 ### 1.1 `BackgroundOperation` is a marker
 
 ```kotlin
-// core/src/commonMain/kotlin/org/tenshu/core/trait/BackgroundOperation.kt
+// platform/core/src/commonMain/kotlin/org/tenshu/core/trait/BackgroundOperation.kt
 interface BackgroundOperation : Trait {
     companion object {
         const val ID = "tenshu/core/operation/background"
@@ -196,7 +195,7 @@ inspects it for anything other than dispatch routing.
 ### 1.2 `BackgroundScopeProvider` is the in-process scope only
 
 ```kotlin
-// core/src/commonMain/kotlin/org/tenshu/core/BackgroundScopeProvider.kt
+// platform/core/src/commonMain/kotlin/org/tenshu/core/BackgroundScopeProvider.kt
 interface BackgroundScopeProvider : TComponent {
     val serviceScope: CoroutineScope
     companion object { const val ID = "core/background-scope-provider" }
@@ -212,7 +211,7 @@ something the OS keeps alive.
 ### 1.3 `SyncScheduler` polls on a fixed tick regardless of observation
 
 ```kotlin
-// sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncScheduler.kt
+// services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncScheduler.kt
 class SyncScheduler(
     // ...
     private val pollingIntervalMs: Long = 30000,
@@ -259,7 +258,7 @@ pending upload."
 ### 1.5 `Stream` lifecycle is request-scoped but not type-aggregated
 
 ```kotlin
-// core/src/commonMain/kotlin/org/tenshu/core/collection/list/Stream.kt
+// platform/core/src/commonMain/kotlin/org/tenshu/core/collection/list/Stream.kt
 interface Stream<T : Data> : Operation {
     fun stream(): RequestObject
     object Params { const val STREAM_ID = "$ID/streamId" }
@@ -438,7 +437,7 @@ overload; no `operation(...)` DSL guard couples it to `BackgroundOperation`
 `ScheduleService`, not the schema DSL):
 
 ```kotlin
-// core/src/commonMain/kotlin/org/tenshu/core/trait/HeadlessSafe.kt
+// platform/core/src/commonMain/kotlin/org/tenshu/core/trait/HeadlessSafe.kt
 interface HeadlessSafe : Trait {
     companion object {
         const val ID = "tenshu/core/operation/headlessSafe"
@@ -814,7 +813,7 @@ permits push"** — on metered with Wi-Fi-only on, the correct state is *deferre
 ### 5.1 The shared abstraction
 
 ```kotlin
-// core/src/commonMain/kotlin/org/tenshu/core/scheduler/PlatformScheduler.kt
+// platform/core/src/commonMain/kotlin/org/tenshu/core/scheduler/PlatformScheduler.kt
 interface PlatformScheduler {
     fun register(operationId: String, schedule: ScheduleSpec, constraints: ConstraintSpec, dedupKey: String, retryPolicy: RetryPolicy)
     fun cancel(dedupKey: String)
@@ -1562,7 +1561,7 @@ those surfaces directly — `Database.saveData(data, origin = WriteOrigin.USER
 `onDataSaved(data, origin)`, and `setArrayListener` callbacks carry the same
 tag. That subsumes the marker (no shared mutable state across modules) and
 also lets `setArrayListener`'s level-triggered full-array diff
-([`DatabaseImpl.kt:142-193`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/DatabaseImpl.kt))
+([`DatabaseImpl.kt:142-193`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/DatabaseImpl.kt))
 become event-driven — listeners get the added/removed entries directly from
 the `addToArray` / `removeFromArray` call site rather than re-reading and
 diffing the full array on every store. That sits naturally next to the
@@ -1927,9 +1926,9 @@ defect 3 remains separate as decided above. Two coordinated changes in
   copy-on-write `AtomicReference<Set<TaskKey>>` snapshot maintained under
   the mutex on every register/deregister — the established
   `ObserverRegistry` / `StreamRegistry.activeStreamCount` pattern.
-- **Files:** `core-common/.../proxy/ProxyGateway.kt`,
-  `core-common/.../proxy/ClientRegistry.kt`; regression coverage in
-  `core-common/src/desktopTest/.../transport/PhaseL2CancellationTest.kt`
+- **Files:** `platform/core-common/.../proxy/ProxyGateway.kt`,
+  `platform/core-common/.../proxy/ClientRegistry.kt`; regression coverage in
+  `platform/core-common/src/desktopTest/.../transport/PhaseL2CancellationTest.kt`
   (3 new cases — survives-unbind/explicit-cancel-still-works,
   non-taskId-still-cancelled, no-leak-on-service-shutdown). Full
   `:core-common:desktopTest` green (244/244). **Caveat:** Android paths

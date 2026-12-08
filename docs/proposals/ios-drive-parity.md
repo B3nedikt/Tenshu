@@ -14,13 +14,13 @@ to "Drive-on-iOS is a shipping client at feature parity with the Android/desktop
 
 The premise "iOS Drive is far behind and mock-only" undersells the state. What exists on master:
 
-- **A full SwiftUI Drive client** (`drive-ios/`, ~23 files): browse, file detail, create/rename/
+- **A full SwiftUI Drive client** (`ios/drive-ios/`, ~23 files): browse, file detail, create/rename/
   move, share link, manage access, shared-with-me, invite/redeem, settings/sync-prefs — all bound
   to the real `:drive-shared-logic` ViewModels through the `Drive*Surface` seams in
   `:tenshu-sdk-ios`. Only the *repositories* are fakes (`FakeFilesRepository` & co.), installed by
   default in `DriveReadSurface`; `installRealClient(channel)` swaps all three repos to a real
   `TenshuClient` in one call.
-- **Control-on-iOS works on the simulator** (`control-ios/`, C4-RT complete): real in-process
+- **Control-on-iOS works on the simulator** (`ios/control-ios/`, C4-RT complete): real in-process
   proxy runtime (`:control-shared-proxy` iosMain `PlatformProxyModule`), genesis → lock/unlock
   lifecycle, device pairing wizard, relay registration, EPC host.
 - **The route-1 (in-process collapse) data plane is proven end-to-end** — as *probes*, not
@@ -55,7 +55,7 @@ The gap is therefore two-fold:
   (250 ms) `distinctUntilChanged` → `flatMapLatest` pipeline into
   `FilesRepository.searchFiles(query)`, and `TenshuFilesRepository.searchFiles` runs a real
   proxy-side chain — `root.files.traverse().filter<File> { name.contains(needle, ignoreCase = true) }`
-  — over a **registered `Contains` operation** (`core/.../Contains.kt`,
+  — over a **registered `Contains` operation** (`platform/core/.../Contains.kt`,
   `ImplementationFactory.kt:76`), covered by `FileNameSearchIntegrationTest`. The bar is wired into
   both `HomeScreen` and `FilesScreen`, with a desktop `Ctrl+F`.
   ⇒ **Search is a genuine iOS parity gap — the only platform without it** — not a cross-platform
@@ -883,10 +883,10 @@ P1a file-level starting points:
 
 | Concern | Existing code to build on |
 |---|---|
-| Runtime assembly | `control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt` (mirror, Drive flavour); `EpcDriveClient.assembleClient` (client-half wiring list) |
+| Runtime assembly | `apps/control/control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt` (mirror, Drive flavour); `EpcDriveClient.assembleClient` (client-half wiring list) |
 | Install seam | `tenshu-sdk-ios/.../DriveReadSurface.kt` (`installRealClient` twin → `installLocalRuntime`) |
-| Shared replica | `core-common/src/iosSqliteMain/.../SharedReplicaStore.kt` (SQLite, since 2026-11-05; the P1a-era `FileObjectStore.kt` is deleted, `ios-shared-store-sqlite.md` B.22.9) |
-| Keys/identity | `core-common/src/iosMain/.../RealmKeyMaterialBridge.kt`; `ControlSurface.publishRealmKeysToSharedKeychain()` (publisher side) |
+| Shared replica | `platform/core-common/src/iosSqliteMain/.../SharedReplicaStore.kt` (SQLite, since 2026-11-05; the P1a-era `FileObjectStore.kt` is deleted, `ios-shared-store-sqlite.md` B.22.9) |
+| Keys/identity | `platform/core-common/src/iosMain/.../RealmKeyMaterialBridge.kt`; `ControlSurface.publishRealmKeysToSharedKeychain()` (publisher side) |
 | Writer lock | `FileAdvisoryLock` (core-common iosMain); `DatabaseLock` binding currently `NoOpDatabaseLock` in both iOS runtimes |
 | Shared clock | `AppGroupProbe.tickSharedClock()` (probe shape → productize; the probe was deleted 2026-11-05, last version at `066f6f363`) |
 | Relay client | `RelayBlockProbe`/`RelayAuthProbe` (probe shape, deleted 2026-11-05); production `RestSyncRelay` + `jwtTokenProvider` + `perRealmDeviceRelay` |
@@ -945,7 +945,7 @@ serves the stored class is the same `GetPreview`).
 **Build-green:** `:file-service-proxy:compileKotlinIosSimulatorArm64`,
 `:control-shared-proxy:compileKotlinIosSimulatorArm64`, `:tenshu-sdk-ios:compileKotlinIosSimulatorArm64`.
 
-**Remaining for P4e:** gap #2 — the Swift **list-row thumbnail loader**. `drive-ios/Sources/
+**Remaining for P4e:** gap #2 — the Swift **list-row thumbnail loader**. `ios/drive-ios/Sources/
 FilesView.swift` still renders `Image(systemName: file.previewIcon.sfSymbol)`; it needs a bounded
 per-row async loader over `DrivePreviewSurface` (a new per-row thumbnail API), mirroring the
 Android/desktop metadata-only-list + `previewLoader` pattern. Until it lands, iOS *generates* and
@@ -954,7 +954,7 @@ Android/desktop metadata-only-list + `previewLoader` pattern. Until it lands, iO
 ### §21 addendum — P4e gap #2: Swift list-row thumbnail loader (2026-07-19)
 
 The second slice completes P4e. With gap #1 the iPhone now *generates and syncs* thumbnails, but
-`drive-ios/Sources/FilesView.swift`'s `FileRow` still rendered a static
+`ios/drive-ios/Sources/FilesView.swift`'s `FileRow` still rendered a static
 `Image(systemName: file.previewIcon.sfSymbol)` glyph. This slice renders the thumbnail.
 
 **New code:**
@@ -1210,7 +1210,7 @@ pending.
 
 Opened by the §2 correction: search is **not** a cross-platform stub, it is an **iOS-only gap**.
 Android and desktop have shipped it; iOS has no search surface at all (zero
-`search`/`Searchable` hits across `drive-ios/Sources`, no `DriveSearchSurface`).
+`search`/`Searchable` hits across `ios/drive-ios/Sources`, no `DriveSearchSurface`).
 
 ### 24.1 Why this is small
 
@@ -1241,7 +1241,7 @@ that is *desirable*:
   iPhone (reachability), top-trailing on iPad, with `searchToolbarBehavior(.minimize)` to collapse
   it to a toolbar button.
 
-Deployment target is **iOS 16.0** (`drive-ios/project.yml:14`), so the app spans both. Letting the
+Deployment target is **iOS 16.0** (`ios/drive-ios/project.yml:14`), so the app spans both. Letting the
 default track the OS is the same call as §23.1's chevron: follow the platform's current idiom rather
 than pinning a look. ⚠ The iOS 26 specifics above come from secondary sources — Apple's own pages
 are JS-rendered and unfetchable from the sandbox. **Confirm against Xcode's docs before building**,

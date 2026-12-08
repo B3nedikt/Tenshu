@@ -213,7 +213,7 @@ fall back to a thin Xcode wrapper `.app` that embeds the JVM runtime.
 
 **Tasks:**
 
-1. **Daemon/window lifecycle split.** Refactor `control-desktop/Main.kt` so the JVM
+1. **Daemon/window lifecycle split.** Refactor `apps/control/control-desktop/Main.kt` so the JVM
    process can run headless (server + background loops alive) with the Compose `Window`
    opened/closed on demand rather than `onCloseRequest = ::exitApplication`. Close →
    hide window, daemon keeps running; explicit Quit → `shutdownAndJoin()`. Make
@@ -247,7 +247,7 @@ on open. No writes yet — prove the read path and the Finder surface first.
 >   in-process `TenshuClient` (list a folder, read a file's bytes through base64,
 >   `not_found` on a missing path). `registerFileMethods(koin)` lives in
 >   `control-shared` (the bridge runs in the Control daemon, alongside
->   `registerDataMethods`) and is wired into `control-desktop/Main.kt`.
+>   `registerDataMethods`) and is wired into `apps/control/control-desktop/Main.kt`.
 >   `PROTOCOL_VERSION` stays `1` — adding methods is additive (Phase 1 precedent).
 >   ⚠ `readContents` base64-encodes the whole file into the JSON reply; large-file
 >   streaming / backpressure is deferred to Phase 4 (§6a). ✅ *(this slice)*
@@ -257,7 +257,7 @@ on open. No writes yet — prove the read path and the Finder surface first.
 >   `NSFileProviderDomain`, the two entitlements (sandboxed `.appex` + App-Group
 >   host), and the `:drive-desktop:signDriveAppForFileProvider` embed/sign task
 >   (mirrors `signControlAppForAppGroup`, self-skips without identity). Ships as
->   scaffold under `drive-desktop/macos/FileProviderExtension/` (like Phase 0
+>   scaffold under `apps/drive/drive-desktop/macos/FileProviderExtension/` (like Phase 0
 >   `HelloClient` / Phase 1C `TrayAgent`): all Swift sources `swiftc -typecheck`
 >   clean against the macOS SDK, but the `.appex` is an Xcode target and can only be
 >   exercised from an installed, signed `Drive.app` — so build/embed/sign + the
@@ -278,9 +278,10 @@ on open. No writes yet — prove the read path and the Finder surface first.
 >   call to the responsible process; from a shell it refuses with `providerNotFound`.
 > - **The first domain came up user-disabled** and had to be enabled once in System Settings.
 >
-> The traps are spelled out in `drive-desktop/macos/FileProviderExtension/README.md`.
+> The traps are spelled out in `apps/drive/drive-desktop/macos/FileProviderExtension/README.md`.
 > Verified on a device: the sandboxed extension reaches the daemon, folders list, and a file
-> downloads on open. **Not verified:** any write from Finder (§6).
+> downloads on open. **Not verified:** any write from Finder (§6). *(Superseded: §5a and §5b
+> record create, rename, delete and a 30 MB upload as verified on a device.)*
 
 **Tasks:**
 
@@ -453,7 +454,7 @@ it, and cancel.
 >   `deleteFile`. Create/modify/move return the post-write `{ item }` (re-read
 >   server-side) in one round-trip; a name collision surfaces the `already_exists`
 >   code. `registerFileWriteMethods(koin)` lives beside `registerFileMethods` in
->   `control-shared`'s `ControlFileBridge.kt`, wired into `control-desktop/Main.kt`.
+>   `control-shared`'s `ControlFileBridge.kt`, wired into `apps/control/control-desktop/Main.kt`.
 >   Verified end-to-end over a real UDS (`FileWriteBridgeRoundTripTest`: create folder
 >   → create file → read back → modify → move/rename → delete → collision). ✅
 > - **3-appex — Swift write path (task 1 native half):** `createItem` / `modifyItem`
@@ -503,7 +504,7 @@ bypass (the seven-tap reveal, §3.6).
 > Compose `nativeDistributions` path produces `TenshuControl.app` (`createDistributable`)
 > with `CFBundleIdentifier = app.tenshu.control` (pinned via `nativeDistributions.macOS.bundleID`
 > so LaunchServices resolves it). Two new self-skipping `macos`-group Gradle tasks
-> (`control-desktop/build.gradle.kts`) build and embed the Swift tray:
+> (`apps/control/control-desktop/build.gradle.kts`) build and embed the Swift tray:
 > `buildTrayAgent` (`swiftc -O` of `macos/TrayAgent`) → `embedTrayAgent` (copies the binary
 > to `TenshuControl.app/Contents/Helpers/tray-agent`). Both `onlyIf` the build host is macOS.
 >
@@ -597,7 +598,11 @@ ID + notarization steps (deferred until the surfaces are validated) are stubbed 
 
 ---
 
-## 7. Outlook — Windows & Linux (deferred)
+## 7. Outlook — Windows & Linux (deferred; since built)
+
+*As of 2026-12-07 both were built in their own docs, not from this sketch:*
+[`desktop-windows-port.md`](desktop-windows-port.md) §7 (Cloud Files, X0 to X4) and
+[`desktop-linux-file-manager.md`](desktop-linux-file-manager.md) (FUSE, F0 to F5).
 
 Not in scope; sketched so the macOS work doesn't paint them into a corner. The
 **native bridge surface (§2.2) is the shared seam** both reuse.
@@ -639,7 +644,9 @@ platform. Each platform is its own native surface; only the daemon-side bridge i
    JSON Representation", n=3 trigger) rather than adopted now.
 3. **Domain ↔ realm mapping.** One File Provider domain for the personal realm in v1;
    how shared realms (`drive-shared-realm-file-model.md`) surface as domains/mounts later
-   is deferred — likely one domain per mounted shared realm.
+   is deferred — likely one domain per mounted shared realm. **Since 2026-12-07:**
+   [`drive-shared-placements.md`](drive-shared-placements.md) proposes a member's placements as
+   read-only folders in the existing domain instead (its phase PL3).
 4. **Packaging path.** Compose `nativeDistributions` + custom re-sign, vs an Xcode
    wrapper that embeds the JVM runtime. Phase 0 decides based on how hard App Group
    entitlement injection turns out to be.
@@ -658,21 +665,21 @@ Canonical handoff. File-level starting points per phase; paths relative to repo 
 
 | Area | File / location | Action |
 |------|-----------------|--------|
-| Socket path | `core-common/src/desktopMain/kotlin/org/tenshu/core/common/transport/` | New `SocketPathResolver`; group-container path on macOS, `~/.tenshu/` fallback |
+| Socket path | `platform/core-common/src/desktopMain/kotlin/org/tenshu/core/common/transport/` | New `SocketPathResolver`; group-container path on macOS, `~/.tenshu/` fallback |
 | Server | `…/transport/UnixSocketServer.kt` | Bind via resolver |
 | Client | `…/transport/UnixSocketClientConnection.kt` | Connect via resolver |
 | Bridge | `…/proxy/` (new `NativeBridgeServer.kt`) | JSON-over-UDS; v0 = `ping`, `getSyncState`; delegates to `ProxyGateway` |
-| Packaging | `control-desktop/build.gradle.kts` | Gradle task: inject App Group entitlements + `codesign` after `nativeDistributions` |
-| De-risk | `control-desktop/macos/HelloClient/` (new, Swift) | CLI: connect → `ping` → print |
-| Tests | `core-common/src/desktopTest/.../transport/` | Extend existing `DesktopIpcIntegrationTest` for the resolver + a bridge round-trip |
+| Packaging | `apps/control/control-desktop/build.gradle.kts` | Gradle task: inject App Group entitlements + `codesign` after `nativeDistributions` |
+| De-risk | `apps/control/control-desktop/macos/HelloClient/` (new, Swift) | CLI: connect → `ping` → print |
+| Tests | `platform/core-common/src/desktopTest/.../transport/` | Extend existing `DesktopIpcIntegrationTest` for the resolver + a bridge round-trip |
 
 **Phase 1 — tray**
 
 | Area | File / location | Action |
 |------|-----------------|--------|
-| Lifecycle | `control-desktop/src/jvmMain/kotlin/app/tenshu/control/Main.kt` | Split daemon vs window; close→hide; explicit quit→`shutdownAndJoin()` |
-| Autostart | `control-desktop/macos/LaunchAgent/app.tenshu.control.plist` (new) | LaunchAgent; install/remove from settings |
-| Tray | `control-desktop/macos/TrayAgent/` (new, Swift) | `NSStatusItem` + `NSPopover`; bridge client |
+| Lifecycle | `apps/control/control-desktop/src/jvmMain/kotlin/app/tenshu/control/Main.kt` | Split daemon vs window; close→hide; explicit quit→`shutdownAndJoin()` |
+| Autostart | `apps/control/control-desktop/macos/LaunchAgent/app.tenshu.control.plist` (new) | LaunchAgent; install/remove from settings |
+| Tray | `apps/control/control-desktop/macos/TrayAgent/` (new, Swift) | `NSStatusItem` + `NSPopover`; bridge client |
 | Bridge v1 | `…/proxy/NativeBridgeServer.kt` | `subscribeSyncState`, `recentNotifications`, `openControlWindow`, `listApps`, `launchApp` |
 | Data sources | `notification-service-client`, `core` `AppService` (`AppRegistration`) | Back the bridge methods |
 
@@ -680,9 +687,9 @@ Canonical handoff. File-level starting points per phase; paths relative to repo 
 
 | Area | File / location | Action |
 |------|-----------------|--------|
-| Extension | `drive-desktop/macos/FileProviderExtension/` (new, Swift) | `NSFileProviderReplicatedExtension`; `com.apple.fileprovider-nonui`; App Group entitlement |
-| Embedding | `drive-desktop/build.gradle.kts` | Embed `.appex` in `Drive.app/Contents/PlugIns`; sign |
-| Domain reg | extension or `drive-desktop/.../Main.kt` | `NSFileProviderManager.add(domain:)` |
+| Extension | `apps/drive/drive-desktop/macos/FileProviderExtension/` (new, Swift) | `NSFileProviderReplicatedExtension`; `com.apple.fileprovider-nonui`; App Group entitlement |
+| Embedding | `apps/drive/drive-desktop/build.gradle.kts` | Embed `.appex` in `Drive.app/Contents/PlugIns`; sign |
+| Domain reg | extension or `apps/drive/drive-desktop/.../Main.kt` | `NSFileProviderManager.add(domain:)` |
 | Bridge read | `…/proxy/NativeBridgeServer.kt` | `listFolder(id)`, `itemMetadata(id)`, `readContents(id)` → file-service list/read ops |
 | Read ops | `file-service-client` (`listSharedFolder`/list, `getData`, `getPreview`) | Reuse via proxy |
 
@@ -699,7 +706,7 @@ Canonical handoff. File-level starting points per phase; paths relative to repo 
 
 | Area | File / location | Action |
 |------|-----------------|--------|
-| Tray packaging ✅ | `control-desktop/build.gradle.kts` (`buildTrayAgent`/`embedTrayAgent`); `LaunchAgentManager` | swiftc-build + embed tray at `Contents/Helpers/tray-agent`; second LaunchAgent (`.tray`, KeepAlive); `macOS.bundleID` pinned |
+| Tray packaging ✅ | `apps/control/control-desktop/build.gradle.kts` (`buildTrayAgent`/`embedTrayAgent`); `LaunchAgentManager` | swiftc-build + embed tray at `Contents/Helpers/tray-agent`; second LaunchAgent (`.tray`, KeepAlive); `macOS.bundleID` pinned |
 | Notarize | `*-desktop/build.gradle.kts` | notarization + staple in release pipeline |
 | Threat model | `docs/sync/threat-model.md` | New local components + group-UDS transport; handshake-is-the-gate note |
 | Protocol doc | `docs/protocol/desktop-ipc.md` | Amend: macOS group-container socket path; native bridge surface |

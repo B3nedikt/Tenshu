@@ -165,7 +165,7 @@ check will not find it. Both of the above passed on 2026-08-31 in a cloud sessio
 ⚠⚠ **The domain allowlist does not govern GitHub.** A session may fetch from GitHub (`github.com`,
 `codeload.github.com`, `api.github.com`) only for repositories **attached to that session**.
 Kotlin/JS's test toolchain pins JetBrains' Karma fork as a GitHub tarball
-(`kotlin-js-store/yarn.lock`: `karma@github:Kotlin/karma#…`, resolved from `codeload.github.com`).
+(`gradle/kotlin-js-store/yarn.lock`: `karma@github:Kotlin/karma#…`, resolved from `codeload.github.com`).
 So with only this repo attached, `:kotlinNpmInstall` fails, and with it `jsBrowserDistribution`,
 `jsTest`, and every web lane that needs the SDK bundle:
 
@@ -188,7 +188,7 @@ ran green in the cloud (measured with a probe session):
 - the build lane;
 - `compileTestKotlinJs` for every module.
 
-If a Kotlin bump moves the pin to another repo, the `resolved` line in `kotlin-js-store/yarn.lock`
+If a Kotlin bump moves the pin to another repo, the `resolved` line in `gradle/kotlin-js-store/yarn.lock`
 names the repo to attach.
 
 ⚠ Also: `corepack pnpm` is broken in the image (it cannot fetch the pinned pnpm). Use plain `pnpm`.

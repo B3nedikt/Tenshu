@@ -250,7 +250,7 @@ of them is urgent.
    the fake proves payload fidelity, the real implementation proves our *usage* (SigV4, path-style,
    error mapping), and only the target bucket settles compatibility, which is why that is a
    pre-window runbook step rather than a test. MinIO-in-compose exists at
-   `sync-relay-server/docker-compose.minio.yml` and the same contract points at it via
+   `servers/sync-relay-server/docker-compose.minio.yml` and the same contract points at it via
    `S3_TEST_ENDPOINT`, but CI cannot pull it: every container registry's blob CDN is unreachable.
 
 2. **CDN for apex + the web bundle + tiles.** Cheap, high hit rate, no threat-model change (D5/D6).

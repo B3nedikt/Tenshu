@@ -153,12 +153,17 @@ def _tables():
         import glob
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         _TABLES = {}
-        for en in sorted(glob.glob(f"{root}/*/src/*/composeResources/values/strings.xml")
-                         + glob.glob(f"{root}/*/src/*/res/values/strings.xml")):
+        from module_dirs import MODULE_GLOBS  # modules sit at the root and in group folders
+
+        found = []
+        for mod in MODULE_GLOBS:
+            found += glob.glob(f"{root}/{mod}/src/*/composeResources/values/strings.xml")
+            found += glob.glob(f"{root}/{mod}/src/*/res/values/strings.xml")
+        for en in sorted(found):
             de = en.replace("/values/strings.xml", f"/values-{LANG}/strings.xml")
             if not os.path.exists(de):
                 continue
-            module = os.path.relpath(en, root).split(os.sep)[0]
+            module = en[len(root) + 1:].split("/src/")[0].split("/")[-1]
             e, d = _resource_strings(en), _resource_strings(de)
             _TABLES.setdefault(module, []).extend((e[k], d[k]) for k in e if k in d and e[k] and d[k])
     return _TABLES
@@ -1399,7 +1404,7 @@ FIT_SEED = f"{FIT}/.StoreFixtureSeedActivity"
 
 def fit_seed_health(fixture):
     """The daily figures into Health Connect: the debug build's seed (StoreFixtureSeedActivity,
-    fit-android/src/debug) writes health.json there and renders one line, never captured. Fit
+    apps/fit/fit-android/src/debug) writes health.json there and renders one line, never captured. Fit
     reads them back through its shipping import on the next launch."""
     # Into the app's own files directory with run-as (a debug build is debuggable): a folder that
     # `adb push` makes under Android/data is the shell's, and the app cannot read it.

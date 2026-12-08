@@ -40,20 +40,20 @@ done
 [ "${#APPS[@]}" -gt 0 ] || { echo "ios-archive: name at least one app (control, drive, photos, maps, timeline, calendar, contacts, fit, home, mia)" >&2; exit 2; }
 
 # <dir> <scheme> <bundle id>. An app belongs here once its project.yml applies the `ReleaseApp` and
-# `AppFramework` templates (ios-release/release.yml) — i.e. it links its own `:tenshu-sdk-ios-<app>`
+# `AppFramework` templates (ios/ios-release/release.yml) — i.e. it links its own `:tenshu-sdk-ios-<app>`
 # framework, one spec — and ships a PrivacyInfo.xcprivacy. All ten are.
 spec_for() {
   case "$1" in
-    control) echo "control-ios ControlIos app.tenshu.control.ios" ;;
-    drive)   echo "drive-ios DriveIos app.tenshu.drive.ios" ;;
-    photos)   echo "photos-ios PhotosIos app.tenshu.photos.ios" ;;
-    maps)     echo "maps-ios MapsIos app.tenshu.maps.ios" ;;
-    timeline) echo "timeline-ios TimelineIos app.tenshu.timeline.ios" ;;
-    calendar) echo "calendar-ios CalendarIos app.tenshu.calendar.ios" ;;
-    contacts) echo "contacts-ios ContactsIos app.tenshu.contacts.ios" ;;
-    fit)      echo "fit-ios FitIos app.tenshu.fit.ios" ;;
-    home)     echo "home-ios HomeIos app.tenshu.home.ios" ;;
-    mia)      echo "mia-ios MiaIos app.tenshu.mia.ios" ;;
+    control) echo "ios/control-ios ControlIos app.tenshu.control.ios" ;;
+    drive)   echo "ios/drive-ios DriveIos app.tenshu.drive.ios" ;;
+    photos)   echo "ios/photos-ios PhotosIos app.tenshu.photos.ios" ;;
+    maps)     echo "ios/maps-ios MapsIos app.tenshu.maps.ios" ;;
+    timeline) echo "ios/timeline-ios TimelineIos app.tenshu.timeline.ios" ;;
+    calendar) echo "ios/calendar-ios CalendarIos app.tenshu.calendar.ios" ;;
+    contacts) echo "ios/contacts-ios ContactsIos app.tenshu.contacts.ios" ;;
+    fit)      echo "ios/fit-ios FitIos app.tenshu.fit.ios" ;;
+    home)     echo "ios/home-ios HomeIos app.tenshu.home.ios" ;;
+    mia)      echo "ios/mia-ios MiaIos app.tenshu.mia.ios" ;;
     *) return 1 ;;
   esac
 }
@@ -82,7 +82,7 @@ allowed_sensitive_for() {
     # binds; it reads assets and captures nothing, so it owes no camera string.
     photos)   echo "AVFoundation" ;;   # + CoreML, ImageIO (on-device inference), not sensitive
     # EventKit: "Copy from this iPhone" and "Keep in sync" read the device calendars (CX-2a/2b),
-    # behind NSCalendars*UsageDescription in calendar-ios/project.yml.
+    # behind NSCalendars*UsageDescription in ios/calendar-ios/project.yml.
     calendar) echo "AVFoundation EventKit" ;;
     contacts) echo "AVFoundation" ;;   # no Contacts framework: Contacts keeps its own address book
     home)     echo "AVFoundation" ;;
@@ -100,7 +100,7 @@ allowed_sensitive_for() {
   esac
 }
 for app in "${APPS[@]}"; do
-  spec_for "$app" >/dev/null || { echo "ios-archive: '$app' is not set up for archiving (see ios-release/release.yml)" >&2; exit 2; }
+  spec_for "$app" >/dev/null || { echo "ios-archive: '$app' is not set up for archiving (see ios/ios-release/release.yml)" >&2; exit 2; }
 done
 
 if [ -z "${TENSHU_TEAM_ID:-}" ] && [ -f local.properties ]; then
@@ -156,7 +156,7 @@ for app in "${APPS[@]}"; do
   mkdir -p "$out"
 
   # One spec, whose Release configuration links the app's release framework.
-  project="${dir}/${scheme}.xcodeproj"; release_dir="tenshu-sdk-ios-${app}/build/bin/iosArm64/releaseFramework"
+  project="${dir}/${scheme}.xcodeproj"; release_dir="ios/tenshu-sdk-ios-${app}/build/bin/iosArm64/releaseFramework"
   (cd "$dir" && xcodegen generate >/dev/null) || { fail "$app — xcodegen failed"; continue; }
 
   echo "ios-archive: archiving ${scheme}"

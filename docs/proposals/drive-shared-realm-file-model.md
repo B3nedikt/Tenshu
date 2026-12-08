@@ -12,7 +12,9 @@ needing a name field on the generic `SharedRealmMembership`. **3d.2b-i (wrapper 
 screen) + 3d.2b-iii (`getSharedRealmMemberships`) + 3d.2b-iv (inbound *Shared with me* tab + folder-only
 Share gate) + 3d.2b-v (outbound *Shared folders* role-filtered to `role = owner`) landed.**
 Outstanding in 3d.2b: on-device outbound→inbound round-trip verification
-(manual — can't run in a worktree). **Deferred (own future slice):** the explicit "Add to my Drive" mount — it
+(manual — can't run in a worktree). **Deferred (own future slice):** the explicit "Add to my Drive" mount
+(**designed since 2026-12-07 in [`drive-shared-placements.md`](drive-shared-placements.md)**: accepting asks, the
+same choice stays in *Shared with me*, Drive's Files view first, then each file manager) — it
 needs a personal-FS placement-rendering design first (a mounted realm has *no* visible home in the file browse
 today; the inbound tab already gives browse access, so mounting adds nothing until that lands).
 3d.2a landed (the shared-realm runtime is now wired into Control's prod proxy DI — Drive
@@ -455,7 +457,8 @@ No production data exists, so this is a pure code/doc rename.
      - **3d.2b-v — outbound role-filter — LANDED (this PR); explicit mount DEFERRED (maintainer, 2026-06-02).**
        `FilesRepository.sharedFolders()` now filters `listPlacements` to realms the member **owns** (cross-refs
        `getSharedRealmMemberships`, `role = owner`), so *My shares → Shared folders* means "folders I share **out**".
-       A no-op today (only owners hold placements) but it makes the group correct ahead of any joiner mount.
+       A no-op today (only owners hold placements) but it makes the group correct ahead of any joiner mount
+       (which `drive-shared-placements.md` adds: members will hold placements, so this filter becomes load-bearing).
        **The explicit "Add to my Drive" mount is deferred deliberately.** Investigation (this slice) found mounting
        has *no visible payoff* today: a `Placement` only ever surfaces in the *Shared folders* group — the personal
        Files/Folder browse walks `root.files` and never merges placements, and there is no proxy-side merge either.

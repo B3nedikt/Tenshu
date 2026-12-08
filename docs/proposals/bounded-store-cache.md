@@ -57,7 +57,7 @@ mailbox is `Channel(UNLIMITED)`. Two casualties:
 
 ## The C spike (full-LRU shape)
 
-One file changed: `core-common/.../db/SqliteObjectStore.kt` (compiles,
+One file changed: `platform/core-common/.../db/SqliteObjectStore.kt` (compiles,
 `:core-common:compileKotlinDesktop` green; branch `spike/bounded-store-cache`).
 Shape:
 
@@ -218,7 +218,7 @@ the blob store**, and that aligns 1:1 with the background-processing model:
 Grounding in today's code:
 
 - `SyncObserver.processSavedData` generates **one sync block per entity save**
-  (`sync-service-proxy/.../SyncObserver.kt`). A 4.5k-workout import therefore
+  (`services/sync/sync-service-proxy/.../SyncObserver.kt`). A 4.5k-workout import therefore
   pushes ≥4.5k blocks through the metadata plane, each dragging the eager
   ~56 KiB `Workout.Streams` payload — a **violation of the ADR 0017 two-plane
   split** (metadata plane = small blocks; bytes = content plane, pulled
@@ -300,7 +300,7 @@ rather than compete.
 
 ## As built (2026-07-23)
 
-Shipped as three PRs on `core-common/.../db/SqliteObjectStore.kt` (+ tests);
+Shipped as three PRs on `platform/core-common/.../db/SqliteObjectStore.kt` (+ tests);
 no other module changed, no on-disk or wire shape change (no
 `TENSHU_STORAGE_FORMAT_VERSION` bump owed — retention is in-memory policy).
 

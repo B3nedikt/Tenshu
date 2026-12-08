@@ -182,7 +182,7 @@ the design). The rules this pipeline holds to, and which any new screen must kee
 - **A real realm.** Control's genesis runs through the onboarding by taps, over the real
   in-process runtime. Drive then runs its route-1 runtime over that realm, exactly as on a phone.
 - **Data through the user's path.** The one dev hook is Drive's `-seedFixture <dir>`
-  (DEBUG-only, `drive-ios/Sources/StoreFixtureSeed.swift`): a separate launch that walks the
+  (DEBUG-only, `ios/drive-ios/Sources/StoreFixtureSeed.swift`): a separate launch that walks the
   fixture tree and calls the same `createFolder` / `uploadFile` ops the "+" menu calls, so dates,
   sizes and thumbnails come from the upload itself. It renders a single line of text and is
   never captured; the test terminates it and every capture comes from the next launch, which has
@@ -310,7 +310,7 @@ in Florence, with the daily figures around them. Nothing it writes is committed 
   whose *Allow* stays disabled until a history choice is made. Missing it leaves the request
   unanswered with no error: Fit's row stays *Not imported yet* and the page swallows the next tap.
 
-Both halves are the seed launch (`-seedFixture <dir>`, `fit-ios/Sources/StoreFixtureSeed.swift`,
+Both halves are the seed launch (`-seedFixture <dir>`, `ios/fit-ios/Sources/StoreFixtureSeed.swift`,
 DEBUG-only), which renders one line of text and is never captured — the Drive rule (§2).
 ⚠ Writing to Apple Health asks for **write** consent on that launch, so the samples are Fit's own
 in Apple Health. The importer skips only Fit's own *workouts* (R-iOS-6, so a recorded workout is
@@ -350,7 +350,7 @@ does). Repeats start five weeks back, so the month grid has dots on both sides o
 **floating** (no `TZID`) — the importer stores civil times, so the simulator's time zone, which is
 the Mac's, never shifts an event. `--today YYYY-MM-DD` generates another day's fixture to look at.
 
-The seed launch (`-seedFixture <dir>`, `calendar-ios/Sources/StoreFixtureSeed.swift`, DEBUG-only)
+The seed launch (`-seedFixture <dir>`, `ios/calendar-ios/Sources/StoreFixtureSeed.swift`, DEBUG-only)
 renders one line of text and is never captured — the Drive rule (§2). It goes through the calls the
 shipping sheets make:
 
@@ -386,7 +386,7 @@ events*. ⚠ That is why the seed keeps Personal as the **app's** calendar inste
 a seed that made all five itself would have shown a blue Personal and never caught the first two.
 
 What the screens honestly show — and what is absent: no week or day view (Calendar on iOS has month,
-agenda and calendars tabs; a native time grid is a slice of its own, `calendar-ios/README.md`), and
+agenda and calendars tabs; a native time grid is a slice of its own, `ios/calendar-ios/README.md`), and
 no subscribed calendar (subscribing fetches a third party's feed on a schedule, which a fixture
 should not do). A rule the editor cannot offer as a choice — the Mon/Wed/Fri stand-up — shows its
 raw `RRULE` on the detail screen by design (a weekly one says *Weekly*); the detail capture is a
@@ -401,7 +401,7 @@ an address book, so it is **invented, never fetched**: `store/fixtures/contacts/
 `generate_contacts.py` renders them as one vCard 3.0 file, in the shape Apple's and Google's exports
 have (`TEL;TYPE=CELL;TYPE=VOICE`, `EMAIL;TYPE=INTERNET;TYPE=WORK`).
 
-- **The seed** (`-seedFixture <dir>`, `contacts-ios/Sources/StoreFixtureSeed.swift`, DEBUG-only)
+- **The seed** (`-seedFixture <dir>`, `ios/contacts-ios/Sources/StoreFixtureSeed.swift`, DEBUG-only)
   hands the file to the shared repository's `importVcards` — the op *Import contacts* calls on
   Android and desktop. ⚠ The iOS app has **no** import or add screen (its contacts arrive through
   the realm from the user's other devices, and the listing says so), and it does not read the
@@ -490,7 +490,7 @@ seed, waiting until the uploads are done (the capsule gone), and capturing nothi
   Search, whose iOS screen matches file names and synced tags only (description search needs an
   on-device index, PIO-7) and says so — a store picture of a search for `IMG_74` sells nothing;
   Places and People, which need GPS in the EXIF and face grouping (PIO-8).
-- The tabs go through the shared `app.shellTab(i)` / `app.waitForShell` (`ios-shell/UITestSupport`,
+- The tabs go through the shared `app.shellTab(i)` / `app.waitForShell` (`ios/ios-shell/UITestSupport`,
   §3e) — on the iPad's floating bar too, which XCUITest lists as no tab bar at all. ⚠ The viewer
   hides the bar until *Back*'s pop ends, so `PhotosWalk.openTab` waits for the shell before each tap.
 - Every capture waits for Photos' own sync capsule (*Syncing…*) to stay gone for 3 s, as the Drive
@@ -518,7 +518,7 @@ the pill is a plain `Other` holding the sidebar toggle (`ToggleSideBar`, *Toggle
 `Button` per destination, each with a duplicate `Button` nested inside and its SF symbol as the
 identifier. So `app.tabBars.buttons.element(boundBy:)` — what every walk used — finds nothing on
 the iPad, and a bare positional lookup over all buttons would land on the toggle. The walks
-share one lookup instead, `app.shellTab(index)` in **`ios-shell/UITestSupport/ShellTabs.swift`**
+share one lookup instead, `app.shellTab(index)` in **`ios/ios-shell/UITestSupport/ShellTabs.swift`**
 (compiled into each app's `…IosScreenshots` target by its `project.yml`): the `TabBar` on an
 iPhone; on the iPad the direct button children of the toggle's **own parent**, minus the toggle
 (⚠ not of any `Other` that merely *contains* the toggle — that matches every ancestor, and a
@@ -551,7 +551,7 @@ What the first iPad captures showed (2026-10-23):
     a five- and a six-week month here: at a given width it keeps one height (383 pt at 402 pt wide)
     and re-spaces its rows. The row is still sized by asking it (`CalendarMonthView.sizeThatFits`,
     re-asked on every page because the month is one of the representable's inputs), not by a
-    weeks × row-height guess. `calendar-ios/UITests/MonthGridUITests` pins it: pages to the next
+    weeks × row-height guess. `ios/calendar-ios/UITests/MonthGridUITests` pins it: pages to the next
     six-week month (January 2027 with a Sunday start), checks its last week is hittable and above
     the row beneath, pages back and checks no week-sized gap is left — green on iPhone SE (3rd gen),
     iPhone 17, iPhone 17 Pro Max and the 13" iPad. It needs a provisioned simulator (its doc says how).
@@ -634,7 +634,7 @@ an address; the Florence ones are public squares, galleries and gardens.
   capture an empty today. The walk opens today's 09:25 walk (Piazza Santo Spirito → the Accademia,
   across the river) by its start time, which the manifest fixes.
 
-**The seed** (`-seedFixture <dir>`, `timeline-ios/Sources/StoreFixtureSeed.swift`, DEBUG-only) hands
+**The seed** (`-seedFixture <dir>`, `ios/timeline-ios/Sources/StoreFixtureSeed.swift`, DEBUG-only) hands
 the files to the shared `FileTimelineImporter.importFiles` — the call Timeline's *Import from Google
 Takeout* makes on Android and desktop — through `TimelineLocalRuntime.importGoogleTimelineForStoreFixture`.
 ⚠⚠ **The iOS app has no import**, and its listing says so (`store/timeline/claims.md`): its rows come
@@ -645,7 +645,7 @@ places, visit moments, and movement moments with their traces — the same pair 
 (M7). Capture itself cannot be driven: the simulator delivers no `CLVisit`, and two weeks cannot be
 lived in a run. Renders one line, never captured — the Drive rule (§2).
 
-**The walk** (`timeline-ios/Screenshots/TimelineScreenshots.swift`, scheme `TimelineIos-Screenshots`)
+**The walk** (`ios/timeline-ios/Screenshots/TimelineScreenshots.swift`, scheme `TimelineIos-Screenshots`)
 has no tabs to find: Timeline is one stack with a segmented *Home / Places / Activities* control, the
 same on the iPad, so it never calls `shellTab`. By taps: `01-today` (the feed's top), `02-suggestion`
 (scrolled to the *interlude* card under today's chapter), `03-trip` (*Read as a trip*, then the new
@@ -709,7 +709,7 @@ their screens:
 ⚠ Each of those classes also holds its app's own walk, so the script names the **method**; Drive's and
 Calendar's own runs now name `…/testStoreScreenshots` for the same reason.
 
-**The questions**, and the arm of `QueryPlanner` each takes (`mia-service/.../plan/QueryPlanner.kt`):
+**The questions**, and the arm of `QueryPlanner` each takes (`services/mia/mia-service/.../plan/QueryPlanner.kt`):
 
 | Capture | Question | Planner arm → read | What it cites |
 |---|---|---|---|
@@ -769,7 +769,7 @@ every language.
 
 **How a walk finds a label in another language.** The tabs go by **position** (`tab(index)` →
 `shellTab`, §3e). Every other lookup is written with the **English** label through
-`ios-shell/UITestSupport/ShotStrings.swift` — `app.buttons[l: "New event"]`,
+`ios/ios-shell/UITestSupport/ShotStrings.swift` — `app.buttons[l: "New event"]`,
 `ShotStrings.labelBegins("Storage")`, `app.buttons[any: ShotStrings.format("Actions for %@", name)]` —
 and matches the English label **or** its translation. A `--lang` other than `en` makes
 `scripts/lib/ios_shot_strings.py` write the table for each run (`build/store-shots/strings-<app>-ios-<lang>.json`:
@@ -1132,7 +1132,7 @@ a new event typed in and saved, the calendars list, Work's *Edit calendar* sheet
   workout's detail said *Couldn't load this workout* — so the walk had dropped this step for a day.
 - ⚠⚠ **The one hook, and why there is one.** Health Connect has no way in from adb — its shell
   (`cmd healthconnect`) inserts only a canned test step record — and Fit never writes to it. So the
-  **debug** build carries `StoreFixtureSeedActivity` (`fit-android/src/debug/`, absent from release),
+  **debug** build carries `StoreFixtureSeedActivity` (`apps/fit/fit-android/src/debug/`, absent from release),
   the twin of fit-ios's `-seedFixture`: the walk writes `health.json` into the app's own files with
   `run-as`, starts the activity, answers Health Connect's **write** sheet, and waits for its one line
   (`seed: OK N records`), which is never captured; then it stops Fit and launches it normally. The

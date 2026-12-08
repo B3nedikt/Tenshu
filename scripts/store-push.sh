@@ -22,7 +22,7 @@
 # Never uploads a binary (scripts/ios-archive.sh does), never submits for review, never releases.
 #
 # Reads    store/shared/, store/<app>/ (scripts/store-listing.py has the layout), store/<app>/screenshots.manifest.json
-#          ios-release/release.yml (MARKETING_VERSION — the App Store version the listing belongs to)
+#          ios/ios-release/release.yml (MARKETING_VERSION — the App Store version the listing belongs to)
 # Writes   build/store/deliver/<app>/ios/ (gitignored): metadata/, screenshots/<locale>/, Preview.html,
 #          preview.stamp — and, without --dry-run, App Store Connect.
 # Needs    Ruby ≥ 3.2 + `bundle install` (Gemfile); python3. For the push: ASC_KEY_ID, ASC_ISSUER_ID,
@@ -132,8 +132,8 @@ if [ "$REVIEW_INFO" = true ]; then
   log "--review-info: setting App Review Information — ⚠ this turns 'Sign-in required' OFF; re-enter the demo account by hand after"
 fi
 
-VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\} *$/\1/p' ios-release/release.yml | head -1)"
-[ -n "$VERSION" ] || die "no MARKETING_VERSION in ios-release/release.yml"
+VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\} *$/\1/p' ios/ios-release/release.yml | head -1)"
+[ -n "$VERSION" ] || die "no MARKETING_VERSION in ios/ios-release/release.yml"
 
 FORCE=false
 if [ -f "$OUT/preview.stamp" ] && [ "$(cat "$OUT/preview.stamp")" = "$DIGEST" ]; then

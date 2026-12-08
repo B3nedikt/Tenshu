@@ -174,7 +174,7 @@ The listing shows **light** captures only; dark ones are for the support pages
 - **refuses a dirty tree** (as `ios-archive.sh --upload` does), so App Store Connect always holds a
   commit;
 - needs `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH`; takes the version from `MARKETING_VERSION` in
-  `ios-release/release.yml`;
+  `ios/ios-release/release.yml`;
 - re-assembles and re-fetches, then compares the sha256 with `preview.stamp`. **Only when they match
   does it pass `force: true`.** Otherwise deliver renders its preview itself and asks before it writes;
 - runs `deliver` with `skip_binary_upload: true`, `submit_for_review: false`,
@@ -207,7 +207,7 @@ It never uploads a binary (that is `ios-archive.sh`), never submits for review a
   files. If App Review reads share links as user-generated content, the answer flips and guideline 1.2
   (reporting and blocking) applies.
 - `userGeneratedContent` is `false` for **Photos** too, for a stronger reason: Photos shows only the
-  user's own realm's photos and has no share action at all on iOS (`photos-ios/Sources/FeedSelection.swift`).
+  user's own realm's photos and has no share action at all on iOS (`ios/photos-ios/Sources/FeedSelection.swift`).
   Apple's definition is "broad distribution of content created by users"; a private library is not that.
   Likewise its `sexualContent…` answers rate what the app *provides*, not what a user stores.
 - **Fit: `healthOrWellnessTopics` is `true`** — check the rating App Store Connect computes from it;

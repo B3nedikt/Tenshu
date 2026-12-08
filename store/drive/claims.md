@@ -31,7 +31,7 @@ listing too (House Rule 2) — it is a public promise.
 
 > When you share a file by link, the server can tell the file's size, but not its name or type.
 - source: docs/sync/threat-model.md — T-S-02: the relay learns the file's size from the chunk count and the last chunk's length, but not its name or MIME type, which reach it only sealed under K_share (amended 2026-10-27, relay-metadata-minimisation.md F3)
-- source: sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/mailbox/ShareStore.kt — the share record keeps name and type only inside `sealedMeta`
+- source: servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/mailbox/ShareStore.kt — the share record keeps name and type only inside `sealedMeta`
 
 > Without a storage plan, nothing leaves your device.
 - source: docs/adr/0019-storage-capacity-gating.md — no subscription ⇒ zero relay traffic
@@ -82,7 +82,7 @@ Whether the German says the same thing is review's job. The wording follows the 
 > Wenn du eine Datei per Link teilst, kann der Server die Größe der Datei erkennen, aber nicht ihren Namen oder Typ.
 - translates: "When you share a file by link, the server can tell the file's size, but not its name or type."
 - source: docs/sync/threat-model.md — T-S-02: the relay learns the file's size from the chunk count and the last chunk's length, but not its name or MIME type, which reach it only sealed under K_share (amended 2026-10-27, relay-metadata-minimisation.md F3)
-- source: sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/mailbox/ShareStore.kt — the share record keeps name and type only inside `sealedMeta`
+- source: servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/mailbox/ShareStore.kt — the share record keeps name and type only inside `sealedMeta`
 
 > Ohne Speicherplan verlässt nichts dein Gerät.
 - translates: "Without a storage plan, nothing leaves your device."

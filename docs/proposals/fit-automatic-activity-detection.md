@@ -58,11 +58,11 @@ So the work is a **bridge plus a promotion policy**, not a sensing stack.
 Not wired, but nothing architectural is in the way:
 
 - `FitClientModule.kt:48-67` registers `health`, `mapRegion`, `sync`, `preference` — no timeline.
-- `:timeline-service*` is on no fit module's classpath (`fit-shared-data/build.gradle.kts:44-75`).
-- **Control's proxy already hosts both** (`control-shared-proxy/.../ProxyModule.kt` ~119). There
+- `:timeline-service*` is on no fit module's classpath (`apps/fit/fit-shared-data/build.gradle.kts:44-75`).
+- **Control's proxy already hosts both** (`apps/control/control-shared-proxy/.../ProxyModule.kt` ~119). There
   is **no per-app service allowlist** — the only allowlist (`ProxyModule.kt:431`) maps
   clientId→appId for *registration*.
-- The mirror image already ships: `timeline-shared-data/build.gradle.kts:49-50` depends on
+- The mirror image already ships: `apps/timeline/timeline-shared-data/build.gradle.kts:49-50` depends on
   `:health-service` + `-client`, and `TimelineProjectionRepository.kt:967-985` reads workouts
   cross-service. `SubjectRef.kt:70-75` already declares a `WORKOUT` pointer from
   timeline-service into health-service. Nothing points the other way.
@@ -265,7 +265,7 @@ The op sweep (§8.1) found that `:health-service` exposes **nine operations, all
 reads. There is no `DeleteWorkout`, no tombstone op, and no per-row delete anywhere.**
 
 The only deletion path is the generic core op
-`DeleteRealmData(typeId, createdBefore)` (`core/.../realmdata/DeleteRealmData.kt:54`), which is
+`DeleteRealmData(typeId, createdBefore)` (`platform/core/.../realmdata/DeleteRealmData.kt:54`), which is
 **whole-type and realm-wide** — `typeId = "tenshu/health/workout"` deletes *every* workout. And
 its narrowing does not work here: `HealthServiceCommonModule.kt:87-94` records that
 `Workout.Start` is a field alias rather than a real value property, so `Entity.getProperty`
@@ -682,7 +682,7 @@ Plus two out-of-module registrations that are easy to miss:
   `operationId`, and only `recordWorkout` (:136) and `recordImportedHealth` (:143) are listed.
   **A new op Fit dispatches needs an entry here or Fit cannot call it.** Pinned by
   `BundledAppTablesTest.kt:153-154`.
-- ⚠ **`system-test-utils/src/test/resources/schema-shape-baseline.txt`** — a new op's parameter
+- ⚠ **`tooling/system-test-utils/src/test/resources/schema-shape-baseline.txt`** — a new op's parameter
   object is a new composite ⇒ `Violation.Unpinned` ⇒ `SchemaShapeBaselineEnforcementTest` fails.
   Regenerate with
   `./gradlew :system-test-utils:test --tests '*SchemaShapeBaselineEnforcementTest*' -Dtenshu.schemaBaseline.regenerate=true`
@@ -702,25 +702,25 @@ are emitted explicitly by operation implementations via `emit` — not on every 
 
 | File | Change |
 |---|---|
-| `health-service/.../health/DeleteWorkout.kt` | **new** — mirrors `RecordHealthSample.kt`; `params = { string(Params.WORKOUT_ID) }`, `traits = IoOperation + TerminalOperation` |
-| `health-service-client/.../impl/DeleteWorkoutRo.kt` | **new** — sibling of `RecordWorkoutRo.kt` |
-| `health-service-client/.../HealthServiceClientModule.kt` | register the op (the :141-145 block shape) |
-| `health-service-proxy/.../executor/DeleteWorkoutImplementation.kt` | **new** — `executionContext.deleteData(DataId.StringDataId.create(context, type = Workout.ID, keyValue = workoutId))` then `tombstoneEmitter?.emit(targetEntityIdHash = dataId.getDataIdHash().toString(), targetEntityType = Workout.ID)` |
-| `health-service-proxy/.../HealthServiceProxyImplementationFactory.kt` | ⚠⚠ **add a `tombstoneEmitter: TombstoneEmitter? = null` parameter** — it has none today — plus the `DeleteWorkout.ID ->` branch |
+| `services/health/health-service/.../health/DeleteWorkout.kt` | **new** — mirrors `RecordHealthSample.kt`; `params = { string(Params.WORKOUT_ID) }`, `traits = IoOperation + TerminalOperation` |
+| `services/health/health-service-client/.../impl/DeleteWorkoutRo.kt` | **new** — sibling of `RecordWorkoutRo.kt` |
+| `services/health/health-service-client/.../HealthServiceClientModule.kt` | register the op (the :141-145 block shape) |
+| `services/health/health-service-proxy/.../executor/DeleteWorkoutImplementation.kt` | **new** — `executionContext.deleteData(DataId.StringDataId.create(context, type = Workout.ID, keyValue = workoutId))` then `tombstoneEmitter?.emit(targetEntityIdHash = dataId.getDataIdHash().toString(), targetEntityType = Workout.ID)` |
+| `services/health/health-service-proxy/.../HealthServiceProxyImplementationFactory.kt` | ⚠⚠ **add a `tombstoneEmitter: TombstoneEmitter? = null` parameter** — it has none today — plus the `DeleteWorkout.ID ->` branch |
 | 5 factory call sites | `control-shared-proxy` `ProxyModule.kt` + `PlatformProxyModule` ×3 (android/desktop/ios), `SystemTestPlatformModule.kt:476`, `HealthTestProxy.kt:14` |
-| `control-shared-logic/.../BundledAppManifestSource.kt` | Fit `AppPermission` entry for `deleteWorkout` |
+| `apps/control/control-shared-logic/.../BundledAppManifestSource.kt` | Fit `AppPermission` entry for `deleteWorkout` |
 | `schema-shape-baseline.txt` | regenerate |
 
 Client + UI:
 
 | File | Change |
 |---|---|
-| `fit-shared-logic/.../data/FitRepository.kt` | `suspend fun deleteWorkout(id: String) = Unit` — the defaulted-no-op convention (:221-234) so no implementer breaks |
-| `fit-shared-data/.../FitProjectionRepository.kt` | real impl; mirror the `workout(id)` read's `foldTracked` / `reach.markUnreachable()` discipline (:314-338), **not** `addWorkout` (which routes through `HealthImportWriter` + the outbox — a delete has neither) |
-| `fit-shared-logic/.../data/MockFitRepository.kt` | `workouts.value = workouts.value.filterNot { it.workoutId == id }` beside `addWorkout` (:101) |
-| `fit-shared-logic/.../workout/WorkoutDetailViewModel.kt` | first mutation on a read-only VM (its whole surface is one `StateFlow` today) |
-| `fit-shared-ui/.../workout/WorkoutDetailScreen.kt` | ⭐ `DetailTopBar` (:111-139) already renders `FitIcons.More` as a **decorative `Icon` with no `onClick`** — make it an `IconButton` + `DropdownMenu`. `showOverflow: Boolean = true` already exists and `WorkoutRouteMapScreen` already passes `false`. |
-| confirm dialog | `ui-core`'s `AppDialog` (`chrome/AppDialog.kt:48`) is the right primitive; ⚠ Fit uses raw `AlertDialog` everywhere and may not depend on `:ui-core` — check `fit-shared-ui/build.gradle.kts` first |
+| `apps/fit/fit-shared-logic/.../data/FitRepository.kt` | `suspend fun deleteWorkout(id: String) = Unit` — the defaulted-no-op convention (:221-234) so no implementer breaks |
+| `apps/fit/fit-shared-data/.../FitProjectionRepository.kt` | real impl; mirror the `workout(id)` read's `foldTracked` / `reach.markUnreachable()` discipline (:314-338), **not** `addWorkout` (which routes through `HealthImportWriter` + the outbox — a delete has neither) |
+| `apps/fit/fit-shared-logic/.../data/MockFitRepository.kt` | `workouts.value = workouts.value.filterNot { it.workoutId == id }` beside `addWorkout` (:101) |
+| `apps/fit/fit-shared-logic/.../workout/WorkoutDetailViewModel.kt` | first mutation on a read-only VM (its whole surface is one `StateFlow` today) |
+| `apps/fit/fit-shared-ui/.../workout/WorkoutDetailScreen.kt` | ⭐ `DetailTopBar` (:111-139) already renders `FitIcons.More` as a **decorative `Icon` with no `onClick`** — make it an `IconButton` + `DropdownMenu`. `showOverflow: Boolean = true` already exists and `WorkoutRouteMapScreen` already passes `false`. |
+| confirm dialog | `ui-core`'s `AppDialog` (`chrome/AppDialog.kt:48`) is the right primitive; ⚠ Fit uses raw `AlertDialog` everywhere and may not depend on `:ui-core` — check `apps/fit/fit-shared-ui/build.gradle.kts` first |
 | `App.kt:235-243` | thread the existing `pop` into the screen for post-delete navigation |
 
 ⚠ `NotConnectedFitRepository.kt:43` (iOS) inherits the defaulted no-op — **gate the menu item on
@@ -767,10 +767,10 @@ with the `TestScope`; the pipeline test cancels a *separate* app scope, and canc
 
 | File | Change |
 |---|---|
-| `fit-shared-data/build.gradle.kts` | `implementation(project(":timeline-service"))` + `":timeline-service-client"` (mirror `timeline-shared-data/build.gradle.kts:49-50`) |
-| `fit-shared-ui/build.gradle.kts` | same, for the DI module |
-| `fit-shared-ui/.../di/FitClientModule.kt:49` | add `timelineServiceCommonModule, timelineServiceClientModule` to `coreSchemaConfigs` |
-| `fit-shared-data/.../FitProjectionRepository.kt` | a `traces` read — ⚠ project fields explicitly and **omit `POLYLINE`**; `TimelineProjectionRepository.kt:1211-1216` is the precedent and says why |
+| `apps/fit/fit-shared-data/build.gradle.kts` | `implementation(project(":timeline-service"))` + `":timeline-service-client"` (mirror `apps/timeline/timeline-shared-data/build.gradle.kts:49-50`) |
+| `apps/fit/fit-shared-ui/build.gradle.kts` | same, for the DI module |
+| `apps/fit/fit-shared-ui/.../di/FitClientModule.kt:49` | add `timelineServiceCommonModule, timelineServiceClientModule` to `coreSchemaConfigs` |
+| `apps/fit/fit-shared-data/.../FitProjectionRepository.kt` | a `traces` read — ⚠ project fields explicitly and **omit `POLYLINE`**; `TimelineProjectionRepository.kt:1211-1216` is the precedent and says why |
 
 No proxy change, no new op, no permission change.
 
@@ -788,12 +788,12 @@ it resets every launch. D1 needs real persistence. The *shape* to copy is
 
 | File | Change |
 |---|---|
-| `fit-shared-logic/.../data/FitPreferences.kt` | `AutoDetectActivities` (REALM, `BooleanAdapter`) + `AutoDetectPromptAnswered` — ⚠ the second is arguably **DEVICE**-scoped ("have we asked *here*"), a real decision (§10 Q3) |
-| `fit-shared-data/.../TenshuFitAutoDetectPreferences.kt` | **new**, on the `TenshuFitGoalPreferences.kt:16-34` template; ⚠ `read()` emits nothing on a realm that never held the row — `.onStart { emit(default) }` or a fresh install renders nothing |
-| `fit-shared-logic/.../model/FitModel.kt:31` | add `Detected` to `Source` |
+| `apps/fit/fit-shared-logic/.../data/FitPreferences.kt` | `AutoDetectActivities` (REALM, `BooleanAdapter`) + `AutoDetectPromptAnswered` — ⚠ the second is arguably **DEVICE**-scoped ("have we asked *here*"), a real decision (§10 Q3) |
+| `apps/fit/fit-shared-data/.../TenshuFitAutoDetectPreferences.kt` | **new**, on the `TenshuFitGoalPreferences.kt:16-34` template; ⚠ `read()` emits nothing on a realm that never held the row — `.onStart { emit(default) }` or a fresh install renders nothing |
+| `apps/fit/fit-shared-logic/.../model/FitModel.kt:31` | add `Detected` to `Source` |
 | `FitIcons.source(...)` / `sourceLabel(...)` | new branches — `SourceBadge` (`components/SourceBadge.kt:27`) then propagates to `WorkoutRow.kt:58` and `WorkoutDetailScreen.kt:199` for free |
 | ⚠ `ProfileViewModel.kt:104-112` | add `Detected` to the exclusion filter beside `Recorded`/`Manual`, **or it renders as a phantom "connected data source"** on Profile |
-| `fit-shared-ui/.../profile/ProfileScreen.kt` | a `ProfileToggleRow` sibling of `ProfileRow` (:369-394) with a trailing `Switch` instead of the chevron |
+| `apps/fit/fit-shared-ui/.../profile/ProfileScreen.kt` | a `ProfileToggleRow` sibling of `ProfileRow` (:369-394) with a trailing `Switch` instead of the chevron |
 | promoter | in `:activity-recognition` (D6) or `fit-shared-data`; writes via existing `recordWorkout` / `recordImportedHealth` |
 
 ⚠ Profile **is** Fit's settings screen — there is no separate Settings destination.

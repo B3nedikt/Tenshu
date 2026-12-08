@@ -62,9 +62,9 @@ app's favour**, and one of its three services arrived in a shape it did not pred
 
 | Milestone dependency | Where it actually stands |
 |---|---|
-| *"`:file-service` extension for media metadata; schema additions for EXIF-shaped fields"* | **Partly shipped, by Timeline.** `File.CaptureLatE7` / `File.CaptureLngE7` are stored, synced fields (`file-service/.../File.kt`), parsed by a hand-rolled common-code EXIF walk (`file-service/.../ExifGps.kt`) and set on upload (`file-service-proxy/.../UploadFileImplementation.kt`). `File.CreatedAt` is already the **capture** time for a backed-up gallery item (Android seeds it from MediaStore `DATE_TAKEN`). `File.Category` (`Image`/`Video`/…) is derived on upload. ⚠ Everything *else* EXIF knows — dimensions, orientation, camera, lens, duration for video — is unparsed, and the parser is **JPEG-only**. |
+| *"`:file-service` extension for media metadata; schema additions for EXIF-shaped fields"* | **Partly shipped, by Timeline.** `File.CaptureLatE7` / `File.CaptureLngE7` are stored, synced fields (`services/file/file-service/.../File.kt`), parsed by a hand-rolled common-code EXIF walk (`services/file/file-service/.../ExifGps.kt`) and set on upload (`services/file/file-service-proxy/.../UploadFileImplementation.kt`). `File.CreatedAt` is already the **capture** time for a backed-up gallery item (Android seeds it from MediaStore `DATE_TAKEN`). `File.Category` (`Image`/`Video`/…) is derived on upload. ⚠ Everything *else* EXIF knows — dimensions, orientation, camera, lens, duration for video — is unparsed, and the parser is **JPEG-only**. |
 | *"Places service (lite)"* | **Shipped past lite.** `:place-service` has `Place`, clustering, proximity, merge, network fingerprints, reverse geocoding (`place-geocoding.md` G1–G3) and roles (`place-roles.md` PR-1…PR-4). Photos needs no new Places work — it needs a **join** it is not allowed to push down (§4, PH-G7). |
-| *"Search service shape, with Photos as the first consumer"* | **Delivered as three narrow ops, not a service.** There is no full-text index anywhere in the tree. What exists: the chain DSL's `search`/`searchAll` + `inRange` + `sortByDescending` + `take` (entity-aware since `core-chain-entity-typing.md`, with `sortBy(key).take(n)` fused into one streamed bounded top-N pass by `core-ordered-window-fusion.md` F2); `photosCapturedBetween` and `photosNear` (`file-service/.../system/`); and `photosLike` (semantic, `:inference-service`). Photos should **consume these**, not commission a fourth thing. |
+| *"Search service shape, with Photos as the first consumer"* | **Delivered as three narrow ops, not a service.** There is no full-text index anywhere in the tree. What exists: the chain DSL's `search`/`searchAll` + `inRange` + `sortByDescending` + `take` (entity-aware since `core-chain-entity-typing.md`, with `sortBy(key).take(n)` fused into one streamed bounded top-N pass by `core-ordered-window-fusion.md` F2); `photosCapturedBetween` and `photosNear` (`services/file/file-service/.../system/`); and `photosLike` (semantic, `:inference-service`). Photos should **consume these**, not commission a fourth thing. |
 | *"Background-service story — folder-watching for new photos must work without the user opening Photos"* | **Still open, and still the hard one.** `drive-synced-folders-phase2.md` is a design sketch gated on bgproc Phase 6/7 (`core-background-processing.md` §5.2). Capture is app-side, policy is Control-side. |
 | *"Per-platform gallery integration (Android `MediaStore`, iOS `PHPhotoLibrary`, desktop folder watching)"* | **Shipped for Android and iOS.** `SyncedFolderController` (commonMain) over a `MediaSourceProvider`; `AndroidMediaSourceProvider`; `IosMediaSourceProvider` (PhotoKit, `ios-drive-parity.md` P6b). Desktop is folder-watching only. |
 | *"`File.ContentHash` as a client-side identity for cross-device de-duplication"* | **Still exactly as described: computed, wire-registered, no consumer.** The only reads are the manifest integrity anchor (`FileBytesPropertyWriter`, `FileSliceSnapshotProducer`). No index, no grouping. |
@@ -262,8 +262,8 @@ Ordered by whether they block a first release.
   Fit's auto-import behaves.
 - **PH-G13 — app plumbing.** Five new modules (`photos-shared-logic`, `photos-shared-ui`,
   `photos-android`, `photos-desktop`, `photos-ios`) plus the iOS route-1 in-process runtime wiring
-  (`ios-first-party-route-1-migration.md` §9), Control app registration (⚠ Track A **A4 has not
-  shipped**, so no app — Drive included — appears in Control's Apps screen), and the HR #8 smoke
+  (`ios-first-party-route-1-migration.md` §9), Control app registration (Photos is in `BundledAppCatalogue`; it registers on its first
+  announced session, `control-app-registration.md`), and the HR #8 smoke
   gate. ⚠⚠ Per `docs/testing.md` §6, adding Photos to `scripts/android-smoke.sh` is required the
   day it exists **and at least one first-party app must stay un-built** for the HR #9 lockstep
   assertions to carry information.
@@ -2946,7 +2946,7 @@ and the ~2 s page read.
    feed's first rows); (b) `yearMarks` — the scrubber can wait for the feed, it is useless before it.
    ⚠ (a) touches the view model §36's per-section loading and the Collections-cache branch are changing — coordinate. ⚠
    The cost is Collections' first open: its reads start when the tab is opened rather than at launch.
-   ⚠⚠ **The iOS tab relies on that `init` refresh**: `photos-ios/.../CollectionsScreen.swift` skips
+   ⚠⚠ **The iOS tab relies on that `init` refresh**: `ios/photos-ios/.../CollectionsScreen.swift` skips
    `refresh()` on its first `onAppear` because the initializer already ran one. Defer the refresh only
    in the Compose shell, or change iOS's first appearance in the same PR — otherwise the iOS tab never
    loads on first open.

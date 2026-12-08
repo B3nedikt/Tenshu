@@ -520,7 +520,7 @@ relay stayed *up* the whole time (reads fine, `HTTP 200` on `/`), so from the ou
 looked like an outage.
 
 **Fixed durably**, not just on the box: an `x-logging` anchor (`50m` × 5 = 250 MB/container) now
-applies to all five services across `sync-relay-server/`, `commerce-service/` and `web/apex/` —
+applies to all five services across `servers/sync-relay-server/`, `servers/commerce-service/` and `web/apex/` —
 all three had the identical defect. Runbook: `deploy-relay-digitalocean.md` §"Disk: there are two
 of them".
 

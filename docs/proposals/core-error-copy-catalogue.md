@@ -93,15 +93,15 @@ occurrences as one.
 
 | file | line | kind |
 |---|---|---|
-| `control-shared-logic/.../recovery/RecoveryViewModel.kt` | 83 | render (bespoke) |
-| `control-shared-logic/.../sync/PairingWizardViewModel.kt` | 567 | **match**, not render |
-| `control-shared-logic/.../sync/PairingWizardViewModel.kt` | 608 | render (bespoke) |
-| `control-shared-logic/.../sync/PairingWizardViewModel.kt` | 700 | render (bespoke) |
-| `control-shared-logic/.../sync/HostPairingMonitor.kt` | 239 | render (bespoke) |
-| `control-shared-logic/.../notifications/PendingRequestsRepository.kt` | 251 | render (`text()` clone) |
-| `drive-shared-logic/.../data/MembershipRepository.kt` | 171 | render (`text()` clone) |
-| `drive-shared-logic/.../data/ContactsRepository.kt` | 420 | render (`text()` clone) |
-| `contacts-shared-data/.../data/TenshuContactsRepository.kt` | 385 | render (`text()` clone) |
+| `apps/control/control-shared-logic/.../recovery/RecoveryViewModel.kt` | 83 | render (bespoke) |
+| `apps/control/control-shared-logic/.../sync/PairingWizardViewModel.kt` | 567 | **match**, not render |
+| `apps/control/control-shared-logic/.../sync/PairingWizardViewModel.kt` | 608 | render (bespoke) |
+| `apps/control/control-shared-logic/.../sync/PairingWizardViewModel.kt` | 700 | render (bespoke) |
+| `apps/control/control-shared-logic/.../sync/HostPairingMonitor.kt` | 239 | render (bespoke) |
+| `apps/control/control-shared-logic/.../notifications/PendingRequestsRepository.kt` | 251 | render (`text()` clone) |
+| `apps/drive/drive-shared-logic/.../data/MembershipRepository.kt` | 171 | render (`text()` clone) |
+| `apps/drive/drive-shared-logic/.../data/ContactsRepository.kt` | 420 | render (`text()` clone) |
+| `apps/contacts/contacts-shared-data/.../data/TenshuContactsRepository.kt` | 385 | render (`text()` clone) |
 
 Out of scope but worth naming so the lint does not trip on them: `hub/HubPairingCli.kt:82` is a
 developer CLI, and `tenshu-sdk-js/.../TErrorJs.kt:13` + `Contacts.kt:272` belong to the web
@@ -141,7 +141,7 @@ Everything below is downstream of one rule, and it is stricter than "prefer code
 ⚠ On Android this is not a layering preference, it is a **process and package** fact. Control is
 the proxy; Drive talks to it over Binder (`AGENTS.md`, *Build & test*). `:sync-service-proxy`,
 `:contact-service-proxy` and the rest are **loaded into Control's process**, while
-`drive-shared-logic/MembershipRepository` renders in **Drive's**. So today's freetext path has
+`apps/drive/drive-shared-logic/MembershipRepository` renders in **Drive's**. So today's freetext path has
 Control's APK authoring a sentence that Drive's UI displays — one app writing another app's copy,
 across a package boundary, with two independent `strings.xml` catalogues that can never agree.
 That is the concrete thing ADR 0016 anchor #4 forbids, and §1's symptom is what it looks like.
@@ -165,7 +165,7 @@ four members already work this way, and `Generic(message: String)` is the hole (
 
 ⚠ **One carve-out, and it must be named or the rule reads as violated.** ADR 0016 anchor #5
 blesses the proxy having its own catalogue *for UI the proxy itself renders*, and
-`control-shared-proxy/androidMain/AndroidPendingRequestNotifier.kt:67` does exactly that —
+`apps/control/control-shared-proxy/androidMain/AndroidPendingRequestNotifier.kt:67` does exactly that —
 `context.getString(R.string.actionable_request_grant_title)` in a proxy module. That is legal
 because **no proxy boundary is crossed**: Control is rendering Control's own notification into
 Control's own UI, and it resolves against Control's catalogue with Control's locale. The rule is
@@ -488,7 +488,7 @@ throw TenshuException(GenericError.create(context, "Invalid recovery code: ${e.m
 as that one sentence with a `Bip39InvalidMnemonicException`'s message glued on. It is §5.2's
 argument in miniature: what the client needs is *which word*, not a sentence containing it. And
 the client already has the vocabulary — the VM decodes BIP-39 locally first and raises the typed
-members itself (`control-ios/Sources/RecoveryView.swift:9`), so the proxy is re-deriving as prose
+members itself (`ios/control-ios/Sources/RecoveryView.swift:9`), so the proxy is re-deriving as prose
 a distinction the app can already express.
 
 So EC-1 is mostly **deletion**: type the one throw site with structured fields, map it onto the

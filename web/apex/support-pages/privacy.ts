@@ -18,12 +18,12 @@
 //
 // The sources, so the next edit can re-check them:
 //   - what the relay sees: docs/sync/threat-model.md A6, T-T-07, T-S-02, T-CI-06, A25, A27, A28, A30;
-//     sync-relay-server/.../storage/RelayDatabase.kt (no IP column; share_record holds the file's name, type and size only
+//     servers/sync-relay-server/.../storage/RelayDatabase.kt (no IP column; share_record holds the file's name, type and size only
 //     inside the opaque sealed_meta under K_share — F3, ADR 0018 Decision 9 — the chunk count + last
 //     chunk's length still give the size;
 //     content_edge / content_ref / content_blob.byte_len: which opaque holder references which blob)
 //   - account, OTP, sessions, acceptance (with IP, on every /register — which also creates the
-//     account row before the code is entered), invoices: commerce-service/.../store/CommerceDatabase.kt,
+//     account row before the code is entered), invoices: servers/commerce-service/.../store/CommerceDatabase.kt,
 //     routing/AccountRouting.kt, CommerceConfig.kt; UnverifiedAccountExpirer (hourly) deletes an account
 //     that is only a code request — never verified, created AND last /register-ed > 30 d ago, nothing
 //     else attached (CommerceStore.expireUnverifiedAccounts lists the guards) — plus its Registration
@@ -94,7 +94,7 @@
 //     ios-apple-maps-option.md; tiles/models on Cloudflare R2
 //   - Android apps from the website (android-direct-apk-distribution.md): the APKs are
 //     served from a Cloudflare R2 release bucket (D3), and a direct build buys through Stripe, never
-//     Play Billing (control-shared/build.gradle.kts billing rail; commerce-store-link-out.md D3), so
+//     Play Billing (apps/control/control-shared/build.gradle.kts billing rail; commerce-store-link-out.md D3), so
 //     it never asks Google Play for purchases
 //   - QR scanning: Android decodes with ZXing on the device (the scanner pulls in no Google
 //     telemetry; Drive's merged manifest has no INTERNET); iOS uses AVFoundation, macOS a native

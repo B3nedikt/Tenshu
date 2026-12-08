@@ -25,7 +25,7 @@ Related, and load-bearing:
 
 ## 1. ⚠⚠ The finding
 
-`DataId.getDataIdHash()` (`core/.../entity/DataId.kt`) is, for every `DataId` shape:
+`DataId.getDataIdHash()` (`platform/core/.../entity/DataId.kt`) is, for every `DataId` shape:
 
 ```kotlin
 val s = "${type.get()}_${keyValue.get()}"
@@ -1354,7 +1354,7 @@ relay that let a removed id back through pairing (against its own ledger) leaves
   (a removal is what changes the roster, so the same emission re-runs the read). Compose renders it
   read-only: hardware model if that row survives, else a short id; age in whole days; "It removed itself"
   or "Removed with the recovery phrase". ⚠ No undo button — a removed id comes back only by pairing.
-- ⚠ **Not built**: the SwiftUI roster (`control-ios/Sources/SyncDashboardView.swift`) and the web SDK
+- ⚠ **Not built**: the SwiftUI roster (`ios/control-ios/Sources/SyncDashboardView.swift`) and the web SDK
   do not show the section yet; the iOS repositories return an empty list, like `deviceLastSeen`.
 - ⚠ **Shared realms: designed, not built** — option D (the master-signed capability/revocation as synced
   records; display-only, owner-signed `Member` rows), in [`shared-realm-membership-records.md`](shared-realm-membership-records.md).

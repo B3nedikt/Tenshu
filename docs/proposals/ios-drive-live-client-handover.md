@@ -44,10 +44,10 @@ real `FilesRepository`.
 
 ### Verified facts to rely on
 - `TenshuContactsRepository(client)` and `TenshuMembershipRepository(client)` each take **only a
-  `TenshuClient`** (`drive-shared-logic/.../data/ContactsRepository.kt:180`,
+  `TenshuClient`** (`apps/drive/drive-shared-logic/.../data/ContactsRepository.kt:180`,
   `MembershipRepository.kt:106`). Android/desktop build all three in
-  `drive-shared-ui/.../di/FilesRepositoryModule.kt` — mirror that, not a new design.
-- The app is **Control-gated**: `RootView` (`drive-ios/Sources/RootView.swift`) routes on
+  `apps/drive/drive-shared-ui/.../di/FilesRepositoryModule.kt` — mirror that, not a new design.
+- The app is **Control-gated**: `RootView` (`ios/drive-ios/Sources/RootView.swift`) routes on
   `ControlSessionStore.current()` — present → `PairedAppView`, absent → `ConnectToControlView`.
   Today `ControlSession` carries only a `String handle`; the DEV_HARNESS dev-stub
   (`DRIVE_DEV_PROVISION_CONTROL=1`) fakes "connected" with no real channel.
@@ -165,8 +165,8 @@ Needs a live Control over a reachable relay; the simulator handshake fails at th
 # Kotlin VM/fake tests
 ./gradlew :tenshu-sdk-ios:iosSimulatorArm64Test
 
-# iOS app builds (run from drive-ios/; assemble the XCFramework once up front)
-cd drive-ios && xcodegen generate
+# iOS app builds (run from ios/drive-ios/; assemble the XCFramework once up front)
+cd ios/drive-ios && xcodegen generate
 (cd .. && ./gradlew :tenshu-sdk-ios:assembleTenshuSdkDebugXCFramework)
 xcodebuild -project DriveIos.xcodeproj -scheme DriveIos      -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build build
 xcodebuild -project DriveIos.xcodeproj -scheme DriveIos-Dev  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build build
@@ -183,10 +183,10 @@ xcodebuild -project DriveIos.xcodeproj -scheme DriveIos-UITests -sdk iphonesimul
 | Real client assembly over EPC | `tenshu-sdk-ios/src/iosMain/kotlin/org/tenshu/sdk/ios/EpcDriveClient.kt` |
 | Files install seam | `…/sdk/ios/DriveReadSurface.kt` (`installRealClient`, `installRepository`) |
 | Sharing surfaces (hardcoded fakes → fix in Tier 1) | `…/sdk/ios/DriveShareSurface.kt` |
-| Real repos (one-arg, take `TenshuClient`) | `drive-shared-logic/.../data/{ContactsRepository,MembershipRepository,FilesRepository}.kt` |
-| Android/desktop DI to mirror | `drive-shared-ui/.../di/FilesRepositoryModule.kt` |
+| Real repos (one-arg, take `TenshuClient`) | `apps/drive/drive-shared-logic/.../data/{ContactsRepository,MembershipRepository,FilesRepository}.kt` |
+| Android/desktop DI to mirror | `apps/drive/drive-shared-ui/.../di/FilesRepositoryModule.kt` |
 | Real relay EPC pairing | `…/sdk/ios/EpcRelayPairing.kt` |
-| App root / Control gate | `drive-ios/Sources/RootView.swift`, `ControlSession.swift` |
+| App root / Control gate | `ios/drive-ios/Sources/RootView.swift`, `ControlSession.swift` |
 | Suggested first PR | Tier 1 (repos wired, fakes still default) — small, green, no on-device gate |
 
 ## 8. Suggested order

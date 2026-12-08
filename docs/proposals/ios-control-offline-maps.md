@@ -21,7 +21,7 @@ Yes — and the interesting part is why porting it would currently ship a lie.
 
 ## 1. The gap, precisely
 
-**Compose Control ships it** — `control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/offlinemaps/`,
+**Compose Control ships it** — `apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/offlinemaps/`,
 landed as `maps-region-delivery.md` §7 **Ph4** (2026-07-13):
 
 | File | Role |
@@ -37,20 +37,20 @@ Reached via `Destination.OfflineMaps` + a Settings row. It joins the **signed ca
 sha256 **staleness** ("a newer build of this region exists" — keyed on per-region sha256, not the
 catalog-wide `buildDate`, so a rebuild doesn't flag every resident region for a 200 MB re-download).
 
-**Control-on-iOS does not.** `control-ios/Sources/` is 16 SwiftUI views (Apps, Data, EPC, Home,
+**Control-on-iOS does not.** `ios/control-ios/Sources/` is 16 SwiftUI views (Apps, Data, EPC, Home,
 Locked, Onboarding, Pairing, QR, Recovery, Services, Settings, SyncDashboard, …) and none of them is
 this one. `SettingsView.swift` has Account / Services / Devices / Apps / Recovery / Security / Lock /
-About — no entry point. Nothing under `control-ios/` mentions regions at all.
+About — no entry point. Nothing under `ios/control-ios/` mentions regions at all.
 
 **But the data plane is already there**, which is what makes this look like a pure UI gap:
-`control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt:812` binds
+`apps/control/control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt:812` binds
 `mapRegionServiceProxyImplementationFactory` with the catalog source, store, downloader, streaming
 source and progress holder; `IosRegionBundleStager` landed 2026-08-01; `IosFileDatabase` made
 downloaded bytes durable 2026-08-03. Control-on-iOS **can** download and hold regions today. It just
 has no screen — and, as §2 shows, no maps to render them with.
 
 ⚠ *Adjacent, not this doc:* the same comparison shows **`notifications` and `shares`** are also
-absent from `control-ios/Sources/`. Worth their own slices; not folded in here.
+absent from `ios/control-ios/Sources/`. Worth their own slices; not folded in here.
 
 ---
 
@@ -79,7 +79,7 @@ Whether those stores are one directory or four depends entirely on the **App Gro
 So **on hardware, right now, a region downloaded in Maps does nothing for Timeline**, and a region
 downloaded by *Control* does nothing for anybody — because:
 
-> **⚠⚠ Control-on-iOS renders no maps at all.** `control-ios/project.yml` depends only on
+> **⚠⚠ Control-on-iOS renders no maps at all.** `ios/control-ios/project.yml` depends only on
 > `TenshuSdk.xcframework`; it does not link `:ios-basemap`. There is no `TenshuMapView` in Control.
 
 Port the screen naively and you ship a download manager for a store **no map reads from**, showing

@@ -198,7 +198,7 @@ mask for free.
 
 Recipe, per iconset entry (`icon_{16,32,128,256,512}x…` and their `@2x` twins):
 
-1. `iconutil -c iconset drive-desktop/icons/drive.icns -o mask.iconset` once.
+1. `iconutil -c iconset apps/drive/drive-desktop/icons/drive.icns -o mask.iconset` once.
 2. Take that entry's alpha as the body mask; fill it with the tile background.
 3. Render `foreground/<id>.svg` through a wrapper scaling it to the 580-px grid —
    `<g transform="translate(58.9 58.9) scale(0.885)">` around the source's own

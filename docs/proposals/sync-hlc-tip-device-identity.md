@@ -34,9 +34,9 @@ HlcDivergenceTracker.highestSeenByDevice — 10 peers; the iPhone floor pinned a
 while the Android phone advanced normally to 15:53:16.
 ```
 
-`syncStateCode` (`control-shared/…/bridge/ControlBridge.kt:43`) ranks `DIVERGENCE` above
+`syncStateCode` (`apps/control/control-shared/…/bridge/ControlBridge.kt:43`) ranks `DIVERGENCE` above
 `OFFLINE`/`SYNCING`/`SYNCED`, so one latched warning outranks every state that actually described
-the device. The tray string is `control-desktop/macos/TrayAgent/main.swift:361`.
+the device. The tray string is `apps/control/control-desktop/macos/TrayAgent/main.swift:361`.
 
 **Prediction and confirmation.** The §1 mechanism predicts the warning clears the moment *any*
 iPhone runtime that has ingested something newer than 15:07:19 polls the relay. Opening Drive on
@@ -52,12 +52,12 @@ Three facts, each individually reasonable, compose into a guaranteed false posit
 1. **The tip is a process's clock.** `SyncScheduler.buildSignedTip()` publishes
    `syncManager.hlcManager.current()`. `HLCManager.state` starts at `(0, 0)` on every process
    start, is never seeded from the store, and advances **only** on a local write (`tick()`) or an
-   ingested block (`update()`) — `core-common/…/util/HybridLogicalClockUtil.kt:95-163`. So the
+   ingested block (`update()`) — `platform/core-common/…/util/HybridLogicalClockUtil.kt:95-163`. So the
    tip means *"the highest HLC **this process** has seen since it launched"*.
 
 2. **The relay's slot is a device's.** `HlcTipRegistry` keys `(ownerId, deviceId) → tip` and
    `record` overwrites unconditionally —
-   `sync-relay-server/…/storage/SqliteHlcTipStore.kt:18-33`, *"the relay always serves whatever
+   `servers/sync-relay-server/…/storage/SqliteHlcTipStore.kt:18-33`, *"the relay always serves whatever
    the device last claimed — regression detection is client-side"*. There is no monotonicity
    check on the write path (`routing/SyncRouting.kt:175`), by design.
 
@@ -89,7 +89,7 @@ The trigger is **N independent `HLCManager`s under one `deviceId`**, not disconn
 
 | Platform | Exposed? | Why |
 |---|---|---|
-| **iOS (route 1)** | ⚠⚠ **Yes — architecturally** | Every first-party app runs its own in-process runtime and reads the same `deviceId` out of the shared Keychain access group (`core-common/…/epc/RealmKeyMaterialBridge.kt:103`, `tenshu-sdk-ios/…/FirstPartyLocalRuntime.kt:127`). Drive is explicitly the background syncer while Control also writes (`DriveLocalRuntime.kt:338-348`), so two clocks under one id is the *normal* state. This is the observed case. |
+| **iOS (route 1)** | ⚠⚠ **Yes — architecturally** | Every first-party app runs its own in-process runtime and reads the same `deviceId` out of the shared Keychain access group (`platform/core-common/…/epc/RealmKeyMaterialBridge.kt:103`, `tenshu-sdk-ios/…/FirstPartyLocalRuntime.kt:127`). Drive is explicitly the background syncer while Control also writes (`DriveLocalRuntime.kt:338-348`), so two clocks under one id is the *normal* state. This is the observed case. |
 | **Web** | ⚠⚠ **Yes — and more easily** | The device ID is persisted in IndexedDB (`tenshu-sdk-js/…/JsRuntime.kt:374-381`, *"so the device ID survives reload"*), and IndexedDB is **per origin** — every tab shares it. Each tab builds its own `JsRuntime` → own `SyncManagerImpl` → own `HLCManager`, and there is **no leader election or cross-tab propagation** (`IndexedDbObjectStore.kt:43` puts it explicitly out of scope). **Two tabs of web Drive reproduce this exactly.** Users open tabs far more casually than they run five iOS apps. |
 | **Desktop** | No | Control is one process with one `SyncManagerImpl`. ⚠ Note it currently runs **two** `SyncScheduler`s (§9, unrelated defect) — harmless here only because both share the one `HLCManager`. |
 | **Android** | No | Control is the single proxy process; every app is a client of it. |
@@ -436,7 +436,7 @@ jobs in an active state, both trackers holding identical current floors) against
 `SyncManagerImpl` and **one** `RestSyncRelay`. `ClientRegistry.clients.size == 2` and
 `systemSession == null` (the system session has since been removed: `core-session-proxy-context.md`
 §15) — `mintSystemSession = false` is deliberate and documented
-(`control-shared-proxy/…/di/ProxyModule.kt:319-332`), but that comment asserts *"the scheduler
+(`apps/control/control-shared-proxy/…/di/ProxyModule.kt:319-332`), but that comment asserts *"the scheduler
 itself is deduped by `SyncRuntimeHolder`"*, and on this instance it plainly is not.
 
 Consequence: the desktop double-polls the relay, and two schedulers drain the same queues behind

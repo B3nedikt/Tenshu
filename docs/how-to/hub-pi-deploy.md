@@ -12,7 +12,7 @@ On the dev machine (any OS; the artifact is portable JVM bytecode):
 
 ```bash
 ./gradlew :hub:distTar
-# → hub/build/distributions/tenshu-hub.tar  (bin/tenshu-hub + lib/*.jar)
+# → servers/hub/build/distributions/tenshu-hub.tar  (bin/tenshu-hub + lib/*.jar)
 ```
 
 ## 2. Prepare the Pi
@@ -27,7 +27,7 @@ sudo useradd --system --home /var/lib/tenshu-hub --create-home --shell /usr/sbin
 Copy + unpack:
 
 ```bash
-scp hub/build/distributions/tenshu-hub.tar pi@<hub-host>:/tmp/
+scp servers/hub/build/distributions/tenshu-hub.tar pi@<hub-host>:/tmp/
 ssh pi@<hub-host>
 sudo mkdir -p /opt && sudo tar -xf /tmp/tenshu-hub.tar -C /opt
 sudo mv /opt/tenshu-hub* /opt/tenshu-hub   # strip any version suffix
@@ -51,7 +51,7 @@ code and exits. (`--invert-qr` if your terminal is light-themed and the scan fai
 ## 4. Install the service
 
 ```bash
-sudo cp /opt/tenshu-hub/…/hub/deploy/tenshu-hub.service /etc/systemd/system/   # or scp it from the repo
+sudo cp /opt/tenshu-hub/…/servers/hub/deploy/tenshu-hub.service /etc/systemd/system/   # or scp it from the repo
 sudo systemctl daemon-reload
 sudo systemctl enable --now tenshu-hub
 journalctl -u tenshu-hub -f     # expect: "paired (owner …)" then "[running] Headless proxy up"
@@ -126,7 +126,7 @@ ls -l /dev/serial/by-id/
 
 ```bash
 sudo apt install mosquitto
-sudo cp /opt/tenshu-hub/…/hub/deploy/mosquitto-tenshu.conf /etc/mosquitto/conf.d/tenshu.conf
+sudo cp /opt/tenshu-hub/…/servers/hub/deploy/mosquitto-tenshu.conf /etc/mosquitto/conf.d/tenshu.conf
 sudo systemctl restart mosquitto
 ss -ltnp | grep 1883        # MUST show 127.0.0.1:1883 — never 0.0.0.0:1883
 ```
@@ -145,11 +145,11 @@ Install upstream (their docs are the reference; the Debian instructions are the 
 follow on Pi OS), then take the Tenshu-shaped config:
 
 ```bash
-sudo -u zigbee2mqtt cp /opt/tenshu-hub/…/hub/deploy/zigbee2mqtt-configuration.yaml \
+sudo -u zigbee2mqtt cp /opt/tenshu-hub/…/servers/hub/deploy/zigbee2mqtt-configuration.yaml \
     /opt/zigbee2mqtt/data/configuration.yaml
 sudo -u zigbee2mqtt nano /opt/zigbee2mqtt/data/configuration.yaml   # set serial.port
 sudo usermod -aG dialout zigbee2mqtt
-sudo cp /opt/tenshu-hub/…/hub/deploy/zigbee2mqtt.service /etc/systemd/system/
+sudo cp /opt/tenshu-hub/…/servers/hub/deploy/zigbee2mqtt.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now zigbee2mqtt
 journalctl -u zigbee2mqtt -f    # expect "Coordinator firmware version" then "Zigbee: allowing new devices to join: false"
 ```

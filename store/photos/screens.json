@@ -6,7 +6,7 @@
     "light"
   ],
   "uiTests": [
-    "photos-ios/Screenshots/PhotosScreenshots.swift"
+    "ios/photos-ios/Screenshots/PhotosScreenshots.swift"
   ],
   "captured": {
     "01-library": {
@@ -43,7 +43,7 @@
     "ios": {
       "about": "The iOS twin (scripts/store-screenshots.sh --set landing): the same names and the same content, captured by landingShot calls in the UI test below over the shipping Debug app, keyed ios/iphone69landing/<lang>/[dark/]NN-screen.",
       "uiTests": [
-        "photos-ios/Screenshots/PhotosLandingScreenshots.swift"
+        "ios/photos-ios/Screenshots/PhotosLandingScreenshots.swift"
       ],
       "device": "iphone69landing",
       "captured": {

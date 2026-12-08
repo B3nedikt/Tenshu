@@ -19,7 +19,7 @@ set -euo pipefail
 HOST="${1:?usage: redeploy.sh <relay_ip> [image_tag]}"
 TAG="${2:-latest}"
 
-COMPOSE="docker compose -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env"
+COMPOSE="docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env"
 
 echo "Deploying ghcr.io/b3nedikt/tenshu-relay:$TAG to $HOST …"
 # shellcheck disable=SC2087

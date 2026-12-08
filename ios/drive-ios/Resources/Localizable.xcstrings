@@ -1,0 +1,3778 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    " · %lld already in your Drive" : {
+      "comment" : "Backup status suffix",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · %lld bereits in deinem Drive"
+          }
+        }
+      }
+    },
+    " · %lld files waiting" : {
+      "comment" : "Backup status suffix after a pause",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · %lld Dateien warten"
+          }
+        }
+      }
+    },
+    " · 1 file waiting" : {
+      "comment" : "Backup status suffix after a pause",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · 1 Datei wartet"
+          }
+        }
+      }
+    },
+    "%@ is no longer shared with you. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected." : {
+      "comment" : "The owner stopped sharing a folder.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wird nicht mehr mit dir geteilt. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen."
+          }
+        }
+      }
+    },
+    "%@ of %@" : {
+      "comment" : "File viewer while a download runs; %1$@ = size downloaded so far, %2$@ = the file's size (e.g. 12.4 MB of 38 MB)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ von %2$@"
+          }
+        }
+      }
+    },
+    "%@ uses Tenshu Control to %@. Get Control from the App Store, then come back to %@." : {
+      "comment" : "Set-up screen body when Control is not installed; %1$@ = app name, %2$@ = what the app uses Control for (an infinitive clause), %3$@ = app name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ nutzt Tenshu Control, um %2$@. Hol dir Control im App Store und kehre dann zu %3$@ zurück."
+          }
+        }
+      }
+    },
+    "%@ uses Tenshu Control to %@. Set it up on this iPhone to continue." : {
+      "comment" : "Set-up screen body; %1$@ = app name, %2$@ = what the app uses Control for (an infinitive clause)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ nutzt Tenshu Control, um %2$@. Richte es auf diesem iPhone ein, um fortzufahren."
+          }
+        }
+      }
+    },
+    "%d people lose access now. Tenshu removes its copy from their devices when their apps next connect, but they may have kept files they saved. Your own files stay as they are. You can undo this for 7 days." : {
+      "comment" : "Stop sharing confirmation body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d Personen verlieren sofort den Zugriff. Tenshu entfernt seine Kopie von ihren Geräten, sobald ihre Apps das nächste Mal eine Verbindung herstellen, aber gespeicherte Dateien können sie behalten haben. Deine eigenen Dateien bleiben, wie sie sind. Du kannst das 7 Tage lang rückgängig machen."
+          }
+        }
+      }
+    },
+    "%lld albums" : {
+      "comment" : "Backup scope summary: albums picked",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Alben"
+          }
+        }
+      }
+    },
+    "%lld albums selected." : {
+      "comment" : "Album picker footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Alben ausgewählt."
+          }
+        }
+      }
+    },
+    "%lld documents aren't stored on this device, so their words can't be searched." : {
+      "comment" : "Documents only on other devices",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dokumente sind nicht auf diesem Gerät gespeichert, daher sind ihre Wörter nicht durchsuchbar."
+          }
+        }
+      }
+    },
+    "%lld documents can be searched." : {
+      "comment" : "Document index status: n documents",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dokumente sind durchsuchbar."
+          }
+        }
+      }
+    },
+    "%lld documents can't be read on this device." : {
+      "comment" : "Documents that cannot be read here",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dokumente können auf diesem Gerät nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "%lld items" : {
+      "comment" : "Folder row: child count (subfolders included)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Elemente"
+          }
+        }
+      }
+    },
+    "%lld of %lld documents" : {
+      "comment" : "Document index status: progress",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld Dokumenten"
+          }
+        }
+      }
+    },
+    "%lld photos" : {
+      "comment" : "Album row: photo count",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Fotos"
+          }
+        }
+      }
+    },
+    "1 album" : {
+      "comment" : "Backup scope summary: one album picked",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Album"
+          }
+        }
+      }
+    },
+    "1 album selected." : {
+      "comment" : "Album picker footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Album ausgewählt."
+          }
+        }
+      }
+    },
+    "1 document can be searched." : {
+      "comment" : "Document index status: one document",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Dokument ist durchsuchbar."
+          }
+        }
+      }
+    },
+    "1 document can't be read on this device." : {
+      "comment" : "One document cannot be read here",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Dokument kann auf diesem Gerät nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "1 document isn't stored on this device, so its words can't be searched." : {
+      "comment" : "One document is only on other devices",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Dokument ist nicht auf diesem Gerät gespeichert, daher sind seine Wörter nicht durchsuchbar."
+          }
+        }
+      }
+    },
+    "1 item" : {
+      "comment" : "Folder row: child count of one (subfolders included)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Element"
+          }
+        }
+      }
+    },
+    "1 photo" : {
+      "comment" : "Album row: photo count of one",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Foto"
+          }
+        }
+      }
+    },
+    ": couldn't check whether they're already backed up, will retry" : {
+      "comment" : "Backup status cause suffix",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ": Ob sie bereits gesichert sind, ließ sich nicht prüfen. Neuer Versuch folgt."
+          }
+        }
+      }
+    },
+    "A file named “%@” already exists. Keep both or cancel." : {
+      "comment" : "Upload conflict alert message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Datei namens „%@“ existiert bereits. Behalte beide oder brich ab."
+          }
+        }
+      }
+    },
+    "A file shared with you: %@" : {
+      "comment" : "Share-sheet subject; %@ = file name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Datei wurde mit dir geteilt: %@"
+          }
+        }
+      }
+    },
+    "Accept" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annehmen"
+          }
+        }
+      }
+    },
+    "Accept a Folder" : {
+      "comment" : "Sheet title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner annehmen"
+          }
+        }
+      }
+    },
+    "Accept from a contact" : {
+      "comment" : "Action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von einem Kontakt annehmen"
+          }
+        }
+      }
+    },
+    "Actions for %@" : {
+      "comment" : "Accessibility label; %@ = file name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktionen für %@"
+          }
+        }
+      }
+    },
+    "Activity" : {
+      "comment" : "Section header / screen title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktivität"
+          }
+        }
+      }
+    },
+    "Add %@ to your Files?" : {
+      "comment" : "Title: after accepting a shared folder, offer to add it to the Files tab; %@ = folder name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ zu deinen Dateien hinzufügen?"
+          }
+        }
+      }
+    },
+    "Add this shared folder to your Files?" : {
+      "comment" : "Title: offer to add a shared folder whose name has not synced in yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen freigegebenen Ordner zu deinen Dateien hinzufügen?"
+          }
+        }
+      }
+    },
+    "Add to Files" : {
+      "comment" : "Button: put a folder shared with you in the Files tab",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu meinen Dateien hinzufügen"
+          }
+        }
+      }
+    },
+    "Adding to Files…" : {
+      "comment" : "Status while a shared folder is being added to Files",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird hinzugefügt…"
+          }
+        }
+      }
+    },
+    "After an undo, the folder is shared with nobody. Invite people again to give them access." : {
+      "comment" : "Undo note",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danach ist der Ordner mit niemandem geteilt. Lade Personen erneut ein, um ihnen Zugriff zu geben."
+          }
+        }
+      }
+    },
+    "Albums" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alben"
+          }
+        }
+      }
+    },
+    "Albums are created in the Photos app. Make one there and it will show up here." : {
+      "comment" : "Album picker empty state body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alben werden in der Fotos-App erstellt. Leg dort eines an, dann erscheint es hier."
+          }
+        }
+      }
+    },
+    "All Photos" : {
+      "comment" : "Backup scope summary",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Fotos"
+          }
+        }
+      }
+    },
+    "Allowed here, but this device uses that text only while Index on this device is on." : {
+      "comment" : "Scans and images allowed here while this device does not index documents",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier erlaubt, aber dieses Gerät nutzt diesen Text nur, solange „Auf diesem Gerät indexieren“ an ist."
+          }
+        }
+      }
+    },
+    "Already in this folder." : {
+      "comment" : "Move picker: why Move Here is disabled",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereits in diesem Ordner."
+          }
+        }
+      }
+    },
+    "An invitation to connect on Tenshu" : {
+      "comment" : "Share-sheet subject sent to the invitee",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Einladung, dich mit mir auf Tenshu zu verbinden"
+          }
+        }
+      }
+    },
+    "Anyone with this link can view" : {
+      "comment" : "Section header on the share-link sheet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Person mit diesem Link kann die Datei ansehen"
+          }
+        }
+      }
+    },
+    "App" : {
+      "comment" : "Label: tab in dev harness; 'App' row in Control's About section",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
+        }
+      }
+    },
+    "Applies when you back up selected albums. With All Photos, a new album is already included." : {
+      "comment" : "Footer under the new-album prompt switch",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gilt, wenn du ausgewählte Alben sicherst. Bei „Alle Fotos“ ist ein neues Album bereits enthalten."
+          }
+        }
+      }
+    },
+    "As far as this device knows, they haven't joined yet. Their invitation stops working. If they already joined, Tenshu removes its copy when their app next connects, but they may have kept files they saved." : {
+      "comment" : "Remove invited person confirmation",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soweit dieses Gerät weiß, ist diese Person noch nicht beigetreten. Ihre Einladung funktioniert dann nicht mehr. Falls sie schon beigetreten ist, entfernt Tenshu seine Kopie, sobald ihre App das nächste Mal eine Verbindung herstellt, aber gespeicherte Dateien kann sie behalten haben."
+          }
+        }
+      }
+    },
+    "Ascending" : {
+      "comment" : "Sort direction",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufsteigend"
+          }
+        }
+      }
+    },
+    "Ask about new albums" : {
+      "comment" : "Toggle label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei neuen Alben fragen"
+          }
+        }
+      }
+    },
+    "Automatically back up your photos and videos to Drive, end-to-end encrypted. iOS backs up in the background when it can. Open Drive to catch up." : {
+      "comment" : "Photo Backup footer while backup is off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichere deine Fotos und Videos automatisch in Drive, Ende-zu-Ende-verschlüsselt. iOS sichert im Hintergrund, wenn es kann. Öffne Drive, um aufzuholen."
+          }
+        }
+      }
+    },
+    "Back up" : {
+      "comment" : "Notification action: back up new album",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern"
+          }
+        }
+      }
+    },
+    "Back up my Photos" : {
+      "comment" : "Toggle label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Fotos sichern"
+          }
+        }
+      }
+    },
+    "Back up now" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt sichern"
+          }
+        }
+      }
+    },
+    "Back up “%@”?" : {
+      "comment" : "New-album notification title; %@ = album name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ sichern?"
+          }
+        }
+      }
+    },
+    "Backed up %lld photos" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Fotos gesichert"
+          }
+        }
+      }
+    },
+    "Backed up %lld, %lld failed" : {
+      "comment" : "Backup status; %1$lld = uploaded, %2$lld = failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld gesichert, %2$lld fehlgeschlagen"
+          }
+        }
+      }
+    },
+    "Backed up 1 photo" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Foto gesichert"
+          }
+        }
+      }
+    },
+    "Backing up %lld of %lld…" : {
+      "comment" : "Backup status; %1$lld = file in hand, %2$lld = total",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gesichert: %1$lld von %2$lld…"
+          }
+        }
+      }
+    },
+    "Backing up your photo library." : {
+      "comment" : "Photo Backup footer before the first status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fotomediathek wird gesichert."
+          }
+        }
+      }
+    },
+    "Cache size limit" : {
+      "comment" : "Picker",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache-Größenlimit"
+          }
+        }
+      }
+    },
+    "Can't reach Tenshu Control — %@ is showing what it already has." : {
+      "comment" : "Not-connected banner; %@ = app name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control ist nicht erreichbar – %@ zeigt, was bereits vorhanden ist."
+          }
+        }
+      }
+    },
+    "Can't read scans and images itself. Lets it find them by the text other devices read." : {
+      "comment" : "Scans and images off on a device that cannot read them itself",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kann Scans und Bilder nicht selbst lesen. Damit findet es sie anhand des Texts, den andere Geräte gelesen haben."
+          }
+        }
+      }
+    },
+    "Can't read this device's document index right now." : {
+      "comment" : "Document index status: the index cannot be read",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Dokumentindex dieses Geräts kann gerade nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        }
+      }
+    },
+    "Choose File" : {
+      "comment" : "Upload menu item",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei auswählen"
+          }
+        }
+      }
+    },
+    "Choose Photo" : {
+      "comment" : "Upload menu item",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto auswählen"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        }
+      }
+    },
+    "Connect" : {
+      "comment" : "Title and button of the contact connect sheet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinden"
+          }
+        }
+      }
+    },
+    "Connected through Control" : {
+      "comment" : "Settings: connection status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über Control verbunden"
+          }
+        }
+      }
+    },
+    "Connection" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung"
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "comment" : "Share link / invite sheet button after the link was copied",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiert"
+          }
+        }
+      }
+    },
+    "Copy ID" : {
+      "comment" : "Action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID kopieren"
+          }
+        }
+      }
+    },
+    "Copy Link" : {
+      "comment" : "Share link / invite sheet button: copy the link to the clipboard",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link kopieren"
+          }
+        }
+      }
+    },
+    "Copyright 2022 The Noto Project Authors" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copyright 2022 The Noto Project Authors"
+          }
+        }
+      }
+    },
+    "Couldn't change your Files: %@" : {
+      "comment" : "Error: adding, moving or removing a shared folder in Files failed; %@ = reason",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Dateien konnten nicht geändert werden: %@"
+          }
+        }
+      }
+    },
+    "Couldn't leave the folder: %@" : {
+      "comment" : "Error after leaving failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner konnte nicht verlassen werden: %@"
+          }
+        }
+      }
+    },
+    "Couldn't load this shared folder" : {
+      "comment" : "Shared folder failed to load",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser freigegebene Ordner konnte nicht geladen werden"
+          }
+        }
+      }
+    },
+    "Couldn't move everything back." : {
+      "comment" : "Undo of a move could not put every item back",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht alles konnte zurückverschoben werden."
+          }
+        }
+      }
+    },
+    "Couldn't open this file" : {
+      "comment" : "Shared file could not be handed to another app",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei konnte nicht geöffnet werden"
+          }
+        }
+      }
+    },
+    "Couldn't save this file" : {
+      "comment" : "Shared file save failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei konnte nicht gespeichert werden"
+          }
+        }
+      }
+    },
+    "Couldn't stop sharing: %@" : {
+      "comment" : "Error after stop sharing failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen konnte nicht beendet werden: %@"
+          }
+        }
+      }
+    },
+    "Create" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erstellen"
+          }
+        }
+      }
+    },
+    "Creates a one-time link. Share it in person or send it — it works only until you connect." : {
+      "comment" : "Invite sheet footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erstellt einen Einmal-Link. Zeig ihn persönlich oder schick ihn – er funktioniert nur, bis ihr verbunden seid."
+          }
+        }
+      }
+    },
+    "Data and fonts" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daten und Schriften"
+          }
+        }
+      }
+    },
+    "Date Created" : {
+      "comment" : "Sort key",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erstellungsdatum"
+          }
+        }
+      }
+    },
+    "Date Modified" : {
+      "comment" : "Sort key",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Änderungsdatum"
+          }
+        }
+      }
+    },
+    "Decline" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ablehnen"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "comment" : "Action / button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
+          }
+        }
+      }
+    },
+    "Delete “%@”?" : {
+      "comment" : "Delete confirmation alert title; %@ = file name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ löschen?"
+          }
+        }
+      }
+    },
+    "Descending" : {
+      "comment" : "Sort direction",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absteigend"
+          }
+        }
+      }
+    },
+    "Details" : {
+      "comment" : "Section header in file details",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details"
+          }
+        }
+      }
+    },
+    "Documents that mention this" : {
+      "comment" : "Search results: documents whose text contains the query",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokumente, in denen das vorkommt"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        }
+      }
+    },
+    "Downloaded separately; each model shows its licence under Settings → Models" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werden separat geladen; jedes Modell zeigt seine Lizenz unter Einstellungen → Modelle"
+          }
+        }
+      }
+    },
+    "Drive can only see selected photos" : {
+      "comment" : "Limited photo access notice: title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drive sieht nur ausgewählte Fotos"
+          }
+        }
+      }
+    },
+    "Drive can only see the photos you selected, so it cannot see your albums. Give Drive access to all photos to choose albums." : {
+      "comment" : "Album picker empty state body, limited photo access",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drive sieht nur die Fotos, die du ausgewählt hast, und deshalb deine Alben nicht. Gib Drive Zugriff auf alle Fotos, um Alben auszuwählen."
+          }
+        }
+      }
+    },
+    "Drive cannot see your photos" : {
+      "comment" : "No photo access notice: title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drive kann deine Fotos nicht sehen"
+          }
+        }
+      }
+    },
+    "Drive keeps your files end-to-end encrypted through Tenshu Control. To disconnect, open Control." : {
+      "comment" : "Settings footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drive hält deine Dateien über Tenshu Control Ende-zu-Ende-verschlüsselt. Um die Verbindung zu trennen, öffne Control."
+          }
+        }
+      }
+    },
+    "Every device deletes its document index. Your documents stay in Drive." : {
+      "comment" : "What switching document search off does",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Gerät löscht seinen Dokumentindex. Deine Dokumente bleiben in Drive."
+          }
+        }
+      }
+    },
+    "Everything in your library, including new photos as you take them." : {
+      "comment" : "Backup scope: All Photos subtitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles in deiner Fotomediathek, auch neue Fotos, sobald du sie aufnimmst."
+          }
+        }
+      }
+    },
+    "File already exists" : {
+      "comment" : "Alert title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei existiert bereits"
+          }
+        }
+      }
+    },
+    "Files" : {
+      "comment" : "Tab title and root folder title (as Android navigation_files)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien"
+          }
+        }
+      }
+    },
+    "Files kept offline" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline verfügbare Dateien"
+          }
+        }
+      }
+    },
+    "Files you add to this folder later are shared too. Changes and deletes reach everyone with access." : {
+      "comment" : "Manage access: the live-folder notice (T-SR-05)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien, die du diesem Ordner später hinzufügst, werden ebenfalls geteilt. Änderungen und Löschungen erreichen alle mit Zugriff."
+          }
+        }
+      }
+    },
+    "Files you keep offline don't count towards this. When the cache goes over the limit, Tenshu removes the files you opened longest ago — they stay in your account and download again when you open them." : {
+      "comment" : "Cache footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline verfügbare Dateien zählen hier nicht mit. Überschreitet der Cache das Limit, entfernt Tenshu die Dateien, die du am längsten nicht geöffnet hast – sie bleiben in deinem Konto und werden beim Öffnen erneut heruntergeladen."
+          }
+        }
+      }
+    },
+    "Find files in Drive by the words in them: text files and PDFs. Each device you allow reads the documents stored on it and keeps the index there; the index never leaves that device. Amounts found in documents sync to your devices, so Mia can add them up. Nothing is downloaded. Turning this off deletes the index." : {
+      "comment" : "What searching inside documents does and costs",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finde Dateien in Drive anhand der Wörter darin: Textdateien und PDFs. Jedes Gerät, das du zulässt, liest die darauf gespeicherten Dokumente und behält den Index dort; der Index verlässt dieses Gerät nie. In Dokumenten gefundene Beträge werden mit deinen Geräten synchronisiert, damit Mia sie zusammenrechnen kann. Es wird nichts heruntergeladen. Beim Ausschalten wird der Index gelöscht."
+          }
+        }
+      }
+    },
+    "Find scanned PDFs and images, such as photographed receipts and screenshots, by their words in Drive and Mia. This device can't read them itself: it finds the text your other devices read from them. Nothing is downloaded. Turning this off deletes that text from this device's index." : {
+      "comment" : "What the scans and images switch does on a device that cannot read them itself",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finde gescannte PDFs und Bilder, etwa fotografierte Belege und Screenshots, in Drive und Mia anhand ihrer Wörter. Dieses Gerät kann sie nicht selbst lesen: Es findet den Text, den deine anderen Geräte aus ihnen gelesen haben. Es wird nichts heruntergeladen. Wenn du das ausschaltest, wird dieser Text aus dem Index dieses Geräts gelöscht."
+          }
+        }
+      }
+    },
+    "Folder name" : {
+      "comment" : "Text field placeholder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordnername"
+          }
+        }
+      }
+    },
+    "Generate Invite" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladung erstellen"
+          }
+        }
+      }
+    },
+    "Generate Link" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link erstellen"
+          }
+        }
+      }
+    },
+    "Get Tenshu Control" : {
+      "comment" : "Button: opens Control's App Store page",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control laden"
+          }
+        }
+      }
+    },
+    "Grant Access" : {
+      "comment" : "Sheet title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriff gewähren"
+          }
+        }
+      }
+    },
+    "Grant access to a contact" : {
+      "comment" : "Action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einem Kontakt Zugriff gewähren"
+          }
+        }
+      }
+    },
+    "Grant access to someone you've already connected with, or invite someone new with a link or QR code." : {
+      "comment" : "Manage access footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gewähre jemandem Zugriff, mit dem du schon verbunden bist, oder lade eine neue Person per Link oder QR-Code ein."
+          }
+        }
+      }
+    },
+    "Icons" : {
+      "comment" : "View mode: grid",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symbole"
+          }
+        }
+      }
+    },
+    "Index" : {
+      "comment" : "Section header: the document index",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Index"
+          }
+        }
+      }
+    },
+    "Index now" : {
+      "comment" : "Starts a document pass now",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt indexieren"
+          }
+        }
+      }
+    },
+    "Index on this device" : {
+      "comment" : "This device's own switch for document search",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät indexieren"
+          }
+        }
+      }
+    },
+    "Indexing documents didn't start. Try again." : {
+      "comment" : "Index now failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Indexierung der Dokumente wurde nicht gestartet. Versuche es noch einmal."
+          }
+        }
+      }
+    },
+    "Indexing is paused on this device." : {
+      "comment" : "Index now refused: paused",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Indexierung ist auf diesem Gerät pausiert."
+          }
+        }
+      }
+    },
+    "Invite" : {
+      "comment" : "Sheet title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladen"
+          }
+        }
+      }
+    },
+    "Invite QR code" : {
+      "comment" : "Accessibility label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-Code der Einladung"
+          }
+        }
+      }
+    },
+    "Invite someone new" : {
+      "comment" : "Action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Person einladen"
+          }
+        }
+      }
+    },
+    "Invites" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladungen"
+          }
+        }
+      }
+    },
+    "It will appear in your files on all your devices, read-only. You can also add it later from Shared with me." : {
+      "comment" : "Body: the add-to-Files offer after accepting a shared folder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er erscheint schreibgeschützt bei deinen Dateien auf allen deinen Geräten. Du kannst ihn auch später unter „Für mich freigegeben“ hinzufügen."
+          }
+        }
+      }
+    },
+    "It will be removed from your devices. You'd need a new invitation to get it back." : {
+      "comment" : "Leave confirmation body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner wird von deinen Geräten entfernt. Um ihn zurückzubekommen, bräuchtest du eine neue Einladung."
+          }
+        }
+      }
+    },
+    "Keep both" : {
+      "comment" : "Button in name-conflict alert",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beide behalten"
+          }
+        }
+      }
+    },
+    "Keep files offline by default" : {
+      "comment" : "Toggle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien standardmäßig offline verfügbar halten"
+          }
+        }
+      }
+    },
+    "Leave" : {
+      "comment" : "Button: leave a folder shared with you",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verlassen"
+          }
+        }
+      }
+    },
+    "Leave %@?" : {
+      "comment" : "Title: confirm leaving a shared folder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verlassen?"
+          }
+        }
+      }
+    },
+    "Leave this folder?" : {
+      "comment" : "Title: confirm leaving a shared folder with no name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Ordner verlassen?"
+          }
+        }
+      }
+    },
+    "Libraries" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bibliotheken"
+          }
+        }
+      }
+    },
+    "Link to an existing contact" : {
+      "comment" : "Disclosure group",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit bestehendem Kontakt verknüpfen"
+          }
+        }
+      }
+    },
+    "Links" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links"
+          }
+        }
+      }
+    },
+    "List" : {
+      "comment" : "View mode: list",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste"
+          }
+        }
+      }
+    },
+    "Loading albums…" : {
+      "comment" : "Backup scope: progress",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alben werden geladen…"
+          }
+        }
+      }
+    },
+    "Loading…" : {
+      "comment" : "Progress",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird geladen…"
+          }
+        }
+      }
+    },
+    "Looking for documents…" : {
+      "comment" : "Document index status: the pass is walking the library",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche nach Dokumenten…"
+          }
+        }
+      }
+    },
+    "Manage Access" : {
+      "comment" : "File action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriff verwalten"
+          }
+        }
+      }
+    },
+    "Manage storage" : {
+      "comment" : "Storage banner button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher verwalten"
+          }
+        }
+      }
+    },
+    "Map data © OpenStreetMap contributors" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kartendaten © OpenStreetMap-Mitwirkende"
+          }
+        }
+      }
+    },
+    "Move" : {
+      "comment" : "Action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verschieben"
+          }
+        }
+      }
+    },
+    "Move Here" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hierher verschieben"
+          }
+        }
+      }
+    },
+    "Moved %lld items to %@" : {
+      "comment" : "Move feedback: how many items went where",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Elemente nach %@ verschoben"
+          }
+        }
+      }
+    },
+    "Moved to %@" : {
+      "comment" : "Move feedback: where the item went",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach %@ verschoben"
+          }
+        }
+      }
+    },
+    "My Shares" : {
+      "comment" : "Segment",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Freigaben"
+          }
+        }
+      }
+    },
+    "My files" : {
+      "comment" : "The root folder's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Dateien"
+          }
+        }
+      }
+    },
+    "Name" : {
+      "comment" : "Sort key / name text field",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
+    "Name this contact" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt benennen"
+          }
+        }
+      }
+    },
+    "New Folder" : {
+      "comment" : "Title / menu item",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Ordner"
+          }
+        }
+      }
+    },
+    "New contact" : {
+      "comment" : "Fallback for a person with no name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Kontakt"
+          }
+        }
+      }
+    },
+    "No albums selected, so nothing is being backed up." : {
+      "comment" : "Album picker footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Alben ausgewählt, daher wird nichts gesichert."
+          }
+        }
+      }
+    },
+    "No albums visible" : {
+      "comment" : "Album picker empty state, limited photo access",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Alben sichtbar"
+          }
+        }
+      }
+    },
+    "No albums yet" : {
+      "comment" : "Album picker empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Alben"
+          }
+        }
+      }
+    },
+    "No connected contacts to grant yet." : {
+      "comment" : "Empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine verbundenen Kontakte, denen du Zugriff gewähren kannst."
+          }
+        }
+      }
+    },
+    "No connected contacts yet." : {
+      "comment" : "Empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine verbundenen Kontakte."
+          }
+        }
+      }
+    },
+    "No documents can be searched: this device found none it can read." : {
+      "comment" : "Document index status: nothing readable",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Dokumente durchsuchbar: Dieses Gerät hat keine gefunden, die es lesen kann."
+          }
+        }
+      }
+    },
+    "No existing contacts yet." : {
+      "comment" : "Empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Kontakte vorhanden."
+          }
+        }
+      }
+    },
+    "No files matching “%@”" : {
+      "comment" : "Search empty state; %@ = query",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Dateien für „%@“"
+          }
+        }
+      }
+    },
+    "No files yet" : {
+      "comment" : "Empty folder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Dateien"
+          }
+        }
+      }
+    },
+    "No subfolders here" : {
+      "comment" : "Move picker empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Unterordner"
+          }
+        }
+      }
+    },
+    "No thanks" : {
+      "comment" : "Notification action: decline",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nein danke"
+          }
+        }
+      }
+    },
+    "Nobody has access yet. Your own files stay as they are. You can undo this for 7 days." : {
+      "comment" : "Stop sharing confirmation body when nobody has access",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch niemand hat Zugriff. Deine eigenen Dateien bleiben, wie sie sind. Du kannst das 7 Tage lang rückgängig machen."
+          }
+        }
+      }
+    },
+    "None" : {
+      "comment" : "Backup scope summary: per-album mode, no album picked",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine"
+          }
+        }
+      }
+    },
+    "Not indexed yet. Drive indexes while it's open." : {
+      "comment" : "Document index status: no complete pass yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht indexiert. Drive indexiert, während es geöffnet ist."
+          }
+        }
+      }
+    },
+    "Not now" : {
+      "comment" : "Button: decline adding a shared folder to Files for now",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht jetzt"
+          }
+        }
+      }
+    },
+    "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Nothing has been indexed on this device yet. Drive reads text files and PDFs while it's open." : {
+      "comment" : "Search: nothing indexed yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät wurde noch nichts indexiert. Drive liest Textdateien und PDFs, während es geöffnet ist."
+          }
+        }
+      }
+    },
+    "Nothing new to back up · %lld already in your Drive" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts Neues zu sichern · %lld bereits in deinem Drive"
+          }
+        }
+      }
+    },
+    "Nothing shared from %@ yet." : {
+      "comment" : "Caption; %@ = contact name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von %@ wurde noch nichts freigegeben."
+          }
+        }
+      }
+    },
+    "Nothing shared with you yet." : {
+      "comment" : "Empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nichts für dich freigegeben."
+          }
+        }
+      }
+    },
+    "Noto Sans (map labels)" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noto Sans (Kartenbeschriftungen)"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "comment" : "Backup status: backup is off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus"
+          }
+        }
+      }
+    },
+    "Offline" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline"
+          }
+        }
+      }
+    },
+    "Offline map tiles built from OpenStreetMap data with the Protomaps basemap schema" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline-Kartenkacheln aus OpenStreetMap-Daten, erstellt mit dem Protomaps-Basemap-Schema"
+          }
+        }
+      }
+    },
+    "Offline. Your changes are saved on this device and will sync when you reconnect." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline. Deine Änderungen sind auf diesem Gerät gespeichert und werden synchronisiert, sobald du wieder verbunden bist."
+          }
+        }
+      }
+    },
+    "Ok" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "On-device models" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelle auf dem Gerät"
+          }
+        }
+      }
+    },
+    "On. Drive indexes while it's open, not in the background, and not in Low Power Mode, while the device is too warm or while its battery is low." : {
+      "comment" : "This device indexes documents",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An. Drive indexiert, während es geöffnet ist, nicht im Hintergrund und nicht im Stromsparmodus, bei zu warmem Gerät oder niedrigem Akkustand."
+          }
+        }
+      }
+    },
+    "On. Finds scans and images by the text other devices read." : {
+      "comment" : "Scans and images on for a device that cannot read them itself",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein. Findet Scans und Bilder anhand des Texts, den andere Geräte gelesen haben."
+          }
+        }
+      }
+    },
+    "One person loses access now. Tenshu removes its copy from their devices when their apps next connect, but they may have kept files they saved. Your own files stay as they are. You can undo this for 7 days." : {
+      "comment" : "Stop sharing confirmation body, one person",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Person verliert sofort den Zugriff. Tenshu entfernt seine Kopie von ihren Geräten, sobald ihre Apps das nächste Mal eine Verbindung herstellen, aber gespeicherte Dateien kann sie behalten haben. Deine eigenen Dateien bleiben, wie sie sind. Du kannst das 7 Tage lang rückgängig machen."
+          }
+        }
+      }
+    },
+    "Only the albums you choose. Drive will ask you when a new album appears." : {
+      "comment" : "Backup scope: Selected albums subtitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur die Alben, die du auswählst. Drive fragt dich, wenn ein neues Album erscheint."
+          }
+        }
+      }
+    },
+    "Open Control" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control öffnen"
+          }
+        }
+      }
+    },
+    "Open Photos" : {
+      "comment" : "Button opening the Photos app",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos öffnen"
+          }
+        }
+      }
+    },
+    "Open Settings" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen öffnen"
+          }
+        }
+      }
+    },
+    "Open Tenshu Control" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control öffnen"
+          }
+        }
+      }
+    },
+    "Open in another app" : {
+      "comment" : "Button: hand a shared file to another app",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In anderer App öffnen"
+          }
+        }
+      }
+    },
+    "Open online" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Online öffnen"
+          }
+        }
+      }
+    },
+    "Open-source licences" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open-Source-Lizenzen"
+          }
+        }
+      }
+    },
+    "OpenStreetMap" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenStreetMap"
+          }
+        }
+      }
+    },
+    "Or paste your invite link" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oder füge deinen Einladungslink ein"
+          }
+        }
+      }
+    },
+    "Or send this link" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oder sende diesen Link"
+          }
+        }
+      }
+    },
+    "Order" : {
+      "comment" : "Picker title: sort direction",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reihenfolge"
+          }
+        }
+      }
+    },
+    "Owner" : {
+      "comment" : "Badge",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigentümer"
+          }
+        }
+      }
+    },
+    "Paused on this device. The pause stops photos and documents alike." : {
+      "comment" : "Document index status: paused",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät pausiert. Die Pause gilt für Fotos und Dokumente."
+          }
+        }
+      }
+    },
+    "Paused: no connection" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: keine Verbindung"
+          }
+        }
+      }
+    },
+    "Paused: storage full" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: Speicher voll"
+          }
+        }
+      }
+    },
+    "Paused: you stopped backup" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: Du hast die Sicherung gestoppt"
+          }
+        }
+      }
+    },
+    "Pending" : {
+      "comment" : "Section header / device status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausstehend"
+          }
+        }
+      }
+    },
+    "People with access" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personen mit Zugriff"
+          }
+        }
+      }
+    },
+    "Photo Backup" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotosicherung"
+          }
+        }
+      }
+    },
+    "Photo backup needs access to your photo library. Without it, nothing is backed up." : {
+      "comment" : "No photo access notice: body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Fotosicherung braucht Zugriff auf deine Fotomediathek. Ohne ihn wird nichts gesichert."
+          }
+        }
+      }
+    },
+    "Photon place lookup (komoot)" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photon-Ortssuche (komoot)"
+          }
+        }
+      }
+    },
+    "Photos to back up" : {
+      "comment" : "Screen title / settings row",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu sichernde Fotos"
+          }
+        }
+      }
+    },
+    "Place names, when online lookup is on, come from OpenStreetMap data via Photon, run by komoot" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ortsnamen stammen bei aktivierter Online-Suche aus OpenStreetMap-Daten über Photon, betrieben von komoot"
+          }
+        }
+      }
+    },
+    "Preferences" : {
+      "comment" : "Settings section header ('Preferences')",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optionen"
+          }
+        }
+      }
+    },
+    "Privacy policy" : {
+      "comment" : "Settings row that opens Tenshu's privacy policy in the browser (PrivacyPolicyLink, ios/ios-release/Sources/PrivacyPolicy.swift)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzerklärung"
+          }
+        }
+      }
+    },
+    "Protomaps basemap" : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protomaps-Basiskarte"
+          }
+        }
+      }
+    },
+    "Redeem Invite" : {
+      "comment" : "Sheet title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladung einlösen"
+          }
+        }
+      }
+    },
+    "Redeem invite" : {
+      "comment" : "Action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladung einlösen"
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen"
+          }
+        }
+      }
+    },
+    "Remove %@?" : {
+      "comment" : "Confirmation title; %@ = person's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ entfernen?"
+          }
+        }
+      }
+    },
+    "Remove from Files" : {
+      "comment" : "Button: take a shared folder out of Files; the share itself stays",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus meinen Dateien entfernen"
+          }
+        }
+      }
+    },
+    "Remove this person?" : {
+      "comment" : "Confirmation title when the person has no name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Person entfernen?"
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "comment" : "Action / sheet title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umbenennen"
+          }
+        }
+      }
+    },
+    "Resume indexing" : {
+      "comment" : "Ends the device's indexing pause",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indexierung fortsetzen"
+          }
+        }
+      }
+    },
+    "Revoke" : {
+      "comment" : "Button: revoke a link/share",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widerrufen"
+          }
+        }
+      }
+    },
+    "Save a copy" : {
+      "comment" : "Button: export a shared file",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopie speichern"
+          }
+        }
+      }
+    },
+    "Saved" : {
+      "comment" : "Confirmation after a shared file was saved",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gespeichert"
+          }
+        }
+      }
+    },
+    "Scan Invite QR" : {
+      "comment" : "Scanner title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladungs-QR scannen"
+          }
+        }
+      }
+    },
+    "Scan invite QR code" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-Code der Einladung scannen"
+          }
+        }
+      }
+    },
+    "Scan the QR they're showing you, or paste their invite link below." : {
+      "comment" : "Instructions",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanne den QR-Code, den dir die andere Person zeigt, oder füge unten ihren Einladungslink ein."
+          }
+        }
+      }
+    },
+    "Scan to connect" : {
+      "comment" : "Section header above invite QR",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Verbinden scannen"
+          }
+        }
+      }
+    },
+    "Search files" : {
+      "comment" : "Files search field placeholder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien durchsuchen"
+          }
+        }
+      }
+    },
+    "Search inside documents" : {
+      "comment" : "Settings row, screen title and switch",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Dokumenten suchen"
+          }
+        }
+      }
+    },
+    "Searching inside documents didn't work this time." : {
+      "comment" : "Search inside documents failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten hat dieses Mal nicht funktioniert."
+          }
+        }
+      }
+    },
+    "Searching inside documents is off for this device." : {
+      "comment" : "Index now refused: switched off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten ist auf diesem Gerät ausgeschaltet."
+          }
+        }
+      }
+    },
+    "Searching inside documents is off for this device. Turn it on in Drive's Settings, under Search inside documents." : {
+      "comment" : "Search: the document search is switched off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten ist auf diesem Gerät ausgeschaltet. Aktiviere sie in den Einstellungen von Drive unter „In Dokumenten suchen“."
+          }
+        }
+      }
+    },
+    "Searching inside documents isn't available on this device right now." : {
+      "comment" : "Search inside documents is refused for an unnamed reason",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche in Dokumenten ist auf diesem Gerät gerade nicht verfügbar."
+          }
+        }
+      }
+    },
+    "Security code" : {
+      "comment" : "Section header (SAS)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherheitscode"
+          }
+        }
+      }
+    },
+    "Selected albums" : {
+      "comment" : "Backup scope option",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgewählte Alben"
+          }
+        }
+      }
+    },
+    "Set Up Tenshu Control" : {
+      "comment" : "Onboarding title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control einrichten"
+          }
+        }
+      }
+    },
+    "Set up" : {
+      "comment" : "Banner button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einrichten"
+          }
+        }
+      }
+    },
+    "Set up Tenshu Control" : {
+      "comment" : "Accessibility label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control einrichten"
+          }
+        }
+      }
+    },
+    "Set up storage" : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher einrichten"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "comment" : "Screen title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen"
+          }
+        }
+      }
+    },
+    "Share" : {
+      "comment" : "OS share sheet button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen"
+          }
+        }
+      }
+    },
+    "Share %@" : {
+      "comment" : "Manage access title; %@ = the folder's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ freigeben"
+          }
+        }
+      }
+    },
+    "Share Link" : {
+      "comment" : "Sheet title / file action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link teilen"
+          }
+        }
+      }
+    },
+    "Shared" : {
+      "comment" : "Screen title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigegeben"
+          }
+        }
+      }
+    },
+    "Shared folder" : {
+      "comment" : "Fallback name of a shared folder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigegebener Ordner"
+          }
+        }
+      }
+    },
+    "Shared folders" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigegebene Ordner"
+          }
+        }
+      }
+    },
+    "Shared with Me" : {
+      "comment" : "Segment",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für mich freigegeben"
+          }
+        }
+      }
+    },
+    "Shared with me" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für mich freigegeben"
+          }
+        }
+      }
+    },
+    "Shared with this contact so they know who connected." : {
+      "comment" : "Footer under your name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird mit diesem Kontakt geteilt, damit er weiß, wer sich verbunden hat."
+          }
+        }
+      }
+    },
+    "Shared with you" : {
+      "comment" : "Subtitle of a folder someone shared with you, shown in Files",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für dich freigegeben"
+          }
+        }
+      }
+    },
+    "Shared with you. No longer available" : {
+      "comment" : "Subtitle of a folder shared with you, in Files, whose share is gone",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für dich freigegeben. Nicht mehr verfügbar"
+          }
+        }
+      }
+    },
+    "Shared with you. Opens once you create an account" : {
+      "comment" : "Subtitle of a folder shared with you, in Files, waiting for the user to create an account",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für dich freigegeben. Öffnet sich, sobald du ein Konto erstellst"
+          }
+        }
+      }
+    },
+    "Sharing stopped. You can undo this for a few days." : {
+      "comment" : "A stopped share whose end of hold is unknown",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen beendet. Du kannst das einige Tage lang rückgängig machen."
+          }
+        }
+      }
+    },
+    "Sharing stopped. You can undo until %@." : {
+      "comment" : "A stopped share, with the end of the hold",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen beendet. Rückgängig machen bis %@."
+          }
+        }
+      }
+    },
+    "Show in Files" : {
+      "comment" : "Button: open the Files folder a shared folder was put in",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Dateien zeigen"
+          }
+        }
+      }
+    },
+    "Showing the beginning of this file. Open it in another app to see all of it." : {
+      "comment" : "Your own text file preview is cut",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier siehst du den Anfang der Datei. Öffne sie in einer anderen App, um alles zu sehen."
+          }
+        }
+      }
+    },
+    "Showing the beginning of this file. Save a copy to see all of it." : {
+      "comment" : "Shared text file preview is cut",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier siehst du den Anfang der Datei. Speichere eine Kopie, um alles zu sehen."
+          }
+        }
+      }
+    },
+    "Size" : {
+      "comment" : "Sort key",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Größe"
+          }
+        }
+      }
+    },
+    "Someone redeemed your invite" : {
+      "comment" : "Banner title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand hat deine Einladung eingelöst"
+          }
+        }
+      }
+    },
+    "Sort By" : {
+      "comment" : "Picker title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sortieren nach"
+          }
+        }
+      }
+    },
+    "Still allowed here. If it's turned back on from another device, this one finds them again." : {
+      "comment" : "This device's answer for scans and images while the feature is off everywhere",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier weiterhin erlaubt. Wird es auf einem anderen Gerät wieder eingeschaltet, findet dieses Gerät sie wieder."
+          }
+        }
+      }
+    },
+    "Still allowed here. If it's turned back on from another device, this one starts indexing again." : {
+      "comment" : "This device still allows document search while it is off for the realm",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier weiterhin erlaubt. Wird es auf einem anderen Gerät wieder eingeschaltet, indexiert dieses Gerät wieder."
+          }
+        }
+      }
+    },
+    "Stop sharing" : {
+      "comment" : "Button: end a share for everyone",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen beenden"
+          }
+        }
+      }
+    },
+    "Stop sharing %@?" : {
+      "comment" : "Title: confirm stop sharing",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen von %@ beenden?"
+          }
+        }
+      }
+    },
+    "Stop sharing this folder?" : {
+      "comment" : "Title: confirm stop sharing, no name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen dieses Ordners beenden?"
+          }
+        }
+      }
+    },
+    "Storage" : {
+      "comment" : "Section header / screen title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher"
+          }
+        }
+      }
+    },
+    "Storage full. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage full: %@ of %@ used. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner); %1$@ = used, %2$@ = limit",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher voll: %1$@ von %2$@ belegt. Deine Daten bleiben auf diesem Gerät und nichts wird gelöscht, aber sie können erst synchronisiert werden, wenn du Platz schaffst oder deinen Speicher erweiterst."
+          }
+        }
+      }
+    },
+    "Storage needs attention on this device. Your changes are saved here but can't sync yet. Open Control to sync on this device." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicher auf diesem Gerät braucht deine Aufmerksamkeit. Deine Änderungen sind hier gespeichert, können aber noch nicht synchronisiert werden. Öffne Control, um auf diesem Gerät zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Sync Preferences" : {
+      "comment" : "Settings row / screen title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync-Einstellungen"
+          }
+        }
+      }
+    },
+    "Syncing with your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird mit deinen anderen Geräten synchronisiert"
+          }
+        }
+      }
+    },
+    "Syncing…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird synchronisiert…"
+          }
+        }
+      }
+    },
+    "Tap to confirm and connect" : {
+      "comment" : "Banner subtitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe zum Bestätigen und Verbinden"
+          }
+        }
+      }
+    },
+    "Tenshu Control isn’t installed on this iPhone yet." : {
+      "comment" : "Onboarding notice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control ist auf diesem iPhone noch nicht installiert."
+          }
+        }
+      }
+    },
+    "Tenshu Control isn’t on the App Store yet. Install it from TestFlight or Xcode to continue." : {
+      "comment" : "Onboarding notice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control ist noch nicht im App Store. Installiere es über TestFlight oder Xcode, um fortzufahren."
+          }
+        }
+      }
+    },
+    "Tenshu is locked. Unlock Control to sync with your other devices." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu ist gesperrt. Entsperre Control, um mit deinen anderen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
+    "The full licence text is available online." : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der vollständige Lizenztext ist online verfügbar."
+          }
+        }
+      }
+    },
+    "The switch couldn't be saved. Try again." : {
+      "comment" : "A consent switch could not be written",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einstellung konnte nicht gespeichert werden. Versuche es noch einmal."
+          }
+        }
+      }
+    },
+    "Their name" : {
+      "comment" : "Text field placeholder: contact's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name der Person"
+          }
+        }
+      }
+    },
+    "Their security fingerprint" : {
+      "comment" : "Label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherheits-Fingerabdruck der anderen Person"
+          }
+        }
+      }
+    },
+    "There's no preview for this file type. You can open it in another app." : {
+      "comment" : "Your own file with no in-app preview",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für diesen Dateityp gibt es keine Vorschau. Du kannst die Datei in einer anderen App öffnen."
+          }
+        }
+      }
+    },
+    "There's no preview for this file type. You can save a copy or open it in another app." : {
+      "comment" : "Shared file with no in-app viewer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für diesen Dateityp gibt es keine Vorschau. Du kannst eine Kopie speichern oder die Datei in einer anderen App öffnen."
+          }
+        }
+      }
+    },
+    "There's no preview for this file type. You can save a copy." : {
+      "comment" : "Shared file of a type that is not opened in other apps",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für diesen Dateityp gibt es keine Vorschau. Du kannst eine Kopie speichern."
+          }
+        }
+      }
+    },
+    "They chose this name themselves — confirm it's really them before connecting." : {
+      "comment" : "Contact prompt: self-asserted name warning",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Namen hat die Person selbst gewählt – prüfe, ob sie es wirklich ist, bevor du dich verbindest."
+          }
+        }
+      }
+    },
+    "They won't be able to get anything more from this folder. Tenshu removes its copy when their app next connects, but they may have kept files they saved." : {
+      "comment" : "Remove member confirmation. Must not promise their copies are deleted.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Person kann dann nichts mehr aus diesem Ordner abrufen. Tenshu entfernt seine Kopie, sobald ihre App das nächste Mal eine Verbindung herstellt, aber gespeicherte Dateien kann sie behalten haben."
+          }
+        }
+      }
+    },
+    "This device isn't ready to index right now. It may be in Low Power Mode, too warm or low on battery." : {
+      "comment" : "Index now refused: the phone is not ready",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät kann gerade nicht indexieren. Möglicherweise ist der Stromsparmodus an, das Gerät zu warm oder der Akku fast leer."
+          }
+        }
+      }
+    },
+    "This device's own answer can be saved once it has finished joining your devices." : {
+      "comment" : "The device has no id yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einstellung dieses Geräts kann gespeichert werden, sobald es fertig zu deinen Geräten hinzugefügt wurde."
+          }
+        }
+      }
+    },
+    "This PDF can't be opened." : {
+      "comment" : "Shared PDF failed to open",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses PDF kann nicht geöffnet werden."
+          }
+        }
+      }
+    },
+    "This album has %d photos that aren't backed up." : {
+      "comment" : "New-album notification body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Album enthält %d Fotos, die nicht gesichert sind."
+          }
+        }
+      }
+    },
+    "This app is built on open-source software and open data. Each component is listed with its licence; select a library to read its licence text." : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese App baut auf Open-Source-Software und offenen Daten auf. Jede Komponente ist mit ihrer Lizenz aufgeführt; wähle eine Bibliothek, um ihren Lizenztext zu lesen."
+          }
+        }
+      }
+    },
+    "This build does not include its licence list." : {
+      "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Build enthält keine Lizenzliste."
+          }
+        }
+      }
+    },
+    "This device is still connecting to Tenshu Control. Backup choices are stored per device, so they cannot be saved yet." : {
+      "comment" : "Backup scope: identity not resolved yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät verbindet sich noch mit Tenshu Control. Sicherungseinstellungen gelten pro Gerät und können daher noch nicht gespeichert werden."
+          }
+        }
+      }
+    },
+    "This device isn't connected to your account any more, so nothing syncs here. Your data on it is safe. Open Control and add this device again from one of your other devices. Don't use Forget this device first, or anything still waiting to upload would be lost." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist nicht mehr mit deinem Konto verbunden, daher wird hier nichts synchronisiert. Deine Daten darauf sind sicher. Öffne Control und füge dieses Gerät von einem deiner anderen Geräte aus erneut hinzu. Verwende nicht zuerst „Dieses Gerät vergessen“, sonst ginge alles verloren, was noch auf den Upload wartet."
+          }
+        }
+      }
+    },
+    "This file can't be opened right now. Check your connection and try again." : {
+      "comment" : "Shared file unavailable",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei kann gerade nicht geöffnet werden. Prüfe deine Verbindung und versuche es noch einmal."
+          }
+        }
+      }
+    },
+    "This folder holds your camera backup. Photos backed up later are shared too." : {
+      "comment" : "Manage access: the folder holds the camera backup",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner enthält deine Kamera-Sicherung. Später gesicherte Fotos werden ebenfalls geteilt."
+          }
+        }
+      }
+    },
+    "This folder is empty" : {
+      "comment" : "Shared folder with no files",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist leer"
+          }
+        }
+      }
+    },
+    "This folder is no longer shared with you. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected." : {
+      "comment" : "The owner stopped sharing a folder whose name never synced.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner wird nicht mehr mit dir geteilt. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen."
+          }
+        }
+      }
+    },
+    "This image can't be shown." : {
+      "comment" : "Shared image failed to decode",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Bild kann nicht angezeigt werden."
+          }
+        }
+      }
+    },
+    "This image is too large to show here. You can save a copy or open it in another app." : {
+      "comment" : "Shared image over the preview limit",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Bild ist zu groß für die Anzeige hier. Du kannst eine Kopie speichern oder es in einer anderen App öffnen."
+          }
+        }
+      }
+    },
+    "This matches the code on their screen" : {
+      "comment" : "Toggle confirming SAS match",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stimmt mit dem Code auf dem Bildschirm der anderen Person überein"
+          }
+        }
+      }
+    },
+    "Turn off" : {
+      "comment" : "Confirms switching a feature off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausschalten"
+          }
+        }
+      }
+    },
+    "Turn off searching inside documents?" : {
+      "comment" : "Confirmation before switching document search off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche in Dokumenten ausschalten?"
+          }
+        }
+      }
+    },
+    "Undo" : {
+      "comment" : "Button: undo stop sharing",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgängig"
+          }
+        }
+      }
+    },
+    "Undo is waiting for a connection." : {
+      "comment" : "An undo queued offline",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Rückgängigmachen wartet auf eine Verbindung."
+          }
+        }
+      }
+    },
+    "Upload failed" : {
+      "comment" : "Alert title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload fehlgeschlagen"
+          }
+        }
+      }
+    },
+    "Uploading %lld of %lld" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld werden hochgeladen"
+          }
+        }
+      }
+    },
+    "Uploading to your other devices" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird auf deine anderen Geräte hochgeladen"
+          }
+        }
+      }
+    },
+    "Uploading…" : {
+      "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird hochgeladen…"
+          }
+        }
+      }
+    },
+    "Use on this device" : {
+      "comment" : "This device's own switch for finding scans and images by the text other devices read",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät nutzen"
+          }
+        }
+      }
+    },
+    "Uses this device's battery and storage to index documents here." : {
+      "comment" : "What this device's switch costs",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutzt Akku und Speicher dieses Geräts, um Dokumente hier zu indexieren."
+          }
+        }
+      }
+    },
+    "View" : {
+      "comment" : "Picker title in view options menu",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansicht"
+          }
+        }
+      }
+    },
+    "View options" : {
+      "comment" : "Accessibility label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansichtsoptionen"
+          }
+        }
+      }
+    },
+    "Waiting for Wi-Fi" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf WLAN"
+          }
+        }
+      }
+    },
+    "Waiting for them to confirm…" : {
+      "comment" : "Progress",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warten auf Bestätigung…"
+          }
+        }
+      }
+    },
+    "Waiting to charge" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf Ladegerät"
+          }
+        }
+      }
+    },
+    "What to back up" : {
+      "comment" : "Section header on the photo backup scope screen",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu sichernde Inhalte"
+          }
+        }
+      }
+    },
+    "When on, new files download to this device automatically." : {
+      "comment" : "Footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn aktiviert, werden neue Dateien automatisch auf dieses Gerät heruntergeladen."
+          }
+        }
+      }
+    },
+    "You" : {
+      "comment" : "Row label for the current user / profile title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du"
+          }
+        }
+      }
+    },
+    "You chose to share specific photos, so Drive cannot see your albums or notice new ones. Only the photos you picked are backed up." : {
+      "comment" : "Limited photo access notice: body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast nur bestimmte Fotos freigegeben. Drive sieht deshalb deine Alben nicht und bemerkt keine neuen. Nur die ausgewählten Fotos werden gesichert."
+          }
+        }
+      }
+    },
+    "You haven't shared anything yet." : {
+      "comment" : "Empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast noch nichts freigegeben."
+          }
+        }
+      }
+    },
+    "You left %@. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected." : {
+      "comment" : "The member left a shared folder.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast %@ verlassen. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen."
+          }
+        }
+      }
+    },
+    "You left this folder. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected." : {
+      "comment" : "The member left a shared folder whose name never synced.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast diesen Ordner verlassen. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen."
+          }
+        }
+      }
+    },
+    "You no longer have access to %@. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected." : {
+      "comment" : "A member lost access to a shared folder. Must not say the files are gone everywhere.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast keinen Zugriff mehr auf %@. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen."
+          }
+        }
+      }
+    },
+    "You no longer have access to this folder. Tenshu removed its copy from this device. Files you saved elsewhere aren't affected." : {
+      "comment" : "A member lost access to a shared folder whose name never synced.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast keinen Zugriff mehr auf diesen Ordner. Tenshu hat seine Kopie von diesem Gerät entfernt. Dateien, die du anderswo gespeichert hast, sind nicht betroffen."
+          }
+        }
+      }
+    },
+    "Your name" : {
+      "comment" : "Text field / section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Name"
+          }
+        }
+      }
+    },
+    "Your name as they'll see it" : {
+      "comment" : "Section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Name, wie die andere Person ihn sieht"
+          }
+        }
+      }
+    },
+    "Your photos are backed up" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fotos sind gesichert"
+          }
+        }
+      }
+    },
+    "keep your files end-to-end encrypted and synced across your devices" : {
+      "comment" : "Set-up screen: completes “%@ uses Tenshu Control to …”. German: an infinitive clause ending in “zu …”, completing “…, um”",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "deine Dateien Ende-zu-Ende-verschlüsselt und auf all deinen Geräten synchron zu halten"
+          }
+        }
+      }
+    },
+    "on this device" : {
+      "comment" : "Settings: connection subtitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "auf diesem Gerät"
+          }
+        }
+      }
+    },
+    "%@ is no longer available" : {
+      "comment" : "A folder shared with you is gone after its owner closed their account",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist nicht mehr verfügbar"
+          }
+        }
+      }
+    },
+    "This folder is no longer available" : {
+      "comment" : "A folder shared with you, unnamed, is gone after its owner closed their account",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist nicht mehr verfügbar"
+          }
+        }
+      }
+    },
+    "This folder will stop being available on %@." : {
+      "comment" : "The owner of a shared folder closed their account; the date it goes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist ab dem %@ nicht mehr verfügbar."
+          }
+        }
+      }
+    },
+    "Remove from this device" : {
+      "comment" : "Deletes this device's copy of a folder that is no longer available",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von diesem Gerät entfernen"
+          }
+        }
+      }
+    },
+    "Remove %@ from this device?" : {
+      "comment" : "Confirmation title before deleting this device's copy of a folder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ von diesem Gerät entfernen?"
+          }
+        }
+      }
+    },
+    "Remove this folder from this device?" : {
+      "comment" : "Confirmation title before deleting this device's copy of an unnamed folder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Ordner von diesem Gerät entfernen?"
+          }
+        }
+      }
+    },
+    "The copy of this folder on this device will be deleted. Files you saved elsewhere are kept." : {
+      "comment" : "Confirmation body before deleting this device's copy of a folder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Kopie dieses Ordners auf diesem Gerät wird gelöscht. Dateien, die du anderswo gespeichert hast, bleiben erhalten."
+          }
+        }
+      }
+    },
+    "Couldn't remove the folder: %@" : {
+      "comment" : "Error after removing a folder from this device failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner konnte nicht entfernt werden: %@"
+          }
+        }
+      }
+    },
+    "Read text in scans and images" : {
+      "comment" : "The switch for reading text in scans and images",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text in Scans und Bildern lesen"
+          }
+        }
+      }
+    },
+    "Read on this device" : {
+      "comment" : "This device's own switch for reading scans and images",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät lesen"
+          }
+        }
+      }
+    },
+    "Read the text of scanned PDFs and of images, such as photographed receipts and screenshots, so Drive and Mia can find them by their words. Each device you allow reads the ones stored on it with its own text recognition and keeps the text in its document index. Amounts found in scans, and in images that show a total, such as receipts, sync to your devices, as for other documents. Nothing is downloaded. Turning this off deletes the text read from scans and images." : {
+      "comment" : "What reading text in scans and images does",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liest den Text gescannter PDFs und von Bildern, etwa fotografierten Kassenbons und Bildschirmfotos, damit Drive und Mia sie anhand ihrer Wörter finden. Jedes Gerät, das du zulässt, liest die darauf gespeicherten mit seiner eigenen Texterkennung und legt den Text in seinem Dokumentindex ab. Beträge aus Scans und aus Bildern, die eine Summe zeigen, etwa Kassenbons, werden wie bei anderen Dokumenten mit deinen Geräten synchronisiert. Es wird nichts heruntergeladen. Beim Ausschalten wird der aus Scans und Bildern gelesene Text gelöscht."
+          }
+        }
+      }
+    },
+    "Turn off reading scans and images?" : {
+      "comment" : "Confirmation before switching reading scans and images off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesen von Scans und Bildern ausschalten?"
+          }
+        }
+      }
+    },
+    "Every device stops reading scans and images and deletes the text it read from them, and the amounts found in them." : {
+      "comment" : "What switching reading scans and images off does",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Gerät hört auf, Scans und Bilder zu lesen, und löscht den daraus gelesenen Text und die darin gefundenen Beträge."
+          }
+        }
+      }
+    },
+    "Still allowed here. If it's turned back on from another device, this one starts reading them again." : {
+      "comment" : "This device still allows reading scans and images while it is off for the realm",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier weiterhin erlaubt. Wird es auf einem anderen Gerät wieder eingeschaltet, liest dieses Gerät sie wieder."
+          }
+        }
+      }
+    },
+    "On. Drive reads them while it's open, under the same conditions as it indexes documents." : {
+      "comment" : "Reading scans and images is on for this device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An. Drive liest sie, während es geöffnet ist, unter denselben Bedingungen, unter denen es Dokumente indexiert."
+          }
+        }
+      }
+    },
+    "Uses this device's battery to read scans and images here." : {
+      "comment" : "Reading scans and images is off for this device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutzt den Akku dieses Geräts, um hier Scans und Bilder zu lesen."
+          }
+        }
+      }
+    },
+    "Allowed here, but this device reads them only while Index on this device is on." : {
+      "comment" : "Reading scans and images is allowed here but this device does not index documents",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier erlaubt, aber dieses Gerät liest sie nur, solange „Auf diesem Gerät indexieren“ an ist."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -36,7 +36,7 @@ Rebuilding Control fixed it. But three properties make this a class, not an inci
 ## 2. Ground facts (verified 2026-07-28)
 
 - **The manifest table is platform-neutral.** `BundledAppManifestSource` lives in
-  `control-shared-logic/src/commonMain`, so Android Control and desktop Control compile in the
+  `apps/control/control-shared-logic/src/commonMain`, so Android Control and desktop Control compile in the
   *same* set. ⚠ **This kills a plausible worry:** "the app has no Mac version" or "the user chose
   not to install it on the Mac" does **not** produce a missing manifest. Every Control knows
   every first-party app's manifest regardless of where it is installed.

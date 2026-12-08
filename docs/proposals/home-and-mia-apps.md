@@ -173,12 +173,12 @@ Follows the established app pattern (Timeline/Fit/Maps), twice:
 :home-shared-logic      # Compose-free VMs + repos (iOS-capable); mock repos in v1
 :home-shared-ui         # Compose Multiplatform (Android + desktop)
 :home-android  :home-desktop
-home-ios/               # SwiftUI + XcodeGen, {App}Surface seam, born on route-1
+ios/home-ios/               # SwiftUI + XcodeGen, {App}Surface seam, born on route-1
 
 :mia-shared-logic       # conversation VM + mock ConversationRepository
 :mia-shared-ui          # chat surface (Compose)
 :mia-android   :mia-desktop
-mia-ios/                # SwiftUI, WidgetKit + App Intents live here
+ios/mia-ios/                # SwiftUI, WidgetKit + App Intents live here
 ```
 
 - **Home depends on `:mia-shared-logic`/`-ui`** for the embedded "Ask Mia" entry — the

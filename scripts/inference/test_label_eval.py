@@ -165,7 +165,7 @@ class Metrics(unittest.TestCase):
 
     def kotlin(self, *path) -> str:
         root = os.path.dirname(os.path.dirname(_HERE))
-        with open(os.path.join(root, "inference-service-proxy", "src", "commonMain", "kotlin", "org", "tenshu", "inference", "proxy", *path),
+        with open(os.path.join(root, "services", "inference", "inference-service-proxy", "src", "commonMain", "kotlin", "org", "tenshu", "inference", "proxy", *path),
                   encoding="utf-8") as handle:
             return handle.read()
 

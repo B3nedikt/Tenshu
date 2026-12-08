@@ -1,5 +1,5 @@
 // Metric vs imperial for every distance on screen — the web twin of native `LocalMeasurementSystem`
-// (`ui-core/.../MeasurementSystemLocal.kt`): one ambient value, read by the formatter, never
+// (`ui/ui-core/.../MeasurementSystemLocal.kt`): one ambient value, read by the formatter, never
 // threaded through the tree.
 //
 // ⚠⚠ The value SHOULD be the realm-wide `OwnerPreferences.Units` (`timeline-app.md` §Web scope 4f),

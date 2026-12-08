@@ -127,14 +127,14 @@ ajouter, modifier ni importer de contact sur iPhone ou iPad.
   {source: docs/sync/threat-model.md | Modèle de menace, actif A25 (invitations à usage unique), T-CI-02 et T-CI-06 (métadonnées de l’invitation)}
 - **Contacts n’a ni publicité ni outil d’analyse.**
   {source: store/contacts/privacy-label.md | Étiquette de confidentialité de Contacts : aucun suivi, aucun SDK de publicité ou d’analyse}
-  {source: contacts-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Contacts : aucun suivi, rien de collecté}
+  {source: ios/contacts-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Contacts : aucun suivi, rien de collecté}
 - **Sans offre de stockage, vos contacts restent sur cet appareil.** Vos contacts ne partent vers
   les serveurs de Tenshu, chiffrés, qu’une fois la synchronisation activée.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, capacité de stockage : sans abonnement, aucun trafic vers le relais}
 
 ::: ios
 - **Contacts ne lit pas le carnet d’adresses de votre appareil.**
-  {source: contacts-ios/project.yml | Pas de framework Contacts ni de justification d’accès aux contacts}
+  {source: ios/contacts-ios/project.yml | Pas de framework Contacts ni de justification d’accès aux contacts}
   {source: store/contacts/privacy-label.md | « Contacts ne lit pas le carnet d’adresses du système »}
 :::
 
@@ -143,8 +143,8 @@ ajouter, modifier ni importer de contact sur iPhone ou iPad.
   importez, et il ne peut pas utiliser Internet lui-même.** Si vous choisissez une seule personne,
   Contacts ne voit que celle-ci. Vos contacts atteignent vos autres appareils via Tenshu Control,
   chiffrés.
-  {source: contacts-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée ; READ_CONTACTS uniquement pour l’import du carnet d’adresses complet}
-  {source: contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt | L’import Android : le sélecteur de contacts du système, un fichier .vcf ou le carnet d’adresses après autorisation}
+  {source: apps/contacts/contacts-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée ; READ_CONTACTS uniquement pour l’import du carnet d’adresses complet}
+  {source: apps/contacts/contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt | L’import Android : le sélecteur de contacts du système, un fichier .vcf ou le carnet d’adresses après autorisation}
 :::
 
 ## Problèmes courants {#problems}

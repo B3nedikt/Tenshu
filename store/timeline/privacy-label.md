@@ -3,7 +3,7 @@
 ⚖️ **For counsel review before it is entered.** App Store Connect → App Privacy has no public API
 (`store-presence-and-support-pages.md` §2.3), so these answers are typed into the console by hand;
 this file is the reviewed source for that, and it sits beside
-`timeline-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
+`ios/timeline-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
 The two must agree (`docs/how-to/ios-testflight.md` §4).
 
 Derived from the code on 2026-10-17. "Collected" in Apple's sense: sent off the device and readable by
@@ -25,9 +25,9 @@ recorded timeline itself is not collected.
 
 | Apple data type | Answer | Source |
 |---|---|---|
-| Location → Precise Location (the recorded places and trips) | not collected: captured on the device (`CLVisit`, significant-change monitoring, behind the Settings opt-in) and synced only end-to-end encrypted | `timeline-shared-data/.../capture/IosLocationCapture.kt`; House Rule 1 |
-| Location → Precise Location (geocoder lookups) | ⚖️ **declared**, see item 4 | `timeline-shared-data/.../geocode/PlaceGeocodingEgress.kt` (the one gate every lookup goes through); `map-region-service-proxy/.../PhotonGeocoder.kt` |
-| Wi-Fi network (place recognition) | not collected, and not read today: the `wifi-info` entitlement is commented out in `Timeline.device.entitlements`, so `NEHotspotNetwork.fetchCurrent` answers nil | `timeline-shared-data/.../wifi/IosConnectedWifi.kt` |
+| Location → Precise Location (the recorded places and trips) | not collected: captured on the device (`CLVisit`, significant-change monitoring, behind the Settings opt-in) and synced only end-to-end encrypted | `apps/timeline/timeline-shared-data/.../capture/IosLocationCapture.kt`; House Rule 1 |
+| Location → Precise Location (geocoder lookups) | ⚖️ **declared**, see item 4 | `apps/timeline/timeline-shared-data/.../geocode/PlaceGeocodingEgress.kt` (the one gate every lookup goes through); `services/map-region/map-region-service-proxy/.../PhotonGeocoder.kt` |
+| Wi-Fi network (place recognition) | not collected, and not read today: the `wifi-info` entitlement is commented out in `Timeline.device.entitlements`, so `NEHotspotNetwork.fetchCurrent` answers nil | `apps/timeline/timeline-shared-data/.../wifi/IosConnectedWifi.kt` |
 | Everything else | not collected | `allowed_sensitive_for` (AVFoundation, CoreLocation) |
 
 ## ⚖️ Open — answers that need a decision before they are entered

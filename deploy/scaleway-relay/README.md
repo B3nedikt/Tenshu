@@ -154,7 +154,7 @@ serves an empty realm"*), a rebuild is a maintenance window:
 2. Wait for cloud-init to **finish**, then stop the relay. ⚠ Not "as soon as SSH answers": SSH is up
    before cloud-init reaches `compose up`, so an early stop finds no container, and the relay starts
    afterwards anyway.
-   `ssh root@<box> 'cloud-init status --wait; cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env stop relay'`
+   `ssh root@<box> 'cloud-init status --wait; cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env stop relay'`
 3. Restore the lines, and **verify them before anything else runs**. The append is skipped if they
    are already there, and a missing or incomplete copy stops here rather than recreating the relay
    without its bucket:
@@ -176,7 +176,7 @@ serves an empty realm"*), a rebuild is a maintenance window:
 
    Then **recreate** the relay, don't just start it. ⚠⚠ `docker compose start` reuses the container
    cloud-init created from the nine-key env, so it would serve the empty volume again:
-   `ssh root@<box> 'cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env up -d --force-recreate relay'`.
+   `ssh root@<box> 'cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env up -d --force-recreate relay'`.
    Check that `docker inspect` shows `S3_*`, and that `systemctl list-timers 'tenshu-*'` lists all
    three timers.
 

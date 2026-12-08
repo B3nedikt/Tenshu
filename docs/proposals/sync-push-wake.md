@@ -39,14 +39,14 @@ says "pull" and nothing else.
 
 | Fact | Where |
 |---|---|
-| The relay has no push token store, no APNs client and no outbound HTTP client except the S3 SDK | `sync-relay-server/` (routes under `routing/`, stores under `storage/`) |
+| The relay has no push token store, no APNs client and no outbound HTTP client except the S3 SDK | `servers/sync-relay-server/` (routes under `routing/`, stores under `storage/`) |
 | Device auth is a per-request EdDSA JWT, `iss = ownerId`, `sub = deviceId`, verified against the `device` table | `auth/JwtAuth.kt`, `auth/DeviceRegistry.kt` |
 | The relay already stores each device's pull cursor | `device_cursor` (migration 17), written by `POST /sync/log` |
 | A foreground client polls every 30 s | `SyncScheduler` (`pollingIntervalMs = 30000`) |
 | A `Device` tombstone removes the `device` row. No other per-device row is deleted with it | `SyncRouting.kt` (`revokeIfNotStale`); no `DELETE FROM device_cursor` or `hlc_tip` exists |
 | All first-party apps on one iPhone share **one** `deviceId` and one device key | [`ios-background-scheduling.md`](ios-background-scheduling.md) §2 |
 | Control's wake posts a **local** notification for a pending request, with generic PII-free copy | `IosPendingRequestNotifier`, `ControlSurface.runPendingRequestRefresh` |
-| Drive is the only first-party iOS app with a `UIApplicationDelegateAdaptor` | `drive-ios/Sources/DriveIosApp.swift` |
+| Drive is the only first-party iOS app with a `UIApplicationDelegateAdaptor` | `ios/drive-ios/Sources/DriveIosApp.swift` |
 | No app declares `aps-environment` or the `remote-notification` background mode | every `*-ios/project.yml` and `*.entitlements` |
 | The drain entry is `SyncScheduler.drainNow()`, single-flight, returns `Unit` | `sync-service-proxy` |
 | Relay secrets are lines in `/opt/tenshu/deploy.env` on the box, several added by hand | `deploy/scaleway-relay/README.md` |
@@ -370,7 +370,7 @@ specified.
   physical access. Keep it out of Terraform variables so it never enters Terraform state. Place it
   by hand, as the `S3_*` lines are.
 - ⚠⚠ `docker compose --env-file` feeds substitution only. Each `APNS_*` and `WAKE_*` name must be
-  declared in the `environment:` block of `sync-relay-server/docker-compose.yml`, and the key
+  declared in the `environment:` block of `servers/sync-relay-server/docker-compose.yml`, and the key
   mount in `volumes:`, or the relay starts without push wake and nothing says so. This is the
   2026-09-13 `S3_*` failure again.
 - ⚠ `deploy/scaleway-relay/README.md` ("Rebuilding this instance is an outage procedure") lists
@@ -423,8 +423,8 @@ force-quit, which is the state that blocks delivery outright (§8.5).
 
 | What | Where | Note |
 |---|---|---|
-| `aps-environment` entitlement | `control-ios/Control.device.entitlements` and the simulator one | `development` for a build run from Xcode, `production` for TestFlight and the App Store. Needs the Push Notifications capability on the app id in the company team. |
-| `remote-notification` in `UIBackgroundModes` | `control-ios/project.yml`, beside `fetch` | ⚠⚠ In `project.yml`. `Info.plist` is generated and gitignored. |
+| `aps-environment` entitlement | `ios/control-ios/Control.device.entitlements` and the simulator one | `development` for a build run from Xcode, `production` for TestFlight and the App Store. Needs the Push Notifications capability on the app id in the company team. |
+| `remote-notification` in `UIBackgroundModes` | `ios/control-ios/project.yml`, beside `fetch` | ⚠⚠ In `project.yml`. `Info.plist` is generated and gitignored. |
 | A `UIApplicationDelegateAdaptor` | `control-ios` | ⚠ Control has none. The token callbacks and the remote-notification handler are app-delegate methods. |
 | The environment the build was signed for | one build setting used both in the entitlement and in an `Info.plist` key the app reads | ⚠ Do not derive it from `#if DEBUG`. A Release build installed from Xcode with a development profile gets a **sandbox** token, and a wrong environment reads at the relay as a dead token (§6.3). |
 
@@ -709,6 +709,6 @@ placeholders: take the next free asset, surface and section numbers at that time
 | [`sync-relay-api.md`](sync-relay-api.md) | the three routes as a new §3.x; §4.2 and §9 point here in place of "out of scope" |
 | [`ios-notification-elevation.md`](ios-notification-elevation.md) | §5.4 and §12 point here; §7's "APNs lands for sync" trigger is marked fired |
 | [`ios-background-scheduling.md`](ios-background-scheduling.md) | S4's row and §5.4 gain the as-built notes |
-| `deploy/scaleway-relay/README.md` and `sync-relay-server/docker-compose.yml` | the key file, the `APNS_*` lines, the rebuild checklist |
+| `deploy/scaleway-relay/README.md` and `servers/sync-relay-server/docker-compose.yml` | the key file, the `APNS_*` lines, the rebuild checklist |
 | `docs/how-to/ios-signing.md` | the Push Notifications capability and the `aps-environment` values |
 | `AGENTS.md` | a row once code exists: the track can then break something silently |

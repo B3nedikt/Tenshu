@@ -54,7 +54,7 @@ def module_of(app):
 
 def merged_manifest(app, variant):
     v = variant[0].upper() + variant[1:]
-    return os.path.join(ROOT, module_of(app), "build", "intermediates", "merged_manifests",
+    return os.path.join(ROOT, "apps", app, module_of(app), "build", "intermediates", "merged_manifests",
                         variant, f"process{v}Manifest", "AndroidManifest.xml")
 
 

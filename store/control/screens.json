@@ -3,7 +3,7 @@
   "version": 1,
   "platform": "ios",
   "appearances": ["light", "dark"],
-  "uiTests": ["control-ios/Screenshots/ControlScreenshots.swift"],
+  "uiTests": ["ios/control-ios/Screenshots/ControlScreenshots.swift"],
   "captured": {
     "01-welcome": { "shows": "Welcome to Tenshu: \"Start fresh on this device\", \"I have Tenshu on another device\", \"Recover from a recovery phrase\"" },
     "02-protected": { "shows": "\"Protected by your device\" after Start fresh, with Continue (which creates the realm)" },

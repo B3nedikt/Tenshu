@@ -74,14 +74,18 @@ def app_frameworks():
     """Every `:tenshu-sdk-ios-<app>` module: the ones that build a framework an app links."""
     libraries = {"tenshu-sdk-ios-core", "tenshu-sdk-ios-region"}
     return sorted(
-        ":" + name for name in os.listdir(ROOT)
+        ":" + name for name in os.listdir(os.path.join(ROOT, "ios"))
         if name.startswith("tenshu-sdk-ios-") and name not in libraries
-        and os.path.isfile(os.path.join(ROOT, name, "build.gradle.kts"))
+        and os.path.isfile(os.path.join(ROOT, "ios", name, "build.gradle.kts"))
     )
 
 
 def module_dir(module):
-    return os.path.join(ROOT, *module.strip(":").split(":"))
+    # Modules sit at the root or in a group folder (`services/file/file-service`).
+    sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
+    from module_dirs import module_dir as find
+
+    return find(module, ROOT)
 
 
 def strip_block_comments(text):

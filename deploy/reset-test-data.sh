@@ -121,8 +121,8 @@ COMMERCE_BACKUP_BUCKET=""
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RELAY_IMAGE_REPO="ghcr.io/b3nedikt/tenshu-relay"
 COMMERCE_IMAGE_REPO="ghcr.io/b3nedikt/tenshu-commerce"
-RELAY_MIGRATIONS_KT="sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/storage/RelayDatabase.kt"
-COMMERCE_MIGRATIONS_KT="commerce-service/src/main/kotlin/org/tenshu/commerce/store/CommerceDatabase.kt"
+RELAY_MIGRATIONS_KT="servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/storage/RelayDatabase.kt"
+COMMERCE_MIGRATIONS_KT="servers/commerce-service/src/main/kotlin/org/tenshu/commerce/store/CommerceDatabase.kt"
 
 # The header is every comment line from line 2 to the first non-comment line — no hard-coded range
 # to drift when the header grows.
@@ -290,8 +290,8 @@ fi
 # is invoked, and a different project name is a second, empty stack beside the live one
 # — it has forked the production stack once. The image preflight
 # asserts the running service belongs to this project before anything is deleted.
-RELAY_COMPOSE="docker compose -p sync-relay-server -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env"
-COMMERCE_COMPOSE="docker compose -p commerce-service -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env"
+RELAY_COMPOSE="docker compose -p sync-relay-server -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env"
+COMMERCE_COMPOSE="docker compose -p commerce-service -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env"
 
 # The object-storage step, defined once and run twice: PREFLIGHT=1 (lists only, deletes nothing)
 # before anything is destroyed, then for real once the relay is down. Defining it once is the point —
@@ -891,7 +891,7 @@ cfg="$($RELAY_COMPOSE_CMD config 2>/dev/null)" || exit 3
 # value containing a space, a column-0 key, and a render carrying only BACKUP_S3_BUCKET — two of which
 # the commit adding it claimed to have closed. Assert the EXTRACTION, not the substring.
 #
-# Today sync-relay-server/docker-compose.yml emits `S3_BUCKET: "${S3_BUCKET:-}"` under `environment:`,
+# Today servers/sync-relay-server/docker-compose.yml emits `S3_BUCKET: "${S3_BUCKET:-}"` under `environment:`,
 # so the parsed shape is the real one and a failure here is genuine drift worth stopping for.
 
 # The list form is a shape this parser cannot read at all — refuse rather than miss the key.
@@ -1196,13 +1196,17 @@ REMOTE_STATUTORY="${REMOTE_STATUTORY%$'\n'}"
 
 # The expected max(schema_version) of an image, from its migration list at the tag's commit.
 # $1 = repo path of the *Database.kt, $2 = tag. Prints nothing (status 1) when it cannot tell.
+# ⚠ An image tagged before the servers moved under servers/ has the file at the root-level path, so
+# a missing servers/<m>/… path is retried without the `servers/` prefix.
 # The parse lives in deploy/lib/migration-max-version.sh so a JVM test can pin it against the real
 # runners (Relay/CommerceMigrationVersionDerivationTest) — an anchored regex here once read the relay as
 # 3 while the image wrote 4.
 derive_schema() {
   local sha
   sha="$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$2^{commit}" 2>/dev/null)" || return 1
-  git -C "$REPO_ROOT" show "$sha:$1" 2>/dev/null | bash "$REPO_ROOT/deploy/lib/migration-max-version.sh"
+  local path="$1"
+  git -C "$REPO_ROOT" cat-file -e "$sha:$path" 2>/dev/null || path="${path#servers/}"
+  git -C "$REPO_ROOT" show "$sha:$path" 2>/dev/null | bash "$REPO_ROOT/deploy/lib/migration-max-version.sh"
 }
 
 # $1 = host, $2 = TAG_VAR, $3 = image repo, $4 = wanted tag (or keep), $5 = compose command,

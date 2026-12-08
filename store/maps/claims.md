@@ -10,12 +10,12 @@ is a public promise.
 ## Privacy sentences (checked)
 
 > Maps never uses your location.
-- source: ios-basemap/Sources/TenshuMapView.swift — `showsUserLocation = false`; no location request in maps-ios/Sources
+- source: ios/ios-basemap/Sources/TenshuMapView.swift — `showsUserLocation = false`; no location request in ios/maps-ios/Sources
 - source: store/maps/privacy-label.md — Location: not collected; the purpose string exists only because MapLibre links CoreLocation
-- source: maps-android/src/main/AndroidManifest.xml — Android: INTERNET, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION all `tools:node="remove"`
+- source: apps/maps/maps-android/src/main/AndroidManifest.xml — Android: INTERNET, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION all `tools:node="remove"`
 
 > The map is drawn on your device from the regions you download.
-- source: ios-basemap/Sources/BasemapStyle.swift — the tile source is a downloaded region (else the bundled demo file); no streamed source on iOS (maps-ios/Sources/MapsMapHero.swift, B-4)
+- source: ios/ios-basemap/Sources/BasemapStyle.swift — the tile source is a downloaded region (else the bundled demo file); no streamed source on iOS (ios/maps-ios/Sources/MapsMapHero.swift, B-4)
 
 > Tenshu's map server sees which regions you download, not which places you look at.
 - source: store/maps/privacy-label.md — item 4 (regions come from tiles.service.tenshu.app); ⚖️ counsel to confirm the tile host's log retention
@@ -34,21 +34,21 @@ is a public promise.
 
 > If you turn on Use Apple Maps, Apple serves the map, and sees which place you open and when.
 - source: docs/proposals/ios-apple-maps-option.md — D9/D10: off by default, per app; MapKit tile requests tell Apple which place, trip or workout is open, and when
-- source: ios-basemap/Sources/MapRendererSection.swift — the in-app disclosure, and the default MapLibre renderer (MapRendererControl.swift)
+- source: ios/ios-basemap/Sources/MapRendererSection.swift — the in-app disclosure, and the default MapLibre renderer (MapRendererControl.swift)
 
 ## Feature claims (reviewed by hand, not by the checker)
 
-Checked against the iOS code on 2026-10-17 (`maps-ios/Sources` and the shared modules). Paths are
-under the repo root; a bare file name is in `maps-ios/Sources/`.
+Checked against the iOS code on 2026-10-17 (`ios/maps-ios/Sources` and the shared modules). Paths are
+under the repo root; a bare file name is in `ios/maps-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | route 1: `maps-ios/Sources/MapsIosApp.swift` (the Set Up Tenshu Control gate); `tenshu-sdk-ios-maps/.../MapsLocalRuntime.kt` |
-| Places come from Timeline | `maps-shared-data/.../PlaceProjectionRepository.kt` (the shared `:place-service` realm); empty-state copy in `maps-ios/Sources/PlacesView.swift` |
+| Needs Tenshu Control on the same device | route 1: `ios/maps-ios/Sources/MapsIosApp.swift` (the Set Up Tenshu Control gate); `ios/tenshu-sdk-ios-maps/.../MapsLocalRuntime.kt` |
+| Places come from Timeline | `apps/maps/maps-shared-data/.../PlaceProjectionRepository.kt` (the shared `:place-service` realm); empty-state copy in `ios/maps-ios/Sources/PlacesView.swift` |
 | List of places; open one on the map | `PlacesView.swift` (Yours tab), `MapsPlaceDetailView.swift` |
-| Download a region, delete it; map only where downloaded | `maps-ios/Sources/RegionPickerView.swift` (Get / delete), `MapsPlaceDetailView.swift` (Keep … offline); no streaming on iOS: `MapsMapHero.swift` B-4, parity doc P6 |
-| Apple Maps, off until turned on | `ios-basemap/Sources/MapRendererSection.swift` on the Offline maps screen; `docs/proposals/ios-apple-maps-option.md` |
-| iOS 16, iPhone and iPad | `maps-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
+| Download a region, delete it; map only where downloaded | `ios/maps-ios/Sources/RegionPickerView.swift` (Get / delete), `MapsPlaceDetailView.swift` (Keep … offline); no streaming on iOS: `MapsMapHero.swift` B-4, parity doc P6 |
+| Apple Maps, off until turned on | `ios/ios-basemap/Sources/MapRendererSection.swift` on the Offline maps screen; `docs/proposals/ios-apple-maps-option.md` |
+| iOS 16, iPhone and iPad | `ios/maps-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
 
 **Left out on purpose — the iOS app does not do it today:** search (no search UI on iOS, and none on Android either); saving or bookmarking places (`setSaved` is a
 no-op and `savedLists()` is empty — `PlaceProjectionRepository.kt`); **Add a place**, **Report a problem**,
@@ -62,14 +62,14 @@ downloaded regions and a small built-in area, never from fetched tiles, and down
 ## Google Play only (store/maps/play/) — Android streams the map where no region is downloaded
 
 > The map is drawn on your phone.
-- source: ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — MapLibre renders vector tiles on the device
+- source: ui/ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — MapLibre renders vector tiles on the device
 
 > Where you have not downloaded a region, Tenshu Control fetches the map around the place you open from Tenshu's map server, so that server can see which area you look at.
-- source: ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — tiles streamed through Control for a place outside a downloaded region
+- source: ui/ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — tiles streamed through Control for a place outside a downloaded region
 - source: store/maps/claims.md — the feature table's "streaming tiles outside a downloaded region (Android only)"
 
 > Download a region, and its map comes from your phone.
-- source: ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — a downloaded region is read locally first
+- source: ui/ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — a downloaded region is read locally first
 
 ## Deutsch (de-DE)
 
@@ -84,22 +84,22 @@ wording follows Drive's reviewed German claims.
 
 > Maps nutzt nie deinen Standort.
 - translates: "Maps never uses your location."
-- source: ios-basemap/Sources/TenshuMapView.swift — `showsUserLocation = false`; no location request in maps-ios/Sources
+- source: ios/ios-basemap/Sources/TenshuMapView.swift — `showsUserLocation = false`; no location request in ios/maps-ios/Sources
 - source: store/maps/privacy-label.md — Location: not collected; the purpose string exists only because MapLibre links CoreLocation
-- source: maps-android/src/main/AndroidManifest.xml — Android: INTERNET, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION all `tools:node="remove"`
+- source: apps/maps/maps-android/src/main/AndroidManifest.xml — Android: INTERNET, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION all `tools:node="remove"`
 
 > Die Karte wird auf deinem Handy gezeichnet.
 - translates: "The map is drawn on your phone."
-- source: ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — MapLibre renders vector tiles on the device
+- source: ui/ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — MapLibre renders vector tiles on the device
 
 > Wo du keine Region heruntergeladen hast, holt Tenshu Control die Karte um den Ort, den du öffnest, vom Kartenserver von Tenshu, deshalb kann dieser Server sehen, welches Gebiet du dir ansiehst.
 - translates: "Where you have not downloaded a region, Tenshu Control fetches the map around the place you open from Tenshu's map server, so that server can see which area you look at."
-- source: ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — tiles streamed through Control for a place outside a downloaded region
+- source: ui/ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — tiles streamed through Control for a place outside a downloaded region
 - source: store/maps/claims.md — the feature table's "streaming tiles outside a downloaded region (Android only)"
 
 > Lade eine Region herunter, dann kommt ihre Karte von deinem Handy.
 - translates: "Download a region, and its map comes from your phone."
-- source: ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — a downloaded region is read locally first
+- source: ui/ui-map/src/androidMain/kotlin/app/tenshu/ui/map/StreamedPartial.android.kt — a downloaded region is read locally first
 
 > Deine Orte werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden.
 - translates: "Your places are encrypted on your device before they are uploaded."
@@ -119,7 +119,7 @@ wording follows Drive's reviewed German claims.
 
 > Die Karte wird auf deinem Gerät aus den Regionen gezeichnet, die du herunterlädst.
 - translates: "The map is drawn on your device from the regions you download."
-- source: ios-basemap/Sources/BasemapStyle.swift — the tile source is a downloaded region (else the bundled demo file); no streamed source on iOS (maps-ios/Sources/MapsMapHero.swift, B-4)
+- source: ios/ios-basemap/Sources/BasemapStyle.swift — the tile source is a downloaded region (else the bundled demo file); no streamed source on iOS (ios/maps-ios/Sources/MapsMapHero.swift, B-4)
 
 > Der Kartenserver von Tenshu sieht, welche Regionen du herunterlädst, nicht welche Orte du dir ansiehst.
 - translates: "Tenshu's map server sees which regions you download, not which places you look at."
@@ -129,4 +129,4 @@ wording follows Drive's reviewed German claims.
 > Wenn du „Apple Maps verwenden“ einschaltest, liefert Apple die Karte und sieht, welchen Ort du öffnest und wann.
 - translates: "If you turn on Use Apple Maps, Apple serves the map, and sees which place you open and when."
 - source: docs/proposals/ios-apple-maps-option.md — D9/D10: off by default, per app; MapKit tile requests tell Apple which place, trip or workout is open, and when
-- source: ios-basemap/Sources/MapRendererSection.swift — the in-app disclosure, and the default MapLibre renderer (MapRendererControl.swift)
+- source: ios/ios-basemap/Sources/MapRendererSection.swift — the in-app disclosure, and the default MapLibre renderer (MapRendererControl.swift)

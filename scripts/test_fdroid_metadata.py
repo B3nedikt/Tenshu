@@ -59,8 +59,18 @@ class Constants(unittest.TestCase):
     def test_every_app_is_a_module_with_that_application_id(self):
         self.assertEqual(len(fdroid_metadata.APPS), 10)
         for app, (module, _name, _categories) in fdroid_metadata.APPS.items():
-            build = read(module, "build.gradle.kts")
+            build = read(fdroid_metadata.module_path(app), "build.gradle.kts")
             self.assertIn(f'applicationId = "{fdroid_metadata.application_id(app)}"', build)
+
+    def test_tethered_net_names_the_relay_the_build_bakes_and_is_controls_alone(self):
+        self.assertEqual(sorted(fdroid_metadata.ANTI_FEATURES), ["control"])
+        self.assertIn(f'"https://{fdroid_metadata.RELAY_HOST}"', read("apps", "control", "control-shared-proxy", "build.gradle.kts"))
+        for reasons in fdroid_metadata.ANTI_FEATURES.values():
+            for reason in reasons.values():
+                self.assertLessEqual(len(reason), 68, "fdroid rewritemeta would fold this line")
+        control = fdroid_metadata.recipe("control", "0" * 40, "1", "1.0", "https://x/%c")
+        self.assertTrue(control.startswith("AntiFeatures:\n  TetheredNet:\n    en-US: "))
+        self.assertNotIn("AntiFeatures", fdroid_metadata.recipe("drive", "0" * 40, "1", "1.0", "https://x/%c"))
 
     def test_the_lines_the_prebuild_step_edits_are_still_there(self):
         # `sed -i -e '/foojay/d' ../settings.gradle.kts` must remove the plugin and nothing else.
@@ -86,7 +96,9 @@ class Output(unittest.TestCase):
                 text = handle.read()
         for line in (
             f"    commit: {COMMIT}",
-            "    subdir: drive-android",
+            "    subdir: apps/drive/drive-android",
+            "      - sed -i -e '/foojay/d' ../../../settings.gradle.kts",
+            "      - echo tenshu.releaseStoreFile=unused-fdroid-builds-unsigned >> ../../../local.properties",
             "    versionCode: 9",
             "      - tenshu.android.billingRail=stripe",
             "      - tenshu.versionCode=9",
@@ -95,6 +107,8 @@ class Output(unittest.TestCase):
             "Binaries: https://example.org/fdroid/%v/tenshu-drive-%c.apk",
             f"AllowedAPKSigningKeys: {fdroid_metadata.SIGNING_CERT_SHA256}",
             "License: Apache-2.0",
+            "AuthorName: Tenshu",
+            "AuthorEmail: support@tenshu.app",
         ):
             self.assertIn(line + "\n", text)
         self.assertNotIn("—", text)

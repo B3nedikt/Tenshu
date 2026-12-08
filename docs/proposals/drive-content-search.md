@@ -6,7 +6,11 @@ PDF readers on desktop (§12), on Android 15 and later (§20) and on iOS (§21, 
 Drive's search shows documents that contain the query.** ⭐ **CS-5a (§18): on macOS, scanned PDFs are
 read with Vision under `TEXT_IN_IMAGES`; CS-5b (§19): images too, and a photographed receipt's
 amounts count.** ⭐ **On iOS too (§23), in Drive's own process, with the switch in Drive's Settings;
-⚠ the real Vision is not yet seen reading on iOS (§23.4).**
+⚠ the real Vision is not yet seen reading on iOS (§23.4).** ⭐ **CS-3 (synced text): the pass publishes a
+text layer's text, indexes marked contents from it, and withdraws it under a realm-wide off
+(§24.7–§24.9); CS-3b adds the OCR slot under `TEXT_IN_IMAGES`, silent like the rest of OCR (§24.10); the text is DEFLATE-compressed before sealing (§24.11). ⭐ Seen across a Mac and a phone for a PDF's layer; ⭐ The scans switch is now offered wherever there is an index and opened from inside *Search inside documents*, so a phone finds a scan a Mac read (CS5-D22, §24.13); ⭐ seen on a Mac and a phone, with both realm-wide offs withdrawing across them (§24.14).**
+⭐ **CS-4 (§25): Word, Excel, PowerPoint and OpenDocument files are read on every platform, by one
+reader in common code.** Designed, not built: an OCR model off Apple platforms (CS-5c, §26) and search on the web (CS-6, §27).
 CS-0 (as-built §11): Drive's search shows pictures that look like the query, from the index Photos
 already built. CS-1 (as-built §10): the device-local text pipeline. ⚠⚠ **The text pipeline works
 and no device runs it**: the document pass has no production call site (§10.5) and no screen
@@ -136,9 +140,9 @@ its output matches desktop PDFBox closely enough that first-writer-wins (CS-D6) 
 2. **PDF text layer** — CS-D4.
 3. **OOXML and ODF** — `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`. These are zip archives
    of XML, and *text* extraction is small: unzip, pull the text runs out of `word/document.xml`,
-   `xl/sharedStrings.xml`, the slide parts, or `content.xml`. `takeout-import` already has a
-   `commonMain` `ZipArchive`; the XML side needs a pull parser, which the catalog does not have yet.
-   One implementation serves every platform.
+   `xl/sharedStrings.xml`, the slide parts, or `content.xml`. One implementation
+   serves every platform. ✅ Built as CS-4 (§25): the ZIP reader moved to `:zip-archive` with a
+   bounded inflate in common code, and the XML side is a text scanner rather than a parser.
 4. **OCR** — images and scanned PDFs, under `TEXT_IN_IMAGES`. A scanned PDF page is rendered by
    the previewer that already exists and read like any image. Vision on iOS (and macOS through the
    existing FFM route) costs no model; Android and other desktops need one (§7.2).
@@ -161,9 +165,9 @@ derivative, addressed by the file's `contentId`.
   `inference-service.md` §39.1 applied to text.
 - **Capped per file**; a document past the cap is indexed up to it and marked truncated.
 
-⚠ **Tension to settle:** IN-D12 keeps `:file-service` free of ML concepts. A text layer is not
-ML, but OCR output is. The recommendation is to treat both as one *text rendition* of the content,
-as a thumbnail is a pixel rendition, and keep the model identity in the stamp only.
+⭐ **Designed in §24.** The tension with IN-D12 (`:file-service` free of ML concepts) is settled
+there: the payload is `ExtractedText`, a property of the content, with the reader's identity in the
+stamp only (CS3-D1). Two slots, layer and OCR (CS3-D2), and a mark row per content and kind (CS3-D3).
 
 ⚠ Reference counting and retention follow the content it derives from; confirm against
 [`content-plane-refcount.md`](content-plane-refcount.md) and
@@ -242,13 +246,15 @@ Amend [`threat-model.md`](../sync/threat-model.md) in the slice that creates eac
 | **CS-0** ✅ *built, §11* | Drive search merges `photosLike` hits; unavailable reasons as a hint | The three-section result UI, with zero new indexing |
 | **CS-1** ✅ *built, §10 — ⚠ the pass is not scheduled* | `TEXT_IN_DOCUMENTS`, plain-text extractor, the local index, the op, the pass | The whole pipeline, with a fake extractor first — the IN-4b method |
 | **CS-2** ◐ *desktop and Android 15+ readers built, §12, §20* | PDF text layer on desktop, iOS and Android 35+; Mia's plan and grant | Real documents; the first measured throughput and text sizes |
-| **CS-3** | The synced text derivative + threat-model amendment | A phone searches a PDF it never downloaded |
-| **CS-4** | OOXML / ODF extraction | Office documents, one `commonMain` implementation |
+| **CS-3** ✅ *built, §24.7–§24.10* | The synced text derivative + threat-model amendment | A phone searches a PDF it never downloaded |
+| **CS-4** ✅ *built, §25* | OOXML / ODF extraction | Office documents, one `commonMain` implementation |
 | **CS-5** ◐ *scanned PDFs and images on macOS built, §18–§19* | OCR: iOS and macOS first, then a model for the rest | `TEXT_IN_IMAGES` finally has a backend |
+| **CS-5c** *design, §26* | An ONNX OCR model for Android, Linux and Windows, through Settings → Models | Scans read without an Apple device |
+| **CS-6** *design, §27* | The web indexes the text other devices published; later, publishes its own | Search inside documents in a browser |
 
 CS-1 before CS-3 on purpose: device-local first makes the pipeline observable before a wire
-artifact exists. ⚠ CS-3 adds a derivative to `File`; run `SchemaShapeBaselineEnforcementTest` and
-follow House Rule 9 if it reports a reshape.
+artifact exists. ⚠ CS-3 adds two derived slots to `File` and a mark type to inference-service: both services
+bump, and both baselines regenerate (§24.3).
 
 ---
 
@@ -306,8 +312,8 @@ the `OssLicences*` tests in `:control-desktop` are the gate that must end up agr
   `unicode61` (§4, §10.3) — the tokenizer is a starting choice, not a measured one.
 - **CS-2:** extraction throughput and extracted-text size on a real library — this sets the
   per-file cap of CS-D6 and decides whether PdfBox-Android is worth a spike.
-- **CS-3:** how a text derivative interacts with content refcounting, quota and the 30-day
-  closed-account deletion.
+- ~~**CS-3:** how a text derivative interacts with content refcounting, quota and the 30-day
+  closed-account deletion.~~ Answered in §24.2; what is still owed is §24.5.
 - **CS-0:** whether Drive's search bar should call `photosLike` per keystroke or on submit — the
   op embeds the query with a model each time.
 - **Web:** the browser runtime carries a partial service set; whether it gets an index at all is
@@ -358,7 +364,7 @@ and every refusal. ⚠⚠ **And no device runs it** — §10.5 and §10.9 before
 ⚠⚠ **Evidence for the desktop JVM, on linux-x64, and for nothing else.** It is *indicative* for
 Android — the same artifact, whose AAR carries `.so` files built from the same source — but no
 Android device or emulator ran it. It says **nothing** about iOS, which links no `androidx.sqlite`
-artifact and compiles its own amalgamation (`core-common/src/nativeInterop/sqlite/`); whether that
+artifact and compiles its own amalgamation (`platform/core-common/src/nativeInterop/sqlite/`); whether that
 build has FTS5 depends on `scripts/build-sqlite-apple.sh`'s flags and was not checked.
 
 ### 10.2 What was built
@@ -1401,7 +1407,7 @@ is unchanged. No call was added to Control's session initialisation.
   Models screen's source share the graph's one runner.
 - `DocumentIndexingStatesTest` (the re-read on a pass ending and on a consent change), the view
   model's press and messages, and `DocumentIndexingSectionTest`, which renders each state to
-  `control-shared/build/reports/models-documents/` — those images were looked at.
+  `apps/control/control-shared/build/reports/models-documents/` — those images were looked at.
 
 ### 17.6 What is still not true
 
@@ -1441,7 +1447,9 @@ most wants to find, and the ones Mia's spend question (`core-chain-aggregates.md
   is the capability IN-D3 named for it, so a scan is read only while `TEXT_IN_DOCUMENTS` *and*
   `TEXT_IN_IMAGES` are on for the realm and this device. ⚠⚠ The switch is offered only by a build
   that can act on it, which is Control on macOS. A switch on Android that does nothing would be the
-  claim `OfferedConsents` exists to refuse.
+  claim `OfferedConsents` exists to refuse. ⚠ **Superseded by CS5-D22 (§24.13):** since CS-3b a
+  device without an engine acts on it too (it indexes the text another device read), so every index
+  offers it.
 - **CS5-D5 — The stamp says whether OCR could run.** The stamp is decided before the bytes are
   read, so it cannot say "this one was a scan". Instead, a walk taken while OCR is allowed uses an
   extractor with its own id (`pdfOcr-<engine>`). Switching OCR on makes every PDF stale once, and a
@@ -1524,6 +1532,7 @@ content is recorded here, only counts.
 | A mixed PDF's mention text is its text layer (CS5-D10) | `TextExtraction.Text.mentionText` → `DocumentText.Extracted.mentionText` / `mentionsFromPixels` |
 | Rows read from pixels marked; deleted by the mark (CS5-D6) | `AmountMentionWriter.FROM_PIXELS`, `Session.deleteFromPixels` |
 | Vision over FFM, revision 3, accurate, de/en/fr | `:macos-helpers` `MacTextVision`; adapter `VisionPageOcr` |
+| A request that never returns throws after 60 s (so the page is `NotNow`), and later pages fail at once until it does | `BoundedVisionCall`, shared with `MacFaceVision` |
 | OCR set chosen per walk, re-asked per read (CS5-D5/D7) | `controlDocumentSource(ocrExtractors, ocrAllowed)` |
 | Bound on macOS only, behind FFM and Vision | `PlatformProxyModule` `PLATFORM_OCR_TEXT_EXTRACTORS`; `ProxyModule.ocrTextExtractors()` |
 | Kept only under `TEXT_IN_IMAGES`; deleted on its explicit off (CS5-D6/D7) | `DocumentIndexer.forgetWithdrawnOcrText`, the per-document gate |
@@ -1552,6 +1561,8 @@ them, not only the Mac that read them.
   200-DPI render and the long-edge cap; zero-area pages; the JBIG2 reader; a mixed PDF's mention
   text is its text layer; a scan the engine reads nothing on is not OCR text. ⚠ A page that fails
   to render is not pinned: no small PDF found makes PDFBox throw there.
+- `BoundedVisionCallTest`: a hung request throws within its bound, later calls fail at once without
+  starting another request, the next call after it returns asks again, and requests run side by side.
 - `MacTextVisionTest`, `VisionScannedPdfTest` (JDK 25, macOS): the real engine over a drawn page and
   a scanned PDF, the price column read as one line, and the desktop graph binding the Vision reader.
 - `DocumentPassOcrTest`, `FilesContainingOperationTest`, `Fts5TextIndexTest`: both switches; a
@@ -2039,7 +2050,8 @@ Settings, under *Search inside documents* (§22).
   mixed document's amounts come from its text layer, and a blank read is plain text. A page turned
   a quarter is read upright with its sides swapped. PDFKit's `drawWithBox` turns it and moves the
   crop box's origin itself.
-- **CS5-D21 — Offered where this graph reads scans, and drawn under the document switch.**
+- **CS5-D21 — Offered where this graph reads scans, and drawn under the document switch.** ⚠ The
+  *where* is superseded by CS5-D22 (§24.13); the nesting is what it generalised.
   `documentSearchCapabilities(documentIndex)` adds `TEXT_IN_IMAGES` only when the index is here
   and `readsTextInImages`. `DocumentSearchRepository.over` reads the consents of the same features.
   The Swift section shows only while *Search inside documents* is on, because the scans are read
@@ -2136,3 +2148,880 @@ handed, so a page drawn white or off the canvas fails a test.
 - **Images in Drive only.** The phone's photo library is Photos', and Photos has no text index.
 - What §19.5 lists for the Mac holds here too: not measured on real receipts, no levelling past
   about 6°, a device that reads less wins.
+
+---
+
+## 24. CS-3 — design: extracted text syncs with the content (2026-12-07)
+
+A device that holds a document's bytes reads it once and uploads the text, sealed, as derived content
+of that file. A device that never downloaded the document fetches kilobytes of text and indexes it
+locally. The index itself never syncs (CS-D6). Not built; this section is the design the build
+follows, settled with the maintainer and then corrected by a review against the code (§24.6).
+
+### 24.1 Decisions
+
+- **CS3-D1 — The payload is `ExtractedText`.** Search vocabulary (Tika, Spotlight's
+  `kMDItemTextContent`), not "rendition": that is the asset-management word and would only pay off
+  if the thumbnail rungs were renamed too. This settles CS-D6's IN-D12 tension: extracted text is a
+  property of the content, not an ML concept, and the reader's identity lives in the stamp only.
+  ⚠ As built it is **not** a schema composite but a versioned byte codec (`ExtractedTextCodec`),
+  as `Workout.Streams` is: the blob is bytes on the content plane, never a row, and its format byte
+  is where a compressed layout (CS3-D7) can go without re-addressing anything:
+
+  ```
+  ExtractedText(
+      extractor: String,   // the stamp the index already keys freshness on (CS-D8)
+      text: String,        // capped as the local index caps it today
+      truncated: Boolean,
+      withdrawn: Boolean,  // CS3-D6: emptied by a realm-wide off, never "a document with no text"
+  )
+  ```
+
+  ⚠ No amount mentions in it. They are already realm data (A48 rows, §19) and reach every device on
+  their own; a reader of synced text indexes words, never amounts.
+
+- **CS3-D2 — Two derived slots on `File`, one per kind of text.** Both `dynamicProperty`,
+  `Syncable(OnDemand)`, in the thumbnail rungs' form:
+
+  ```
+  const val TEXT_CONTENT_NAMESPACE = "text"
+  File.TextLayer  DerivedContent("text", "layer")   // the document's own text
+  File.TextOcr    DerivedContent("text", "ocr")     // text read out of pixels
+  ```
+
+  Two addresses rather than one with a kind field, so `TEXT_IN_IMAGES` governs OCR text alone: a
+  device without that consent never fetches it, and a realm-wide off withdraws it without touching
+  a text layer. A document with typed and scanned pages has both. ⚠ **Amended (§24.10):** the OCR
+  slot holds the whole document as read with OCR, its layer pages too; only the layer slot holds
+  its own pages alone.
+  ⚠⚠ The namespace and the qualifiers are part of every stored blob's address
+  (`sha256("text:$contentId:$qualifier")`) and can never change (`ContentDerivation`).
+
+- **CS3-D3 — Discovery is a mark row of its own, never a write to `File`.** An inference-service
+  row per content and kind, in a relation beside `AMOUNT_MENTIONS`:
+
+  ```
+  ExtractedTextMark(contentId: String, kind: layer | ocr)   // data id derived from both
+  ```
+
+  - **Not a stored value on `File`.** A `valueProperty` is INLINE: it sits in the `File` row
+    (`property-kind-baseline.txt`), and `File` syncs under whole-row last-writer-wins
+    (`SyncProcessor`: the newer row is saved whole; `File` has no merger). That rule is right for
+    `File`: the row's identity is its path (`FileDataIdProvider`), and nearly every other stored
+    value describes the bytes and changes with them, so merging field by field would pair one
+    write's `ContentId` with another's `Size` and `ContentHash`. A marker is the first value that
+    does not describe the bytes and is written by another device. Written from a stale copy of the
+    row it would **revert a concurrent overwrite**. A rename is a new row, so there the risk is
+    narrower: a stale write could bring back the row at the old path. A `File` merger could keep
+    the content fields whole and the marker beside them, but that is the first merger on the
+    busiest type, for one value. A row of its own touches nothing of the file's.
+  - **Not a dynamic property either.** On `File` those are computed on read (`Name`, `Category`,
+    `Trashed`) or live on the content plane (`Data`, the thumbnails); none is a separately synced
+    stored slot, and the device this is for has no bytes to compute from.
+  - **Keyed by content id, so an overwrite needs no write.** The file's `ContentId` changes and no
+    mark names the new one; a copy shares its content and so its marks.
+  - **One row per kind**, so two devices publishing layer and OCR at once write different rows and
+    whole-row last-writer-wins loses neither. Two devices publishing the same kind both write true
+    text, and either may win.
+  - **An empty text is marked too.** A layer read that finds nothing (a scan) is published and
+    marked like any other, so no device waits for text that will never come.
+  - **Forgotten by absence, but only by a device that saw the file go.** A separate row is not
+    deleted with the file, and "no live file has this content" alone races sync: a mark can arrive
+    before the `File` row it belongs to, and a pass in that gap would delete it. So a device forgets
+    only the marks of contents **its own index linked and then dropped** under the two-proof
+    reconcile, exactly as `AmountMentionWriter.forget` does for mentions and `DocumentFacts` (the
+    per-content row that is this one's precedent). A copy keeps the mark alive while any copy
+    references the content; a rename does not touch it; the blob is freed by the relay T after the
+    file's last edge, independently of the mark.
+
+- **CS3-D4 — First writer wins.** The relay lets a manifest be replaced, so the rule is the client's:
+  publish only when there is no mark. Order: **blob first, then mark**, so a mark never names a blob
+  that was not written. Whether a later, better extractor should replace old text is left open
+  (§24.5).
+
+- **CS3-D5 — Synced text wins over local extraction.** Per document, the pass:
+  1. **Marked, blob readable:** index the blob, even where the bytes are local. Every device then
+     indexes identical text, and search agrees across platforms.
+  2. **Marked, blob missing or withdrawn, bytes here:** extract, index, publish again. This is the
+     derived slot's "minted again on view", which only a device with the bytes can do.
+  3. **No mark, bytes here:** extract, index, then publish if the realm half of
+     `TEXT_IN_DOCUMENTS` is on (OCR text: `TEXT_IN_IMAGES` too).
+  4. **Bytes elsewhere, nothing readable:** counted as awaiting text; retried on a later pass.
+
+  Fetching or indexing synced text needs this device's switch (CS-D7), as extracting does.
+  `LastDocumentPass` gains `awaitingText` beside `notOnDevice`, exact now, from the marks. It is an
+  in-process type of Control's (`DocumentIndexSource`), so the field moves no version.
+  `filesContaining`, `FileTextMatch` and Mia's plan do not change.
+
+- **CS3-D6 — A realm-wide off withdraws synced text, as CS5-D6 withdraws OCR'd amounts.** The edges
+  come from the schema, so a slot cannot be deleted on its own while its file lives. A realm-wide off
+  for `TEXT_IN_DOCUMENTS` deletes every mark and replaces each marked blob with a `withdrawn`
+  `ExtractedText`; one for `TEXT_IN_IMAGES` does the same for OCR marks only. N writes, like the
+  mention deletes, and **convergent, not atomic**: every pass and readiness check that sees the off
+  withdraws what it finds, so a publisher that had not yet seen the off and wrote after the
+  withdrawal is undone by the next pass anywhere. ⚠ A publisher marks every blob it hands over, even
+  if the switch went off meanwhile: the mark is how the withdrawal finds a blob (§24.8 replaced an
+  earlier "re-read the switch and skip the mark", which would have left the blob unmarked for good). Until a pass runs, a mark may stand, as mentions may (`threat-model.md`, the
+  OCR-for-scans note). The alternative was crypto-shredding: seal text under a per-realm text key
+  held in a synced setting, delete the key. One write and no race, but a new key with epochs, for a
+  switch that is rarely turned off realm-wide. ⚠ Owed: whether a replaced manifest's chunks are
+  reclaimed (§24.5).
+
+- **CS3-D7 — Compressed before sealing.** About 4× smaller (⚠ measured: 3.2× in total, 2.2× for
+  the median document, §24.5; since CS-4 every platform can inflate in common code, §25). The size leak is the one the relay
+  already has, shifted: it sees the compressed size instead of the raw one. The index never sees the
+  compressed form: a reader decrypts, decompresses and indexes plain text, as it does its own.
+  ⭐ Built (§24.11): standard raw DEFLATE as the codec's format 2, no service version moved.
+
+### 24.2 Lifetime, refcount and quota
+
+No new mechanism. `contentEdgesOf` names the two text edges on every `File` push, so the text lives
+exactly as long as a row references the content:
+
+- **Freed T after the last edge**, like a thumbnail rung, and erased at account closure with the
+  rest of the realm's content.
+- **`regenerable = true`** (the `DerivedContent` default), so never the subject of `content_freed`,
+  and a push naming a freed id clears its mark. A reader without the bytes sees such a blob as
+  missing and counts it as awaiting text; a device with them publishes it again (CS3-D5 step 2).
+- **Tier 2 in the retention taxonomy, but never anything's only copy**: losing it costs a re-read,
+  not user data. It counts towards quota like thumbnails do.
+- **Two more edges per `File` row** on the relay, PENDING until published (the rungs already add
+  five). `RELAY_PROTOCOL_VERSION` does not move.
+
+### 24.3 House Rule 9
+
+- **inference-service** bumps for the new `ExtractedTextMark` type and its relation, with its
+  `SchemaMigration` step.
+- **file-service** bumps for the two slots, with an empty step, as MOTION did
+  (`photos-video-support.md` §13). ⚠ Not because an old peer would *drop* the text edges: the relay
+  keeps one register per holder and property (`SqliteContentEdgeStore.writeEdges` writes only the
+  edges a push names), so they survive its push. The hazard is that an old peer which **overwrites**
+  a file leaves the text registers naming the old content, which then stays on the relay until the
+  file goes. The bump fences that peer. ⚠ MOTION's own note says that fencing was never verified end
+  to end.
+- **Both baselines regenerate**: the shape baseline (the new composites) and
+  `property-kind-baseline.txt` (two CHILD_ROW lines on `File`).
+
+### 24.4 Phasing
+
+| Phase | Scope | What it proves |
+|---|---|---|
+| **CS-3a** | `TextLayer`, layer marks, both bumps, CS3-D5, CS3-D6 for documents, the threat-model amendment (§5). In three slices: ✅ the slot (§24.7); the marks and the pass; withdrawal and the count | On the local stack: the desktop reads a PDF, an emulator that never downloads it finds it by its words. Also gives Android 14 and earlier PDF search |
+| **CS-3b** | `TextOcr`, OCR marks, behind `TEXT_IN_IMAGES`, CS3-D6 for OCR | A scan read on a Mac is found on a phone. Silent, like the rest of OCR: not promoted on apex |
+
+### 24.5 Owed before building
+
+- ✅ **Whether a replaced manifest's chunks are reclaimed** — answered from the code (2026-12-07):
+  **no, not automatically, and not when the file goes either.** A text slot's content id is derived
+  from the file's (`deriveContentId`), so a withdrawal drops no edge: it re-emits under the **same**
+  id. Every emit mints a fresh key, so it writes new chunks and a new manifest; the manifest's
+  address is fixed (`manifestRefOf(contentId)`), so the old manifest is **overwritten in place**,
+  and the describe **replaces** the content's ref set (`ContentRefRegistry.declareRefs`). The old
+  chunks are then named by no description, and the relay's free sweep never touches undescribed
+  ciphertext (`content-plane-cr2-quorumless.md` G4), so they outlive even the file. Only the
+  operator's `ContentReclaimJob` (loopback, token, runbook) frees them. What follows:
+  - **Who can still read the withdrawn text:** only a holder of the realm key who fetched the old
+    manifest before the withdrawal. A chunk's address is the hash of its ciphertext, so with the
+    manifest overwritten nobody else can find the chunks. In practice that is a device that already
+    downloaded the text, which the withdrawal never claimed to reach (T-C-25 (e)).
+  - **What the relay keeps:** kilobytes of sealed text per withdrawn document (§24.5's sizes),
+    against the owner's quota, until an operator reclaim; and it stays exposed to a later
+    compromise of the realm key.
+  - ⚠ **Not specific to text:** every overwrite of any content leaves its previous chunk set like
+    this. Freeing a replaced set when its describe is replaced is the general fix, and it is not
+    safe as a one-liner: two devices emitting one content concurrently can leave the manifest that
+    landed last naming the set whose describe lost, so freeing "the replaced set" can delete live
+    bytes. That is a content-plane decision, not a CS-3 one.
+- **Extractor upgrades.** Under CS3-D4 the first text stands. Whether a reader known to be better may
+  replace it is undecided (OCR over an empty layer is already its own slot).
+- ✅ **Real sizes, measured (2026-12-07)** on real documents on the maintainer's machine, read by the
+  desktop's text-layer and Office readers: extracted text is **2.6 KB median, 6.8 KB at p90**, under
+  0.5 MB at the largest, and about **4 %** of the files' own bytes. DEFLATE (level 6) makes it
+  **3.2× smaller in total but 2.2× for the median document** (1.6× at p10): small texts compress
+  least, so the typical saving is about 1.5 KB. `inflateRaw` read every one back. "Kilobytes" holds;
+  "about 4×" was optimistic (CS3-D7).
+
+### 24.6 What the review changed
+
+The first draft put the discovery marker on `File` as two stored value properties and claimed a
+per-property last-writer-wins would keep both. It does not exist: `File` syncs as a whole row, so the
+marker moved to its own row (CS3-D3). The draft also said an old peer would drop the text edges
+(it leaks them, §24.3), that `LastDocumentPass` crosses IPC (it does not), had no way to tell a
+withdrawn blob from an empty one (`withdrawn`), and left a device with the bytes unable to republish
+a missing blob (CS3-D5 step 2).
+
+### 24.7 As built — CS-3a slice 1: the slot (2026-12-07)
+
+The content-plane half, with nothing yet writing or reading it.
+
+- **`File.TextLayer`**, `Syncable(OnDemand)` + `DerivedContent("text", "layer")`, registered beside
+  the rungs, with **`GetStoredText`** as its resolver: local bytes only, at `/.text/<contentId>/<kind>`,
+  and an unknown kind is null rather than a path built from it. The client module binds its RO, for
+  the thumbnail rungs' reason.
+- **`ExtractedText` + `ExtractedTextCodec`** in `:file-service`: format 1, uncompressed, total decode
+  (a damaged, trailing, unknown-flag or later-format blob is null).
+- **`FileBytesPropertyWriter`** routes the slot by one table (`TEXT_SLOTS`), which the live walk
+  (`ProxyLiveContentIds`) and the declarable walk (`ProxyDeclarableContent`) read too, so the slot is
+  declared ⇒ walkable from the day it exists. ⚠⚠ A text slot never resolves to the file's own content
+  id or hash: the rung's legacy fallback answers the row's `ContentId`, and for text that is the
+  document's manifest address.
+- **file-service v2**, an empty step; both baselines regenerated (one CHILD_ROW line, the op, and the
+  version on every file-service type), the iOS/web `PinnedServiceVersions` moved with it, and the
+  slot classified beside the rungs in `StrandApplyTypesTest`. inference-service is untouched until
+  the marks land.
+- **An overwrite retires the old content's parked text emits** with its rung emits
+  (`UploadFileImplementation`), so a text intent journalled for content no row names is not
+  uploaded later.
+- **Threat model:** A49 and T-C-25.
+
+**What the tests pin:** `ExtractedTextCodecTest` (round trip, empty ≠ withdrawn, the byte layout, every
+malformed shape is null); `FileBytesPropertyWriterTest` (the path, the derived id, never the file's
+id or hash, none on a `SharedFile`); `GetStoredTextTest`; `ContentEdgesEquivalenceTest` (a golden id
+computed outside the codebase, and seven edges per row); `DeclaredContentIsWalkableTest` (every
+declared id walkable, and ⭐ new: the backfill's fallback walk names every declaring property under the
+emit's id, which nothing checked for the rungs either) and `SchemaDrivenContentWalkTest` (seven
+declarations). Nine mutants, one per guard, all killed.
+
+**What is still not true:** nothing publishes or fetches text; the slot only costs an edge register
+per file, and each backfill pass one more manifest probe per file. The web runtime has the resolver
+(it routes every file op but `GetPreview` to the common factory), but no web code reads the slot.
+⚠ A local `/.text/` blob is not deleted with its file, as a local thumbnail is not; the relay frees
+its copy T after the file's last edge. ⚠ A deployed `:hub` must run a build carrying file-service v2
+(it is a schema peer).
+
+### 24.8 As built — CS-3a slice 2: the pass publishes and reads (2026-12-07)
+
+CS3-D3, CS3-D4 and CS3-D5 for the text layer, on every platform that runs a document pass.
+
+- **`ExtractedTextMark`** in `:inference-service` (v9, an empty step): key `"$contentId/$kind"`,
+  `Syncable(Eager, LastWriterWins)`, relation `extractedTextMarks`. The shape baseline regenerated (the
+  property-kind one has nothing new),
+  `PinnedServiceVersions` moved, the row classified in `StrandApplyTypesTest`.
+- **The seam:** `SyncedTextStore` in `:inference-service-proxy` (read: `Present` / `Missing` /
+  `NotNow`; publish), implemented over **`ExtractedTextSlot`** in `:file-service-proxy` by
+  `ProxySyncedTextStore` in `:control-shared-proxy`, wired in `ProxyModule` (so iOS's route-1 graph
+  gets it too). The kind `"layer"` is spelled twice (`SyncedText.KIND`, `GetStoredText.KIND_LAYER`):
+  the inference module cannot see file-service.
+- **The read** fetches the slot through on-demand resolution, then asks the relay only when nothing
+  landed: ⚠⚠ only its own `ABSENT` is `Missing`, as for the thumbnail rungs. A withdrawn or
+  undecodable blob is `Missing` too. ⚠⚠ Both read and publish first check that the file still carries
+  the content asked about, since the slot's address follows the row's current content.
+- **The publish** writes the encoded blob and hands it over with **`replaceFileContent`**, new on
+  `FileContentSyncEmitter`: bound to the slot's derived id, so an overwrite between the content check
+  and the emit cannot redirect it, and **forced**, because the id stays when the bytes change and an
+  unforced emit skips a key this runtime already published (a republish, or slice 3's withdrawn blob).
+  ⚠⚠ An emit that only **journalled** (a closed Wi-Fi gate, a full quota) counts as handed over and is
+  marked: the drain uploads it, and treating it as a failure re-read the whole library every pass.
+  Then the mark, **always**, even if the switch went off meanwhile (CS3-D6).
+- **`DocumentIndexer`**, per document after the stamp check:
+  1. marked and `Present`: indexed from the published text (source `textLayer`), no bytes read, and
+     **no mentions written**, since the publisher wrote them;
+  2. marked and `NotNow`: counted `awaitingText`, unstamped, **not** extracted;
+  3. otherwise extracted as before, and an `Extracted` text-layer result, blank included, is
+     published. A publish handed to nothing (the file moved on) stores the bare extractor stamp, so the
+     next pass reads and publishes again. ⚠ Never a `Failed`, never OCR (CS-3b).
+  ⚠⚠ **A document an OCR reader reads takes no part** (`IndexableDocument.readsPixels`): it neither
+  reads synced text nor publishes. Otherwise a scan's blank text layer, published by a device that
+  cannot read pixels, would replace the text a device with OCR reads out of it, stamped current.
+  The stamp gains `+syncedText1` where the document takes part **and** something can be published
+  (`SyncedTextStore.canPublish`), so a library indexed before this, or before sync arrived, is read
+  once more and published. ⚠ Offline, a marked document whose bytes are here waits rather than being
+  extracted: its earlier index entry stays, it is only not refreshed. `awaitingText` keeps the
+  completed marker unset, as `readFailed` does.
+  The reconcile forgets the marks of the contents its two proofs dropped, beside their mentions, and
+  a mark that could not be tombstoned keeps its content for the next pass.
+- **Counts:** `fromSyncedText`, `textPublished`, `awaitingText` in `DocumentPassResult` and its
+  summary line. Nothing shows them yet.
+
+**What the tests pin:** `DocumentPassSyncedTextTest` (fifteen: each CS3-D5 case, a failed publish and
+a failed blank publish retried, failures and OCR never published, a pixel-read document outside it
+all, the switch-off between blob and mark still marking, the once-more read of an old index and of
+one whose sync arrives later, waiting text keeping the pass incomplete, another kind's mark ignored,
+the reconcile forgetting only its own contents' marks and keeping a content whose mark it could not
+tombstone); `ExtractedTextSlotTest` (eight: fetch, local, only `ABSENT` is missing, withdrawn and
+undecodable, a file that moved on, the forced bound replace and never the plain emit, a journalled
+emit handed over, nothing to sync through). Eighteen mutants, one per guard, all killed. The review
+before the PR found the OCR regression, the journal loop, the unmarked blob and the unforced emit;
+each now has a test.
+
+**What is still not true:** ⚠⚠ **no withdrawal** (CS3-D6, slice 3): a realm-wide off stops publishing
+and fetching, but published blobs and marks stay. `awaitingText` reaches no screen. Never run
+across two real devices: the fetch path is covered by fakes on both sides of the seam. ⚠ A deployed
+`:hub` must carry inference-service v9.
+
+
+### 24.9 As built — CS-3a slice 3: the withdrawal (2026-12-07)
+
+CS3-D6 for the text layer, and `awaitingText` on Control's Models screen.
+
+- **Who withdraws:** any device's pass that finds an explicit **realm** off. It replaces each marked
+  content's blob with `ExtractedText.WITHDRAWN` (`SyncedTextStore.withdraw`, the same forced, bound
+  `replaceFileContent` a publish uses), then tombstones the mark. ⚠⚠ The blob first: a mark whose
+  withdrawn blob was not handed over is kept, because the mark is the only record of what to
+  withdraw. A device-level off withdraws nothing realm-wide.
+- **Why a switched-off device walks:** a mark names a content, never a path, and only a walk pairs
+  them. `DocumentIndexer.owesWithdrawal` (realm off, and a mark left) makes `hasWork` true, so the
+  scheduled pass walks. `DocumentPassRunner.start` launches the same pass and still answers
+  `NO_CONSENT`; on iOS it is the only way a pass starts. The withdrawal runs before the no-index
+  return, so a platform without an index withdraws too.
+- ⚠⚠ **A mark the walk cannot place is kept, never forgotten.** Absence from one device's walk is
+  no evidence the content is gone: its file may not have synced here, may sit in the trash (the walk
+  skips `/Trash`), or the walk may be partial. Forgetting would leave that blob published. Instead
+  `DocumentIndexer.withdrawalTried` (in memory) records every mark a pass tried and could not place
+  or hand over, and `owesWithdrawal` counts only marks not tried, so one such mark costs one walk per
+  process rather than one per tick. A pass under consent empties the set; a restart tries again.
+  The device that holds the file withdraws it, and a trashed file's blob goes with its last edge.
+  ⚠ Nothing counts as tried while nothing could upload it (`canPublish()` false: sync not started
+  yet), and `owesWithdrawal` answers false until it can, so the withdrawal waits for sync, not
+  for a restart.
+- ⚠⚠ **The withdrawn blob is written outside the text tree**, at `ExtractedTextSlot.withdrawnPath`
+  (`/.text-withdrawn/<content>/<kind>`), and the local text is deleted at once. An upload only
+  journalled (a closed Wi-Fi gate, a full quota) reads its bytes when the drain runs, and the local
+  drop below deletes `/.text` on every check while the off holds: inside it, the withdrawal would be
+  deleted before it was sent. It holds no text.
+- **A walk includes the marked contents no reader here takes** (`controlDocumentSource`'s
+  `markedContents`, read from the graph's one `SyncedText`). Such a document's reader answers
+  `DocumentText.NoReader`: never read, never stamped, never published, counted as `noReader` (and
+  as unreadable on the Models screen). So a phone with no PDF reader (Android 14 and earlier)
+  indexes a PDF from a desktop's published text, and can withdraw it. Before this, such a phone
+  never walked the PDF at all.
+- ⚠⚠ **The reconcile's point read now checks the linked content, not just a file.** Such a
+  document, overwritten with content nobody marked, drops out of the walk while its path stays
+  live; a key-only check kept the old text linked (and counted) for good. A file at the path
+  carrying other content is proof the link is stale, and its text and mark go by CS3-D3.
+- **The index is cleared under a guard:** an index that cannot be cleared (`TextIndexOutOfStep`) is
+  logged, and the withdrawal still runs.
+- **`start` under a realm off** skips the manual-indexing bar (a withdrawal reads no bytes) and
+  answers `NO_CONSENT` both when it launches the pass and when it finds a manual pass running.
+- **Any off, this device's included, drops the local copies** (`dropLocalCopies`, a `deleteTree` of
+  `/.text`), from the readiness check and the pass alike. A device that only fetched text keeps none
+  after the user switches it off there.
+- **`awaitingText`** reaches `LastDocumentPass` and the Models screen ("N documents will be
+  searchable once their text can be fetched"). The last-pass line skips a pass that only cleared
+  the index under a withdrawal, and one where consent kept every document out. ⚠ Not Drive's own iOS screen
+  (`DriveDocumentSearchBinding`), which shows the other two counts only.
+- `TestProxy`'s file store gained a faithful `deleteTree`: the interface default answers `false` and
+  deletes nothing.
+
+**What the tests pin:** `DocumentPassSyncedTextTest` (twenty-seven: realm off withdraws and then
+stops owing; a device off withdraws nothing and drops local copies; a withdrawal not handed over
+keeps its mark and is tried once per process; an unplaced mark kept; an index that cannot be
+cleared; no index; a press under a realm off, past the manual bar; a no-reader document from synced
+text, with none, and overwritten; a withdrawal before sync starts), `ExtractedTextSlotTest` (eleven: the withdrawn blob at its own path, surviving
+the local drop), `ContentSearchSeamsTest` (a PDF with no reader walked for its marked text, no byte
+read), `ContentSearchWiringTest` (one `SyncedText` shared by the walk and the pass), and the Models
+screen's copy. Twenty-three mutants, one per guard, all killed.
+
+**What is still not true:** the OCR slot and its own withdrawal under `TEXT_IN_IMAGES` (CS-3b, §24.10). Never
+run across two real devices. ⚠ A withdrawal is N forced uploads of a small blob; nothing batches them.
+
+### 24.10 As built — CS-3b: the OCR slot (2026-12-07)
+
+`File.TextOcr` (`DerivedContent("text", "ocr")`, golden id `sha256("text:cid-golden:ocr")` pinned in
+`ContentEdgesEquivalenceTest`), OCR marks (`ExtractedTextMark` kind `ocr`; the row already carried a
+kind, so inference-service does not move), publishing and reading OCR text behind `TEXT_IN_IMAGES`,
+and CS3-D6 for it. **Silent**, like the rest of OCR: nothing on apex, no new copy anywhere.
+file-service v4 with an empty step (§24.3's reason; v3 was PL1b's); both baselines regenerated; the iOS/web pin moves.
+
+- ⚠⚠ **CS3-D2 amended: the OCR slot holds the whole document as read with OCR**, its text-layer
+  pages included and in page order, not its scanned pages alone. Why: what the extractors produce is
+  the document in page order (`TextExtraction.text`), with the layer pages alone beside it
+  (`mentionText`); the scanned pages alone exist nowhere, and splicing two slots back together would
+  lose page order in every snippet and cost two fetches per document. The cost is a mixed PDF's
+  layer pages stored twice, under the same consent. The text-layer slot still holds the layer alone:
+  a scan's is empty and published so, a mixed PDF's is its layer pages (CS5-D10's `mentionText`).
+- **Publishing**, by the device that read the bytes, each kind to its own slot: the layer as in
+  §24.8 (an image publishes none); the OCR text only under this device's `TEXT_IN_IMAGES` (both
+  halves, asked per document), and ⚠ **never blank**: a blank OCR outcome is a photo with no text in
+  it (a PDF the engine found nothing on reads as its text layer, CS5-D11), and a mark and a blob for
+  each such photo would fill the realm. A device that reads pixels does not publish its layer over a
+  marked one (it never read that blob; first writer wins, CS3-D4).
+- **Reading**, per document: the OCR slot first where this device holds `TEXT_IN_IMAGES` and the
+  content is OCR-marked, since it is the whole document; then the layer as in §24.8. ⚠⚠ A document
+  this device reads pixels of is **not** indexed from another device's layer while its bytes are
+  here (a scan's blank layer would replace what this device reads out of it); with its bytes
+  elsewhere it is, under a stamp that is never current (`layerOnlyStamp`), so the next pass looks for
+  an OCR mark and for the bytes again, and ⚠ is not indexed again while neither has changed.
+- **The stamp's OCR half** (`SyncedText.ocrStampSuffix`, `+ocrText1`) is folded in where the
+  document reads pixels or is OCR-marked: an OCR library indexed before this slot is read once more
+  and published, a document indexed from its layer is read again once an OCR mark arrives, and one
+  indexed from OCR text again once that mark goes (a withdrawal).
+- **The walk** (`SyncedText.contentsToWalk`) includes OCR-marked contents only where this device holds
+  `TEXT_IN_IMAGES` or a realm-wide off of it owes their withdrawal, so a phone with no OCR engine
+  indexes a Mac's reading of a receipt (⚠⚠ **only in tests**: no Android build offers that switch,
+  so no phone ever holds it, §24.12), and an image is never walked only to be counted unreadable.
+- **CS3-D6 for OCR:** a realm-wide `TEXT_IN_IMAGES` off withdraws the OCR slots alone, from every
+  pass (a consented one too) and from the two early returns (documents never switched on here, no
+  index); a realm-wide `TEXT_IN_DOCUMENTS` off withdraws both kinds, since text read with OCR is a
+  document's text too. Marks and the in-process `withdrawalTried` are per kind. Any `TEXT_IN_IMAGES`
+  off, this device's own included, deletes the device's local OCR copies by content
+  (`dropLocalCopies(kind, contentIds)`, since the store cannot list the text tree): ⚠⚠ the OCR-marked
+  contents **and** the index's OCR contents, read before they are forgotten. Under a realm-wide off
+  another device has often withdrawn and forgotten the marks first, and this device's copies must
+  go all the same. A copy neither names (fetched, never indexed) stays until a documents off
+  deletes the tree.
+- ⚠⚠ **An OCR mark whose blob the relay does not hold yet** (the publisher marks once it has
+  journalled, behind a closed Wi-Fi gate, say) reads as missing: the layer is indexed meanwhile,
+  under the stamp without its OCR half, so the next pass reads the OCR slot again. Stamped
+  OCR-current, a pure scan's empty layer would have been kept for good.
+
+**What the tests pin:** `DocumentPassSyncedTextTest` (forty; new: each kind to its own slot
+and none for a blank photo; no OCR text without `TEXT_IN_IMAGES`; an OCR-marked document indexed from
+OCR text with no reader here; a layer-indexed document read again once an OCR mark arrives; a
+pixel-reading document with its bytes elsewhere; no layer published over a marked one; the OCR-only
+withdrawal, both kinds under a documents off, and from the early returns; the local OCR drop, with
+the marks already gone too; an OCR blob not landed yet; the walk's OCR marks), `ExtractedTextSlotTest` (fourteen: the OCR slot's own property and id, an unknown
+kind refused, one kind's drop keeping the other), and the sync edge tests (eight edges per `File`). Twenty-five mutants, one per guard, all killed.
+
+**What is still not true:** never run across two real devices, so "a scan read on a Mac is found on
+a phone" is shown in tests only. Android has no OCR engine, so there the OCR slot is only ever read.
+
+### 24.11 As built — CS3-D7: the text is compressed (2026-12-07)
+
+**What it is.** `ExtractedTextCodec` format 2: the same header as format 1, with `textLength` still
+the text's UTF-8 length, followed by the text as **raw DEFLATE** (RFC 1951) instead of the UTF-8
+itself. Nothing new was designed: it is the format ZIP and gzip carry.
+
+- **CS3-D7a — Each platform compresses with its own library; every platform reads in common code.**
+  `platformDeflate` in `:zip-archive`: `java.util.zip.Deflater` (level 6, raw) on the JVM and
+  Android, the system zlib through cinterop on Apple platforms, and **`null` on the web**, which
+  publishes format 1 (no browser deflate is synchronous, and no format-2 reader needs one). Reading
+  is the common `inflateRaw` (CS4-D2), so a blob from any peer is read the same way everywhere. A
+  common Kotlin encoder was rejected: a fixed-Huffman one is simple but measured 1.52× against
+  dynamic Huffman's 1.89× on a median-sized text (§24.5), and a dynamic one is a second
+  compressor to own for no gain over the platforms' own.
+- **CS3-D7b — Format 2 only where it pays.** `encode` writes format 2 when handed a deflate, the
+  text is non-empty, at most `MAX_TEXT_BYTES` (4 MiB), and the compressed form is smaller;
+  otherwise format 1. A withdrawal and an empty reading have no text, so they stay format 1.
+- **CS3-D7c — ⚠⚠ The claim is capped before it becomes the inflate's limit.** A few hundred bytes
+  of DEFLATE can claim gigabytes. `decode` refuses a `textLength` over `MAX_TEXT_BYTES` (four
+  times the readers' 1 Mi-character cap, at UTF-8's worst case), inflates to at most that claim,
+  and requires the stream to end exactly there: one that stops short, or would go on, is no text
+  (`null`, so `Read.Missing`), like any damaged blob.
+- **CS3-D7d — ⚠⚠ No service version moves, and that is a decision.** The blob is bytes on the
+  content plane, not a schema row, so House Rule 9 does not reach it. A reader built before format
+  2 decodes it as `null` (`decode` is total), which the slot reads as `Missing`. A stale device that
+  holds the document's bytes then reads it itself and publishes **format 1 over the slot**, once:
+  the text is the same, only larger, and the next up-to-date publisher compresses it again. A stale
+  device without the bytes indexes nothing for that document until it updates. ⚠ The **OCR slot**
+  does not heal that way: a stale device with `TEXT_IN_IMAGES` on reads a format-2 OCR blob as
+  missing, falls back to the text layer, and, having no OCR engine on Android, never publishes OCR
+  over it; its stamp is then never current, so it re-reads both slots and re-indexes that document
+  on every pass until it updates (slot reads and an index write, no re-extraction), never indexing
+  the OCR text. All of this is the cost of a skewed realm, bounded and gone on update; a fence for
+  it would cost every peer a lockstep bump.
+- **No size padding.** The relay sees the compressed size where it saw the raw one (T-C-25 (a)).
+  Compression makes that size depend on the text's redundancy as well as its length, which says
+  less about the words than the raw length said about how many there are; padding to buckets would
+  cost the space compression saves, for a signal no worse than before.
+
+**What the tests pin:** `ExtractedTextCodecTest` (eight: format 2's layout pinned against a fixed
+vector, written only when smaller, never for a withdrawal or an empty reading; a claim that the
+stream ends short of or goes past, a truncated stream, a malformed one and a 4 GiB claim all read
+as no text), `ExtractedTextCodecDeflateTest` (JVM: a real text round-trips at under half its size;
+a claim past the cap is refused even when the stream honours it; a text past the cap is written as
+format 1), `ExtractedTextSlotTest` (a publish uses the platform's deflate, a withdrawal never),
+`JvmDeflateTest` and `AppleDeflateTest` (each platform's output reads back through `inflateRaw`;
+the Apple one runs on a `macosArm64` test target, with no simulator, and is part of
+`iosTestCheck`, ⚠ which the gate does not run). Bytes after the final block are refused. Ten mutants, one per guard,
+all killed.
+
+**What is still not true:** no format-2 blob has crossed two real devices; the round trip between
+platforms is shown by each platform's output reading back through the common decoder.
+
+### 24.12 Two real devices: a Mac and a phone (2026-12-08)
+
+The first run of CS-3 across two devices: a Mac (packaged Control and Drive, desktop build) and an
+Android emulator (API 37), paired into one account on a local relay and commerce stack, master at
+`608eff591` plus CS3-D7. Two test documents made for the run: a PDF with a text layer, and a scan
+whose words exist only in its pixels. Uploaded from the Mac only; on the phone both stayed
+*Online only* throughout.
+
+- ✅ **The Mac read and published.** One manual pass read both documents (Vision for the scan) and
+  published three blobs: the PDF's text layer, the scan's (empty) text layer and the scan's OCR
+  text. Drive on the Mac found the scan by a word in its pixels.
+- ✅ **The phone found the PDF it never downloaded.** With only its own `TEXT_IN_DOCUMENTS` on, one
+  manual pass indexed one document from the synced layer, and Drive's search showed the PDF under
+  *Documents that mention this*, with its snippet and the file still *Online only*. That is CS-3's
+  claim, seen on two devices for the first time, with format-2 (compressed) blobs on the wire.
+- ⚠⚠ **The phone cannot find the scan, by construction.** The OCR slot is fetched and shown only
+  under the reading device's own `TEXT_IN_IMAGES` (§24.10's walk; `FilesContaining`'s `showOcr`),
+  and `controlModelsCapabilities` offers that switch only where the device reads scans itself, so
+  never on Android (CS5-D4). The Mac's reading of a scan is therefore unreachable from any phone,
+  and §24.10's "a phone with no OCR engine indexes a Mac's reading of a receipt" held only in tests,
+  which set the consent directly. ⭐ Decided and built as CS5-D22 (§24.13).
+
+**What is still not true:** the phone was an emulator. The OCR half and the withdrawal crossed
+devices in §24.14.
+
+### 24.13 CS5-D22 — the scans switch everywhere, inside the documents one (2026-12-08)
+
+§24.12's gap, closed the way the maintainer chose: not a fetch-only switch (nobody would expect
+one), and not the documents switch silently covering OCR text (that would erase the one line a
+person can draw between their documents and their camera roll).
+
+- **CS5-D22 — `TEXT_IN_IMAGES` is offered by every build with a document index, and is opened
+  from inside *Search inside documents*, never listed beside it.**
+  - **Why the split stays.** The two switches separate two scopes, not two devices: the text of
+    documents, and the text in photos (screenshots of chats, a photographed letter or ID). The
+    data already keeps them apart (`File.TextOcr` is its own slot, §24.10, and a realm-wide off
+    withdraws only it, CS5-D6). Which device does the reading is a device fact, so it no longer
+    decides whether the switch exists.
+  - **Why it is not a switch that does nothing** (CS5-D4's objection): on a device with no engine
+    it is the consent the pass already asks before indexing another device's OCR text, and the one
+    search asks before showing it (`FilesContaining`'s `showOcr`). No pass or index code changed;
+    §24.10 built that path and tested it with the consent set directly.
+  - **One shape on every platform.** Compose: the Features list drops the scans row
+    (`topLevelConsents`); the documents feature screen gains a *Scans and images* section whose row
+    opens the scans feature screen (`nestedFeature`). The row is shown while either feature holds
+    any yes, here or on another device, so a stored scans yes is never unreachable. iOS (Drive's
+    Settings) already drew it inside the documents screen (CS5-D21) and now draws it on every
+    iPhone with an index.
+  - **Other words where this device reads no pixels.** `ModelsCapabilities.readsTextInImagesHere`
+    (from `DocumentIndexSource.readsTextInImages`) picks them: the description says the device
+    cannot read them itself and finds the text the user's other devices read; this device's line
+    says *finds*, not *uses this device's battery*; its off deletes "that text from its index". On
+    iOS the device toggle reads *Use on this device* instead of *Read on this device*.
+    ⚠ This device's line says when the on does nothing because the device does not index documents,
+    and iOS now draws the scans section under any scans yes, not only under the document switch's realm
+    yes, so a stored one stays withdrawable (the review's catch; Compose's `nestedFeature` rule).
+- ⚠ **On a device with no engine and no reading device in the realm, the switch finds nothing**
+  until one joins. The description says the reading is done by other devices, rather than hiding
+  the switch.
+- ⚠ **Too many switches** (the maintainer, 2026-12-08): two features with two answers each is four
+  decisions for one search box. Nesting is the consistent step for now; a simplification of the
+  whole consent surface is owed and not designed here.
+- **Parked: an OCR engine off Apple platforms.** Android, Linux and Windows still read no pixels
+  (CS5-D1). Designed in §26 (CS-5c); not started. CS5-D22 makes the scans text reach those devices
+  without it.
+
+**As built.** `controlModelsCapabilities` and `documentSearchCapabilities` add `TEXT_IN_IMAGES` on
+`indexedHere` alone and set `readsTextInImagesHere`. `ModelFeatureScreenContent` takes
+`onOpenFeature` (wired in `App.kt` to the same `Destination.ModelFeature`); `featureDescription`,
+`thisDeviceSupportingText` and `turnOffText` take `readsTextInImagesHere`. iOS:
+`DocumentSearchSettings.imagesReadHere`, and six new strings in Drive's catalog with German.
+
+**What the tests pin:** `ModelsSnapshotTest` and `DocumentSearchRepositoryTest` (offered on an
+index without an engine, with `readsTextInImagesHere` false; not without an index),
+`ScansNestedUnderDocumentsTest` (the documents screen opens the scans screen; the row's visibility
+under every yes; the Features list without it; every engine-less sentence, drawn),
+`DriveDocumentSearchTest` (the binding's `imagesReadHere` both ways).
+
+**What is still not true:** no hub change (a hub has no screen). Seen on two devices in §24.14.
+
+### 24.14 Two real devices again: scans, and the withdrawal (2026-12-08)
+
+The second run across devices, set up as §24.12's (packaged Control and Drive on a Mac, an Android
+emulator at API 37, one account on a local relay and commerce stack), master at `92fdfd926`, which
+carries CS5-D22. Three test documents made for the run: a PDF with a text layer, a scanned PDF whose
+words exist only in its pixels, and a photographed receipt with a total. Uploaded from the Mac only;
+on the phone all three stayed *Online only* throughout, so every hit there came from synced text.
+
+- ✅ **CS5-D22 as drawn.** On both devices the Features list shows *Search inside documents* and no
+  scans row; the scans row appears under *Scans and images* once documents is on. The Mac's scans
+  screen says it uses this device's battery; the phone's says it can't read scans and images itself
+  and, once on, that it finds them by the text other devices read.
+- ✅ **The Mac read and published.** One manual pass indexed all three and published four blobs
+  (two text layers and two OCR readings), writing two amount mentions.
+- ✅ **The phone found all three.** With both its switches on, one manual pass indexed three
+  documents, all from synced text (`fromSyncedText=3`), and Drive's search found each by a word
+  only its own text holds: the PDF by its layer, the scan and the receipt by the Mac's OCR, each
+  with its snippet under *Documents that mention this*. §24.12's gap is closed on devices.
+- ✅ **A realm-wide off of scans withdrew across devices.** Turned off everywhere from the Mac, the
+  phone stopped finding the scan and the receipt at its very next search, before any pass (the
+  search's `showOcr` gate), while the PDF was still found. The Mac's next pass withdrew the two OCR
+  blobs (`textWithdrawn=2`); the phone's next pass left one document searchable and still found
+  nothing in the scan or the receipt.
+- ✅ **A realm-wide off of documents withdrew across devices.** Turned off everywhere from the Mac,
+  the scans row disappeared there with it, the phone's Control showed the feature off, and Drive on
+  the phone no longer found the PDF and said that searching inside documents is switched off.
+- ⚠ **Drive does not ask again for a query it already shows.** Retyping the same word brought back
+  the results from before the off; a different word, then the same one, asked again and showed
+  the refusal. Harmless to a person (the screen was already showing those hits), but ⚠⚠ a
+  withdrawal check must change the query between searches, or it records a result from before.
+- ⚠ **Where the receipt's amount went is not shown.** The Mac's withdrawal pass reported
+  `mentionsDeleted=0`. `readiness` runs the same deletion first (`forgetWithdrawnOcrText`) and logs
+  no count, and the Models screen asks it, so the deletion may have happened there; this run did
+  not look at the mention rows.
+- **Format 2.** Not observable from outside: the relay holds ciphertext, and the codec writes
+  format 2 only when it is smaller (CS3-D7b), so a short reading may travel as format 1. §24.12
+  already read compressed blobs across these two platforms.
+
+**What is still not true:** the phone was an emulator; no hub; the amount mentions' withdrawal across
+devices is unchecked (above); no iPhone took part.
+
+---
+
+## 25. CS-4 — Office documents, one reader in common code (2026-12-07)
+
+Word, Excel and PowerPoint (OOXML) and OpenDocument text, spreadsheets and presentations are read
+by `OfficeTextExtractor` in `:file-service-proxy`'s `commonMain`, part of `TextExtractors.Default`,
+so Android, desktop and iOS (Drive's own index, §21) gain it at once with nothing bound per
+platform. Its text is `TEXT_LAYER`, so CS-3 publishes it to `File.TextLayer` like a PDF's (§24.8):
+a phone finds a spreadsheet a desktop read. No schema, wire or sync change; no version moves.
+
+### 25.1 Decisions
+
+- **CS4-D1 — One extractor, and the content decides the family.** The name only decides whether to
+  look (`docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm potx potm ppsx ppsm odt ott ods ots odp
+  otp`); the parts present decide what is read (`word/document.xml`, `xl/workbook.xml`,
+  `ppt/presentation.xml`, or `content.xml` with an OpenDocument `mimetype`). Legacy binary Office
+  (`.doc`, `.xls`, `.ppt`), Apple iWork and flat ODF stay unread (CS-D5 rung 5).
+- **CS4-D2 — The ZIP reader moves out of `:takeout-import` into `:zip-archive`, and gains an inflate
+  in `commonMain`** (`inflateRaw`, after `puff.c`). Takeout's reader is injected the platform's
+  inflate (TB-D1), which this cannot use: iOS has none bound, JS has no synchronous one, and an
+  inflate sized by the archive's own claim is the zip-bomb. `inflateRaw` stops writing at a limit
+  the caller sets, whatever the stream or the directory says. `:takeout-import` keeps `jvmInflate`;
+  `asTakeoutArchive` moved to it as an extension. ⚠ The move fixed a directory loop that read a
+  record claiming zip64 with no zip64 field again on every iteration, up to the count the end
+  record claims (billions): it now steps past it.
+- **CS4-D3 — A text scanner, not an XML parser** (`scanXml`): start tags, end tags and character
+  data, by local name. No DTD is processed (a `<!DOCTYPE …>` is skipped whole), so no declared entity
+  is ever expanded and no external one fetched; only the five named entities and numeric references
+  decode. A truncated part yields its text up to the cut. The catalog has no pull parser in
+  `commonMain`, and extraction needs none of what one adds.
+- **CS4-D4 — Budgets.** A file over **32 MiB** is refused (the directory is at the end; the PDF
+  readers' figure); each part is inflated to at most **8 MiB**; all parts together cost at most
+  **32 MiB**, each costing what it inflates to or what is read of the archive for it, whichever is
+  more; at most **4 096 parts** are read; at most **1 Mi characters** of text are kept. A part past
+  its share is read up to it. Any cut, and any inflate that could not finish (a directory that
+  understates a part's size included), marks the document truncated. ⚠ A refusal is `Failed`, so a large `.pptx` (photos make them
+  large) is not read again until the extractor's version moves, exactly as a PDF over the cap.
+- **CS4-D5 — What text is.**
+  - **Word:** `w:t` runs, a line per paragraph, `w:tab` inside a run as a tab, `w:br`/`w:cr` as line
+    breaks. The body, then footnotes, endnotes, headers and footers. Never read: deleted tracked
+    changes (`w:delText`), a tracked move's source (`w:moveFrom`; its text is at its `w:moveTo`),
+    field codes (`w:instrText`), tab-stop definitions, and `mc:Fallback`
+    (it repeats its `mc:Choice` for old readers, so a text box would be indexed twice). Comments
+    are a separate part and are not read.
+  - **Excel:** sheets in `sheetN` number order, a row per line, cells tab-separated: a shared
+    string by index (its phonetic `rPh` reading left out), an inline string, or the stored value
+    (a number as written, a formula's last result). Booleans and errors are left out.
+  - **PowerPoint:** slides in `slideN` number order, then notes slides.
+  - **OpenDocument:** `content.xml`'s paragraphs and headings, whitespace collapsed as the format
+    defines, `text:s` (capped at 64), `text:tab`, `text:line-break`. Tracked changes and annotations
+    are left out. A spreadsheet's cells give their display text (`23,50 €`, not `23.5`).
+  - ⚠ Part order is the number in the name, not the order the document defines (`presentation.xml`
+    and `workbook.xml` with their relationships): a deck whose slides were reordered is indexed in
+    creation order. Search does not see the difference; a snippet's neighbours may.
+- **CS4-D6 — Encrypted documents are `Failed`.** An encrypted OOXML file is a Compound File, not a
+  ZIP ("not a ZIP archive"); an encrypted OpenDocument says so in `META-INF/manifest.xml`
+  ("encrypted"). Nothing is read out of ciphertext.
+
+### 25.2 Measured
+
+`inflateRaw` inflates an 8 MiB part of OOXML-shaped text in about 10 ms on the desktop JVM, about
+six times `java.util.zip` on the same stream. ⚠ That stream compressed about 300 to 1; a part with
+more literals costs more per byte, and Kotlin/Native and JS are unmeasured.
+
+### 25.3 As built
+
+- `:zip-archive` (package `org.tenshu.zip`): `ZipArchive`, `ZipSource`, `Inflate`, `jvmInflate`, and
+  the new `inflateRaw` / `boundedInflate`. Its tests moved with it.
+- `:file-service-proxy`: `OfficeTextExtractor` (id `office`, version 1) and `XmlTextScanner.kt`;
+  `TextExtractors.Default` is plain text and Office.
+- Threat model: the CS-4 note beside the other parser notes, and T-C-23 (f) amended.
+
+### 25.4 What the review changed
+
+- ⚠⚠ **Entity decoding searched to the end of the part**, not of its segment, on every text segment
+  and attribute: an ordinary 8 MiB sheet was quadratic. Every search now stops at its segment, and
+  the one for an entity's `;` after ten characters.
+- ⚠⚠ **`ByteArrayZipSource` clamped an offset past 2 GiB to 0** (truncated to a negative `Int`), so a
+  directory claiming to start there re-read the file's first bytes as a record on every iteration,
+  defeating the loop fix (CS4-D2). An offset outside the bytes now reads nothing.
+- ⚠⚠ **A part that inflates to nothing cost nothing**: a directory of a hundred thousand slides
+  pointing at one large payload that inflates to nothing was read in full each time. A part now
+  costs what is read of the archive for it too, and at most 4 096 parts are read.
+- An inflate that stops short of its stream (a directory understating the size) marks the document
+  truncated; a tracked move's source is no longer indexed twice.
+
+### 25.5 What the tests pin
+
+`InflateRawTest` (common: fixed, stored and dynamic blocks zlib wrote; the limit, exactly at it and
+at zero; every format error), `InflateRawAgainstJavaUtilZipTest` (every level and strategy, text and
+noise, up to 300 KB; a 64 MiB bomb stopped at 1 MiB; 2 000 noise streams never hang or overrun),
+`ZipArchiveTest` (+ the zip64 record with no zip64 field, opened in a handful of reads; an offset
+outside the bytes),
+`OfficeTextExtractorTest` and `XmlTextScannerTest` (common: each family's text and what it leaves
+out, number order, the encrypted manifest, the mimetype, every budget, the part cap, a part that
+inflates to nothing, an unfinished inflate, a declared entity never expanded, entity decoding that
+never reads past its segment), `OfficeTextExtractorRealFilesTest` (a `.docx` and an `.odt` macOS `textutil` wrote, and a
+200 MiB-in-hundreds-of-KiB bomb), `ContentSearchSeamsTest` (a spreadsheet found through the default
+readers) and `ContentSearchWiringTest` (the desktop graph has it). Thirty-two mutants, one per guard, all killed. Three survived their first run and each gained an assertion: the inflate's own limit (watched through the injected `inflateRaw`), a stray tab where `trim` could not hide it, and an entity search over a range with no `&` in it.
+
+### 25.6 Checked on real files (2026-12-07)
+
+Checked against real Office files on the maintainer's machine: all read, and the text matched an
+independent reference.
+
+### 25.7 What is still not true
+
+- **Not every format and writer has been checked on real files** (§25.6); the rest are pinned by
+  hand-built archives only.
+- Throughput off the JVM is unmeasured (§25.2).
+- A refused large file is not read again until the version moves (CS4-D4).
+
+---
+
+## 26. CS-5c — design: an OCR model off Apple platforms (2026-12-08)
+
+**Status:** design only; nothing built. Android, Linux and Windows read no pixels today (CS5-D1).
+Since CS5-D22 (§24.13) they already find what a Mac or an iPhone read, so this engine matters most
+to an account with no Apple device in it.
+
+Every other reader in this track is a parser, so it runs everywhere from common code (CS-4). OCR is
+the one piece that needs a trained model, and on Apple platforms the OS lends one (Vision, IN-D13).
+Elsewhere we ship our own.
+
+### 26.1 The options
+
+| Option | License | Runs on | Verdict |
+|---|---|---|---|
+| PaddleOCR mobile (PP-OCR) detector + recogniser, as ONNX (RapidOCR packages them) | Apache-2.0 | ONNX Runtime: Android and the JVM today, browsers through ONNX Runtime Web | **Chosen** |
+| Tesseract (LSTM, `tessdata_fast`) | Apache-2.0 | A native C++ build per platform | Good on clean scans, weak on photos and receipts; a second native toolchain |
+| `ocrs` (Rust, `rten`) | MIT / Apache-2.0 | Native or WASM | Young; a second runtime beside ONNX |
+| docTR, EasyOCR | Apache-2.0 | ONNX / PyTorch | Server-sized |
+| Google ML Kit text recognition | Proprietary | Android only | Rejected (IN-D2): closed, a Play-flavoured dependency in the proxy, no F-Droid |
+| Windows.Media.Ocr | Part of the OS | Windows only | Free like Vision, but WinRT from the JVM is costly to reach and Linux has no twin |
+
+### 26.2 Decisions
+
+- **CS5-D23 — One engine for every platform that is not Apple's: a PP-OCR-class detector and
+  recogniser on the ONNX Runtime the image pass already ships** (`onnxRuntime`,
+  `onnxRuntimeAndroid`, IN-D2). ⚠ The two halves live in modules that do not see each other:
+  `PageOcr` (the seam, §18) is `:file-service-proxy`'s, and ONNX is only in
+  `:inference-service-proxy`; neither depends on the other outside `iosTest`. So the engine is
+  `:inference-service-proxy`'s, behind a recogniser of its own that returns pieces with boxes, and
+  `:control-shared-proxy`, which sees both, adapts it to `PageOcr` and builds the OCR extractors
+  over it (`PdfBoxTextExtractor(ocr = …)`, `ImageOcrTextExtractor(…)`, Android's twins) for
+  `PLATFORM_OCR_TEXT_EXTRACTORS`, which binds `TextExtractor`s, not a `PageOcr`. No new module
+  edge. (Vision differs: `VisionPageOcr` is in `:file-service-proxy` itself.) ⚠
+  `ContentSearchWiringTest` asserts Android binds no OCR extractors; CS-5c changes that assertion.
+- **CS5-D24 — Delivered as a model, never bundled.** Two artifacts in the model catalog (detector,
+  recogniser) that serve `TEXT_IN_IMAGES`, downloaded through Settings → Models like the photo
+  models (IN: Settings → Models is the only route to a model). After the download the screen asks
+  the feature question once (§38.3). ⚠ The two-switch consent is unchanged: the model is what lets a
+  device read, the switches are what allow it.
+- **CS5-D25 — Whether this device reads pixels becomes a runtime fact.** Today it is a build fact
+  (`ocrTextExtractors() != null`, read once). With a model it moves when the download lands or is
+  removed, so `DocumentIndexSource.readsTextInImages` becomes a flow, and the walk asks per walk, as
+  it asks the consent (CS5-D5). The screen's words follow it (CS5-D22).
+- **CS5-D26 — The engine's stamp is the model's revision.** `PageOcr.id` names the catalog
+  revision, so a new model re-reads every OCR'd document once, exactly as a new Vision revision does.
+- **CS5-D27 — Everything after the engine is reused.** `OcrLayout` (CS5-D3) rebuilds lines from the
+  recogniser's boxes; the amount rules and precision bar (CS5-D8) take its confidences; the caps
+  (30 pages, 60 s, 32 MiB, 60 megapixels) stand. Desktop renders scans with PDFBox and decodes
+  images with ImageIO, as the Vision path does, so Linux and Windows need only the engine. Android
+  needs an image extractor and a scan renderer of its own: `PdfRenderer` renders on every API level,
+  so ⚠ OCR would give Android 14 and earlier their first way to read a scanned PDF, while a PDF's
+  text layer still needs API 35 (§20).
+- **CS5-D28 — Latin script first.** The Latin recogniser covers English, German and the other
+  Latin-script languages; other scripts are further catalog entries, not code.
+
+### 26.3 Owed before building
+
+- **Licenses, checked on the actual files**: the model weights' own terms, not only the repository's.
+- **Sizes and speed, measured**: download size per model (expected in the low tens of MB, not
+  measured), seconds per page and per photo on a mid-range phone and on a desktop, and the peak
+  memory of the detector at the render size.
+- **Quality against Vision** on the same scans and receipts §18/§19 were checked with: word recall
+  on scans, and the amount precision CS5-D8 demands. ⚠ A worse engine that invents amounts is worse
+  than none: below the bar it reads text but writes no amounts.
+- **Where it runs on Android**: in the idle-and-charging pass, holding the pass slot (§14). ⚠ No
+  foreground work for OCR.
+
+### 26.4 Phasing
+
+1. Desktop (Linux, Windows): the engine, the catalog entries, CS5-D25. The smallest step, because
+   rendering and decoding exist.
+2. Android: the image extractor and the scan renderer.
+3. Web: only as part of CS-6b (§27), if browsers publish at all.
+
+---
+
+## 27. CS-6 — design: searching inside documents on the web (2026-12-08)
+
+**Status:** design only. The web has no index and no `filesContaining` (§10, §15); its runtime
+resolves the extracted-text slots but reads none (§24.7).
+
+### 27.1 The options
+
+1. **The browser indexes the text other devices published** (chosen). No parser in the browser:
+   CS-3 already gives every document's text as a small sealed blob (CS-D6 foresaw this).
+2. **A paired device searches for the browser**, over the relay's mailbox. No index in the browser,
+   but it works only while that device is online, and the request route does not exist. A fallback
+   at most.
+3. **The browser parses files itself** (pdf.js, mammoth.js, SheetJS, §7). Not needed to search; kept
+   for CS-6b, a browser that publishes for files only it uploaded.
+
+The relay cannot search: it holds ciphertext only (House Rule 1).
+
+### 27.2 What a session costs (estimated, 2026-12-08)
+
+From §24.5's measured sizes (2.6 KB median, 6.8 KB p90; about 2.2× smaller compressed):
+
+| | 1 000 documents | 10 000 documents |
+|---|---|---|
+| Bytes fetched | about 2–3 MB | about 20–30 MB |
+| Decrypt, inflate, index in the browser | about a second (not measured) | about ten seconds (not measured) |
+| Requests | at least 2 000 | at least 20 000 |
+| Time on a cold cache (50–100 ms round trips, 4–8 in flight) | about 15–50 s | about 2–8 min |
+
+⚠⚠ **Requests are the cost, not bytes.** Each text is its own content: a manifest lookup, then its
+chunk. Nothing batches them, and a batch read would be a relay-protocol change.
+
+### 27.3 Decisions
+
+- **CS6-D1 — Keep the ciphertext, rebuild the index.** The browser stores each text blob as it
+  arrived (sealed) in IndexedDB, and builds the index in memory each session. A first visit pays
+  §27.2's requests; a later one fetches only new and changed contents and rebuilds locally in about a
+  second. The searchable plaintext exists only while the tab is open.
+  - ⚠ **No new plaintext at rest:** the cache holds the blobs as the relay holds them, sealed, so
+    reading it needs the realm key, which on the web is itself kept wrapped (the master key under a
+    WebAuthn-PRF-derived key, `docs/web/architecture.md` §4.3). What the cache adds is the same
+    sizes the relay already sees (T-C-25 (a)), now also in the origin's storage. It is evictable and
+    dies with the origin, like the keys (`drive-web-parity.md` §1.2d).
+  - ⚠ Cleared on any off (CS3-D6's local drop applies), on *Disconnect this browser*, and on a
+    realm reset.
+- **CS6-D2 — The index is the existing `InMemoryTextIndex`.** It is already in
+  `:inference-service-proxy`'s `commonMain`, the reference for what `TextIndex` means, and desktop
+  falls back to it in production where FTS5 is missing. It matches **substrings**,
+  case-insensitively, as `Fts5TextIndex`'s `trigram` tokenizer does, so a query finds the same
+  documents on the web as elsewhere. ⚠ Two known differences, to keep or close deliberately: it also
+  ranks one- and two-character terms (FTS5 falls back to an unranked `LIKE`), and its ranking is by
+  term frequency, not bm25. ⚠ Diacritics are significant on both (`tokyo` does not find `Tōkyō`).
+  ⚠ Its cost at ten thousand documents is unmeasured: it scans every text per query. Not SQLite in
+  WebAssembly: a megabyte of WASM, a worker for OPFS, and a plaintext index on disk, for a gain that
+  appears only in the tens of thousands of documents. Revisit if a real library makes the rebuild
+  slow.
+- **CS6-D3 — The same consent, and a browser is a device.** `TEXT_IN_DOCUMENTS` and, for the OCR
+  slot, `TEXT_IN_IMAGES`, each with the realm answer and this browser's own; absence is no. The web
+  Drive's settings gain the nested pair (CS5-D22). The browser reads no bytes, so the words are
+  those of a device that finds what others read.
+- **CS6-D4 — Search answers while it loads.** Results come from what is indexed so far, with a line
+  saying how many documents are still loading, the web twin of the phone's *awaiting text* (§24.8).
+- **CS6-D5 — Mia lights up with it.** The web's `MIA_SOURCES` already names `DOCUMENT_TEXT` (§16.4);
+  with an index the web stops answering "I could not search your files just now".
+- **CS6-D6 — Publishing from the browser is a later slice (CS-6b).** A file uploaded only from the
+  web has no text until another device reads it. CS-6b would read it once with the §7 web libraries
+  and publish to the slot. ⚠ The JS `platformDeflate` is `null` (CS3-D7), so a browser publishes
+  format 1; the browser's `CompressionStream("deflate-raw")` is asynchronous and the seam is not.
+
+### 27.4 Owed before building
+
+- **Which rows the web runtime syncs.** The marks (`ExtractedTextMark`) are inference-service rows,
+  and the web runtime registers the inference schema but wires no inference factory (§10.7). Whether
+  its sync already applies those rows is unchecked.
+- **The content fetch from the web runtime**: that it reads a sealed blob through the same resolver
+  the other platforms use, with what concurrency the browser and relay allow.
+- **A threat-model amendment** when built: A49 now also in a browser tab's memory, and its sealed
+  blobs in the origin's IndexedDB (CS6-D1's reasoning).
+- **The UI**, in `drive-web-parity.md`: the *Documents that mention this* section and the settings
+  pair.
+
+### 27.5 Phasing
+
+- **CS-6a**: consent, the cache, the in-memory index, `filesContaining` on the web, Drive's search
+  section, Mia.
+- **CS-6b**: the browser publishes for files only it holds.

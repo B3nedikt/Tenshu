@@ -23,6 +23,9 @@ Usage:  scripts/check-icons.py [--verbose]
 import json, os, re, shutil, struct, subprocess, sys, zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from module_dirs import MODULE_GLOBS, module_dirs  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC  = ROOT / "docs/design/tenshu-icons/icons"
 ADR  = "docs/adr/0026-app-icon-system.md"
@@ -87,16 +90,20 @@ def rgb_diff(a, b, tol=8):
     if (w,h) != (b[0],b[1]): return w*h*3
     return sum(1 for i in range(w*h) for c in range(3) if abs(pa[i*nc+c]-pb[i*nc2+c]) > tol)
 
+DIRS = module_dirs(str(ROOT))  # module name → folder, relative to ROOT
+
 # ------------------------------------------------------------------ discovery
 def android_modules():
     out = []
-    for p in sorted(ROOT.glob("*-android")) + [ROOT/"control"]:
+    for name in sorted(n for n in DIRS if n.endswith("-android")) + ["control"]:
+        p = ROOT/DIRS[name]
         if (p/"src/main/res").is_dir(): out.append((p.name, p.name.replace("-android","")))
     return out
 def desktop_modules():
-    return [(p.name, p.name.replace("-desktop","")) for p in sorted(ROOT.glob("*-desktop"))]
+    return [(n, n.replace("-desktop","")) for n in sorted(DIRS) if n.endswith("-desktop")]
+IOS = ROOT / "ios"  # the XcodeGen app projects (settings.gradle.kts: the `ios` group)
 def ios_projects():
-    return [(p.name, p.name.replace("-ios","")) for p in sorted(ROOT.glob("*-ios"))
+    return [(p.name, p.name.replace("-ios","")) for p in sorted(IOS.glob("*-ios"))
             if (p/"project.yml").exists() and "sdk" not in p.name]
 
 # ------------------------------------------------------- vector drawable -> svg
@@ -140,7 +147,7 @@ def check_coverage():
     print("COVERAGE — every module that ships an app declares and ships an icon")
 
     for mod, ident in android_modules():
-        res = ROOT/mod/"src/main/res"
+        res = ROOT/DIRS[mod]/"src/main/res"
         for f in ("drawable/ic_launcher_foreground.xml", "drawable/ic_launcher_monochrome.xml",
                   "values/ic_launcher_background.xml", "mipmap-anydpi-v26/ic_launcher.xml"):
             if not (res/f).exists(): fail(f"android/{mod}", f"missing {f}")
@@ -155,7 +162,7 @@ def check_coverage():
     # two apps ship byte-identical drawables => one of them carries another app's glyph
     seen = {}
     for mod, ident in android_modules():
-        p = ROOT/mod/"src/main/res/drawable/ic_launcher_foreground.xml"
+        p = ROOT/DIRS[mod]/"src/main/res/drawable/ic_launcher_foreground.xml"
         if not p.exists(): continue
         import hashlib
         h = hashlib.sha256(re.sub(rb"<!--.*?-->", b"", p.read_bytes(), flags=re.S)).hexdigest()
@@ -163,26 +170,26 @@ def check_coverage():
         else: seen[h] = mod; ok("android", f"{mod} glyph is unique")
 
     for mod, ident in desktop_modules():
-        gradle = (ROOT/mod/"build.gradle.kts").read_text(encoding="utf-8")
+        gradle = (ROOT/DIRS[mod]/"build.gradle.kts").read_text(encoding="utf-8")
         # ⚠ Anchored on `.icns`: the `windows { iconFile.set(… .ico) }` line sits above the macOS block, and an
         # unanchored search would match it and pass a module whose macOS icon is gone.
         m = re.search(r'iconFile\.set\(project\.file\("([^"]+\.icns)"\)', gradle)
         if not m: fail(f"desktop/{mod}", "no iconFile in the macOS block — jpackage falls back to the Java icon")
-        elif not (ROOT/mod/m.group(1)).exists(): fail(f"desktop/{mod}", f"iconFile points at missing {m.group(1)}")
+        elif not (ROOT/DIRS[mod]/m.group(1)).exists(): fail(f"desktop/{mod}", f"iconFile points at missing {m.group(1)}")
         else: ok(f"desktop/{mod}", m.group(1))
         # Windows (ADR §6b): the .exe's .ico, the window's own icon on the classpath, and the MSIX logos. Without
         # them a Windows build shows the JVM's icon.
-        win = ROOT/mod/"icons/windows"
+        win = ROOT/DIRS[mod]/"icons/windows"
         mw = re.search(r'windows \{ iconFile\.set\(project\.file\("([^"]+)"\)\) \}', gradle)
         if not mw: fail(f"desktop/{mod}", "no iconFile in a windows { } block — the .exe gets the JVM's icon")
-        elif not (ROOT/mod/mw.group(1)).exists(): fail(f"desktop/{mod}", f"windows iconFile points at missing {mw.group(1)}")
+        elif not (ROOT/DIRS[mod]/mw.group(1)).exists(): fail(f"desktop/{mod}", f"windows iconFile points at missing {mw.group(1)}")
         else: ok(f"desktop/{mod}", mw.group(1))
         if 'resources.srcDir("icons/windows/window")' not in gradle:
             fail(f"desktop/{mod}", "icons/windows/window is not on the jvmMain classpath — TenshuWindowIcon finds nothing")
         elif not (win/"window/tenshu-app-icon/32.png").exists():
             fail(f"desktop/{mod}", "no window icon PNGs — run scripts/windows-app-icons.py")
         else: ok(f"desktop/{mod}", "window icon")
-        main_kt = next((ROOT/mod).glob("src/*/kotlin/**/Main.kt"), None)
+        main_kt = next((ROOT/DIRS[mod]).glob("src/*/kotlin/**/Main.kt"), None)
         if main_kt is None:
             fail(f"desktop/{mod}", "no Main.kt found — cannot check that the window calls TenshuWindowIcon()")
         elif "TenshuWindowIcon()" not in main_kt.read_text(encoding="utf-8"):
@@ -193,7 +200,7 @@ def check_coverage():
             else: ok(f"desktop/{mod}", logo)
 
     for proj, ident in ios_projects():
-        yml = (ROOT/proj/"project.yml").read_text()
+        yml = (IOS/proj/"project.yml").read_text()
         if "ASSETCATALOG_COMPILER_APPICON_NAME" not in yml:
             fail(f"ios/{proj}", "no ASSETCATALOG_COMPILER_APPICON_NAME — the catalogue is never compiled in")
         else: ok(f"ios/{proj}", "APPICON declared")
@@ -203,7 +210,7 @@ def check_coverage():
         # iOS 18 has three appearances and they have OPPOSITE alpha rules:
         # the default must be opaque (App Store Connect rejects alpha), while dark
         # and tinted must be transparent — iOS supplies the ground behind them.
-        base = ROOT/proj/"Resources/Assets.xcassets/AppIcon.appiconset"
+        base = IOS/proj/"Resources/Assets.xcassets/AppIcon.appiconset"
         for fname, needs_alpha, why in (
                 ("icon_1024.png",        False, "App Store Connect rejects alpha on the default icon"),
                 ("icon_1024_dark.png",   True,  "the dark variant must be transparent — iOS supplies the ground"),
@@ -265,7 +272,8 @@ def check_coverage():
     # a build comment or drawable that cites a repo path which does not exist is
     # how nine build files ended up pointing at a gitignored doc
     cited = set()
-    for p in list(ROOT.glob("*/build.gradle.kts")) + list(ROOT.glob("*/src/main/res/drawable/ic_launcher_*.xml")):
+    for p in [p for g in MODULE_GLOBS for p in (list(ROOT.glob(f"{g}/build.gradle.kts"))
+                                                + list(ROOT.glob(f"{g}/src/main/res/drawable/ic_launcher_*.xml")))]:
         for m in re.finditer(r"docs/[A-Za-z0-9_./-]+\.md", p.read_text()):
             cited.add((str(p.relative_to(ROOT)), m.group(0)))
     for who, path in sorted(cited):
@@ -314,14 +322,14 @@ def check_fidelity():
         for kind, fname in (("android/foreground","ic_launcher_foreground"),
                             ("android/themed","ic_launcher_monochrome")):
             src = source_for(kind, ident)
-            vd  = ROOT/mod/"src/main/res/drawable"/f"{fname}.xml"
+            vd  = ROOT/DIRS[mod]/"src/main/res/drawable"/f"{fname}.xml"
             if src is None or not vd.exists(): continue
             try: mine = render_svg(vd_to_svg(vd), f"vd-{mod}-{fname}", 432)
             except ValueError as e: fail(f"android/{mod}", str(e)); continue
             n = alpha_diff(mine, render_svg(src, f"srcref-{ident}-{kind}", 432))
             if n: fail(f"android/{mod}", f"{fname} differs from source by {n} px")
             else: ok(f"android/{mod}", fname)
-        bgf = ROOT/mod/"src/main/res/values/ic_launcher_background.xml"
+        bgf = ROOT/DIRS[mod]/"src/main/res/values/ic_launcher_background.xml"
         if bgf.exists() and ident in bg:
             got = re.search(r"#[0-9A-Fa-f]{6}", bgf.read_text()).group(0)
             if got.upper() != bg[ident].upper():
@@ -332,12 +340,12 @@ def check_fidelity():
     for proj, ident in ios_projects():
         src = source_for("foreground", ident)
         if src is None or ident not in tilebg: continue
-        if not (ROOT/proj/"Resources/Assets.xcassets/AppIcon.appiconset/icon_1024.png").exists(): continue
+        if not (IOS/proj/"Resources/Assets.xcassets/AppIcon.appiconset/icon_1024.png").exists(): continue
         inner = re.sub(r"^.*?<svg[^>]*>", "", src, flags=re.S).replace("</svg>", "")
         want = render_svg(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
                           f'<rect width="1024" height="1024" fill="{tilebg[ident]}"/>{inner}</svg>',
                           f"ios-{ident}", 1024)
-        base = ROOT/proj/"Resources/Assets.xcassets/AppIcon.appiconset"
+        base = IOS/proj/"Resources/Assets.xcassets/AppIcon.appiconset"
         n = rgb_diff(read_png(base/"icon_1024.png"), want)
         if n: fail(f"ios/{proj}", f"icon_1024.png differs from source by {n} channels")
         else: ok(f"ios/{proj}", "default matches source")

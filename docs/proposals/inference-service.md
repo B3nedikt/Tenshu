@@ -1008,7 +1008,7 @@ runtime is the later answer). iOS: §8.6.
 
 ### 8.6 As built — speaking to Mia on iOS (2026-11-30)
 
-The same shape as Android, with the recogniser in Swift (`mia-ios/Sources/OnDeviceSpeechEngine.swift`)
+The same shape as Android, with the recogniser in Swift (`ios/mia-ios/Sources/OnDeviceSpeechEngine.swift`)
 and a small Kotlin bridge: `SpeechEngine`/`SpeechSink` and `EngineVoiceInput` in `:mia-shared-logic`
 turn its callbacks into `VoiceInput`, so `ChatViewModel` is untouched.
 
@@ -1026,7 +1026,7 @@ turn its callbacks into `VoiceInput`, so `ChatViewModel` is untouched.
 - ⚠ **iOS's `ChatModel` normally ignores the view model's copy of the input** (keystroke echoes erased
   letters). Dictation is the one other writer, so it is taken only while dictating: from the mic tap
   until the user types or sends. The field is read-only while listening.
-- Plist keys in `mia-ios/project.yml` (`Info.plist` is generated): `NSMicrophoneUsageDescription`,
+- Plist keys in `ios/mia-ios/project.yml` (`Info.plist` is generated): `NSMicrophoneUsageDescription`,
   `NSSpeechRecognitionUsageDescription`.
 - ⚠⚠ **A send, an answer or an alternative abandons the dictation.** `stop()` drops `listening` at
   once (as Android's does), and the transcript the recogniser still delivers after `endAudio()` is
@@ -4502,7 +4502,7 @@ constant to the same cut.
 in production; this wires them in Control and changes nothing in this module.
 
 - **One predicate, bound once.** `single<LivePaths> { fileLivePaths }` in the common `ProxyModule`
-  (`control-shared-proxy/.../di/MediaLibrarySeams.kt`), handed to `FaceGroupingComponents`, so
+  (`apps/control/control-shared-proxy/.../di/MediaLibrarySeams.kt`), handed to `FaceGroupingComponents`, so
   `faceGroups` and — through the factory's default — `photosLike` filter on Android, desktop and
   iOS alike. Every `PlatformProxyModule` passes the common singletons through (`faceGrouping =
   get()`, `mediaSource = get()`); `MediaLibraryWiringTest` fails on a platform-local copy.

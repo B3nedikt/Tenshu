@@ -73,7 +73,7 @@ ssh root@<relay-host>
 grep -c '^RELAY_OPERATOR_TOKEN=' /opt/tenshu/deploy.env   # 1 = enabled, 0 = not
 # If 0: add a random token and recreate the relay (a few seconds of downtime for syncing clients).
 echo "RELAY_OPERATOR_TOKEN=$(openssl rand -hex 32)" >> /opt/tenshu/deploy.env
-cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml \
+cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml \
   --env-file /opt/tenshu/deploy.env up -d relay
 ```
 

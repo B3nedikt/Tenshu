@@ -7,7 +7,7 @@ more accurately elsewhere, and by the time it was retired it carried at least th
 were simply false:
 
 - it ticked `FetchOnDemandProperty` as implemented — that operation was removed and no longer
-  exists (`docs/agent.md`, `sync-service/sync-agent.md` both say so);
+  exists (`docs/agent.md`, `services/sync/sync-service/sync-agent.md` both say so);
 - it left **Semantic Merging** unchecked, while eleven `SemanticMerger` implementations ship
   across six services, with their own ADR;
 - it tracked **Ghost Entities**, `SyncBackendClient` and a `ReKeyingWorker` — none of which exist,

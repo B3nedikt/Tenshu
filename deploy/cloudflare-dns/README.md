@@ -9,7 +9,7 @@ is [`docs/how-to/move-dns-to-cloudflare.md`](../../docs/how-to/move-dns-to-cloud
 
 Relay, apex and commerce each terminate TLS in their own Caddy with a Let's Encrypt certificate.
 Turning one to Proxied puts Cloudflare in that TLS path — which
-[`sync-relay-server/Caddyfile`](../../sync-relay-server/Caddyfile) records as a separate, explicit
+[`servers/sync-relay-server/Caddyfile`](../../servers/sync-relay-server/Caddyfile) records as a separate, explicit
 decision — pushes Caddy's ACME validation through Cloudflare's proxy (its TLS-ALPN challenge cannot
 pass through at all), caps request bodies at 100 MB on Free (a 413) and ends any origin response
 slower than 125 s (a 524). `proxied = false` is hard-coded, not a variable, and the dashboard is the

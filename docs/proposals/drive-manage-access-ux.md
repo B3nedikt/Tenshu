@@ -195,7 +195,7 @@ itself; the client needs none of it. `IoOperation`; no `HeadlessSafe` needed (UI
 
 ## 5. CI-4b — QR + SAS (second PR)
 
-1. **Component move:** `QrCode.kt` + `QrScanner.kt` from `control-shared/.../ui/common/`
+1. **Component move:** `QrCode.kt` + `QrScanner.kt` from `apps/control/control-shared/.../ui/common/`
    to `:ui-core` (mechanical; control-shared imports update — the pairing wizard is the
    regression check). Camera permission lands in Drive's manifest with the scanner.
 2. **Inviter:** the §2.2 link sheet gains a *QR* toggle rendering
@@ -263,7 +263,7 @@ contradicts §§1–7, those win. Verify package paths against neighbours.
 
 ### CI-4b — files
 
-Move `control-shared/.../ui/common/QrCode.kt` + `QrScanner.kt` → `:ui-core` (update
+Move `apps/control/control-shared/.../ui/common/QrCode.kt` + `QrScanner.kt` → `:ui-core` (update
 control-shared imports; pairing wizard compiles + `:control-shared:desktopTest` green).
 New `ui/contacts/SasConfirmPanel.kt` shared by §5.2/§5.3. Modify `InviteLinkSheet`
 (QR toggle), `RedeemInviteScreen` (Scan QR + SAS), `ContactPromptDialog` (SAS panel,

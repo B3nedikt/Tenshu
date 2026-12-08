@@ -27,7 +27,7 @@ The image path is clean and is the template for everything below:
 - `TenshuFilesRepository.getRemoteFile(path): RepositoryResult<ByteArray>` delivers
   decrypted bytes (via `File.Data`; may trigger an OnDemand relay round-trip).
 - `expect/actual fun decodeToImageBitmap(ByteArray): ImageBitmap?`
-  (`drive-shared-ui/.../common/ImageDecode.kt`) is the **platform rendering seam** — Android
+  (`apps/drive/drive-shared-ui/.../common/ImageDecode.kt`) is the **platform rendering seam** — Android
   `BitmapFactory` (two-pass downsample), Desktop Skia (`Image.makeFromEncoded`).
 - `ImagePreviewScreen` renders a zoomable `ImageBitmap`; `ImageRepository` caches decoded
   bitmaps.
@@ -403,7 +403,7 @@ the **JVM** and wrong as a conclusion about the **platform**, and the distinctio
 finding:
 
 - **KMP was never the constraint.** iOS Drive drives `AVPlayer` from Kotlin/Native today
-  (`drive-ios/Sources/StreamingVideoLoader.swift`). What has no video decoder is the JVM — and
+  (`ios/drive-ios/Sources/StreamingVideoLoader.swift`). What has no video decoder is the JVM — and
   Java Sound is PCM-only, so the same gap covers audio.
 - **On macOS the JVM reaches AVFoundation anyway.** `:macos-helpers` carries a Panama/FFM
   Objective-C bridge (`ffi/ObjC.kt`) that `ui-core`'s `FfmMacQrCameraScanner` already uses to run
@@ -537,18 +537,18 @@ deferred with the rest of the iOS UI.
 Canonical handoff — file-level insertion points (paths are current as of this draft):
 
 **Phase 1 (routing) — as built:**
-- Helper: `file-service/.../FileCategoryForName.kt` → `fileCategoryForName(name): FileCategory`
+- Helper: `services/file/file-service/.../FileCategoryForName.kt` → `fileCategoryForName(name): FileCategory`
   (extension map; SVG excluded — would fail bitmap decode).
 - Icon: `FileMapper` now derives the row glyph via `fileCategoryForName(name).toFileIcon()`
   (the old private `iconFromCategory` became a shared `FileCategory.toFileIcon()` extension in
-  `drive-shared-logic/.../data/FileIcon.kt`); the dead `File.Category` read is gone.
+  `apps/drive/drive-shared-logic/.../data/FileIcon.kt`); the dead `File.Category` read is gone.
 - Router: `App.kt` `entry<Destination.FilePreview>` switches on `fileCategoryForName(name)` —
   `Image → ImagePreviewScreen`, else → `UnsupportedPreviewScreen`.
-- Fallback: `drive-shared-ui/.../common/preview/UnsupportedPreviewScreen.kt` (type glyph +
+- Fallback: `apps/drive/drive-shared-ui/.../common/preview/UnsupportedPreviewScreen.kt` (type glyph +
   `preview_unavailable` string + shared actions sheet).
 
 **Phase 2 (PDF) — as built:**
-- Seam: `drive-shared-ui/src/commonMain/.../common/PdfRender.kt` → `expect class PdfDocument`
+- Seam: `apps/drive/drive-shared-ui/src/commonMain/.../common/PdfRender.kt` → `expect class PdfDocument`
   (`pageCount` / `renderPage(pageIndex, targetWidth)` / `close()`) + `expect fun openPdfDocument(bytes)`.
   Stateful handle (open once), not a per-page stateless fn.
 - Actuals: `…/androidMain/.../PdfRender.android.kt` (`PdfRenderer` over a temp-file PFD; white
@@ -567,12 +567,12 @@ Canonical handoff — file-level insertion points (paths are current as of this 
 - No new seam or op — made the existing proxy-side `GetPreview` resolvers PDF-aware (the
   same pattern Phase 3 used for video). `UploadFileImplementation.renderThumbnail` already
   calls `GetPreview` for every upload, so nothing changed in the upload/schema/wire path.
-- Android: `file-service-proxy/androidMain/.../AndroidGetPreviewImplementation.kt` — `isPdf(name)`
+- Android: `services/file/file-service-proxy/androidMain/.../AndroidGetPreviewImplementation.kt` — `isPdf(name)`
   branch in the `originalBitmap` selection renders the first page via a new
   `renderPdfFirstPage(bytes, maxEdge)` (`android.graphics.pdf.PdfRenderer` over a temp-file
   PFD, white-erased bitmap), then reuses the existing scale + encode + cache path. Render
   failure → stored-thumbnail fallback (same as a byte-less file).
-- JVM: `file-service-proxy/jvmMain/.../JvmGetPreviewImplementation.kt` — symmetric `isPdf`
+- JVM: `services/file/file-service-proxy/jvmMain/.../JvmGetPreviewImplementation.kt` — symmetric `isPdf`
   branch + `renderPdfFirstPage(bytes, maxEdge)` via PDFBox (`Loader.loadPDF` +
   `PDFRenderer.renderImage(scale, ImageType.RGB)` → `BufferedImage`). Both render at a width of
   ≥ the requested edge and ≤ `MAX_PDF_RENDER_PX` (2048). **Also fixed a latent bug**: the JVM
@@ -590,11 +590,11 @@ Canonical handoff — file-level insertion points (paths are current as of this 
 
 **Phase 3 (video poster) — as built:**
 - No new seam — made the existing `GetPreview` resolver video-aware (proxy-side, not the UI
-  module): `file-service-proxy/androidMain/.../AndroidGetPreviewImplementation.kt` detects a
+  module): `services/file/file-service-proxy/androidMain/.../AndroidGetPreviewImplementation.kt` detects a
   video by `fileCategoryForName(name)`, extracts a frame via `MediaMetadataRetriever` over an
   in-memory `MediaDataSource` (`extractVideoPoster` + `InMemoryVideoDataSource`), then reuses
   the existing scale/encode path → stored as `File.Thumbnail`/`ThumbnailLarge` at upload.
-- `file-service-proxy/jvmMain/.../JvmGetPreviewImplementation.kt`: video guard returns
+- `services/file/file-service-proxy/jvmMain/.../JvmGetPreviewImplementation.kt`: video guard returns
   `storedThumbnail` (serves an Android-synced poster; the JVM can't decode video — FFmpeg out
   of scope). iOS GetPreview impl still doesn't exist → deferred.
 - Tests: `videoFileWithLocalBytes*` cases in `JvmGetPreviewImplementationThumbnailFallbackTest`.
@@ -602,7 +602,7 @@ Canonical handoff — file-level insertion points (paths are current as of this 
   on-device verification.
 
 **Phase 4 (video playback) — as built:**
-- Seam (`drive-shared-ui/commonMain/.../common/`): `VideoPlayback.kt`
+- Seam (`apps/drive/drive-shared-ui/commonMain/.../common/`): `VideoPlayback.kt`
   (`isVideoPlaybackSupported()` + `@Composable VideoPlayer(filePath, modifier)`) +
   `PreviewTempFile.kt` (`writePreviewTempFile(bytes, ext)` / `deletePreviewTempFile` — the
   generic decrypt-to-temp-file helper, **renamed from `VideoTempFile` in the D3 slice** and now
@@ -621,7 +621,7 @@ Canonical handoff — file-level insertion points (paths are current as of this 
   framework path — needs on-device verification.
 
 **D3 (open externally) — as built:**
-- Seam (`drive-shared-ui/commonMain/.../common/`): `OpenFile.kt` — `class OpenFileLauncher(
+- Seam (`apps/drive/drive-shared-ui/commonMain/.../common/`): `OpenFile.kt` — `class OpenFileLauncher(
   canOpenExternally, open(filePath, fileName))` + `@Composable expect rememberOpenFileLauncher()`
   (mirrors the existing `ShareText` launcher pattern). Reuses the generalised
   `PreviewTempFile` helper (renamed from `VideoTempFile`; video VM + `PreviewTempFileTest`
@@ -642,7 +642,7 @@ Canonical handoff — file-level insertion points (paths are current as of this 
   `App.kt` passes `LocalOpenExternallyViewModelFactory.current(path)`. Strings
   `preview_open_externally` / `preview_open_externally_failed`.
 - Android plumbing: a **non-exported** `<provider android:name="androidx.core.content.FileProvider"
-  authorities="${applicationId}.fileprovider">` in `drive-android/AndroidManifest.xml` +
+  authorities="${applicationId}.fileprovider">` in `apps/drive/drive-android/AndroidManifest.xml` +
   `res/xml/file_provider_paths.xml` (`<cache-path path="."/>` — `java.io.tmpdir` == the app cache
   dir, so the temp file is exposable, nothing else is) + `libs.core.ktx` on `drive-shared-ui`
   androidMain.

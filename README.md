@@ -121,7 +121,8 @@ Gradle modules; the tables below are the orientation map, not the full list — 
 
 Each feature service follows the same `:[service]` / `-common` / `-client` / `-proxy` /
 `-test-utils` split. The feature module holds the service interfaces and schemas; the
-layered modules hold the DTO, RO, and implementation factories.
+layered modules hold the DTO, RO, and implementation factories. All of a service's modules sit
+together in [`services/`](services): `:file-service-proxy` is `services/file/file-service-proxy/`.
 
 | Service                  | What it owns                                                                     |
 |--------------------------|----------------------------------------------------------------------------------|
@@ -171,7 +172,7 @@ layered modules hold the DTO, RO, and implementation factories.
   **Home**, **Mia**. Control predates that convention and uses `:control` (Android),
   `:control-shared` (UI), `:control-shared-logic` and `:control-shared-proxy` — it is where the
   user manages permissions, realm devices, and the recovery manifest.
-- iOS apps are XcodeGen projects (`drive-ios/`, `control-ios/`, `maps-ios/`, …) each linking
+- iOS apps are XcodeGen projects (`ios/drive-ios/`, `ios/control-ios/`, `ios/maps-ios/`, …) each linking
   its own `:tenshu-sdk-ios-<app>` Kotlin framework, plus the shared `ios-shell` / `ios-storage` / `ios-basemap` /
   `ios-onboarding` modules. ⚠ `Info.plist` is generated from `project.yml` and gitignored.
 - `web/` — TypeScript + React frontends (`web/drive`, `web/apex`) over the KMP→JS
@@ -305,7 +306,7 @@ into module-specific notes.
 - **[docs/web](docs/web)** — web architecture and roadmap.
 - **[docs/design](docs/design)** — design-system audit and improvement plan, and the related
   ADR ([0001](docs/adr/0001-design-system-direction.md)).
-- **[core-common/binary-protocol.md](core-common/binary-protocol.md)** — wire format for
+- **[platform/core-common/binary-protocol.md](platform/core-common/binary-protocol.md)** — wire format for
   the schema-driven binary protocol that backs every transport.
 - **[docs/whitepaper.adoc](docs/whitepaper.adoc)** — vision document for the broader
   Tenshu ecosystem.

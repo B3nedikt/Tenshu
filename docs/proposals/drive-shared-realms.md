@@ -35,7 +35,7 @@ Three dependencies make this larger than a single proposal can absorb:
 
 1. **A Tenshu-identity primitive.** Today `IdentityService` knows only `Device`
    (per-realm). There is no notion of "another user's identity" addressable
-   from within Drive. The stale `User` shape in `identity-service/identity-agent.md`
+   from within Drive. The stale `User` shape in `services/identity/identity-service/identity-agent.md`
    is Supabase-era documentation; it does not reflect what's in the codebase.
 2. **Cross-realm relay routing.** Today `SyncMailbox` is strictly keyed by
    `ownerId`; a block from realm-X cannot be delivered to realm-Y. The

@@ -209,7 +209,7 @@ therefore needs a `docs/sync/threat-model.md` amendment in the implementing PR:
    **deferred** (no consumer yet; `DesktopMasterKeyStore.isPersistent()` exists internally), and the
    DPAPI/libsecret backends move to Phase 3 — only macOS is verifiable today.
 2. **Phase 2 — macOS Touch ID / password gate. ◑ Seam landed 2026-06-04 (on-device verify +
-   signing deferred).** A Swift `KeychainHelper` (`control-desktop/macos/KeychainHelper/`) performs
+   signing deferred).** A Swift `KeychainHelper` (`apps/control/control-desktop/macos/KeychainHelper/`) performs
    the `Security.framework` + `LocalAuthentication` ops against a `.userPresence`-gated
    data-protection-keychain item (Touch ID, falling back to the login password via
    `deviceOwnerAuthentication`). `DesktopBiometricUnlockDelegate` **spawns** that helper per op and
@@ -232,7 +232,7 @@ therefore needs a `docs/sync/threat-model.md` amendment in the implementing PR:
      profile (CLI `xcodebuild -allowProvisioningUpdates` errors `No Account for Team` — the first
      build must be the Xcode GUI; thereafter the CLI signs offline against it, **without** that flag).
      A free team *is* enough (App Groups, not this, is the paid gate).
-   - **Slice 1 ✅ — Xcode signing rig.** `control-desktop/macos/KeychainHelper/KeychainHelper.xcodeproj`
+   - **Slice 1 ✅ — Xcode signing rig.** `apps/control/control-desktop/macos/KeychainHelper/KeychainHelper.xcodeproj`
      (minimal app target wrapping `main.swift`) + `build.sh` + comment-free
      `keychain-helper.entitlements` (the old XML comment broke `codesign`'s AMFI parser).
      **On-device confirmed by the maintainer:** with the GUI-minted profile, the signed `.app` runs
@@ -305,13 +305,13 @@ Canonical handoff — file-level map.
 
 | Area | File(s) |
 |---|---|
-| Secret surface → `MasterKeyStore` rename | `core-common/.../delegate/SecureStorageDelegate.kt` (split per §10.4), `sync-service-proxy/.../SyncManagerImpl.kt` (every `storeSecret`/`getSecret` call site) |
-| Desktop backend (Phase 1) | new `control-shared/src/desktopMain/.../data/DesktopMasterKeyStore.kt`; wire in `control-shared/src/desktopMain/.../di/PlatformProxyModule.kt` (replaces the in-memory secret half of `DesktopSecureStorageDelegate`) |
-| Biometric delegate (Phase 2) ✅ | `control-shared/src/desktopMain/.../data/DesktopBiometricUnlockDelegate.kt` — helper-backed (spawns the Swift helper, maps tokens); `rememberBiometricPromptHost()` non-null; **`bundledKeychainHelperFor(execPath)`** resolves the embedded helper bundle-relative (Slice 2); `DesktopBiometricUnlockDelegateTest` |
-| macOS keychain helper (Phase 2) ✅ | `control-desktop/macos/KeychainHelper/main.swift` (+ `README.md`) — `Security.framework` + `LocalAuthentication`, `.userPresence`-gated data-protection-keychain item. **Spawned by the JVM, not a `NativeBridgeServer` method** (see §8 Phase 2 deviation note) |
-| Helper signing rig (Phase 2, Slice 1) ✅ | `control-desktop/macos/KeychainHelper/KeychainHelper.xcodeproj` + `build.sh` (xcodebuild, GUI-mint profile first; no `-allowProvisioningUpdates`) — the helper needs an embedded profile, so it's an Xcode app target (free team OK). `.gitignore` for `build/`. |
-| Installed-app embedding (Phase 2, Slice 2) ✅ | `control-desktop/build.gradle.kts` `buildKeychainHelper` + `embedKeychainHelper` (mirror `buildTrayAgent`/`embedTrayAgent`) → embed the signed `.app` at `Control.app/Contents/Helpers/keychain-helper.app`, never re-signed. Run `:control-desktop:embedKeychainHelper -Ptenshu.teamId=…`. |
-| Entitlements / signing | `control-desktop/macos/entitlements/keychain-helper.entitlements` (`keychain-access-groups` via `$(AppIdentifierPrefix)`, comment-free — a comment breaks `codesign`); `control.entitlements`; `macos-signing.md` §3b |
+| Secret surface → `MasterKeyStore` rename | `platform/core-common/.../delegate/SecureStorageDelegate.kt` (split per §10.4), `services/sync/sync-service-proxy/.../SyncManagerImpl.kt` (every `storeSecret`/`getSecret` call site) |
+| Desktop backend (Phase 1) | new `apps/control/control-shared/src/desktopMain/.../data/DesktopMasterKeyStore.kt`; wire in `apps/control/control-shared/src/desktopMain/.../di/PlatformProxyModule.kt` (replaces the in-memory secret half of `DesktopSecureStorageDelegate`) |
+| Biometric delegate (Phase 2) ✅ | `apps/control/control-shared/src/desktopMain/.../data/DesktopBiometricUnlockDelegate.kt` — helper-backed (spawns the Swift helper, maps tokens); `rememberBiometricPromptHost()` non-null; **`bundledKeychainHelperFor(execPath)`** resolves the embedded helper bundle-relative (Slice 2); `DesktopBiometricUnlockDelegateTest` |
+| macOS keychain helper (Phase 2) ✅ | `apps/control/control-desktop/macos/KeychainHelper/main.swift` (+ `README.md`) — `Security.framework` + `LocalAuthentication`, `.userPresence`-gated data-protection-keychain item. **Spawned by the JVM, not a `NativeBridgeServer` method** (see §8 Phase 2 deviation note) |
+| Helper signing rig (Phase 2, Slice 1) ✅ | `apps/control/control-desktop/macos/KeychainHelper/KeychainHelper.xcodeproj` + `build.sh` (xcodebuild, GUI-mint profile first; no `-allowProvisioningUpdates`) — the helper needs an embedded profile, so it's an Xcode app target (free team OK). `.gitignore` for `build/`. |
+| Installed-app embedding (Phase 2, Slice 2) ✅ | `apps/control/control-desktop/build.gradle.kts` `buildKeychainHelper` + `embedKeychainHelper` (mirror `buildTrayAgent`/`embedTrayAgent`) → embed the signed `.app` at `Control.app/Contents/Helpers/keychain-helper.app`, never re-signed. Run `:control-desktop:embedKeychainHelper -Ptenshu.teamId=…`. |
+| Entitlements / signing | `apps/control/control-desktop/macos/entitlements/keychain-helper.entitlements` (`keychain-access-groups` via `$(AppIdentifierPrefix)`, comment-free — a comment breaks `codesign`); `control.entitlements`; `macos-signing.md` §3b |
 | Threat model | `docs/sync/threat-model.md` — new asset (~A21) + T-C-1x extensions (Phase 2; possibly a short Phase 1 at-rest note) |
 | Crypto (reuse, no change) | `SyncManager.setUpBiometricUnlock` / `unlockBiometric` / `setUpLocalUnlock`; `BiometricUnlockDelegate` contract + `EnrollResult` / `UnwrapResult` |
 

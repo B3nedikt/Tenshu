@@ -58,8 +58,8 @@ export interface SupportChromeOptions {
    * have no language of their own — and there is no picker.
    */
   readonly languages: readonly LanguageLink[]
-  /** The header entry marked current: "Support" on a support page (the default), "Roadmap" on the roadmap, "Pricing" on the pricing page, none elsewhere. */
-  readonly current?: 'support' | 'roadmap' | 'pricing' | null
+  /** The header entry marked current: "Support" on a support page (the default), "Pricing" on the pricing page, none elsewhere. */
+  readonly current?: 'support' | 'pricing' | null
 }
 
 export function renderSupportChrome({ lang, url, supportHref, languages, current = 'support' }: SupportChromeOptions): SupportChrome {

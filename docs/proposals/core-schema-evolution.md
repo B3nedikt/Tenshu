@@ -64,7 +64,7 @@
   per-schema-change redeploys.
 - **Date:** 2026-07-24 (v1.0: 2026-07-25)
 - **Owner:** Benedikt
-- **Related:** [`schema-dsl.md`](../schema-dsl.md) · `core-common/.../StorageFormat.kt` (the
+- **Related:** [`schema-dsl.md`](../schema-dsl.md) · `platform/core-common/.../StorageFormat.kt` (the
   mechanism this proposal grows up from) · [`sync/design.md`](../sync/design.md) ·
   [`sync/threat-model.md`](../sync/threat-model.md) ·
   [`core-client-resubscription.md`](core-client-resubscription.md) (the reconnect seam the
@@ -78,7 +78,7 @@
 
 Tenshu currently has **no schema evolution story**. The entire compatibility posture is:
 
-- One global `TENSHU_STORAGE_FORMAT_VERSION` (`core-common/.../StorageFormat.kt`; 11
+- One global `TENSHU_STORAGE_FORMAT_VERSION` (`platform/core-common/.../StorageFormat.kt`; 11
   when this was drafted on 2026-07-24, 12 a day later — the churn rate is itself part of
   the argument).
 - **Local stores wipe on mismatch.** Every persistent store records the version it was
@@ -2230,8 +2230,8 @@ E2d-1 to exercise the plumbing on real input.
 
 | piece | where | iOS route-1 | JS |
 |---|---|---|---|
-| `SchemaMigration` / registry / `PayloadUpcaster` / `StoreSchemaMigrator` | `core-common/commonMain` | ✅ runs | ✅ runs |
-| `SchemaPullFence`, `PendingBlockRestamper` | `sync-service-proxy/commonMain` | ✅ runs | ✅ runs |
+| `SchemaMigration` / registry / `PayloadUpcaster` / `StoreSchemaMigrator` | `platform/core-common/commonMain` | ✅ runs | ✅ runs |
+| `SchemaPullFence`, `PendingBlockRestamper` | `services/sync/sync-service-proxy/commonMain` | ✅ runs | ✅ runs |
 | the **open seam that calls** the migrator | `SqliteObjectStore` in `jvmMain` — a hand-created source set spanning **androidMain + desktopMain** (+ the JVM hub) | ❌ `FileObjectStore` wipes on any format mismatch | ❌ `IndexedDbObjectStore` wipes |
 
 So iOS is missing only the seam, not the machinery — and adding it today would buy **nothing**,
@@ -2312,9 +2312,9 @@ what SK-1…SK-4's skew surface exists to say and never got the chance to.
 
 #### E2j-1 as built (2026-07-30)
 
-`SchemaShapeBaseline` in `core-common/…/schema/migration` + `SchemaShapeBaselineEnforcementTest`
+`SchemaShapeBaseline` in `platform/core-common/…/schema/migration` + `SchemaShapeBaselineEnforcementTest`
 in `:system-test-utils`, with **308 composite shapes pinned** in
-`system-test-utils/src/test/resources/schema-shape-baseline.txt`. No production behaviour change —
+`tooling/system-test-utils/src/test/resources/schema-shape-baseline.txt`. No production behaviour change —
 nothing here runs outside tests.
 
 - **The fingerprint is the chain check's own triple.** `shapeFingerprint()` renders exactly what
@@ -2741,7 +2741,7 @@ cannot corrupt anything.
 - ⚠ Same coverage caveat as its sibling — `fit`/`timeline`/`logging`/`ingest`/`place`/`map-region`/
   `storage` are not wired into `:system-test-utils`, so their properties are not pinned. Widening
   it is a build change, deliberately not bundled here.
-- ⚠ The regenerate flag needs **explicit forwarding** in `system-test-utils/build.gradle.kts`:
+- ⚠ The regenerate flag needs **explicit forwarding** in `tooling/system-test-utils/build.gradle.kts`:
   Gradle's `-D` sets the property on the *daemon*, and the test runs in a forked JVM. Without it
   the documented command silently does nothing and leaves the pinned file stale — which was true
   of the new flag until it was caught here, and is the one outcome a baseline must never have.
@@ -3015,7 +3015,7 @@ All five resolved (v0.2 / v0.6, 2026-07-25). Kept as the decision record:
   marker/resume shape); epoch record in `:sync-service`; threat-model amendment in the
   same PR. **Relay gate split (§7.5) — as built, §7.8:** `RealmRouting.formatVersionOk()`
   became `relayProtocolVersionOk()` keyed on `RELAY_PROTOCOL_VERSION` with a
-  `[min, current]` range (new `core-common/.../RelayProtocol.kt`); `RestSyncRelay.kt` sends
+  `[min, current]` range (new `platform/core-common/.../RelayProtocol.kt`); `RestSyncRelay.kt` sends
   `relayProtocolVersion` **alongside** the legacy `"formatVersion"` for the transition
   window, since the deployed relay still treats a *missing* field as a mismatch by design.
 - The two-artifact rule from §8.2/§8.4 (schema Δ + `SchemaMigration` in one PR) is the

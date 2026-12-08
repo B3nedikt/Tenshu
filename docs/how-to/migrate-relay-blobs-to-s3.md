@@ -140,7 +140,7 @@ unreadable on the current relay too. Note the count; it should not grow between 
 ⚠⚠ **First check that the compose file forwards the settings**, or this step does nothing at all:
 
 ```bash
-grep -c S3_ENDPOINT /opt/tenshu/repo/sync-relay-server/docker-compose.yml   # must be >= 1
+grep -c S3_ENDPOINT /opt/tenshu/repo/servers/sync-relay-server/docker-compose.yml   # must be >= 1
 ```
 
 `--env-file` feeds compose-file **substitution**; a container receives only what its `environment:`
@@ -156,8 +156,8 @@ The production DO box was in that state — its checkout sat at an old commit wh
 commits newer, because the two are independent. `scp` the file up if the pull fails:
 
 ```bash
-scp sync-relay-server/docker-compose.yml root@<relay-ip>:/opt/tenshu/repo/sync-relay-server/
-ssh root@<relay-ip> 'cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml \
+scp servers/sync-relay-server/docker-compose.yml root@<relay-ip>:/opt/tenshu/repo/servers/sync-relay-server/
+ssh root@<relay-ip> 'cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml \
   --env-file /opt/tenshu/deploy.env config | grep S3_'   # resolved values, before recreating
 ```
 

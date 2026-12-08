@@ -139,8 +139,8 @@ write_files:
       exec docker compose \
         -p tenshu-dev \
         --project-directory /opt/tenshu/repo \
-        -f sync-relay-server/docker-compose.yml \
-        -f commerce-service/docker-compose.yml \
+        -f servers/sync-relay-server/docker-compose.yml \
+        -f servers/commerce-service/docker-compose.yml \
         -f deploy/scaleway-dev/stack/dev-overlay.yml \
         --env-file /opt/tenshu/dev.env \
         "$@"

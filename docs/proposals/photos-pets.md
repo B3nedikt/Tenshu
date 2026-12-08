@@ -959,7 +959,7 @@ published pet model would show there under search's.
 
 ### 10.16 PT-4b2b — as built (2026-11-19): pets in Photos' graph
 
-- **Behind their own build flag**, `TenshuPhotosPets` ← `TENSHU_PHOTOS_PETS` (`photos-ios/project.yml`,
+- **Behind their own build flag**, `TenshuPhotosPets` ← `TENSHU_PHOTOS_PETS` (`ios/photos-ios/project.yml`,
   `NO`): only the exact `YES`, and only over an admitted on-device AI graph — faces' rule (FD10).
   ⚠⚠ Off until Pets' iOS device pass.
 - **Bound when admitted** (`photosOnDeviceAiModule(pets = true)`): the pets custody (`FaceTemplateCustody`

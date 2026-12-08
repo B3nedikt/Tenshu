@@ -39,7 +39,7 @@ the next occurrence answers the question instead of re-opening it.
 
 ## 2. Why nothing replaced it
 
-`ensureTrayRunning()` (`control-desktop/.../Main.kt`) guards on **presence**:
+`ensureTrayRunning()` (`apps/control/control-desktop/.../Main.kt`) guards on **presence**:
 
 ```kotlin
 if (LaunchAgentManager.forTray().isInstalled()) return   // launchd owns it

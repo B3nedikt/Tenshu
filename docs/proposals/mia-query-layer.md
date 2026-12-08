@@ -1195,15 +1195,15 @@ confirms "1 new type" rather than a changed one).
 
 | File | Change |
 |---|---|
-| `file-service/.../system/PhotosNear.kt` | new — the op, coordinate-only by design |
-| `file-service-proxy/.../PhotosNearImplementation.kt` | new — tree walk + haversine + nearest-first |
-| `file-service-proxy/build.gradle.kts` | `:place-service` (the schema module, for `PlaceProximity`) |
-| `file-service-client/.../PhotosNearRo.kt` + module | the client Ro |
-| `file-service-test-utils/.../ExifPhotoFixture.kt` | new — `exifJpegAt(lat, lng)` |
-| `mia-service/.../QueryPlan.kt` | `FindPhotosAtPlace` |
-| `mia-service/.../QueryPlanner.kt` | anchor words + routing |
-| `mia-service-proxy/.../QueryPlanLowering.kt` | shared `lowerPlaceSearch`, new `lowerPhotosNear`, policy |
-| `mia-service-proxy/.../AskMiaImplementation.kt` | the two-stage execution |
+| `services/file/file-service/.../system/PhotosNear.kt` | new — the op, coordinate-only by design |
+| `services/file/file-service-proxy/.../PhotosNearImplementation.kt` | new — tree walk + haversine + nearest-first |
+| `services/file/file-service-proxy/build.gradle.kts` | `:place-service` (the schema module, for `PlaceProximity`) |
+| `services/file/file-service-client/.../PhotosNearRo.kt` + module | the client Ro |
+| `services/file/file-service-test-utils/.../ExifPhotoFixture.kt` | new — `exifJpegAt(lat, lng)` |
+| `services/mia/mia-service/.../QueryPlan.kt` | `FindPhotosAtPlace` |
+| `services/mia/mia-service/.../QueryPlanner.kt` | anchor words + routing |
+| `services/mia/mia-service-proxy/.../QueryPlanLowering.kt` | shared `lowerPlaceSearch`, new `lowerPhotosNear`, policy |
+| `services/mia/mia-service-proxy/.../AskMiaImplementation.kt` | the two-stage execution |
 
 ### 12.8b Track B built on this
 
@@ -3336,9 +3336,9 @@ to its store; the store was what was wrong. Two causes, one of them Mia's to sur
 - **Moments never reached the iPhone at all.** October predates the fence, and Drive rows from the
   same realm did arrive. A joiner's catch-up snapshot carries only recent days of `MOMENTS`
   (`MomentSliceSnapshotProducer`); everything older must come by log replay, and on this device it
-  did not. Not Mia's defect, and not diagnosed here: the iOS pull path's non-fatal per-block
-  `ClassCastException` (`ios-drive-parity.md` §29.3) is the standing suspect. It needs the device
-  moved past the fence before anything can be observed.
+  did not. Not Mia's defect, and not diagnosed here. ⚠ The `ClassCastException` once named as the
+  suspect was fixed on 2026-08-06 (`ios-drive-parity.md` §29.3); what is ruled out since, and the
+  device check still owed, is `sync-device-catch-up.md` §13.
 
 **Fixed:** `TenshuConversationRepository` reads the proxy's `SchemaFenceStatus` row
 (`SyncService.schemaFence()`) on every `answered` turn. Fenced, an empty answer reads *"… Nothing

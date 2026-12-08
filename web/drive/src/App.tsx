@@ -187,7 +187,7 @@ export default function App() {
           )}
           {tab === 'search' && <SearchView onOpenFolder={openFolder} />}
           {tab === 'shared' && <SharedFoldersView />}
-          {tab === 'incoming' && <SharedWithMeView />}
+          {tab === 'incoming' && <SharedWithMeView onOpenFolder={openFolder} />}
           {tab === 'settings' && <SettingsView />}
         </ErrorBoundary>
       </AppLayout>

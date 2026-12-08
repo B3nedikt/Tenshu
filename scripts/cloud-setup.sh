@@ -29,7 +29,7 @@
 #      the snapshot carries it and a session's first build does not resolve cold.
 #
 # ⚠⚠ **JDK 25 is not optional and its absence is not scoped to the desktop apps.**
-# `control-desktop/build.gradle.kts` and `drive-desktop/build.gradle.kts` resolve that
+# `apps/control/control-desktop/build.gradle.kts` and `apps/drive/drive-desktop/build.gradle.kts` resolve that
 # toolchain EAGERLY (`javaToolchains.launcherFor { 25 }.get()`, for jpackage's
 # `javaHome`), and Gradle configures every project in the build — so a missing JDK 25
 # fails `:core-common:desktopTest` at CONFIGURATION, naming `control-desktop` in the

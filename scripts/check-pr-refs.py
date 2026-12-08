@@ -38,7 +38,7 @@ spec.loader.exec_module(pe)
 
 # The same file types the export leaves alone, plus third-party text nobody here writes.
 SKIP = ["*.css", "*.html", "*.svg", "*.json", "*.pbxproj", "*.c", "*.h",
-        "core-common/src/nativeInterop/*", "config/oss-licences/*", "scripts/pr-refs-baseline.json"]
+        "platform/core-common/src/nativeInterop/*", "config/oss-licences/*", "scripts/pr-refs-baseline.json"]
 OLD_LINK = re.compile(r"github\.com/B3nedikt/(?:Drive|Tenshu)/(?:pull|issues)/\d+")
 
 

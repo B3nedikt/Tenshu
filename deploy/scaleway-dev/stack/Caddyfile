@@ -59,7 +59,7 @@
 #   - identifier-bearing path segments replaced by their route template: the relay's capability
 #     routes (share, grant, EPC session, invite, content ref) and the apex's /s/<shareId> and
 #     /control/data/devices/<id>. One snippet serves every site here, so it carries both sets; the
-#     rules are anchored to distinct prefixes. Production: sync-relay-server/Caddyfile and
+#     rules are anchored to distinct prefixes. Production: servers/sync-relay-server/Caddyfile and
 #     web/apex/Caddyfile, which explain each rule;
 #   - every request and response header dropped (custom bearer headers such as X-Entitlement are
 #     not on Caddy's own redaction list, and User-Agent is a fingerprint);
@@ -91,7 +91,7 @@
 				ipv6 48
 			}
 			request>remote_port delete
-			# ⚠ Keep in step with sync-relay-server/Caddyfile and web/apex/Caddyfile.
+			# ⚠ Keep in step with servers/sync-relay-server/Caddyfile and web/apex/Caddyfile.
 			# ⚠ The last two lines are the backstop: any path segment of 20+ id characters becomes `{id}`.
 			#   It catches what the anchored rules above cannot see — Ktor still routes `//share/<id>` and
 			#   `/%73hare/<id>` — and a capability route nobody added a line for. Every capability id is

@@ -27,6 +27,14 @@ repositories {
     google()
 }
 
+// The Kotlin/JS npm lock (`yarn.lock` for karma, mocha, webpack, …) lives beside the build's other
+// pinned inputs in `gradle/` rather than in the plugin's default `kotlin-js-store/` at the root.
+// `kotlinStoreYarnLock` compares against it, and `kotlinUpgradeYarnLock` rewrites it.
+plugins.withType<org.jetbrains.kotlin.gradle.targets.js.yarn.YarnPlugin> {
+    the<org.jetbrains.kotlin.gradle.targets.js.yarn.YarnRootExtension>().lockFileDirectory =
+        rootDir.resolve("gradle/kotlin-js-store")
+}
+
 // ---------------------------------------------------------------------------
 // Adaptive Kotlin/Native concurrency throttle — machine-wide, not build-wide.
 //
@@ -563,7 +571,7 @@ subprojects {
             // compares its graph against (§6.2, D4). One committed copy, compiled into every app
             // framework module's tests.
             sourceSets.matching { it.name == "iosTest" }.configureEach {
-                kotlin.srcDir(rootProject.file("tenshu-sdk-ios-core/src/serviceVersionPin/kotlin"))
+                kotlin.srcDir(rootProject.file("ios/tenshu-sdk-ios-core/src/serviceVersionPin/kotlin"))
                 dependencies {
                     implementation(kotlin("test"))
                 }
@@ -593,7 +601,7 @@ subprojects {
 //    at `/aboutlibraries.json`, read by the desktop `actual`.
 //  - **iOS app frameworks** (`:tenshu-sdk-ios-<app>`): `exportLibraryDefinitions`, which
 //    `scripts/ios-build-sdk.sh` runs and the `OssLicences` XcodeGen template copies into the app
-//    bundle as `kotlin-licences.json` (Swift-side code is listed by hand in `ios-about/`).
+//    bundle as `kotlin-licences.json` (Swift-side code is listed by hand in `ios/ios-about/`).
 //
 // ⚠ Here, not in a `gradle/*.gradle.kts` script plugin, for the reason the iOS block above gives: an
 // applied script cannot see plugin classes this root script loads.
@@ -877,7 +885,7 @@ run {
 // ---------------------------------------------------------------------------
 // iOS Xcode project generation (XcodeGen)
 // ---------------------------------------------------------------------------
-// `control-ios/*.xcodeproj` and `drive-ios/*.xcodeproj` are gitignored and
+// `ios/control-ios/*.xcodeproj` and `ios/drive-ios/*.xcodeproj` are gitignored and
 // generated from each app's tracked `project.yml` via XcodeGen. Because
 // XcodeGen resolves `sources: - path: Sources` at generate time and lists every
 // Swift file individually in the .pbxproj, a checkout that adds/removes a file
@@ -902,11 +910,11 @@ val tenshuIosTeamId: String =
 
 val generateControlIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate control-ios/ControlIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("control-ios").asFile
-    inputs.file("control-ios/project.yml")
-    inputs.dir("control-ios/Sources")
-    outputs.dir("control-ios/ControlIos.xcodeproj")
+    description = "Regenerate ios/control-ios/ControlIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/control-ios").asFile
+    inputs.file("ios/control-ios/project.yml")
+    inputs.dir("ios/control-ios/Sources")
+    outputs.dir("ios/control-ios/ControlIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -914,11 +922,11 @@ val generateControlIosProject by tasks.registering(Exec::class) {
 
 val generateDriveIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate drive-ios/DriveIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("drive-ios").asFile
-    inputs.file("drive-ios/project.yml")
-    inputs.dir("drive-ios/Sources")
-    outputs.dir("drive-ios/DriveIos.xcodeproj")
+    description = "Regenerate ios/drive-ios/DriveIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/drive-ios").asFile
+    inputs.file("ios/drive-ios/project.yml")
+    inputs.dir("ios/drive-ios/Sources")
+    outputs.dir("ios/drive-ios/DriveIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -926,11 +934,11 @@ val generateDriveIosProject by tasks.registering(Exec::class) {
 
 val generateTimelineIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate timeline-ios/TimelineIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("timeline-ios").asFile
-    inputs.file("timeline-ios/project.yml")
-    inputs.dir("timeline-ios/Sources")
-    outputs.dir("timeline-ios/TimelineIos.xcodeproj")
+    description = "Regenerate ios/timeline-ios/TimelineIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/timeline-ios").asFile
+    inputs.file("ios/timeline-ios/project.yml")
+    inputs.dir("ios/timeline-ios/Sources")
+    outputs.dir("ios/timeline-ios/TimelineIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -938,11 +946,11 @@ val generateTimelineIosProject by tasks.registering(Exec::class) {
 
 val generateFitIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate fit-ios/FitIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("fit-ios").asFile
-    inputs.file("fit-ios/project.yml")
-    inputs.dir("fit-ios/Sources")
-    outputs.dir("fit-ios/FitIos.xcodeproj")
+    description = "Regenerate ios/fit-ios/FitIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/fit-ios").asFile
+    inputs.file("ios/fit-ios/project.yml")
+    inputs.dir("ios/fit-ios/Sources")
+    outputs.dir("ios/fit-ios/FitIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -950,11 +958,11 @@ val generateFitIosProject by tasks.registering(Exec::class) {
 
 val generateHomeIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate home-ios/HomeIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("home-ios").asFile
-    inputs.file("home-ios/project.yml")
-    inputs.dir("home-ios/Sources")
-    outputs.dir("home-ios/HomeIos.xcodeproj")
+    description = "Regenerate ios/home-ios/HomeIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/home-ios").asFile
+    inputs.file("ios/home-ios/project.yml")
+    inputs.dir("ios/home-ios/Sources")
+    outputs.dir("ios/home-ios/HomeIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -962,11 +970,11 @@ val generateHomeIosProject by tasks.registering(Exec::class) {
 
 val generateMapsIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate maps-ios/MapsIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("maps-ios").asFile
-    inputs.file("maps-ios/project.yml")
-    inputs.dir("maps-ios/Sources")
-    outputs.dir("maps-ios/MapsIos.xcodeproj")
+    description = "Regenerate ios/maps-ios/MapsIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/maps-ios").asFile
+    inputs.file("ios/maps-ios/project.yml")
+    inputs.dir("ios/maps-ios/Sources")
+    outputs.dir("ios/maps-ios/MapsIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -974,11 +982,11 @@ val generateMapsIosProject by tasks.registering(Exec::class) {
 
 val generateContactsIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate contacts-ios/ContactsIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("contacts-ios").asFile
-    inputs.file("contacts-ios/project.yml")
-    inputs.dir("contacts-ios/Sources")
-    outputs.dir("contacts-ios/ContactsIos.xcodeproj")
+    description = "Regenerate ios/contacts-ios/ContactsIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/contacts-ios").asFile
+    inputs.file("ios/contacts-ios/project.yml")
+    inputs.dir("ios/contacts-ios/Sources")
+    outputs.dir("ios/contacts-ios/ContactsIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -986,11 +994,11 @@ val generateContactsIosProject by tasks.registering(Exec::class) {
 
 val generateCalendarIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate calendar-ios/CalendarIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("calendar-ios").asFile
-    inputs.file("calendar-ios/project.yml")
-    inputs.dir("calendar-ios/Sources")
-    outputs.dir("calendar-ios/CalendarIos.xcodeproj")
+    description = "Regenerate ios/calendar-ios/CalendarIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/calendar-ios").asFile
+    inputs.file("ios/calendar-ios/project.yml")
+    inputs.dir("ios/calendar-ios/Sources")
+    outputs.dir("ios/calendar-ios/CalendarIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -998,11 +1006,11 @@ val generateCalendarIosProject by tasks.registering(Exec::class) {
 
 val generatePhotosIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate photos-ios/PhotosIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("photos-ios").asFile
-    inputs.file("photos-ios/project.yml")
-    inputs.dir("photos-ios/Sources")
-    outputs.dir("photos-ios/PhotosIos.xcodeproj")
+    description = "Regenerate ios/photos-ios/PhotosIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/photos-ios").asFile
+    inputs.file("ios/photos-ios/project.yml")
+    inputs.dir("ios/photos-ios/Sources")
+    outputs.dir("ios/photos-ios/PhotosIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -1010,11 +1018,11 @@ val generatePhotosIosProject by tasks.registering(Exec::class) {
 
 val generateMiaIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate mia-ios/MiaIos.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("mia-ios").asFile
-    inputs.file("mia-ios/project.yml")
-    inputs.dir("mia-ios/Sources")
-    outputs.dir("mia-ios/MiaIos.xcodeproj")
+    description = "Regenerate ios/mia-ios/MiaIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/mia-ios").asFile
+    inputs.file("ios/mia-ios/project.yml")
+    inputs.dir("ios/mia-ios/Sources")
+    outputs.dir("ios/mia-ios/MiaIos.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -1024,11 +1032,11 @@ val generateMiaIosProject by tasks.registering(Exec::class) {
 // like the ten apps', never shipped and in no smoke set.
 val generateInferenceHarnessIosProject by tasks.registering(Exec::class) {
     group = "ios"
-    description = "Regenerate inference-harness-ios/In3mHarness.xcodeproj from project.yml (XcodeGen)."
-    workingDir = layout.projectDirectory.dir("inference-harness-ios").asFile
-    inputs.file("inference-harness-ios/project.yml")
-    inputs.dir("inference-harness-ios/Sources")
-    outputs.dir("inference-harness-ios/In3mHarness.xcodeproj")
+    description = "Regenerate ios/inference-harness-ios/In3mHarness.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/inference-harness-ios").asFile
+    inputs.file("ios/inference-harness-ios/project.yml")
+    inputs.dir("ios/inference-harness-ios/Sources")
+    outputs.dir("ios/inference-harness-ios/In3mHarness.xcodeproj")
     environment("TENSHU_TEAM_ID", tenshuIosTeamId)
     executable = "xcodegen"
     args("generate")
@@ -1156,6 +1164,9 @@ tasks.register("iosTestCheck") {
         ":timeline-projection",
         ":timeline-shared-data",
     ).forEach { dependsOn("$it:iosSimulatorArm64Test") }
+    // `:zip-archive`'s Apple tests (the system zlib binding, CS3-D7) run on a Mac test binary, so
+    // they need no simulator; `appleTest` is the same source set the iOS targets compile.
+    dependsOn(":zip-archive:macosArm64Test")
 
     // ⚠⚠ Refuse rather than pass — identical reasoning to `iosKotlinCheck`. Off macOS every iOS
     // test task is skipped, and BUILD SUCCESSFUL would mean nothing while reading exactly like the

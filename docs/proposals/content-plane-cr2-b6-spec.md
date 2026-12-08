@@ -20,7 +20,7 @@ cascade. Only stale comments remain (e.g. `EmitKeyLocks.kt`).
   large anyway: "doing it in one go and fixing what does not work might be easier".
   - So §1–§3 all land in this PR, including the device-side sweeps and ST-3b's barrier (§2).
   - Once they are gone the relay sweep is the **only** thing that frees content, so the deploy arms it:
-    `sync-relay-server/docker-compose.yml` defaults `CONTENT_SWEEP_MODE` to **`armed`**. `RelayConfig`'s own
+    `servers/sync-relay-server/docker-compose.yml` defaults `CONTENT_SWEEP_MODE` to **`armed`**. `RelayConfig`'s own
     default stays `off` (a relay started without the variable leaks, never loses), and `dry_run` / `off` remain
     overrides.
   - ⚠ Given up, knowingly: the dry-run comparison of relay-would-free against devices-did-free (§10.7). On
@@ -256,7 +256,7 @@ now to stay out of §1's way in the same interfaces.
 
 ### 7.4 Arming the deploy (D1)
 
-`sync-relay-server/docker-compose.yml` defaults `CONTENT_SWEEP_MODE` to **`armed`**; `RelayConfig` keeps
+`servers/sync-relay-server/docker-compose.yml` defaults `CONTENT_SWEEP_MODE` to **`armed`**; `RelayConfig` keeps
 `off`. Nothing under `deploy/` sets the mode (cloud-init writes `deploy.env` without it, and
 `reset-test-data.sh` does not touch it), so the compose default is what both relays get. The B5 spec, the
 `relay-content-reclaim.md` runbook, `RelayConfig`'s env table and `deploy/scaleway-relay-blobs/README.md`

@@ -26,7 +26,7 @@ import type { FileBytes } from '@tenshu/sdk/files'
 // ⚠ Declared here rather than inlined seven times. `client.call<T>` is a CAST, not a check — a
 // wrapper that keeps claiming the old type typechecks perfectly while receiving the new shape,
 // so these annotations are the only thing making the change visible to consumers at all.
-type ProxyFailure = { ok: false; error: { kind: string; message?: string } }
+type ProxyFailure = { ok: false; error: { kind: string; message?: string; refusal?: string } }
 import type { StorageStatus } from '@tenshu/sdk/storage'
 import type { RuntimeLeaseState } from '@tenshu/sdk/core'
 import type { SyncHealthStatus } from '@tenshu/sdk/syncHealth'
@@ -83,8 +83,13 @@ export const ProxyMethod = {
   SharedWithMe: 'sharedFile.sharedWithMe',
   SharedBrowse: 'sharedFile.browse',
   SharedReadFile: 'sharedFile.readFile',
+  SharedReadThumbnail: 'sharedFile.readThumbnail',
   ShareFolder: 'sharedFile.shareFolder',
   SharedFolders: 'sharedFile.sharedFolders',
+  // drive-shared-placements.md §4.5: a member's own placement of a share in their Files.
+  MemberPlacements: 'sharedFile.memberPlacements',
+  PlaceSharedFolder: 'sharedFile.place',
+  RemoveSharedFolder: 'sharedFile.removePlacement',
   // L6: this browser's remembered listing display (DEVICE scope, native's rows).
   SettingsGet: 'driveSettings.get',
   SettingsSetListing: 'driveSettings.setListing',
@@ -492,6 +497,17 @@ export async function readSharedFile(realmId: string, fileId: string): Promise<F
   return client.call<FileBytes>(ProxyMethod.SharedReadFile, { realmId, fileId })
 }
 
+// One of a shared entry's `thumbnails` (drive-shared-placements.md §11.4), fetched on demand;
+// `bytes` null while it has not arrived. ⚠ Never the file's own bytes. JPEG or WebP: sniff it.
+export async function readSharedThumbnail(
+  realmId: string,
+  fileId: string,
+  thumbnailClass: string,
+): Promise<FileBytes> {
+  const client = await apexProxy()
+  return client.call<FileBytes>(ProxyMethod.SharedReadThumbnail, { realmId, fileId, thumbnailClass })
+}
+
 // MB-4 outbound — share a folder out (creates + populates + self-mounts a realm); list the
 // folders this owner shares out.
 //
@@ -511,6 +527,36 @@ export async function shareFolder(
 export async function sharedFolders(): Promise<readonly SharedFolderItem[]> {
   const client = await apexProxy()
   return client.call<readonly SharedFolderItem[]>(ProxyMethod.SharedFolders)
+}
+
+// drive-shared-placements.md §4.1/§4.2/§4.5 — a share a member put in their own Files (a
+// `Placement`). `memberPlacements` is what Files draws (member role, share not ended; it REJECTS when
+// unreadable, so a failed read never looks like "nothing placed"). `placeSharedFolder` places, moves
+// or renames; `removeSharedFolder` takes it out of Files and keeps the share in *Shared with me*.
+// Only the member's own row changes; the op refuses an ended share, the Trash, a path inside or at
+// another placement and a path a personal entry holds, each named in `error.refusal` (§16), which
+// `placementFailureKey` words. The callers still pick valid targets themselves first.
+export async function memberPlacements(): Promise<readonly SharedFolderItem[]> {
+  const client = await apexProxy()
+  return client.call<readonly SharedFolderItem[]>(ProxyMethod.MemberPlacements)
+}
+
+export async function placeSharedFolder(
+  realmId: string,
+  parentPath: string,
+  name: string,
+): Promise<{ ok: true } | ProxyFailure> {
+  const client = await apexProxy()
+  return client.call<{ ok: true } | ProxyFailure>(ProxyMethod.PlaceSharedFolder, {
+    realmId,
+    parentPath,
+    name,
+  })
+}
+
+export async function removeSharedFolder(realmId: string): Promise<{ ok: true } | ProxyFailure> {
+  const client = await apexProxy()
+  return client.call<{ ok: true } | ProxyFailure>(ProxyMethod.RemoveSharedFolder, { realmId })
 }
 
 export const APEX = bridge.apexOrigin

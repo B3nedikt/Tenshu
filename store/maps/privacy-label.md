@@ -3,7 +3,7 @@
 ⚖️ **For counsel review before it is entered.** App Store Connect → App Privacy has no public API
 (`store-presence-and-support-pages.md` §2.3), so these answers are typed into the console by hand;
 this file is the reviewed source for that, and it sits beside
-`maps-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
+`ios/maps-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
 The two must agree (`docs/how-to/ios-testflight.md` §4).
 
 Derived from the code on 2026-10-17. "Collected" in Apple's sense: sent off the device and readable by
@@ -23,7 +23,7 @@ crash-reporting dependency in `maps-ios` or `tenshu-sdk-ios-maps`.
 
 | Apple data type | Answer | Source |
 |---|---|---|
-| Location (precise or coarse) | not collected: Maps never reads the device's location (no location request; `showsUserLocation = false`). The `NSLocationWhenInUseUsageDescription` exists only because the embedded MapLibre framework links CoreLocation | `maps-ios/project.yml`; `ios-basemap/Sources/TenshuMapView.swift` |
+| Location (precise or coarse) | not collected: Maps never reads the device's location (no location request; `showsUserLocation = false`). The `NSLocationWhenInUseUsageDescription` exists only because the embedded MapLibre framework links CoreLocation | `ios/maps-ios/project.yml`; `ios/ios-basemap/Sources/TenshuMapView.swift` |
 | User Content (saved places) | not collected: stored in the end-to-end encrypted realm | House Rule 1 |
 | Everything else | not collected | `allowed_sensitive_for` (AVFoundation only) |
 

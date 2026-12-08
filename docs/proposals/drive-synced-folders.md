@@ -745,7 +745,7 @@ generalisation is a separate track, and the survey says it is tractable rather t
   the shared banner and the launcher seam.
 - ⚠⚠ **iOS is not blocked the way `control-cross-app-open.md` implies.** That doc rules out
   launch-by-bundle-id, and that remains true — but **Control-iOS registers the URL scheme
-  `tenshu-control`** (`control-ios/project.yml`), so the iOS implementation is
+  `tenshu-control`** (`ios/control-ios/project.yml`), so the iOS implementation is
   `openURL("tenshu-control://services")`. There is no `StorageSetupLauncher` on iOS today at all
   (`drive-shared-ui` has no `iosMain`; Drive's iOS UI is SwiftUI), so this is the one genuinely new
   platform implementation.

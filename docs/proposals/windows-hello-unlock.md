@@ -6,7 +6,7 @@ Nothing below is built. Claims marked *(unverified)* must be settled by the P0 s
 
 ## 1. What macOS has, and Windows lacks
 
-Three seams, all bound by OS in `control-shared-proxy/.../di/PlatformProxyModule.kt`:
+Three seams, all bound by OS in `apps/control/control-shared-proxy/.../di/PlatformProxyModule.kt`:
 
 | Seam | Role | macOS | Windows today |
 |------|------|-------|---------------|
@@ -22,7 +22,7 @@ fix (allow turning off when a wrapper exists) belongs in this work.
 
 - **Soft lock and re-auth:** `UserConsentVerifier` through
   `IUserConsentVerifierInterop::RequestVerificationForWindowAsync(HWND, …)`, so the prompt is owned by
-  Control's window. New `windows-helpers/.../WindowsUserConsent.kt`.
+  Control's window. New `libs/windows-helpers/.../WindowsUserConsent.kt`.
 - **Hard unlock:** a Windows Hello key (`KeyCredentialManager`), **never** a consent prompt in front of
   a DPAPI-protected key (§3). Enroll: create credential `app.tenshu.control.unlock`, sign a random
   32-byte challenge, HKDF-SHA256 the signature into a key that AES-GCM-seals the wrap-key

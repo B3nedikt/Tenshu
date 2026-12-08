@@ -772,7 +772,7 @@ New relay state: `realm_end_record(realm_id, master_public_key, deleted_at, sign
 
 ### 6.4 As built (SL-6, 2026-11-25)
 
-**The records** (`sync-service-common/.../RealmEnd.kt`): `RealmDeletion(realmId, deletedAt)` and
+**The records** (`services/sync/sync-service-common/.../RealmEnd.kt`): `RealmDeletion(realmId, deletedAt)` and
 `RealmDeletionCancel(realmId, deletedAt)` signed by the realm master, and `MemberLeave(realmId, A26pub, leftAt)` signed
 by A26, each its own length-prefixed tag (T-GR-07). The leave notice travels sealed to the owner at
 `deriveLeaveAddress` (HKDF info `tenshu/grant/leave/v1`, owner first, as for acceptances).
@@ -977,7 +977,7 @@ not being able to hold data for ever.
 
 ### 7.5 As built (SL-7, 2026-11-26)
 
-**The record** (`core-common/.../EntitlementToken.kt`). The closure record gains three optional claims: `scope`
+**The record** (`platform/core-common/.../EntitlementToken.kt`). The closure record gains three optional claims: `scope`
 (`shared_realm`, absent for an account's own realm), the realm master's proof (`mpk`, `psig`, `psh`, `pbytes`, `piat`:
 the public key, the signature and the four signed fields, the session as its hash, `RealmMasterProof`), and `held`
 (`heldUntil`, seconds; set exactly on a **contested** record). `RealmAllowanceProof.messageForSessionHash` rebuilds the

@@ -10,7 +10,7 @@
 #
 # ## Why this exists
 #
-# `sync-relay-server/Dockerfile`'s default `full` target runs Gradle INSIDE an amd64 image. On CI
+# `servers/sync-relay-server/Dockerfile`'s default `full` target runs Gradle INSIDE an amd64 image. On CI
 # that is native and fine. On an arm Mac it is QEMU — roughly 45 minutes — and the relay droplet
 # (1 vCPU / 961 MB) cannot build it at all. With CI down (billing) that left no way to ship a relay
 # image, which is exactly the position we were in on 2026-08-08.
@@ -83,7 +83,7 @@ fi
 echo "==> Building the fat jar natively (arch-independent bytecode)…"
 ./gradlew --console=plain :sync-relay-server:buildFatJar
 
-JAR="sync-relay-server/build/libs/sync-relay-server-all.jar"
+JAR="servers/sync-relay-server/build/libs/sync-relay-server-all.jar"
 [[ -f "$JAR" ]] || { echo "expected $JAR to exist after buildFatJar" >&2; exit 1; }
 echo "    $(du -h "$JAR" | cut -f1)  $JAR"
 
@@ -91,7 +91,7 @@ echo "==> Assembling $PLATFORM image (COPY + metadata only — no emulation)…"
 docker buildx build \
   --platform "$PLATFORM" \
   --target prebuilt \
-  --file sync-relay-server/Dockerfile \
+  --file servers/sync-relay-server/Dockerfile \
   --tag "$IMAGE:$TAG" \
   --load \
   .
@@ -130,7 +130,7 @@ Image is on $SHIP_HOST but NOTHING is running it yet.
 
   ssh $SSH_TARGET "sed -i 's|^RELAY_IMAGE_TAG=.*|RELAY_IMAGE_TAG=$TAG|' /opt/tenshu/deploy.env \\
     && cd /opt/tenshu/repo \\
-    && docker compose -f sync-relay-server/docker-compose.yml \\
+    && docker compose -f servers/sync-relay-server/docker-compose.yml \\
          --env-file /opt/tenshu/deploy.env up -d --force-recreate relay"
 
 Then mirror the tag into deploy/scaleway-relay/terraform.tfvars (relay_image_tag) — the relay runs

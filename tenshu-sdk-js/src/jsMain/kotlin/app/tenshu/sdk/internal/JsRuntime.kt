@@ -723,6 +723,8 @@ internal object JsRuntime : RuntimeContext {
             WorkoutStreamsPropertyWriter(fileDatabase = fileDatabase),
             // Contacts (`contacts-app.md` §9.10): a card's relocated PHOTO lines.
             ContactPhotosPropertyWriter(fileDatabase = fileDatabase),
+            // Mail content pieces (`mail-private-email-service.md` §3.8).
+            org.tenshu.mail.proxy.MailAttachmentBytesPropertyWriter(fileDatabase = fileDatabase),
         )
     }
     private val externalPropertyWriter: ExternalPropertyWriter = object : ExternalPropertyWriter {

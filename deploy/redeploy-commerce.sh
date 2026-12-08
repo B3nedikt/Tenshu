@@ -19,7 +19,7 @@ set -euo pipefail
 HOST="${1:?usage: redeploy-commerce.sh <commerce_ip_or_host> [image_tag]}"
 TAG="${2:-latest}"
 
-COMPOSE="docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env"
+COMPOSE="docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env"
 
 echo "Deploying ghcr.io/b3nedikt/tenshu-commerce:$TAG to $HOST …"
 # shellcheck disable=SC2087

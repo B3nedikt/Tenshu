@@ -25,7 +25,7 @@ implementing phase per House Rule #2.
 ## 1. The problem
 
 Today Control has exactly one `ServicesScreen`
-(`control-shared/.../ui/screens/services/ServicesScreen.kt`, VM in `control-shared-logic`). It
+(`apps/control/control-shared/.../ui/screens/services/ServicesScreen.kt`, VM in `control-shared-logic`). It
 renders **a single card** — the Tenshu Relay — in three states (`TenshuRelayEmptyCard` → *Sign up*;
 `TenshuRelayCard` → plan + storage used/limit + identity + *Get more storage* / *Manage subscription*
 / *Change identity* / *Disconnect*; `TenshuRelaySyncedCard` → the 2nd-device "storage active" card

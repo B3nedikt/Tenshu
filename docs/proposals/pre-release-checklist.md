@@ -103,7 +103,7 @@ rather than leaving a lone "before launch" note buried in a feature proposal. Th
 - [ ] **iOS — finalize `Control.appStoreURL`.** Drive's first-party setup screen
       (`ConnectToControlView`, the reworked "Set Up Tenshu Control" screen) sends a user who
       doesn't have Control installed to the App Store via `Control.appStoreURL` in
-      [`drive-ios/Sources/ControlSession.swift`](../../drive-ios/Sources/ControlSession.swift).
+      [`ios/drive-ios/Sources/ControlSession.swift`](../../ios/drive-ios/Sources/ControlSession.swift).
       That URL is currently a **PLACEHOLDER product id (`id000000000`)** — it must be swapped
       for the real `apps.apple.com/app/id…` once **Tenshu Control-on-iOS ships to the App Store**
       (see [`ios-drive-parity.md`](ios-drive-parity.md) P7 TestFlight → Store). Until then the
@@ -133,11 +133,11 @@ release — collected here so they don't get lost:
       FAQ's "compare" answer names competitors (the support pages' D6 rule forbids it).
 - [ ] **Sign-up's "Tell me more" link** (`NewUserScreens.tsx`) points at `https://tenshu.app/about`,
       which no route serves: it loads the whole runtime, then redirects to `/`. Point it at
-      `/vision` or `/roadmap`. And the social preview is `og.svg`, which most link previews do not
+      `/vision`. And the social preview is `og.svg`, which most link previews do not
       render: add a 1200×630 PNG.
-- [x] **Public roadmap page** — `/roadmap/<lang>` (`web/apex/support-pages/roadmap.ts`), a static
-      page beside the legal ones, linked from the header and the FAQ. Built 2026-10-29 from the
-      sweep below. Features only, no dates, no bug fixes; keep it in step as items ship.
+- [ ] **Public roadmap page** — `/roadmap/<lang>` was built 2026-10-29 and taken off the site
+      2026-12-08 because its item-level list went stale. A theme-level replacement (a few
+      user-visible capabilities per stage, no dates) is pending.
 - [ ] **Recovery-phrase input UX** — [`control-onboarding-ux.md`](control-onboarding-ux.md) §7
       (24-word autocomplete) needs to land before launch.
 - [ ] **Web onboarding** outstanding pre-launch item — [`web-onboarding-ux.md`](web-onboarding-ux.md).
@@ -241,8 +241,8 @@ above is listed. ⚠ Claims were spot-checked against code on 2026-10-29; re-che
       ([`commerce-store-link-out.md`](commerce-store-link-out.md)): buy as a licence tester on v6
       against the reset commerce, or hide paid plans in the beta. Play builds also lack "Billed by
       Google Play" and a manage-subscription link.
-      Once billing is proven, the public roadmap (`web/apex/support-pages/roadmap.ts`, *In
-      testing*) may name paid plans; until then it deliberately does not.
+      Once billing is proven, a public roadmap may name paid plans; until then it deliberately
+      does not.
 - [ ] **A Stripe renewal re-binds the account to the realm it was bought for**
       (`StripeWebhookRouting.kt`, the `owner_id` from subscription metadata), silently undoing a
       recovery to a new realm, which then answers 402. Not in `tech-debt.md`.

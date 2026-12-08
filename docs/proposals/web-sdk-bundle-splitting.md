@@ -878,7 +878,7 @@ Phase 3 since the apex side of the loading flow is then concrete.
 
 7. **JVM/Android analogue — deferred, not denied.** The same elvis-chained
    `(String) -> OperationImplementation` factory pattern that §1 calls out exists in the
-   JVM Koin wiring too — `control-shared/.../desktopMain/.../di/PlatformProxyModule.kt`
+   JVM Koin wiring too — `apps/control/control-shared/.../desktopMain/.../di/PlatformProxyModule.kt`
    composes `implementationFactory(...) ?: syncProxyImplementationFactory(...) ?: ...`
    the same way, and the Android + test fixtures mirror it. Generalising the plugin model
    (§4) to JVM is a natural follow-up — §2 goal 3 ("Mirrors Koin's module-composition

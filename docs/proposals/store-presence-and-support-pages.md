@@ -169,8 +169,10 @@ the policy has to describe a gap rather than a guarantee:
    (Photos' face grouping, in Control) and the Play Billing Library would log through Google's
    datatransport, but Control's manifest removes its upload backend, so the events are rejected on
    the device — a build check enforces it — and Control makes no Play-services API calls (R8 strips
-   GoogleApi/TelemetryLogging). ⚠ The APK still contains datatransport and the MediaPipe/Billing
-   loggers — only the upload backend is gone — so the policy says our apps **send** no analytics or
+   GoogleApi/TelemetryLogging). ⚠ The Play APK still contains datatransport and the MediaPipe/Billing
+   loggers — only the upload backend is gone (a build for outside Play packages neither the
+   datatransport runtime nor its backend, `docs/how-to/android-release.md` *The F-Droid recipe*)
+   — so the policy says our apps **send** no analytics or
    telemetry and contain no advertising or analytics libraries (never "contain no telemetry
    libraries"). A Play purchase is handled by Google Play under Google's policy with no usage or
    diagnostic data from the billing library itself, and a signed-in user opening the plans screen

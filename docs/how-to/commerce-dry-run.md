@@ -324,7 +324,7 @@ blobs and both logs; delete it or pass `--reset` next time.
 ## What to look at before you run it
 
 Reference renders of the four Services-card states are produced by
-`ServicesCardRenderTest` into `control-shared/build/reports/services-card/`:
+`ServicesCardRenderTest` into `apps/control/control-shared/build/reports/services-card/`:
 
 ```bash
 ./gradlew :control-shared:desktopTest --tests '*ServicesCardRenderTest*'

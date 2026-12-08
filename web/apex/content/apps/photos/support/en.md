@@ -129,7 +129,7 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
   {source: AGENTS.md | House Rule 1: the relay sees ciphertext only}
 - **Photos has no ads and no analytics.**
   {source: store/photos/privacy-label.md | Photos' privacy label: no tracking, no advertising or analytics SDK}
-  {source: photos-ios/Resources/PrivacyInfo.xcprivacy | Photos' iOS privacy manifest: no tracking, nothing collected}
+  {source: ios/photos-ios/Resources/PrivacyInfo.xcprivacy | Photos' iOS privacy manifest: no tracking, nothing collected}
 - **Without a storage plan, your photos stay on this device.** Your photos only go to Tenshu's
   servers, encrypted, once you turn on sync.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, storage capacity gating: no subscription means zero relay traffic}
@@ -137,7 +137,7 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
 ::: ios
 - **Photos does not read the photo library on your device.** Tenshu Drive backs up the photos
   you choose, and Photos shows them from your encrypted library.
-  {source: photos-ios/project.yml | No PhotoKit and no photo library usage description}
+  {source: ios/photos-ios/project.yml | No PhotoKit and no photo library usage description}
   {source: store/photos/privacy-label.md | "Photos itself reads no photo library"}
 - **Grouping by people happens on your iPhone, and only once you turn it on.** Photos finds and
   compares the faces on the device, with Apple's Vision and a face model it downloads from Tenshu.
@@ -152,13 +152,13 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
   through Tenshu Control, encrypted. If you allow it to see your photos and videos, Photos uses
   that only to list this phone's folders for **Back up a folder**, and backs up only the folders
   you turn on.
-  {source: photos-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed; READ_MEDIA_IMAGES and READ_MEDIA_VIDEO to list the phone's folders}
-  {source: photos-shared-ui/src/commonMain/kotlin/app/tenshu/photos/ui/screens/settings/SettingsScreen.kt | Settings: Back up a folder, one backup shared with Drive}
+  {source: apps/photos/photos-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed; READ_MEDIA_IMAGES and READ_MEDIA_VIDEO to list the phone's folders}
+  {source: apps/photos/photos-shared-ui/src/commonMain/kotlin/app/tenshu/photos/ui/screens/settings/SettingsScreen.kt | Settings: Back up a folder, one backup shared with Drive}
 - **Grouping by people happens on your phone, and only once you turn it on.** Tenshu Control
   finds the faces on the phone. The face library it uses, MediaPipe, sends nothing to Google or
   anyone else. The groups are kept in your encrypted library, like your albums.
   {source: docs/proposals/inference-service.md | Inference service: on-device models, two-switch consent where absence means no}
-  {source: control/src/main/AndroidManifest.xml | Control's Android manifest removes the Google datatransport upload backend}
+  {source: apps/control/control/src/main/AndroidManifest.xml | Control's Android manifest removes the Google datatransport upload backend}
 :::
 
 ## Common problems {#problems}

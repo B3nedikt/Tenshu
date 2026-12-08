@@ -1,5 +1,5 @@
 // The public pricing page, `/pricing/<lang>`: built by the support-page generator (generate.ts
-// buildPricing) into static pages with the landing page's header and footer, like the roadmap.
+// buildPricing) into static pages with the landing page's header and footer, like the legal pages.
 // Caddy serves them as files before the SPA loads, so the pre-launch curtain never covers them;
 // `/pricing` 302s by Accept-Language (web/apex/Caddyfile). The header's "Pricing" entry, the
 // landing FAQ and the app pages link here, so no other page has to name a price.

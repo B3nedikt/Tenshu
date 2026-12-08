@@ -40,6 +40,7 @@ include(":ui-map-maplibre")
 include(":basemap-core")
 include(":vector-tile")
 include(":takeout-import")
+include(":zip-archive")
 include(":inference-service")
 include(":inference-service-client")
 include(":inference-service-common")
@@ -145,7 +146,7 @@ include(":contacts-android")
 // Photos (docs/proposals/photos-app.md PH-1). Four modules, not five: the real repository lives
 // in `:photos-shared-logic` beside the view models rather than in a `-shared-data` twin, because
 // it needs no Compose and no platform delegate — it is a chain read over the Control proxy's
-// `:file-service`. The iOS shell is `photos-ios/` — an XcodeGen project, not a Gradle module
+// `:file-service`. The iOS shell is `ios/photos-ios/` — an XcodeGen project, not a Gradle module
 // (`photos-ios.md` PIO-1), exactly as Calendar's is.
 // `:photo-service` — albums, ordering and flags (`photos-app.md` PH-2). ⚠ Singular `photo-`, like
 // every other service (`file-service`, `place-service`): a service is named for the thing it holds
@@ -300,3 +301,24 @@ include(":tenshu-sdk-ios-fit")
 // IN-3m-iOS: the Core ML measurement harness. Never shipped, in no gate; its own XCFramework.
 include(":inference-harness-ios")
 include(":system-test-utils")
+
+// ── Where each module's folder is ────────────────────────────────────────────────────────────
+// A module's folder is always named exactly after its project, either at the root or two levels
+// down in a group folder: `:file-service-proxy` lives in `services/file/file-service-proxy/`. The
+// project names never changed when the folders moved, so `project(":file-service-proxy")` and every
+// `./gradlew :<module>:<task>` stay as they were. ⚠ Scripts find modules by the same rule
+// (`scripts/lib/module_dirs.py`): change one, change both.
+// A flat group holds modules directly (libs/<module>); a nested one by family (services/<svc>/<module>).
+val flatModuleGroups = listOf("platform", "libs", "ui", "servers", "ios", "tooling")
+val nestedModuleGroups = listOf("services", "apps")
+val groupedModuleDirs = flatModuleGroups.flatMap { file(it).listFiles().orEmpty().asList() } +
+    nestedModuleGroups.flatMap { group -> file(group).listFiles().orEmpty().flatMap { it.listFiles().orEmpty().asList() } }
+for (dir in groupedModuleDirs) {
+    if (!File(dir, "build.gradle.kts").isFile) continue
+    val module = findProject(":${dir.name}")
+        ?: throw GradleException("$dir has a build file but no include(\":${dir.name}\") above")
+    module.projectDir = dir
+}
+rootProject.children.filter { !it.projectDir.isDirectory }.forEach {
+    throw GradleException("${it.path} has no folder: expected ./${it.name}, <flat group>/${it.name} or <group>/*/${it.name}")
+}

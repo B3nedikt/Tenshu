@@ -6,7 +6,7 @@
     "light"
   ],
   "uiTests": [
-    "contacts-ios/Screenshots/ContactsScreenshots.swift"
+    "ios/contacts-ios/Screenshots/ContactsScreenshots.swift"
   ],
   "captured": {
     "01-contacts": {

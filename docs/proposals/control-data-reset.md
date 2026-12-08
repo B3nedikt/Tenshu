@@ -262,7 +262,7 @@ id, and a proxy-side registration detail (`ServiceDataArrayBinding`) that is nev
 serialised. No relay redeploy, no threat-model delta (deletion rides the existing tombstone
 mechanism, ADR 0006).
 
-**Tests** — `sync-service-proxy/src/commonTest/.../realmdata/DeleteRealmDataTest.kt`, driven
+**Tests** — `services/sync/sync-service-proxy/src/commonTest/.../realmdata/DeleteRealmDataTest.kt`, driven
 through the SDK chain over a fixture realm-data service: deletes every row of the named type;
 emits **exactly one tombstone per top-level entity** and none for a cascaded child; honours
 `createdBefore` (incl. the exclusive boundary and the absent-timestamp case); rejects a
@@ -350,7 +350,7 @@ and report success — the same mistake D3 rejects for the per-device option: a 
 silently does nothing. Files are deleted in Drive, which owns the tree-aware op. The VM
 re-checks on click so a stale card cannot open a dialog promising a reset the op won't perform.
 
-**The copy** (`control-shared/src/commonMain/composeResources/values/strings.xml`, all through
+**The copy** (`apps/control/control-shared/src/commonMain/composeResources/values/strings.xml`, all through
 `stringResource` per ADR 0016):
 
 > **Delete all Workouts?**

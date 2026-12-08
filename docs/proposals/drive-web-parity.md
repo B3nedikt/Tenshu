@@ -51,7 +51,7 @@ The web runtime calls `initSyncService` without a `contentBlobStore`
 and that single omission severs both directions:
 
 - **Inbound.** `manifestApplier` is built only when a content store *and* a file database are
-  both present ([`SyncProxyInitialization.kt:540`](../../sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProxyInitialization.kt#L540)).
+  both present ([`SyncProxyInitialization.kt:540`](../../services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProxyInitialization.kt#L540)).
   With it null, an arriving `FileContentManifestPayload` is a **clean no-op**. Everything
   upstream of that works on web today — `OnDemandResolutionImpl` fetches the entity's blocks,
   the personal processor is published into `syncProcessorHolder`, the terminal re-resolves —
@@ -59,7 +59,7 @@ and that single omission severs both directions:
   `File.Data` resolves `null` and `readFileData` returns null.
 - **Outbound.** `SyncObserver.emitFileContent` opens with
   `val personalStore = contentBlobStore ?: return false`
-  ([`SyncObserver.kt:1222`](../../sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncObserver.kt#L1222)),
+  ([`SyncObserver.kt:1222`](../../services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncObserver.kt#L1222)),
   so a browser upload writes its bytes to IndexedDB, emits its metadata block, and **never
   offers the content**. The row appears on the phone; the file is empty there forever.
 
@@ -71,7 +71,7 @@ the plane. Only cross-device reads fail, and they fail as a null rather than an 
 
 Post-C7, both thumbnail classes are minted **once, on the device that has the bytes, at
 upload**, by dispatching `GetPreview` with `GENERATE_FRESH`
-([`UploadFileImplementation.kt:503`](../../file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/UploadFileImplementation.kt#L503)).
+([`UploadFileImplementation.kt:503`](../../services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/UploadFileImplementation.kt#L503)).
 
 `GetPreview.ID` is registered in the **Android, iOS and JVM** factories. There is no
 `jsMain` source set in `:file-service-proxy` at all — so on web the dispatch finds no
@@ -357,7 +357,7 @@ change and its own item — see W12.
 
 Raised by the maintainer 2026-08-28 as a consistency question; it is one.
 
-**There is a shared operation.** `ForgetThisDevice` lives in `sync-service-proxy/commonMain`
+**There is a shared operation.** `ForgetThisDevice` lives in `services/sync/sync-service-proxy/commonMain`
 with its own implementation, an `Ro` in `sync-service-client`, and
 `SyncManagerImpl.forgetThisDevice()`. Control and iOS both go through it. **`:tenshu-sdk-js`
 contains zero references** — the web hand-rolls `Session.clear({ purgeRealm: true })`, which

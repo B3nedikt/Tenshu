@@ -13,6 +13,8 @@ vi.mock('./lib/proxy', () => ({
   setDriveDetailsPane: async () => ({ ok: true }),
   recentFiles: async () => [],
   listFiles: async () => [],
+  // drive-shared-placements.md §4: no folders shared with you placed here.
+  memberPlacements: async () => [],
   listShares: async () => [],
   // The shell mounts SyncBanner; a healthy realm renders nothing, whatever its last sync (the
   // freshness branch was retired 2026-11-16 — the apex's sync dot says when).

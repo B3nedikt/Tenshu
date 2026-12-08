@@ -19,11 +19,11 @@ design is shaped to avoid).
 
 Three things already in the tree want it, and each is currently guessing or hardcoding:
 
-- **`TripSuggester.deriveHome()`** (`timeline-service-common/.../TripSuggester.kt:53-66`) computes
+- **`TripSuggester.deriveHome()`** (`services/timeline/timeline-service-common/.../TripSuggester.kt:53-66`) computes
   home as *"the centroid of the most-frequented grid cell"* on every call, and its own KDoc says:
   *"A stored home setting, when one lands, should take precedence over this heuristic."*
 - **Maps** has a `PlaceCategory { Home, Work, Cafe, … }` enum
-  (`maps-shared-logic/.../MapsModel.kt:28`) that is **mock-only** — the real projection hardcodes
+  (`apps/maps/maps-shared-logic/.../MapsModel.kt:28`) that is **mock-only** — the real projection hardcodes
   `category = PlaceCategory.Store` (`MapsPlaceProjection.kt:37`) with a KDoc admitting it "has no
   home".
 - **The Timeline feed** now renders movements as `Home → Work`
@@ -43,7 +43,7 @@ rather than three, the `PlaceMerge` work (`timeline-recognition-and-place-naming
 > Nested reshapes are not yet supported: migrated type 'tenshu/place/place' is embedded as a
 > composite field of 'tenshu/place/service/recordPlace'
 
-(recorded at `place-service-common/.../PlaceServiceCommonModule.kt:86-97`).
+(recorded at `services/place/place-service-common/.../PlaceServiceCommonModule.kt:86-97`).
 
 ### 2.2 Not a property either — and this is the *load-bearing* reason
 
@@ -170,7 +170,7 @@ Everything follows from that:
   next pass simply produces the right answer — there is no stored derived state to invalidate.
 
 Read via `ExecutionContext.readOrderedWindow(...)`
-(`core-common/.../proxy/OrderedWindowFusion.kt:273`, landed 2026-07-30), ordered by
+(`platform/core-common/.../proxy/OrderedWindowFusion.kt:273`, landed 2026-07-30), ordered by
 `Moment.Fields.TIMESTAMP` with a `keepFields` projection. `MomentReconciliationPass.kt:118-128` is
 the working precedent, in the same module.
 
@@ -184,7 +184,7 @@ for exactly this reason. Computing roles in the projection would walk straight b
 
 The derivation needs `Moment` rows (timeline) and writes a `PlaceRole` row (place). Only one
 direction of that edge exists, and it is the one we need: **`:timeline-service-proxy` already
-depends on `:place-service`** (`timeline-service-proxy/build.gradle.kts:43`), and
+depends on `:place-service`** (`services/timeline/timeline-service-proxy/build.gradle.kts:43`), and
 `MomentReconciliationPass` already imports `Place` + `PlaceService`. `:place-service-proxy` has no
 timeline dependency and should not grow one.
 
@@ -268,24 +268,24 @@ The 16-site registration checklist, which is the bulk of the work and where sile
 
 | # | Site | Add |
 |---|---|---|
-| 1 | `place-service/.../PlaceRole.kt` *(new)* | interface + `Schema` + `create` + `Fields` + `PlaceRoleDataIdProvider` (string key on `PLACE_ID`) + `object PlaceRoles` / `object RoleSource` |
+| 1 | `services/place/place-service/.../PlaceRole.kt` *(new)* | interface + `Schema` + `create` + `Fields` + `PlaceRoleDataIdProvider` (string key on `PLACE_ID`) + `object PlaceRoles` / `object RoleSource` |
 | 2 | `PlaceService.kt:34,61-74` | `val roles: TList<PlaceRole>` + `serviceDataRelation(ROLES, maintained = true)` + `Relations.ROLES` |
 | 3 | `PlaceService.kt:49` | `version = 2` → **3** |
 | 4 | `PlaceServiceCommonModule.kt:64-68` | `composite(PlaceRole::class, PlaceRole.Schema, ::PlaceRoleDto)` |
 | 5 | `PlaceServiceCommonModule.kt:70-76` | `trait(...)` for the DataIdProvider |
 | 6 | `PlaceServiceCommonModule.kt:98` | **new** `schemaMigration(PlaceService.ID, fromVersion = 2) {}` *alongside* the existing `fromVersion = 1` line — do not edit that one |
-| 7 | `place-service-common/.../impl/PlaceRoleDto.kt` *(new)* | 13-line copy of `PlaceMergeDto` |
-| 8 | `place-service-common/.../impl/PlaceRoleDataIdProviderImpl.kt` *(new)* | verbatim copy |
-| 9 | `place-service/.../RecordPlaceRole.kt` *(new)* | op, copy of `RecordPlaceMerge` |
+| 7 | `services/place/place-service-common/.../impl/PlaceRoleDto.kt` *(new)* | 13-line copy of `PlaceMergeDto` |
+| 8 | `services/place/place-service-common/.../impl/PlaceRoleDataIdProviderImpl.kt` *(new)* | verbatim copy |
+| 9 | `services/place/place-service/.../RecordPlaceRole.kt` *(new)* | op, copy of `RecordPlaceMerge` |
 | 10 | `PlaceServiceClientModule.kt:49-53` | ⚠ `type(PlaceRole::class, …)` — **client** module. Omitting it kills every call as an opaque `error/internal` (the Workout.Streams / TS-4 scar, quoted at `:34-37`) |
 | 11 | `PlaceServiceClientModule.kt:55-65` | `operation(RecordPlaceRole::class, …, ::RecordPlaceRoleRo)` |
-| 12 | `place-service-client/.../impl/PlaceServiceRo.kt:30` | `override val roles get() = serviceRelation(...)` |
-| 13 | `place-service-client/.../impl/RecordPlaceRoleRo.kt` *(new)* | copy |
+| 12 | `services/place/place-service-client/.../impl/PlaceServiceRo.kt:30` | `override val roles get() = serviceRelation(...)` |
+| 13 | `services/place/place-service-client/.../impl/RecordPlaceRoleRo.kt` *(new)* | copy |
 | 14 | `PlaceServiceProxyImplementationFactory.kt:17` | `RecordPlaceRole.ID -> RecordPlaceRoleImplementation()` |
-| 15 | `place-service-proxy/.../executor/RecordPlaceRoleImplementation.kt` *(new)* | copy |
+| 15 | `services/place/place-service-proxy/.../executor/RecordPlaceRoleImplementation.kt` *(new)* | copy |
 | 16 | `PlaceProxyInitialization.kt:53-55` | ⚠⚠ `mergerRegistry.register(PlaceRoleMerger())` + the merger itself |
 
-Plus: `TENSHU_STORAGE_FORMAT_VERSION` **16 → 17** in `core-common/.../StorageFormat.kt:164` with a
+Plus: `TENSHU_STORAGE_FORMAT_VERSION` **16 → 17** in `platform/core-common/.../StorageFormat.kt:164` with a
 history bullet (HR #9 — a brand-new synced type is exactly the v3/v5/v15 precedent: a peer that
 predates the type parses the block to null and silently drops it). **No relay redeploy** — since E2e
 the 426 gate reads `RELAY_PROTOCOL_VERSION` only.

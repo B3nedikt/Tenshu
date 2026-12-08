@@ -6,7 +6,8 @@ Android**, and **CX-2a + CX-2b (*Copy once* and *Keep in sync* from EventKit) on
 freshness stamp is a per-device row, and *Stop syncing* now syncs at all (§11, P2-a). **§7 fixed
 (2026-11-04):** feeds and `.ics` imports namespace their ids too. **CX-2c (macOS) built
 (2026-11-04)** and checked on a real Mac. **P2-b (2026-11-05):** the chooser marks a source a mirror
-already brings in and refuses *Copy once* for it (§11). The direct sign-ins (CX-3, CX-4) are design.
+already brings in and refuses *Copy once* for it (§11). The direct sign-ins (CX-3, CX-4) are design;
+a built but unmerged cut of CX-3 is parked, with what to reuse and what to redo (§6.1.1).
 ⭐ **Direction set by the maintainer the same day (§2):** one-way only; the **OS calendar store
 first, on every platform that has one**; Android first; a direct Google sign-in where there is no OS
 store; Microsoft later. Q1 settled (the reader is the app's); Q2, Q4 and Q6 implemented as recommended, Q3 *without* a window (§11, CX-1b) — all revisitable; Q5 open. ⚠ **v0.2 reversed v0.1's
@@ -383,6 +384,47 @@ quietly creating a second one. On Android, `Calendars._SYNC_ID` + account is sta
   third-party security assessment. Unverified, it is capped at 100 users. The Google Cloud project
   and the policy text are the maintainer's to own (Q5).
 
+#### 6.1.1 Parked implementation (2026-12-07)
+
+A full desktop cut of CX-3 was built on 2026-11-05 and **closed unmerged** on 2026-12-07. Branch
+`claude/quirky-johnson-dsn523`, head `02a6f7ae9`, also reachable as `refs/pull/3095/head` on
+`TenshuInternal` if the branch is pruned. It was closed because it was 660 commits stale and gated on
+Q5 anyway, not because the design was wrong. Its own as-built section and Q5 recommendation are in this
+doc on that branch.
+
+**Reuse:**
+- `GoogleConversion` (`:calendar-shared-logic`) and `GoogleConversionTest`: pure mapping of `iCalUID`,
+  `recurrence[]` (RRULE/EXDATE, RDATE/EXRULE kept in the sidecar), overrides via `recurringEventId` +
+  `originalStartTime` in the series' zone, cancelled instances as EXDATEs, all-day dates never
+  zone-shifted.
+- `GoogleCalendarSource` (`:calendar-service-proxy`, over Ktor): PKCE code exchange; a token missing
+  `calendar.readonly` is refused, because Google's granular consent lets the user untick it.
+  `invalid_grant` means revoked and the token is dropped; a 401 is retried once with a fresh access
+  token. `syncToken` reads, with a full read on 410.
+- ⚠⚠ The read folds changes into an in-memory copy and returns the **whole** calendar, because
+  `syncMirror` diffs a complete snapshot and deletes whatever is missing from it. A delta handed to
+  it deletes the calendar.
+- `LoopbackGoogleSignIn` (desktop): system browser, a one-request `127.0.0.1` listener, PKCE S256,
+  `state` checked, 5-minute timeout.
+- `MirrorRefresher` looking sources up per kind (`calendarsOf`), and a `CombinedCalendarReader` over
+  EventKit and Google, so Google being offline never fails an EventKit mirror.
+
+**Redo:**
+- ⚠⚠ **The version bump.** It moved `CalendarService` 4 → 5 under the old numbering. Versions restarted
+  at the release cut, so the bump is from whatever master holds then, with a real registered step
+  (House Rule 9). Regenerate the baselines and `PinnedServiceVersions` rather than merging them.
+- ⚠ **The threat-model numbers.** It used A45 and §8.24, both since taken on master (the Windows
+  package asset, macOS distribution). Re-pick them; the amendment's content (a new credential class
+  in Control, egress to Google, A5) still applies.
+- **Two review findings, unfixed.** A token exchange that succeeds and is followed by a transient
+  failure of the calendar-list call stores an empty account for good and reports connected. That
+  account is part of `sourceKey`, so mirrors key on it. And a `Failed` sign-in hides the Google button
+  with only *Done* on offer, leaving no way to retry.
+
+⭐ **A reason to build it that did not exist when it was designed: Linux has no OS calendar store.** On
+a Mac, EventKit already brings in a Google account added in Internet Accounts, so CX-3 was an edge
+case there. On Linux the direct sign-in is the only route to a Google calendar.
+
 ### 6.2 Microsoft (CX-4, later)
 
 Microsoft Graph (`Calendars.Read`, MSAL, delta queries). ⭐ **Much of it arrives earlier, for free:**
@@ -479,7 +521,8 @@ sides read an empty reminder list, so it now also asserts the reminder is there.
   reader in a Swift helper inside Calendar's bundle per §4.4, or in Control's tray agent over
   `BridgeClient` if that proves impractical for a JVM app (decide here). ⚠ Settle §5.6's
   exception-date question on a device first.
-- **CX-3 — Google sign-in** (§6.1). ⚖️ Gated on Q5. Threat-model amendment with the code.
+- **CX-3 — Google sign-in** (§6.1). ⚖️ Gated on Q5. Threat-model amendment with the code. A parked
+  cut exists (§6.1.1); start from it, and from Linux, where it is the only route.
 - **CX-4 — Microsoft Graph** (§6.2).
 
 ⭐ **A reasonable first cut is CX-0 + CX-1 with *Copy once* only:** the migration story on Android,

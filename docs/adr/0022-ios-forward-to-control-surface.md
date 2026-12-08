@@ -48,8 +48,8 @@ a failure only a user would ever see.
 
 ## Decision
 
-**1. One shared screen, owned by `ios-onboarding/`.** `ConnectToControlView` and its
-`Control` link enum move to `ios-onboarding/Sources/`, consumed through an XcodeGen
+**1. One shared screen, owned by `ios/ios-onboarding/`.** `ConnectToControlView` and its
+`Control` link enum move to `ios/ios-onboarding/Sources/`, consumed through an XcodeGen
 fragment (`onboarding.yml` → `templates: [ControlOnboardingApp]`). Two lines per app.
 
 This follows **D10** (`ios-basemap`) exactly, including its constraint: the sources are

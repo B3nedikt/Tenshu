@@ -66,7 +66,7 @@ AVD="${TENSHU_SMOKE_AVD:-Medium_Phone}"
 CONTROL_PKG="app.tenshu.control.android"
 DRIVE_PKG="app.tenshu.drive.android"
 # Maps is the offline, keyless basemap app. Its manifest strips INTERNET +
-# ACCESS_FINE/COARSE_LOCATION (Ph7b hardening) — see maps-android/src/main/
+# ACCESS_FINE/COARSE_LOCATION (Ph7b hardening) — see apps/maps/maps-android/src/main/
 # AndroidManifest.xml. A clean launch here IS the standing House-Rule-#1
 # regression: the app cannot even build a network stack, so no-crash on launch
 # proves "nothing leaves the device" holds at the OS boundary. No extra
@@ -229,12 +229,12 @@ mkdir -p "$(dirname "$BUILD_LOG")"
 
 # 0.9 The OTHER billing rail compiles. Everything below builds the default (`play`) rail, and the
 # Stripe rail — the APK distributed outside Play — compiles a different source dir
-# (`control-shared/src/billingStripe`) without the Play Billing library (control-shared/build.gradle.kts,
+# (`apps/control/control-shared/src/billingStripe`) without the Play Billing library (apps/control/control-shared/build.gradle.kts,
 # commerce-store-link-out.md §0.8). Nothing else builds it, so a Play-only reference from shared
 # code would break the non-Play APK silently. Compile only (`:control-shared`, where the rails
 # differ), not a second assemble: cheap, and it is the compile that can break.
-# `:control` differs too: on this rail it compiles `control/src/noTelemetry` in place of Google's
-# telemetry runtime and checks that the runtime is gone (control/build.gradle.kts, "No telemetry
+# `:control` differs too: on this rail it compiles `apps/control/control/src/noTelemetry` in place of Google's
+# telemetry runtime and checks that the runtime is gone (apps/control/control/build.gradle.kts, "No telemetry
 # library"). Both exist only under the property, so this is the one gate that reaches them.
 echo "==> Compiling Control's Stripe billing rail (-Ptenshu.android.billingRail=stripe)…"
 if ! ./gradlew -q :control-shared:compileAndroidMain :control:compileDebugJavaWithJavac :control:checkNoTelemetryLibraryDebug -Ptenshu.android.billingRail=stripe >"$BUILD_LOG.stripe-rail" 2>&1; then
@@ -387,7 +387,7 @@ done
 # cryptic `IPC Client -> Failure … error/internal`, not a crash, so the checks above miss
 # it. Here it is a loud, named failure. Each app logs `schemaLockstepLine()` at startup.
 expected_version="$(grep -oE 'TENSHU_STORAGE_FORMAT_VERSION: Int = [0-9]+' \
-  core-common/src/commonMain/kotlin/org/tenshu/core/common/StorageFormat.kt | grep -oE '[0-9]+$')"
+  platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/StorageFormat.kt | grep -oE '[0-9]+$')"
 if [ -z "$expected_version" ]; then
   echo "  FAIL: could not read TENSHU_STORAGE_FORMAT_VERSION from source"; fail=1
 else

@@ -767,7 +767,7 @@ folder size. So the second listing mode goes.
   finding 4): natural order observed the bare receiver, which is cheap precisely because it is
   blind to in-place overwrites. This is the trade D5 made knowingly, and the device number is the
   one that matters — 1.1 s, flat.
-- ⚠ **The iOS Swift is unverified.** `drive-ios/Sources/FilesView.swift` was updated for the
+- ⚠ **The iOS Swift is unverified.** `ios/drive-ios/Sources/FilesView.swift` was updated for the
   non-optional sort (bindings, picker tags, the `@Published` seed), but no gate in this
   environment compiles Swift — only `scripts/ios-smoke.sh`, which is macOS-only. It needs a build
   on a Mac before it can be called done.
