@@ -96,7 +96,7 @@ val publishTrayAgent = trayAgentProject?.let { csproj ->
             ?: "dotnet"
         inputs.files(fileTree(csproj.parentFile) { include("**/*.cs", "**/*.csproj", "**/*.manifest"); exclude("bin/**", "obj/**") })
         // The cat comes from the Android vector the project embeds; a redrawn mark must republish.
-        inputs.file(project.rootProject.file("control/src/main/res/drawable/ic_launcher_monochrome.xml"))
+        inputs.file(project.rootProject.file("apps/control/control/src/main/res/drawable/ic_launcher_monochrome.xml"))
         outputs.dir(outDir)
         // ⚠ From empty: `dotnet publish -o` adds to the folder, and packageMsix ships the whole folder, so a DLL a
         // previous publish left behind would go into the package.

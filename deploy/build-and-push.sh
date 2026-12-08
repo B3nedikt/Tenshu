@@ -53,7 +53,7 @@ TAGS=(--tag "$IMAGE:latest" --tag "$IMAGE:$SHA")
 
 echo "Building+pushing $IMAGE for $PLATFORM  (tags: latest, $SHA${EXTRA_TAG:+, $EXTRA_TAG})"
 docker buildx build --builder "$BUILDER" --platform "$PLATFORM" \
-  --file "$REPO_ROOT/sync-relay-server/Dockerfile" \
+  --file "$REPO_ROOT/servers/sync-relay-server/Dockerfile" \
   "${TAGS[@]}" --push "$REPO_ROOT"
 
 echo "Done. Deploy it with:  ./deploy/redeploy.sh <relay_ip> ${EXTRA_TAG:-$SHA}"

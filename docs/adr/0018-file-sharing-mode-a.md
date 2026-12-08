@@ -290,7 +290,7 @@ Reopen when any of these are true:
   (`@tenshu/sdk/share`), distinct from the authenticated
   `Shares.list()`/`revoke()` surface.
 - `web/apex/src/routes/share/[shareId].tsx` — viewer route.
-- `control-shared-logic/.../data/ShareManager.kt` + `:control-shared/.../ui/screens/shares/SharesScreen.kt` —
+- `apps/control/control-shared-logic/.../data/ShareManager.kt` + `:control-shared/.../ui/screens/shares/SharesScreen.kt` —
   Control inventory + revoke.
 - `web/control/.../shares/SharesPage.tsx` — web Control inventory.
 - [ADR 0017](0017-file-content-two-plane-channel.md) — the content plane

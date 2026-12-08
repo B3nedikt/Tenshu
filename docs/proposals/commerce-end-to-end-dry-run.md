@@ -411,7 +411,7 @@ running stack before being written down, so the expected outputs are observed ra
   is still unbuilt. Harmless: fulfilment is confirmed by the synced entitlement, never by the
   browser return. Called out so it does not read as a failure mid-demo.
 - New `ServicesCardRenderTest` writes PNGs of all four card states to
-  `control-shared/build/reports/services-card/`, so the CE-4 change can be **looked at**. No golden
+  `apps/control/control-shared/build/reports/services-card/`, so the CE-4 change can be **looked at**. No golden
   comparison — a pixel gate is a maintenance cost this project has not chosen.
 
 **Two defects found by rendering the card and looking at it**, neither of which any string

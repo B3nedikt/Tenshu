@@ -158,7 +158,7 @@ build_one() {
         ":control-desktop:packageDesktopApp"
         "-Ptenshu.loginItemProvisioningProfile=$login_profile"
       )
-      app_path="$repo/control-desktop/build/compose/binaries/main/app/TenshuControl.app"
+      app_path="$repo/apps/control/control-desktop/build/compose/binaries/main/app/TenshuControl.app"
       ;;
     drive)
       module=drive-desktop
@@ -167,7 +167,7 @@ build_one() {
       bundle=app.tenshu.drive.ios
       app_name=TenshuDrive
       gradle_args=(":drive-desktop:packageDesktopApp")
-      app_path="$repo/drive-desktop/build/compose/binaries/main/app/TenshuDrive.app"
+      app_path="$repo/apps/drive/drive-desktop/build/compose/binaries/main/app/TenshuDrive.app"
       ;;
   esac
 

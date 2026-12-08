@@ -14,10 +14,12 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.file.placement.Placement
 import org.tenshu.core.file.shared.SharedFile
+import org.tenshu.core.file.shared.SharedFileRow
 import org.tenshu.core.file.system.listPlacements
 import org.tenshu.core.file.system.listSharedFolder
 import org.tenshu.core.file.system.mountSharedRealm
 import org.tenshu.core.file.system.readSharedFile
+import org.tenshu.core.file.system.readSharedThumbnail
 import org.tenshu.core.file.system.shareFolderIntoRealm
 import org.tenshu.file.client.FolderShareAttempts
 import org.tenshu.core.fold
@@ -28,6 +30,8 @@ import org.tenshu.identity.client.identityService
 import org.tenshu.identity.getSharedRealmMemberships
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.createSharedRealm
+import org.tenshu.sync.getEndedSharedRealms
+import org.tenshu.sync.placeSharedRealm
 import kotlin.js.Promise
 
 /**
@@ -42,8 +46,11 @@ import kotlin.js.Promise
  * tree, and [readSharedFile] fetches a file's bytes **lazily on open** through
  * the realm runtime's `OnDemandResolution` (wired in [JsRuntime]; chunks AEAD'd
  * under the realm keys, GR-7 retained-key trial-decrypt across Kr rotations
- * automatic). No `Placement` mount — a mount has no visible home until
- * personal-FS placement rendering lands (deferred on native too).
+ * automatic). A member puts a share in their own Files as a `Placement`
+ * (`drive-shared-placements.md` §4.2, §4.5): [sharedWithMe] carries each realm's placement,
+ * [memberPlacements] lists the ones Files draws, and [placeSharedFolder] / [removeSharedFolder]
+ * write them through `placeSharedRealm`, the member's op (never `mountSharedRealm`, which
+ * checks nothing and would re-point an owner's live folder).
  */
 @JsExport
 object SharedFiles {
@@ -52,7 +59,13 @@ object SharedFiles {
      * The realms shared *with* this member — the "Shared with me" list. Each
      * realm's display name is its wrapper-root `SharedFile`'s name, or null if
      * that node hasn't synced in yet (the joiner just joined; the UI shows a
-     * fallback label).
+     * fallback label). A share whose access ended here is left out (an older Control
+     * names none, and then every membership is listed).
+     *
+     * Each item carries the member's [InboundRealmItem.placement] in their Files, or null.
+     * ⚠ When the placements could not be read, `placementKnown` is false and `placement`
+     * null: that is "unknown", never "not in Files" — offering *Add* for a share already
+     * added would place it twice.
      */
     fun sharedWithMe(): Promise<Array<InboundRealmItem>> =
         GlobalScope.promise {
@@ -62,13 +75,81 @@ object SharedFiles {
                 .getOrNull()
                 ?.toList()
                 ?: return@promise emptyArray<InboundRealmItem>()
+            val ended = endedRealmIds()
+            val placements = placementsByRealm()
             memberships
                 .filter { it.role.get() == SharedRealmMembership.Role.MEMBER }
-                .map { membership ->
-                    val realmId = membership.sharedRealmId.get()
-                    InboundRealmItem(sharedRealmId = realmId, name = wrapperName(realmId))
+                .map { it.sharedRealmId.get() }
+                .filter { it !in ended }
+                .map { realmId ->
+                    InboundRealmItem(
+                        sharedRealmId = realmId,
+                        name = wrapperName(realmId),
+                        placement = placements?.get(realmId),
+                        placementKnown = placements != null,
+                    )
                 }
                 .toTypedArray()
+        }
+
+    /**
+     * The member placements Files draws (`drive-shared-placements.md` §4.1): a placement
+     * whose realm this account holds a **member**-role membership for, and whose share has
+     * not ended here. An owner's placement is never in it (P-D7: the owner's folder is drawn
+     * as itself).
+     *
+     * ⚠ Rejects when the memberships or the placements cannot be read — never an empty
+     * answer, which would make every placed share vanish from Files.
+     */
+    fun memberPlacements(): Promise<Array<SharedFolderItem>> =
+        GlobalScope.promise {
+            JsRuntime.awaitReady()
+            val memberships = JsRuntime.tenshuClient.identityService.getSharedRealmMemberships()
+            if (memberships !is TResult.Success) error("Couldn't read shared-realm memberships")
+            val memberRealms = (memberships.value?.toList() ?: emptyList())
+                .filter { it.role.get() == SharedRealmMembership.Role.MEMBER }
+                .map { it.sharedRealmId.get() }
+                .toSet()
+            if (memberRealms.isEmpty()) return@promise emptyArray<SharedFolderItem>()
+            val ended = endedRealmIds()
+            val placements = placementsByRealm() ?: error("Couldn't list shared-folder placements")
+            placements.values
+                .filter { it.sharedRealmId in memberRealms && it.sharedRealmId !in ended }
+                .toTypedArray()
+        }
+
+    /**
+     * Put the share [realmId] in this member's Files at `parentPath/name`, or move / rename
+     * it there when it is already placed (§4.2, §4.5). Only the member's own `Placement` row
+     * changes, never the realm.
+     *
+     * Resolves `{ ok: true }` or `{ ok: false, error: { kind: 'place', message, refusal? } }`. `refusal` names a
+     * refusal the user can act on (`drive-shared-placements.md` §16): `trash`, `inside_share`, `name_taken`,
+     * `bad_name`, `parent_gone` or `ended`; it is absent for any other failure, and for every failure of an older
+     * runtime, whose refusals were untyped.
+     */
+    fun placeSharedFolder(realmId: String, parentPath: String, name: String): Promise<dynamic> =
+        GlobalScope.promise {
+            JsRuntime.awaitReady()
+            JsRuntime.tenshuClient.syncService.placeSharedRealm(realmId, parentPath, name).fold(
+                onSuccess = { okResult() },
+                onFailure = { error -> placementFailure("place", error) },
+            )
+        }
+
+    /**
+     * Take the share [realmId] out of this member's Files, on every device of the account.
+     * The share itself stays in *Shared with me*, where it can be added again.
+     *
+     * Resolves `{ ok: true }` or `{ ok: false, error: { kind: 'remove', message, refusal? } }`, as [placeSharedFolder].
+     */
+    fun removeSharedFolder(realmId: String): Promise<dynamic> =
+        GlobalScope.promise {
+            JsRuntime.awaitReady()
+            JsRuntime.tenshuClient.syncService.placeSharedRealm(realmId, parentPath = null, name = null).fold(
+                onSuccess = { okResult() },
+                onFailure = { error -> placementFailure("remove", error) },
+            )
         }
 
     /**
@@ -82,13 +163,18 @@ object SharedFiles {
                 .listSharedFolder(realmId, parentFileId)
                 .fold(
                     onSuccess = { children ->
-                        (children?.toList() ?: emptyList()).map { sharedFile ->
-                            SharedEntryItem(
-                                fileId = sharedFile.fileId.get(),
-                                name = sharedFile.name.get(),
-                                isFolder = sharedFile.isFolder.get(),
-                            )
-                        }.toTypedArray()
+                        (children?.toList() ?: emptyList()).mapNotNull(SharedFileRow::of)
+                            .filter { it.parentFileId == parentFileId }
+                            .map { row ->
+                                SharedEntryItem(
+                                    fileId = row.fileId,
+                                    name = row.name,
+                                    isFolder = row.isFolder,
+                                    size = row.metadata.size?.toDouble(),
+                                    modified = row.metadata.modifiedAt?.toDouble(),
+                                    thumbnails = row.thumbnails.toTypedArray(),
+                                )
+                            }.toTypedArray()
                     },
                     onFailure = { emptyArray() },
                 )
@@ -110,6 +196,22 @@ object SharedFiles {
             JsRuntime.awaitReady()
             JsRuntime.tenshuClient.fileService.defaultFileSystem
                 .readSharedFile(realmId, fileId)
+                .fold(
+                    onSuccess = { data -> okResult { it.bytes = (data as? TByteArray)?.get() } },
+                    onFailure = { error -> failureResult("read", error.toString()) },
+                )
+        }
+
+    /**
+     * The stored thumbnail [thumbnailClass] (one of [SharedEntryItem.thumbnails]) of file [fileId] in shared realm
+     * [realmId], fetched on demand (`drive-shared-placements.md` §11.4). Resolves as [readSharedFile] does: `bytes`
+     * null while it has not arrived. ⚠ Never the file's own bytes.
+     */
+    fun readSharedThumbnail(realmId: String, fileId: String, thumbnailClass: String): Promise<dynamic> =
+        GlobalScope.promise {
+            JsRuntime.awaitReady()
+            JsRuntime.tenshuClient.fileService.defaultFileSystem
+                .readSharedThumbnail(realmId, fileId, thumbnailClass)
                 .fold(
                     onSuccess = { data -> okResult { it.bytes = (data as? TByteArray)?.get() } },
                     onFailure = { error -> failureResult("read", error.toString()) },
@@ -221,13 +323,31 @@ object SharedFiles {
             )
         }
 
+    /** The realms whose share ended on this device; empty from an older Control that names none. */
+    private suspend fun endedRealmIds(): Set<String> =
+        (JsRuntime.tenshuClient.syncService.getEndedSharedRealms() as? TResult.Success)
+            ?.value?.toList()?.map { it.get() }?.toSet().orEmpty()
+
+    /** Every placement this account holds, by realm, or `null` when they could not be read. */
+    private suspend fun placementsByRealm(): Map<String, SharedFolderItem>? {
+        val result = JsRuntime.tenshuClient.fileService.defaultFileSystem.listPlacements()
+        if (result !is TResult.Success) return null
+        return (result.value?.toList() ?: emptyList()).associate { p: Placement ->
+            p.sharedRealmId.get() to SharedFolderItem(
+                sharedRealmId = p.sharedRealmId.get(),
+                name = p.name.get(),
+                parentPath = p.parentPath.get(),
+            )
+        }
+    }
+
     private suspend fun wrapperName(realmId: String): String? =
         JsRuntime.tenshuClient.fileService.defaultFileSystem
             .listSharedFolder(realmId, SharedFile.ROOT_PARENT)
             .getOrNull()
             ?.toList()
-            ?.firstOrNull()
-            ?.name?.get()
+            ?.firstNotNullOfOrNull(SharedFileRow::of)
+            ?.name
 }
 
 @JsExport
@@ -236,6 +356,10 @@ class InboundRealmItem internal constructor(
     val sharedRealmId: String,
     /** The wrapper-root folder's name, or null until it syncs in. */
     val name: String?,
+    /** Where this member put the share in their Files, or null when it is not there (or unknown). */
+    val placement: SharedFolderItem?,
+    /** Whether [placement] could be read; false means unknown, never "not in Files". */
+    val placementKnown: Boolean,
 )
 
 @JsExport
@@ -244,13 +368,27 @@ class SharedEntryItem internal constructor(
     val fileId: String,
     val name: String,
     val isFolder: Boolean,
+    /** Byte length; `null` for a folder, and for a file its owner has not written it on yet. */
+    val size: Double?,
+    /** The file's own "Modified" date in epoch millis; `null` as [size] is. */
+    val modified: Double?,
+    /** The thumbnail classes its owner placed in the realm, smallest first (`drive-shared-placements.md` §11.3). */
+    val thumbnails: Array<String>,
 )
 
+/** A placement: an owner's shared folder ([SharedFiles.sharedFolders]) or a member's ([SharedFiles.memberPlacements]). */
 @JsExport
 class SharedFolderItem internal constructor(
     /** The shared realm's owner id — the `Membership.grant` target + browse key. */
     val sharedRealmId: String,
     val name: String,
-    /** Where in the owner's personal FS the mount lives (display only). */
+    /** The personal folder the placement sits in (`/` = the top level of Files). */
     val parentPath: String,
 )
+
+/** A `placeSharedRealm` failure, with its typed refusal named when it has one (`drive-shared-placements.md` §16). */
+private fun placementFailure(kind: String, error: org.tenshu.core.TError): dynamic {
+    val result = failureResult(kind, error.toString())
+    org.tenshu.sync.PlaceSharedRealm.Refusal.of(error)?.let { result.error.refusal = it.name.lowercase() }
+    return result
+}

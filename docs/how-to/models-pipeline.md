@@ -52,7 +52,7 @@ The original file-based form, for reference:
 It prints the **public** key. Pin it:
 
 ```kotlin
-// inference-service-proxy/.../catalog/ModelCatalog.kt
+// services/inference/inference-service-proxy/.../catalog/ModelCatalog.kt
 const val MODEL_CATALOG_PUBLIC_KEY_HEX: String = "<the printed hex>"
 ```
 
@@ -219,7 +219,7 @@ A run with any override prints `OVERRIDDEN PASS` / `OVERRIDDEN FAIL`, never a ba
 its result has `"overridden": true`. ⚠ Do not publish from an overridden result without reading why.
 
 ⚠ **A host run.** For a phone spot-check of the vision tower, add `--dump-pixels <dir>`, push that
-directory and the export with `inference-harness-ios/run-in3m.sh`, run the `coreml-ane` row, copy
+directory and the export with `ios/inference-harness-ios/run-in3m.sh`, run the `coreml-ane` row, copy
 the `in3m-vectors-…` file back, and pass it as `--phone-vectors` **with `--phone-pixels <dir>`**,
 the directory that was pushed. The gate checks that directory holds exactly this run's pixels and
 that the vector file's corpus id is that directory's, and refuses otherwise: file names alone do

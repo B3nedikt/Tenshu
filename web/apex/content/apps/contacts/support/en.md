@@ -113,14 +113,14 @@ iPhone or iPad yet.
   {source: docs/sync/threat-model.md | Threat model, asset A25 (one-time invitations), T-CI-02 and T-CI-06 (handshake metadata)}
 - **Contacts has no ads and no analytics.**
   {source: store/contacts/privacy-label.md | Contacts' privacy label: no tracking, no advertising or analytics SDK}
-  {source: contacts-ios/Resources/PrivacyInfo.xcprivacy | Contacts' iOS privacy manifest: no tracking, nothing collected}
+  {source: ios/contacts-ios/Resources/PrivacyInfo.xcprivacy | Contacts' iOS privacy manifest: no tracking, nothing collected}
 - **Without a storage plan, your contacts stay on this device.** Your contacts only go to
   Tenshu's servers, encrypted, once you turn on sync.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, storage capacity gating: no subscription means zero relay traffic}
 
 ::: ios
 - **Contacts does not read the address book on your device.**
-  {source: contacts-ios/project.yml | No Contacts framework and no contacts usage description}
+  {source: ios/contacts-ios/project.yml | No Contacts framework and no contacts usage description}
   {source: store/contacts/privacy-label.md | "Contacts does not read the system address book"}
 :::
 
@@ -128,8 +128,8 @@ iPhone or iPad yet.
 - **On Android, Contacts reads your phone's address book only when you import from it, and it
   cannot use the internet itself.** Picking one person shows Contacts only that person. Your
   contacts reach your other devices through Tenshu Control, encrypted.
-  {source: contacts-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed; READ_CONTACTS only for the whole-address-book import}
-  {source: contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt | The Android importer: the system contact picker, a .vcf file, or the address book after asking}
+  {source: apps/contacts/contacts-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed; READ_CONTACTS only for the whole-address-book import}
+  {source: apps/contacts/contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt | The Android importer: the system contact picker, a .vcf file, or the address book after asking}
 :::
 
 ## Common problems {#problems}

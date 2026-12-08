@@ -25,6 +25,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
+from module_dirs import module_dirs  # noqa: E402
+
 # ⚠⚠ Anchor to the repository root, not the working directory. A relative glob run from anywhere
 # else matches nothing and the scan reports success having read no files — a gate that exists to
 # catch "a rewrite that never happened" silently passing because IT never happened. The
@@ -43,7 +46,7 @@ SWEPT = [
 ]
 # The iOS SDK modules, swept 2026-11-11 after an unowned model kept a Contacts test binary from
 # exiting (`docs/tech-debt.md`, "Contacts iOS test binary never exits").
-SWEPT += sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, 'tenshu-sdk-ios-*'))
+SWEPT += sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, 'ios', 'tenshu-sdk-ios-*'))
                 if os.path.isdir(os.path.join(p, 'src', 'iosTest')))
 
 CTOR = re.compile(r'\b([A-Z]\w*ViewModel)\s*\(')
@@ -54,7 +57,7 @@ CTOR = re.compile(r'\b([A-Z]\w*ViewModel)\s*\(')
 # type is a `…ViewModel`), so a new factory is covered the day it exists. A factory returning a
 # holder (`MoveBound`, `PhotosModelsBinding`) is not matched: its model is owned as
 # `.also { vms.own(it.viewModel) }`, which this scan cannot tell from a missing one.
-IOS_SDK_GLOB = 'tenshu-sdk-ios-*'
+IOS_SDK_GLOB = os.path.join('ios', 'tenshu-sdk-ios-*')
 IOS_FACTORY_DECL = re.compile(r'\bfun\s+([a-z]\w*)\s*\([^)]*\)\s*:\s*[A-Z]\w*ViewModel\b')
 
 
@@ -74,8 +77,12 @@ def unwrapped():
     scanned = 0
     factory = ios_surface_factory_call()
     patterns = [CTOR] + ([factory] if factory else [])
+    dirs = module_dirs(ROOT)
     for module in SWEPT:
-        for path in sorted(glob.glob(os.path.join(ROOT, module, 'src', '*Test', '**', '*.kt'),
+        if module not in dirs:
+            out.append(f'{module}: listed in SWEPT but no such module folder; fix the list')
+            continue
+        for path in sorted(glob.glob(os.path.join(ROOT, dirs[module], 'src', '*Test', '**', '*.kt'),
                                      recursive=True)):
             if path.endswith('ComposeVmTest.kt'):
                 continue

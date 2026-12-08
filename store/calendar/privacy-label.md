@@ -3,7 +3,7 @@
 ⚖️ **For counsel review before it is entered.** App Store Connect → App Privacy has no public API
 (`store-presence-and-support-pages.md` §2.3), so these answers are typed into the console by hand;
 this file is the reviewed source for that, and it sits beside
-`calendar-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
+`ios/calendar-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
 The two must agree (`docs/how-to/ios-testflight.md` §4).
 
 Derived from the code on 2026-10-17. "Collected" in Apple's sense: sent off the device and readable by
@@ -24,7 +24,7 @@ crash-reporting dependency in `calendar-ios` or `tenshu-sdk-ios-calendar`.
 | Apple data type | Answer | Source |
 |---|---|---|
 | User Content → Other User Content (events, calendars, reminders) | not collected: stored and synced end-to-end encrypted; Calendar does not read the system calendar (no EventKit) | House Rule 1; `allowed_sensitive_for` (AVFoundation only) |
-| `.ics` import/export | on the device, through the system file picker; nothing leaves it unencrypted | `calendar-ios/Sources/CalendarInteropSheet.swift` |
+| `.ics` import/export | on the device, through the system file picker; nothing leaves it unencrypted | `ios/calendar-ios/Sources/CalendarInteropSheet.swift` |
 | Everything else | not collected | |
 
 Local reminders use `UserNotifications`; the permission is asked on the Calendars screen and owes no

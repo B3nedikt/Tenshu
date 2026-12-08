@@ -130,7 +130,7 @@ Per device, minted at admission time:
   `LP("tenshu-admit-cap-v2") ‖ LP(ownerId) ‖ LP(deviceA33Pub) ‖ LP(deviceId) ‖ LP(mintedAtEpoch)`,
   with `LP(x) = u32be(|x|) ‖ x`. The §4.3 delegation is likewise
   `LP("tenshu-admit-delegation-v1") ‖ LP(Ypub) ‖ LP(Yid) ‖ LP(epoch)`. Builders:
-  `sync-service-common/.../SignedMessageEncoding.kt` and `AdmissionCapability.kt`. The layouts in
+  `services/sync/sync-service-common/.../SignedMessageEncoding.kt` and `AdmissionCapability.kt`. The layouts in
   this section are the original design.
 
 ### 4.2 Delivery — extend the pairing blob

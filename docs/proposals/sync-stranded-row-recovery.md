@@ -12,8 +12,8 @@ is what the code does.
 app's session deleted nothing"*; `docs/sync/design.md` §2.6, *"Rows the index never held"*.
 
 Paths are relative to the repository root. `SSP/` abbreviates
-`sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/`, `FSP/` abbreviates
-`file-service-proxy/src/commonMain/kotlin/org/tenshu/file/`. Every `file:line` was read on
+`services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/`, `FSP/` abbreviates
+`services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/`. Every `file:line` was read on
 2026-11-27; a claim marked **unverified** was not read in code.
 
 ## 0. Summary
@@ -164,7 +164,7 @@ be stranded by this defect, and the index walk already shows how to recognise on
   observed, so an ingested row was always indexed. The only code that removes an index entry is
   `onDataDeleted` (`SSP/TombstoneRegistry.kt:286-298`), and it leaves `SyncMetadata` in place. One
   delete of `SyncMetadata` does exist: `DataIdMigrator.sweepSyncMetadata`
-  (`sync-service-common/.../DataIdMigrator.kt:292-293`, `:376`). ⚠ It is inert here only because
+  (`services/sync/sync-service-common/.../DataIdMigrator.kt:292-293`, `:376`). ⚠ It is inert here only because
   it keys by the local hash while the record is keyed by the wire name; given the right key it
   would remove a migrated row's record and this condition would stop holding for it. So an unindexed row *with* `SyncMetadata` was ingested, deleted, and created again
   through an unobserved session. That is exactly the row `recordEmittedWrite` refuses to stamp
@@ -232,7 +232,7 @@ that fails either check is left unindexed and inert.**
   returns before judging or re-arming anything (`:263-269`).
 - **But a row can lie under a folder without being in its list.** Membership is an array kept by
   the relation maintainer from each child's own path
-  (`file-service-common/.../file/common/FileRelationMembership.kt:46-62`), and rows outside it are
+  (`services/file/file-service-common/.../file/common/FileRelationMembership.kt:46-62`), and rows outside it are
   a measured fact: the orphan sweep exists because the reaper "degrades to descendants not reaped"
   (`FSP/proxy/OrphanedFileSweeper.kt:26-35`). Such a row is not an orphan while the folder stands.
   Deleting the folder makes it one, and the next re-arm of the sweep deletes it realm-wide.
@@ -271,7 +271,7 @@ is saved or deleted, a fresh delete from another device still does nothing to it
 
 **The closing line.** When the walk ends the pass prints one line, and appends the same to the
 diagnostics ring if `:sync-service-proxy` can reach it (**unverified**; `:core-common` depends on
-`:diagnostics`, `core-common/build.gradle.kts:178`). Per concrete type id: `applied`, `indexed`,
+`:diagnostics`, `platform/core-common/build.gradle.kts:178`). Per concrete type id: `applied`, `indexed`,
 and kept by reason (`onceIngested`, `unstamped`, `queued`, `folderNotEmpty`, `fileModifiedLater`).
 Counts and type ids only, never an id or a path. The totals are kept in the marker row so a walk
 that spans launches reports the whole store, which the index walk's line does not
@@ -316,7 +316,7 @@ sends nothing, so there is nothing to converge. The hazards are all about acting
 raw store row is all it stores.**
 
 - **Marker.** One reserved raw row beside the index walk's
-  (`core-common/.../proxy/db/ObjectStore.kt:408-416`): a type and hash position, the running
+  (`platform/core-common/.../proxy/db/ObjectStore.kt:408-416`): a type and hash position, the running
   totals, and `SWEEP_COMPLETE`. Reserved rows are not registered composites and owe no bump under
   House Rule 9 (`ObjectStore.kt:450-454`). The pass never reads
   `loadTombstoneIndexBackfillCursor`: that row says "indexed" and nothing else
@@ -379,7 +379,7 @@ depend on it.
 
 - **Moving stranded files to trash.** Trash is not a file-service state: it is a `MoveFile` to
   `/Trash` issued by the Photos client plus a `TrashedPhoto` record
-  (`file-service/.../file/TrashRoot.kt:4-16`), Drive's delete is hard, and nothing purges `/Trash`
+  (`services/file/file-service/.../file/TrashRoot.kt:4-16`), Drive's delete is hard, and nothing purges `/Trash`
   (`TrashRoot.kt:38-39`). The move would re-create the file on every device that deleted it, and
   charge its storage again, months later.
 - **A review list in Control.** It needs a new operation, a version bump and a screen, for a
@@ -398,8 +398,8 @@ depend on it.
    the piece to cut if the build finds it awkward. Then folders are never removed by the pass, and
    an empty stranded folder is deleted by hand.
 2. **Do `MailAttachment` and `Workout` leave bytes behind?** Their ops remove local bytes
-   themselves (`mail-service-proxy/.../impl/MailImplementations.kt:192-194`,
-   `health-service-proxy/.../executor/DeleteWorkoutImplementation.kt:58-61`). **Unverified:**
+   themselves (`services/mail/mail-service-proxy/.../impl/MailImplementations.kt:192-194`,
+   `services/health/health-service-proxy/.../executor/DeleteWorkoutImplementation.kt:58-61`). **Unverified:**
    whether an ingested tombstone does the same today. Recommended: the pass does what ingest does
    and no more; if ingest leaks, fix it there. `MailAttachment` is not on the list (§0.1), so
    the question is open for `Workout` alone; `TrashedPhoto` needs no special handling.

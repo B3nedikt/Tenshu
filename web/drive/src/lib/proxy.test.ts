@@ -40,8 +40,12 @@ const {
   sharedWithMe,
   browseSharedFolder,
   readSharedFile,
+  readSharedThumbnail,
   shareFolder,
   sharedFolders,
+  memberPlacements,
+  placeSharedFolder,
+  removeSharedFolder,
   openContentStream,
   readContentRange,
   closeContentStream,
@@ -276,6 +280,15 @@ describe('drive proxy surface', () => {
     })
   })
 
+  it('readSharedThumbnail dispatches sharedFile.readThumbnail with realm + file + class', async () => {
+    await readSharedThumbnail('realm-1', 'file-9', 'list')
+    expect(call).toHaveBeenCalledWith(ProxyMethod.SharedReadThumbnail, {
+      realmId: 'realm-1',
+      fileId: 'file-9',
+      thumbnailClass: 'list',
+    })
+  })
+
   it('readSharedFile dispatches sharedFile.readFile with realm + file', async () => {
     await readSharedFile('realm-1', 'file-9')
     expect(call).toHaveBeenCalledWith(ProxyMethod.SharedReadFile, {
@@ -293,6 +306,29 @@ describe('drive proxy surface', () => {
   it('sharedFolders dispatches sharedFile.sharedFolders', async () => {
     await sharedFolders()
     expect(call).toHaveBeenCalledWith(ProxyMethod.SharedFolders)
+  })
+
+  // drive-shared-placements.md §4.5: the member's own placement of a share in their Files.
+  it('memberPlacements dispatches sharedFile.memberPlacements', async () => {
+    await memberPlacements()
+    expect(call).toHaveBeenCalledWith(ProxyMethod.MemberPlacements)
+  })
+
+  it('placeSharedFolder dispatches sharedFile.place with the realm, parent and name', async () => {
+    call.mockResolvedValueOnce({ ok: true })
+    await expect(placeSharedFolder('realm-1', '/', 'Trip (2)')).resolves.toEqual({ ok: true })
+    expect(call).toHaveBeenCalledWith(ProxyMethod.PlaceSharedFolder, {
+      realmId: 'realm-1',
+      parentPath: '/',
+      name: 'Trip (2)',
+    })
+  })
+
+  it('removeSharedFolder dispatches sharedFile.removePlacement and hands a failure back', async () => {
+    const failure = { ok: false, error: { kind: 'remove', message: 'nope' } }
+    call.mockResolvedValueOnce(failure)
+    await expect(removeSharedFolder('realm-1')).resolves.toEqual(failure)
+    expect(call).toHaveBeenCalledWith(ProxyMethod.RemoveSharedFolder, { realmId: 'realm-1' })
   })
 
   // S6a D2b streaming wrappers (drive-streaming-preview.md §3.5).

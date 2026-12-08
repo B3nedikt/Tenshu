@@ -6,7 +6,7 @@
     "light"
   ],
   "uiTests": [
-    "mia-ios/Screenshots/MiaScreenshots.swift"
+    "ios/mia-ios/Screenshots/MiaScreenshots.swift"
   ],
   "captured": {
     "01-welcome": {

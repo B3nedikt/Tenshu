@@ -47,8 +47,8 @@ MAX_SHARDS = 3
 
 def swift_inputs():
     """(repo path, app) for everything an app's Xcode build reads outside Gradle: its own
-    `<app>-ios/`, and every `../…` path its `project.yml` names — and, through each included
-    fragment (`ios-shell/shell.yml`, …), every path that fragment names, resolved against the
+    `ios/<app>-ios/`, and every `../…` path its `project.yml` names — and, through each included
+    fragment (`ios/ios-shell/shell.yml`, …), every path that fragment names, resolved against the
     fragment's own folder as XcodeGen resolves it. A path may be a file or a folder."""
     def refs(spec, base):
         try:
@@ -62,8 +62,8 @@ def swift_inputs():
 
     inputs = set()
     for app in APPS:
-        inputs.add((f"{app}-ios", app))
-        for path in refs(f"{app}-ios/project.yml", f"{app}-ios"):
+        inputs.add((f"ios/{app}-ios", app))
+        for path in refs(f"ios/{app}-ios/project.yml", f"ios/{app}-ios"):
             inputs.add((path, app))
             if path.endswith(".yml"):
                 # A fragment names its own folder's files bare (`path: Sources`): all of it counts.
@@ -73,9 +73,16 @@ def swift_inputs():
     return inputs
 
 
+def folder(path):
+    """The folder a path is judged by: its top-level one, or for `ios/` the one inside it."""
+    parts = path.split("/")
+    return "/".join(parts[:2]) if parts[0] == "ios" and len(parts) > 2 else parts[0]
+
+
 def swift_only(top, module_dirs):
-    """A top-level folder only Xcode reads: no Gradle build can be affected by it."""
-    return (top.endswith("-ios") or top.startswith("ios-")) and top not in module_dirs
+    """An `ios/` folder only Xcode reads: no Gradle build can be affected by it."""
+    name = top.split("/")[-1]
+    return top.startswith("ios/") and (name.endswith("-ios") or name.startswith("ios-")) and top not in module_dirs
 
 
 def select(graph, files, full_reason=None):
@@ -92,14 +99,14 @@ def select(graph, files, full_reason=None):
 
     if full_reason is None:
         inputs = swift_inputs()
-        module_dirs = {p["dir"].split("/", 1)[0] for p in graph}
+        module_dirs = {folder(p["dir"] + "/") for p in graph}
         # ⚠ Additive: a file Xcode reads is ALSO walked through the Gradle graph unless only Xcode
         # reads its folder — a script Xcode runs can still be a Gradle build input.
         swift_apps, rest = set(), []
         for f in files:
             apps_of = {app for path, app in inputs if f == path or f.startswith(path + "/")}
             swift_apps |= apps_of
-            top = f.split("/", 1)[0]
+            top = folder(f)
             if "/" in f and swift_only(top, module_dirs):
                 if not apps_of:
                     full_reason = f"{f} is in a Swift folder no app's build is known to read"

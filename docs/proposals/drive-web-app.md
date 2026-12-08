@@ -10,7 +10,7 @@ defines the scope + SDK contract so Phase 8 of [`docs/web/roadmap.md`](../web/ro
 can be executed incrementally.
 
 **Owners' note:** this doc is decision-oriented, not a UX redraw — the native Drive
-screens ([`drive-shared-logic/`](../../drive-shared-logic)) already define the
+screens ([`apps/drive/drive-shared-logic/`](../../apps/drive/drive-shared-logic)) already define the
 interaction model. Its job is (1) lock the state/logic architecture, (2) triage which
 native features even apply to web, (3) enumerate the SDK boundaries each in-scope feature
 needs, and (4) phase the work.
@@ -29,11 +29,11 @@ Drive-on-web **does not exist yet**. This is greenfield, not a feature-catch-up:
   exports `list` / `createFolder` / `uploadFile` / `getData` / `getPreview` — and nothing
   else. Move, rename, delete, file details + activity, sharing, manage-access, and
   shared-realm browse have **no JS boundary**.
-- **The parity target is [`FilesRepository`](../../drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/data/FilesRepository.kt)**
-  (28 operations) + [`MembershipRepository`](../../drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/data/MembershipRepository.kt)
-  + [`ContactsRepository`](../../drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/data/ContactsRepository.kt),
+- **The parity target is [`FilesRepository`](../../apps/drive/drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/data/FilesRepository.kt)**
+  (28 operations) + [`MembershipRepository`](../../apps/drive/drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/data/MembershipRepository.kt)
+  + [`ContactsRepository`](../../apps/drive/drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/data/ContactsRepository.kt),
   surfaced through the native screens under
-  [`drive-shared-logic/.../ui/screens/`](../../drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/ui/screens)
+  [`apps/drive/drive-shared-logic/.../ui/screens/`](../../apps/drive/drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/ui/screens)
   (`files`, `filedetails`, `home`, `movepicker`, `settings`, `shared`).
 
 So "parity" decomposes into three layers, landed in order: **subdomain shell + IPC →

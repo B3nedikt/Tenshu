@@ -123,17 +123,17 @@ its events go into.
   publisher sees your IP address and that you follow its calendar. Each of your devices downloads
   it for itself. Tenshu's servers never see the download.
   {source: docs/sync/threat-model.md | Threat model, asset A5, calendar subscriptions: the fetch is direct, one per device, and the relay never sees it}
-  {source: calendar-service-proxy/src/commonMain/kotlin/org/tenshu/calendar/proxy/KtorIcsSubscriptionFetcher.kt | The feed fetcher: a direct HTTPS request to the publisher, with no cookies or credentials}
+  {source: services/calendar/calendar-service-proxy/src/commonMain/kotlin/org/tenshu/calendar/proxy/KtorIcsSubscriptionFetcher.kt | The feed fetcher: a direct HTTPS request to the publisher, with no cookies or credentials}
 - **Calendar has no ads and no analytics.**
   {source: store/calendar/privacy-label.md | Calendar's privacy label: no tracking, no advertising or analytics SDK}
-  {source: calendar-ios/Resources/PrivacyInfo.xcprivacy | Calendar's iOS privacy manifest: no tracking, nothing collected}
+  {source: ios/calendar-ios/Resources/PrivacyInfo.xcprivacy | Calendar's iOS privacy manifest: no tracking, nothing collected}
 - **Without a storage plan, your events stay on this device.** Your events only go to Tenshu's
   servers, encrypted, once you turn on sync.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, storage capacity gating: no subscription means zero relay traffic}
 
 ::: ios
 - **Calendar does not read the other calendars on your device.**
-  {source: calendar-ios/project.yml | No EventKit and no calendar usage description}
+  {source: ios/calendar-ios/project.yml | No EventKit and no calendar usage description}
   {source: store/calendar/privacy-label.md | "Calendar does not read the system calendar (no EventKit)"}
 :::
 
@@ -141,7 +141,7 @@ its events go into.
 - **On Android, Calendar does not read your phone's calendar, and it cannot use the internet
   itself.** Your events reach your other devices, and subscribed
   calendars reach Calendar, through Tenshu Control.
-  {source: calendar-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed, and no calendar permission is declared}
+  {source: apps/calendar/calendar-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed, and no calendar permission is declared}
   {source: docs/sync/threat-model.md | Threat model, asset A5, calendar subscriptions: the fetch is Control's, never the app's}
 :::
 

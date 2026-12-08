@@ -56,7 +56,7 @@ fix it (that was the *separate*, already-fixed reactivity bug that "reactive lis
 
 ## 2. Why — the thumbnail is computed, not stored
 
-`File.Preview` is a **`Property.Dynamic`** (`file-service/.../File.kt:179`): a
+`File.Preview` is a **`Property.Dynamic`** (`services/file/file-service/.../File.kt:179`): a
 chain that, on read, calls `getPreview(width, height)`, which renders a thumbnail
 **from the file's local bytes** (`JvmGetPreviewImplementation` /
 `AndroidGetPreviewImplementation` → `GetData` → decode → scale → encode).
@@ -77,7 +77,7 @@ about this:
 `File.Preview` *carries* `traits = listOf(Syncable(SyncStrategy.Eager))`
 (`File.kt:183`), which looks like it should already ship the preview to B. It does
 not, and cannot. `SyncObserver.processSavedData`
-(`sync-service-proxy/.../SyncObserver.kt:163`) only emits sync blocks for the
+(`services/sync/sync-service-proxy/.../SyncObserver.kt:163`) only emits sync blocks for the
 **entity** and for **stored values present in `data.properties`**. A dynamic
 property is recomputed on every read and is *never written into the entity*, so
 nothing ever saves a preview value, so no block is ever generated. The trait is
@@ -95,7 +95,7 @@ the device that holds the bytes, and let it ride the machinery that already sync
 `File.Size`.
 
 ```kotlin
-// file-service/.../File.kt
+// services/file/file-service/.../File.kt
 private val fileThumbnail: Property.Value<TByteArray> =
     valueProperty(id = "${File.ID}/thumbnail", schema = TByteArray.Schema)
 
@@ -106,7 +106,7 @@ val File.Companion.Thumbnail: Property.Value<TByteArray> get() = fileThumbnail
 ```
 
 ```kotlin
-// file-service-common/.../FileServiceCommonModule.kt
+// services/file/file-service-common/.../FileServiceCommonModule.kt
 valueProperty(fromId = File.ID, property = File.Thumbnail) { TByteArrayDto(it as ByteArray) }
 ```
 
@@ -330,10 +330,10 @@ Phase 1b is the architectural cleanup that unlocks 3 and 4.
 
 ## 9. Implementation notes — as built (Phase 1)
 
-- **Files touched:** `file-service/.../File.kt` (new `Thumbnail` handle; removed the
-  inert `Preview` trait), `file-service-common/.../FileServiceCommonModule.kt`
+- **Files touched:** `services/file/file-service/.../File.kt` (new `Thumbnail` handle; removed the
+  inert `Preview` trait), `services/file/file-service-common/.../FileServiceCommonModule.kt`
   (registered `valueProperty` with a `TByteArrayDto` factory),
-  `file-service-proxy/.../UploadFileImplementation.kt` (`renderThumbnail` + `set`;
+  `services/file/file-service-proxy/.../UploadFileImplementation.kt` (`renderThumbnail` + `set`;
   `ReplaceFile` delegates here, so Q5 is covered by the one change),
   `drive-shared/.../TenshuFilesRepository.kt` (projection) + `FileMapper.kt`
   (prefer-thumbnail fallback), `docs/sync/threat-model.md` (A5 amendment),
@@ -500,7 +500,7 @@ val File.Companion.Thumbnails: Property.Value<TMap<ThumbnailClass, TByteArray>>
 
 **Feasibility (confirmed by code trace, 2026-06-16): supported end-to-end, but
 unprecedented.** `TMap<K, V>` is already a first-class wire composite
-(`core/.../collection/TMap.kt`, backed by `TList<TPair<K,V>>`; `binary-protocol.md`
+(`platform/core/.../collection/TMap.kt`, backed by `TList<TPair<K,V>>`; `binary-protocol.md`
 §2.2). The schema DSL has a `map(...)` field kind and `valueProperty(id, schema)`
 accepts any `DataSchema`, so the property is declarable; the local store
 (`DbEntryMapper.writeValuesToDb`'s `is Composite` arm) persists composite-valued

@@ -197,6 +197,29 @@ followed, so a change to shared code (`:core`, `:core-common`, `:core-client`, `
 quick gate never writes the module-loss ledger (`build/gate-modules.txt`): it runs a subset by
 design, and writing that subset would blind the next full run's comparison.
 
+### 7a.0 The Linux desktop lane — `scripts/run-gate.sh --linux`
+
+One question, "does the desktop suite hold on Linux" (`proposals/desktop-linux-port.md`, L1): every
+`desktopTest` and `jvmTest`, plus the `test` of the pure-JVM modules, on a Linux host. It leaves out the
+Android unit and host tests, the JS test line and both compile lanes, and says so at the end. It refuses
+to report green below 80 executed test tasks (102 measured: 39 `desktopTest`, 54 `jvmTest`, 9 `test`;
+15,146 tests), keeps its own module-loss ledger
+(`build/gate-modules-linux.txt`) for the reason the quick gate keeps none, and needs
+`COMMERCE_TEST_DATABASE_URL` or Docker like the full gate.
+
+⚠⚠ **A platform-only test skips with `assumeTrue`, never with an early `return`.** The lane ends by
+naming every skipped test and its reason, read from the JUnit XML. A test that returns early when it is
+not on macOS reports as *passed* having checked nothing, which is an UP-TO-DATE test task in miniature,
+and it cannot be listed. The macOS-only and Windows-only tests were converted on 2026-11-29; write a new
+one the same way:
+
+```kotlin
+assumeTrue("needs macOS: the Vision framework", mac)   // org.junit.Assume
+```
+
+⚠ Skipped is not the same as wrong: on a Mac the same lane of tests runs them, and the Windows ones are
+listed as skipped there.
+
 ### 7a.1 The iOS CI lane selects the same way — `scripts/ci/ios-select.py`
 
 macOS runners are what the public CI runs short of: the account gets five macOS jobs at once, and a
@@ -205,7 +228,7 @@ a Linux job, `select`, which walks the same graph with `affected_modules.classif
 
 - the iOS-test modules the change reaches, on one to three shards (one per 16 modules);
 - the apps whose `:tenshu-sdk-ios-<app>` is reached, whose `<app>-ios/` changed, or whose
-  `project.yml` includes a shared Swift folder that changed (`ios-shell/`, `ios-basemap/`, …).
+  `project.yml` includes a shared Swift folder that changed (`ios/ios-shell/`, `ios/ios-basemap/`, …).
 
 A change that reaches neither takes no macOS runner. It runs **everything** when the build changes
 (the quick gate's rule), when the lane's own files change (`ios.yml`, `scripts/ci/`,

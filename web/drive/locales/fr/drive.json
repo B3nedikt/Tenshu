@@ -285,7 +285,7 @@
     "sharedWithYou": "{name} a partagé un dossier avec vous",
     "joining": "Adhésion en cours…",
     "accept": "Accepter",
-    "joined": "Vous avez rejoint le dossier partagé par {name}. Ses fichiers apparaîtront ici dans une prochaine mise à jour.",
+    "joined": "Vous avez rejoint le dossier partagé par {name}. Ouvrez-le depuis la liste ci-dessus, ou ajoutez-le à Mes fichiers.",
     "members": "Membres",
     "justYou": "Vous seul, pour l’instant."
   },
@@ -352,5 +352,26 @@
     "codeNotShown": "Il n’y a pas encore de code à confirmer pour cette invitation. Réessayez dans un instant.",
     "acceptFailed": "Impossible de finaliser la connexion. Réessayez.",
     "declineFailed": "Impossible de refuser. Réessayez."
+  },
+  "placements": {
+    "add": "Ajouter à Mes fichiers",
+    "adding": "Ajout à Mes fichiers…",
+    "show": "Afficher dans Mes fichiers",
+    "remove": "Retirer de Mes fichiers",
+    "offerTitle": "Ajouter {name} à Mes fichiers ?",
+    "offerTitleUnnamed": "Ajouter ce dossier partagé à Mes fichiers ?",
+    "offerBody": "Il apparaîtra dans Mes fichiers sur tous vos appareils, en lecture seule. Vous pouvez aussi l’ajouter plus tard depuis Partagés avec moi.",
+    "offerAdd": "Ajouter",
+    "notNow": "Plus tard",
+    "failed": "Impossible de modifier Mes fichiers.",
+    "badge": "Partagé avec vous",
+    "listLabel": "Dossiers partagés avec vous",
+    "nameHasSeparator": "Un nom ne peut pas contenir « / ».",
+    "nameTaken": "Un élément portant ce nom existe déjà ici.",
+    "refusedTrash": "Un dossier partagé ne peut pas aller dans la corbeille. Pour le retirer de Mes fichiers, utilisez Retirer de Mes fichiers.",
+    "refusedInsideShare": "Un dossier partagé ne peut pas se trouver dans un autre dossier partagé.",
+    "refusedParentGone": "Ce dossier n'existe plus.",
+    "refusedEnded": "Vous n'avez plus accès à ce dossier partagé.",
+    "ownerBadge": "Partagé"
   }
 }

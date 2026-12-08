@@ -10,7 +10,7 @@ Finder's limit at all.
 ## 1. The problem
 
 Every way a file enters a realm ends in `UploadFileImplementation.uploadFile(…, data: ByteArray, …)`
-(`file-service-proxy/…/impl/UploadFileImplementation.kt`). The whole file is one array in the
+(`services/file/file-service-proxy/…/impl/UploadFileImplementation.kt`). The whole file is one array in the
 proxy's heap, on every platform:
 
 | Entry | Where the whole-file read happens |

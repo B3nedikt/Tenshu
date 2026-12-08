@@ -64,10 +64,10 @@ terms waiting for the Account Holder first.
 
 | | Where it is set | Value |
 |---|---|---|
-| Version (`CFBundleShortVersionString`) | `MARKETING_VERSION` in [`ios-release/release.yml`](../../ios-release/release.yml) | `1.0`, the same as Android's `versionName` |
+| Version (`CFBundleShortVersionString`) | `MARKETING_VERSION` in [`ios/ios-release/release.yml`](../../ios/ios-release/release.yml) | `1.0`, the same as Android's `versionName` |
 | Build number (`CFBundleVersion`) | passed by the script | the UTC minute, `YYYYMMDDHHMM`, or `--build-number N` |
-| Kotlin framework | `AppFramework` in `ios-release/release.yml` | the app's own **release** framework (`:tenshu-sdk-ios-control`, `:tenshu-sdk-ios-drive`) |
-| Orientations | `ReleaseApp` in `ios-release/release.yml` | all four on iPad, three on iPhone |
+| Kotlin framework | `AppFramework` in `ios/ios-release/release.yml` | the app's own **release** framework (`:tenshu-sdk-ios-control`, `:tenshu-sdk-ios-drive`) |
+| Orientations | `ReleaseApp` in `ios/ios-release/release.yml` | all four on iPad, three on iPhone |
 
 **The build number.** App Store Connect refuses a number it has already seen for a version, so the
 script never reuses one. A development build keeps the constant `1`.
@@ -167,7 +167,7 @@ All ten are set up; this is the recipe for an eleventh, and §7.1 is what each e
 
 1. Give the app its own framework first (`ios-per-app-frameworks.md` P3/P4: a
    `:tenshu-sdk-ios-<app>` module, its case in `scripts/ios-build-sdk.sh`). Then in its
-   `project.yml`: include `../ios-release/release.yml`, add `ReleaseApp` and `AppFramework` to the
+   `project.yml`: include `../ios/ios-release/release.yml`, add `ReleaseApp` and `AppFramework` to the
    target's templates, set `TENSHU_SDK_MODULE`, and make the prebuild phase run
    `scripts/ios-build-sdk.sh <app>` — copy control-ios or drive-ios. An app without its own
    framework cannot be archived (§3).

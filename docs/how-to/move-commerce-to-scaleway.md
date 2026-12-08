@@ -84,7 +84,7 @@ deliveries afterwards rather than assuming the cutover was transparent.
 Every stop/start below uses this, on both boxes, and **nothing shorter**:
 
 ```bash
-DC='cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
+DC='cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
 ```
 
 It is what production runs (the container's `com.docker.compose.project.config_files` label names the
@@ -161,7 +161,7 @@ override-without-env-file); only `$DC` passes.
    HSTS-preloaded `.app` name. Copy the production certificate box to box instead (the private key
    never touches a workstation), into the volume, before anything starts:
    ```bash
-   DC='cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
+   DC='cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
    C=caddy/certificates/acme-v02.api.letsencrypt.org-directory/commerce.service.tenshu.app
    ssh root@<new> "$DC create caddy"   # creates the container AND commerce-service_caddy_data; starts nothing
    ssh root@<old> "docker exec commerce-service-caddy-1 tar -C /data -cf - $C" \
@@ -189,7 +189,7 @@ override-without-env-file); only `$DC` passes.
    ```bash
    # ⚠ DC again, on purpose: this runs after `terraform apply`, usually in a new shell. An unset DC
    #   sends a bare ` stop commerce` (exit 127), and a dump taken after it is not quiesced.
-   DC='cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
+   DC='cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
    # stop commerce but leave postgres up. The dump runs ONLY if the stop worked AND the container is down.
    # The dump goes box to box — account emails and sessions never land on a workstation.
    # ⚠ pipefail: without it a failed pg_dump piped into a successful `cat` reads as success.
@@ -214,7 +214,7 @@ override-without-env-file); only `$DC` passes.
 5. **Restore through the container** — Postgres is an internal-only Compose service on the target and
    the host has no `pg_restore`:
    ```bash
-   DC='cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
+   DC='cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
    # ⚠ restore only under a stopped service: --clean drops objects a running commerce may be using
    # ⚠ TS is step 4's timestamp — in a new shell, set it again from `ssh root@<new> 'ls /root/final-*.dump'`
    restored=

@@ -2,6 +2,7 @@
 
 - **Status:** **v1.1 — TRACK CLOSED. C1 + C2 + C3 + C4 + C6 + C7 + C8 + C9 DONE, C8a DECIDED,
   C8b CLOSED, C5 INVESTIGATED-AND-CLOSED (2026-08-07).**
+  ⚠ **§13 is open** (2026-11-30): an iPhone with no Timeline moments, cause not established.
   ⚠⚠ **C5 (§11.8) invalidated §5.2's premise**: compaction does *not* reduce log volume here — the
   relay drops superseded blocks only for **tombstoned** entities, and an entity-keyed supersede rule
   is blocked by T-R-08 (`propertyId` rides inside the ciphertext) and by lane-batched blocks
@@ -214,7 +215,7 @@ the per-file costs below are now **measured** — C6, §11.2):
 | **iOS store shape** | ~3.5 M rows ⇒ 3.5 M loose files in one directory; launch index ~**7 s** (from the measured 208 ms/107 k) | O(rows) at open, before anything else runs |
 
 ⚠⚠ **`File.Thumbnail` and `File.ThumbnailLarge` are stored value properties that ride `File`'s eager
-entity sync** (`file-service/.../core/file/File.kt`) — verified, not assumed. So a joiner receives
+entity sync** (`services/file/file-service/.../core/file/File.kt`) — verified, not assumed. So a joiner receives
 every thumbnail of every file before it is "caught up". That is the ceiling nothing in §5.1–§5.5
 touches.
 
@@ -979,7 +980,7 @@ Stated explicitly because §2.4's table is the basis for C7 and C8 and is **not*
 
 | claim | basis |
 |---|---|
-| `File.Thumbnail` / `ThumbnailLarge` ride `File`'s eager entity sync | ✅ **verified** in `file-service/.../core/file/File.kt` |
+| `File.Thumbnail` / `ThumbnailLarge` ride `File`'s eager entity sync | ✅ **verified** in `services/file/file-service/.../core/file/File.kt` |
 | **thumbnails = 97.26 % of `File`-row bytes; ~18.4 KB/file, ~336 B without** | ✅ **measured** — C6, per-property attribution over a real store (§11.2) |
 | ~5.5 blocks per live entity | ✅ measured — but on a **Timeline-heavy** realm (§2.1) |
 | ~16 000 seq/min ingest | ✅ measured on the phone, 2026-08-05 |
@@ -1221,13 +1222,13 @@ confirms 0 changed shapes.
 
 ### 11.3 ~~C7 — thumbnails off the eager path~~ ✅ **DONE 2026-08-06**
 
-**Move:** `file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt` — `fileThumbnail` (:295)
+**Move:** `services/file/file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt` — `fileThumbnail` (:295)
 and `fileThumbnailLarge` (:317), both `Property.Value<TByteArray>` today, to
 `dynamicProperty(Syncable(OnDemand))` on the content plane.
 
 **Copy the precedent exactly** (`fit-workout-streams-content-plane.md`):
-`health-service/.../health/Workout.kt` + `GetWorkoutStreams.kt` +
-`health-service-client/.../impl/GetWorkoutStreamsRo.kt`.
+`services/health/health-service/.../health/Workout.kt` + `GetWorkoutStreams.kt` +
+`services/health/health-service-client/.../impl/GetWorkoutStreamsRo.kt`.
 
 ⚠⚠ **Two traps that precedent already paid for:**
 
@@ -1293,7 +1294,7 @@ unchanged, and the cold path now costs an extra round trip by construction.
 
 ### 11.4 C8 — the snapshot
 
-**New slicing trait** in `core/src/commonMain/kotlin/org/tenshu/core/trait/` beside `AppendOnly.kt`,
+**New slicing trait** in `platform/core/src/commonMain/kotlin/org/tenshu/core/trait/` beside `AppendOnly.kt`,
 `MeteredExempt.kt` etc. ⚠ A **new** trait, not a field on `Syncable` — §5.7.4(a) for why (design
 reasons, not migration cost). Value-bearing (it carries the slicing key), so unlike `RealmData` it is
 not a marker.
@@ -1311,7 +1312,7 @@ than treat it as missing.
 
 `ref()` must satisfy `ContentRouting.REF_PATTERN`
 (`^blob-[0-9a-f]{64}$`, enforced on PUT **and** GET) — copy the shape of `manifestContentRef`
-(`sync-service-proxy/.../FileContentChunking.kt:70`). ⚠ Violating it is the content-addressing Phase 1 regression and only
+(`services/sync/sync-service-proxy/.../FileContentChunking.kt:70`). ⚠ Violating it is the content-addressing Phase 1 regression and only
 `:system-test-utils` caught it.
 
 ⚠⚠ **C7 paid a lesson that applies directly here:** two content-plane artifacts belonging to the same
@@ -1353,10 +1354,10 @@ untriggered).
 
 | unit | where |
 |---|---|
-| trait + envelope | `core/.../trait/Sliceable.kt`, `sync-service-common/.../RelationSliceSnapshot.kt` |
-| Drive's projection + producer | `file-service-common/.../slice/FileSliceEntry.kt`, `file-service-proxy/.../FileSliceSnapshotProducer.kt` |
-| writer + reader | `sync-service-proxy/.../SliceSnapshotWriter.kt`, `.../SliceSnapshotReader.kt` |
-| the schedule + the seed | `sync-service-proxy/.../SliceSnapshotSchedule.kt`, `sync-service/.../WriteSliceSnapshots.kt` |
+| trait + envelope | `platform/core/.../trait/Sliceable.kt`, `services/sync/sync-service-common/.../RelationSliceSnapshot.kt` |
+| Drive's projection + producer | `services/file/file-service-common/.../slice/FileSliceEntry.kt`, `services/file/file-service-proxy/.../FileSliceSnapshotProducer.kt` |
+| writer + reader | `services/sync/sync-service-proxy/.../SliceSnapshotWriter.kt`, `.../SliceSnapshotReader.kt` |
+| the schedule + the seed | `services/sync/sync-service-proxy/.../SliceSnapshotSchedule.kt`, `services/sync/sync-service/.../WriteSliceSnapshots.kt` |
 
 The **port grew an ingest half**: `SliceSnapshotProducer` now also carries `bootstrapSliceKeys`
 (the seed a device can name *before* it holds state — ⚠ `sliceKeys` enumerates the local store,
@@ -1476,8 +1477,8 @@ which invention it wants.
 
 | unit | where |
 |---|---|
-| the projection | `timeline-service-common/.../slice/MomentSliceEntry.kt` |
-| the producer | `timeline-service-proxy/.../MomentSliceSnapshotProducer.kt` |
+| the projection | `services/timeline/timeline-service-common/.../slice/MomentSliceEntry.kt` |
+| the producer | `services/timeline/timeline-service-proxy/.../MomentSliceSnapshotProducer.kt` |
 | the declaration | `Moment.Schema` traits — `Sliceable(SliceKey.Day)` |
 
 Adding the trait reshapes nothing (`SchemaShapeBaselineEnforcementTest` green), so **no version
@@ -1558,7 +1559,7 @@ it needs revisiting if navigation-fetch is built.
 
 ⚠⚠ **This leans on the relay replacing a ref's bytes on a re-`PUT`**, which a slice always did (it
 is re-sealed in place) and the marker now does in both directions. Production runs
-`SqliteContentBlobStore` (`sync-relay-server/docker-compose.yml` hard-codes `DATABASE_URL`), which
+`SqliteContentBlobStore` (`servers/sync-relay-server/docker-compose.yml` hard-codes `DATABASE_URL`), which
 overwrites the bytes and upserts `byte_len`, over `FileBlobStore` or `S3BlobStore`, both of which
 overwrite. The in-memory `mailbox.ContentBlobStore` — used by any relay started without
 `DATABASE_URL`, and by tests — **kept the first upload**, so there a slice was frozen at its first
@@ -1701,7 +1702,7 @@ to batch one row.
 
 #### `withBulkWriteTask` — the fourth copy became a function
 
-`sync-service-client/.../BulkWriteTask.kt`. TS-4 wrote the register → `withTask` → complete/fail/
+`services/sync/sync-service-client/.../BulkWriteTask.kt`. TS-4 wrote the register → `withTask` → complete/fail/
 cancel lifecycle inside Fit, TS-5 wrote it again inside Drive, and this audit found two more sites
 wanting it. It is eleven lines with two subtleties that a fourth hand-written copy is exactly how
 one loses: **degradation is silent and total** (no TaskService ⇒ the block still runs, per-save —
@@ -2170,3 +2171,84 @@ itself, every tick. ⭐ It also retires the one-shot repairs and their marker bu
 "when do we delete this code" answers itself.
 
 ⚠ A and B do **not** compose: B removes the arithmetic A would check. Pick one.
+
+## 13. An iPhone with no Timeline moments: what is ruled out (2026-11-30, open)
+
+The maintainer's iPhone 17e (all ten apps installed 2026-11-09, route 1, shared SQLite replica)
+held **no** `Moment` rows on 2026-11-26 while the realm's Android phone answered *"where was I in
+October"* (`mia-query-layer.md` §26.1). Drive rows from the same realm had arrived. The device was
+pull-fenced from 2026-11-19 (InferenceService v2, `fcafdfa93`), which explains nothing before that
+date, and the phone moved to master on 2026-11-28, which cleared the fence. **Nobody has looked at
+the phone since.** The cause is not established. This section records what it is not, so the next
+pass starts at the device instead of the code.
+
+**Ruled out, with evidence:**
+
+- ⚠⚠ **Not the §29.3 `ClassCastException`.** `ios-drive-parity.md` §29.3 records it as *diagnosed
+  and fixed* on 2026-08-06 (C7's kind flip; 0 exceptions on the phone afterwards). `mia-query-layer.md`
+  §26.1 called it the standing suspect without reading that far.
+- **Not a Kotlin/Native decode or apply failure — for blocks this stack seals itself, on the
+  live-parse branch.** Once a block's envelope opens, `SyncProcessor.openAndParse` swallows any
+  parse exception and drops the block with no log line, so a K/N-only decode failure would look
+  exactly like this. (An envelope that opens under no key is *not* silent: `openBoundPayload`
+  records it with `EnvelopeRejections`, which prints `dropped an unverifiable envelope`.) `MomentIngestSharedReplicaTest` (`:tenshu-sdk-ios-core` iosTest) seals a peer's
+  `Moment` — alone, and as a 50-delta `DeltaBatchPayload` like Android's task-lane writes — and
+  ingests it through the real `SyncProcessor` over the real SQLite replica, wired by
+  `initTimelineService` as production is: every moment lands in `TimelineService.Relations.MOMENTS`
+  (mutation-checked: a wrong expected id fails with the real id as actual).
+  ⚠⚠ The test seals **and** ingests on the same K/N stack, so it proves those blocks round-trip
+  and apply — **not** that blocks the Android phone sealed do. That case is still standing (cause 3
+  below). ⚠ Nor does it run production's parse: its registry (timeline common + client +
+  `syncServiceCommonModule`) holds no `schemaMigration`, so `payloadUpcaster` is null and
+  `parsePayload` takes plain `parser.parse`. On the phone, Control's registry holds migrations
+  (Mia, Inference, Photo, File, Identity), so every block goes through `PayloadUpcaster.upcast`.
+  ⚠ The proxy modules' own iOS tests are **disabled by design** (`build.gradle.kts`,
+  `proxyOnlyOffIos`), so `MomentMergeTest` reads green under `:sync-service-proxy:iosSimulatorArm64Test`
+  having run nothing. An iOS-side check of proxy logic has to live in `:tenshu-sdk-ios-core`.
+- **Not a missing schema or maintainer.** Every route-1 app assembles `buildProxyModule()` +
+  `buildPlatformProxyModule()`, which register the timeline schemas, `MomentMerger` and the
+  `RelationMaintainer`; relation membership is derived on every replica from the saved rows.
+- **Not relation-array size.** The relation is segmented above 8 000 members on the iOS store since
+  `fedd439a0` (2026-10-31), which the 1.0.1 builds include.
+- **Not a stored projection.** `TimelineProjectionRepository` reads `Moment` rows and projects them
+  at read time.
+- **Not fenced from the start.** The fence began ten days after the install.
+
+**Left standing, in order:**
+
+1. ⚠⚠ **The backward walk never reached October, and nothing says so.** History below the
+   handover is reachable only by `backfillOnce` (§11.10). §12's gap detector (Option A) was never
+   built, so a walk that stalls, latches early, or simply had not finished when the fence froze it
+   is silent. The file slice snapshot (C8) explains why Drive looked healthy regardless; the moment
+   slices (C9) carry only recent days and only when the Android writer was caught up.
+2. **The Timeline read on iOS fails and reads as empty.** `TimelineProjectionRepository` combines
+   the moment stream with the place, workout and trace streams. A `TResult.Failure` folds to an
+   empty list (`foldTracked`, which also marks the app unreachable); a throw is retried by
+   `retrying("moments")`, keeping the last rows and logging `read 'moments' THREW, retrying`. Mia
+   reads separately, which makes this less likely, but it was not checked.
+3. **Android-sealed blocks do not open or parse on iOS.** `LibsodiumCryptoBackendsTest`
+   (`:core-common` iosTest) pins the AEAD primitive and Argon2id against JVM vectors, and
+   `HkdfTest`'s RFC 5869 vectors run on the simulator under `iosTestCheck`, but no test opens on iOS
+   a block an Android/JVM producer sealed — its envelope and its positional `Moment` /
+   `DeltaBatchPayload` bytes under the realm's derived keys — nor runs the upcaster path on any
+   block. Two halves:
+   - *The envelope does not open* (a key or AEAD fault): logged, `dropped an unverifiable envelope`
+     — visible in the device check below. Drive rows from the same realm arriving argues against it.
+   - *It opens but the parse throws* (a `Moment`-specific byte or upcast fault): ⚠ silent, so on the
+     phone it looks exactly like a coverage hole (cause 1). Settled only by an iosTest that opens a
+     checked-in fixture — a `Moment` alone and in a `DeltaBatchPayload`, sealed by a `jvmTest`
+     producer under fixed realm keys — under a migration-bearing registry, and asserts the rows
+     land, as `MomentIngestSharedReplicaTest` does for K/N-sealed blocks.
+
+**The device check that settles it** (read-only; ⚠ `--console` owns the app, relaunch without it
+afterwards; the flag is described in `docs/how-to/pio7-phone-session.md`):
+
+- Screenshot Timeline (`devicectl device capture screenshot`). Moments present now ⇒ cause 1, with
+  the walk finishing after the fence cleared; record when.
+- Still empty ⇒ launch Timeline with `--console --terminate-existing` and grep for
+  `backfill complete`, `backfill page did not descend`, `schema pull fence`, `dropped BY DECISION`,
+  `dropped an unverifiable envelope` and `THREW, retrying`. A walk still descending is cause 1 in
+  progress; `unverifiable envelope` lines name cause 3's first half; `THREW, retrying` names cause
+  2. `complete` with none of those and still no moments is a coverage hole **or** cause 3's silent
+  half, which only the fixture test above tells apart. (`IPC Client -> Failure` is the EPC client's
+  line; route-1 Timeline runs in-process and never prints it.)

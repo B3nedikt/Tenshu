@@ -52,7 +52,7 @@ dead-end "Syncing…". Ships alone; independent of the credential decision.
    §6a).
 
 **Files / seams:** the push path (`sync-service-proxy` push + `RestContentBlobStore`), the entitlement
-token provider (`control-shared-logic/.../EntitlementTokenClient.kt` — `CachingEntitlementTokenProvider`),
+token provider (`apps/control/control-shared-logic/.../EntitlementTokenClient.kt` — `CachingEntitlementTokenProvider`),
 the sync scheduler in `control-shared-proxy`, and Drive UI for the state. ⚠ This is the *"Proxy
 Background Lifecycle is entangled"* tech-debt area — go carefully.
 **Verification:** re-enable enforce on a **staging** relay (or the prod relay briefly), drive an
@@ -78,7 +78,7 @@ no commerce session → can't fetch a bearer token → `402`s under enforce, wit
   `tenshu.commerce`. So **no extra syncing is needed** — the joiner already holds the full signed
   record. Parent proposal Q1 + P1 collapse.
 - **B2 — DONE (relay accepts the proof credential).** `RelayEntitlementVerifier` +
-  `resolveEntitlement` (`sync-relay-server/.../routing/EntitlementEnforcement.kt`) keep `X-Entitlement`
+  `resolveEntitlement` (`servers/sync-relay-server/.../routing/EntitlementEnforcement.kt`) keep `X-Entitlement`
   **token-only** (checked strictly, its answer final) and add a separate **`X-Entitlement-Proof`**
   header carrying a generic `<type>.v<n>:<payload>` proof, dispatched by a `ProofVerifier` registry.
   v1's one type, `signed-record.v1:` + base64url(JSON), is the synced `SignedEntitlement` — verified

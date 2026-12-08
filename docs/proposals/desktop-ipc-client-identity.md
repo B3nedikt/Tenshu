@@ -1,9 +1,10 @@
-# Desktop IPC client identity — every UDS peer is currently "Drive"
+# Desktop IPC client identity: attesting each UDS peer
 
-**Status:** **Draft v0.3 — design settled + implementation phased; D2 spike-proven end-to-end, no
-production code (2026-07-28).** Opened while wiring Fit into Control's app registry: the Android
-half is two table edits, the desktop half is blocked on this. §1–§4 and §6.2 are verified fact; §5
-is now a settled design rather than a direction.
+**Status:** **Built and enforcing.** macOS P0 to P3 shipped 2026-07-28 (the gate is strict, P3
+as-built); Linux landed 2026-11-30 (P4), and Windows has its own gate (`desktop-windows-port.md`
+§3.2). The problem this doc opened on, every UDS peer served as "Drive", is closed. It was opened
+while wiring Fit into Control's app registry, when the desktop half was blocked on it: §1 to §4
+describe that starting point, §5 the design that shipped, §6.2 the spike that proved it.
 
 **2026-11-05 — Apple-re-signed store copies (§10):** the team-OU requirement rejected every
 Mac App Store / TestFlight install of our own apps, because Apple re-signs them with its own leaf
@@ -41,7 +42,7 @@ Threat model A14 amended.
 cannot tell one desktop app from another — and treats them all as Drive.
 
 ```kotlin
-// core-common/src/desktopMain/.../transport/UnixSocketServer.kt:64
+// platform/core-common/src/desktopMain/.../transport/UnixSocketServer.kt:64
 val clientId = "drive-desktop-client" // For now, we only support one client.
 ```
 
@@ -58,7 +59,7 @@ Consequences, in severity order:
    keyed by `clientId` (`UnixSocketServer:32`), so the second app to connect **replaces** the
    first's entry. Every proxy→client push resolves through
    `getRemoteConnection(clientId)?.send(data)`
-   (`control-shared-proxy/.../PlatformProxyModule.kt:786`), so once Fit-desktop connects, Drive's
+   (`apps/control/control-shared-proxy/.../PlatformProxyModule.kt:786`), so once Fit-desktop connects, Drive's
    reactive results are delivered to *Fit's* socket. This is a correctness bug in the live build,
    independent of grants — and it presents as "Drive's UI went dead", which is
    indistinguishable from the resubscription-gap symptom already catalogued for Android
@@ -338,7 +339,7 @@ so it exposes a plain JDK-typed API and the ~15-line adapter to `PeerCredential`
    The Team ID is a constructor parameter, not a constant — the test needs to vary it.
 4. **P1.4 — adapter + wiring.** An `AttestedPeerCredentialVerifier : PeerCredentialVerifier`
    mapping the result to `PeerCredential(verified, appId, reason)`, passed to the single production
-   construction site `control-desktop/.../Main.kt:58`. **Policy stays non-strict.**
+   construction site `apps/control/control-desktop/.../Main.kt:58`. **Policy stays non-strict.**
 5. **P1.5 — log per connection** (Q5: yes). This is the entire point of the phase.
 
 **Testing — must discriminate in both directions.** Sign one fixture ad-hoc claiming a real Tenshu
@@ -540,20 +541,25 @@ unsafe*, with the reasons. **T-C-15** implementation status → enforcing, resid
 
 ### P4 — Linux
 
-`SO_PEERCRED` gives uid/pid but has no code-signing analogue; identity would have to key on binary
-path or a package manifest. Out of scope until Linux is a target.
+**Built (2026-11-30).** Linux has no code signature to read, so `LinuxPeerCredentialVerifier`
+identifies a peer by where its binary is installed: the uid from `SO_PEERCRED`, the process pinned,
+and `/proc/<pid>/exe` resolving to a launcher under the root-owned `/opt/tenshu/<app>/`. The
+attested `appId` is that `<app>` directory, which `BundledAppCatalogue` binds as
+`ClientBinding.LinuxInstallDir`. ⚠ It is the weakest of the three gates: it stops an impostor binary,
+not a same-user process that injects into or execs a genuine one, and threat model A14 / T-C-11
+accept that. The design and measurements are `desktop-linux-port.md` §3.1, D4 and §12.
 
 ### 6.1 Starting cold — what to read, in order
 
 1. This doc's §2 (what breaks), §4.1 (why "macOS enforces signing" is not enough), §5 D2/D3/D5, and
    §6.2 (what is already proven, so you build rather than re-spike).
-2. `core-common/src/desktopMain/.../transport/PeerCredentialGate.kt` — the seam being filled; note
+2. `platform/core-common/src/desktopMain/.../transport/PeerCredentialGate.kt` — the seam being filled; note
    `PeerCredential.appId` already exists and is the field to populate.
-3. `core-common/src/desktopMain/.../transport/UnixSocketServer.kt:32,63-64` — the gate call, the
+3. `platform/core-common/src/desktopMain/.../transport/UnixSocketServer.kt:32,63-64` — the gate call, the
    hardcode to replace, and the `remoteConnections` map the hardcode collides in (§2 item 1).
-4. `core-common/src/commonMain/.../app/proxy/AppRegistrationTrigger.kt` — the consumer; confirms
-   null-appId is already a safe no-op, and carries the `verified = false` hardcode P3 must widen.
-5. `control/src/main/java/.../server/ProxyService.kt:212` — the Android equivalent worth matching.
+4. `platform/core-common/src/commonMain/.../app/proxy/AppRegistrationTrigger.kt` — the consumer; confirms
+   null-appId is already a safe no-op; `verified` now comes from its `verifiedProvider`.
+5. `apps/control/control/src/main/java/.../server/ProxyService.kt:212` — the Android equivalent worth matching.
 
 **Verify the premise before building anything** (it takes a minute and is the whole argument):
 
@@ -617,7 +623,7 @@ extraction dies with `InaccessibleObjectException` (verified — it is a hard fa
   without the 17-target world knowing. So we get in-process FFM (no per-connection spawn on the hot
   accept path) **and** `:core-common` keeps its toolchain, its Android target and its iOS target
   untouched. `:core-common` keeps only the `PeerCredentialVerifier` interface; the implementation is
-  injected at the one production construction site (`control-desktop/.../Main.kt:58`), which is also
+  injected at the one production construction site (`apps/control/control-desktop/.../Main.kt:58`), which is also
   what keeps `PhaseL2CancellationTest`'s in-process `UnixSocketServer` working unchanged.
 - ~~**Q3.**~~ **ANSWERED (§4.1): both, checked as a requirement, never as a string compare.** Bundle
   id alone is self-asserted — proven locally by ad-hoc signing a throwaway binary as
@@ -649,12 +655,12 @@ description rather than letting P3's amendment silently take credit for it.
 
 ## 9. Related
 
-- `core-common/src/desktopMain/.../transport/PeerCredentialGate.kt` — the seam, already wired.
-- `core-common/src/desktopMain/.../transport/UnixSocketServer.kt:64` — the hardcode.
-- `control/src/main/java/.../server/ProxyService.kt:212` — Android's OS-attested equivalent.
-- `control-shared-logic/src/commonMain/.../BundledAppIdentityResolver.kt` — the allowlist, and its
+- `platform/core-common/src/desktopMain/.../transport/PeerCredentialGate.kt` — the seam, already wired.
+- `platform/core-common/src/desktopMain/.../transport/UnixSocketServer.kt:64` — the hardcode.
+- `apps/control/control/src/main/java/.../server/ProxyService.kt:212` — Android's OS-attested equivalent.
+- `apps/control/control-shared-logic/src/commonMain/.../BundledAppIdentityResolver.kt` — the allowlist, and its
   KDoc predicting the verifier-backed replacement.
-- `core-common/src/commonMain/.../app/proxy/AppRegistrationTrigger.kt` — the consumer.
+- `platform/core-common/src/commonMain/.../app/proxy/AppRegistrationTrigger.kt` — the consumer.
 - `docs/protocol/desktop-ipc.md` §3 — the transport contract.
 
 ## 10. Apple-re-signed store copies — the second admission route (2026-11-05)

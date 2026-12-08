@@ -97,7 +97,7 @@ route needs no Console download, and Control's value matches its `deployment_cer
 all ten on 2026-10-29 (versionCode 5): unchanged.
 
 ⚠⚠ **This table is pinned in code**, in `FirstPartySigning.PLAY_SIGNING_CERT_SHA256`
-(`core-common/src/androidMain`), and `FirstPartySigningTest` fails when the two differ. A new app
+(`platform/core-common/src/androidMain`), and `FirstPartySigningTest` fails when the two differ. A new app
 needs its row in both on the day of its first upload, or Control refuses it (next section).
 
 ⚠ **App Links read the same keys from the web.** An app that declares an `android:autoVerify` link
@@ -198,7 +198,9 @@ code. It does not change the signer and can be added at any later release.
 refuses a code it has already seen for an app, and a default would be right exactly once.
 ⚠ The codes are **per app** on Play and are not all equal: 1.0.2 (2026-11-06) is code 9 for nine
 apps and **10 for Fit**, whose 1.0.1 already used 9. Take the next code above the highest any app
-has (`play_publish.py check`), so all ten line up again: 11 for the release after 1.0.2.
+has (`play_publish.py check`), so all ten line up again. ⚠ Read it from Play, never from this
+page: on 2026-12-07 production was 1.0.5 (code 14) for eight apps while this line still said 11,
+and an F-Droid build was first signed as 1.0.3 because of it.
 
 ## Uploading
 
@@ -275,7 +277,7 @@ ONNX only, worked. `-keep class com.google.common.flogger.**` fixed it. Two guar
 
   Its detector half runs only when `face_landmarker.task` and `scripts/inference/face-probe-photo.jpg`
   are pushed to `/sdcard/Android/data/app.tenshu.control.android/files/`; otherwise it prints why it
-  skipped. Under that property `control/release-test-rules.pro` joins Control's release R8 run (the
+  skipped. Under that property `apps/control/control/release-test-rules.pro` joins Control's release R8 run (the
   test APK uses the app's copy of `kotlin` and `androidx.tracing`, so those must survive); a shipped
   release never carries it (`android-release.sh` refuses to run with the property set). ⚠ So the
   test's R8 output keeps `kotlin.**` where the shipped one does not: fine for Flogger, but it can hide
@@ -518,10 +520,11 @@ scripts/fdroid-metadata.py --commit <full hash of the fdroid-release commit> \
 |---|---|
 | `commit:` | The `fdroid-release` commit, as a full hash. F-Droid's documentation asks for that, not a branch or tag name. |
 | `subdir:` + `gradle: [yes]` | F-Droid runs `assembleRelease` inside the app's module, with the `gradleprops` as `-P` flags: the Stripe rail and the version, as `--direct` passes them. |
-| `sudo:` | JDK 21 for Gradle and JDK 17 for the modules' toolchain, both from Debian. |
+| `sudo:` | JDK 21 for Gradle and JDK 17 for the modules' toolchain, both from Debian. F-Droid's build image is trixie, which has no JDK 17 package, so that one comes from bookworm, as in other recipes. |
 | `sed … '/foojay/d'` | Removes the plugin that downloads JDKs. F-Droid's scanner refuses it (its only finding in the source tree), and with it gone a missing JDK fails the build. |
-| `echo tenshu.releaseStoreFile=… >> ../local.properties` | F-Droid deletes `signingConfig = release` from the root `build.gradle.kts` and builds unsigned. The Stripe rail refuses to package without a configured key; this line answers that check. The file it names is never opened. |
+| `echo tenshu.releaseStoreFile=… >> ../../../local.properties` | F-Droid deletes `signingConfig = release` from the root `build.gradle.kts` and builds unsigned. The Stripe rail refuses to package without a configured key; this line answers that check. The file it names is never opened. |
 | `ndk: r28c` | The pinned NDK. Without it one library is packaged unstripped and the APK differs. |
+| `AntiFeatures:` (Control only) | `TetheredNet`, declared by us with its reason. `fdroid rewritemeta` folds a reason longer than one line, so the generator keeps it short. |
 | `Binaries:` + `AllowedAPKSigningKeys:` | F-Droid downloads our signed APK, copies its signature onto its own build and publishes only if that verifies and the signer is the side-channel key. |
 
 **Checked 2026-12-04 on the Mac, with F-Droid's own tools (fdroidserver 2.4.6, apksigcopier 1.1.1)
@@ -543,8 +546,8 @@ against the public `fdroid-release` commit:**
 **Control and F-Droid's APK scanner.** MediaPipe Tasks brings Google's `datatransport` runtime and
 upload backend, and with them `com.google.firebase.encoders`, which the scanner refuses by package
 name (17 findings in the Control built from `fdroid-release` commit `46e5581b`). A build for
-outside Play now leaves both libraries out: `control/build.gradle.kts` (*No telemetry library*)
-excludes them, and `control/src/noTelemetry` holds the three types MediaPipe's one calling class
+outside Play now leaves both libraries out: `apps/control/control/build.gradle.kts` (*No telemetry library*)
+excludes them, and `apps/control/control/src/noTelemetry` holds the three types MediaPipe's one calling class
 (`RemoteLoggingClient`) links against, which drop every event. The Play rail is unchanged: Play
 Billing calls the real runtime there, and the manifest keeps its upload backend out.
 Measured 2026-12-04 on a Stripe-rail release built from this tree: the scanner reports 0 problems,
@@ -568,21 +571,61 @@ the branch is now `d000df23f69a0efc315ab4d302f024d9ca45cfe0` (public master `cf1
 line and, for the first time, the 60 listing files). The same three checks were repeated on it with
 the same result: 0 scanner problems for all ten Mac builds, and all ten Debian runner builds (runs
 47792613313 to 47792760733) equal the Mac builds apart from the signature, with
-`apksigcopier compare` passing for each pair. ⚠ The unsigned F-Droid-style builds (Home, Control)
-were measured on the older commit `46e5581b` only.
+`apksigcopier compare` passing for each pair. The unsigned builds in F-Droid's image are under *Not done* below.
 
 ⚠⚠ **Not done:**
-- **No recipe was built by F-Droid**, on its server or in its build container. Debian's JDK 17
-  compiles the modules there; every measured build used Temurin 17.0.18. Whether its Debian
-  offers both JDK packages, and whether it can fetch NDK r28c, is unknown as well (fdroidserver
-  installs an NDK under `$ANDROID_HOME/ndk/<version>`, where the plugin looks).
-- **The file `Binaries:` points at does not exist.** It must be a build of the `fdroid-release`
-  commit signed with the side-channel key, at an address that carries the version. The release
-  bucket names files by their SHA-256, which F-Droid's `%c`/`%v` template cannot express; where
-  these ten files live is not decided.
+- **No recipe was built on F-Droid's server.** What has run (2026-12-07) is the build itself: the
+  workflow *F-Droid build check* (`scripts/fdroid-build-check.sh`) runs the steps of fdroiddata's
+  CI job `fdroid build` in F-Droid's build image (`buildserver-trixie`, built 2026-12-01;
+  fdroidserver `e9dcaa11`). Nine recipes (all but Maps) built from `d000df23` there: runs
+  47821175901 (Home), 47821195956 (Control), 47823481747 to 47823550615 and 47826016269 (Mia).
+  For each, `apksigcopier compare` put the Mac APK's signature on the unsigned result and it
+  verified. Along the way fdroidserver fetched NDK r28c by itself, its source scan passed, and
+  Debian's JDK 17.0.19 gave the same bytes as Temurin 17.0.18.
+  ⚠ The first attempt failed at `sudo:` (no JDK 17 in trixie), which is why the recipe names
+  bookworm. ⚠ Mia's first run failed after 16 s resolving a Gradle plugin the other eight had
+  resolved from the same file; the second run passed. A download failure can do the same on
+  F-Droid's server. ⚠ The workflow leaves out that job's `fdroid publish` and
+  `tools/audit-gradle.py`.
+- **Published, not submitted.** 1.0.6 (code 15) of the nine apps (not Maps) is the GitHub release
+  `fdroid-1.0.6` of the public repository, tagged on `fdroid-release` (`d000df23`):
+  `android-release.sh --direct --version-code 15 --version-name 1.0.6` run by the maintainer in a
+  clone of the public repository, after a throwaway-key run of the same script
+  (`--allow-unpinned`). All nine carry the pinned certificate and pass F-Droid's APK scanner, and
+  `apksigcopier compare` verifies each against the unsigned build from F-Droid's image (runs
+  47848144611 to 47848737556); a wrong pair is refused. The recipes' `Binaries:` is
+  `https://github.com/B3nedikt/Tenshu/releases/download/fdroid-%v/{app}-%c.apk`. With that line
+  kept, Home and Control were built once more in F-Droid's image (runs 47851562429, 47851620459):
+  fdroidserver downloaded the file, logged *compared built binary to supplied reference binary
+  successfully* and accepted the signer. The other seven were not run with the line.
+  ⚠ The version follows Play, which was at 1.0.5 (code 14); a first set signed as 1.0.3 (code 11)
+  was discarded unpublished. ⚠⚠ **F-Droid closed all nine merge requests on 2026-12-08**
+  (`fdroid/fdroiddata!61094` Control, `!61096` to `!61103` the other eight; opened 2026-12-07,
+  one per app as the template requires, every pipeline green including the download-and-compare
+  against the release assets). The reviewer's reasons, and what was answered on `!61094`:
+  - **Inclusion policy, Quality point 6:** three months of active development in public. The
+    public repository was created 2026-11-06, so the earliest date is 2027-02-06. ⚠ Read this
+    point against the repository's age before any submission; it was ticked unread here.
+  - **Listing images belong in the source repository**, not in fdroiddata. Decided: screenshots
+    on the `fdroid-release` branch only, in the Triple-T layout next to the texts. Not built.
+  - **Build on JDK 21 only.** The shared modules ask for a JDK 17 toolchain, so the recipe
+    installs one in `sudo:`. Not changed.
+  - **One repository for many apps.** Answered: it stays one repository; per-app release tags
+    come with separate releases (`core-schema-fence-relaxation.md`), planned for February.
+  - **Automatic updates** were promised too: the update checker copies a build entry without
+    rewriting `gradleprops`, where the version is, so the version has to be read from a file
+    at the tag (`UpdateCheckMode: Tags`). Not done.
+  Resubmit Control alone first, the other eight once it is merged. The JDK change and the
+  version file each need a new signed release, since the APKs must match F-Droid's build.
+  The generator writes `AuthorName` and `AuthorEmail`, which the template asks for.
 - **Listing images in fdroiddata, and Maps' screenshots.** See *The F-Droid listing*.
-- **Anti-features.** The recipes declare none. The apps sync through the relay at tenshu.app and
-  sell storage over Stripe; whether that is `NonFreeNet` or `TetheredNet` is for the merge request.
+- **Anti-features: one declared, two left to the reviewers.** Control's recipe declares
+  `TetheredNet`: Android has no setting for the relay address, which is fixed at build time. Not
+  `NonFreeNet`, because the relay and the commerce server are in the public repository under
+  Apache-2.0. The other apps declare nothing; they hold no `INTERNET` permission. For the merge
+  request text, undeclared: storage is sold through Stripe (optional), and Control downloads
+  models from tenshu.app on request, whose licences were not checked against F-Droid's rules.
+  The label can go once Control on Android has a relay address setting (`control-ia.md`).
 - ⚠ Play Billing is on no Stripe-rail classpath, but its coordinate is in
   `gradle/libs.versions.toml`. The scanner did not flag it; a reviewer may ask.
 

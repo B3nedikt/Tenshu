@@ -139,10 +139,10 @@ projection consumed over IPC on the same device. Pure Control→Drive.
 ## 3. The `MeteredExempt` trait (the primitive for B)
 
 A schema **marker trait**, following the `RealmData`/`HeadlessSafe` pattern
-(`core/src/commonMain/kotlin/org/tenshu/core/trait/`):
+(`platform/core/src/commonMain/kotlin/org/tenshu/core/trait/`):
 
 ```kotlin
-// core/src/commonMain/kotlin/org/tenshu/core/trait/MeteredExempt.kt
+// platform/core/src/commonMain/kotlin/org/tenshu/core/trait/MeteredExempt.kt
 /**
  * Marks a syncable type whose blocks may be PUSHED even while the SyncGate withholds the
  * cycle (Wi-Fi-only on a metered network). For tiny, latency-sensitive control metadata

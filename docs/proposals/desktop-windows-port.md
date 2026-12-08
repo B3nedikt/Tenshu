@@ -99,7 +99,7 @@ separator (identical output on macOS/Linux).
 
 ### 3.1 Master key at rest — DPAPI (ship-blocking)
 
-Off macOS, `PlatformProxyModule` picks `NoWrappingKeyStore` (`control-shared-proxy/.../PlatformProxyModule.kt`,
+Off macOS, `PlatformProxyModule` picks `NoWrappingKeyStore` (`apps/control/control-shared-proxy/.../PlatformProxyModule.kt`,
 the `wrappingKeyStore` selection), so A1/A2/A9 secrets live in memory and **the device re-pairs after every
 restart**. Threat model A15 says Windows DPAPI is *required*.
 
@@ -227,11 +227,11 @@ cannot connect), a dev run admits everyone (`desktop-ipc.md` §3, threat model A
 ### 3.4 Window, tray and the two live defects
 
 There is **no** AWT `SystemTray`, `TrayIcon` or Compose `Tray` in the code; the macOS tray is a separate
-Swift `NSStatusItem` agent (`control-desktop/macos/TrayAgent/`) speaking the JSON bridge, and
+Swift `NSStatusItem` agent (`apps/control/control-desktop/macos/TrayAgent/`) speaking the JSON bridge, and
 `ensureTrayRunning` returns early off macOS (*read*).
 
 ⚠⚠ **Defect 1 — closing the window strands Control.** `onCloseRequest` hides the window when
-`closeToTray()` (`control-desktop/.../Main.kt`), which **defaults to `true`**
+`closeToTray()` (`apps/control/control-desktop/.../Main.kt`), which **defaults to `true`**
 (`DesktopControlSettings.closeToTray`). On Windows that leaves a resident process with no window, no tray
 icon and no taskbar entry. The only way back is a second launch handing off over `bridge.sock`
 (`ControlInstanceGuard.requestOpenWindow`) — which the strict peer gate (§3.2) refuses in a packaged build.
@@ -250,7 +250,7 @@ missing `launchctl`; `isAutostartEnabled()` then reads *installed && !disabled* 
 > tray or autostart, it flips its flag in `DesktopShellSupport.forOs`.
 
 > **As built (W3, 2026-11-10) — the tray.** Compose `Tray`, composed inside Control's own `application { }`
-> (`control-desktop/.../WindowsControlTray.kt`) — no agent, no bridge. *Open Control* (also the primary click)
+> (`apps/control/control-desktop/.../WindowsControlTray.kt`) — no agent, no bridge. *Open Control* (also the primary click)
 > de-minimises, shows and raises the window; *Pause/Resume sync* toggles the Koin `SyncPauseState` single,
 > persisted through `DesktopControlSettings` like the macOS tray's `setSyncPaused`; *Quit* calls `requestQuit()`,
 > and the icon leaves with the composition. The icon is painted in code (a "T" tile, grey with pause bars and a
@@ -373,8 +373,8 @@ On Windows there is no tray and nothing posts.
 
 ### 3.9 The native tray agent (D5)
 
-The Windows twin of `control-desktop/macos/TrayAgent/` (≈ 1,600 lines of Swift: popover + model, bridge client,
-four notifiers). Lives in `control-desktop/windows/TrayAgent/`.
+The Windows twin of `apps/control/control-desktop/macos/TrayAgent/` (≈ 1,600 lines of Swift: popover + model, bridge client,
+four notifiers). Lives in `apps/control/control-desktop/windows/TrayAgent/`.
 
 - **Stack:** C# on .NET 10 (LTS), WinUI 3 (Windows App SDK). UI built **in code**, not XAML, so the build is a
   plain `dotnet publish` with no XAML compiler step. Tray icon via `Shell_NotifyIcon` (P/Invoke) or H.NotifyIcon

@@ -6,8 +6,8 @@
 # This is the SQLite the iOS shared store links (docs/proposals/ios-shared-store-sqlite.md §2.1.2,
 # D12): the store builds its own, pinned at a version with the WAL-reset fix, and takes no
 # `androidx.sqlite` artifact on iOS. The source is checked in at
-# core-common/src/nativeInterop/sqlite/ (version, download URL and hashes in VENDORED.md there).
-# Invoked per target by the `buildSqlite<Target>` tasks of core-common/build.gradle.kts.
+# platform/core-common/src/nativeInterop/sqlite/ (version, download URL and hashes in VENDORED.md there).
+# Invoked per target by the `buildSqlite<Target>` tasks of platform/core-common/build.gradle.kts.
 #
 # Usage: build-sqlite-apple.sh <konan-target> <output-dir>
 #   <konan-target>  iosArm64 | iosSimulatorArm64
@@ -28,7 +28,7 @@ fi
 
 readonly KONAN_TARGET="$1"
 readonly OUTPUT_DIR="$2"
-readonly SRC_DIR="$(cd "$(dirname "$0")/../core-common/src/nativeInterop/sqlite" && pwd)"
+readonly SRC_DIR="$(cd "$(dirname "$0")/../platform/core-common/src/nativeInterop/sqlite" && pwd)"
 
 case "${KONAN_TARGET}" in
     iosSimulatorArm64)

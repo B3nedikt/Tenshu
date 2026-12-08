@@ -251,7 +251,7 @@ def build(app, config, listing_mod, chrome):
         if not entry:
             sys.exit(f"store-creative-assets: {app} — {key} is not in store/{app}/screenshots.manifest.json")
         shots.append(listing_mod.fetch_verified(manifest["base"] + entry["sha256"] + ".png", entry["sha256"]))
-    icon_path = os.path.join(ROOT, f"{app}-ios", "Resources", "Assets.xcassets", "AppIcon.appiconset", "icon_1024.png")
+    icon_path = os.path.join(ROOT, "ios", f"{app}-ios", "Resources", "Assets.xcassets", "AppIcon.appiconset", "icon_1024.png")
     icon = Image.open(icon_path).convert("RGB")
     out = os.path.join(OUT, app)
     os.makedirs(out, exist_ok=True)

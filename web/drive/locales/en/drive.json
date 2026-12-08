@@ -285,7 +285,7 @@
     "sharedWithYou": "{name} shared a folder with you",
     "joining": "Joining…",
     "accept": "Accept",
-    "joined": "You joined the folder {name} shared. Its files will appear here in a future update.",
+    "joined": "You joined the folder {name} shared. Open it from the list above, or add it to My files.",
     "members": "Members",
     "justYou": "Just you, for now."
   },
@@ -352,5 +352,26 @@
     "codeNotShown": "There is no code to confirm for this invite yet. Try again in a moment.",
     "acceptFailed": "Couldn't complete the connection. Try again.",
     "declineFailed": "Couldn't decline. Try again."
+  },
+  "placements": {
+    "add": "Add to My files",
+    "adding": "Adding to My files…",
+    "show": "Show in My files",
+    "remove": "Remove from My files",
+    "offerTitle": "Add {name} to My files?",
+    "offerTitleUnnamed": "Add this shared folder to My files?",
+    "offerBody": "It will appear in My files on all your devices, read-only. You can also add it later from Shared with me.",
+    "offerAdd": "Add",
+    "notNow": "Not now",
+    "failed": "Couldn't change My files.",
+    "badge": "Shared with you",
+    "listLabel": "Folders shared with you",
+    "nameHasSeparator": "A name can’t contain “/”.",
+    "nameTaken": "An item with this name already exists here.",
+    "refusedTrash": "A shared folder can't go in the Trash. To take it out of My files, use Remove from My files.",
+    "refusedInsideShare": "A shared folder can't go inside another shared folder.",
+    "refusedParentGone": "That folder is no longer there.",
+    "refusedEnded": "You no longer have access to this shared folder.",
+    "ownerBadge": "Shared"
   }
 }

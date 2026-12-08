@@ -358,7 +358,7 @@ Drive, and there are two distinct layers of it:
   when its source buckets overlap (an iOS album is a view, not a directory).
 - **Cross-device content identity** is the layer Photos actually needs — the same photo backed up
   from a phone and a tablet carries different asset ids but identical bytes. `File.ContentHash`
-  (a plaintext whole-file SHA-256, `file-service/.../File.kt`) is **already computed on every
+  (a plaintext whole-file SHA-256, `services/file/file-service/.../File.kt`) is **already computed on every
   upload, wire-registered, and currently read back only as the content manifest's integrity
   anchor** — no index, no lookup, no consumer. Photos is its natural first consumer, and grouping
   on it costs nothing new.

@@ -18,7 +18,7 @@
 // the workflow's own path legitimately appear in the filter and name no module,
 // and a future entry for some module outside the bundle graph is a judgement call
 // this test has no business vetoing.
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -63,15 +63,35 @@ function pathFilters(): string[][] {
   return blocks
 }
 
-/** Does `entry` (a workflow path glob) cover every file under `module/`? */
+/**
+ * The folder of `module`, relative to the root: a module's folder is named after its project, at
+ * the root or in `services/<svc>/` (settings.gradle.kts places them; scripts/lib/module_dirs.py).
+ */
+function moduleFolder(module: string): string {
+  if (existsSync(resolve(REPO_ROOT, module, 'build.gradle.kts'))) return module
+  // The same rule as settings.gradle.kts: the folder is named after the project, at the root,
+  // directly in a flat group or two levels down in a nested one.
+  for (const group of ['platform', 'libs', 'ui', 'servers', 'ios', 'tooling']) {
+    if (existsSync(resolve(REPO_ROOT, group, module, 'build.gradle.kts'))) return `${group}/${module}`
+  }
+  for (const group of ['services', 'apps']) {
+    for (const sub of readdirSync(resolve(REPO_ROOT, group))) {
+      if (existsSync(resolve(REPO_ROOT, group, sub, module, 'build.gradle.kts'))) return `${group}/${sub}/${module}`
+    }
+  }
+  throw new Error(`no folder for :${module} at the root, in platform/, libs/, ui/, servers/, ios/ or tooling/, or in services/*/ or apps/*/`)
+}
+
+/** Does `entry` (a workflow path glob) cover every file under `module`'s folder? */
 function covers(entry: string, module: string): boolean {
   if (!entry.endsWith('/**')) return false
   const dir = entry.slice(0, -'/**'.length)
-  if (!dir.includes('*')) return dir === module
+  const folder = moduleFolder(module)
+  if (!dir.includes('*')) return dir === folder
   // Support the `timeline-service*` style too, so this test constrains coverage
   // without also dictating the workflow's spelling.
   const pattern = new RegExp(`^${dir.split('*').map(escapeRegExp).join('[^/]*')}$`)
-  return pattern.test(module)
+  return pattern.test(folder)
 }
 
 function escapeRegExp(literal: string): string {

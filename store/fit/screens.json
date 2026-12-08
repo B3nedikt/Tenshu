@@ -6,7 +6,7 @@
     "light"
   ],
   "uiTests": [
-    "fit-ios/Screenshots/FitScreenshots.swift"
+    "ios/fit-ios/Screenshots/FitScreenshots.swift"
   ],
   "captured": {
     "01-home": {

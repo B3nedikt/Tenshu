@@ -20,7 +20,7 @@ output "first_boot_hint" {
     Allow ~2-8 min (longer on an on-box build), then:
       curl -fsS https://${var.domain}/            # issuer liveness
     Read the issuer PUBLIC key (set the relay's ENTITLEMENT_ISSUER_PUBKEY to it):
-      ssh root@${var.domain} "docker compose -f /opt/tenshu/repo/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env logs commerce | grep -i 'issuer public key'"
+      ssh root@${var.domain} "docker compose -f /opt/tenshu/repo/servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env logs commerce | grep -i 'issuer public key'"
     Watch progress:
       ssh root@${var.domain} 'tail -f /var/log/tenshu-bootstrap.log'
   EOT

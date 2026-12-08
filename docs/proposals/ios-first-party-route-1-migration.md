@@ -333,11 +333,11 @@ the Drive-P1d posture); (2) **P4 Maps** on `maps-ios` arrival. On-device verific
 |---|---|
 | Route-1 template | `tenshu-sdk-ios/.../DriveLocalRuntime.kt` (generalise); `DriveReadSurface.installLocalRuntime()` |
 | Shared assembly | `buildProxyModule()` / `buildPlatformProxyModule()` (avoid the module-`val` singleton leak, `ios-drive-parity.md` P1c) |
-| Key adoption / gate | `core-common/.../RealmKeyMaterialBridge.kt`; `isProvisioned()` shape (§4 → C: whole blob, **bridge unchanged**) |
-| Shared replica + lock | `SharedReplicaStore.kt` (`core-common/src/iosSqliteMain`), bound by `sharedReplicaStoreModule` (`tenshu-sdk-ios-core/.../SharedReplicaBinding.kt`); `sharedReplicaDirectory` (`SharedReplicaLocation.kt`). The file-era `FileObjectStore` / `SharedReplicaDatabaseLock` are deleted (`ios-shared-store-sqlite.md` B.22.9) |
-| Services hosted | `control-shared-proxy/.../PlatformProxyModule.kt` iosMain (`initHealthService`/`initPlaceService`/`initTimelineService` already wired) |
-| Fit shell to swap | `fit-ios/Sources/FitIosApp.swift` + `RootView`/`MainShell` gate; `FitSurface`/`FitLiveClientSession`/`EpcFitClient` (keep EPC for remote/3P) |
-| Timeline shell | `timeline-ios/`; `TimelineSurface`/`TimelineLiveClientSession`/`EpcTimelineClient` |
+| Key adoption / gate | `platform/core-common/.../RealmKeyMaterialBridge.kt`; `isProvisioned()` shape (§4 → C: whole blob, **bridge unchanged**) |
+| Shared replica + lock | `SharedReplicaStore.kt` (`platform/core-common/src/iosSqliteMain`), bound by `sharedReplicaStoreModule` (`ios/tenshu-sdk-ios-core/.../SharedReplicaBinding.kt`); `sharedReplicaDirectory` (`SharedReplicaLocation.kt`). The file-era `FileObjectStore` / `SharedReplicaDatabaseLock` are deleted (`ios-shared-store-sqlite.md` B.22.9) |
+| Services hosted | `apps/control/control-shared-proxy/.../PlatformProxyModule.kt` iosMain (`initHealthService`/`initPlaceService`/`initTimelineService` already wired) |
+| Fit shell to swap | `ios/fit-ios/Sources/FitIosApp.swift` + `RootView`/`MainShell` gate; `FitSurface`/`FitLiveClientSession`/`EpcFitClient` (keep EPC for remote/3P) |
+| Timeline shell | `ios/timeline-ios/`; `TimelineSurface`/`TimelineLiveClientSession`/`EpcTimelineClient` |
 | Lifecycle parity | Drive's teardown (P2a) / `BackgroundSync` app-as-syncer (P6a); P2b's `rehydrateFromDisk` is gone with the file store |
 
 Verification bar per slice: `:tenshu-sdk-ios:iosSimulatorArm64Test` + `xcodebuild` for the touched

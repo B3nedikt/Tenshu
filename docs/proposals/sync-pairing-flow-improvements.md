@@ -158,7 +158,7 @@ Small, cheap, and makes the approval UI feel substantive rather than a rubber st
   (5 min, see §9) plus a 30-second grace period.
 
 Note: the wire schema already uses `pairingSecretHash` rather than the raw secret (see
-`sync-service/src/commonMain/kotlin/org/tenshu/sync/PairingRequest.kt`), so the relay infrastructure
+`services/sync/sync-service/src/commonMain/kotlin/org/tenshu/sync/PairingRequest.kt`), so the relay infrastructure
 to compare hash-vs-hash exists; what's missing is the `ConsumedPairingSecretsStore` and the
 endpoint-level rejection.
 
@@ -607,24 +607,24 @@ No new module-graph changes. Specifically:
 
 | Path                                                                                          | Contents                                                                                                                                       |
 |-----------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
-| `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingSas.kt`                 | `fun deriveSas(sharedSecret, publicKeyA, publicKeyB): String` — returns 6-digit zero-padded decimal per §2.                                    |
-| `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingFingerprint.kt`         | `fun computeFingerprint(publicKey): String` — returns `XXXXX-YYYYY-ZZZZZ` per §3.                                                              |
-| `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingSecret.kt`              | `fun generatePairingSecret(): RawSecretAndHash` (returns 16-byte secret + its SHA-256 hex hash); also encode/decode helpers for the URI form.  |
-| `sync-service/src/commonMain/kotlin/org/tenshu/sync/PairingResponse.kt`                       | New `Composite` schema with `status: TString`, `payload: TByteArray?`, `hostSignature: TByteArray`.                                            |
-| `sync-service-common/src/commonMain/kotlin/org/tenshu/sync/common/PairingResponseDto.kt`      | DTO mirror of `PairingResponse`.                                                                                                               |
-| `sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/auth/ConsumedPairingSecretsStore.kt` | TTL-evicted set keyed by `pairingSecretHash`. In-memory acceptable for v1; document migration path to persistent store in tech-debt if needed. |
+| `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingSas.kt`                 | `fun deriveSas(sharedSecret, publicKeyA, publicKeyB): String` — returns 6-digit zero-padded decimal per §2.                                    |
+| `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingFingerprint.kt`         | `fun computeFingerprint(publicKey): String` — returns `XXXXX-YYYYY-ZZZZZ` per §3.                                                              |
+| `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingSecret.kt`              | `fun generatePairingSecret(): RawSecretAndHash` (returns 16-byte secret + its SHA-256 hex hash); also encode/decode helpers for the URI form.  |
+| `services/sync/sync-service/src/commonMain/kotlin/org/tenshu/sync/PairingResponse.kt`                       | New `Composite` schema with `status: TString`, `payload: TByteArray?`, `hostSignature: TByteArray`.                                            |
+| `services/sync/sync-service-common/src/commonMain/kotlin/org/tenshu/sync/common/PairingResponseDto.kt`      | DTO mirror of `PairingResponse`.                                                                                                               |
+| `servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/auth/ConsumedPairingSecretsStore.kt` | TTL-evicted set keyed by `pairingSecretHash`. In-memory acceptable for v1; document migration path to persistent store in tech-debt if needed. |
 
 **Modified files:**
 
 | Path                                                                                                               | Change                                                                                                                                                                                                                                                                                             |
 |--------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncManagerImpl.kt`                                | (a) Wire the five invalidation triggers from §5; (b) on invalidation, call `pendingHandshakes.remove(...)` *and* zero the ephemeral private key bytes; (c) compute SAS + fingerprint when handling `GetPendingPairingRequests` results so the UI layer can display them.                           |
-| `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/impl/ApprovePairingRequestImplementation.kt`       | Construct `PairingResponse{status: "approved", payload: <AEAD>, hostSignature: <Ed25519>}`. Use the AEAD construction in §11 with `info = "tenshu/pairing/keys/v1"`.                                                                                                                               |
-| `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/impl/` (new) `DenyPairingRequestImplementation.kt` | Construct `PairingResponse{status: "denied", payload: null, hostSignature: <Ed25519>}` and POST to `/sync/pairing/response`.                                                                                                                                                                       |
-| `sync-service/src/commonMain/kotlin/org/tenshu/sync/` (new) `DenyPairingRequest.kt`                                | New op interface, parallel to `ApprovePairingRequest`, with the same `deviceId` parameter.                                                                                                                                                                                                         |
-| `sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/routing/SyncRouting.kt`                                   | (a) `POST /sync/pairing/request`: reject if `pairingSecretHash` is in `ConsumedPairingSecretsStore`, return 409. (b) Add `?hash=<pairingSecretHash>` filter to `GET /sync/pairing/requests`. (c) On `POST /sync/pairing/response`, mark `pairingSecretHash` consumed regardless of approve/denied. |
-| `sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/auth/MasterDelegationVerifier.kt`                         | Extend canonical-message construction to cover `status: "denied"` responses (today only handles approved). The signed bytes for Denied are `canonical(status \|\| pairingSecretHash)` — no payload.                                                                                                |
-| `control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardViewModel.kt`                | Surface SAS + fingerprint to the wizard UI. The screens for both are already specified in `control-onboarding-ux.md` §4a.4 (requester) and §6.3 (host).                                                                                                                                            |
+| `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncManagerImpl.kt`                                | (a) Wire the five invalidation triggers from §5; (b) on invalidation, call `pendingHandshakes.remove(...)` *and* zero the ephemeral private key bytes; (c) compute SAS + fingerprint when handling `GetPendingPairingRequests` results so the UI layer can display them.                           |
+| `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/impl/ApprovePairingRequestImplementation.kt`       | Construct `PairingResponse{status: "approved", payload: <AEAD>, hostSignature: <Ed25519>}`. Use the AEAD construction in §11 with `info = "tenshu/pairing/keys/v1"`.                                                                                                                               |
+| `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/impl/` (new) `DenyPairingRequestImplementation.kt` | Construct `PairingResponse{status: "denied", payload: null, hostSignature: <Ed25519>}` and POST to `/sync/pairing/response`.                                                                                                                                                                       |
+| `services/sync/sync-service/src/commonMain/kotlin/org/tenshu/sync/` (new) `DenyPairingRequest.kt`                                | New op interface, parallel to `ApprovePairingRequest`, with the same `deviceId` parameter.                                                                                                                                                                                                         |
+| `servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/routing/SyncRouting.kt`                                   | (a) `POST /sync/pairing/request`: reject if `pairingSecretHash` is in `ConsumedPairingSecretsStore`, return 409. (b) Add `?hash=<pairingSecretHash>` filter to `GET /sync/pairing/requests`. (c) On `POST /sync/pairing/response`, mark `pairingSecretHash` consumed regardless of approve/denied. |
+| `servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/auth/MasterDelegationVerifier.kt`                         | Extend canonical-message construction to cover `status: "denied"` responses (today only handles approved). The signed bytes for Denied are `canonical(status \|\| pairingSecretHash)` — no payload.                                                                                                |
+| `apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardViewModel.kt`                | Surface SAS + fingerprint to the wizard UI. The screens for both are already specified in `control-onboarding-ux.md` §4a.4 (requester) and §6.3 (host).                                                                                                                                            |
 | `docs/sync/pairing-flow.md`                                                                                        | Apply Steps 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17 inline (the spec doc is the consumer of this proposal).                                                                                                                                                                              |
 | `docs/sync/threat-model.md`                                                                                        | Add a section referencing the T1–T6 matrix from §1 of this proposal; cross-link from any A4-related entries.                                                                                                                                                                                       |
 
@@ -650,21 +650,21 @@ failure indicating a primitive-implementation mismatch.
 
 **Test files to add:**
 
-- `core-common/src/commonTest/kotlin/.../util/PairingSasTest.kt` — asserts the pinned vector;
+- `platform/core-common/src/commonTest/kotlin/.../util/PairingSasTest.kt` — asserts the pinned vector;
   verifies that flipping a single bit in `PublicKeyB` changes the SAS.
-- `core-common/src/commonTest/kotlin/.../util/PairingFingerprintTest.kt` — asserts the pinned
+- `platform/core-common/src/commonTest/kotlin/.../util/PairingFingerprintTest.kt` — asserts the pinned
   vector; format check (`XXXXX-YYYYY-ZZZZZ`).
-- `core-common/src/commonTest/kotlin/.../util/PairingSecretTest.kt` — entropy assertion
+- `platform/core-common/src/commonTest/kotlin/.../util/PairingSecretTest.kt` — entropy assertion
   (32 generations have no collision); base32 round-trip.
-- `sync-service-proxy/src/commonTest/kotlin/.../PairingDeniedPathImplementationTest.kt` — host posts
+- `services/sync/sync-service-proxy/src/commonTest/kotlin/.../PairingDeniedPathImplementationTest.kt` — host posts
   signed `status: "denied"`; requester receives, signature verifies, UI state transitions to the
   terminal "declined" state without timeout.
-- `sync-service-proxy/src/commonTest/kotlin/.../PairingContextInvalidationTest.kt` — exercises the
+- `services/sync/sync-service-proxy/src/commonTest/kotlin/.../PairingContextInvalidationTest.kt` — exercises the
   five invalidation triggers from §5; asserts that the ephemeral private key has been zeroed and
   that subsequent operations return `409 Conflict`.
-- `sync-relay-server/src/test/kotlin/.../PairingSecretSingleUseTest.kt` — second submission of the
+- `servers/sync-relay-server/src/test/kotlin/.../PairingSecretSingleUseTest.kt` — second submission of the
   same `pairingSecretHash` returns 409 within the TTL window.
-- `sync-relay-server/src/test/kotlin/.../PairingResponseHashFilterTest.kt` —
+- `servers/sync-relay-server/src/test/kotlin/.../PairingResponseHashFilterTest.kt` —
   `GET /sync/pairing/requests?hash=...`
   returns only the matching pending request.
 

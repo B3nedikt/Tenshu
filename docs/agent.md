@@ -49,18 +49,18 @@ In practice:
 
 ### Infrastructure Layers
 
-* **[:ui-core](../ui-core/ui-agent.md)**: Common UI components, themes, layout utilities, and KMP
+* **[:ui-core](../ui/ui-core/ui-agent.md)**: Common UI components, themes, layout utilities, and KMP
   navigation.
-* **[:core](../core/core-agent.md)**: Type System, DSL Schemas, Composite Patterns, Identity.
-* **[:core-common](../core-common/common-agent.md)**: DTOs, Binary Serialization & Parsing.
-  See [Binary Protocol Specification](../core-common/binary-protocol.md) and
+* **[:core](../platform/core/core-agent.md)**: Type System, DSL Schemas, Composite Patterns, Identity.
+* **[:core-common](../platform/core-common/common-agent.md)**: DTOs, Binary Serialization & Parsing.
+  See [Binary Protocol Specification](../platform/core-common/binary-protocol.md) and
   its [Improvement Roadmap](proposals/protocol-improvements.md) for details.
-* **[:core-client](../core-client/client-agent.md)**: Request Objects (ROs), RequestChain, Reactive
+* **[:core-client](../platform/core-client/client-agent.md)**: Request Objects (ROs), RequestChain, Reactive
   Streams & Paging.
-* **[:core-proxy](../core-proxy/proxy-agent.md)**: an empty module; its guide covers the proxy runtime
+* **[:core-proxy](../platform/core-proxy/proxy-agent.md)**: an empty module; its guide covers the proxy runtime
   in `:core-common` (`proxy/`): SessionContext, Task Execution, Dependency Management.
-* **[:ui-map](../ui-map/ui-map-agent.md)**: Map surface composables and renderer election.
-* **[:basemap-core](../basemap-core/basemap-core-agent.md)**: Basemap tile stack shared by the
+* **[:ui-map](../ui/ui-map/ui-map-agent.md)**: Map surface composables and renderer election.
+* **[:basemap-core](../ui/basemap-core/basemap-core-agent.md)**: Basemap tile stack shared by the
   map surfaces.
 
 ### Feature Services
@@ -75,17 +75,17 @@ a new one into Control touches about a dozen places across Android, desktop, iOS
 the test baselines, and most of them fail silently when skipped. The ordered checklist is
 [`how-to/add-a-feature-service.md`](how-to/add-a-feature-service.md).
 
-* **[:notification-service](../notification-service/notification-agent.md)**: System events,
+* **[:notification-service](../services/notification/notification-service/notification-agent.md)**: System events,
   alerting,
   and broadcast mechanisms.
-* **[:file-service](../file-service/file-agent.md)**: Virtual file system, previews, and data
+* **[:file-service](../services/file/file-service/file-agent.md)**: Virtual file system, previews, and data
   transfers.
-* **[:identity-service](../identity-service/identity-agent.md)**: Realm identity — the device
+* **[:identity-service](../services/identity/identity-service/identity-agent.md)**: Realm identity — the device
   roster, shared-realm members and memberships, pending grants, retained realm keys, and
   Publisher-signed entitlement records. ⚠ **Not user authentication**: there is no user
   directory, no password, and no OAuth anywhere in the platform. Identity is a keypair a device
   holds, acquired by pairing (own realm) or by the invitation handshake (someone else's).
-* **[:sync-service](../sync-service/sync-agent.md)**: Data block synchronization between
+* **[:sync-service](../services/sync/sync-service/sync-agent.md)**: Data block synchronization between
   devices — push/pull of sync blocks, plus pairing, recovery, shared-realm grants and the
   background schedule. The module agent file maps the sync doc cluster
   ([Threat Model](sync/threat-model.md), [Sync Design](sync/design.md),
@@ -247,7 +247,7 @@ lifecycle methods.
 The collaborator reference (what each owns, `withEvaluationScope` sharing semantics, the
 `arrayReferenceOrNull` helper, and the decoupled outbound sync emit per
 [ADR 0015](adr/0015-loop-db-stream-unification.md)) lives in
-**[`core-proxy/proxy-agent.md` §2](../core-proxy/proxy-agent.md)**.
+**[`platform/core-proxy/proxy-agent.md` §2](../platform/core-proxy/proxy-agent.md)**.
 
 #### `TContext`'s two jobs — keep Job A, don't grow Job B
 
@@ -286,7 +286,7 @@ identification) without hardcoding logic in core interfaces.
 
 Schema definition (DSL rules for `trait(ID)` / `stringDataId(...)`), factory-based registration,
 and the anonymous-object conventions for specialized trait requirements live in
-**[`core/core-agent.md` §6–§7](../core/core-agent.md)** — the canonical home for trait-schema
+**[`platform/core/core-agent.md` §6–§7](../platform/core/core-agent.md)** — the canonical home for trait-schema
 authoring.
 
 ## 4. Client & Environment Strategy
@@ -375,7 +375,7 @@ Conventions that apply to the app modules above `:ui-core` — `:[app]-shared-ui
 `:[app]-shared-logic` (the Compose-free view-model/repository layer, which is what makes an app
 iOS-capable), and Control's older `:control-shared` / `:control-shared-logic` pair. UI
 primitives (theme, components, layout, navigation host) live in `:ui-core`; see
-**[`ui-core/ui-agent.md`](../ui-core/ui-agent.md)** for those. This section covers the patterns
+**[`ui/ui-core/ui-agent.md`](../ui/ui-core/ui-agent.md)** for those. This section covers the patterns
 that belong one layer up, where ViewModels, repositories, platform delegates, and screens live.
 
 * **ADR**: Design system direction is in **[ADR 0001](adr/0001-design-system-direction.md)**.
@@ -406,10 +406,10 @@ Every major UI screen MUST be split into two components:
 ### Compose Previews
 
 Every "Content" composable and significant standalone UI component MUST have a `@Preview`. Use
-`PreviewBox` from `ui-core/ui/preview/` rather than wrapping `TenshuTheme` + `Surface` by hand;
+`PreviewBox` from `ui/ui-core/ui/preview/` rather than wrapping `TenshuTheme` + `Surface` by hand;
 it handles theme, background, and size-class overrides in one helper.
 
-See **[`ui-core/ui-agent.md` §5 and §6](../ui-core/ui-agent.md)** for the KDoc + `@Preview`
+See **[`ui/ui-core/ui-agent.md` §5 and §6](../ui/ui-core/ui-agent.md)** for the KDoc + `@Preview`
 requirement, coverage expectations (light + dark + size-class variants), and the `PreviewBox`
 API. Import the annotation as `androidx.compose.ui.tooling.preview.Preview` — but keep the
 **JetBrains** `compose.preview` dependency; §10 below explains why those two halves disagree.
@@ -427,7 +427,7 @@ and isolation rules.
 
 Navigation uses `KmpNavHost` from `:ui-core`. Consumer API (`kmpEntryProvider` DSL,
 `KmpNavEntry`, back-stack ownership) is documented in
-**[`ui-core/ui-agent.md` §9](../ui-core/ui-agent.md)**.
+**[`ui/ui-core/ui-agent.md` §9](../ui/ui-core/ui-agent.md)**.
 
 Platform-level architecture, which stays in this doc because it affects how feature modules depend
 on the navigation layer:
@@ -659,7 +659,7 @@ objects:
   (`SyncOperationImplementation` / `IoOperation` / `BackgroundOperation`), the
   `evaluationScope` / `sessionScope` structured-concurrency split, the Pure-vs-Proxy
   implementation distinction (favor Pure wherever possible), and `PureOperationRunner` are
-  documented in **[`core-proxy/proxy-agent.md` §3](../core-proxy/proxy-agent.md)**.
+  documented in **[`platform/core-proxy/proxy-agent.md` §3](../platform/core-proxy/proxy-agent.md)**.
 * **DSL Extension Functions**: `TContext` and `TComponents` are primarily intended to be used
   within DSL-style extension functions or higher-level orchestration logic. These functions act as
   the bridge between pure domain objects and the platform's runtime environment.
@@ -722,13 +722,13 @@ Cross-cutting rules:
 
 Full detail — `isEntity` heuristic, DTO preservation rules, Dual Extension Pattern, and
 `getProperty()` for wrapper-only properties — lives in
-**[`core/core-agent.md` §8](../core/core-agent.md)**.
+**[`platform/core/core-agent.md` §8](../platform/core/core-agent.md)**.
 
 ## 15. Identity Rooting
 
 All entities within a shared identity space MUST use a unified "Identity Root" type ID for their
 `DataId`s (e.g., both `File` and `Folder` use `File.ID`). See
-**[`core/core-agent.md` §9](../core/core-agent.md)** for rationale and concrete rules.
+**[`platform/core/core-agent.md` §9](../platform/core/core-agent.md)** for rationale and concrete rules.
 
 ## 16. Field Access Conventions
 
@@ -755,7 +755,7 @@ initialization (a schema needs its schema to resolve fields). The load-bearing r
 The full reference — bootstrap recursion-breaking rules (fast-path metadata, index-based
 schema DTOs, specific Type IDs, registration parity), the `lazyFields` map contract, and
 the schemas-as-composites rules — lives in
-**[`core/core-agent.md` §10](../core/core-agent.md)**.
+**[`platform/core/core-agent.md` §10](../platform/core/core-agent.md)**.
 
 ## 18. Union Types & Virtual Sum-Types
 
@@ -763,7 +763,7 @@ The platform supports formal sum-types through `UnionType` (generic variants in 
 definitions) and `UnionSchema` (named dispatcher schemas like `TResult` = `Success` |
 `Failure`; the union's own ID is never written to the wire). Serialization/dispatch
 behaviour and the reified `parse<T>` API live in
-**[`core-common/common-agent.md` §4](../core-common/common-agent.md)**.
+**[`platform/core-common/common-agent.md` §4](../platform/core-common/common-agent.md)**.
 
 ---
 

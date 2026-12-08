@@ -86,7 +86,7 @@ gunzip commerce-20260914T034200Z.dump.gz
 #   objects the service may be mid-query on
 # ⚠⚠ The ONLY correct invocation — see move-commerce-to-scaleway.md. One that merely fixes the path
 #    renders cleanly with an EMPTY seed and no db service, and its `up -d` recreates commerce seedless.
-DC='cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
+DC='cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
 # ⚠ pipe INTO the container — the host has no pg_restore. Each step runs only if the one before worked.
 restored=
 ssh root@<box> "$DC stop commerce" &&

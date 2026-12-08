@@ -520,7 +520,8 @@ The member's device verifies locally:
 2. the master signature over `MembershipRevocation.message(...)` (or `RealmDeletion`, §6.2);
 3. the revocation names **this device's current** A26, read **after a complete personal pull**. A genuine
    revocation of an earlier grant must not end a later re-invitation, and a device that has been offline may
-   still hold the old A26 while another of the member's devices has already re-joined.
+   still hold the old A26 while another of the member's devices has already re-joined. ⚠ No pull is waited for on
+   a device whose personal realm never reached the relay: it has no other device (`drive-shared-placements.md` §17.5).
 4. a `RealmDeletion` is **no older than this device's current capability** (`deletedAt >= issuedAt`, as built). One from
    before a cancelled stop must not end a later re-invitation (§6.2). ⚠ A capability stamped in the very millisecond of a
    stop counts as before it, as the relay's `/admit` refuses one issued at or before a cancelled stop; owner devices sign
@@ -772,7 +773,7 @@ New relay state: `realm_end_record(realm_id, master_public_key, deleted_at, sign
 
 ### 6.4 As built (SL-6, 2026-11-25)
 
-**The records** (`sync-service-common/.../RealmEnd.kt`): `RealmDeletion(realmId, deletedAt)` and
+**The records** (`services/sync/sync-service-common/.../RealmEnd.kt`): `RealmDeletion(realmId, deletedAt)` and
 `RealmDeletionCancel(realmId, deletedAt)` signed by the realm master, and `MemberLeave(realmId, A26pub, leftAt)` signed
 by A26, each its own length-prefixed tag (T-GR-07). The leave notice travels sealed to the owner at
 `deriveLeaveAddress` (HKDF info `tenshu/grant/leave/v1`, owner first, as for acceptances).
@@ -977,7 +978,7 @@ not being able to hold data for ever.
 
 ### 7.5 As built (SL-7, 2026-11-26)
 
-**The record** (`core-common/.../EntitlementToken.kt`). The closure record gains three optional claims: `scope`
+**The record** (`platform/core-common/.../EntitlementToken.kt`). The closure record gains three optional claims: `scope`
 (`shared_realm`, absent for an account's own realm), the realm master's proof (`mpk`, `psig`, `psh`, `pbytes`, `piat`:
 the public key, the signature and the four signed fields, the session as its hash, `RealmMasterProof`), and `held`
 (`heldUntil`, seconds; set exactly on a **contested** record). `RealmAllowanceProof.messageForSessionHash` rebuilds the

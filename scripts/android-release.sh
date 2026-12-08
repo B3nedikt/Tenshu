@@ -101,7 +101,7 @@ init_key() {
 }
 
 VERSION_CODE=""; VERSION_NAME=""; APPS=""; TRACK=""; DIRECT=0; ALLOW_UNPINNED=0; INIT_KEY=0
-# ⚠ The instrumented-test switch adds control/release-test-rules.pro (keeps all of kotlin.**) to
+# ⚠ The instrumented-test switch adds apps/control/control/release-test-rules.pro (keeps all of kotlin.**) to
 # Control's release R8 run. Shipping with it set is silent, so refuse it wherever Gradle would read it.
 if [[ -n "${ORG_GRADLE_PROJECT_tenshu_control_testBuildType:-}" ]] || \
    env | grep -q '^ORG_GRADLE_PROJECT_tenshu\.control\.testBuildType=' || \
@@ -191,7 +191,7 @@ if [[ $DIRECT -eq 1 ]]; then
   PAIRS=()
   for app in $APPS; do
     module="$(module_of "$app")"
-    apk="$module/build/outputs/apk/release/$module-release.apk"
+    apk="apps/$app/$module/build/outputs/apk/release/$module-release.apk"
     [[ -f "$apk" ]] || { echo "✗ $app: no APK at $apk" >&2; failed=1; continue; }
     if ! python3 -I scripts/lib/direct_release.py badging "$apk" "app.tenshu.$app.android" "$VERSION_CODE"; then failed=1; continue; fi
     actual="$(python3 -I scripts/lib/direct_release.py signer "$apk")" || { failed=1; continue; }
@@ -230,7 +230,7 @@ mkdir -p build/play
 failed=0
 for app in $APPS; do
   module="$(module_of "$app")"
-  aab="$module/build/outputs/bundle/release/$module-release.aab"
+  aab="apps/$app/$module/build/outputs/bundle/release/$module-release.aab"
   [[ -f "$aab" ]] || { echo "✗ $app: no bundle at $aab" >&2; failed=1; continue; }
   actual="$(keytool -printcert -jarfile "$aab" | fingerprint)"
   if [[ "$actual" != "$EXPECTED" ]]; then
@@ -245,7 +245,7 @@ for app in $APPS; do
   # `pipefail` the pipeline then fails on a bundle that HAS symbols.
   if ! unzip -Z1 "$aab" | grep "BUNDLE-METADATA/com.android.tools.build.debugsymbols/" >/dev/null; then
     echo "✗ $app: no native debug symbols — install the NDK pinned as ndkVersion in build.gradle.kts;" \
-      "if it was just installed, delete $module/build/intermediates/stripped_native_libs and rerun" >&2
+      "if it was just installed, delete apps/$app/$module/build/intermediates/stripped_native_libs and rerun" >&2
     failed=1; continue
   fi
   cp "$aab" "build/play/$app-$VERSION_CODE.aab"

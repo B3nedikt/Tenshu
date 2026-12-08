@@ -45,6 +45,8 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+from module_dirs import module_dir  # noqa: E402
 
 # desktop module → (icon id, Android module carrying its launcher foreground). Control predates the -android split.
 APPS = {
@@ -132,8 +134,8 @@ def body_fill(master: Image.Image) -> tuple[int, int, int]:
 class Renderer:
     def __init__(self, module: str, ident: str, android: str, tool: str, to_svg):
         self.ident = ident
-        icns = ROOT / module / "icons" / f"{ident}.icns"
-        vd = ROOT / android / "src" / "main" / "res" / "drawable" / "ic_launcher_foreground.xml"
+        icns = Path(module_dir(module, str(ROOT))) / "icons" / f"{ident}.icns"
+        vd = Path(module_dir(android, str(ROOT))) / "src" / "main" / "res" / "drawable" / "ic_launcher_foreground.xml"
         for p in (icns, vd):
             if not p.exists():
                 raise FileNotFoundError(p.relative_to(ROOT))
@@ -270,7 +272,7 @@ def main() -> int:
             print(f"DRIFT    {module}: the 1024 render is {drift:.2f} off the shipped .icns — not writing", file=sys.stderr)
             failed = True
             continue
-        out_dir = ROOT / module / "icons" / "windows"
+        out_dir = Path(module_dir(module, str(ROOT))) / "icons" / "windows"
         wanted = outputs(r)
         if check:
             stale = [n for n, d in wanted.items() if not (out_dir / n).exists() or not same_pixels(d, (out_dir / n).read_bytes())]

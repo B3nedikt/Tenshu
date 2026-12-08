@@ -99,7 +99,7 @@ list(id = "matrix", of = TList.typeOf(TInteger.Schema))
 
 ### Optional fields (`isOptional = true`)
 
-The wire contract is `core-common/binary-protocol.md` §3.4, accepted permanently on 2026-10-29.
+The wire contract is `platform/core-common/binary-protocol.md` §3.4, accepted permanently on 2026-10-29.
 Three authoring rules follow from it:
 
 1. ⚠⚠ **Never give null and empty different meanings on an optional field.** An optional string,

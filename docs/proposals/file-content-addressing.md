@@ -576,7 +576,7 @@ code, not the ADR prose. Findings, and the corrections they force on §3.3.2:
 ⚠⚠ **CORRECTION (2026-09-24) — the *"no byte loss"* clause of this verdict does not
 survive measurement, and the rest of it does.** The spike was a read of the *metadata* code,
 and on metadata it was right: `ConcurrentMoveVsDeleteSystemTest`
-(`system-test-utils/src/test/kotlin/org/tenshu/systemtest/`) now runs the rename-vs-delete
+(`tooling/system-test-utils/src/test/kotlin/org/tenshu/systemtest/`) now runs the rename-vs-delete
 composition below on two real devices against a real relay, in both ingest orderings, and the
 convergence it asserts is exactly what this section predicted. But the bytes are a separate
 plane with its own reclaimer, and that plane was not what the spike read. Instrumented to
@@ -1326,7 +1326,7 @@ route (sibling to the chunk GET route); and `OnDemandResolutionImpl.resolve` /
 `fetchEntityBlocks`). The *metadata* entity keeps syncing by entity id, untouched.
 
 ### 8.4 Schema — copy the `File.Size` pattern, NOT `File.Data`
-In `file-service/.../File.kt`, grep `private val fileSize`. Mirror it — a
+In `services/file/file-service/.../File.kt`, grep `private val fileSize`. Mirror it — a
 `valueProperty`, **not** a `dynamicProperty`:
 
 ```kotlin

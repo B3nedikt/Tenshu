@@ -33,7 +33,6 @@
     "menuAriaLabel": "Menü",
     "vision": "Vision",
     "pricing": "Preise",
-    "roadmap": "Roadmap",
     "docs": "Doku",
     "support": "Support",
     "navAriaLabel": "Hauptnavigation"
@@ -279,7 +278,7 @@
       },
       "learnMore": {
         "question": "Wo erfahre ich mehr?",
-        "answer": "<whitepaper>Whitepaper</whitepaper> · <architecture>Architektur</architecture> · <threatModel>Bedrohungsmodell</threatModel> · <github>GitHub</github> · <roadmap>Roadmap</roadmap>."
+        "answer": "<whitepaper>Whitepaper</whitepaper> · <architecture>Architektur</architecture> · <threatModel>Bedrohungsmodell</threatModel> · <github>GitHub</github>."
       }
     }
   },

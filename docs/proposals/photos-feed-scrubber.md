@@ -79,7 +79,7 @@ problem.
 ### 3.1 ⭐ They are not three options — (a) and keyset paging are one destination
 
 ⚠⚠ **This section was written before checking what Paging 3 actually does, and the check changes
-the answer.** Three facts, read from `core-paging/PagingUtil.kt`:
+the answer.** Three facts, read from `platform/core-paging/PagingUtil.kt`:
 
 | Fact | Consequence |
 |---|---|

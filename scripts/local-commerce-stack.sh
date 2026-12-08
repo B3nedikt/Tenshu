@@ -107,9 +107,9 @@ MAIL_LOG="$STATE/mail.log"
 echo "==> Building fat jars (incremental after the first run)"
 ./gradlew --quiet --configure-on-demand :commerce-service:buildFatJar :sync-relay-server:buildFatJar :mail-server:buildFatJar
 
-COMMERCE_JAR="$ROOT/commerce-service/build/libs/commerce-service-all.jar"
-RELAY_JAR="$ROOT/sync-relay-server/build/libs/sync-relay-server-all.jar"
-MAIL_JAR="$ROOT/mail-server/build/libs/mail-server-all.jar"
+COMMERCE_JAR="$ROOT/servers/commerce-service/build/libs/commerce-service-all.jar"
+RELAY_JAR="$ROOT/servers/sync-relay-server/build/libs/sync-relay-server-all.jar"
+MAIL_JAR="$ROOT/servers/mail-server/build/libs/mail-server-all.jar"
 for jar in "$COMMERCE_JAR" "$RELAY_JAR" "$MAIL_JAR"; do
   [ -f "$jar" ] || { echo "missing $jar — did buildFatJar succeed?" >&2; exit 1; }
 done

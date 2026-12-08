@@ -232,7 +232,7 @@ surface, then encode. That is one new platform seam — `encodeToBytes`, the exa
 `decodeToImageBitmap` — plus a layout-template model, a slot editor, and `UploadFile`.
 
 ⭐ **The seam is nearly free on three of five targets.** Skia is already on the classpath for desktop
-and iOS (`ui-core/src/iosMain/.../ImageDecode.ios.kt` imports `org.jetbrains.skia.Image`), and
+and iOS (`ui/ui-core/src/iosMain/.../ImageDecode.ios.kt` imports `org.jetbrains.skia.Image`), and
 `drive-shared-ui`'s desktop tests already round-trip a `Surface` to PNG via `EncodedImageFormat`.
 Android has `Bitmap` + `Canvas`. Web is the one to check.
 
@@ -380,7 +380,7 @@ was taken back out:
 | Settings is a tab | Settings is a **⚙ in the feed's top app bar**, pushed as a destination like Licences |
 
 - ⭐ **Settled and built: the ⚙.** iOS already had this shape — its gear is a `.topBarTrailing` item
-  on the Library title (`photos-ios/Sources/FeedSelection.swift`, `library-settings`) — so Android
+  on the Library title (`ios/photos-ios/Sources/FeedSelection.swift`, `library-settings`) — so Android
   and desktop moved to the layout iOS ships.
 - ⚠ **Deferred: the Create tab.** Not rejected — "we can also add later". Album creation stays where
   it always was, the *New album* card in Collections. Whoever revives the tab: it was built once and
@@ -415,7 +415,7 @@ was taken back out:
 
 ## 9. CR-1 as built — `encodeToBytes` (2026-11-09)
 
-`ImageBitmap.encodeToBytes(format, quality): ByteArray` in `ui-core/.../image/ImageEncode.kt`, beside
+`ImageBitmap.encodeToBytes(format, quality): ByteArray` in `ui/ui-core/.../image/ImageEncode.kt`, beside
 `decodeToImageBitmap`, with `ImageEncodeFormat` = `JPEG` · `PNG` · `WEBP` (lossy only) and quality
 0–100 (default 90). Actuals: Android `Bitmap.compress`; desktop and iOS Skia
 `Image.encodeToData`. It is the encode half only — the collage compositor (draw N bitmaps into slot

@@ -62,16 +62,16 @@ ALIVE_AFTER_SECONDS=6
 # app key → "dir scheme bundle-id"
 spec_for() {
   case "$1" in
-    control)  echo "control-ios ControlIos app.tenshu.control.ios" ;;
-    drive)    echo "drive-ios DriveIos app.tenshu.drive.ios" ;;
-    fit)      echo "fit-ios FitIos app.tenshu.fit.ios" ;;
-    timeline) echo "timeline-ios TimelineIos app.tenshu.timeline.ios" ;;
-    maps)     echo "maps-ios MapsIos app.tenshu.maps.ios" ;;
-    contacts) echo "contacts-ios ContactsIos app.tenshu.contacts.ios" ;;
-    home)     echo "home-ios HomeIos app.tenshu.home.ios" ;;
-    mia)      echo "mia-ios MiaIos app.tenshu.mia.ios" ;;
-    calendar) echo "calendar-ios CalendarIos app.tenshu.calendar.ios" ;;
-    photos) echo "photos-ios PhotosIos app.tenshu.photos.ios" ;;
+    control)  echo "ios/control-ios ControlIos app.tenshu.control.ios" ;;
+    drive)    echo "ios/drive-ios DriveIos app.tenshu.drive.ios" ;;
+    fit)      echo "ios/fit-ios FitIos app.tenshu.fit.ios" ;;
+    timeline) echo "ios/timeline-ios TimelineIos app.tenshu.timeline.ios" ;;
+    maps)     echo "ios/maps-ios MapsIos app.tenshu.maps.ios" ;;
+    contacts) echo "ios/contacts-ios ContactsIos app.tenshu.contacts.ios" ;;
+    home)     echo "ios/home-ios HomeIos app.tenshu.home.ios" ;;
+    mia)      echo "ios/mia-ios MiaIos app.tenshu.mia.ios" ;;
+    calendar) echo "ios/calendar-ios CalendarIos app.tenshu.calendar.ios" ;;
+    photos) echo "ios/photos-ios PhotosIos app.tenshu.photos.ios" ;;
     *) echo "unknown app '$1' (expected control|drive|fit|timeline|maps|contacts|home|mia|calendar|photos)" >&2; exit 2 ;;
   esac
 }

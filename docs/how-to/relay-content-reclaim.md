@@ -8,7 +8,7 @@ CR-2 phase B0, `docs/proposals/content-plane-cr2-quorumless.md` §10.7. Code: `C
 
 > **Not the automatic sweep.** Described content that lost its last edge is freed by the relay's own G2
 > sweep (CR-2 B5, `content-plane-cr2-b5-spec.md`), switched by `CONTENT_SWEEP_MODE = off | dry_run |
-> armed`. ⭐ **The deploy runs it `armed`** (`sync-relay-server/docker-compose.yml`'s default since CR-2
+> armed`. ⭐ **The deploy runs it `armed`** (`servers/sync-relay-server/docker-compose.yml`'s default since CR-2
 > B6, D1 in `content-plane-cr2-b6-spec.md`): B6 removed every client-side free, including
 > `/sync/content/{delete,reclaim}`, so this sweep is the **only** thing that frees described content. The
 > dry-run comparison B5 asked for first was given up on purpose (B6 D1). `off` / `dry_run` remain as
@@ -159,7 +159,7 @@ can reach them.
 #    take-down-a-share-link.md §3). Check it is there exactly once; only if it is missing, add one and
 #    recreate the relay. ⚠ Two assignments make the read-back below a two-line value, and every call
 #    then fails authentication.
-DC='docker compose -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env'
+DC='docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env'
 grep -c '^RELAY_OPERATOR_TOKEN=' /opt/tenshu/deploy.env   # must print 1
 # If 0:
 #   echo "RELAY_OPERATOR_TOKEN=$(openssl rand -hex 32)" >> /opt/tenshu/deploy.env

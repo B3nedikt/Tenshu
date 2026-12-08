@@ -164,7 +164,7 @@ Re-open when one of these lands:
   the convention (`Setting<V : Data>` super-composite + concrete
   `RealmSetting<V>` / `DeviceSetting<V>`).
 - `:core/schema/Type.kt::substitute` — the resolution helper.
-- `core-common/.../proxy/EvaluateCallstack.kt::checkReceiverCompatibility` —
+- `platform/core-common/.../proxy/EvaluateCallstack.kt::checkReceiverCompatibility` —
   the pairwise param walk.
 - `phase2_parameterisedComposites_declareTypeParams` — inventory pin
   test.

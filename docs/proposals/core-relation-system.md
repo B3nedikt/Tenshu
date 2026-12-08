@@ -30,7 +30,7 @@ primitive, and every relation in the system is a *locally derived cache* rebuilt
 watches entity saves.
 
 The stand-in is `DeviceRelationMaintainer` (and its four siblings) in
-`identity-service-proxy/.../IdentityProxyInitialization.kt`, whose own KDoc names this doc as the fix:
+`services/identity/identity-service-proxy/.../IdentityProxyInitialization.kt`, whose own KDoc names this doc as the fix:
 
 > **Why this exists**: relation membership is not a synced primitive today. `SyncBlock`s carry entity
 > data, not relation-mutation operations. Without this observer, a Device entity that arrived via sync
@@ -237,7 +237,7 @@ of four parameters, and two of the four are already derivable from machinery tha
 Each one does: match the element type → compute the element's `StringDataId` → compute the
 array's `ArrayDatabaseReference` → `transaction { removeFromArray(...); addToArray(...) }`, plus
 the mirrored `removeFromArray` in `onDataDeleted`. `StringKeyedRelationMaintainer` in
-[`TimelineProxyInitialization.kt`](../../timeline-service-proxy/src/commonMain/kotlin/org/tenshu/timeline/proxy/TimelineProxyInitialization.kt)
+[`TimelineProxyInitialization.kt`](../../services/timeline/timeline-service-proxy/src/commonMain/kotlin/org/tenshu/timeline/proxy/TimelineProxyInitialization.kt)
 is already the local generalisation of exactly this — it serves three relations from one class.
 The proposal is to promote that class to `:core-common` and drive it from a registration.
 

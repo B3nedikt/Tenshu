@@ -238,7 +238,7 @@ origin to production (`https://relay.tenshu.app`) and the **commerce** origin to
 iPhone build does not have. So the OTP screen §3.6 calls "the least gated thing in S2" would
 have posted to a loopback that answers nothing, on every real device, with no knob to correct
 it. Nothing was wrong on Android: it had a **build-time** seam already
-(`generateProxyRelayConfig` in `control-shared-proxy/build.gradle.kts`, precedence
+(`generateProxyRelayConfig` in `apps/control/control-shared-proxy/build.gradle.kts`, precedence
 `-P` → `$ENV` → `local.properties` → the production default) and simply had never been wired to
 iOS. S2-pre P0 registers that same generated `RelayConfig` on `iosMain` and adds
 `ProxyOriginSelection`, which honours the env override in a **debug** binary only — the
@@ -277,7 +277,7 @@ companion.
 
 ### 3.10 The screen, and the three things it had to get right
 
-`control-ios/Sources/SignInView.swift` binds P2's surface: email step → 6-digit code step, with
+`ios/control-ios/Sources/SignInView.swift` binds P2's surface: email step → 6-digit code step, with
 resend and use-a-different-email, reached from **Services** whenever this device is **unfunded**
 (`planKey == "none"`). A device on `syncedRealm`, or one whose own account carries a plan, is
 already funded and manages its account where that account lives, so it is offered nothing.

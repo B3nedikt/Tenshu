@@ -156,20 +156,20 @@ stage time and unchanged. No current producer stages file-content entities
 
 ## References
 
-- `core-common/.../proxy/Database.kt` + `db/DatabaseImpl.kt` — event-driven
+- `platform/core-common/.../proxy/Database.kt` + `db/DatabaseImpl.kt` — event-driven
   `addToArray`/`removeFromArray` + `setArrayListener` (direct fire + O(n) diff fallback);
   `WriteOrigin` on the array surface.
-- `core-common/.../proxy/WriteOrigin.kt` — the typed provenance enum.
-- `sync-service-proxy/.../SyncObserver.kt` — `onDataSaved` → channel; consumer +
+- `platform/core-common/.../proxy/WriteOrigin.kt` — the typed provenance enum.
+- `services/sync/sync-service-proxy/.../SyncObserver.kt` — `onDataSaved` → channel; consumer +
   `awaitEmitIdle()`; injected `coroutineScope`.
-- `sync-service-proxy/.../SyncProxyInitialization.kt` — passes the session-owned
+- `services/sync/sync-service-proxy/.../SyncProxyInitialization.kt` — passes the session-owned
   background scope.
-- `core-common/.../transport/PhaseL2CancellationTest.kt` — the detach-discipline scan the
+- `platform/core-common/.../transport/PhaseL2CancellationTest.kt` — the detach-discipline scan the
   injected-scope shape satisfies.
 - [ADR 0014](0014-proxy-session-lifecycle-teardown.md) — owned scope + quiesce (the
   lifecycle this builds on). [ADR 0008](0008-execution-context-decomposition.md) —
   `StreamRegistry` / `ObserverRegistry`.
-- `core-proxy/proxy-agent.md` §2 "`ExecutionContext` and its collaborators" — the
+- `platform/core-proxy/proxy-agent.md` §2 "`ExecutionContext` and its collaborators" — the
   `Database` / observer surface conventions.
 - `docs/proposals/core-observer-async-dispatch.md` — adjacent (generic observer dispatch
   policy; deferred), distinct from this sync-emit decoupling.

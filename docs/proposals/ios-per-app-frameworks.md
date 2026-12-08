@@ -13,7 +13,7 @@ P3).
 
 **Relates to:** `tech-debt.md` *"Every iOS app links every app's Kotlin"* (merged with
 the TestFlight archive pipeline, with `how-to/ios-testflight.md`,
-`ios-release/release.yml`, `scripts/ios-archive.sh`, `scripts/ios-build-sdk.sh`);
+`ios/ios-release/release.yml`, `scripts/ios-archive.sh`, `scripts/ios-build-sdk.sh`);
 [`ios-first-party-route-1-migration.md`](ios-first-party-route-1-migration.md) (route 1, Decision C);
 [`ios-route1-replica-scope.md`](ios-route1-replica-scope.md) §2, C1;
 [`core-schema-evolution.md`](core-schema-evolution.md) §8.1 and House Rule 9;
@@ -56,7 +56,7 @@ and `NSBluetoothAlwaysUsageDescription` (warnings). Photos and CoreMotion were l
 flagged.
 
 The TestFlight archive pipeline's stopgap gives every archived app generic purpose strings ("this app does not use …") in
-`ios-release/release.yml`. That gets the upload through. It does not change what is linked.
+`ios/ios-release/release.yml`. That gets the upload through. It does not change what is linked.
 
 Other measured facts from the same session:
 
@@ -97,7 +97,7 @@ klib depends on the platform library. This matters for D2 and is measurement M1 
 ⚠ The generated header imports only Foundation, and the module map declares `use Foundation` and
 `use UserNotifications`. Swift's clang autolinking is therefore not the path (measured, same build).
 
-⚠ `inference-harness-ios/project.yml` says *"a static Kotlin/Native framework carries no link
+⚠ `ios/inference-harness-ios/project.yml` says *"a static Kotlin/Native framework carries no link
 instructions of its own"*. For `TenshuSdk` that is false, as measured above. The harness may build
 differently; reconcile the comment when this lands.
 
@@ -226,10 +226,10 @@ framework in; it only says the set did not grow.
 
 Two entries deserve a note:
 
-- **Photos (the app)** links no PhotoKit once D6 lands. Read: `photos-ios/project.yml` says PIO-1
+- **Photos (the app)** links no PhotoKit once D6 lands. Read: `ios/photos-ios/project.yml` says PIO-1
   never touches PhotoKit, and `PhotosLocalRuntime` does not reference `IosPhotoLibrary`.
 - **Timeline** loses HealthKit. Read: `timeline-shared-data` depends on `:health-service*` (the
-  synced store), not on `:fit-shared-data`, and `timeline-ios/Timeline.entitlements` has no
+  synced store), not on `:fit-shared-data`, and `ios/timeline-ios/Timeline.entitlements` has no
   HealthKit.
 
 What must be measured rather than assumed (M1–M3 in §10):
@@ -385,7 +385,7 @@ Read:
   services today, by a second code path.
 - The schemas the store sees come from `coreSchemaConfigurations()` in that module, plus
   `platformSchemaConfigs`. The iOS `PlatformProxyModule` binds no `platformSchemaConfigs` (read: no
-  match in `control-shared-proxy/src/iosMain`).
+  match in `apps/control/control-shared-proxy/src/iosMain`).
 - `StoreSchemaMigrator.migrateStoreAtOpen` walks the **declared** services. A recorded version
   above the declared one wipes **all rows** of the store (`wipeAllRows`, not scoped to the service).
   A service that is recorded but not declared is skipped. A service that is declared but not
@@ -593,7 +593,7 @@ Each `*-ios/project.yml`:
 With D5 there is one mechanism for debug and release, so `ArchiveApp` reduces to setting
 `TENSHU_SDK_VARIANT: release`.
 
-As built: `AppFramework` lives in `ios-release/release.yml`, which all ten apps include; since
+As built: `AppFramework` lives in `ios/ios-release/release.yml`, which all ten apps include; since
 2026-10-17 all ten apply `ReleaseApp` too (§10.5). Read: the comment there explains that the second spec
 (`project.archive.yml`) exists because XcodeGen cannot vary a `framework:` dependency by
 configuration. Without the `framework:` dependency, inferred, a configuration-level setting can
@@ -618,7 +618,7 @@ replace the second spec. Verify before deleting `project.archive.yml`.
 
 ### 9.3 Purpose strings and the ITMS proof
 
-`ios-release/release.yml`'s generic purpose strings are deleted, per app, as each app moves. An app
+`ios/ios-release/release.yml`'s generic purpose strings are deleted, per app, as each app moves. An app
 that uses a permission keeps its own string in its `project.yml`, as Fit, Timeline and Drive already
 do (read).
 
@@ -690,7 +690,7 @@ archive from the TestFlight archive pipeline (built from `114768e59`, whose SDK 
 | M2 | Control's archived executable (`otool -L`): `Foundation`, `AVFoundation`, `BackgroundTasks`, `Combine`, `CoreFoundation`, `CoreGraphics`, `CoreImage`, `CoreMedia`, `LocalAuthentication`, `PDFKit`, `Security`, `SwiftUI`, `UIKit`, `UserNotifications`, `libobjc`, `libSystem`, `libc++` and the Swift runtime. **Gone since P0: HealthKit, CoreLocation, CoreBluetooth, CoreMotion, Photos** — and CoreML, ImageIO, Network, NetworkExtension, `libz`. Release object `LC_LINKER_OPTION`: `AVFoundation CoreFoundation CoreGraphics CoreMedia CoreText Foundation LocalAuthentication Metal PDFKit Security UIKit UserNotifications`. ⚠ `libswiftCoreLocation.dylib` is still in the list, as at P0: a Swift runtime overlay, not the CoreLocation framework; whether App Store Connect reads anything into it is what the upload answers. Allowlist (`ios-archive.sh`): `AVFoundation LocalAuthentication`. |
 | M3 | Executable **31,268,224 bytes** (P0: 47,396,064, −34 %); `__TEXT` 23.9 MB (36.8), `__text` 21.5 MB (33.1), `__DATA_CONST` 5.8 MB (8.2). The Kotlin program object is 85.6 MB (P0 umbrella: 130.9 MB). **Compose and Skia are not in either executable**: §2's finding was about the static archive's members. They arrive through `:core-common` → `koin-compose` → Compose `foundation`/`ui` → `skiko`, so all 511 `libskia*` members are still in every framework archive, but no linked object references them and the linker loads none (no Compose class and no undefined Skia symbol in the Kotlin object; no Skia string in either executable). Dropping `koin-compose` from `:core-common`'s iOS graph would shrink the framework archive and its link, not the app. |
 | M4 | Release link, `iosArm64`, `-Xmx10g`: **Control 3 min 29 s, daemon heap peak 6.0 GB** (5.9 GB live after GC, 6.3 GB committed), against the umbrella's 7 min 35 s and 7.5 GB at P0 — both under machine load (P0 24–47, P2 19–65 on 14 cores), so the ratio is indicative only. Debug simulator slice, one link with `--rerun` (caches warm, load 10–18): **Control 40 s, the umbrella 62 s**. Today's everyday umbrella prebuild links two slices, so one app's debug prebuild drops from two umbrella links to one smaller one (§8.1). The heap floor (lowering `-Xmx` until it fails) was not measured. |
-| M5 | **Yes.** Control archives from its one `project.yml`: `AppFramework` sets `TENSHU_SDK_VARIANT: release` for the Release configuration, the prebuild links the release framework, the archive log names `tenshu-sdk-ios-control/build/bin/iosArm64/releaseFramework`, and no `ProcessXCFramework` step runs. `control-ios/project.archive.yml` is deleted. |
+| M5 | **Yes.** Control archives from its one `project.yml`: `AppFramework` sets `TENSHU_SDK_VARIANT: release` for the Release configuration, the prebuild links the release framework, the archive log names `ios/tenshu-sdk-ios-control/build/bin/iosArm64/releaseFramework`, and no `ProcessXCFramework` step runs. `ios/control-ios/project.archive.yml` is deleted. |
 
 ### 10.3 P3 results: Drive on its own framework (measured 2026-10-15)
 
@@ -703,7 +703,7 @@ times are indicative.
 | M2 | Drive's archived executable (`otool -L`): `Foundation`, `AVFoundation`, `BackgroundTasks`, `Combine`, `CoreFoundation`, `CoreGraphics`, `CoreImage`, `CoreMedia`, `CoreTransferable`, `Network`, `PDFKit`, `Photos`, `Security`, `SwiftUI`, `UIKit`, `UserNotifications`, `_AVKit_SwiftUI`, `_PhotosUI_SwiftUI`, `libobjc`, `libSystem`, `libc++` and the Swift runtime. **Gone since the umbrella build: HealthKit, CoreLocation, CoreBluetooth, CoreMotion and LocalAuthentication**, and CoreML, ImageIO, NetworkExtension, `libz`. Release object `LC_LINKER_OPTION`: `AVFoundation CoreFoundation CoreGraphics CoreMedia CoreText Foundation Metal Network PDFKit Photos Security UIKit` (the umbrella's at the same base also named `CoreBluetooth CoreLocation CoreML CoreMotion HealthKit ImageIO LocalAuthentication NetworkExtension UserNotifications _LocationEssentials`). `Network` stays, unlike Control: Drive's program reaches it. ⚠ `libswiftCoreLocation.dylib` is still listed, as for Control: a Swift overlay, not the framework. Allowlist (`ios-archive.sh`): `AVFoundation Photos`. |
 | M3 | Executable **30,884,176 bytes** (umbrella build: 47,298,192, −35 %); `__TEXT` 23.6 MB (36.7), `__text` 21.3 MB (33.0), `__DATA_CONST` 5.8 MB (8.2). Exported `.ipa` 18.9 MB (28.2). Release framework archive 154.6 MB (umbrella 207.1 MB), the Kotlin program object in it 84.7 MB (130.4 MB); both archives have 2,988 members, the Skia ones included, as M3 found for Control. |
 | M4 | Release link, `iosArm64`, `-Xmx10g`: **Drive 4 min 5 s**, against 5 min 38 s for the umbrella's at the same base (that day's umbrella archive). Debug simulator slice, one link with `--rerun`: **57 s** (Control 40 s, umbrella 62 s at P2, different load). Heap not measured. |
-| M5 | Drive archives from its one `project.yml`; `drive-ios/project.archive.yml` is deleted, and with it the last user of `ArchiveApp`. |
+| M5 | Drive archives from its one `project.yml`; `ios/drive-ios/project.archive.yml` is deleted, and with it the last user of `ArchiveApp`. |
 
 ### 10.4 P4 results: the other eight (measured 2026-10-15, debug simulator builds)
 
@@ -815,7 +815,7 @@ change, so it can land on its own.
   applied script compiles against its own classpath and does not see the Kotlin or SKIE plugin
   classes. Applying by name also replaces §6.2's proposed "every app module depends on core" Gradle
   check: a module so named cannot opt out. SKIE is now on the root classpath (`apply false`).
-- **The guard (§6.2).** `PinnedServiceVersions` (`tenshu-sdk-ios-core/src/serviceVersionPin`, compiled
+- **The guard (§6.2).** `PinnedServiceVersions` (`ios/tenshu-sdk-ios-core/src/serviceVersionPin`, compiled
   into every app framework's iOS tests) pins `TENSHU_STORAGE_FORMAT_VERSION` 22 and 25 services.
   `DeclaredServiceVersionsTest` assembles all ten graphs the way each app does — Control from
   `ControlSurface.runtimeModules()` (extracted from `installRealRuntime`, same modules), Calendar
@@ -831,7 +831,7 @@ change, so it can land on its own.
   the umbrella's clash list is the same 15 as on master, none involving the two new exports.
 
 **P2: Control pilot.** Create `:tenshu-sdk-ios-control` with Control's files and export set. Switch
-`control-ios/project.yml` to it (D5). Remove the generic purpose strings from Control. Add the
+`ios/control-ios/project.yml` to it (D5). Remove the generic purpose strings from Control. Add the
 `otool -L` allowlist check to `ios-archive.sh` for Control. Gate: `ios-smoke.sh --build-only
 control`, the archive check passes, and **one TestFlight upload of Control with no ITMS-90683**.
 Measure M1 to M5 here.
@@ -845,7 +845,7 @@ Measure M1 to M5 here.
   §7's row, which compiled Control's Swift on the first try (`ios-smoke.sh --build-only control`).
   The umbrella no longer contains Control's files and still exports `:control-shared-logic` for
   Photos.
-- **Xcode (D5).** `ios-release/release.yml` gains `AppFramework`: a search-path-and-name link of
+- **Xcode (D5).** `ios/ios-release/release.yml` gains `AppFramework`: a search-path-and-name link of
   `$(TENSHU_SDK_MODULE)/build/bin/$(TENSHU_SDK_TARGET)/$(TENSHU_SDK_VARIANT)Framework`, one slice,
   debug by default and release in the Release configuration. Control applies it; its prebuild runs
   `scripts/ios-build-sdk.sh control`, which now takes the app name. `project.archive.yml` is gone
@@ -913,7 +913,7 @@ biometric unlock path. The answers decide whether the delegate binding moves int
   `202610151433` (umbrella, LocalAuthentication linked, no `NSFaceIDUsageDescription`). After this
   change the question is moot for Drive, but the answer says whether the next app to link it needs
   the string.
-- **Xcode.** `drive-ios/project.yml` applies `AppFramework` with `TENSHU_SDK_MODULE:
+- **Xcode.** `ios/drive-ios/project.yml` applies `AppFramework` with `TENSHU_SDK_MODULE:
   tenshu-sdk-ios-drive`, and its prebuild runs `scripts/ios-build-sdk.sh drive`. No `framework:`
   dependency, no second spec.
 - **Purpose strings.** Drive applies no generic strings. It keeps its two own:
@@ -989,7 +989,7 @@ now unused); `iosKotlinCheck`'s `dependsOn(":tenshu-sdk-ios:…")` and the root 
 block, which names the umbrella in its comment; `scripts/ios-build-sdk.sh`'s no-argument branch
 (which would now assemble nothing) and `scripts/ios-smoke.sh`'s `NEEDS_UMBRELLA` block (which no
 app triggers); `.github/workflows/ios.yml` (`assembleTenshuSdkXCFramework`); and comments and docs
-that call it "the umbrella" (`basemap-core/build.gradle.kts`, `ErrorCopyKey.kt`, `tech-debt.md`).
+that call it "the umbrella" (`ui/basemap-core/build.gradle.kts`, `ErrorCopyKey.kt`, `tech-debt.md`).
 
 **P5 as built (2026-10-15).**
 

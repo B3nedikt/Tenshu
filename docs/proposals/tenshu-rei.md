@@ -204,7 +204,7 @@ and accessors like `isIo()` return the default when the trait is absent. Consequ
   class needs an invariant test (extend `OperationSchemaInvariantTest`) asserting at most
   one capability-class trait per op.
 
-> **Status (read/grant path landed — `control-app-registration.md`, Track A A0).** The
+> **Status (read/grant path landed — `control-app-registration.md`).** The
 > capability-class + gesture-requirement *model* now exists as a descriptor Control consumes:
 > `CapabilityClass {Ambient, Picker, Scoped}` and
 > `GestureRequirement {None, RequiresUserGesture, RequiresExplicitConfirmation}` are concrete
@@ -319,7 +319,7 @@ The `Operation` capability-class and gesture-requirement tags from §2.2 are add
 `:core`'s schema DSL — not Rei-specific, but described here because Rei is what surfaces
 them to the user.
 
-> **Apps UI status (Track A A0, `control-app-registration.md`).** Ahead of the full
+> **Apps UI status (`control-app-registration.md`).** Ahead of the full
 > `:rei-service` + verifier, the synced app data and its operations landed in `:core`
 > (`org.tenshu.core.app`): `AppRegistration` (per-`(appId, deviceId)`, `Syncable`),
 > `AppGrant` (realm-wide permission rows, `Syncable`), the `AppService` surface with
@@ -366,14 +366,14 @@ Control's permission UI groups by capability class:
 Gesture-requirement is rendered as a small chip on the operation row (`needs your tap`,
 `needs explicit confirmation`) so the user understands the runtime check.
 
-> **Status (grant storage + write path landed — Track A A0).** Each permission row carries a
+> **Status (grant storage + write path landed).** Each permission row carries a
 > **tri-state grant control** — Granted / Denied / Ask each time — alongside its human label,
 > scope (for `Scoped` ops), and last-used timestamp. A **Revoke all permissions** action
 > resets every grant for the app, and each row cross-links to the consuming service
 > (`/control/services/:serviceId`). Grants are stored as realm-wide `Syncable` `AppGrant`
 > rows (one per `(appId, serviceId, operationId)`); the user's decision is written by
-> `SetAppGrant` and replicates across the realm like any other entity. The Control + web
-> rendering of this widget is Track A A2 / A3; the schema + write path is A0.
+> `SetAppGrant` and replicates across the realm like any other entity. Control renders
+> this widget natively and on web.
 
 ### 3.4 Shared realm wire shape
 

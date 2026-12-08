@@ -1,6 +1,6 @@
 # Cross-app file access — a Drive picker for Tenshu apps, and Drive in the OS file dialogs
 
-**Status:** v0.3 (2026-11-01). **P3 built** (Android `DocumentsProvider` in Control, read-only — as-built §9); P0–P2 and P4–P6 have no code. D-A through D-H resolved (§3). Opened
+**Status:** v0.4 (2026-12-07). **P3 built** (Android `DocumentsProvider` in Control, read-only, as-built §9). **P6's desktop half is built**, by the desktop ports rather than under this doc: macOS File Provider, Linux FUSE and Windows Cloud Files, all on demand and writable (§10). P0–P2, P4, P5 and P6's web half have no code. D-A through D-H resolved (§3). v0.4 adds dated notes in place; the premises that have expired are D-F's and D-G's, and part of D-E's. Opened
 off [`contacts-app.md`](contacts-app.md) §5, where D1's *pick an avatar from Drive* hit a gap
 with no home. Scopes both halves of that gap, inventories what is already built (§2 —
 considerably more than expected), records the decisions (§3) and phases the build (§5).
@@ -11,6 +11,10 @@ is called by the system picker process, not the requesting app, so there is no b
 leak); and **Synced Folders does not solve desktop** (D-F — it is the ingest direction only).
 The v0.1 phase "P2 — Save to Drive" is also gone: D-H routes saving through the OS provider, so
 it is a property of P3 rather than a phase.
+
+⚠ **v0.4 is a status pass, not a redesign.** It checked every built / not-built claim against
+`master` on 2026-12-07. The decisions stand; where a premise has expired the note sits beside
+it, marked *v0.4*.
 
 ---
 
@@ -36,7 +40,14 @@ Every existing file-picker mention in the docs
 [`ios-proxy-architecture.md`](ios-proxy-architecture.md) §928,
 [`drive-synced-folders-new-folder-prompt.md`](drive-synced-folders-new-folder-prompt.md) §254)
 is Drive **consuming** a platform picker to import files inward. Nothing anywhere makes Drive a
-*provider*. Both halves above are unbuilt.
+*provider*. Both halves above were unbuilt when this was written.
+
+⚠ *v0.4:* the **outward** half is now built on Android (P3, §9) and on macOS, Linux and Windows
+(§10). That also changes the inward example on Android: Fit's picker there is the system
+`OpenDocument` dialog (`fit-android` `MainActivity`), which has listed Tenshu Drive as a root
+since P3, so a Takeout zip in Drive can be picked without exporting it first. It travels through
+Control's provider as it would for any third-party app. The **inward** half, a Drive picker
+inside a Tenshu app, is still unbuilt, and on iOS neither route exists.
 
 ## 2. What already exists
 
@@ -46,8 +57,10 @@ because it changes what the phases are.
 ### 2.1 The data path is already there — this is not an IPC problem
 
 Any Tenshu app can depend on `:file-service-client` and read files through the proxy today;
-several non-Drive modules already do (`hub`, `control-shared`, `tenshu-sdk-js`,
-`tenshu-sdk-ios`). **No new protocol, op, or IPC surface is required for a first-party app to
+several non-Drive modules already do (among them `hub`, `control-shared`, `app-ingest`,
+`photos-shared-logic`, `timeline-shared-data`, `mia-service-proxy`, `sync-service-proxy`,
+`tenshu-sdk-js` and `tenshu-sdk-ios-drive`; v0.4 replaced the old examples, `tenshu-sdk-ios`
+being gone). **No new protocol, op, or IPC surface is required for a first-party app to
 read a file it knows the path of.** What is missing is (a) a *UI* for choosing which file, and
 (b) any *restriction* on which files an app may touch (§2.3).
 
@@ -63,7 +76,7 @@ read a file it knows the path of.** What is missing is (a) a *UI* for choosing w
 That middle one is precisely the SAF / `UIDocumentPicker` pattern: **the pick *is* the grant**.
 The design already exists; nothing implements it.
 
-Concretely built (`control-app-registration.md` Track A A0–A3, 2026-05-31):
+Concretely built (`control-app-registration.md`, 2026-05-31):
 `CapabilityClass {Ambient, Picker, Scoped}` and
 `GestureRequirement {None, RequiresUserGesture, RequiresExplicitConfirmation}` as real types in
 `:core` (`org.tenshu.core.app.AppManifest`), with the safe defaults (`Picker` +
@@ -78,15 +91,18 @@ every-single-time modal for the app that legitimately manages files.
 
 ### 2.3 ⚠ But nothing is enforced — say this out loud
 
-Two independent gaps make the permission model display-only today:
+One gap makes the permission model display-only today, and a second one did until 2026-06-02:
 
 1. **`CapabilityClass` never reaches the dispatch path.** Every reference outside
-   `AppManifest.kt` is in Control's UI layer (`AppRegistry`, `MockAppRegistry`, screen tests).
+   `AppManifest.kt` is in Control's app-list code (`AppRegistry`, `MockAppRegistry`,
+   `TenshuAppRegistry`, `BundledAppManifestSource` in `control-shared-logic`, and a screen test).
+   Still true at v0.4.
    `ImplementationFactory` knows `SetAppGrant` only as an op it can *run* — it does not consult
    a grant before dispatching anything.
-2. **No `AppRegistration` row is ever written.** Track A **A4** — the per-binding handshake
-   trigger that actually calls `RegisterApp` — is unshipped, so, per that doc, *"no app (incl.
-   Drive) appears in Control's Apps screen."*
+2. **`AppRegistration` rows were never written.** That gap is closed: the per-binding handshake
+   trigger (`appRegistrationTrigger`) has registered allowlisted apps since 2026-06-02, under an
+   attested `clientId` (`control-app-registration.md`). So there is a principal to grant to, but
+   gap 1 means no grant is consulted.
 
 **Consequence, and the single most important framing in this doc:** an app that links
 `:file-service-client` can read every file in the realm right now. **Shipping a picker adds no
@@ -101,7 +117,7 @@ Drive on Android already ships **two `ContentProvider`s**:
 - `androidx.core.content.FileProvider` (`${applicationId}.fileprovider`) — the D3
   *open in another app* flow, handing a decrypted temp file to a chooser with a per-launch read
   grant.
-- **`StreamingVideoProvider`** (`drive-shared-ui/.../common/StreamingVideoProvider.android.kt`,
+- **`StreamingVideoProvider`** (`apps/drive/drive-shared-ui/.../common/StreamingVideoProvider.android.kt`,
   `exported=false`) — serves a **proxy file descriptor** backed by a `StreamingContentSession`,
   so `MediaPlayer` reads ranges that are decrypted on demand.
 
@@ -145,13 +161,15 @@ an app that *lacks* ambient read and is scoped to one file — which is precisel
 capability token, deferred to v2.
 
 **Resolved: a `:file-picker-ui`-style component each app renders in-process over
-`:file-service-client`** (the `QrScanner`-in-`:ui-core` precedent). It works identically on
+`:file-service-client`** (the `QrScanner`-in-`:ui-core` precedent; ⚠ *v0.4:* `QrScanner` has
+since moved to its own module, `:ui-qr-scanner`). It works identically on
 Android, desktop and iOS route-1, and the seam swaps for a Control-mediated implementation when
 third-party pressure and Q12 arrive.
 
 Two facts that ruled out Control-hosting *today*: ⚠ **Control has no file browser** (its screens
-are apps / data / epc / home / locked / newuser / notifications / offlinemaps / recovery /
-services / settings / shares / sync / unlock / welcome), so it would be a from-scratch build in
+are apps / data / epc / home / locked / models / newuser / notifications / offlinemaps / recovery /
+services / settings / shares / sync / unlock / welcome; *v0.4:* `models` is new, and there is
+still no file browser), so it would be a from-scratch build in
 the wrong app; and ⚠ **iOS route-1 has no Control in the loop at all** — each app is its own
 in-process proxy — so it would need a second mechanism there regardless.
 
@@ -167,6 +185,10 @@ the rekey primitive migrates only reference types it knows about — a third app
 not one). **`contentId` is move-immune by construction**, so it is what a durable consumer
 stores; `path` carries provenance and display; bytes stream on demand for one-shot consumers.
 It is also where Q12's capability token lands later without touching a single caller.
+
+⚠ *v0.4:* the name is taken. `mail-shared-ui` has a `PickedFile` (`name`, `mimeType`, `bytes`,
+`tooLarge`) for a file chosen in the platform's own dialog to attach to a mail. It is not this
+type and carries no `contentId`; P0 should not reuse it by accident.
 
 Covers both consumer shapes: Fit's import wants **bytes now** and stores nothing; Contacts'
 avatar stores a **durable reference** and re-reads it forever.
@@ -184,6 +206,10 @@ model, because the files belong to the realm, not to Drive. Generalises to one r
 provider lives wherever the proxy lives** — which puts it in Drive on iOS route-1. Reads as
 cross-platform inconsistency; is actually one rule over two topologies.
 
+*v0.4:* the desktop builds (§10) kept the rule. On Linux and Windows, Control serves the mount
+and the sync root in-process. On macOS the `.appex` is embedded in Drive.app, but it reads and
+writes only through Control's bridge (`ControlFileBridge`).
+
 ### D-D — Rely on SAF's per-URI grants, plus one master switch in Control
 
 ⚠ **Corrects this doc's own D-D framing.** The draft called a `DocumentsProvider` "ambient and
@@ -200,7 +226,7 @@ bytes do cross to the chosen app.
 add **one switch in Control** — "Let other apps open your Drive files" — as the kill switch.
 **Default on**, matching Google Drive and OneDrive: a provider nobody can discover is a parity
 feature that does not deliver parity. A per-app allowlist was rejected as duplicating the OS's
-enforcement at a coarser grain, and it would need the app identity Track A A4 has not shipped.
+enforcement at a coarser grain.
 
 ### D-E — iOS File Provider: deferred behind replica scoping
 
@@ -220,6 +246,17 @@ flock on `replica.writer.lock`) — the mechanism is not the problem, the workin
 Sequenced after device-scoped replicas land, which also gives that work a concrete second
 consumer to design against.
 
+⚠ *v0.4: the memory half of this premise has weakened; the gate has not been re-decided.* The
+store that read every row at open was deleted on 2026-11-05. The replica is SQLite now and keeps
+no row cache (`ios-shared-store-sqlite.md` B.22.9; `tech-debt.md` *The iOS shared replica keeps
+the whole realm*). What the device *keeps* is unchanged, and
+[`ios-route1-replica-scope.md`](ios-route1-replica-scope.md) is still a design pass with no
+code. Nobody has measured an extension over the SQLite replica, so whether scoping must still
+come first is open. No iOS project declares a File Provider extension (`ios/drive-ios/project.yml`
+has the app and two UI-test bundles only), and
+[`ios-drive-parity.md`](ios-drive-parity.md) §19.4 lists the Files.app provider as an open
+decision.
+
 ### D-F — Desktop: deferred, with the virtual filesystem recorded as the end-state
 
 ⚠ **Synced Folders does not solve this** (a possibility this doc floated — now closed). It is the
@@ -233,6 +270,12 @@ on Linux. Nothing is blocked: P0–P2 already cover Tenshu apps on desktop. A pe
 plaintext folder was rejected — a far larger A5 change than an on-demand fd, and it fights the
 `OnDemand` content model by downloading the whole realm.
 
+⚠ *v0.4: the deferral has been overtaken.* The end-state recorded here was built on all three
+desktop systems, by the desktop ports rather than under this doc's phases (§10). All three are
+on demand, as this decision asked, and all three are writable. So the line above, *nothing
+mirrors Drive content out to disk*, no longer holds for the on-demand kind, and on desktop
+D-H's *saving arrives via the OS provider* is already true.
+
 ### D-G — Web: deferred, analogues recorded
 
 **Resolved: defer.** ⚠ The *outward* half does not map — a browser has no OS file-dialog registry
@@ -243,6 +286,14 @@ Android/ChromeOS can "share to Drive") and **file handlers**. The File System Ac
 The inward half has **no web consumer**: `drive.tenshu.app` is the only Tenshu web app, so a web
 picker would ship validated by nothing. Rides the already-outstanding PWA manifest work (web
 roadmap Phase 7) when it lands.
+
+⚠ *v0.4: both premises moved; the decision is not re-taken here.* Every web app now serves a
+`manifest.webmanifest` (`web/app-kit/src/manifest.ts`; the apex has its own in
+`web/apex/public/`), but none declares `share_target` or `file_handlers`, so the outward
+analogues are still unbuilt. And Drive is no longer the only Tenshu web app
+([`web-app-suite.md`](web-app-suite.md)). Web Fit (GPX/TCX), Contacts (vCard) and Calendar
+(`.ics`) each import a local file through `<input type="file">`, so a web Drive picker would now
+have candidate consumers.
 
 ### D-H — v1 is read-only; saving arrives via the OS provider
 
@@ -259,21 +310,29 @@ that bound.
 
 - **[`tenshu-rei.md`](tenshu-rei.md) §2.2** — owns the capability model this implements. The
   picker is the `Picker` class's reference implementation; do not invent a parallel model.
-- **`control-app-registration.md` Track A A4** — until app registration actually fires, there is
-  no principal to grant *to*. Enforcement is blocked on it; the inward picker is not.
+- **`control-app-registration.md`** — app registration fires, so there is a principal to grant
+  *to*. Enforcement now waits only on gap 1 (§2.3); the inward picker waits on nothing.
 - **[`drive-streaming-preview.md`](drive-streaming-preview.md) S1–S4** — the fd/range substrate
-  the outward half rides (§2.4). Android only today; iOS has no equivalent yet.
+  the outward half rides (§2.4). ⚠ *v0.4:* not Android only. S7 built iOS streaming
+  (`AVAssetResourceLoaderDelegate`, `ios/drive-ios/Sources/StreamingVideoLoader.swift`,
+  [`ios-drive-parity.md`](ios-drive-parity.md) §17) on 2026-07-17, so "iOS has no equivalent
+  yet" was already stale at v0.3. An iOS File Provider would still need a runtime to drive it
+  (D-E).
 - **[`contacts-app.md`](contacts-app.md)** — first consumer (D1 avatars, gated behind the
   `PHOTO`-import fallback so Contacts is not blocked on this doc).
 - **[`ios-route1-replica-scope.md`](ios-route1-replica-scope.md)** — ⚠ **a hard gate on P5**, per
   D-E: an iOS File Provider needs its own runtime, and the current 107k-row replica cannot fit an
-  extension. This doc is that work's second concrete consumer.
+  extension. This doc is that work's second concrete consumer. ⚠ *v0.4:* see D-E's note; the
+  memory argument has weakened since the replica moved to SQLite.
 - ~~**`file-content-addressing.md` Ph4 (refcount + GC)**~~ — ⚠ **struck, but no longer for the
   reason given.** Phase 4 was revised 2026-07-18 away from refcounting as HR#1-impossible; a
   client-**declared** refcount shipped instead
   ([`content-plane-refcount.md`](content-plane-refcount.md), CR-0…CR-5). ⚠⚠ **The gate exists in
   mechanism and Contacts does not reach it**: declaration is driven by the schema's
-  `Syncable(SyncStrategy.OnDemand)` trait, which today only `File` and `Workout.Streams` carry — so
+  `Syncable(SyncStrategy.OnDemand)` trait, which today `File` (its data and stored thumbnail
+  classes), `Workout.Streams` and `ContactSource`'s photos (a card's relocated `PHOTO` lines) carry.
+  ⚠ *v0.4:* that last one is Contacts-side but is not the avatar. `PersonAvatar` is
+  `Syncable(Eager)` with no `contentId`. So
   an avatar sharing a `contentId` with a Drive file still has no shared-reference gate, and the
   Keep/Move/Delete prompt stays informational. ⚠ **Wire an avatar as `OnDemand` and it gains one
   for free**, which is the day to revisit D1. See [`contacts-app.md`](contacts-app.md) Q3.
@@ -289,17 +348,20 @@ instead, so it is a property of P4 rather than a phase of its own.
 - **P1 — Inward picker, in-process (D-A), read-only (D-H).** The shared UI component over
   `:file-service-client`; Contacts' avatar and Fit's Takeout import as the two first consumers.
   ⚠ Documented explicitly as convenience, not a permission boundary (§2.3).
-- **P2 — Enforcement track (independent).** Track A A4, then `CapabilityClass` consulted at
-  dispatch, then the primary-handler grant. **This is the phase that makes the picker mean
-  something**, and it is not the picker's own work. Runs on its own clock.
+- **P2 — Enforcement track (independent).** `CapabilityClass` consulted at dispatch (app
+  registration, its prerequisite, shipped 2026-06-02), then the primary-handler grant. **This is
+  the phase that makes the picker mean something**, and it is not the picker's own work. Runs on its own clock.
 - **P3 — Android `DocumentsProvider`, hosted by Control (D-C).** Query surface over
   `:file-service` + `openDocument` returning the existing streaming fd, plus D-D's master switch.
   ⚠ Owes the A5 amendment. ⭐ Also delivers **save to Drive** for free via `ACTION_CREATE_DOCUMENT`
   (D-H).
 - **P4 — Android "share to Drive"** as an upload destination (the `ACTION_SEND` target half).
+  *v0.4:* not built. Neither Drive nor Control declares an `ACTION_SEND` filter; the only one in
+  the repo is Calendar's, for `.ics`.
 - **P5 — iOS File Provider extension.** ⚠ Gated on D-E: device-scoped replicas must land first.
 - **P6 — Desktop virtual filesystem** (D-F) and **web share-target / file handlers** (D-G), each
-  behind its own gate.
+  behind its own gate. *v0.4:* the desktop half is built on macOS, Linux and Windows (§10); the
+  web half is not.
 
 P0–P1 deliver the parity gap for *Tenshu apps*; P3–P6 deliver it for *the OS*; P2 is the security
 story and blocks none of them.
@@ -311,6 +373,9 @@ story and blocks none of them.
   amendment must claim** — the requesting app never sees a directory listing (the system picker
   process does), so the entry covers *root visibility* + *per-URI plaintext to the picked app*,
   not bulk metadata disclosure. D-D's master switch is the user-visible control it needs.
+  *v0.4:* P3's amendment shipped with it (§9). The desktop builds carry their own: T-C-15 /
+  T-C-16 for the macOS File Provider, T-C-21 for the Linux mount and the Windows sync root (plus
+  a Windows paragraph in T-C-16).
 - **P2 touches A17 / T-C-14** (`control-app-registration.md`'s existing amendment) by turning a
   recorded grant into an enforced one.
 - **P0–P1 owe nothing** — they add no capability an app does not already have (§2.3).
@@ -327,6 +392,9 @@ browser in-process over `:file-service-client`, the `QrScanner`-in-`:ui-core` pr
 Two consumers are waiting and should be wired as the proof: **Contacts' avatar** (stores
 `contentId`, the move-immune half) and **Fit's Takeout import** (wants bytes, stores nothing) —
 Fit's `HealthFilePicker` currently sends the user to SAF even when the file is in their Drive.
+(⚠ *v0.4:* on Android that SAF dialog now lists Tenshu Drive, through P3, so the zip can be picked
+from Drive there. The in-app picker is still P1's goal, and no other platform binds
+`HealthFilePicker`.)
 
 ⚠ **Do not let P1 imply a permission boundary** (§2.3). Copy and KDoc should say it is a
 convenience. The boundary arrives with P2 (enforcement) and Rei Q12's capability token, not here.
@@ -337,16 +405,22 @@ first that touches Control's manifest. It is also where **save-to-Drive arrives 
 
 ⚠ **P5 (iOS) is blocked, not merely unscheduled** — see D-E. Do not start it before
 [`ios-route1-replica-scope.md`](ios-route1-replica-scope.md) lands a device-scoped replica.
+(*v0.4:* D-E's note says why that gate may be worth re-measuring. Until someone does, it holds.)
+
+⚠ **P6's desktop half is done; do not start it again** (§10).
 
 ## 8. References
 
 - [`tenshu-rei.md`](tenshu-rei.md) §2.2 — capability classes, the `Picker` class, primary handler.
-- `control-app-registration.md` — `AppRegistration` / `AppGrant` / `SetAppGrant`, Track A status.
+- `control-app-registration.md` — `AppRegistration` / `AppGrant` / `SetAppGrant`, and their status.
 - [`drive-streaming-preview.md`](drive-streaming-preview.md) — the fd/range substrate (S1–S4).
 - [`contacts-app.md`](contacts-app.md) §5 — where this gap was surfaced.
 - [`drive-folder-upload.md`](drive-folder-upload.md),
   [`ios-proxy-architecture.md`](ios-proxy-architecture.md) — the existing *inbound* picker uses.
 - [`ios-route1-replica-scope.md`](ios-route1-replica-scope.md) — compounds D-E.
+- [`desktop-macos-integration.md`](desktop-macos-integration.md),
+  [`desktop-linux-file-manager.md`](desktop-linux-file-manager.md),
+  [`desktop-windows-port.md`](desktop-windows-port.md) §7: the desktop half of P6 (§10).
 
 ## 9. As-built: P3 — Android `DocumentsProvider` (2026-11-01)
 
@@ -392,3 +466,19 @@ Tenshu Drive is a root in the system file dialogs on Android 8+ ("Open from…",
   notifications on folder cursors (the picker re-queries on navigation), shared-realm files
   (`SharedFile`) — only the personal file tree is listed — and D-H's save-to-Drive via
   `ACTION_CREATE_DOCUMENT`, which needs `createDocument` + a writable fd.
+
+## 10. Desktop: built by the desktop ports (status as of 2026-12-07)
+
+D-F deferred the desktop and recorded an on-demand virtual filesystem per OS as the end-state.
+Each desktop port then built that end-state under its own doc and phases. None of those docs
+links back here, and each took its own decisions (switch, default, write rules). This section
+only routes to them.
+
+| OS | Doc | What serves it | State |
+|---|---|---|---|
+| macOS | [`desktop-macos-integration.md`](desktop-macos-integration.md) §5–§6 | File Provider `.appex` in Drive.app (`apps/drive/drive-desktop/macos/FileProviderExtension/`) over Control's bridge (`ControlFileBridge`, `FileProviderIds`) | Read and write built. Verified on a device: browse, download on open, create, rename, delete, a 30 MB upload. Drive registers its Finder location at every launch. The macOS apps are published ([`desktop-macos-distribution.md`](desktop-macos-distribution.md)). |
+| Linux | [`desktop-linux-file-manager.md`](desktop-linux-file-manager.md) F0–F5 | a FUSE mount served by Control (`LinuxDriveMount`, `LinuxDriveIntegration`; `:linux-helpers` `LinuxFuse`) | F1 read, F2 thumbnails, F3 writes, F4 Nautilus extension, F5 packaged. ⚠ Off by default (F-D3, *Show Drive in the file manager*). No Linux package is published ([`desktop-linux-port.md`](desktop-linux-port.md)). |
+| Windows | [`desktop-windows-port.md`](desktop-windows-port.md) §7 (X0–X4) | a Cloud Files sync root hosted by Control in-process (`ExplorerSyncRoot`; `:windows-helpers` `WindowsCloudFiles`) | X1 read, X2 thumbnails, X3 writes, X4 polish. ⚠ *Show Drive in File Explorer* is off for the first Store submission. No Windows build ships. |
+
+⚠ As §2.3 predicts, none of these is a permission boundary: their reads and writes reach the
+file service without a grant check (`desktop-macos-integration.md` §6 says so for macOS).

@@ -1,4 +1,4 @@
-// Coverage for the marketing header chrome: the Vision, Pricing, Roadmap, Docs and Support links +
+// Coverage for the marketing header chrome: the Vision, Pricing, Docs and Support links +
 // smart CTA are present, and the phone-only "…" menu is a <details>
 // disclosure carrying the CTA (top), Docs and Support. jsdom doesn't
 // evaluate Tailwind's responsive `hidden`/`md:` classes, so the desktop
@@ -9,7 +9,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { MarketingHeader } from './MarketingHeader'
 import { LandingCtaContext, type LandingCtaState } from './landingCtaContext'
-import { DOCS_HREF, PRICING_HREF, ROADMAP_HREF, SUPPORT_HREF, VISION_HREF, type MarketingNavProps } from './marketingNav'
+import { DOCS_HREF, PRICING_HREF, SUPPORT_HREF, VISION_HREF, type MarketingNavProps } from './marketingNav'
 
 const FIRST_TIME: LandingCtaState = { kind: 'resolved', session: { kind: 'firstTime' } }
 
@@ -24,16 +24,13 @@ function renderHeader(props?: MarketingNavProps) {
 }
 
 describe('MarketingHeader', () => {
-  it('shows the Vision, Pricing, Roadmap, Docs and Support links and the smart CTA', () => {
+  it('shows the Vision, Pricing, Docs and Support links and the smart CTA', () => {
     renderHeader()
     const nav = screen.getByRole('navigation', { name: 'Main' })
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Vision', 'Pricing', 'Roadmap', 'Docs', 'Support'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Vision', 'Pricing', 'Docs', 'Support'])
     expect(within(nav).getByRole('link', { name: 'Vision' })).toHaveAttribute('href', VISION_HREF)
     expect(VISION_HREF).toBe('/vision')
-    // The roadmap is a static page: the language-neutral URL, which Caddy sends to a language.
-    expect(within(nav).getByRole('link', { name: 'Roadmap' })).toHaveAttribute('href', ROADMAP_HREF)
-    expect(ROADMAP_HREF).toBe('/roadmap')
-    // Pricing is a static page the same way.
+    // Pricing is a static page: the language-neutral URL, which Caddy sends to a language.
     expect(within(nav).getByRole('link', { name: 'Pricing' })).toHaveAttribute('href', PRICING_HREF)
     expect(PRICING_HREF).toBe('/pricing')
     expect(within(nav).getByRole('link', { name: 'Docs' })).toHaveAttribute('href', DOCS_HREF)
@@ -64,15 +61,15 @@ describe('MarketingHeader', () => {
     expect(container.querySelectorAll('[aria-current]')).toHaveLength(2)
   })
 
-  it('marks Roadmap current on the roadmap, in the bar and in the menu', () => {
-    const { container } = renderHeader({ current: 'roadmap' })
-    const roadmaps = screen.getAllByRole('link', { name: 'Roadmap' })
-    expect(roadmaps).toHaveLength(2)
-    for (const link of roadmaps) expect(link).toHaveAttribute('aria-current', 'page')
+  it('marks Pricing current on the pricing page, in the bar and in the menu', () => {
+    const { container } = renderHeader({ current: 'pricing' })
+    const pricings = screen.getAllByRole('link', { name: 'Pricing' })
+    expect(pricings).toHaveLength(2)
+    for (const link of pricings) expect(link).toHaveAttribute('aria-current', 'page')
     expect(container.querySelectorAll('[aria-current]')).toHaveLength(2)
   })
 
-  it('collapses into a "…" <details> menu holding the CTA, Vision, Pricing, Roadmap, Docs and Support', () => {
+  it('collapses into a "…" <details> menu holding the CTA, Vision, Pricing, Docs and Support', () => {
     const { container } = renderHeader()
     const details = container.querySelector('details')!
     const summary = within(details).getByLabelText('Menu')
@@ -80,9 +77,9 @@ describe('MarketingHeader', () => {
     expect(details.open).toBe(false)
 
     // The menu's content is in the markup even when closed, so it works with JavaScript off
-    // (the static support pages never hydrate): the CTA first, then Vision, Pricing, Roadmap, Docs and Support.
+    // (the static support pages never hydrate): the CTA first, then Vision, Pricing, Docs and Support.
     const menu = within(details).getAllByRole('link').map((a) => a.textContent)
-    expect(menu).toEqual(['Get started', 'Vision', 'Pricing', 'Roadmap', 'Docs', 'Support'])
+    expect(menu).toEqual(['Get started', 'Vision', 'Pricing', 'Docs', 'Support'])
 
     // With React running, opening it is tracked and a click on an item closes it again.
     details.open = true

@@ -73,7 +73,7 @@ has no data sources when the app itself is one.
 
 Two new composites in `:health-service`, both `Syncable(SyncStrategy.Eager)`, both keyed
 per-device — copying `IngestSource`'s established `"$kind@$deviceId"` shape
-(`ingest-service/.../IngestSource.kt:110-134`).
+(`services/ingest/ingest-service/.../IngestSource.kt:110-134`).
 
 ### 2.1 `HealthSource` — one row per standing connection, per device
 
@@ -175,7 +175,7 @@ write is itself gated on a change. Failures *are* recorded — a failure is info
 
 **D8 — Runs are capped per (kind, device), and only the originating device trims.**
 Copy `FileModification.RETENTION_CAP` + `FileHistoryPolicyObserver`
-(`file-service-proxy/.../FileServiceProxyInitialization.kt:117-170`), including its load-bearing
+(`services/file/file-service-proxy/.../FileServiceProxyInitialization.kt:117-170`), including its load-bearing
 detail: the trim runs only when `origin == WriteOrigin.USER`, so peers converge via the
 propagated tombstone instead of each re-trimming on ingest and doubling tombstone traffic. Cap
 50, matching `FileModification`.
@@ -276,7 +276,7 @@ DS-1 therefore owes all three of:
 2. `schemaMigration(schemaMigration(HealthService.ID, fromVersion = 1) {})` registered in
    `HealthServiceCommonModule` — an **empty step is correct here**, the change is purely additive
    (two new composites, two new relations; no existing composite is reshaped).
-3. Regenerate **both** baselines in `system-test-utils/src/test/resources/`:
+3. Regenerate **both** baselines in `tooling/system-test-utils/src/test/resources/`:
    - `schema-shape-baseline.txt` (`-Dtenshu.schemaBaseline.regenerate=true`) — positional layout
    - `property-kind-baseline.txt` (`-Dtenshu.propertyKindBaseline.regenerate=true`) — how each
      property's value is *stored*

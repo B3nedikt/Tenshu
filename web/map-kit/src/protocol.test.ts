@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearRegions, handleRegionRequest, RegionArchiveSource, registerRegion } from './protocol'
 import { MAX_RANGE_BYTES, RegionTileError, type RegionAccess } from './regions'
 
-const DEMO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../ui-map/src/androidMain/assets/tenshu_basemap.pmtiles')
+const DEMO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../ui/ui-map/src/androidMain/assets/tenshu_basemap.pmtiles')
 // A Uint8Array of its own: a Node Buffer's `.buffer` is a shared pool.
 const archive = new Uint8Array(readFileSync(DEMO))
 

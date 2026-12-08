@@ -3,7 +3,7 @@
 # max(schema_version) an image built from that source writes on an empty database. Exit 1 when the
 # source declares none (the list moved, or this is not a migration file) — never a guess.
 #
-#   git show <sha>:sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/storage/RelayDatabase.kt \
+#   git show <sha>:servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/storage/RelayDatabase.kt \
 #     | deploy/lib/migration-max-version.sh
 #
 # Used by deploy/reset-test-data.sh to know what the restarted relay/commerce must report.

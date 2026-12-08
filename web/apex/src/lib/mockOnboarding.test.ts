@@ -2,7 +2,7 @@
 //
 //   1. `classifyMnemonic` — the bridge between the Kotlin SDK's
 //      `Bip39.decode` result and the apex's `RecoveryError` shape. The
-//      real BIP-39 logic is covered in `core-common/.../CryptoTest.kt`;
+//      real BIP-39 logic is covered in `platform/core-common/.../CryptoTest.kt`;
 //      these tests only assert each kind lowers to the expected error.
 //   2. `mockSession.registerPasskey + unlock` — the dev-mode passkey
 //      handoff and unlock matching. Real WebCrypto verification is

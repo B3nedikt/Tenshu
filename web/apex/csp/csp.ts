@@ -35,7 +35,7 @@ export const PROD_COMMERCE_URL = 'https://commerce.service.tenshu.app'
  * runs in the APEX page, so the apex's own `connect-src` must name it: without it every map in every
  * app fails with `error_map_transport_failed`, however correct the bucket's CORS rule is. One host for
  * every build (dev lab included), because the Kotlin side hard-codes it: `TILES_HOST_URL` in
- * `map-region-service-proxy/…/TilesManifestKey.kt` (origins.test.ts reads it from there).
+ * `services/map-region/map-region-service-proxy/…/TilesManifestKey.kt` (origins.test.ts reads it from there).
  */
 export const TILES_HOST_URL = 'https://tiles.service.tenshu.app'
 /**

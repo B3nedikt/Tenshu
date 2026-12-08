@@ -78,10 +78,10 @@ advice.
   {source: AGENTS.md | House Rule 1: the relay sees ciphertext only}
 - **Fit has no ads and no analytics, and it does not share your health data with anyone.**
   {source: store/fit/privacy-label.md | Fit's privacy label: no tracking, health data never shared}
-  {source: fit-ios/Resources/PrivacyInfo.xcprivacy | Fit's iOS privacy manifest: no tracking, nothing collected}
+  {source: ios/fit-ios/Resources/PrivacyInfo.xcprivacy | Fit's iOS privacy manifest: no tracking, nothing collected}
 - **Fit uses your location only while you record a workout.**
-  {source: fit-shared-data/src/iosMain/kotlin/app/tenshu/fit/data/IosRecordingEngine.kt | iOS recorder: location starts and stops with a recording}
-  {source: fit-android/src/main/AndroidManifest.xml | Android manifest: GPS only during an active workout, no background location}
+  {source: apps/fit/fit-shared-data/src/iosMain/kotlin/app/tenshu/fit/data/IosRecordingEngine.kt | iOS recorder: location starts and stops with a recording}
+  {source: apps/fit/fit-android/src/main/AndroidManifest.xml | Android manifest: GPS only during an active workout, no background location}
 - **Without a storage plan, your data stays on this device.** Fit works on one device with no
   account. Your data only goes to Tenshu's servers, encrypted, once you turn on sync.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, storage capacity gating: no subscription means zero relay traffic}
@@ -90,13 +90,13 @@ advice.
 - **Apple Maps is off unless you turn it on.** Fit draws workout maps from map data on your
   device. If you turn on **Use Apple Maps** under **Profile**, Apple serves the map, and sees
   which workout you open and when. {source: docs/proposals/ios-apple-maps-option.md | Apple Maps option, D9/D10: off by default, per app}
-  {source: ios-basemap/Sources/MapRendererSection.swift | The in-app Apple Maps disclosure}
+  {source: ios/ios-basemap/Sources/MapRendererSection.swift | The in-app Apple Maps disclosure}
 :::
 
 ::: android
 - **On Android, Fit itself cannot use the internet.** It has no internet permission. Your data
   reaches your other devices through Tenshu Control, encrypted.
-  {source: fit-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed}
+  {source: apps/fit/fit-android/src/main/AndroidManifest.xml | Android manifest: the INTERNET permission is removed}
   {source: docs/proposals/fit-app.md | Fit app, §10: Fit runs on Control's proxy and keeps no store of its own}
 :::
 

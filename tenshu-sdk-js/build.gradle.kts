@@ -156,7 +156,7 @@ kotlin {
             // ⚠⚠ The committed service-version pin every iOS app's `DeclaredServiceVersionsTest`
             // compares against (`ios-per-app-frameworks.md` §6.2) — compiled here too, so the web's
             // `DeclaredServiceVersionsTest` holds the browser runtime to the SAME list (F7).
-            kotlin.srcDir(rootProject.file("tenshu-sdk-ios-core/src/serviceVersionPin/kotlin"))
+            kotlin.srcDir(rootProject.file("ios/tenshu-sdk-ios-core/src/serviceVersionPin/kotlin"))
             dependencies {
                 implementation(kotlin("test-js"))
                 implementation(libs.kotlinx.coroutines.test)

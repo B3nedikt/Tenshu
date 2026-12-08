@@ -46,7 +46,7 @@ Locked for the rest of the doc.
 
 ### 2.1 The access pattern is pure point-lookup KV by `Long` — SQL features are unused
 
-The entire SPI (`core-common/.../proxy/db/ObjectStore.kt`):
+The entire SPI (`platform/core-common/.../proxy/db/ObjectStore.kt`):
 
 ```kotlin
 interface ObjectStore {
@@ -217,14 +217,14 @@ code; §2.5's wording was already written to this bounded model.
 `androidx.sqlite:sqlite-bundled` covers Android + JVM + native, **not JS**.
 `:core-common` targets android/jvm(desktop)/js. So `SqliteObjectStore` lives
 in a new **android+desktop intermediate source set** (custom KMP source set
-in `core-common/build.gradle.kts`, or `expect`/`actual` factory with
+in `platform/core-common/build.gradle.kts`, or `expect`/`actual` factory with
 android+desktop actuals delegating to one shared internal class). JS source
 set is untouched (keeps `IndexedDbObjectStore`); commonMain keeps
 `InMemoryObjectStore`.
 
 ### 3.5 DI swap (the entire production wiring change)
 
-`control-shared/.../di/ProxyModule.kt` — the `single<Database>` block, today:
+`apps/control/control-shared/.../di/ProxyModule.kt` — the `single<Database>` block, today:
 
 ```kotlin
 objectStore = InMemoryObjectStore(),

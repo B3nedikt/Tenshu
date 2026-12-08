@@ -32,9 +32,9 @@ Three things were worked around rather than solved, each by hand, each in one ap
 
 | | What exists | Where |
 |---|---|---|
-| Drive | `BGAppRefreshTask` (15 min earliest) for the sync drain, a background `URLSession` for uploads | `drive-ios/Sources/BackgroundSync.swift`, `BackgroundUpload.swift` |
-| Control | `BGAppRefreshTask` (30 min) for pending requests | `control-ios/Sources/ControlBackgroundRefresh.swift` |
-| Fit | `BGAppRefreshTask` for the health import | `fit-ios/Sources/FitBackgroundRefresh.swift` |
+| Drive | `BGAppRefreshTask` (15 min earliest) for the sync drain, a background `URLSession` for uploads | `ios/drive-ios/Sources/BackgroundSync.swift`, `BackgroundUpload.swift` |
+| Control | `BGAppRefreshTask` (30 min) for pending requests | `ios/control-ios/Sources/ControlBackgroundRefresh.swift` |
+| Fit | `BGAppRefreshTask` for the health import | `ios/fit-ios/Sources/FitBackgroundRefresh.swift` |
 | Calendar | local notifications **pre-armed** while the app runs (64-pending cap) | `app-notify` `IosNotificationPresenter`, `AppleAlertSchedule` |
 | Timeline | CLVisit / significant-location relaunch | `timeline-ios` |
 

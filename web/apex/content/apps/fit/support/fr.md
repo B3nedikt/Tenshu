@@ -94,10 +94,10 @@ médical.
   {source: AGENTS.md | House Rule 1 : le relais ne voit que du texte chiffré}
 - **Fit n’a ni publicité ni outil d’analyse, et ne partage vos données de santé avec personne.**
   {source: store/fit/privacy-label.md | Étiquette de confidentialité de Fit : aucun suivi, données de santé jamais partagées}
-  {source: fit-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Fit : aucun suivi, rien de collecté}
+  {source: ios/fit-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Fit : aucun suivi, rien de collecté}
 - **Fit n’utilise votre position que pendant que vous enregistrez un entraînement.**
-  {source: fit-shared-data/src/iosMain/kotlin/app/tenshu/fit/data/IosRecordingEngine.kt | Enregistrement iOS : la position démarre et s’arrête avec l’enregistrement}
-  {source: fit-android/src/main/AndroidManifest.xml | Manifeste Android : GPS uniquement pendant un entraînement en cours, pas de position en arrière-plan}
+  {source: apps/fit/fit-shared-data/src/iosMain/kotlin/app/tenshu/fit/data/IosRecordingEngine.kt | Enregistrement iOS : la position démarre et s’arrête avec l’enregistrement}
+  {source: apps/fit/fit-android/src/main/AndroidManifest.xml | Manifeste Android : GPS uniquement pendant un entraînement en cours, pas de position en arrière-plan}
 - **Sans offre de stockage, vos données restent sur cet appareil.** Fit fonctionne sur un seul appareil
   sans compte. Vos données ne partent vers les serveurs de Tenshu, chiffrées, qu’une fois la
   synchronisation activée.
@@ -108,13 +108,13 @@ médical.
   entraînements à partir de données cartographiques stockées sur votre appareil. Si vous activez
   **Use Apple Maps** (Utiliser Apple Plans) sous **Profile**, Apple fournit la carte et voit quel
   entraînement vous ouvrez et quand. {source: docs/proposals/ios-apple-maps-option.md | Option Apple Plans, D9/D10 : désactivée par défaut, par app}
-  {source: ios-basemap/Sources/MapRendererSection.swift | L’avertissement Apple Plans dans l’app}
+  {source: ios/ios-basemap/Sources/MapRendererSection.swift | L’avertissement Apple Plans dans l’app}
 :::
 
 ::: android
 - **Sur Android, Fit lui-même ne peut pas utiliser Internet.** Il n’a pas l’autorisation d’accès
   à Internet. Vos données atteignent vos autres appareils via Tenshu Control, chiffrées.
-  {source: fit-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée}
+  {source: apps/fit/fit-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée}
   {source: docs/proposals/fit-app.md | App Fit, §10 : Fit s’appuie sur le proxy de Control et n’a pas de stockage propre}
 :::
 

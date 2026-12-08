@@ -2,7 +2,7 @@
 
 ⚖️ **For counsel review before it is entered.** App Store Connect → App Privacy has no public API
 (design §2.3), so these answers are typed into the console by hand; this file is the reviewed source
-for that, and it sits beside `control-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows
+for that, and it sits beside `ios/control-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows
 up in review next to the other. The two must agree (`docs/how-to/ios-testflight.md` §4).
 
 Derived from the code on 2026-10-15. "Collected" in Apple's sense: sent off the device and readable by
@@ -22,8 +22,8 @@ analytics is off: the root `build.gradle.kts`, "iOS app frameworks").
 
 | Apple data type | Collected | Linked to the user | Used for tracking | Purpose | Source |
 |---|---|---|---|---|---|
-| Contact Info → **Email Address** | yes, only when the user turns on sync | yes (the account) | no | App Functionality | `commerce-service/.../store/CommerceDatabase.kt` (`account.email_normalised`); `control-ios/Sources/SignInView.swift`; `PrivacyInfo.xcprivacy` (`NSPrivacyCollectedDataTypeEmailAddress`, linked, app functionality) |
-| Identifiers → **User ID** | yes, with sync on | yes | no | App Functionality | `CommerceDatabase.kt` (`account.id`, `account_owner` binding the account to the realm id); the relay's `realm`/`device` tables (`sync-relay-server/.../storage/RelayDatabase.kt`) |
+| Contact Info → **Email Address** | yes, only when the user turns on sync | yes (the account) | no | App Functionality | `servers/commerce-service/.../store/CommerceDatabase.kt` (`account.email_normalised`); `ios/control-ios/Sources/SignInView.swift`; `PrivacyInfo.xcprivacy` (`NSPrivacyCollectedDataTypeEmailAddress`, linked, app functionality) |
+| Identifiers → **User ID** | yes, with sync on | yes | no | App Functionality | `CommerceDatabase.kt` (`account.id`, `account_owner` binding the account to the realm id); the relay's `realm`/`device` tables (`servers/sync-relay-server/.../storage/RelayDatabase.kt`) |
 | Identifiers → Device ID | ⚖️ **open** — see below | | | | |
 | Usage Data, Diagnostics, Location, Contacts, Health, Financial Info, Purchases, Browsing/Search History, Sensitive Info, User Content | **no** | | | | below |
 
@@ -33,20 +33,20 @@ analytics is off: the root `build.gradle.kts`, "iOS app frameworks").
   ciphertext only. `AGENTS.md` House Rule 1; `docs/sync/threat-model.md` invariant I1.
 - **Keys and the recovery phrase.** Made and kept on the device; pairing passes them sealed for the
   new device. Threat model A1, A4, A9.
-- **Diagnostics.** `:diagnostics` is device-local; it has no upload path (`diagnostics/.../LogItem.kt`,
+- **Diagnostics.** `:diagnostics` is device-local; it has no upload path (`libs/diagnostics/.../LogItem.kt`,
   "future opt-in"). No crash reporter is linked.
-- **Purchases / Financial Info.** iOS Control has no purchase flow: `control-ios/Sources/ServicesView.swift`
+- **Purchases / Financial Info.** iOS Control has no purchase flow: `ios/control-ios/Sources/ServicesView.swift`
   ("deliberately NO purchase affordances"). Only the free plan via email sign-in. ⚠ This answer changes
   the day in-app purchase ships (`commerce-accounts-and-sessions.md` Ph4b).
 - **Location, Contacts, Health, Photos.** Not used: no CoreLocation, Contacts or HealthKit;
   `scripts/ios-archive.sh` `allowed_sensitive_for` keeps the linked set from growing. The camera
-  (`NSCameraUsageDescription`, `control-ios/project.yml`) scans a pairing QR code on the device; no
+  (`NSCameraUsageDescription`, `ios/control-ios/project.yml`) scans a pairing QR code on the device; no
   image leaves it. Face ID is answered by the system; nothing reaches the app but yes or no.
 
 ## ⚖️ Open — answers that need a decision before they are entered
 
 1. **The IP address at registration.** Every `/register` writes an `acceptance` row with the client IP
-   (`commerce-service/.../routing/AccountRouting.kt`, `CommerceDatabase.kt` `acceptance.ip`), linked to the
+   (`servers/commerce-service/.../routing/AccountRouting.kt`, `CommerceDatabase.kt` `acceptance.ip`), linked to the
    account, as the record of the terms acceptance, and no code deletes it. Apple has no "IP address"
    type; whether it must be declared (and under which type and purpose — App Functionality or "Other")
    is counsel's call. If yes, `PrivacyInfo.xcprivacy` changes with it.

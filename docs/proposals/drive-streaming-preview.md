@@ -481,7 +481,7 @@ S1 is the portable core and is transport-independent. The §3.5 push-vs-pull que
 | **S5** (opt) | PDF reuse — hand the Android fd to `PdfRenderer` | Reuses S1–S3 wholesale |
 | **S6a** ✅ | **Web ops surface**: expose the pull ops to JS — `@JsExport ContentStream` (`:tenshu-sdk-js`) over `client.syncService.{open,read,close}ContentStream` (decrypt in the in-process JsRuntime, Noble AEAD) + `@tenshu/sdk` TS (`native.d.ts`/`content.ts`) + apex gateway handlers + drive proxy wrappers | **Built (this PR).** Personal-file triple filled Kotlin-side (`openStream(path)`); shared rides the `SharedFile` triple later. Verified: Kotlin/JS compiles, apex+drive `tsc`, `proxy.test.ts` routing (3 new). No SW/UI → S6b |
 | **S6b** ✅ | **Web SW consumer**: a Service-Worker `Range` shim on `drive.tenshu.app` intercepting `<video src>` requests → `readContentRange` (via the S6a bridge) → `206`; add a `'video'` preview kind + `<video>` element | **Built (this PR).** ⚠ resolved SW-vs-window-context: the SW (`public/tenshu-stream-sw.js`) is **logic-free** — it forwards each `Range` request over a per-read `MessageChannel` to its window client (`event.clientId`), which owns the apex bridge + the token→handle map and returns a `206` plan; the SW just builds the `Response`. So all parse/plan/read logic is window-side + unit-tested (`streamProtocol` range parsing, `videoStream.buildStreamResponse`), and the SW stays keyless (House Rule #1). `openVideoStream(path)` opens the session, registers the SW (skipWaiting + `clients.claim`), and returns the virtual URL + a `close`; `useFileOpener` branches video → stream (skipping the whole-file `getData`), other kinds unchanged; shared videos stay on the download fallback (Mode-B streaming later). SW registration + `<video>` playback = browser paths → E2E verify |
-| **S7** (opt) | **iOS third-party**: `AVAssetResourceLoaderDelegate` → pull contract | §3.5; first-party uses the App-Group shared file (no streaming). Shares the consumer with a macOS-native shell (SQ6c) |
+| **S7** (opt) | **iOS third-party**: `AVAssetResourceLoaderDelegate` → pull contract | §3.5; first-party uses the App-Group shared file (no streaming). *Built 2026-07-17 for first-party Drive after all (`StreamingVideoLoader.swift`, `ios-drive-parity.md` §17).* Shares the consumer with a macOS-native shell (SQ6c) |
 | **S8** (opt) | Relay HTTP `Range` on `GET /sync/content/{ref}` for sub-chunk seeks | Only if 2 MiB fetch granularity proves too coarse in practice |
 | **S9** (opt) | Desktop video | Blocked on a *player* (§7 SQ6), not transport — UDS already carries the contract |
 
@@ -590,14 +590,14 @@ Canonical handoff — insertion points (paths current as of this draft).
 
 **Push-path insertion points (v0.2):**
 
-- **Study first:** the `Stream` subsystem is the template — `core/.../collection/list/Stream.kt`
-  (op + trait + `flow()` collector), `core/.../StreamElement.kt` (Value/Removed/End schema),
-  `core-common/.../proxy/ListStreamImplementation.kt` (the list producer) + `StreamRegistry.kt`,
-  `core-common/.../StreamInteractorImpl.kt` (client interactor — note its replay-all `elements`
-  buffer, which content must NOT inherit), `core-common/.../transport/StreamFramer.kt`
+- **Study first:** the `Stream` subsystem is the template — `platform/core/.../collection/list/Stream.kt`
+  (op + trait + `flow()` collector), `platform/core/.../StreamElement.kt` (Value/Removed/End schema),
+  `platform/core-common/.../proxy/ListStreamImplementation.kt` (the list producer) + `StreamRegistry.kt`,
+  `platform/core-common/.../StreamInteractorImpl.kt` (client interactor — note its replay-all `elements`
+  buffer, which content must NOT inherit), `platform/core-common/.../transport/StreamFramer.kt`
   (`TYPE_CALLBACK`). The content path mirrors these.
 - **Decryptor extraction:** pull the per-chunk fetch+gate+decrypt loop body out of
-  `sync-service-proxy/.../impl/FileContentManifestApplier.kt` (`apply`, the `for (index …)`
+  `services/sync/sync-service-proxy/.../impl/FileContentManifestApplier.kt` (`apply`, the `for (index …)`
   block + `decryptChunkTrying`) into a `FileChunkDecryptor`; have `apply` call it so the
   reassemble path is byte-identical.
 - **Content producer + control ops:** new in `:sync-service-proxy` — `ContentStreamImplementation`
@@ -607,14 +607,14 @@ Canonical handoff — insertion points (paths current as of this draft).
   bounded-window producer that waits on `ContentDemand` (House Rule #3: lifecycle via the stream
   machinery, no `suspend` on op interfaces).
 - **Chunk element (SQ5):** add `StreamElement.ContentChunk(chunkIndex, bytes)` to
-  `core/.../StreamElement.kt` + a DTO under `core-common/.../impl/` (sibling to
+  `platform/core/.../StreamElement.kt` + a DTO under `platform/core-common/.../impl/` (sibling to
   `StreamElementValueDto`), or reuse `Value<TByteArray>`.
 - **Client collector + provider seam (§3.0):** add a non-retaining `StreamDispatcher` impl
   (sibling to `StreamInteractorImpl`, no replay buffer) and a content collector (sibling to
-  `TList.flow()`); have `core-common/.../DefaultInteractorProvider.buildStreamInteractor` select
+  `TList.flow()`); have `platform/core-common/.../DefaultInteractorProvider.buildStreamInteractor` select
   it for a content stream via a `TransferStreamOperation` trait marker (today it hardcodes
   `StreamInteractorImpl`). The list path stays on `StreamInteractorImpl` untouched.
-  `drive-shared-logic/.../TenshuFilesRepository.kt` gets `openStreamingContent(path)` + a ring
+  `apps/drive/drive-shared-logic/.../TenshuFilesRepository.kt` gets `openStreamingContent(path)` + a ring
   buffer feeding the fd.
 - **Android proxy-fd:** new `androidMain` helper in `:drive-shared-ui` (sibling to
   `PreviewTempFile`/`VideoPlayback`) wrapping `StorageManager.openProxyFileDescriptor` +

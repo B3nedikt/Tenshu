@@ -86,12 +86,12 @@ revises), [ADR 0019](../adr/0019-storage-capacity-gating.md) + the `storage-serv
 
 | Piece | State | Where |
 |---|---|---|
-| `:commerce-service` issuer — `/commerce/entitlement/mint` + `/commerce/entitlement/token`, A29 signing key, config-backed **email whitelist**, stateless mint | **Built** | `commerce-service/src/main/kotlin/org/tenshu/commerce/` |
+| `:commerce-service` issuer — `/commerce/entitlement/mint` + `/commerce/entitlement/token`, A29 signing key, config-backed **email whitelist**, stateless mint | **Built** | `servers/commerce-service/src/main/kotlin/org/tenshu/commerce/` |
 | Relay verifier + write-gating + per-owner quota (`ENTITLEMENT_ENFORCE`) | **Built** | `:sync-relay-server` |
-| Synced `Entitlement` record + `EntitlementSignature.publicKeyFor(publisherId)` (dev + `tenshu.commerce` keys) | **Built** | `identity-service/.../identity/` |
-| On-device gate (`hasStorage && fits`), `EntitlementProducts` catalogue, `EntitlementStorageProvider` | **Built** | `storage-service*` + `control-shared/.../data/` |
-| `PublisherAccount` (`Plan.Free`/`Lifetime`/`Rei`; `IdentityMethod.Email`/`LifetimeStore`/`ReiKey`) + Account-picker / Lifetime-purchase screens | **Built, mock** | `control-shared/.../ui/screens/services/` |
-| **Durable account store, email verification, commerce session, payment** | **Built since** (Ph2 store/OTP/session; Ph4 Stripe; client UI §9.4a/§9.4b — see §9 pins) | `commerce-service/` + `control-shared/.../services/` |
+| Synced `Entitlement` record + `EntitlementSignature.publicKeyFor(publisherId)` (dev + `tenshu.commerce` keys) | **Built** | `services/identity/identity-service/.../identity/` |
+| On-device gate (`hasStorage && fits`), `EntitlementProducts` catalogue, `EntitlementStorageProvider` | **Built** | `storage-service*` + `apps/control/control-shared/.../data/` |
+| `PublisherAccount` (`Plan.Free`/`Lifetime`/`Rei`; `IdentityMethod.Email`/`LifetimeStore`/`ReiKey`) + Account-picker / Lifetime-purchase screens | **Built, mock** | `apps/control/control-shared/.../ui/screens/services/` |
+| **Durable account store, email verification, commerce session, payment** | **Built since** (Ph2 store/OTP/session; Ph4 Stripe; client UI §9.4a/§9.4b — see §9 pins) | `servers/commerce-service/` + `apps/control/control-shared/.../services/` |
 
 Two facts shape everything below. First, the issuer is **stateless and whitelist-gated**: the
 only "account" is a comma-separated env var, and `/token` trusts a client-supplied `ownerId`
@@ -276,7 +276,7 @@ returns. A block push's `403` is classified as a doomed write, with the `402`'s 
 naming another owner. The old realm's record is therefore **never renewed**: once it expires the
 relay floors it to Free, and a paid plan stays with the live realm. ⚠ Nothing yet tells the user that
 their devices now sit in two realms, and re-pairing a stranded device drops its queued blocks
-(`SyncScheduler.drainPendingBlocks` retires blocks of a realm the device left).
+(`SyncScheduler.drainPendingBlocks` retires blocks of a realm the device left). §3.6 proposes a fix.
 
 ### 3.5 Cross-device visibility vs. billing actions — the data↔billing firewall (D11)
 
@@ -334,6 +334,191 @@ is the intended shape (it *is* the per-device login, surfaced lazily). This sect
 policy and its rationale; the first implementation **has shipped** (a descriptor-driven
 Services card that names the real plan from the synced entitlement + a `[Sign in to manage]`
 action that re-authenticates the existing account on this device via the email-OTP flow).
+
+### 3.6 A device left in a superseded realm (PROPOSED, not built, 2026-11-22)
+
+> **Design only; nothing is built until the maintainer chooses** (§3.6.8). Code facts re-checked
+> against master on 2026-12-07.
+
+A sign-in from a new realm moves the account's live owner (§3.4). The account's devices in the old
+realm keep their keys and their commerce sessions, and nothing tells the user that their devices now
+form two groups that cannot see each other's data.
+
+#### 3.6.1 What happens today
+
+**The old group does not keep working indefinitely.** A device with a session is minted tokens for
+the *new* realm, and the relay refuses such a token with `403 entitlement_owner_mismatch`
+(`EntitlementEnforcement`). The client holds that token back (`CachingEntitlementTokenProvider`, §3.4),
+so writes ride the device's signed record, but `mintEntitlement` discards a record naming another
+owner, so that record is no longer renewed. After its window (`DEFAULT_ENTITLEMENT_TTL_HOURS`, 7 days by default, tunable via
+`ENTITLEMENT_TTL_HOURS`; `mintEntitlement` renews only past the halfway point, so 3.5 to 7 days remain
+when the account moves) the relay meters the realm at Free, so a realm above the Free quota stops accepting content.
+
+**Re-pairing loses more than the queue.** Measured with a throwaway `TestSystem` run (2026-11-22): a
+device in an old realm, with queued writes, pairs into a second realm.
+
+| Before the re-pair | After it |
+|---|---|
+| New file, queued | Never reaches the old peers. Exists on this device only. |
+| Queued edit to a path the new realm also has | Never reaches the old peers. This device keeps its version, the new realm keeps the other, and sync goes quiet with the two different. |
+| Queued delete | Never reaches the old peers. The new realm's file at that path is untouched, which is correct. |
+| Older file, already synced | Stays on this device, invisible to the new realm. |
+| That file, renamed after the re-pair | Its row appears in the new realm, and **no device there can fetch its bytes**. |
+
+The mechanisms behind the table are unchanged on master. `installReceivedPairingPayload`
+(`PairingKeyInstaller`) discards the superseded realm's owed tombstones (`discardOwedTombstones`) and
+calls `discardSupersededRealm`, and `SyncScheduler.drainPendingBlocks` retires every queued block whose
+`ownerId` is not the device's current owner (once that owner is known: a locked device keeps them).
+
+⚠⚠ So removing that quarantine would not save the writes. A queued block is sealed under the old
+realm's keys and names content in the old realm's keyspace, so it cannot be replayed into the new
+one. `discardSupersededRealm` also clears the old realm's recovery phrase (`RECOVERY_PHRASE`) from the
+device, so the old realm may become unreachable.
+
+#### 3.6.2 Recommendation
+
+**Tell the user, let them choose which group to keep, and never merge realms implicitly.**
+
+1. The device detects the state locally (§3.6.3).
+2. Control shows one persistent notice with two exits (§3.6.4).
+3. *Move this device* delivers its queue to the **old** realm, then leaves cleanly (§3.6.5).
+4. A sign-in that would move the account asks first (§3.6.6).
+
+| Alternative | Why not |
+|---|---|
+| Re-seal queued blocks into the new realm | Their content is in the other keyspace, so peers get rows with no bytes (§3.6.1). A replayed delete could also hit an unrelated file at the same path. |
+| Merge the two realms on re-pair | The outcome users would like best, but it needs a per-service merge rule, a content re-upload, quota handling and path-collision handling. It deserves its own design. |
+| Several live realms per account | Breaks "at most one live `ownerId`" (§3.4) and T-CB-02's check that one subscription funds one realm. |
+| Move devices automatically | Commerce would be choosing a device's realm (§3.6.7). |
+
+#### 3.6.3 Detection
+
+- **Devices with a session** already compute the state. `CachingEntitlementTokenProvider` reads the
+  fetched token's `sub` (`peekEntitlementTokenOwnerId`), and when it names another owner it holds the
+  token back and asks again every 10 minutes (`FOREIGN_OWNER_RECHECK_SEC`). Detection only has to
+  surface that hold. No new request reaches the relay or commerce. A blinded token has no `sub`, which
+  the detector reads as *unknown*, never as *fine*. ⚠ The provider itself treats a missing `sub` as
+  fine and presents the token; the detector must not inherit that reading.
+- ⚠ The signal lags by up to one token lifetime (72 h, `DEFAULT_TOKEN_TTL_HOURS`), because a
+  still-valid cached token is served until 5 minutes before its `exp` and not re-fetched. A change in
+  the synced record's tier forces an earlier fetch. Clearing is quicker: a held device re-asks every 10
+  minutes.
+- **Devices without a session** (most joiners, D11) cannot see `sub`. The detecting device writes a
+  realm-scoped `RealmSetting` (`core-preference-service.md`) holding **only a timestamp**, which syncs
+  to them as an ordinary encrypted block. A session holder that later sees `sub == owner` clears it.
+- ⚠⚠ The setting never carries the other `ownerId`. Peers do not need it, and it would put the A30
+  link into the realm.
+- ⚠ A group in which **no** device has a session learns nothing until someone signs in, where
+  §3.6.6 catches it. Record expiry is not used as a signal, because a lapsed plan looks identical.
+
+#### 3.6.4 What the user sees
+
+A card on Control's Home and in Data, not a modal. It stays until the state is resolved. Home already
+carries standing banners of this kind (`SchemaFenceBanner`, `QuotaSoftLimitBanner`,
+`RecoveryAffordance`), and the card joins them. It is not a notification-center request
+(`NotificationCenterScreen`, `PinnedRequests`), because it describes a standing state rather than one
+event to answer.
+
+> **Your account is now in use on other devices**
+> This device still works, but it no longer syncs with them.
+> **[Move this device]** **[Keep using this group]**
+
+- **Keep using this group** moves the account back here with a fresh email code. No data moves. The
+  other group then shows this same card, so the confirmation says so.
+- **Move this device** runs §3.6.5.
+
+The wording stays neutral because the cause may be a hijacked inbox rather than the user's own
+sign-in (§5.3).
+
+#### 3.6.5 Moving a device
+
+The move composes `ForgetThisDevice`, which already retires the device's row, purges its outbound
+queues, wipes the local store and replaces the device identity, with ordinary SAS-verified pairing. Because `ForgetThisDevice`
+purges the queues, delivery has to finish first.
+
+1. **Deliver.** Push queued blocks, tombstones and content emits to the **old** realm, and wait until
+   they are empty. ⚠ `DrainSync` returns nothing (`DrainSyncImplementation`), so this step needs a
+   count. The parts exist: sync health reports `pendingBlockCount` and `deferredContentCount`
+   (`SyncHealthFigures`), and `pendingTombstoneCount` already backs `ForgetThisDevice`'s retirement
+   wait. If delivery stalls (offline, over quota), stop and name how many writes are waiting.
+   Abandoning them is an explicit choice that states the number.
+2. **Protect the old realm.** If this device holds the recovery phrase, route through the existing
+   reveal. If no other device in the group has been seen recently, warn that the old data becomes
+   unreachable without that phrase, and offer *Keep using this group* instead.
+3. **Forget, then pair.** Pair only once the forget reports the local store dropped. ⚠ It can
+   report the store not dropped, or stop before the identity step when the wipe did not finish
+   (`StoreWipeNotFinished`); then the move stops too. With the store empty when the new realm
+   arrives, none of the §3.6.1 mismatches can occur.
+
+**Result:** queued writes are safe in the old realm, readable from any device left there or with its
+phrase. They are **not** copied into the new realm. Anything kept only in the local store is gone
+from this device.
+
+⚠⚠ Pairing a populated device into a different realm must stop being a silent path. The wizard should
+send it through this flow, since `installReceivedPairingPayload` produces §3.6.1's table for any
+such join, not only for a superseded realm.
+
+#### 3.6.6 Warning at sign-in
+
+**Yes, warn.** `/commerce/account/verify` binds immediately (`completeSignIn` calls `bindOwner`, on the
+store-review path too), so the choice has to come before the bind. Add one optional field,
+`confirmOwnerMove`:
+
+| Value | Account's live owner | Answer |
+|---|---|---|
+| absent (older client) | any | Today's behaviour |
+| `false` | none, or this realm | Bind, as today |
+| `false` | a different realm | Correct code: **no bind, no session**, `409 owner_move_required`. The code stays valid. |
+| `true` | any | Bind |
+
+> **This account is already in use on other devices**
+> If you continue here, those devices stop syncing with this one.
+> **[Pair with them instead]** [Use this device anyway] [Cancel]
+
+- The 409 is reachable only with a correct code, so it is not an enumeration oracle.
+- ⚠ Commerce decodes `VerifyRequest` strictly (Ktor's default `json()`, so an unknown field is a
+  `400 bad_request`). **Commerce must deploy before a client that sends the field.**
+- ⚠ The Stripe webhook also re-binds, from the checkout's `client_reference_id` (or the subscription's
+  `owner_id` metadata) whenever it differs from the live owner. `/commerce/checkout` carries the
+  client's `ownerId` to Stripe, so it needs the same refusal, and paying is never what moves a realm.
+- §5.3 requires an email when a purchase moves. `EmailSender` sends only the sign-in code, the
+  deletion code and the sign-ups-paused notice, so that email is still missing. It belongs here,
+  because it is the only signal a hijack victim gets.
+
+#### 3.6.7 Threat model
+
+- **Relay:** no new route, header or field. The setting is an ordinary ciphertext block (House Rule 1).
+- **A30 / I-CB-1:** commerce stores nothing new, and no realm learns another realm's id.
+- ⚠⚠ **`sub` is a display signal and never a join target.** Commerce takes `ownerId` on the client's
+  word (T-CB-15), so a compromised commerce must not be able to steer a device into a realm. Only SAS
+  pairing moves a device.
+- ⚠ **Existing leak, owed an amendment.** A foreign token presented to the relay shows it that two
+  realms share an account, and the `403 entitlement_owner_mismatch` log line in `EntitlementEnforcement`
+  records both owner prefixes. T-CB-04's "logs the owner id, not the claims" is wrong for this
+  refusal; the threat model now notes it there. Holding the token back on the client already ends it
+  for updated clients; the log line should drop `sub`.
+- Building §3.6.3 and §3.6.6 amends T-CB-04 and adds an entry for the confirmed re-bind (House Rule 2).
+
+#### 3.6.8 Decisions for the maintainer
+
+1. **Approach.** Notice plus two exits, with no merge. *Recommended.* A true merge stays a later design.
+2. **Sign-in default.** Should *Pair with them instead* be the primary action? *Recommended: yes.*
+3. **Moving the last device.** Warn, or refuse? *Recommended: warn*, matching `ForgetThisDevice`,
+   which never blocks the wipe on a failed retirement.
+4. **Devices without a session.** Build the synced marker, or show the card only to session holders?
+   *Recommended: build it*, since most devices have no session. Confirm at build time that a new
+   preference leaves `SchemaShapeBaseline` unchanged.
+5. **The abandoned realm at account closure.** Closure mints only for the **live** owner binding
+   (`retention-quota-model.md`, `account_owner … superseded_at IS NULL`), so deleting an account leaves
+   any superseded realm's ciphertext on the relay, past the 30 days the privacy notice states.
+   *Recommended: decide this separately*, because erasure is irreversible. The per-owner
+   `AccountOwnerWitness` (T-CB-15) may now provide the proof that was missing when reclaiming a
+   superseded owner was ruled out. ⚖️
+6. **The one production account.** Which group should it keep? ⚠ **Until the move flow ships, do not
+   re-pair its devices**, because that discards their queued writes.
+
+**Build order**, each independently shippable: the sign-in confirmation and email (stops new cases),
+then detection and the card, then the move flow.
 
 ---
 
@@ -412,7 +597,7 @@ unchanged, so this is purely a commerce-internal change.
 
 ### 4.4 Control-side: replace the in-process minter
 
-`control-shared/.../data/EntitlementStorageInitialization.kt` currently self-signs with the dev
+`apps/control/control-shared/.../data/EntitlementStorageInitialization.kt` currently self-signs with the dev
 key via `DevSeedEntitlementMintClient`. Behind the existing `PublisherClient` seam, the writer
 fetches the signed entitlement from `:commerce-service` instead; `MockPublisherClient` stays
 gated on `TENSHU_BILLING_MOCK` for dev. (This is Phase 2 of the reconciliation note, pulled in
@@ -481,7 +666,7 @@ fall back to loopback.
 
 | Touch-point | Where | Kind |
 |---|---|---|
-| `RELAY_DOMAIN=relay.tenshu.app` | `sync-relay-server/relay.env.example` + Caddy | deploy config |
+| `RELAY_DOMAIN=relay.tenshu.app` | `servers/sync-relay-server/relay.env.example` + Caddy | deploy config |
 | Desktop default `"https://relay.tenshu.app"` | `control-shared-proxy` desktop `PlatformProxyModule` | **code** |
 | Android default `RelayConfig.RELAY_URL` | `control-shared-proxy` android `PlatformProxyModule` | **code** |
 | Test asserts the literal host | `EpcPairingInviteTest` | **code/test** |
@@ -921,6 +1106,8 @@ binds to is the model this doc fixes (§3.3), so IAP is no longer "unchanged by 
 - **Q6. MoR security & abuse hardening.** *Open — size in Phase 4 (§5.3).* Admin MFA, webhook
   signature verification, rebinding step-up + rate-limit + owner notification, OTP lockout, Stripe
   Radar / chargeback handling. Commerce-plane controls; no data-plane change.
+- **Q7. Devices left in a superseded realm.** *Open, proposed in §3.6; §3.6.8 lists the
+  maintainer's decisions.* Nothing is built.
 
 ---
 
@@ -940,7 +1127,7 @@ Remove the `Lifetime` plan and reshape the catalogue:
 - `storage-service-proxy` `EntitlementProducts` (pkg `org.tenshu.storage.proxy`): add
   `BASIC`/`PREMIUM` product ids + `*_LIMIT_BYTES`; keep `FREE`. (Find the file:
   `grep -rl "object EntitlementProducts" storage-service*/src`.)
-- `control-shared/.../data/` `PublisherAccount`: drop `Plan.Lifetime` and
+- `apps/control/control-shared/.../data/` `PublisherAccount`: drop `Plan.Lifetime` and
   `IdentityMethod.LifetimeStore`. Keep `Rei` (now redeem-only, not a card).
 - Delete/retire the Lifetime screens + nav: `ui/screens/services/LifetimePurchaseScreen.kt`
   + `LifetimePurchaseViewModel`, the `LifetimeStubCard` in `AccountPickerScreen.kt`,
@@ -1409,7 +1596,7 @@ column back.
 ### 9.4e An iOS-only user cannot obtain ANY plan, including Free — OPEN (2026-08-17)
 
 **Observed** while re-establishing an entitlement on a real iPhone: Control-on-iOS shows
-*"No plan"* and offers no way to change it. `control-ios/Sources/ServicesView.swift` is 112 lines
+*"No plan"* and offers no way to change it. `ios/control-ios/Sources/ServicesView.swift` is 112 lines
 and its own header calls it *"the read-only storage/plan status surface"* — no sign-up, no OTP, no
 "Have a code", no checkout. The device can **report** an entitlement and never **obtain** one.
 
@@ -1726,7 +1913,7 @@ from the construction curtain via `lib/alwaysPublicPaths.ts`), `{email}` variant
 
 Decision D13; security posture T-CB-12; operator runbook `how-to/play-console-answers.md` §14.
 
-**Config** (`CommerceConfig`, passed through `commerce-service/docker-compose.yml` and
+**Config** (`CommerceConfig`, passed through `servers/commerce-service/docker-compose.yml` and
 `deploy/scaleway-commerce`):
 
 | Env | Meaning |

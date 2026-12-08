@@ -5,9 +5,11 @@ root="$(git rev-parse --show-toplevel)"
 python3 "$root/scripts/check-pr-refs.py" --staged || exit 1
 
 # Every commit: no test source may gain a wall-clock bound or a real-time sleep, nor leave the global
-# Koin running (~1 s together; docs/testing-flakes.md categories C and B).
+# Koin running, nor assemble an iOS runtime without `TestGraphs.stopAll()` (~1 s together;
+# docs/testing-flakes.md categories C and B).
 python3 "$root/scripts/check-test-wallclock.py" > /dev/null || python3 "$root/scripts/check-test-wallclock.py" || exit 1
 python3 "$root/scripts/check-test-koin.py" > /dev/null || python3 "$root/scripts/check-test-koin.py" || exit 1
+python3 "$root/scripts/check-test-graphs.py" > /dev/null || python3 "$root/scripts/check-test-graphs.py" || exit 1
 
 # The store checks run only when the commit touches store/ — every other commit pays one `git diff --cached`.
 # Keeps binaries and generated screenshots out of git (scripts/check-store-assets.py), and the

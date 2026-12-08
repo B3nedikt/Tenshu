@@ -14,7 +14,7 @@ name: Windows
 # skips them on Windows with a warning — measured locally 2026-11-09, not a failure.
 # ⚠ It needs no Windows SDK: MSIX packaging (`packageMsix`) is not run here.
 #
-# The native tray agent (control-desktop/windows/TrayAgent, desktop-windows-port.md §3.9) is C# and outside
+# The native tray agent (apps/control/control-desktop/windows/TrayAgent, desktop-windows-port.md §3.9) is C# and outside
 # Gradle's test graph, so it gets its own two steps: its unit tests, and a build of the agent itself — the only
 # place anything compiles the WinUI half. ⚠ Neither proves the toasts or the icon; those are device checks
 # (scripts/windows/tray-toast-test.ps1).
@@ -34,7 +34,7 @@ jobs:
     steps:
       # ⚠ Before checkout: the runner's git converts to CRLF (core.autocrlf=true), and several suites compare
       # committed files byte for byte or with `\n` regexes (a signed catalog, the web basemap style,
-      # photos-ios/project.yml) — red here and on any CRLF checkout, green on the LF lanes. The repo's own LF is
+      # ios/photos-ios/project.yml) — red here and on any CRLF checkout, green on the LF lanes. The repo's own LF is
       # what every other lane tests.
       - name: Check out with the repository's line endings
         run: git config --global core.autocrlf false
@@ -78,11 +78,11 @@ jobs:
       # `always()`: a red Gradle step must not hide a red agent, the --continue rule in AGENTS.md.
       - name: Tray agent unit tests
         if: always()
-        run: dotnet test control-desktop/windows/TrayAgent.Tests/TrayAgent.Tests.csproj -nologo
+        run: dotnet test apps/control/control-desktop/windows/TrayAgent.Tests/TrayAgent.Tests.csproj -nologo
 
       - name: Tray agent build
         if: always()
-        run: dotnet build control-desktop/windows/TrayAgent/TrayAgent.csproj -c Release -nologo
+        run: dotnet build apps/control/control-desktop/windows/TrayAgent/TrayAgent.csproj -c Release -nologo
 
       - name: Upload Test Report
         if: failure()

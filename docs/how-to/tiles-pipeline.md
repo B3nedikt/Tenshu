@@ -49,7 +49,7 @@ Neither procedure signs on the machine that uploads. See [Secrets](#secrets-what
 > ⚠️ **Do NOT check in `.pmtiles` outputs.** The planet + per-region extracts are large binaries
 > built out-of-band and published to R2 — `deploy/tiles/.gitignore` keeps `build/`, `*.pmtiles`,
 > and the generated `catalog.json[.sig]` out of the tree. The only PMTiles binary in-tree is the
-> ~1.3 MB bundled Firenze demo in `ui-map/src/androidMain/assets/` (the dev/fallback extract).
+> ~1.3 MB bundled Firenze demo in `ui/ui-map/src/androidMain/assets/` (the dev/fallback extract).
 
 ## Prerequisites
 
@@ -497,7 +497,7 @@ bucket's custom domain.
   split**).
 - Serving infra: [`deploy/tiles/README.md`](../../deploy/tiles/README.md).
 - The `:ui-map` client terminus + region picker (Phase 2): `maps-region-delivery.md` §3 D5 +
-  [`ui-map/ui-map-agent.md`](../../ui-map/ui-map-agent.md).
+  [`ui/ui-map/ui-map-agent.md`](../../ui/ui-map/ui-map-agent.md).
 
 
 ## Publishing without the bundles (overlay-only, or a re-signed catalog)

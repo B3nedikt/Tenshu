@@ -50,7 +50,7 @@ All in `org.tenshu.core.common.epc` (`:core-common`) unless noted:
   `:sync-service-proxy` so the umbrella can export it without the proxy's master-key/op-impl code (HR#1).
   Engine injected; iOS uses `ktor-client-darwin`. `EpcRendezvousAcceptor` stays proxy-side. JVM E2E test
   still green; `drive-ios` smoke proves the Darwin engine links+runs. No threat-model change.
-- **Phase 6a app-module half (shipped 2026-06-19):** the **first iOS app** (`drive-ios/`) — at this
+- **Phase 6a app-module half (shipped 2026-06-19):** the **first iOS app** (`ios/drive-ios/`) — at this
   phase a SwiftUI crypto *smoke harness*, not the Drive client proper. Links the umbrella
   `TenshuSdk.xcframework` and runs Ed25519/X25519/XChaCha20-Poly1305/Argon2id against the
   `LibsodiumCryptoBackendsTest` vectors *inside a real app binary*, through the production
@@ -63,10 +63,10 @@ All in `org.tenshu.core.common.epc` (`:core-common`) unless noted:
   threat-model change. See proposal "Phase 6a — as-built (app-module half)".
 - **Phase 6a crypto half:** the shared iOS crypto foundation. `CryptoBackendsModule.ios.kt`'s throwing
   stubs replaced by `Libsodium{Ed25519,X25519,Aead,Kdf}Backend`, libsodium-backed via the repo's
-  first cinterop (`core-common/src/nativeInterop/cinterop/libsodium.def`). The static lib is built
+  first cinterop (`platform/core-common/src/nativeInterop/cinterop/libsodium.def`). The static lib is built
   per-target from pinned + checksummed source by `scripts/build-libsodium-apple.sh` (no binaries in
   git), wired by `buildLibsodium<Target>` → `cinteropLibsodium<Target>` in
-  `core-common/build.gradle.kts`. All four backends are byte-for-byte interoperable with the JVM
+  `platform/core-common/build.gradle.kts`. All four backends are byte-for-byte interoperable with the JVM
   (BouncyCastle) / JS (@noble) backends (Argon2id binds the phc `argon2id_hash_raw`, not the
   salt-locked `crypto_pwhash`, so the 22-byte production salt works). `ktor-client-darwin` added to
   the catalog (consumed in 6b). Proven by `LibsodiumCryptoBackendsTest` (iosTest gate, 14 tests) +
@@ -103,12 +103,12 @@ flow; Phase 6 makes it real on a device.**
 The proposal lists Phase 6 as "Control-on-iOS." In practice it splits into a build-up:
 
 1. **6a — real K/N crypto + darwin engine.** ✅ **Crypto half SHIPPED (this PR).** The throwing iOS
-   crypto stubs (`core-common/src/iosMain/.../security/CryptoBackendsModule.ios.kt`) are replaced by
+   crypto stubs (`platform/core-common/src/iosMain/.../security/CryptoBackendsModule.ios.kt`) are replaced by
    libsodium-backed `Ed25519`/`X25519`/`XChaCha20-Poly1305`/`Argon2id` `actual`s — **not** CryptoKit
    (Swift-only, unreachable from K/N interop), but libsodium via the repo's first cinterop, built
    from pinned source by `scripts/build-libsodium-apple.sh`, byte-compatible with the JVM/JS
    backends and proven on the `iosSimulatorArm64` gate + in the umbrella XCFramework. `ktor-client-darwin`
-   is in the version catalog. ✅ **The app-module half SHIPPED 2026-06-19:** `drive-ios/` — the first
+   is in the version catalog. ✅ **The app-module half SHIPPED 2026-06-19:** `ios/drive-ios/` — the first
    iOS app, a SwiftUI crypto *smoke harness* (not the Drive client proper) consuming
    `TenshuSdk.xcframework` via an XcodeGen project, simulator-verified (all crypto checks pass in a
    real app binary). It is an Xcode consumer, **not** a Gradle module — `settings.gradle.kts` is
@@ -186,7 +186,7 @@ needs the live relay belongs in `:system-test-utils` (JVM 21), as the Phase-3b t
 > `docs/proposals/ios-proxy-architecture.md` (Appendix — the Phase-1→4a as-built sections + the
 > "Later phases" Phase 5/6 bullets), the EPC code in `:core-common` `org.tenshu.core.common.epc`,
 > the rendezvous client/acceptor in `:sync-service-proxy` `org.tenshu.sync.proxy.epc`, the iOS
-> crypto stubs in `core-common/src/iosMain/.../security/CryptoBackendsModule.ios.kt`, and House
+> crypto stubs in `platform/core-common/src/iosMain/.../security/CryptoBackendsModule.ios.kt`, and House
 > Rules #1–#7 in `AGENTS.md`.
 >
 > **Before writing code, confirm scope with me** — Phase 6 is large and Apple-gated, so propose the

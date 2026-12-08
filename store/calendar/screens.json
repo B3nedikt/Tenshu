@@ -6,7 +6,7 @@
     "light"
   ],
   "uiTests": [
-    "calendar-ios/Screenshots/CalendarScreenshots.swift"
+    "ios/calendar-ios/Screenshots/CalendarScreenshots.swift"
   ],
   "captured": {
     "01-month": {

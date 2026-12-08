@@ -27,7 +27,7 @@ and a user who actually gets value from it. All four were verified against the t
 
 | # | Finding | Evidence |
 |---|---|---|
-| B-i | **Import is desktop-only.** `FileTimelineImporter` has exactly **one** production caller. A user whose export is on their phone cannot import at all. | `timeline-desktop/.../Main.kt:188` is the only non-test reference |
+| B-i | **Import is desktop-only.** `FileTimelineImporter` has exactly **one** production caller. A user whose export is on their phone cannot import at all. | `apps/timeline/timeline-desktop/.../Main.kt:188` is the only non-test reference |
 | B-ii | **One file per dialog.** `importFiles` takes a list; the only UI that calls it opens `FileDialog.LOAD` and reads `dialog.file` — a single name. A legacy Takeout is one JSON *per month*, so a decade of history is ~120 dialogs. | `Main.kt` `pickAndImport` |
 | B-iii | **No zip support anywhere in the product.** `timeline-ingestion.md` §8 deferred it "until demand shows". The demand is the shape of the export itself. | `TimelineImportFile` KDoc; no `ZipInputStream` outside `:vector-tile`'s pmtiles reader |
 | B-iv | **The Timeline app has no empty state.** A user with no data sees a blank `LazyColumn` — no explanation, and no route to the importer that exists on another platform. | `TimelineHomeScreen.kt` — `isEmpty` appears once, for bound trips |
@@ -65,7 +65,7 @@ Asking the user to unzip and multi-select is asking them to do the import by han
 **Shape:** a pure central-directory + local-header walk in `commonMain`, with the raw-deflate call
 **injected** rather than `expect`/`actual`. That is the precedent this codebase already set for
 compression (`TileDecompressor` in `:map-region-service-proxy`, with `java.util.zip` halves in
-`control-shared-proxy/{androidMain,desktopMain}`), and the reason given there holds here: a JS
+`apps/control/control-shared-proxy/{androidMain,desktopMain}`), and the reason given there holds here: a JS
 actual is awkward, and an injected lambda keeps the parsing module dependency-free and testable.
 
 ⚠ **Streaming, not `ByteArray`.** Today every seam is bytes-in-memory (`TimelineImportFile(name,
@@ -318,6 +318,8 @@ and choosing the files by hand.
 
 - `zip/ZipArchive` — a **generic** ZIP reader (central directory, STORED + DEFLATE, zip64).
   Nothing about it is Takeout-specific; it moves out the day a second consumer wants it.
+  ✅ **Moved 2026-12-07** to `:zip-archive` (package `org.tenshu.zip`) when Office documents became
+  the second (`drive-content-search.md` CS4-D2); `asTakeoutArchive` stayed here as an extension.
 - `TakeoutRouter` — which entry is a timeline export, which is a photo, which is a photo's sidecar.
 
 ⚠ The inflate is **injected**, not `expect`/`actual` (TB-D1) — the `TileDecompressor` precedent.

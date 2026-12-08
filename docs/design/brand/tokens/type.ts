@@ -6,7 +6,7 @@
 //
 // Codify into:
 //   - web/apex/src/index.css         (CSS custom properties)
-//   - ui-core/.../theme/Typography.kt (Compose TextStyle)
+//   - ui/ui-core/.../theme/Typography.kt (Compose TextStyle)
 
 export const families = {
   web: {

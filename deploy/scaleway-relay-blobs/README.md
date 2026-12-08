@@ -17,7 +17,7 @@ storage it is a bill.** The 2026-08-14 incident had the relay answering 500 to e
 serving reads and reporting `200` on `GET /` — same underlying gap, hugely different blast radius.
 Until CR-2 B6 almost nothing reclaimed content (`retention-quota-model.md` P3 was built but off, both
 flags, until 2026-10-24), so the volume only grew. ⚠ Since B6 the relay's content sweep runs **`armed`** by default
-(`CONTENT_SWEEP_MODE` in `sync-relay-server/docker-compose.yml`, `content-plane-cr2-b5-spec.md`) and is
+(`CONTENT_SWEEP_MODE` in `servers/sync-relay-server/docker-compose.yml`, `content-plane-cr2-b5-spec.md`) and is
 the only thing that frees content; a relay deployed `off` or `dry_run` frees nothing and grows again.
 
 ## ⚠ Placement: keep the bucket where the relay is

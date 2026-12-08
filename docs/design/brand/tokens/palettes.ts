@@ -7,7 +7,7 @@
 // Each palette declares the same role contract for both light and dark.
 // Codify these into:
 //   - web/apex/src/index.css            (CSS custom properties)
-//   - ui-core/.../theme/Palettes.kt     (Compose ColorScheme)
+//   - ui/ui-core/.../theme/Palettes.kt     (Compose ColorScheme)
 //
 // Never edit generated values directly; regenerate from this file.
 //

@@ -163,7 +163,7 @@ internal fun calendarFailure(key: ErrorCopyKey, message: String? = null): dynami
 /**
  * ⚠⚠ **The IANA database, bundled.** kotlinx-datetime delegates to js-joda on Kotlin/JS, and
  * `@js-joda/core` alone knows UTC and fixed offsets: without this `TimeZone.of("Europe/Berlin")`
- * throws, so every zoned event's instant would be `null` (`app-notify/build.gradle.kts` records the
+ * throws, so every zoned event's instant would be `null` (`libs/app-notify/build.gradle.kts` records the
  * same finding for its tests). ⚠ A bare `external object` emits no import; the property is what
  * pulls the module in, and [zoneOrNull] reads it so production DCE cannot drop it. Do not "clean
  * up" either.

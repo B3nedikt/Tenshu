@@ -8,7 +8,7 @@
 
 ## Context
 
-`core-common/.../proxy/ExecutionContext.kt` was 813 lines, 19 public methods, 9
+`platform/core-common/.../proxy/ExecutionContext.kt` was 813 lines, 19 public methods, 9
 constructor params, and at least 8 distinct responsibilities living in one class:
 
 | Cluster | Responsibility | Lines (~) |
@@ -62,7 +62,7 @@ serializer cleanup to a follow-up. Land in five small phases, each
 behaviour-preserving by construction.
 
 Architectural details + the collaborator wiring shape live in
-[`core-proxy/proxy-agent.md`](../../core-proxy/proxy-agent.md) §2
+[`platform/core-proxy/proxy-agent.md`](../../platform/core-proxy/proxy-agent.md) §2
 "`ExecutionContext` and its collaborators".
 
 Six anchor decisions:
@@ -214,7 +214,7 @@ Re-open when one of these is true:
 
 ## References
 
-- `core-proxy/proxy-agent.md` §2 "`ExecutionContext` and its collaborators" — the
+- `platform/core-proxy/proxy-agent.md` §2 "`ExecutionContext` and its collaborators" — the
   collaborator wiring shape. The `TContext` rule stays in `docs/agent.md` §2
   ("`TContext`'s two jobs").
 - `:core-common/.../proxy/ExecutionContext.kt` — the post-decomposition

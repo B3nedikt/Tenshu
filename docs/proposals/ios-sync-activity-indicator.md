@@ -39,7 +39,7 @@ references are collected in §9.
   *"No banner means nothing is happening"*; metadata chatter is invisible. §14.2: an iOS "N of M"
   comes from `SyncedFolderController.state`, never from the proxy's pass total.
 - **iOS has two problem bars and no activity signal.** `ControlNotConnectedBanner` and the
-  `ControlSetUpGate` wall live in `ios-onboarding/`; `RealmStorageBanner` lives in `ios-storage/`
+  `ControlSetUpGate` wall live in `ios/ios-onboarding/`; `RealmStorageBanner` lives in `ios/ios-storage/`
   and is mounted above the shell [C5]. The only progress text on iOS is Drive's Settings footer
   [C6]. Control-iOS's `SyncDashboardView` is a device list. Nothing in `tenshu-sdk-ios` reads the
   three relations (grep, 2026-10-05).
@@ -280,8 +280,8 @@ is the signal for that. If the device pass shows the gap is long, change the pla
 ## 4. The surface
 
 **A small capsule, overlaid, bottom-centre above the tab bar:** an icon and one line, *"Syncing…"*
-or *"Uploading 124 of 310"*. One shared view, `SyncActivityCapsule`, in `ios-storage/` beside
-`RealmStorageBanner` (not `ios-onboarding/`, whose README scopes it to forward-to-Control).
+or *"Uploading 124 of 310"*. One shared view, `SyncActivityCapsule`, in `ios/ios-storage/` beside
+`RealmStorageBanner` (not `ios/ios-onboarding/`, whose README scopes it to forward-to-Control).
 
 - **Not a strip in the root `VStack`:** it would shift the whole feed each time activity starts or
   ends. **Not a toolbar item:** every tab owns its `NavigationStack`, so "the same in every app"
@@ -429,31 +429,31 @@ no harness; the JVM tests carry the flag, the scripted sequence the view, the de
 
 | | Where |
 |---|---|
-| C1 | `drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/domain/SyncBanner.kt:319-485` |
-| C2 | `drive-shared-ui/src/commonMain/kotlin/app/tenshu/drive/ui/common/SyncStatusBanner.kt:144-152` |
-| C3 | `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProxyInitialization.kt:640-649` |
-| C4 | `sync-service-client/src/commonMain/kotlin/org/tenshu/sync/client/SyncServiceExtensions.kt:26`, `:70`, `:80` |
-| C5 | `photos-ios/Sources/PhotosIosApp.swift:352`; `drive-ios/Sources/PairedAppView.swift:30` |
+| C1 | `apps/drive/drive-shared-logic/src/commonMain/kotlin/app/tenshu/drive/domain/SyncBanner.kt:319-485` |
+| C2 | `apps/drive/drive-shared-ui/src/commonMain/kotlin/app/tenshu/drive/ui/common/SyncStatusBanner.kt:144-152` |
+| C3 | `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProxyInitialization.kt:640-649` |
+| C4 | `services/sync/sync-service-client/src/commonMain/kotlin/org/tenshu/sync/client/SyncServiceExtensions.kt:26`, `:70`, `:80` |
+| C5 | `ios/photos-ios/Sources/PhotosIosApp.swift:352`; `ios/drive-ios/Sources/PairedAppView.swift:30` |
 | C6 | `tenshu-sdk-ios/src/iosMain/kotlin/org/tenshu/sdk/ios/DriveBackupSurface.kt:149`, `:176` |
-| C7 | `tenshu-sdk-ios/.../FirstPartyLocalRuntime.kt:140-162`; `control-shared-proxy/src/iosMain/kotlin/app/tenshu/control/di/PlatformProxyModule.kt:766` |
-| C8 | `sync-service-proxy/.../SyncHealthHolder.kt:206`, `:232` |
-| C9 | `app-ingest/src/commonMain/kotlin/app/tenshu/ingest/backup/SyncedFolderController.kt:136` |
-| C10 | `sync-service-proxy/.../SyncScheduler.kt`: tick `:868-965`, bootstrap `:933`, `finally` `:959-964`, disabled branch `:886-896`, pull and verdict `:1202-1215`, backfill `:2101-2229`, stop `:2606`. **Apply sites (raise rule 3), as of 2026-10-05:** merged log `:2523-2524`, backfill `:2265-2266`, block lane `pullChanges` `:2403`, tombstone lane `pullTombstones` `:2553`, shared realms `:1837`. **Backlog reports (settle rule):** merged `hasMore` `:2308`, two-lane `truncated` `:2351`, backfill `:2218-2229`, shared full page `:1846`, shared pull called at `:1254`. Failed page `:2488-2514`; two-lane fallback `:2295-2352` |
-| C11 | `tenshu-sdk-ios/.../PhotosSurface.kt:210`; `photos-ios/Sources/PhotoTileView.swift:106` |
+| C7 | `tenshu-sdk-ios/.../FirstPartyLocalRuntime.kt:140-162`; `apps/control/control-shared-proxy/src/iosMain/kotlin/app/tenshu/control/di/PlatformProxyModule.kt:766` |
+| C8 | `services/sync/sync-service-proxy/.../SyncHealthHolder.kt:206`, `:232` |
+| C9 | `libs/app-ingest/src/commonMain/kotlin/app/tenshu/ingest/backup/SyncedFolderController.kt:136` |
+| C10 | `services/sync/sync-service-proxy/.../SyncScheduler.kt`: tick `:868-965`, bootstrap `:933`, `finally` `:959-964`, disabled branch `:886-896`, pull and verdict `:1202-1215`, backfill `:2101-2229`, stop `:2606`. **Apply sites (raise rule 3), as of 2026-10-05:** merged log `:2523-2524`, backfill `:2265-2266`, block lane `pullChanges` `:2403`, tombstone lane `pullTombstones` `:2553`, shared realms `:1837`. **Backlog reports (settle rule):** merged `hasMore` `:2308`, two-lane `truncated` `:2351`, backfill `:2218-2229`, shared full page `:1846`, shared pull called at `:1254`. Failed page `:2488-2514`; two-lane fallback `:2295-2352` |
+| C11 | `tenshu-sdk-ios/.../PhotosSurface.kt:210`; `ios/photos-ios/Sources/PhotoTileView.swift:106` |
 | C12 | `tenshu-sdk-ios/.../PhotosLocalRuntime.kt:31-33`; `photos-ios.md` PIO-D5 |
 | C13 | `tenshu-sdk-ios/.../BackgroundUploadManager.kt:45-46`; `:65` (hand-off), `:79-95` (`onCompleted`: only 401/403 re-enqueues) |
-| C14 | `sync-service-proxy/.../SliceSnapshotReader.kt:34`, `:59-66` (latch and guard), `:92-102` (the GET); `file-service-proxy/.../FileSliceSnapshotProducer.kt:104-111` (the constant seed) |
-| C15 | `sync-service-proxy/.../SyncScheduler.kt:2092-2104` (the cursor's three states) |
-| C16 | `control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt:241-244` |
-| C17 | `sync-service-proxy/.../ContentTransferInitialization.kt:95-135`; `sync-service/.../ContentUploadProgress.kt` |
-| C18 | `core-common/src/commonMain/kotlin/org/tenshu/core/common/schema/migration/SchemaShapeBaseline.kt:148`; `system-test-utils/src/test/kotlin/org/tenshu/systemtest/SchemaShapeBaselineEnforcementTest.kt` |
-| C19 | `photos-ios/Sources/LibraryScreen.swift:141` |
-| C20 | `calendar-ios/Sources/CalendarIosApp.swift:92`, `:147` |
-| C22 | `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/ObjectStore.kt:180-195` (the cursor row, default `0`), `:386-390` (sentinels owe no bump); `sync-service-proxy/.../SyncScheduler.kt:2295-2308` |
-| C23 | `tenshu-sdk-ios/.../FirstPartyLocalRuntime.kt:112`; `control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt:766-774` |
-| C24 | `tenshu-sdk-ios/.../ControlSurface.kt:274-288`; `control-ios/Sources/ControlIosApp.swift:64-67`, `:106` |
-| C25 | `home-ios/Sources/HomeIosApp.swift:95-104`; `mia-ios/Sources/MiaIosApp.swift:96-105`; `control-ios/Sources/ControlIosApp.swift:1050-1052` |
-| C21 | `sync-service-proxy/src/commonTest/kotlin/org/tenshu/sync/proxy/`; `tenshu-sdk-ios/src/iosTest/kotlin/org/tenshu/sdk/ios/PhotosLocalRuntimeTest.kt`; `photos-ios/Sources/PhotosIosApp.swift:48-69`; `tenshu-sdk-ios/.../DevRelayOverride.kt:10-21` |
+| C14 | `services/sync/sync-service-proxy/.../SliceSnapshotReader.kt:34`, `:59-66` (latch and guard), `:92-102` (the GET); `services/file/file-service-proxy/.../FileSliceSnapshotProducer.kt:104-111` (the constant seed) |
+| C15 | `services/sync/sync-service-proxy/.../SyncScheduler.kt:2092-2104` (the cursor's three states) |
+| C16 | `apps/control/control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt:241-244` |
+| C17 | `services/sync/sync-service-proxy/.../ContentTransferInitialization.kt:95-135`; `services/sync/sync-service/.../ContentUploadProgress.kt` |
+| C18 | `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/schema/migration/SchemaShapeBaseline.kt:148`; `tooling/system-test-utils/src/test/kotlin/org/tenshu/systemtest/SchemaShapeBaselineEnforcementTest.kt` |
+| C19 | `ios/photos-ios/Sources/LibraryScreen.swift:141` |
+| C20 | `ios/calendar-ios/Sources/CalendarIosApp.swift:92`, `:147` |
+| C22 | `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/ObjectStore.kt:180-195` (the cursor row, default `0`), `:386-390` (sentinels owe no bump); `services/sync/sync-service-proxy/.../SyncScheduler.kt:2295-2308` |
+| C23 | `tenshu-sdk-ios/.../FirstPartyLocalRuntime.kt:112`; `apps/control/control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt:766-774` |
+| C24 | `tenshu-sdk-ios/.../ControlSurface.kt:274-288`; `ios/control-ios/Sources/ControlIosApp.swift:64-67`, `:106` |
+| C25 | `ios/home-ios/Sources/HomeIosApp.swift:95-104`; `ios/mia-ios/Sources/MiaIosApp.swift:96-105`; `ios/control-ios/Sources/ControlIosApp.swift:1050-1052` |
+| C21 | `services/sync/sync-service-proxy/src/commonTest/kotlin/org/tenshu/sync/proxy/`; `tenshu-sdk-ios/src/iosTest/kotlin/org/tenshu/sdk/ios/PhotosLocalRuntimeTest.kt`; `ios/photos-ios/Sources/PhotosIosApp.swift:48-69`; `tenshu-sdk-ios/.../DevRelayOverride.kt:10-21` |
 
 ## 6a. P2 and P3 — the design pass (2026-10-06)
 
@@ -555,14 +555,14 @@ each step, and the other apps get a scripted launch and a screenshot.
 
 | Piece | Where |
 |---|---|
-| The signal and its one writer | `sync-service-proxy/.../SyncCatchUp.kt` (`SyncCatchUp`, `initSyncCatchUp`) |
+| The signal and its one writer | `services/sync/sync-service-proxy/.../SyncCatchUp.kt` (`SyncCatchUp`, `initSyncCatchUp`) |
 | Raise and settle | `SyncScheduler`: `applyPage` (rule 3, the one helper every apply loop goes through), `raiseBeforePull` (rule 2), `raiseBeforeBootstrap` (rule 1), `tickBacklog` (the verdict), the bracket in `tickOnce`, `stop()` |
 | The first-pull marker | `ObjectStore.loadFirstPullMarker` / `FIRST_PULL_HASH`; `SyncManager.firstPullMarker` |
 | "The relay answered" | `SyncLogOutcome.answered`, `PullOutcome.answered`, `ForwardPull` |
 | The row | `SyncCatchUpStatus`, `SyncService.Relations.CATCH_UP`, `SyncService.catchUp(hostAppId)` |
-| Evaluator, debounce | `sync-service-common/.../SyncActivity.kt` (`evaluateSyncActivity`, `SyncActivityTiming`, `debounceSyncActivity`) |
+| Evaluator, debounce | `services/sync/sync-service-common/.../SyncActivity.kt` (`evaluateSyncActivity`, `SyncActivityTiming`, `debounceSyncActivity`) |
 | Surface | `tenshu-sdk-ios/.../SyncActivitySurface.kt`, installed in `FirstPartyLocalRuntime.assembleBase` |
-| Capsule, mount | `ios-storage/Sources/SyncActivityCapsule.swift`; mounted in `photos-ios/Sources/LibraryScreen.swift` only |
+| Capsule, mount | `ios/ios-storage/Sources/SyncActivityCapsule.swift`; mounted in `ios/photos-ios/Sources/LibraryScreen.swift` only |
 
 ⚠ §9's `SyncScheduler.kt` line numbers were read before P1 and no longer land; the names above do.
 
@@ -703,15 +703,15 @@ tick, and "Syncing…" for as long as each request takes to time out. That is th
 
 | Piece | Where |
 |---|---|
-| Transfers in flight | `sync-service-common/.../InFlightTransfers.kt`; `BackgroundUploadManager.inFlight`, `handOff`, `seedInFlight` |
-| The session's live tasks | `BackgroundUploadBridge.liveTaskRefs`; `drive-ios/Sources/BackgroundUpload.swift` (`getAllTasks`, running and suspended) |
+| Transfers in flight | `services/sync/sync-service-common/.../InFlightTransfers.kt`; `BackgroundUploadManager.inFlight`, `handOff`, `seedInFlight` |
+| The session's live tasks | `BackgroundUploadBridge.liveTaskRefs`; `ios/drive-ios/Sources/BackgroundUpload.swift` (`getAllTasks`, running and suspended) |
 | The run's count | `DriveBackupSurface.observeUploadRun()`, `fileInHand` (shared with the Settings footer) |
 | The upload input | `UploadInput` and `evaluateSyncActivity(catchingUp, upload)` in `SyncActivity.kt`; `SyncActivitySurface.installUploads`, called from `DriveLocalRuntime.installLocked` |
-| One observation, many slots | `SyncActivityCapsuleSlot`, `.syncActivityObservation(model)`, and `.syncActivityCapsule(...)` built from both, in `ios-storage/Sources/SyncActivityCapsule.swift` |
+| One observation, many slots | `SyncActivityCapsuleSlot`, `.syncActivityObservation(model)`, and `.syncActivityCapsule(...)` built from both, in `ios/ios-storage/Sources/SyncActivityCapsule.swift` |
 | The shell's slot | `AdaptiveAppShell(destinationOverlay:)` |
 | Control's surface | `ControlSurface.installRealRuntime`, keyed by `RuntimeIdentity.CONTROL_APP_ID` |
 | The storage banner's observation | `RealmStorageObservation`, `RealmStorageModel.observe()` in `RealmStorageBanner.swift` |
-| The scripted input | `SyncActivitySurface.harnessSetUpload`; `ios-storage/Sources/SyncActivityScript.swift` (`-syncCapsuleScript`) |
+| The scripted input | `SyncActivitySurface.harnessSetUpload`; `ios/ios-storage/Sources/SyncActivityScript.swift` (`-syncCapsuleScript`) |
 
 No relation, composite or op was added, so no version moved and no baseline changed.
 
@@ -746,7 +746,7 @@ No relation, composite or op was added, so no version moved and no baseline chan
 | Evaluator | `SyncActivityTest`: the upload input alone and with a pull, the tail, precedence both ways, a run then its tail then a pull as one appearance with no `Idle`, a pull ending mid-upload changing nothing, the gap between a run's last file and its first counted transfer |
 | The count | `InFlightTransfersTest`: hand-off, completion, a completion for a ref not held, one ref twice, seeding, a completion while the list is outstanding, a hand-off while it is outstanding |
 | The manager | `BackgroundUploadManagerTest` (`iosSimulatorArm64Test`): in flight until a 2xx; a network error and a 500 end it while the ref stays journalled; a 401 re-enqueue counts again; a stray completion is ignored; the first resume seeds once and before re-enqueueing; a transfer that completes while the session is being asked is not seeded; no bridge, nothing in flight |
-| Drive on a simulator | `drive-ios/UITests/SyncCapsuleUITests`: the script's run, tail, hand-over and end, read as the line the slot drew at each step; the capsule above the tab bar in Files and, without a new wait, in Shared; a discarded storage banner returns the collector count to where it was |
+| Drive on a simulator | `ios/drive-ios/UITests/SyncCapsuleUITests`: the script's run, tail, hand-over and end, read as the line the slot drew at each step; the capsule above the tab bar in Files and, without a new wait, in Shared; a discarded storage banner returns the collector count to where it was |
 | The other hosts | a scripted launch and a screenshot each (below) |
 
 The leak test was run against the old shape (the observation started in an unstructured `Task`):
@@ -904,8 +904,8 @@ listener (`onAStoreThatDoesNotHearASibling_theReReadKeepsItsPullLit_andSeesItEnd
 
 | Piece | Where |
 |---|---|
-| The row and its relation | `sync-service/.../SyncCatchUpHeartbeat.kt`; `SyncService.syncCatchUpHeartbeats`, `Relations.CATCH_UP_HEARTBEAT`; Dto, Ro and id provider in `:sync-service-common`, registered in `syncServiceCommonModule` |
-| Timing, the clock, the liveness rule | `sync-service-common/.../CatchUpHeartbeat.kt` (`CatchUpHeartbeatTiming`, `wallClockMillis`, `CatchUpBeat`, `catchUpHeartbeatLiveness`) |
+| The row and its relation | `services/sync/sync-service/.../SyncCatchUpHeartbeat.kt`; `SyncService.syncCatchUpHeartbeats`, `Relations.CATCH_UP_HEARTBEAT`; Dto, Ro and id provider in `:sync-service-common`, registered in `syncServiceCommonModule` |
+| Timing, the clock, the liveness rule | `services/sync/sync-service-common/.../CatchUpHeartbeat.kt` (`CatchUpHeartbeatTiming`, `wallClockMillis`, `CatchUpBeat`, `catchUpHeartbeatLiveness`) |
 | The writer | `SyncCatchUp` (`Heartbeat`, `syncHeartbeat`, `beat`, the loop in `publishIn`); `initSyncCatchUp(…, nowMillis, timing)` |
 | The reader | `SyncService.anyCatchUpHeartbeat`, `SyncService.catchUpOnThisStore` in `SyncServiceExtensions.kt`; `SyncActivitySurface.observeActivity` reads the latter |
 | The rehydrate fix (§12.5) | `FileObjectStore.rehydrateFromDisk`: every new row indexed before any listener runs. ⚠ *Deleted with the file store, 2026-11-05* |
@@ -1063,7 +1063,7 @@ catalog, so a German Drive showed "Uploading 27 of 40". The fix is the sync stri
   `uploading_count`, `uploading`), the counts for `uploading_count`, and the English line and
   label. ⚠⚠ The **decision** (what shows, when, with which count) stays in Kotlin; Swift only
   translates by key.
-- `SyncActivityWords` (`ios-storage/Sources/SyncActivityCapsule.swift`) words each key with
+- `SyncActivityWords` (`ios/ios-storage/Sources/SyncActivityCapsule.swift`) words each key with
   `String(localized:)` and falls back to Kotlin's English for a key it does not know, so a new
   Kotlin state is never blank on an older table.
 - ⚠ `ios-storage` compiles into all ten apps, so each `*-ios/Resources/Localizable.xcstrings`

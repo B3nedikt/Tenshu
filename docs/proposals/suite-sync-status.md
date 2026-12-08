@@ -1,9 +1,12 @@
 # Suite sync status — every app says when sync is broken, and when data is still arriving
 
-**Status:** v0.6 — **SS-1, SS-1b, SS-2 and SS-3 built (2026-11-12, §10–§13); SS-4 designed in §14
-(2026-11-12), not built — ⚠ it is a thumbnail backfill first and a counter second.** Opened
+**Status:** v0.8 — **SS-1, SS-1b, SS-2 and SS-3 built (2026-11-12, §10–§13); SS-4 designed in §14
+(revised 2026-11-12 after a look at what competitors show; §14.5 decided 2026-12-07); SS-4b/SS-4c
+shipped on Android and desktop (2026-12-07, §15) with ⚠ PROVISIONAL budgets — SS-4a's measurements
+and iOS SS-4b/SS-4c still owed — ⚠ a thumbnail backfill, with
+its progress as a status line in Photos' settings, never an overlay on the grid.** Opened
 2026-11-12 from a maintainer request after a real phone sat out of sync with nothing on screen
-saying so (§1). Decisions SS-D1…SS-D8 (§7).
+saying so (§1). Decisions SS-D1…SS-D8 (§7), SS-D9…SS-D12 (§14.5).
 
 **Owner:** Benedikt
 
@@ -51,7 +54,7 @@ when the actual data we want in a specific app is needed."*
 
 | What the user is told | iOS | Android / desktop | Engine | Copy |
 |---|---|---|---|---|
-| Control missing, out of date, fenced or not set up (banner or wall) | all apps | walls in all nine Compose apps; the **banner** in seven — Home and Mia mount only the walls (`home-shared-ui/.../App.kt`, `mia-shared-ui/.../App.kt`) | `:app-reachability` (`ControlReachability`, `UnreachableReason`) | per app, `*_control_unreachable` in six apps |
+| Control missing, out of date, fenced or not set up (banner or wall) | all apps | walls in all nine Compose apps; the **banner** in seven — Home and Mia mount only the walls (`apps/home/home-shared-ui/.../App.kt`, `apps/mia/mia-shared-ui/.../App.kt`) | `:app-reachability` (`ControlReachability`, `UnreachableReason`) | per app, `*_control_unreachable` in six apps |
 | Storage full / no plan | all apps | all apps | `RealmStorageState` (`:storage-service-common`) + `RealmStorageBanner` (`:ui-core`) | per app |
 | Pull in progress ("Syncing…") | **all apps** (Control installs it itself; Mia hides it on Chat) | **none** | `evaluateSyncActivity` (`:sync-service-common`) + `SyncCatchUpStatus` / heartbeat rows | iOS `SyncActivitySurface` |
 | Uploading N of M | Drive | Drive (as `SyncBannerState.Syncing`) | Drive's `SyncBanner.evaluate` | Drive |
@@ -68,7 +71,7 @@ What each signal costs to read from an app other than Drive, today:
 - **`SyncCatchUpStatus`** (`catchUp(hostAppId)`): written by every runtime's `initSyncCatchUp`,
   keyed by host app id, **including Android and desktop Control** (common code). Nothing on those
   platforms reads it. ⚠ The **heartbeat** that lets a reader discount a dead writer's `true` is
-  switched on only for iOS Control (`control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt`);
+  switched on only for iOS Control (`apps/control/control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt`);
   on Android a `true` left by a killed Control lingers until Control starts again.
 - **Thumbnail retry in Photos:** a tile with no bytes asks again, backing off to **once a minute**
   (`PhotoTile.kt`, `PREVIEW_RETRY_MAX_MS`), and `PreviewCache` never remembers a miss. So tiles do
@@ -107,7 +110,7 @@ existing `ErrorBanner` / `RealmStorageBanner` tones.
 
 - ⚠ **Primitive inputs, on purpose.** `:app-reachability` depends on neither `:sync-service` nor
   `:storage-service-common`, and `:sync-service-common` reaches neither reachability nor storage
-  (`sync-service-common/build.gradle.kts`). Taking strings and booleans keeps the evaluator where
+  (`services/sync/sync-service-common/build.gradle.kts`). Taking strings and booleans keeps the evaluator where
   every app can call it without new edges *into* it. The reads still need edges: Fit, Timeline,
   Maps, Calendar, Contacts, Home and Mia's shared logic list no sync module, so SS-1 adds
   `:sync-service-client` to each to call `syncHealth()`.
@@ -188,7 +191,7 @@ itself** — thumbnails are fetched only when a tile asks (§14.1). §14 is the 
 | **SS-1b** | The same strip on iOS | the evaluator in each app's Kotlin surface; SwiftUI strip | Same, on a simulator and on the iPhone |
 | **SS-2** | The pull capsule in Compose | the `AdaptiveNavScaffold` slot; Drive's split; Android Control's heartbeat (§5.1) | A fresh joiner shows "Syncing…" in Photos until its first pull completes, and never on a caught-up launch |
 | **SS-3** | Photos wakes its waiting tiles when sync recovers | a `syncHealth` transition to `online`, and a catch-up ending, reset every waiting tile's backoff (one shared `MutableStateFlow` the tiles' `produceState` keys on, or a nudge the retry loop awaits) | After recovery, visible grey tiles fill within seconds, not up to a minute |
-| **SS-4** | Photos' previews downloaded ahead of the scroll, and the count said — **§14 supersedes this row's first sketch** | §14: a preview backfill on the receiving device (SS-4b) and its count (SS-4c), after measurements (SS-4a) | Photos says *"Downloading previews · 1,240 of 5,000"* while the backfill runs, and nothing once it is done |
+| **SS-4** | Photos' previews downloaded ahead of the scroll — **§14 supersedes this row's first sketch** | §14: a preview backfill on the receiving device (SS-4b) and its status line in Photos' settings (SS-4c), after measurements (SS-4a) | A joiner's grid is recognisable offline, and Photos' settings say *"Previews on this device: 1,240 of 5,000 · waiting for Wi-Fi"* |
 
 SS-1 is the one the 2026-11-12 incident needed; it comes first. SS-3 is small and independent and
 can ship alongside it. SS-4 needs its own short design pass on where the count is computed (the
@@ -211,6 +214,8 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
 - **SS-D7** — The walls of ADR 0025 are unchanged; this doc only touches strips and the indicator.
 - **SS-D8** — Android Control writes the catch-up heartbeat, and Compose apps read the pull through
   it, so a killed Control never leaves "Syncing…" on screen.
+- **SS-D9…SS-D12** — SS-4's preview backfill: unmetered only, video posters in the same total,
+  Photos' library only, and before indexing. Decided by the maintainer 2026-12-07 (§14.5).
 
 ## 8. Open questions
 
@@ -227,20 +232,20 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
 
 ## 9. References
 
-- `drive-shared-logic/.../domain/SyncBanner.kt` — the evaluator SS-1 generalises; its KDoc argues
+- `apps/drive/drive-shared-logic/.../domain/SyncBanner.kt` — the evaluator SS-1 generalises; its KDoc argues
   each state's rank.
-- `sync-service-common/.../SyncActivity.kt` — `evaluateSyncActivity`, the model for SS-1's
+- `services/sync/sync-service-common/.../SyncActivity.kt` — `evaluateSyncActivity`, the model for SS-1's
   evaluator.
-- `sync-service-proxy/.../SyncProxyInitialization.kt` — where every runtime publishes
+- `services/sync/sync-service-proxy/.../SyncProxyInitialization.kt` — where every runtime publishes
   `SyncHealthStatus` and `SyncCatchUpStatus`.
-- `photos-shared-logic/.../data/ControlCurrentRealm.kt` — Photos' existing `syncHealth` read.
-- `photos-shared-ui/.../components/PhotoTile.kt`, `PreviewCache.kt` — the retry SS-3 tightens.
-- `ui-core/.../storage/RealmStorageBanner.kt`, `ui-core/.../feedback/ErrorBanner.kt` — the tones.
+- `apps/photos/photos-shared-logic/.../data/ControlCurrentRealm.kt` — Photos' existing `syncHealth` read.
+- `apps/photos/photos-shared-ui/.../components/PhotoTile.kt`, `PreviewCache.kt` — the retry SS-3 tightens.
+- `ui/ui-core/.../storage/RealmStorageBanner.kt`, `ui/ui-core/.../feedback/ErrorBanner.kt` — the tones.
 
 ## 10. SS-1 as built (2026-11-12)
 
 - **Evaluator:** `SuiteSyncProblem` + `evaluateSuiteSyncProblem` + `withOfflineDelay`
-  (`app-reachability/.../SuiteSyncProblem.kt`). `:app-reachability` gained `:sync-service`
+  (`libs/app-reachability/.../SuiteSyncProblem.kt`). `:app-reachability` gained `:sync-service`
   (`implementation`, for `SyncHealthStatus`'s constants, so no value is spelled twice) and
   `:storage-service-common` (`api`, since `RealmStorageState` is a parameter). The inputs are the
   Control verdict, the connectivity string and `RealmStorageState`, not booleans as §4 proposed:
@@ -250,7 +255,7 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
   of its figures move, so the same `offline` arrives every tick, and each repeat used to restart
   the 30 s wait — a device offline while the scheduler kept retrying never said so (review fix,
   pinned in `SuiteSyncProblemTest`).
-- **Strip:** `SuiteSyncBanner` + `rememberSuiteSyncProblem` (`ui-core/.../feedback/SuiteSyncBanner.kt`),
+- **Strip:** `SuiteSyncBanner` + `rememberSuiteSyncProblem` (`ui/ui-core/.../feedback/SuiteSyncBanner.kt`),
   copy `suite_sync_*` in `:ui-core` (en + de). ⚠ **Control keeps each app's own banner**
   (`controlBanner`): its copy names the app and its install and update routes. ⚠⚠ The storage
   strip did too until 2026-11-24, eight copies of one composable whose German had drifted three
@@ -278,7 +283,7 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
 
 ## 11. SS-3 as built (2026-11-12)
 
-- **Signal:** `previewWakes(connectivity, catchingUp)` (`photos-shared-logic/.../data/PreviewWakes.kt`):
+- **Signal:** `previewWakes(connectivity, catchingUp)` (`apps/photos/photos-shared-logic/.../data/PreviewWakes.kt`):
   one wake each time connectivity becomes reachable (`online` or `relay_retrying`) from anything
   else, and each time a catch-up ends. Never for a first value — a launch that starts online is not
   a recovery. `controlPreviewWakes(client)` reads Control's own rows: `syncConnectivity()` and
@@ -306,10 +311,10 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
 ## 12. SS-2 as built (2026-11-12)
 
 - **Heartbeat (SS-D8):** Control's `initSyncService` passes `catchUpHeartbeat = true` on Android and
-  desktop too (`control-shared-proxy/src/{androidMain,desktopMain}/.../PlatformProxyModule.kt`), so
+  desktop too (`apps/control/control-shared-proxy/src/{androidMain,desktopMain}/.../PlatformProxyModule.kt`), so
   every Compose app reads the pull with `anyCatchUpHeartbeat()` and a killed Control's stale `true`
   is discounted as time passes.
-- **Indicator:** `SyncActivityCapsule` + `rememberSyncActivity` (`ui-core/.../feedback/SyncActivityCapsule.kt`),
+- **Indicator:** `SyncActivityCapsule` + `rememberSyncActivity` (`ui/ui-core/.../feedback/SyncActivityCapsule.kt`),
   over the iOS rule and timing (`evaluateSyncActivity`, `debounceSyncActivity` — `:ui-core` gained
   `:sync-service-common`). Copy `sync_activity_*` (en + de). A static `Sync` glyph, inverse colours,
   bottom-centre, fades. ⚠ Drawn with a background, not a `Surface`, so a tap on it reaches the row
@@ -332,7 +337,7 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
 ## 13. SS-1b as built (2026-11-12)
 
 - **No new view.** Every first-party iOS app already mounts `RealmStorageBanner`
-  (`ios-storage/Sources/RealmStorageBanner.swift`), and the "Syncing…" capsule already hides on its
+  (`ios/ios-storage/Sources/RealmStorageBanner.swift`), and the "Syncing…" capsule already hides on its
   text. So `RealmStorageSurface` (`tenshu-sdk-ios-core`) now decides that text with SS-1's
   `evaluateSuiteSyncProblem` over storage **and this runtime's own connectivity** (route 1: each iOS
   app runs its own scheduler), through `withOfflineDelay`.
@@ -365,7 +370,7 @@ content index is shared, `photos-feed-scrubber.md` §6) before code.
   flows, so they can be a frame out of step.
 - ⚠ Not seen on a device yet.
 
-## 14. SS-4 — design (2026-11-12): previews downloaded ahead of the scroll, and the count said
+## 14. SS-4 — design (2026-11-12): previews downloaded ahead of the scroll, its progress where you look
 
 Maintainer, 2026-11-12: *"Basically we know the numbers of images, right? Like downloading in this
 case means a thumbnail arrived/got minted, right?"* Both halves need a correction before anything
@@ -440,27 +445,39 @@ index's `XLARGE` — the price of a count that converges.
 - **A miss is counted once, not retried for ever.** A still whose `LARGE` cannot be fetched — never
   minted (an upload that could not decode it), its byte holder gone, a declined render — is recorded
   as **unavailable** for this pass. Otherwise the counter stops at "4,998 of 5,000" for ever.
-- ⚠ Data policy: unmetered by default is the proposal; whether a phone on cellular may fetch ~15 KB
-  per photo is the maintainer's call (§14.5 Q1).
+- ⚠ Data policy: **unmetered only** (SS-D9, §14.5).
 
-**(2) The count, said (SS-4c).** While the backfill runs, Photos shows its progress in the SS-2
-capsule: *"Downloading previews · 1,240 of 5,000"* — `SyncActivity` gains a third active kind
-beside `CatchingUp` and `Uploading` (a Kotlin type in `:sync-service-common`, not a schema type).
+**(2) The progress, where a user looks for it (SS-4c).** A status line in Photos' settings
+(the ⚙ in the top bar; its iOS twin), the way iCloud Photos keeps its sync status in the profile
+view (§14.6) — **never an overlay on the grid**, and no new kind of SS-2 capsule.
 
+> **Previews on this device** — 1,240 of 5,000 · *Downloading*
+> **Previews on this device** — 1,240 of 5,000 · *Waiting for Wi-Fi*
+> **Previews on this device** — 1,240 of 5,000 · *Paused — this device is low on space*
+> **Previews on this device** — All 5,000
+
+- **Why not the grid.** A pass over a large library runs for hours across many runs, and a number
+  floating over the photos for that long is noise that reads as "stuck" — the Apple forums' *"it's
+  stuck syncing"* threads, and a new-iPhone owner whose library came down *"100 per night"*, are
+  what that looks like (§14.6). The grid already has what it needs: SS-2's "Syncing…" while rows
+  arrive, SS-3's wake when sync recovers, and from SS-4b a `LARGE` stand-in in every tile.
+- **The reason is half the line.** When the pass is not moving, the line says why — waiting for
+  Wi-Fi, waiting for the catch-up to finish, low on space — the way iCloud names Low Power Mode or
+  Low Battery. A number with no reason is the stuck-looking state; a reason makes it an answer.
 - **Total** = still photos this device has rows for, taken when the pass starts (a fixed
   denominator — `SyncBanner.Syncing`'s lesson: a total that grows under its own count reads as a
-  bug). **Done** = a `LARGE` rung present (never `XLARGE`: it can be evicted, above) + unavailable. Both are **local facts on the device that runs the
-  backfill** — a directory of rungs and a row count — never a relay question (SS-D6).
-- **Published** as a local-only derived row the way `SyncHealthStatus` is, so Photos reads it across
-  IPC on Android and desktop. ⚠⚠ A new composite and relation on a service is a reshape: **HR #9
-  bump + empty `SchemaMigration`** in the same PR, and on iOS the per-writer key (§13's lesson —
-  never one shared row).
-- **Precedence**: `Uploading` > `CatchingUp` > previews. The first two are `evaluateSyncActivity`'s
-  shipped rule (uploading wins in every app — it carries a count); previews, the convenience, rank
-  last.
-- Shown **only while the pass is fetching** — not between runs, not when it stopped at the disk
-  floor or a budget, not when it is done (§3 principle 5) — so it can never sit on screen over a pass
-  that is not moving. A caught-up phone with a complete library opens Photos to nothing.
+  bug). **Done** = a `LARGE` rung present (never `XLARGE`: it can be evicted, above) + unavailable.
+  Both are **local facts on the device that runs the backfill** — a directory of rungs and a row
+  count — never a relay question (SS-D6). Unavailable stills are named on the line only when there
+  are any (*"· 12 have no preview"*), so "All 5,000" is reachable and true.
+- **Published** as a local-only derived row the way `SyncHealthStatus` is — figures plus a
+  `state` (`downloading` / `waiting_wifi` / `waiting_catch_up` / `low_space` / `done`) — so Photos
+  reads it across IPC on Android and desktop. ⚠⚠ A new composite and relation on a service is a
+  reshape: **HR #9 bump + empty `SchemaMigration`** in the same PR, and on iOS the per-writer key
+  (§13's lesson — never one shared row).
+- ⚠ **Settings, not the grid, is where "done" may be said.** A line that says *All 5,000* in a
+  screen the user opened is information; a grid that announced it would be the always-on strip §3
+  principle 5 forbids.
 
 ### 14.3 What this is not
 
@@ -468,9 +485,10 @@ beside `CatchingUp` and `Uploading` (a Kotlin type in `:sync-service-common`, no
   this counts one app's *content* on one device.
 - **Not the hero rung for the whole library.** `XLARGE` stays on demand; the backfill buys
   recognisable tiles, not sharp ones.
-- **Not prefetch on scroll** — §26.3's argument (a read costs 18–21 ms, nothing to hide) is about
-  the scroll and stands; this is about a library the user has not reached yet, which §26.3 named as
-  the unmeasured case.
+- **Not prefetch on scroll** — `photos-app.md` §30.2–§30.3's argument (a read costs 18–21 ms,
+  nothing to hide) is about the scroll and stands; this is about a library the user has not reached
+  yet, which §30 named as the unmeasured case.
+- **Not a progress indicator on the grid** (§14.2 (2), §14.6).
 
 ### 14.4 Phases
 
@@ -478,22 +496,185 @@ beside `CatchingUp` and `Uploading` (a Kotlin type in `:sync-service-common`, no
 |---|---|---|
 | **SS-4a** | **Measure first**: `LARGE` size distribution over a real library; fetch time per blob on Wi-Fi from a phone; the relay's egress for 5,000 GETs; how many stills have no `LARGE` at all (the "unavailable" share); and on an opted-in device, how much of the library the index pass has already pulled (`IndexProgressHolder`) | the five numbers are in this section, and §14.2's budget and policy are set from them |
 | **SS-4b** | The backfill: proxy-side pass, unmetered `ScheduleItem`, budget, marker, unavailable ledger; iOS in Photos' own runtime | a joiner with a 5,000-photo library shows recognisable tiles on its first scroll, offline |
-| **SS-4c** | The count: derived row (HR #9 bump + empty migration), `SyncActivity` previews kind, capsule copy (en + de), iOS per-writer row | Photos says *"Downloading previews · N of M"* while the pass runs, and nothing after |
+| **SS-4c** | The status line: derived row with figures and state (HR #9 bump + empty migration), a line in Photos' settings on Compose and iOS (en + de), iOS per-writer row | Photos' settings say how many previews are on this device and, when it is not moving, why |
 
-### 14.5 Open questions for the maintainer
+### 14.5 Maintainer decisions (2026-12-07)
 
-1. **Cellular**: may a phone fetch ~15 KB per photo on a metered network (≈ 75 MB per 5,000), or
-   unmetered only? Proposed: unmetered only, with a later setting if asked for.
-2. **Videos**: their poster is a still rung too — in the same pass, or after stills? Proposed: in
-   the same pass (it is the same fetch), counted in the same total.
-3. **Drive**: Drive's grid view draws the same rungs. Run the pass for every file with a still
-   rung, or Photos' stills only? Proposed: Photos' stills first; Drive later if asked.
-4. **One pass or two** on an opted-in device: let the index pass's `XLARGE` pulls stand in for the
-   backfill (it is already walking), or run the cheap `LARGE` pass first so tiles become recognisable
-   before indexing reaches them? Proposed: `LARGE` first — minutes, not the index's hours.
+The four questions this section opened with were answered on 2026-12-07; each took the proposed
+answer.
+
+- **SS-D9 — Unmetered networks only.** The pass never fetches on a metered network (≈ 75 MB per
+  5,000 stills is the maintainer's line). A setting to allow cellular is a later ask, not built.
+- **SS-D10 — Video posters ride the same pass and the same total.** A poster is a still rung and the
+  same fetch; a video counts once, like a photo.
+- **SS-D11 — Photos' stills (and video posters) only.** Drive's grid draws the same rungs, but its
+  files are not walked; Drive joins later if asked.
+- **SS-D12 — The `LARGE` pass runs before indexing.** On an opted-in device the cheap pass goes
+  first, so tiles become recognisable in minutes rather than the index's hours; the index's
+  `XLARGE` pulls never stand in for it (§14.2: they can be evicted).
 
 ⚠ **Not a question: eviction.** It is built (`OfflineKeeperImplementation`, an `.evicted` sentinel,
 1 GiB default) but covers only rungs **above** `LARGE` — `LIST` and `LARGE` are never evicted
 (`ThumbnailCacheSidecars.kt`, `ThumbnailClasses.kt`), so a `LARGE` backfill cannot fight it. An
 `XLARGE` pulled by the index pass can be evicted, which is why "done" counts `LARGE` only.
 
+### 14.6 What users already know — the competitors (looked at 2026-11-12)
+
+Two models exist, and SS-4 deliberately moves Tenshu from the first to the second.
+
+| | Google Photos, Amazon Photos, Immich | iCloud Photos |
+|---|---|---|
+| Thumbnails | fetched while scrolling, then cached | a space-saving version of every photo kept on the device ("Optimize iPhone Storage", the default) |
+| Offline | grey boxes for anything not cached — a standing user complaint | the whole library browsable |
+| Download progress shown | none — only upload/backup status | a status line in the profile view (iOS 18+; at the bottom of All Photos up to iOS 17), with pause reasons (Low Power Mode, Low Battery, Low Data Mode, Poor Network Connection) |
+
+- **Tenshu today is the first model without its speed**: on-demand, but against one relay region
+  rather than a CDN, so a grey square lasts longer — the 2026-11-12 OnePlus, compounded by the
+  outage.
+- **The second model fits an end-to-end-encrypted, local-first app better**, and it is what a user
+  coming from iCloud expects: the library is *on the phone*. SS-4b is that move, at the `LARGE` rung.
+- **No one overlays a download counter on the grid.** Google and Amazon show nothing; iCloud puts its
+  line where a user goes to ask. ⚠ And iCloud's own threads show the cost of a long-running count
+  with no reason attached: users read it as stuck. Hence the status line, with its reason (§14.2 (2)).
+- ⚠ Sources are Apple's support article on paused syncing, Apple's iPhone guide, Apple Community and
+  Android Central forum threads, and Immich's GitHub discussions on mobile thumbnail caching — anecdotal where
+  they are forums, and Amazon's own pages say nothing about download status at all.
+
+
+## 15. SS-4b / SS-4c as built (2026-12-07) — Android and desktop; iOS owed
+
+⚠⚠ **SS-4a was not measured.** It needs a real library on a real phone, and the cloud session this
+was built in has neither a phone nor an emulator. Every budget and pacing figure below is **§14's
+estimate, held in a named constant and marked PROVISIONAL** — not a measured number. The five
+measurements are still owed (§15.6); when they land, change the constants, not the shape.
+
+### 15.1 What was built
+
+| Piece | Where |
+|---|---|
+| The pure pass — gates, walk, budget, ledger, marker | `LargePreviewBackfill` (`:file-service-proxy`, `proxy/`) |
+| The op, `tenshu/file/system/backfillLargePreviews` (`IoOperation`, `HeadlessSafe`) | `BackfillLargePreviews` (`:file-service`), `BackfillLargePreviewsImplementation` (`:file-service-proxy`) |
+| The schedule — periodic, **`NETWORK_UNMETERED` + `BATTERY_NOT_LOW`**, never charging-gated | `registerLargePreviewBackfillSchedule` (`LargePreviewBackfillSchedule.kt`) |
+| The completion marker — a device setting, `LargePreviewBackfillMarker` | `ProxyLargePreviewBackfillMarker.kt`, `ThumbnailPreferences.kt` |
+| The unavailable ledger and the failure record — `.unavailable` / `.failed` sidecars beside the `LARGE` path, each `v1:<epoch millis>` | `ThumbnailCacheSidecars.kt` |
+| The derived row, `PreviewBackfillStatus`, on `PhotoService` (**v3**, empty step from 2) | `:photo-service`, `:photo-service-common`; written by `writePreviewBackfillStatus` (`:photo-service-proxy`), read by `previewBackfill()` (`:photo-service-client`) |
+| Control's seams — catch-up gate, row publisher | `controlLargePreviewBackfill` (`:control-shared-proxy`, `ControlLargePreviewBackfill.kt`) |
+| SS-D12 — the index pass may not pull before the marker | `IndexPreviewPullGate` / `largePreviewBackfillPullGate` (`MediaLibrarySeams.kt`) |
+| The status line (Compose, en + de) | `PreviewBackfillLine` (`:photos-shared-logic`), `PreviewBackfillRow` + `SettingsScreen` (`:photos-shared-ui`) |
+
+Wired in Control's `PlatformProxyModule` on **Android and desktop** only (§15.5 for iOS).
+
+### 15.2 How a run goes
+
+1. **Gates, in order**: a catch-up running (this runtime's own `SyncCatchUpStatus` row) →
+   `waiting_catch_up`; metered (`MeteredNetworkSignal`) → `waiting_wifi`; free space under
+   `MinFreeSpaceBytes` → `low_space`. A blocked run fetches nothing and publishes the state with the
+   **previous** row's counts, so the line keeps its number and says why it is not moving.
+2. **The walk** — every untrashed `File` row whose name is an image or a video (`fileCategoryForName`,
+   the feed's derivation; SS-D10/SS-D11). It counts `present` (a `LARGE` on disk) and `unavailable`
+   (an `.unavailable` record younger than a day), **defers** a still whose fetch failed in the last
+   day (`.failed`), and keeps `maxFilesPerRun` missing ones — ⚠ every still that never failed
+   **before** any whose failure record has aged out. **Total is taken by this walk** and does not
+   move during the run.
+3. **The fetch** — `onDemandResolution` for `File.ThumbnailLarge`, then a stat. Nothing landed ⇒
+   the relay's `contentResolvability` for the derived rung: ⚠⚠ only **ABSENT** is written to the
+   ledger. `UNKNOWN` is a failure — recorded as `.failed`, never as unavailable — so an offline phone
+   cannot write off its library.
+   - ⚠⚠ **A failure must not starve the rest.** Unrecorded, a still that fails for good (a realm
+     this device lost, a manifest it cannot read) would head every run's list; five in a row would
+     end every run before it reached the others, and the marker — the SS-D12 gate — would never be
+     written. Recorded, it is deferred for a day and then asked again **last**.
+   - ⚠ **"Unavailable" expires after a day.** ABSENT is often a *not yet* — a legacy upload the byte
+     holder mints overnight (`BackfillThumbnailClasses`), a thumbnail PUT trailing its row — so the
+     relay is asked again rather than the still being written off until a format bump.
+4. **Stops** on the file or byte budget (`stoppedBy = "budget"`), on turning metered or low on space
+   mid-run, or after `maxConsecutiveFailures` failures in a row (`waiting_connection`).
+5. **Settled** — every candidate present, unavailable or deferred, and none left unasked ⇒ `done`
+   and the marker `large-v1`, ⚠ only over a **non-empty** walk (an empty one is a store whose rows
+   have not arrived — writing the marker then would open the index pass before the `LARGE` pass,
+   the joiner case SS-D12 exists for). The marker is written only when it changes (it is a synced
+   device setting, and a settled library settles every half hour). For the pass it is a **report,
+   not a gate** (T-3's rule): a later run walks again, so a still that arrives after "done" is
+   picked up and the line counts it. A deferred still keeps the line below *All* — it has no
+   preview here — without a reason, since nothing is waiting.
+6. A status-row write that throws is reported and skipped: the row is a report, and must not end the
+   run or withhold the marker.
+
+### 15.3 Provisional constants (§14's estimates — not measured)
+
+| Constant | Value | From |
+|---|---|---|
+| `LargePreviewBackfill.DEFAULT_MAX_FILES_PER_RUN` | 500 | ~7.5 MB at §14's ~15 KB `LARGE`; 5,000 stills drain in ten runs |
+| `LargePreviewBackfill.DEFAULT_MAX_BYTES_PER_RUN` | 16 MiB | 500 × 15 KB with headroom toward the 48 KB cap (`MAX_LARGE_THUMBNAIL_BYTES`) |
+| `LargePreviewBackfill.DEFAULT_MAX_CONSECUTIVE_FAILURES` | 5 | — |
+| `LargePreviewBackfill.DEFAULT_PUBLISH_EVERY` | 25 | — row writes per run, not a budget |
+| `LargePreviewBackfill.UNAVAILABLE_REVALIDATE_INTERVAL_MS` | 24 h | the byte holder's overnight mint (above) |
+| `LargePreviewBackfill.FAILED_RETRY_INTERVAL_MS` | 24 h | — |
+| `LARGE_PREVIEW_BACKFILL_PERIOD_MS` | 30 min | ≈ 5,000 stills in ~5 h on Wi-Fi at 500 a run |
+| `LARGE_PREVIEW_BACKFILL_INITIAL_DELAY_MS` | 2 min | after the session starts, so the catch-up goes first |
+
+`LargePreviewBackfillTest` pins each value, so a change is a deliberate edit with its measurement.
+
+### 15.4 Decisions made while building
+
+- **A sixth state, `waiting_connection`.** §14.2 named five. A pass whose fetches all fail (relay
+  unreachable on Wi-Fi, a locked realm) would otherwise say *Downloading* over a pass that cannot
+  move — §14.2's own rule against it. After five failures in a row the run stops and says so.
+- ⚠⚠ **On Android no run is there to say *Waiting for Wi-Fi*.** The schedule's own constraints
+  (SS-D9: unmetered, battery not low) make WorkManager not start the op at all, so the pass's
+  run-start metered gate only fires on desktop (whose drain loop ignores constraints), and the last
+  run's `downloading` would stand for days on cellular. The reader therefore treats a `downloading`
+  row older than `STALE_DOWNLOADING_MS` (2 h, four periods) as a seventh reason, *Paused — waits for
+  Wi-Fi and enough battery* (`PreviewBackfillLine.of`, `aDownloadingRowNoRunHasRefreshedReadsPausedNotDownloading`).
+  Kept SS-D9's constraint rather than registering connected-only: that would start a run on
+  cellular just to write a reason.
+- **The row lives on `PhotoService`, and the bump is v2 → v3 with an empty step.** It is a
+  local-only, per-writer row (not `Syncable`), so no peer ever reads its shape — `SyncService`
+  takes that view for its own local rows and does not bump for them. This one bumps anyway: the
+  relation is a new persisted shape on the service, the empty step is what keeps a v2 store
+  migrating rather than wiping, and it is what §14.2 and HR #9 ask, following `PhotoEdit`'s v2.
+  `PhotoService` is the narrowest fence: only Photos reads it.
+- **Per-writer key, newest wins.** The row is keyed by the writer's host app id (Control on
+  Android/desktop; `unnamed` when none), §13's lesson. The reader takes the newest `updatedAtMillis`,
+  so a stale row from another runtime can never hold the line back.
+- **SS-D12 as a gate on the index pass's pulls**, not an ordering of schedules: the media index
+  pass may not pull a preview on this device until the marker reads `large-v1`. ⚠ The gate is
+  contributed only where the backfill runs (Android, desktop); everywhere else it is absent and
+  fails **open**, so iOS indexing is unchanged.
+- **The line hides when there is nothing to say**: no row, or a total of 0. When complete it shows
+  *All N* with no reason; the unavailable count appears only when non-zero. A failed read hides the
+  line and is re-opened after 5 s, so a proxy restart does not hide it until the screen is rebuilt.
+- ⚠ **A blocked run keeps the previous counts**, so a library that was *All 100* and has since
+  gained 200 stills still reads *All 100* while the next runs wait for Wi-Fi — the new total is only
+  known to a walk, and a blocked run does not walk. Pinned by
+  `countsThatCoverTheTotalReadAllWhateverReasonAWaitingRunLeft`; a known limit, not a decision to keep.
+- ⚠ **The walk decodes every `File` row each run**, done or not — on a large Drive realm that is
+  the pass's standing cost every 30 min on Wi-Fi. Cheap to bound later (a longer period once settled,
+  or skip the walk when the row count has not moved); not done here.
+
+### 15.5 iOS — owed, not built
+
+Nothing of SS-4b or SS-4c runs on iOS yet, deliberately:
+
+- ⚠⚠ **iOS has no metered-network signal** (no `MeteredNetworkSignal` is wired), so SS-D9
+  (unmetered only) cannot be honoured there — a pass would fetch on cellular.
+- ⚠ **On route 1 a `ScheduleItem` is dispatched by every process's drain loop**, so registering the
+  schedule in the shared replica would run the pass in Drive, Fit, Timeline… — §14.2 says Photos'
+  own runtime. It needs a Photos-only driver.
+- Photos' `BGProcessingTask` is declared with **no network** (`photos-ios.md` §PR-6) and must be
+  re-declared with connectivity.
+- The SwiftUI status line, and its per-writer read, are not built.
+- And this session cannot compile iOS at all (Kotlin/Native needs macOS) — see the PR's owed list.
+
+`LargePreviewBackfillWiringTest` pins the iOS absence as a decision, so wiring it later is a
+visible change.
+
+### 15.6 Owed
+
+- **SS-4a, all five**: the `LARGE` size distribution over a real library; fetch time per blob on
+  Wi-Fi from a phone; the relay's egress for 5,000 GETs; the unavailable share; and on an opted-in
+  device, how much of the library the index pass has already pulled. Then re-set §15.3.
+- iOS (§15.5).
+- `scripts/android-smoke.sh`, `scripts/ios-smoke.sh` and the iOS compile lane — none run here.
+- SS-4b's "done when" — a joiner with 5,000 photos shows recognisable tiles offline — is unverified
+  on a device.

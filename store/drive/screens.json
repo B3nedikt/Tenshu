@@ -3,7 +3,7 @@
   "version": 1,
   "platform": "ios",
   "appearances": ["light", "dark"],
-  "uiTests": ["drive-ios/Screenshots/DriveScreenshots.swift"],
+  "uiTests": ["ios/drive-ios/Screenshots/DriveScreenshots.swift"],
   "captured": {
     "01-files": { "shows": "The seeded file list at the root, as a list" },
     "02-photos": { "shows": "The Holiday 2026 folder as icons, with thumbnails" },
@@ -38,7 +38,7 @@
     },
     "ios": {
       "about": "The iOS twin (scripts/store-screenshots.sh --set landing): the same names and the same content, captured by landingShot calls in the UI test below over the shipping Debug app, keyed ios/iphone69landing/<lang>/[dark/]NN-screen.",
-      "uiTests": ["drive-ios/Screenshots/DriveLandingScreenshots.swift"],
+      "uiTests": ["ios/drive-ios/Screenshots/DriveLandingScreenshots.swift"],
       "device": "iphone69landing",
       "captured": {
         "01-files": {"shows": "The root of the landing Drive, as a list"},

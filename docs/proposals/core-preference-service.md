@@ -14,7 +14,7 @@ directly below before §3.1, §4.1–§4.3 or §5.
    resolve `typeVar`-typed value fields, and a parent contributing fields collides with
    `DataFactory.collectFields`' field-inheritance walk (a double-counting hazard). `Setting`
    carries no traits and declares no fields; `preferenceId` + `value` live on the concrete
-   subtypes. See `preference-service/…/Setting.kt`.
+   subtypes. See `services/preference/preference-service/…/Setting.kt`.
 2. **The stored `value` is a self-describing `Data`** via the `genericData()` field kind +
    `DbValue.GenericValue`, superseding the opaque-`TByteArray` interim. ⚠ `genericData` stores an
    inline primitive **or** a composite reference — **not arrays** — which is why list-valued
@@ -702,11 +702,11 @@ If a v1 reader has questions ("what happens if a realm row is written while a pe
 ## 8. Module layout
 
 ```
-preference-service/                            # PreferenceService + schemas + operations + Preference<T> + adapters
-preference-service-common/                     # DTOs + DataIdProvider traits + tModule registration
-preference-service-client/                     # ROs + TenshuClient + PreferenceService extensions
-preference-service-proxy/                      # OperationImplementations (`internal`)
-preference-service-test-utils/                 # createPreferenceProxy fixture
+services/preference/preference-service/                            # PreferenceService + schemas + operations + Preference<T> + adapters
+services/preference/preference-service-common/                     # DTOs + DataIdProvider traits + tModule registration
+services/preference/preference-service-client/                     # ROs + TenshuClient + PreferenceService extensions
+services/preference/preference-service-proxy/                      # OperationImplementations (`internal`)
+services/preference/preference-service-test-utils/                 # createPreferenceProxy fixture
 ```
 
 Symmetric with `:identity-service`, `:file-service`, `:notification-service`,
@@ -1062,7 +1062,7 @@ Module layout follows the canonical Tenshu service shape (per agent.md §2 /
 `NotificationService`):
 
 ```
-preference-service/                   # interfaces, schemas, operations
+services/preference/preference-service/                   # interfaces, schemas, operations
   PreferenceService.kt                # Service interface + Schema + Relations (§6.1)
   Setting.kt                          # super-composite (§4.1)
   RealmSetting.kt                     # concrete (§4.2)
@@ -1074,7 +1074,7 @@ preference-service/                   # interfaces, schemas, operations
   ControlPreferences.kt               # ControlPreferences object (§5.1)
   SystemPreferences.kt                # for future cross-app prefs (§5.3)
 
-preference-service-common/            # DTOs, common impl pieces
+services/preference/preference-service-common/            # DTOs, common impl pieces
   impl/SettingDto.kt
   impl/RealmSettingDto.kt
   impl/DeviceSettingDto.kt
@@ -1083,7 +1083,7 @@ preference-service-common/            # DTOs, common impl pieces
   trait/RealmSettingDataIdProvider.kt
   trait/DeviceSettingDataIdProvider.kt
 
-preference-service-client/            # ROs + TenshuClient extensions
+services/preference/preference-service-client/            # ROs + TenshuClient extensions
   impl/PreferenceServiceRo.kt
   impl/WriteSettingRo.kt
   impl/ClearSettingRo.kt
@@ -1091,12 +1091,12 @@ preference-service-client/            # ROs + TenshuClient extensions
   PreferenceServiceExtensions.kt         # typed read/set/setForDevice/... (§6.4)
   PreferenceServiceClientModule.kt       # tModule { } registering RO factories
 
-preference-service-proxy/             # OperationImplementation (`internal`)
+services/preference/preference-service-proxy/             # OperationImplementation (`internal`)
   impl/WriteSettingImplementation.kt
   impl/ClearSettingImplementation.kt
   PreferenceServiceProxyModule.kt     # tModule { } registering OperationImplementationFactory
 
-preference-service-test-utils/        # fixtures
+services/preference/preference-service-test-utils/        # fixtures
   createPreferenceProxy.kt            # mirror of createFileProxy
 ```
 
@@ -1135,9 +1135,9 @@ the `PreferenceAdapter<T>` round-trip.
 
 Files to add:
 
-- `preference-service/src/commonMain/kotlin/org/tenshu/core/preference/ControlPreferences.kt` (declares `WifiOnly` + `MaxMonthlyDataMb`)
-- `control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/settings/backgroundsync/BackgroundSyncSettingsScreen.kt`
-- `control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/settings/backgroundsync/BackgroundSyncSettingsViewModel.kt`
+- `services/preference/preference-service/src/commonMain/kotlin/org/tenshu/core/preference/ControlPreferences.kt` (declares `WifiOnly` + `MaxMonthlyDataMb`)
+- `apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/settings/backgroundsync/BackgroundSyncSettingsScreen.kt`
+- `apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/settings/backgroundsync/BackgroundSyncSettingsViewModel.kt`
 
 `SettingsScreen.kt` gains one `AppListItem` for "Background sync" navigating
 to the new screen. Tests mirror `SettingsScreenTest.kt`. `:control-shared`

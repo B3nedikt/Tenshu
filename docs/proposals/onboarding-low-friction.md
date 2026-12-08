@@ -856,7 +856,7 @@ device" → PairingWizard → SetupUnlock → Home) has two related defects:
    always returns `false`, `SetupUnlockViewModel` reports an error, and from the user's
    perspective the biometric toggle in Settings → Unlock silently flips back to OFF
    (because the rollback at
-   `control-shared/.../UnlockSettingsViewModel.kt:94` clears the on-device blob on
+   `apps/control/control-shared/.../UnlockSettingsViewModel.kt:94` clears the on-device blob on
    proxy refusal).
 
 Both come from the same root cause: the unlock layer was designed for the master-device

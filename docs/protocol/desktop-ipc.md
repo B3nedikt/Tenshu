@@ -293,7 +293,7 @@ To ensure that only authorized Tenshu apps can talk to the Proxy:
 ## 5. Implementation Strategy (⚠ historical — this shipped)
 
 ⚠ Kept as the original plan. The class is `UnixSocketTaskTransport` (there is no
-`UnixSocketTransport`); the server side is `UnixSocketServer` in `core-common/desktopMain`, and
+`UnixSocketTransport`); the server side is `UnixSocketServer` in `platform/core-common/desktopMain`, and
 §2 describes the as-built behaviour.
 
 ### core-common

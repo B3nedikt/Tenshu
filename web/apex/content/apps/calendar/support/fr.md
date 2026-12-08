@@ -142,17 +142,17 @@ le calendrier où vont ses événements.
   éditeur.** L’éditeur voit votre adresse IP et que vous suivez son calendrier. Chacun de vos
   appareils le télécharge lui-même. Les serveurs de Tenshu ne voient jamais ce téléchargement.
   {source: docs/sync/threat-model.md | Modèle de menace, actif A5, abonnements de calendrier : le téléchargement est direct, un par appareil, et le relais ne le voit jamais}
-  {source: calendar-service-proxy/src/commonMain/kotlin/org/tenshu/calendar/proxy/KtorIcsSubscriptionFetcher.kt | Le téléchargement : une requête HTTPS directe à l’éditeur, sans cookies ni identifiants}
+  {source: services/calendar/calendar-service-proxy/src/commonMain/kotlin/org/tenshu/calendar/proxy/KtorIcsSubscriptionFetcher.kt | Le téléchargement : une requête HTTPS directe à l’éditeur, sans cookies ni identifiants}
 - **Calendar n’a ni publicité ni outil d’analyse.**
   {source: store/calendar/privacy-label.md | Étiquette de confidentialité de Calendar : aucun suivi, aucun SDK de publicité ou d’analyse}
-  {source: calendar-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Calendar : aucun suivi, rien de collecté}
+  {source: ios/calendar-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Calendar : aucun suivi, rien de collecté}
 - **Sans offre de stockage, vos événements restent sur cet appareil.** Vos événements ne partent
   vers les serveurs de Tenshu, chiffrés, qu’une fois la synchronisation activée.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, capacité de stockage : sans abonnement, aucun trafic vers le relais}
 
 ::: ios
 - **Calendar ne lit pas les autres calendriers de votre appareil.**
-  {source: calendar-ios/project.yml | Pas d’EventKit ni de justification d’accès au calendrier}
+  {source: ios/calendar-ios/project.yml | Pas d’EventKit ni de justification d’accès au calendrier}
   {source: store/calendar/privacy-label.md | « Calendar ne lit pas le calendrier du système (pas d’EventKit) »}
 :::
 
@@ -160,7 +160,7 @@ le calendrier où vont ses événements.
 - **Sur Android, Calendar ne lit pas le calendrier de votre téléphone, et il ne peut pas utiliser
   Internet lui-même.** Vos événements atteignent vos autres appareils, et les calendriers abonnés
   atteignent Calendar, via Tenshu Control.
-  {source: calendar-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée, et aucune autorisation de calendrier n’est déclarée}
+  {source: apps/calendar/calendar-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée, et aucune autorisation de calendrier n’est déclarée}
   {source: docs/sync/threat-model.md | Modèle de menace, actif A5, abonnements de calendrier : le téléchargement est fait par Control, jamais par l’app}
 :::
 

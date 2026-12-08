@@ -132,7 +132,7 @@ the rationale.
   never serialised.
 - **−100 lines of dead code** (decision 8); the per-kind authoring shims collapse
   into the handle.
-- Pinned by `core/.../relation/PropertySelectorPinTest` (handle → wire-selector
+- Pinned by `platform/core/.../relation/PropertySelectorPinTest` (handle → wire-selector
   shape) + `RelationHierarchyPinTest` (property selectors are `Relation`s) +
   `ValuePropertyRoundTripTest` (stored value survives serialize round-trip).
 

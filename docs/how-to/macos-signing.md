@@ -36,13 +36,13 @@ binary runs without Gatekeeper getting in the way.
 ls -l ~/.tenshu/bridge.sock
 
 # 3. (optional) prove the bridge round-trips with the Phase-0 de-risk client
-cd control-desktop/macos/HelloClient
+cd apps/control/control-desktop/macos/HelloClient
 swiftc -O -o hello-client main.swift
 ./hello-client                 # prints ping + getSyncState replies
 cd -
 
 # 4. Build the tray agent
-cd control-desktop/macos/TrayAgent
+cd apps/control/control-desktop/macos/TrayAgent
 swiftc -O -o tray-agent main.swift BridgeClient.swift
 
 # 5. (optional) ad-hoc sign — not required to run a locally built binary,
@@ -57,7 +57,7 @@ Click the menu-bar icon: the popover shows live sync state, recent notifications
 list, *Open Control*, and *Quit*. This exercises Phase 1 end to end with zero signing
 infrastructure. (`launchApp` returns `not_supported` until Phase 4 packaging.)
 
-> "Agent" here means the **macOS menu-bar binary** (`control-desktop/macos/TrayAgent`),
+> "Agent" here means the **macOS menu-bar binary** (`apps/control/control-desktop/macos/TrayAgent`),
 > not anything else.
 
 ---
@@ -102,7 +102,7 @@ At **Certificates, Identifiers & Profiles**:
 ### 2c. Entitlements + codesign
 
 App Group entitlements (one file per signed binary;
-`control-desktop/macos/entitlements/control.entitlements` already scaffolds this):
+`apps/control/control-desktop/macos/entitlements/control.entitlements` already scaffolds this):
 
 ```xml
 <key>com.apple.security.application-groups</key>
@@ -110,7 +110,7 @@ App Group entitlements (one file per signed binary;
 ```
 
 Add `<key>com.apple.security.app-sandbox</key><true/>` **only** to the File Provider
-extension's entitlements (`drive-desktop/macos/entitlements/drive-fileprovider.entitlements`)
+extension's entitlements (`apps/drive/drive-desktop/macos/entitlements/drive-fileprovider.entitlements`)
 — it is forced-sandboxed. Keep the **daemon unsandboxed in dev** to avoid JVM keychain /
 socket pain; it can still carry the App Groups entitlement so it shares the container.
 
@@ -119,7 +119,7 @@ Sign, embedding the dev profile:
 ```bash
 cp dev.provisionprofile "Control.app/Contents/embedded.provisionprofile"
 codesign --force --deep --options runtime \
-  --entitlements control-desktop/macos/entitlements/control.entitlements \
+  --entitlements apps/control/control-desktop/macos/entitlements/control.entitlements \
   --sign "Apple Development: Your Name (TEAMID)" \
   "Control.app"
 
@@ -198,7 +198,7 @@ log stream --predicate 'subsystem == "com.apple.FileProvider"' --level debug
 
 The Touch ID / login-password unlock path
 ([`../proposals/desktop-masterkeystore.md`](../proposals/desktop-masterkeystore.md) §4) uses a
-small Swift binary, `control-desktop/macos/KeychainHelper/`, spawned by the JVM. It stores a
+small Swift binary, `apps/control/control-desktop/macos/KeychainHelper/`, spawned by the JVM. It stores a
 `.userPresence`-gated item in the **data-protection keychain**, which carries a *restricted*
 entitlement and therefore needs an **embedded provisioning profile** — not just a signature.
 
@@ -211,14 +211,14 @@ entitlement and therefore needs an **embedded provisioning profile** — not jus
 **First time — mint the profile in the Xcode GUI** (CLI `xcodebuild -allowProvisioningUpdates`
 errors `No Account for Team …` for a free team — it can't reach the interactive account session):
 
-1. `open control-desktop/macos/KeychainHelper/KeychainHelper.xcodeproj`
+1. `open apps/control/control-desktop/macos/KeychainHelper/KeychainHelper.xcodeproj`
 2. **keychain-helper** target → **Signing & Capabilities** → **Team** = your `(Personal Team)`.
    Xcode registers App ID `app.tenshu.control.keychainhelper` + creates the dev profile. Build once (⌘B).
 
 **Then the scripted build works from the CLI:**
 
 ```bash
-cd control-desktop/macos/KeychainHelper
+cd apps/control/control-desktop/macos/KeychainHelper
 TEAM=XXXXXXXXXX ./build.sh        # 10-char Team ID; see: security find-identity -v -p codesigning
 export TENSHU_KEYCHAIN_HELPER="$PWD/build/Release/keychain-helper.app/Contents/MacOS/keychain-helper"
 ./gradlew :control-desktop:run    # DesktopBiometricUnlockDelegate.isAvailable() now true → biometric CTA shows

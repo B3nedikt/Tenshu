@@ -51,7 +51,7 @@ info:
       then `X-Entitlement-Proof` (`signed-record.v1:<payload>`), and returns 402/403 as in
       `components.responses`.
     - **Signatures** are Ed25519 over a tagged, length-prefixed message
-      (`admission-revocation-names-the-capability.md` §7d, `sync-service-common/.../SignedMessageEncoding.kt`): `LP(x) = u32be(|x|) ‖ x`, and
+      (`admission-revocation-names-the-capability.md` §7d, `services/sync/sync-service-common/.../SignedMessageEncoding.kt`): `LP(x) = u32be(|x|) ‖ x`, and
       `message = LP(tag) ‖ LP(field₁) ‖ … ‖ LP(fieldₙ)`. Every field is prefixed, the fixed-width ones
       too. Strings are UTF-8 (`|x|` is a byte length), longs 8-byte big-endian, keys their raw bytes.
       Each message has its own fixed tag, so no signature over one message verifies as another. The

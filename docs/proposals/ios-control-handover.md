@@ -13,7 +13,7 @@
 
 Drive-on-iOS is built and simulator-runnable, but its **first screen is locked**: it gates on a
 local Tenshu Control being present, and Control does not exist on iOS yet. The gate lives in
-`drive-ios/Sources/ConnectToControlView.swift`, which checks the shared Keychain
+`ios/drive-ios/Sources/ConnectToControlView.swift`, which checks the shared Keychain
 (`ControlSession.swift`: access group `app.tenshu.shared`, service `app.tenshu.control.session`,
 account `epc-session`) for a session item that Control is supposed to provision. Nothing writes it;
 the only way past today is the `DEV_HARNESS`-only "Simulate Control set-up" button
@@ -49,10 +49,10 @@ These are settled; this doc does not relitigate them.
 
 - `:control-shared` is KMP but **android + desktop only** — no iOS targets. *(Still true after C1 —
   its iOS-ization is rescoped to C2; see the C1 as-built note.)*
-- `:control` is a plain Android app; `:control-desktop` is Compose Desktop. ~~No `control-ios/` app
-  module exists.~~ — **C2b stood up `control-ios/`** (XcodeGen SwiftUI shell over fakes, simulator-green).
+- `:control` is a plain Android app; `:control-desktop` is Compose Desktop. ~~No `ios/control-ios/` app
+  module exists.~~ — **C2b stood up `ios/control-ios/`** (XcodeGen SwiftUI shell over fakes, simulator-green).
 - ~~No iOS master-key custody (O6)~~ — **closed by C1**: `IosSecureStorageDelegate` (the iOS
-  `MasterKeyStore`) landed in `core-common/iosMain`, simulator-test-green. No iPhone genesis UX (O7),
+  `MasterKeyStore`) landed in `platform/core-common/iosMain`, simulator-test-green. No iPhone genesis UX (O7),
   no real Apple App Attest verifier (6c/6d), no background-wake fabric (O4).
 
 ---
@@ -157,8 +157,8 @@ refactor, and exactly what **C2** needs anyway to bind logic-layer VMs to SwiftU
 **only the keystore foundation**, placed where it belongs structurally rather than dragging the
 Compose closure to iOS:
 - **`IosSecureStorageDelegate`** + `IosKeychain` seam + `SecurityFrameworkKeychain` (real
-  `Security.framework` impl) landed in **`core-common/iosMain`** — the symmetric home, mirroring
-  `AndroidSecureStorageDelegate` in `core-common/androidMain` (the `SecureStorageDelegate` interface
+  `Security.framework` impl) landed in **`platform/core-common/iosMain`** — the symmetric home, mirroring
+  `AndroidSecureStorageDelegate` in `platform/core-common/androidMain` (the `SecureStorageDelegate` interface
   already lives in `:core-common`, which already has an `iosMain` + `platform.Security` usage +
   libsodium cinterop). **No new module; no iOS targets added to `:control-shared`.**
 - **Design** (mirrors desktop `DesktopMasterKeyStore` + `WrappingKeyStore`): two buckets — non-secret
@@ -184,12 +184,12 @@ Compose closure to iOS:
   libsodium AEAD + a **fake** Keychain. `SecurityFrameworkKeychain` (the real `Security.framework`
   cinterop) **compiles** for `iosSimulatorArm64` but is **not** headless-runtime-tested — the real
   Keychain needs a host app / simulator entitlements + a device passcode (same caveat the desktop
-  helper carries); on-device/simulator-app exercise is pending C2's `control-ios/` shell.
+  helper carries); on-device/simulator-app exercise is pending C2's `ios/control-ios/` shell.
 
-### C2 — `control-ios/` app shell + realm genesis (closes O7)
+### C2 — `ios/control-ios/` app shell + realm genesis (closes O7)
 
 **Sliced into three PRs (decided with the maintainer 2026-06-25):** C2a (the `:control-shared`
-Compose split + iOS targets — the foundation), then C2b (the `control-ios/` SwiftUI app shell over
+Compose split + iOS targets — the foundation), then C2b (the `ios/control-ios/` SwiftUI app shell over
 fakes), then C2c (the genesis onboarding UX). Genesis is built **over fakes first**; real
 proxy-backed on-device genesis is a later follow-up overlapping C4 (it needs iOS-izing the
 `sync-service-proxy` / `identity-service-proxy` closure — see §"genesis depth" below).
@@ -235,11 +235,11 @@ logic** moves down to a new **`:control-shared-logic`** (android + desktop + `io
   desktop/android and its desktopTest passes (**50 classes, 194 tests, 0 failures**); `:control`
   (Android app) + `:control-desktop` (`compileKotlinJvm`) consumers compile; and
   `:tenshu-sdk-ios:compileKotlinIosSimulatorArm64` compiles with the new `:control-shared-logic`
-  export. (Full `assembleTenshuSdkDebugXCFramework` / on-device run pending C2b's `control-ios/` shell.)
+  export. (Full `assembleTenshuSdkDebugXCFramework` / on-device run pending C2b's `ios/control-ios/` shell.)
 
-#### C2b — `control-ios/` SwiftUI app shell over fakes ✅ LANDED (simulator build + launch verified)
+#### C2b — `ios/control-ios/` SwiftUI app shell over fakes ✅ LANDED (simulator build + launch verified)
 
-Stood up the `control-ios/` XcodeGen SwiftUI app mirroring `drive-ios/`, binding the exported
+Stood up the `ios/control-ios/` XcodeGen SwiftUI app mirroring `ios/drive-ios/`, binding the exported
 `:control-shared-logic` VMs to SwiftUI via the §9.3 pattern over **fakes**.
 - **`ControlSurface`** (`tenshu-sdk-ios/src/iosMain/.../ControlSurface.kt`) — the Control twin of
   `DriveReadSurface`: a singleton that constructs the VMs directly (no Koin — Control's DI is in the
@@ -248,7 +248,7 @@ Stood up the `control-ios/` XcodeGen SwiftUI app mirroring `drive-ios/`, binding
   `MockAppRegistry`). `homeBound()` wires `HomeScreenViewModel`'s paged `Flow<PagingData<Event>>`
   through a `TenshuPagingPresenter<Event>` snapshot; `dataViewModel()` / `appsViewModel()` /
   `settingsViewModel()` expose the rest.
-- **App (`control-ios/`):** `project.yml` (copy of drive-ios — simulator-only, `EXCLUDED_ARCHS`
+- **App (`ios/control-ios/`):** `project.yml` (copy of drive-ios — simulator-only, `EXCLUDED_ARCHS`
   x86_64, pre-build `assembleTenshuSdkDebugXCFramework`, links the static umbrella, gitignored
   generated project/`Info.plist`), `ControlIosApp` (`@main`, a 4-tab `TabView`), and `HomeView` /
   `DataView` / `AppsView` / `SettingsView` — each a `@MainActor ObservableObject` wrapping its Kotlin
@@ -282,7 +282,7 @@ entry into the C2b main tabs.
   dropped from the generated ObjC header — Objective-C reserves the `new` method family and
   Kotlin/Native won't export `new`-prefixed selectors. Renamed to `genesis*`; the `recovery*` twins
   were unaffected.
-- **App (`control-ios/Sources/`):** `ControlRootView` gates `OnboardingView` vs `MainTabsView` on an
+- **App (`ios/control-ios/Sources/`):** `ControlRootView` gates `OnboardingView` vs `MainTabsView` on an
   in-memory `setUp` flag (the durable "am I already a realm device?" probe is C4). `OnboardingView` +
   `NewUserView` drive the genesis state machine (credential choice → passphrase floor → Bootstrapping
   spinner → "You're set up" → Open Control); `RecoveryView` drives the 24-word recovery machine (a
@@ -304,7 +304,7 @@ reads, replacing the role of `ControlSession.provisionDevStub()`. The smallest c
 Drive's gate from fake → real — Drive's onboarding code does not change (built end-state per §11.6);
 only the *writer* becomes real.
 
-- **Writer seam (`core-common/src/iosMain/.../epc/ControlSessionProvisioner.kt`):** `ControlSessionProvisioner`
+- **Writer seam (`platform/core-common/src/iosMain/.../epc/ControlSessionProvisioner.kt`):** `ControlSessionProvisioner`
   (`provision(handle)` / `clear()`) over a narrow `SharedKeychainWriter` seam (split out so the
   coordinates + handle logic are unit-testable against a fake — the real `Sec*` calls need a running
   Keychain, exactly as C1's `SecurityFrameworkKeychain` is). `SecuritySharedKeychainWriter` is the
@@ -390,7 +390,7 @@ the readiness recon reshape the plan:
   modules** (Phase-1 deferral; the heavy K/N test-link OOMs) — only `main` iOS compilation runs, which
   is the intended bar. Re-enabling proxy iOS tests for these two now that they have an iOS consumer is a
   follow-up (the root comment flags possible K/N-vs-JVM proxy-logic gaps to fix first).
-- **C4b — durable on-device local store. ✅ LANDED.** `FileObjectStore` (`core-common/iosMain`) — a
+- **C4b — durable on-device local store. ✅ LANDED.** `FileObjectStore` (`platform/core-common/iosMain`) — a
   durable, dependency-free file-backed `ObjectStore` replacing the non-durable `InMemoryObjectStore`
   fallback, so realm state survives process death. The iOS analogue of jvm's `SqliteObjectStore`:
   same cache-aside shape (in-memory cache authoritative for reads + listeners, hydrated on `open`) and
@@ -423,7 +423,7 @@ the readiness recon reshape the plan:
   `RealmCryptoProbe`, `RelayAuthProbe`, `RelayBlockProbe`, `RelayFolderProbe`) **were deleted on
   2026-11-05**; their last version is at `066f6f363`. The entries are a record, not a how-to.
 - **C4d — App-Group file-coordination substrate (route-1). ✅ SIM-CONFIRMED (primitive + viability spike + shared-container probe).**
-  `FileAdvisoryLock` (`core-common/iosMain`) — a `flock(2)`-based cross-process advisory lock (the
+  `FileAdvisoryLock` (`platform/core-common/iosMain`) — a `flock(2)`-based cross-process advisory lock (the
   single-writer-discipline primitive). Plus **the route-1 viability spike** (`CrossProcessHlcCoordinationSpikeTest`,
   the *free* HLC-coordination probe) — see "Resolving the route fork" below for what it settled. **The
   two items this entry long marked "signing-gated" — the shared App-Group container-path accessor and a
@@ -447,7 +447,7 @@ the readiness recon reshape the plan:
     first C4e brick, unblocked by C4d: the durable `FileObjectStore` (C4b) now opens at the
     **shared App-Group container** instead of the app-private Documents dir, so the realm replica lives
     in the substrate Drive can reach — the precondition for the in-process read. New
-    `sharedReplicaDirectory("objects")` (`core-common/iosMain`) = `appGroupContainerDirectory(TENSHU_APP_GROUP, …)`
+    `sharedReplicaDirectory("objects")` (`platform/core-common/iosMain`) = `appGroupContainerDirectory(TENSHU_APP_GROUP, …)`
     (over `containerURLForSecurityApplicationGroupIdentifier`) with a graceful fallback to
     `applicationSupportDirectory` for an entitlement-less build; the iosMain `PlatformProxyModule`
     `single<ObjectStore>` swaps to it (the only wiring change — Android/desktop/Compose untouched).
@@ -467,7 +467,7 @@ the readiness recon reshape the plan:
     (`DbEntryCodec` is opaque framing, not encryption; the sync-block crypto plane is upstream at ingest
     on Control, and the replica is protected at rest by OS file protection). So "decrypting a row + Control's
     device identity" overstated it — a co-resident first-party reader just *decodes*. New
-    `readObjectStoreEntries(directory)` (`core-common/iosMain`, store-less read-only decode; no
+    `readObjectStoreEntries(directory)` (`platform/core-common/iosMain`, store-less read-only decode; no
     cache/listeners/writes) + `AppGroupProbe.readReplicaEntries()` (reads `sharedReplicaDirectory("objects")`
     — the same path Control writes — and summarises each row's schema `type` + a sample of field values) +
     drive-ios `-replicaRead` harness. **Additive, iOS-only** (no protocol/wire/key change). **Threat-model
@@ -524,7 +524,7 @@ the readiness recon reshape the plan:
     custody" below): for Drive to encrypt + upload sync blocks itself it needs realm key material in its
     process. Control now publishes its **A4 device signing key + the realm `derivedKeys`** (`sharedIdentityKey`
     + `sharedVolumeKey`) into the **shared `app.tenshu.shared` Keychain group**; Drive reads them cross-app.
-    New `RealmKeyMaterialBridge` (`core-common/iosMain` — publish/read/clear + a non-secret `fingerprint`,
+    New `RealmKeyMaterialBridge` (`platform/core-common/iosMain` — publish/read/clear + a non-secret `fingerprint`,
     over the existing `SecuritySharedKeychainWriter` + a new `SecuritySharedKeychainReader`) +
     `ControlSurface.publishRealmKeysToSharedKeychain()` (resolves the live `SyncManager.currentRealmContext()`
     + `getDeviceSigningKeyPair()` from the real Koin graph) + `AppGroupProbe.readSharedRealmKeySummary()` +
@@ -815,11 +815,11 @@ rememberBiometricPromptHost()` half of `BiometricUnlockDelegate.kt`, and the EPC
 | Binding | iOS source |
 |---|---|
 | `HttpClient` engine | Ktor **Darwin** (`libs.ktorClientDarwin`; proven by the rendezvous smokes) |
-| `SecureStorageDelegate` | `IosSecureStorageDelegate` (C1, `core-common/iosMain`) |
+| `SecureStorageDelegate` | `IosSecureStorageDelegate` (C1, `platform/core-common/iosMain`) |
 | `BiometricUnlockDelegate` | inert iOS stub (the gate is intrinsic to the C1 Keychain ACL) |
 | `SyncManager` | `SyncManagerImpl` (C4a iOS-capable; C4c persists A4) |
 | `SyncRelay` / `ContentBlobStore` / `ShareRelayClient` / `InviteRelayClient` | `RestSyncRelay` / `RestContentBlobStore` / `RestShareRelayClient` (sync-service-proxy commonMain) + `RestInviteRelayClient` (contact-service-proxy commonMain) — all iOS-reachable ✓ |
-| `ObjectStore` | `FileObjectStore` (C4b, `core-common/iosMain`) |
+| `ObjectStore` | `FileObjectStore` (C4b, `platform/core-common/iosMain`) |
 | `FileDatabase` / `PreviewCache` | `InMemoryFileDatabase` / `InMemoryPreviewCache` to start (desktop parity) |
 | `ClientConnectionFactory` | `LocalClientConnection` (self) + `EpcClientConnection` (paired). **No inter-app connection** — that's the route-1/2 Drive↔Control fork, out of scope here |
 | `OperationImplementationFactory` | compose `syncProxyImplementationFactory` + the **commonMain** `fileServiceProxyImplementationFactory` (iOS uses the common one — *not* the android/jvm native-FD variants) + identity/notification/preference/contact/storage/logging factories |
@@ -960,9 +960,9 @@ iosMain `PlatformProxyModule` run, `ControlSurface` swaps `FakeControlSyncReposi
 - **RT-6 — ad-hoc-sign the simulator build for a working Keychain. ✅ LANDED.** Acts on
   RT-5's finding: the fully-unsigned sim build had **no `application-identifier` entitlement**, so
   *every* Keychain op failed with `errSecMissingEntitlement (-34018)` — blocking genesis's
-  `setUpUnlock` and the RT-5 probe. Fix is **config-only**, no Apple account: `control-ios/project.yml`
+  `setUpUnlock` and the RT-5 probe. Fix is **config-only**, no Apple account: `ios/control-ios/project.yml`
   now ad-hoc-signs the sim build (`CODE_SIGNING_ALLOWED=YES`, `CODE_SIGN_STYLE=Manual`,
-  `CODE_SIGN_IDENTITY="-"`) with a new `control-ios/Control.entitlements` carrying a per-app
+  `CODE_SIGN_IDENTITY="-"`) with a new `ios/control-ios/Control.entitlements` carrying a per-app
   `application-identifier` (+ matching `keychain-access-groups`). The simulator honours ad-hoc
   entitlements with no profile (that's a real-device-only requirement); the `SecurityFrameworkKeychain`
   backing `IosSecureStorageDelegate` sets no `kSecAttrAccessGroup`, so the **default** group (= the
@@ -1018,7 +1018,7 @@ iosMain `PlatformProxyModule` run, `ControlSurface` swaps `FakeControlSyncReposi
   Both `control-ios` and `drive-ios` ad-hoc-sign with an entitlements file declaring the **bare**
   `app.tenshu.shared` group (no `$(AppIdentifierPrefix)` — ad-hoc has no team), matching the literal
   string the C3 read/write code passes as `kSecAttrAccessGroup`. `drive-ios` flips to ad-hoc signing
-  (mirrors RT-6) + a new `drive-ios/Drive.entitlements`; `control-ios/Control.entitlements` adds the
+  (mirrors RT-6) + a new `ios/drive-ios/Drive.entitlements`; `ios/control-ios/Control.entitlements` adds the
   shared group; a DEBUG `-provisionSession` route writes the item tap-free. **Verified A/B on a
   freshly-erased sim:** no session → `drive-ios` shows *Connect to Control*; after `control-ios
   -provisionSession`, `drive-ios` relaunches straight into **Files** — it read Control's item across
@@ -1032,10 +1032,10 @@ iosMain `PlatformProxyModule` run, `ControlSurface` swaps `FakeControlSyncReposi
   Drive's locked first screen open *once Control has already provisioned*; this slice wires the other
   half — on a fresh device `drive-ios` shows *Connect to Control* whose **Open Tenshu Control** button
   already calls `openURL(Control.url)` (`Control.url = tenshu-control://setup`, defined in
-  `drive-ios/Sources/ControlSession.swift`), but nothing handled the scheme, so the `accepted`
+  `ios/drive-ios/Sources/ControlSession.swift`), but nothing handled the scheme, so the `accepted`
   callback always returned `false` (Drive treated Control as not installed). Fix is **control-ios-only**:
   register `CFBundleURLTypes` (scheme `tenshu-control`, name `app.tenshu.control.setup`) in
-  `control-ios/project.yml`'s `info.properties`. No URL-routing handler is needed — any launch lands on
+  `ios/control-ios/project.yml`'s `info.properties`. No URL-routing handler is needed — any launch lands on
   `ControlRootView`, which probes the realm state and shows onboarding/genesis. `drive-ios` needs **no**
   change: SwiftUI `openURL(_:completion:)` (UIApplication.open under the hood) does **not** consult
   `LSApplicationQueriesSchemes` — that allowlist only gates `canOpenURL`. **Verified on the sim:** after
@@ -1062,7 +1062,7 @@ iosMain `PlatformProxyModule` run, `ControlSurface` swaps `FakeControlSyncReposi
   the real runtime avoids a cross-module move. `ControlSurface` gains an `installedEpcPairingHost`
   seam (resolved from the real proxy Koin in `installRealRuntime()`) + an `epcPairingController()`
   factory; over fakes (DEBUG screenshot routes) a relay-free `sampleEpcPairingHost` surfaces a static
-  invite so the screen still renders. New `control-ios/Sources/EpcAppPairingView.swift` renders the
+  invite so the screen still renders. New `ios/control-ios/Sources/EpcAppPairingView.swift` renders the
   four states in the OnboardingKit vocabulary: **starting** (spinner) → **waiting** (the
   `tenshu://epc/pair#…` invite as a CoreImage QR via B-4's `qrCodeImage` + a copyable URI field +
   "Waiting for an app…") → **connected** (the 6-digit SAS "XXX YYY" to confirm against the app's
@@ -1202,7 +1202,7 @@ over fakes before the real C4-RT runtime lands. Sliced B-1 (fakes + surface seam
   pattern). *Verify:* `:tenshu-sdk-ios:compileKotlinIosSimulatorArm64` + `assembleTenshuSdkDebugXCFramework`
   green; the new selectors export in the generated ObjC header (no `new`-prefix drop). No SwiftUI yet (B-2).
 - **B-2 — joiner ("Scan") SwiftUI wizard. ✅ LANDED (simulator-green).** New
-  `control-ios/Sources/PairingView.swift` binds `ControlSurface.pairingWizardViewModel()` and renders
+  `ios/control-ios/Sources/PairingView.swift` binds `ControlSurface.pairingWizardViewModel()` and renders
   the joiner flow natively in the OnboardingKit vocabulary (`OnboardingScaffold` + Amethyst buttons +
   `MarkOutline`), switching on `pairingStepKey`: **ManualCode** (text entry → `onQrScanned` →
   NameDevice) → **NameDevice** (prefilled `UIDevice.current.name` + Continue → `confirmPairing`) →
@@ -1241,7 +1241,7 @@ over fakes before the real C4-RT runtime lands. Sliced B-1 (fakes + surface seam
   **B-4** (AVFoundation camera scanner for ScanQr + CoreImage `CIQRCodeGenerator` for Show) remains.
 - **B-4 — native QR (camera scanner + QR image). ✅ LANDED (simulator-green; live camera device-only).**
   Replaces the Compose `:ui-core` `QrScanner`/`QrCode` (unusable on iOS) with native equivalents in a new
-  `control-ios/Sources/QRKit.swift`: **`QRScannerView`** (a `UIViewControllerRepresentable` over an
+  `ios/control-ios/Sources/QRKit.swift`: **`QRScannerView`** (a `UIViewControllerRepresentable` over an
   `AVCaptureSession` + `AVCaptureMetadataOutput(.qr)` — emits the decoded `tenshu://pair` string to
   `onQrScanned` once, then stops the session) and **`qrCodeImage(from:)`** (CoreImage
   `CIFilter.qrCodeGenerator`, nearest-neighbour upscaled). The Scan tab now defaults to the camera
@@ -1465,7 +1465,7 @@ Track A's RT-3 rebases onto its accessors. Each track runs in its own worktree o
 > We're building Tenshu (KMP, E2E-encrypted sync; Control is the proxy app; iOS UI is SwiftUI, not
 > Compose — House Rule #5). **Read first:** `docs/proposals/ios-control-handover.md` § "C6" (and
 > § "C4-RT" for context on the parallel runtime track), and the SwiftUI onboarding you'll mirror in
-> style: `control-ios/Sources/OnboardingKit.swift` + `OnboardingView.swift` + `RecoveryView.swift`
+> style: `ios/control-ios/Sources/OnboardingKit.swift` + `OnboardingView.swift` + `RecoveryView.swift`
 > (centered `OnboardingScaffold`, Amethyst purple via `OnboardingColors`,
 > Primary/Outlined/LinkButtonStyle, `MarkOutline`). **REUSE `OnboardingKit`** — don't reinvent the
 > theme.
@@ -1500,7 +1500,7 @@ Track A's RT-3 rebases onto its accessors. Each track runs in its own worktree o
 >   image (Show). Defer if time-boxed.
 >
 > **VERIFY** each slice: `./gradlew :tenshu-sdk-ios:assembleTenshuSdkDebugXCFramework`, then
-> `(cd control-ios && xcodegen generate)` — REQUIRED when adding a `.swift` file (XcodeGen globs at
+> `(cd ios/control-ios && xcodegen generate)` — REQUIRED when adding a `.swift` file (XcodeGen globs at
 > generate-time) — then `xcodebuild` for the simulator + `simctl` screenshot. No tap tooling (no idb);
 > add a DEBUG-only launch-arg deep-link for screenshots (mirror `OnboardingView`'s `-onboardingRoute`).
 > **COORDINATION:** Track A (parallel) extracts the real runtime; only `ControlSurface.kt` is shared

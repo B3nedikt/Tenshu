@@ -9,8 +9,9 @@ name: F-Droid build check
 # ⚠ Started by hand only. The recipe is written by this ref's scripts/fdroid-metadata.py and names
 # the public repository's commit given as input; the source F-Droid builds is cloned from there,
 # not from this checkout.
-# ⚠ The recipe is built without its `Binaries:` line, so F-Droid's own comparison with the signed
-# APK does not run here. Compare the artifact by hand, as above.
+# ⚠ Without the `binaries` input the recipe is built without its `Binaries:` line, so F-Droid's own
+# comparison with the signed APK does not run: compare the artifact by hand, as above. With it,
+# fdroidserver downloads that file and the run fails unless its build equals it.
 # Background and measurements: docs/how-to/android-release.md "The F-Droid recipe".
 
 on:
@@ -30,6 +31,9 @@ on:
       version_name:
         description: versionName of the release (like 1.0.2)
         required: true
+      binaries:
+        description: Optional. Address of the signed APKs, as fdroid-metadata.py --binaries takes it
+        required: false
 
 permissions:
   contents: read
@@ -43,6 +47,7 @@ jobs:
       COMMIT: ${{ inputs.commit }}
       VERSION_CODE: ${{ inputs.version_code }}
       VERSION_NAME: ${{ inputs.version_name }}
+      BINARIES: ${{ inputs.binaries }}
       IMAGE: registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie
     steps:
       - name: Check the inputs
@@ -69,12 +74,14 @@ jobs:
           git -C "$RUNNER_TEMP/fdroiddata" log -1 --format='fdroiddata %H %cs'
           python3 scripts/fdroid-metadata.py --app "$APP" --commit "$COMMIT" \
             --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
-            --binaries 'https://example.invalid/%v/tenshu-{app}-%c.apk' \
+            --binaries "${BINARIES:-https://example.invalid/%v/tenshu-{app}-%c.apk}" \
             --out "$RUNNER_TEMP/fdroiddata/metadata"
           recipe="$RUNNER_TEMP/fdroiddata/metadata/app.tenshu.$APP.android.yml"
-          # No signed APK is published yet, so there is nothing for F-Droid to download.
-          sed -i '/^Binaries:/d' "$recipe"
-          ! grep -q '^Binaries:' "$recipe"
+          if [ -z "$BINARIES" ]; then
+            # Nothing for F-Droid to download: build only.
+            sed -i '/^Binaries:/d' "$recipe"
+            ! grep -q '^Binaries:' "$recipe"
+          fi
           cat "$recipe"
 
       - name: Build in F-Droid's build image
@@ -90,13 +97,13 @@ jobs:
       - name: Checksum
         run: |
           cd "$RUNNER_TEMP/fdroiddata/tmp"
-          sha256sum ./*.apk | tee -a "$GITHUB_STEP_SUMMARY"
+          find . -name '*.apk' -exec sha256sum {} + | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v6
         with:
           name: fdroid-build-${{ inputs.app }}-${{ inputs.version_code }}
           path: |
-            ${{ runner.temp }}/fdroiddata/tmp/*.apk
+            ${{ runner.temp }}/fdroiddata/tmp/**/*.apk
             ${{ runner.temp }}/fdroiddata/metadata/app.tenshu.${{ inputs.app }}.android.yml
           if-no-files-found: error
           retention-days: 14

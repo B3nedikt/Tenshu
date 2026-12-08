@@ -305,7 +305,7 @@ It lives in `:sync-service-proxy` and is platform-generic; the routines engine (
 - **`ScheduleItem` + `ScheduleService`** — a persisted registry of scheduled work, drained by two
   drivers against one store.
 - **The `punctual` class** — `PlatformScheduler.register(item, punctual: Boolean)`, derived from a
-  `Punctual` op trait (`core/.../trait/Punctual.kt`), read at registration in
+  `Punctual` op trait (`platform/core/.../trait/Punctual.kt`), read at registration in
   `ScheduleImplementation`. ⚠ Its op must also carry `HeadlessSafe` or registration fails
   closed — a confusing runtime refusal if discovered late.
 - **Android's fork** — `WorkManagerScheduler` sends punctual one-shots to `PunctualAlarmScheduler`
@@ -340,7 +340,7 @@ the in-process `ScheduleDrainLoop` drains the registry. For a reminder that mean
   said reminders "fire only while Control is running" and implied that was the problem — that
   was **incorrect and is corrected here**: `control-desktop` installs a **LaunchAgent** and
   autostarts hidden at login, explicitly on the OneDrive/Dropbox model
-  (`control-desktop/.../Main.kt`, `LaunchAgentManager.forDaemon()`). Control *is* resident.
+  (`apps/control/control-desktop/.../Main.kt`, `LaunchAgentManager.forDaemon()`). Control *is* resident.
 
   The real defect is that `ScheduleDrainLoop` is a **relative-delay mechanism, not an alarm**.
   `tick()` does `accumulatedMs[key] += tickIntervalMs` — it adds the *nominal* tick, never
@@ -449,7 +449,7 @@ answer** — there is no Windows/Linux packaging to fork for.
 **(a) For the notification — `UNUserNotificationCenter` + `UNCalendarNotificationTrigger`.**
 A reminder *is* a notification, so the thing to schedule is the notification, not a wake-up.
 
-⭐⭐ **This is already running in the repo.** `control-desktop/macos/TrayAgent/PendingRequestNotifier.swift`
+⭐⭐ **This is already running in the repo.** `apps/control/control-desktop/macos/TrayAgent/PendingRequestNotifier.swift`
 imports `UserNotifications`, sets a delegate, calls `requestAuthorization`, and posts via
 `UNUserNotificationCenter.current().add(request)` — today with `trigger: nil`, i.e. immediate.
 A scheduled reminder is **the same call with a trigger**. Everything around it already exists:
@@ -2915,7 +2915,7 @@ actually matters (dropping the within-day sort and trusting the repository's ord
   deep link. All of it needs a Control-genesis A/B pass on a simulator.
 - ⚠⚠ **Reminders do not fire on iOS.** `initCalendarService` binds a `Noop` presenter there, so a
   reminder is stored and synced and nothing on the device delivers it. Named in
-  `CalendarLocalRuntime`'s KDoc and in `calendar-ios/README.md` rather than left to be found by
+  `CalendarLocalRuntime`'s KDoc and in `ios/calendar-ios/README.md` rather than left to be found by
   missing an appointment. CA-8c closes it.
 
 ⚠ No schema, wire or service-version change ⇒ **HR#9 untriggered**. No `androidMain` change ⇒ no
@@ -3305,7 +3305,7 @@ operation factory at all, so they fail as "no implementation" rather than run.
 ### W5 — Time zones in the browser (finding, no decision needed)
 
 kotlinx-datetime on Kotlin/JS goes through js-joda, whose core knows only UTC and fixed offsets:
-`TimeZone.of("Europe/Berlin")` throws (`app-notify/build.gradle.kts` records the same finding for
+`TimeZone.of("Europe/Berlin")` throws (`libs/app-notify/build.gradle.kts` records the same finding for
 tests). Recurrence expansion is zone-free civil time and still works, but nothing could turn an
 event's `(startLocal, timeZoneId)` into an instant for the grid. Run A therefore bundles the IANA
 database (`@js-joda/timezone`) into the SDK's Kotlin chunk, adding about 180 KB to the lazy Kotlin

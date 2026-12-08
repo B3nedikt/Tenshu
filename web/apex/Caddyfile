@@ -117,10 +117,10 @@
 	#                           support pages, /apps/<app>/support/<platform>/<lang>
 	#                           (docs/proposals/store-presence-and-support-pages.md §4,
 	#                           web/apex/support-pages/), and the legal pages,
-	#                           /legal/{imprint,privacy,terms}/<lang>, the roadmap,
-	#                           /roadmap/<lang>, and the pricing page, /pricing/<lang>. Served at
+	#                           /legal/{imprint,privacy,terms}/<lang>, and the pricing page,
+	#                           /pricing/<lang>. Served at
 	#                           the slash-less URL with no redirect. The language-neutral
-	#                           /legal/privacy, /legal/imprint, /legal/terms, /roadmap and
+	#                           /legal/privacy, /legal/imprint, /legal/terms and
 	#                           /pricing are redirected first (below).
 	#                           ⚠ Must come before the SPA fallback: the SPA's catch-all
 	#                           route sends every path it does not know to `/`.
@@ -168,15 +168,6 @@
 		Cache-Control no-store
 	}
 	redir @legalNeutral /legal/{re.legal.1}/{legal_lang} 302
-
-	# The public roadmap (support-pages/roadmap.ts) the same way: /roadmap → /roadmap/<lang> by
-	# Accept-Language, through the same map. It is the header's "Roadmap" link on every page.
-	@roadmapNeutral path_regexp roadmap ^/roadmap/?$
-	header @roadmapNeutral {
-		Vary Accept-Language
-		Cache-Control no-store
-	}
-	redir @roadmapNeutral /roadmap/{legal_lang} 302
 
 	# The public pricing page (support-pages/pricing.ts) the same way: /pricing → /pricing/<lang>.
 	# It is the header's "Pricing" link on every page, and the one page that names a price.

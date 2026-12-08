@@ -11,7 +11,7 @@ import { defineConfig } from 'vite'
 import { tenshuMapGlyphs } from '../src/vite'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const DEMO = resolve(here, '../../../ui-map/src/androidMain/assets/tenshu_basemap.pmtiles')
+const DEMO = resolve(here, '../../../ui/ui-map/src/androidMain/assets/tenshu_basemap.pmtiles')
 
 export default defineConfig({
   root: here,

@@ -70,16 +70,16 @@ Do all of these before anything is deleted. Each one has cost a reset before.
         git show "$RESET_SHA:$2" | ssh "$1" "diff -u /opt/tenshu/repo/$2 - ; cp -p /opt/tenshu/repo/$2 /opt/tenshu/repo/$2.pre-reset"
         git show "$RESET_SHA:$2" | ssh "$1" "cat > /opt/tenshu/repo/$2"
       }
-      put root@relay.tenshu.app           sync-relay-server/docker-compose.yml
-      put root@relay.tenshu.app           sync-relay-server/Caddyfile
-      put root@commerce.service.tenshu.app commerce-service/docker-compose.yml
-      put root@commerce.service.tenshu.app commerce-service/Caddyfile
+      put root@relay.tenshu.app           servers/sync-relay-server/docker-compose.yml
+      put root@relay.tenshu.app           servers/sync-relay-server/Caddyfile
+      put root@commerce.service.tenshu.app servers/commerce-service/docker-compose.yml
+      put root@commerce.service.tenshu.app servers/commerce-service/Caddyfile
       put root@212.47.241.176             web/apex/docker-compose.yml
       ```
 
       Then prove each renders: `ssh root@relay.tenshu.app 'cd /opt/tenshu/repo && docker compose -p
-      sync-relay-server -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env config
-      >/dev/null && echo OK'` (commerce: `-p commerce-service -f commerce-service/docker-compose.yml -f
+      sync-relay-server -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env config
+      >/dev/null && echo OK'` (commerce: `-p commerce-service -f servers/commerce-service/docker-compose.yml -f
       /opt/tenshu/commerce.override.yml`).
 - [ ] **The new backup scripts are installed** (they are copied by hand, not deployed). Their size
       floor is now relative and reset-aware (§6), so without them every nightly backup after the reset
@@ -226,8 +226,8 @@ Do all of these before anything is deleted. Each one has cost a reset before.
    - Relay: `Entitlement ENFORCED on writes …` if enforcement is on.
 
    ```bash
-   ssh root@commerce.service.tenshu.app 'cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env logs commerce | grep -E "issuer public key|review sign-in"'
-   ssh root@relay.tenshu.app 'cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env logs relay | grep -E "Entitlement|schema"'
+   ssh root@commerce.service.tenshu.app 'cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env logs commerce | grep -E "issuer public key|review sign-in"'
+   ssh root@relay.tenshu.app 'cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env logs relay | grep -E "Entitlement|schema"'
    ```
 4. **Redemption codes re-seeded:** `select count(*) from redemption_code` equals the number of entries
    in `REDEMPTION_CODES`. The script prints the count.

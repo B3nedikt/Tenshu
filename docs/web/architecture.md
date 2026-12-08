@@ -759,7 +759,7 @@ target is rolled out in phases:
   (`ProxyGateway.call`) was promoted to `suspend`; the synchronous transports that wrap it
   (Android Binder `ProxyService`, desktop `UnixSocketServer`, the `TestProxy.handleRequest`
   test convenience) own the `runBlocking` bridge instead. JS actuals added for the `expect`s
-  in `core-common/util/`: `nextSecureRandomBytes` (WebCrypto `getRandomValues`),
+  in `platform/core-common/util/`: `nextSecureRandomBytes` (WebCrypto `getRandomValues`),
   `TimestampUtil.formatTimestamp` (`Date.toLocaleString`), `sha256` and `pbkdf2Sha512`
   (the [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) npm dep — small, sync,
   vetted; matches the cross-platform sync API). `KmpByteArrayOutputStream` was deleted along

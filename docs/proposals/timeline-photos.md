@@ -32,7 +32,7 @@ because it removes the dependency everyone assumes.
 - **The whole UI.** `PhotoCluster` (the ~78 % peek carousel), the detail hero, the
   `PHOTOS · n` section, day/trip `photosCount` lines, and — load-bearing — `personalise()`, which
   tints the app's chrome from `Photo.dominantColor`. The presentation model
-  (`timeline-shared-logic/.../TimelineModel.kt:23`) is `Photo(dominantColor, uri?, label?)`: the
+  (`apps/timeline/timeline-shared-logic/.../TimelineModel.kt:23`) is `Photo(dominantColor, uri?, label?)`: the
   `uri` slot exists and nothing fills it.
 - **Photos actually reach the realm.** Synced Folders backs the camera roll up into
   `/Backup/<device>/<bucket>` — verified on device 2026-08-06 (785 files) after the four defects in
@@ -42,7 +42,7 @@ because it removes the dependency everyone assumes.
   service, no proxy-side app, no new IPC surface.
 - **The byte path exists, with a working recipe to copy.**
   `TenshuFilesRepository.getPreview` / `cacheThumbnails`
-  (`drive-shared-logic/.../TenshuFilesRepository.kt:902-950`) is the two-step that
+  (`apps/drive/drive-shared-logic/.../TenshuFilesRepository.kt:902-950`) is the two-step that
   `SyncStrategy.OnDemand` requires: read `eager(File.Preview(w, h))`, and on a `null` pull the
   content-plane thumbnail blob and re-ask.
 
@@ -54,7 +54,7 @@ because it removes the dependency everyone assumes.
 
 It does not — **for the time axis**. On Android, an uploaded gallery item's `File.CreatedAt` is
 seeded client-side from `ContentProviderUtil.getSourceDateMillis`
-(`core/src/androidMain/.../ContentProviderUtil.kt:36-61`), whose **first** choice is
+(`platform/core/src/androidMain/.../ContentProviderUtil.kt:36-61`), whose **first** choice is
 `MediaStore.MediaColumns.DATE_TAKEN` — the capture time — falling back to
 `COLUMN_LAST_MODIFIED` and then `DATE_MODIFIED`. The backup drain rides exactly that path
 (`AndroidFilesRepositoryPlatformDelegate.kt:75,104` → `UploadFileImplementation`).
@@ -81,7 +81,7 @@ the *query*, and everything downstream of it.
 
 ## 1. Gap 1 — Timeline cannot see files
 
-`timeline-shared-data/build.gradle.kts` declares `:timeline-service`, `:place-service`,
+`apps/timeline/timeline-shared-data/build.gradle.kts` declares `:timeline-service`, `:place-service`,
 `:health-service`, `:map-region-service`, `:preference-service` and `:sync-service` clients — no
 `:file-service`. `TimelineClientModule.kt:53-65` registers the matching module pairs, likewise
 without file. Adding them is the entire fix, plus two things that are easy to miss:
@@ -122,8 +122,8 @@ the photos are already in the same realm under the same keys. House Rule #2 does
 
 ### 2.1 Why the obvious query does not exist
 
-The chain DSL has exactly two predicates that return a `TBoolean`: `equalTo` (`core/.../EqualTo.kt`)
-and `contains` (`core/.../Contains.kt`). **There is no comparison or range operator**, on any type.
+The chain DSL has exactly two predicates that return a `TBoolean`: `equalTo` (`platform/core/.../EqualTo.kt`)
+and `contains` (`platform/core/.../Contains.kt`). **There is no comparison or range operator**, on any type.
 "Files whose `CreatedAt` falls between `t0` and `t1`" is not expressible.
 
 The fallback shape — `traverse().sortByDescending(File.CreatedAt).take(n)` — is the one Drive Home
@@ -208,7 +208,7 @@ decoded there — but it belongs to whichever component owns the index, so it fo
 ### 3.4 The photo composable cannot render an image
 
 `TtPhoto.kt` (since T-P1, `PhotoFrame.kt`) synthesises a gradient; its own KDoc says "Real images replace this later". A real
-`decodeImage` expect/actual exists in `drive-shared-ui/.../ImageDecode.kt` and, duplicated, in
+`decodeImage` expect/actual exists in `apps/drive/drive-shared-ui/.../ImageDecode.kt` and, duplicated, in
 `contacts-shared-ui`. Timeline is consumer #3 ⇒ promote it to `:ui-core` rather than fork it a third
 time.
 
@@ -417,15 +417,15 @@ every call site — which is the likeliest reason the prefix existed in the firs
 
 | File | Change |
 |---|---|
-| `ui-core/.../ui/image/ImageDecode.kt` (+ android/desktop/ios actuals) | new — the one decoder |
-| `drive-shared-ui/.../common/ImageDecode.kt` (+ actuals) | keeps `isImagePreviewSupported` only; call sites repointed |
-| `timeline-shared-logic/.../data/TimelineRepository.kt` | `photosForMoment` + `photoBytes`, both defaulted |
-| `timeline-shared-data/.../projection/PhotoSelection.kt` | new — the pure window + selection rules |
-| `timeline-shared-data/.../TimelineProjectionRepository.kt` | the traverse join, the two-step preview read, a third private `navigateTo` |
-| `timeline-shared-ui/.../di/TimelineClientModule.kt` | registers `fileServiceCommonModule` + `fileServiceClientModule` |
-| `timeline-shared-logic/.../moment/MomentDetailViewModel.kt` | `loadRouteHero` / `loadCoverPhoto` split; cover state |
-| `timeline-shared-ui/.../components/PhotoFrame.kt` (was `TtPhoto.kt`), `DetailScaffold.kt`, `MomentDetailScreen.kt` | render the bytes |
-| `control-shared-logic/.../BundledAppManifestSource.kt` | Timeline's `getPreview` permission + the read-gap note |
+| `ui/ui-core/.../ui/image/ImageDecode.kt` (+ android/desktop/ios actuals) | new — the one decoder |
+| `apps/drive/drive-shared-ui/.../common/ImageDecode.kt` (+ actuals) | keeps `isImagePreviewSupported` only; call sites repointed |
+| `apps/timeline/timeline-shared-logic/.../data/TimelineRepository.kt` | `photosForMoment` + `photoBytes`, both defaulted |
+| `apps/timeline/timeline-shared-data/.../projection/PhotoSelection.kt` | new — the pure window + selection rules |
+| `apps/timeline/timeline-shared-data/.../TimelineProjectionRepository.kt` | the traverse join, the two-step preview read, a third private `navigateTo` |
+| `apps/timeline/timeline-shared-ui/.../di/TimelineClientModule.kt` | registers `fileServiceCommonModule` + `fileServiceClientModule` |
+| `apps/timeline/timeline-shared-logic/.../moment/MomentDetailViewModel.kt` | `loadRouteHero` / `loadCoverPhoto` split; cover state |
+| `apps/timeline/timeline-shared-ui/.../components/PhotoFrame.kt` (was `TtPhoto.kt`), `DetailScaffold.kt`, `MomentDetailScreen.kt` | render the bytes |
+| `apps/control/control-shared-logic/.../BundledAppManifestSource.kt` | Timeline's `getPreview` permission + the read-gap note |
 
 No wire, schema, format or relay movement — the join is derived at read (D1), so **HR#9 does not
 fire** and no threat-model amendment is owed.
@@ -518,18 +518,18 @@ client that forgot one.
 
 | File | Change |
 |---|---|
-| `file-service/.../CapturedPhoto.kt` | new — the return shape + `BACKUP_ROOT` |
-| `file-service/.../system/PhotosCapturedBetween.kt` | new — the op |
-| `file-service-common/.../CapturedPhotoDto.kt` + module | wire registration |
-| `file-service-client/.../PhotosCapturedBetweenRo.kt` + module | client Ro |
-| `file-service-proxy/.../PhotosCapturedBetweenImplementation.kt` | the scan, the window test, the ranking |
-| `drive-shared-logic/.../SyncedFolderController.kt` | `BACKUP_ROOT` instead of a literal |
-| `timeline-shared-data/.../TimelineProjectionRepository.kt` | the traverse deleted; calls the op |
-| `timeline-shared-data/.../PhotoSelection.kt` | shrinks to the window — selection moved proxy-side |
-| `timeline-shared-ui/.../PhotoImage.kt` | new — decode-once + `averageColorHex` |
-| `timeline-shared-ui/.../PhotoFrame.kt`, `DetailScaffold.kt`, `MomentDetailScreen.kt` | take a decoded bitmap; real tint |
-| `control-shared-logic/.../BundledAppManifestSource.kt` | the op declared; the §1 read-gap note narrowed |
-| `system-test-utils/.../schema-shape-baseline.txt` | two additions, no changed line |
+| `services/file/file-service/.../CapturedPhoto.kt` | new — the return shape + `BACKUP_ROOT` |
+| `services/file/file-service/.../system/PhotosCapturedBetween.kt` | new — the op |
+| `services/file/file-service-common/.../CapturedPhotoDto.kt` + module | wire registration |
+| `services/file/file-service-client/.../PhotosCapturedBetweenRo.kt` + module | client Ro |
+| `services/file/file-service-proxy/.../PhotosCapturedBetweenImplementation.kt` | the scan, the window test, the ranking |
+| `apps/drive/drive-shared-logic/.../SyncedFolderController.kt` | `BACKUP_ROOT` instead of a literal |
+| `apps/timeline/timeline-shared-data/.../TimelineProjectionRepository.kt` | the traverse deleted; calls the op |
+| `apps/timeline/timeline-shared-data/.../PhotoSelection.kt` | shrinks to the window — selection moved proxy-side |
+| `apps/timeline/timeline-shared-ui/.../PhotoImage.kt` | new — decode-once + `averageColorHex` |
+| `apps/timeline/timeline-shared-ui/.../PhotoFrame.kt`, `DetailScaffold.kt`, `MomentDetailScreen.kt` | take a decoded bitmap; real tint |
+| `apps/control/control-shared-logic/.../BundledAppManifestSource.kt` | the op declared; the §1 read-gap note narrowed |
+| `tooling/system-test-utils/.../schema-shape-baseline.txt` | two additions, no changed line |
 
 ---
 
@@ -640,14 +640,14 @@ a scroll-behaviour claim, and scroll behaviour is not something a unit test obse
 
 | File | Change |
 |---|---|
-| `timeline-shared-data/.../TimelineProjection.kt` | `PhotoInput`; `days(photos = …)`; `photosWithin`/`photoCountWithin`/`spanOf`; trip + place + placeVisit counts |
-| `timeline-shared-data/.../PhotoSelection.kt` | the window floor + per-moment cap, single-sourced |
-| `timeline-shared-data/.../TimelineProjectionRepository.kt` | `readPhotos(moments)` feeding all five projection sites; `photosForMoment` deleted |
-| `timeline-shared-logic/.../TimelineRepository.kt` | `photosForMoment` removed from the seam |
-| `timeline-shared-logic/.../MomentDetailViewModel.kt` | hero reads the projection's photos; fetches bytes only |
-| `timeline-shared-ui/.../PhotoImage.kt` | `LocalPhotoBytes` + `rememberLoadedPhoto` |
-| `timeline-shared-ui/.../PhotoFrame.kt` | resolves its own bytes when not handed a bitmap |
-| `timeline-shared-ui/.../App.kt` | provides the loader once, shell-level |
+| `apps/timeline/timeline-shared-data/.../TimelineProjection.kt` | `PhotoInput`; `days(photos = …)`; `photosWithin`/`photoCountWithin`/`spanOf`; trip + place + placeVisit counts |
+| `apps/timeline/timeline-shared-data/.../PhotoSelection.kt` | the window floor + per-moment cap, single-sourced |
+| `apps/timeline/timeline-shared-data/.../TimelineProjectionRepository.kt` | `readPhotos(moments)` feeding all five projection sites; `photosForMoment` deleted |
+| `apps/timeline/timeline-shared-logic/.../TimelineRepository.kt` | `photosForMoment` removed from the seam |
+| `apps/timeline/timeline-shared-logic/.../MomentDetailViewModel.kt` | hero reads the projection's photos; fetches bytes only |
+| `apps/timeline/timeline-shared-ui/.../PhotoImage.kt` | `LocalPhotoBytes` + `rememberLoadedPhoto` |
+| `apps/timeline/timeline-shared-ui/.../PhotoFrame.kt` | resolves its own bytes when not handed a bitmap |
+| `apps/timeline/timeline-shared-ui/.../App.kt` | provides the loader once, shell-level |
 
 No wire, schema, format or relay movement — T-P3 is projection and UI only.
 
@@ -812,15 +812,15 @@ real phone showing up on the right moment and not on a neighbouring one.
 
 | File | Change |
 |---|---|
-| `file-service/.../ExifGps.kt` | new — the parser |
-| `file-service/.../File.kt` | `CaptureLatE7` / `CaptureLngE7` |
-| `file-service/.../CapturedPhoto.kt` | the coordinate on the wire |
-| `file-service/.../FileService.kt` | **v3** |
-| `file-service-common/.../FileServiceCommonModule.kt` | property registration + the v2→v3 empty migration |
-| `file-service-proxy/.../UploadFileImplementation.kt` | parse at upload, client's reading wins |
-| `file-service-proxy/.../PhotosCapturedBetweenImplementation.kt` | carries the coordinate out |
-| `core-common/.../BinderTaskTransport.kt` | ⚠⚠ `setRequireOriginal` — the one call that makes any of it possible |
-| `drive-android/AndroidManifest.xml`, `AndroidMediaAccessProvider.kt` | the permission, bundled |
-| `timeline-shared-data/.../TimelineProjection.kt` | the time ∧ place join |
-| `timeline-shared-data/.../PhotoSelection.kt` | the radius |
-| `system-test-utils/.../*-baseline.txt` | both regenerated |
+| `services/file/file-service/.../ExifGps.kt` | new — the parser |
+| `services/file/file-service/.../File.kt` | `CaptureLatE7` / `CaptureLngE7` |
+| `services/file/file-service/.../CapturedPhoto.kt` | the coordinate on the wire |
+| `services/file/file-service/.../FileService.kt` | **v3** |
+| `services/file/file-service-common/.../FileServiceCommonModule.kt` | property registration + the v2→v3 empty migration |
+| `services/file/file-service-proxy/.../UploadFileImplementation.kt` | parse at upload, client's reading wins |
+| `services/file/file-service-proxy/.../PhotosCapturedBetweenImplementation.kt` | carries the coordinate out |
+| `platform/core-common/.../BinderTaskTransport.kt` | ⚠⚠ `setRequireOriginal` — the one call that makes any of it possible |
+| `apps/drive/drive-android/AndroidManifest.xml`, `AndroidMediaAccessProvider.kt` | the permission, bundled |
+| `apps/timeline/timeline-shared-data/.../TimelineProjection.kt` | the time ∧ place join |
+| `apps/timeline/timeline-shared-data/.../PhotoSelection.kt` | the radius |
+| `tooling/system-test-utils/.../*-baseline.txt` | both regenerated |

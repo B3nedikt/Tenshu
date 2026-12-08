@@ -142,7 +142,7 @@ variable "dns_zone" {
 # ---- Repo clone (for the compose + Caddy files) ---------------------------
 
 variable "git_ref" {
-  description = "Git ref (branch, tag, or commit SHA) of B3nedikt/Drive whose commerce-service/docker-compose.yml + Caddyfile the droplet uses. Pin to a tag/SHA for reproducible deploys; 'master' tracks tip."
+  description = "Git ref (branch, tag, or commit SHA) of B3nedikt/Drive whose servers/commerce-service/docker-compose.yml + Caddyfile the droplet uses. Pin to a tag/SHA for reproducible deploys; 'master' tracks tip."
   type        = string
   default     = "master"
 }

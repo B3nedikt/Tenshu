@@ -8,8 +8,8 @@
 write to one row can be sealed out of order"), and the same-session instances SC2a closed by
 hand-over ordering (§12).
 
-Paths: `SSP/` is `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/`, `CC/` is
-`core-common/src/commonMain/kotlin/org/tenshu/core/common/`.
+Paths: `SSP/` is `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/`, `CC/` is
+`platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/`.
 
 **Evidence marks.** **[V]** was read in code on the tree above. **[I]** is inferred from code that
 was read, and no test or run confirms it. Every claim in §2, §3 and §5 carries one. A review read
@@ -174,7 +174,7 @@ stamps; the semantics change that brings is described there.
 
 ### 2.4 Through the lane journal
 
-**[V]** `SyncDelta` already has a required `hlc` field (`sync-service/.../SyncDelta.kt`), the journal
+**[V]** `SyncDelta` already has a required `hlc` field (`services/sync/sync-service/.../SyncDelta.kt`), the journal
 stores whole `SyncDelta`s, and the replay reseals with the stored HLC. So `stageDelta` uses the
 carried stamp instead of `tick()` (`SSP/SyncObserver.kt:845`), and the journal row's **shape does
 not change**; only the value it holds is earlier. No `SchemaMigration`, no version bump.

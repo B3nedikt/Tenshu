@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // `tenshuMapGlyphs()` — the Vite plugin a map app adds so its OWN origin serves the basemap's glyphs
 // (web-app-suite.md §4: no font CDN). The `.pbf` ranges are the ones native ships
-// (`ui-map/src/androidMain/assets/glyphs`, single source of truth — the iOS bundle and the Android
+// (`ui/ui-map/src/androidMain/assets/glyphs`, single source of truth — the iOS bundle and the Android
 // assets mirror it), read in place rather than copied into the repo a second time:
 //  - in dev, a middleware answers `<base>/<fontstack>/<range>.pbf`;
 //  - in a build, every range (and the font's OFL licence) is emitted under `<base>/`.
@@ -12,7 +12,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 
-export const GLYPHS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../ui-map/src/androidMain/assets/glyphs')
+export const GLYPHS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../ui/ui-map/src/androidMain/assets/glyphs')
 
 /** `[urlPath under base, absolute file]` for every shipped glyph range and the licence. */
 export function glyphAssets(root: string = GLYPHS_ROOT): Array<[string, string]> {

@@ -14,7 +14,7 @@ comes back confirmed.
 
 Needs `transformers` and `sentencepiece`; no torch. Paste the output over the `REFERENCE_PAD_ID`
 and `GOLDEN` declarations in
-`inference-service-proxy/src/commonTest/kotlin/org/tenshu/inference/proxy/onnx/SiglipTextTokenizerTest.kt`.
+`services/inference/inference-service-proxy/src/commonTest/kotlin/org/tenshu/inference/proxy/onnx/SiglipTextTokenizerTest.kt`.
 """
 
 import argparse

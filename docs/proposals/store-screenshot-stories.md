@@ -43,7 +43,7 @@ appears in any published set. And there are **no desktop captures at all** — e
 | # | Frame | Notes |
 |---|-------|-------|
 | 1 | One folder of real-looking files | Hero frame. Desktop and phone show the same folder. |
-| 2 | Finder integration — *Tenshu Drive* in the Finder sidebar, files opening as ordinary files | **Manual** (§4.2), macOS only. Drive's File Provider extension, `drive-desktop/macos/FileProviderExtension/`. |
+| 2 | Finder integration — *Tenshu Drive* in the Finder sidebar, files opening as ordinary files | **Manual** (§4.2), macOS only. Drive's File Provider extension, `apps/drive/drive-desktop/macos/FileProviderExtension/`. |
 | 3 | Automatic backup — the photo-library backup on the phone, Synced Folders on desktop, with progress | "You don't have to remember." |
 | 4 | Share by link — the link sheet | Caption: the key lives in the link, the server can't open the file. |
 | 5 | Built-in viewer — a PDF or video open in the app | |

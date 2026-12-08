@@ -1,10 +1,11 @@
 # Private mail — a Proton-style mail service on Tenshu
 
-**Status:** v0.11 (2026-11-25; v0.11 adds a desktop Mail app, §3.9; v0.10 wires the service into Control, §3.6; v0.9 adds attachments, §3.8; v0.8 the click-throughs and the parity shape, §3.6). **M0 in progress.** Built and tested: the mail server (`:mail-server`,
+**Status:** v0.14 (2026-12-07; v0.14 builds labels, Starred and user folders, in place at version 1 (§3.6 *Labels, starred and user folders*, §3.9); v0.13 moves long and HTML bodies and attachment bytes onto the realm's content plane, so every device of the user gets them, and reshapes `MailMessage` and `MailAttachment` **in place at version 1** by the maintainer's decision (§3.6 *Toward parity* item 1, §3.8); v0.12 corrects this line and the M0 row, records that the version-1 shape is in released builds (§3.6), and holds Mail out of any release until it reaches parity (§9); v0.11 adds a desktop Mail app, §3.9; v0.10 wires the service into Control, §3.6; v0.9 adds attachments, §3.8; v0.8 the click-throughs and the parity shape, §3.6). **M0's exit criterion is met on the local stack**: two paired users exchanged mail with an attachment in the desktop Mail app, and one of them on a second device (§3.9). Built and tested: the mail server (`:mail-server`,
 §3.5), the message model and local operations (`:mail-service`, §3.6), and sending and collecting
-between two contacts, end to end through the real server (§3.7), and attachments over the
-relay's share plane (§3.8, first slice). The service is **wired into the Control proxy** on Android, desktop, iOS and the web runtime (§3.6).
-**Not built:** any UI. ⚠ **The mail server is not deployed**, so no build exchanges mail yet. Everything from M1 on is proposal only; §10 lists the
+between two contacts, end to end through the real server (§3.7), and attachments and long or
+HTML bodies (§3.8): over the relay's share plane between users, and on the realm's content plane
+between one user's devices. The service is **wired into the Control proxy** on Android, desktop, iOS and the web runtime (§3.6), and the Mail app runs on desktop only (§3.9).
+⚠ **The mail server is not deployed**, so no build exchanges mail yet. ⚠ **Mail is held out of every release until it reaches parity with Proton** (§9). Everything from M1 on is proposal only; §10 lists the
 decisions it needs. v0.2 adds OpenPGP interop (§12) and the licence position on Proton/Tuta code (§13). Companion docs: [`contact-invitation-handshake.md`](contact-invitation-handshake.md)
 (the sealed-box and pairwise-address primitives this reuses),
 [`commerce-billing-plane.md`](commerce-billing-plane.md) (the plane split and the
@@ -151,7 +152,7 @@ its own SQLite database:
   power loss, not only a process crash.
 - **Not built:** a Dockerfile, deploy scripts, a Caddy front, backups, CORS for web clients, and
   rate limits on the anonymous read and ack.
-- Code: `mail-server/` (`MailRouting.kt`, `SenderAuth.kt`, `MailRegistry`, `SqliteMailStore`).
+- Code: `servers/mail-server/` (`MailRouting.kt`, `SenderAuth.kt`, `MailRegistry`, `SqliteMailStore`).
   Threat model: A46, surface #21, §8.27. Run it locally with `./gradlew :mail-server:run` (dev
   mode, port 8083, in-memory).
 
@@ -183,8 +184,9 @@ and described in §3.7.
 **The parity shape, built 2026-11-24** (it replaced the first, simpler row the same day, before
 any store held one): one message row with every field Proton-level mail needs on the row a folder
 listing reads, so later features add rows rather than reshape this one. Exactly one folder per
-message; labels, the HTML body and attachments live in rows of their own (not built). The
-reasoning, and what is still owed, is *Toward parity*, below.
+message; a long or HTML body and the attachments are content pieces of the message's
+`contentId` (§3.8), and labels live in rows of their own (§3.6 *Labels, starred and user
+folders*). The reasoning, and what is still owed, is *Toward parity*, below.
 
 **One composite, `MailMessage`**, in the user's own realm (`Syncable(Eager)`), listed by
 `MailService.messages`. This row is the durable copy of a message; §3.5's mailbox is only how it
@@ -198,16 +200,17 @@ replace-write cannot drop a field the writer does not know about.
 | | `origin` | `OWN` or `RECEIVED` — ⚠ the test for "mine", never inferred from the parties |
 | | `identity` | Which of the user's own addresses; `""` = M0's pairwise contact address |
 | | `parties` | Sender and recipients as `MailParty` entries (role; contact fingerprint *or* internet address; display name), one canonically encoded string (`MailParty.encode`) |
-| | `subject`, `preview`, `body` | Plain text; `preview` is the listing's collapsed first 200 characters |
-| | `contentId` | The off-row content of *this version* (HTML, MIME, attachments), `""` = none; a new draft revision with off-row content takes a new id |
-| | `attachmentCount`, `sizeBytes` | How many `MailAttachment` rows this version of the content has (§3.8), and the whole size |
+| | `subject`, `preview`, `body` | Plain text; `preview` is the listing's collapsed first 200 characters. `body` is the whole body, or the start of an off-row one |
+| | `bodyFormat` | `""` = `body` is the whole body; `text/plain` or `text/html` = the whole body is the content's **body piece** (§3.8) |
+| | `contentId` | The off-row content of *this version* (the body piece, attachments), `""` = none; a new draft revision with off-row content takes a new id |
+| | `attachmentCount`, `sizeBytes` | How many attachments this version of the content has (§3.8; the body piece is not one), and the whole size, body piece included |
 | | `internetMessageId`, `inReplyTo`, `references` | Internet threading headers; `""` for Tenshu-to-Tenshu mail |
 | | `security` | How it arrived: `LOCAL`, `CONTACT_SEALED`, and the edge's values to come |
 | | `spamReason`, `listUnsubscribe`, `readReceiptTo` | Fixed at receipt; `""` = none |
 | | `expiresAtEpochMs` | The **sender's** expiry, `0` = none |
 | | `editedAtEpochMs`, `sentAtEpochMs` | Content stamps; `sentAt = 0` = an unsent draft, the only kind whose content may change |
 | receipt | `receivedAtEpochMs` | When this user's device collected it; `0` for own mail |
-| state | `folder` + `folderChangedAtEpochMs` | One of `INBOX`, `SENT`, `DRAFTS`, `ARCHIVE`, `TRASH`, or a folder a newer version knows |
+| state | `folder` + `folderChangedAtEpochMs` | One of `INBOX`, `SENT`, `DRAFTS`, `ARCHIVE`, `TRASH`, the `labelId` of a user folder, or a folder a newer version knows |
 | | `read` + `readChangedAtEpochMs` | |
 | | `snoozedUntilEpochMs` + `snoozeChangedAtEpochMs` | `0` = not snoozed |
 | | `category` + `categoryChangedAtEpochMs` + `categoryByUser` | The inbox category; a user's choice beats a classifier's |
@@ -217,10 +220,13 @@ replace-write cannot drop a field the writer does not know about.
 merger repairs with): Inbox holds only received mail, Sent only mail sent from here, an unsent
 draft lives in Drafts or Trash, and Archive and Trash take anything that is not an unsent draft.
 A well-formed folder this version does not know is placed like Archive and kept, never repaired
-(*Toward parity*, below).
+(*Toward parity*, below). A user folder is such a folder to these rules: the move operation
+accepts one only while its `MailLabel` exists, and the merger judges it by form alone.
 
 **Local operations:** `SaveMailDraft`, `MoveMailMessage`, `SetMailMessageRead`,
-`DeleteMailMessage`. (Sending and the exchange with the server are §3.7.) Failures are typed `InvalidParameter`s, never sentences.
+`DeleteMailMessage`, and for labels `CreateMailLabel`, `UpdateMailLabel`, `DeleteMailLabel`,
+`ReorderMailLabel`, `ApplyMailLabel` and `RemoveMailLabel` (*Labels, starred and user folders*,
+below). (Sending and the exchange with the server are §3.7.) Failures are typed `InvalidParameter`s, never sentences.
 `DeleteMailMessage` is "delete for good" and emits the tombstone; "move to Trash" is a move.
 
 #### ⚠⚠ Why the row has independent stamps and its own merger
@@ -381,7 +387,7 @@ still owed is marked *owed*:
    - The head keeps what a listing shows, plus `preview`, `hasAttachments` and `size`, and a short
      plain-text body small enough to stay eager (search needs the bytes locally).
    - The HTML body, raw MIME and attachments go on the content plane as `OnDemand` content, the
-     `Workout` stream precedent (`health-service/.../Workout.kt`, a `dynamicProperty` with
+     `Workout` stream precedent (`services/health/health-service/.../Workout.kt`, a `dynamicProperty` with
      `Syncable(SyncStrategy.OnDemand)` plus a content-id slot), so they neither sync to every
      device nor bloat the store. Not sibling `Eager` rows: those fix listing reads but still sync
      every body everywhere. ⚠ `OnDemand` cannot be carried by a paged listing — fine for bytes a
@@ -391,11 +397,36 @@ still owed is marked *owed*:
      with another's body, or a sent head with a draft body. Either reference the content by an id
      the head owns (a new draft revision = new content ids, decided by the head's merge), or give
      each piece the same stamps and order.
-   - *Owed:* the off-row content itself — `OnDemand` rows keyed by `contentId`, and the writer
-     that mints a new `contentId` per draft revision. The head row carries the slot already.
+   - ⭐ **Built 2026-12-07** (as-built below and in §3.8). Raw MIME is not: nothing produces it
+     before M1.
    - ⚠ Attachments cannot be shared by reference: the content plane is owner-scoped (§3.7). The
      collector re-homes the bytes into its own realm, and the 60 KiB envelope cannot carry HTML or
      attachments, so both travel by the `/share` route — a wire decision as much as a storage one.
+
+   **As built.**
+   - **The body piece is a `MailAttachment` row** with `kind = BODY`, key `contentId|body`, one
+     per content version, `mimeType` `text/plain` or `text/html`. Reusing the attachment row
+     means transit, `unavailable`, publishing, superseded-set removal and the delete cascade are
+     one code path for both. ⚠ `attachmentCount` and every listing of attachments leave it out;
+     completeness (`completePiecesOf`) requires it when `bodyFormat` says there is one.
+   - **`SaveMailDraft` decides** (optional `htmlBody` parameter): a plain body of at most
+     `MailBodyFormat.INLINE_MAX_CHARS` (8 Ki characters) stays on the row; a longer one, or any
+     HTML body, is written whole as the body piece, at most `MailBodyFormat.MAX_BYTES` (2 MiB,
+     apart from the 25 MiB of attachments), and the row keeps the start of its plain text
+     (`MailHtml.toPlainText` for HTML), which search and the listing read locally.
+   - ⚠⚠ **A changed off-row body is a new content version**: a new `contentId`, the body piece
+     and every attachment row written again under it (the attachments' `blobId`s carried, so no
+     bytes are copied). An unchanged body keeps the `contentId`, so an autosave that did not touch
+     the body writes no piece. `AddMailAttachment` and `RemoveMailAttachment` carry the body piece
+     into the version they write. The merger gains `bodyFormat` in `CONTENT_ORDER`, so the format,
+     the row's start of the body and the `contentId` always come from the same side
+     (`MailMessageMergerTest.anOffRowBodyGoesWithItsContentId_whole`).
+   - **The bytes are `MailAttachment.Bytes`**, a `dynamicProperty` with `Syncable(OnDemand)` +
+     `PrimaryContent`, addressed by `MailAttachment.ContentRef` (= `blobId`) bound to
+     `ContentReferencing.CONTENT_ID`; resolved by `GetMailAttachmentBytes`, written on a device by
+     `MailAttachmentBytesPropertyWriter` (registered in every host). §3.8 has the publish and pull
+     paths.
+   - **The envelope is version 3** (§3.8).
 2. **Parties become structured, and "mine" stops being `fromFingerprint == ""`.**
    - Recipients become a list of entries: `role` (to/cc/bcc/reply-to), a contact `fingerprint`
      *or* an internet `address`, `displayName`. ⚠ The merger must read it with
@@ -434,7 +465,9 @@ be dropped on every write.
 
 **New row types — no deadline, but decide "not a field" now:**
 
-6. **Labels are rows.** `MailLabel` (`labelId`, `name`, `color`, `kind` = `LABEL`/`FOLDER`,
+6. ⭐ **Built 2026-12-07** (*Labels, starred and user folders*, below), except that a user's
+   removal is a row and not a delete: the reason is there.
+   **Labels are rows.** `MailLabel` (`labelId`, `name`, `color`, `kind` = `LABEL`/`FOLDER`,
    `parentId`, `notify`, `order`) defines labels *and* user folders, which gives Proton's nesting
    and per-folder notification switch.
    - Membership is a row per pair keyed `"$messageId|$labelId"`, the `AlbumEntry` precedent
@@ -446,21 +479,118 @@ be dropped on every write.
      device would revive one the user removed — the duplicate-collect bug again. Keep the
      automatic/user distinction in the row, user wins.
    - Starred is a system label, as in Proton — no `starred` field.
-7. **User folders**: `folder` holds a system name or the `labelId` of a `FOLDER` label, and
+7. ⭐ **Built 2026-12-07.** **User folders**: `folder` holds a system name or the `labelId` of a `FOLDER` label, and
    `isAllowed` treats one like Archive. A deleted folder leaves a dangling `folder`; the listing
    shows such mail under Archive.
 8. **Deleting for good cascades**: one tombstone per content piece and per membership row, not
-   only the head.
+   only the head. ⭐ Built for content pieces (attachments and the body piece, with this device's
+   bytes); the relay frees the content once the last row naming it is gone. ⭐ **Built 2026-12-07
+   for the membership rows** too.
 9. **Later, as their own row types**: filters, signatures, identities/aliases. Scheduled send is a
    `sendAt` on `MailOutboxEntry`, not on the message.
 
 **No conversation row.** As in Proton, state stays on each message and the conversation is built
-in the listing. What move, label and read do on a conversation is owed as behaviour, not shape.
+in the listing. What move, label and read do on a conversation is the conversation rule of §3.9.
 
 **The sealed envelope** needs Cc, the HTML body and attachment references (by `/share`), and
 `inReplyTo`: a `MAIL_ENVELOPE_VERSION` raise, safe now that older versions stay readable (above).
 ⚠⚠ Bcc never goes into an envelope every recipient opens: each Bcc recipient gets a copy sealed
 for them alone.
+
+#### Labels, starred and user folders (built 2026-12-07)
+
+Items 6 to 8 of *Toward parity*, in place at version 1 (the ⚠⚠ paragraph of *Wired into Control*,
+below). `MailMessage` is unchanged: labels live beside it, in two row types of their own, both
+`Syncable(Eager, Merge)` and listed by maintained relations (`MailService.labels`,
+`MailService.labelEntries`).
+
+**`MailLabel`, one row per label or user folder**, keyed `labelId`:
+
+| Field | Meaning |
+|---|---|
+| `labelId` | Minted by the client (`l-` and random hex). ⚠ Never shaped like a system name (`[A-Z][A-Z0-9_]*`) in any case, so `spam` is refused too, and never holds `|` |
+| `kind` + `parentId` | `LABEL` or `FOLDER`, and the parent folder, `""` = top level. Fixed at creation |
+| `name`, `color`, `notify` + `editedAtEpochMs` | The definition: at most 100 characters, `""` or `#RRGGBB`, Proton's per-folder notification switch |
+| `order` + `orderChangedAtEpochMs` | The place among its siblings |
+
+- A folder nests under a folder and a label under a label, at most three deep. A label whose
+  parent is gone, or whose parents form a loop, is listed at the top level.
+- **Starred is a system label**, `MailLabel.STARRED`: it has no `MailLabel` row, and needs none to
+  be applied. There is no `starred` field.
+- Reordering places a label between its new neighbours (the midpoint of their `order`), and
+  renumbers the siblings only when no gap is left.
+
+**`MailLabelEntry`, one row per (message, label)**, keyed `"$messageId|$labelId"`, the
+`AlbumEntry` precedent:
+
+| Field | Meaning |
+|---|---|
+| `messageId`, `labelId` | The pair |
+| `sortKey` | The message's listing date (received, else sent, else edited), so a label view can sort without the message row |
+| `applied` | Whether the label is on the message |
+| `byUser` + `changedAtEpochMs` | Who wrote this state, and when; an automatic application has `byUser = false` and stamp `0` |
+
+⚠⚠ **A user's removal is a row (`applied = false, byUser = true`), not a delete.** The brief said
+delete + tombstone, and that cannot keep "user beats automatic": sync accepts a block newer than a
+tombstone as a recreate (`docs/sync/design.md` §2.6), so a filter on another device applying the
+label at its next collect would bring back what the user took off. The removal row outranks it by
+the merger. The rows a removal leaves are small, and deleting the message or the label removes them.
+
+**`MailLabelEntryMerger`** (`mergesOlderStates`): the state of the side greater by
+`(byUser, changedAtEpochMs, applied)` wins whole. So a user's row beats an automatic one whatever
+the stamps; between two user rows the later change wins; on a tie, applied beats removed.
+`sortKey` is the larger of the two. **`MailLabelMerger`** (`mergesOlderStates`): `kind` and
+`parentId` from the greater `(kind, parentId)`, which only matters if two devices minted the same
+id; the definition whole by `(editedAt, name, color, notify)`; the place by `(orderChangedAt, order)`.
+⚠ Every rule is a maximum over a total order, so two devices merging in opposite orders agree.
+`MailLabelMergersTest` merges each case in every order; `MailLabelSyncSystemTest` runs it through
+real sync on two and three devices, in every push order.
+
+**Writer rules**, the two of the message row plus one:
+
+1. A user's change is stamped past the clock and past the stored stamp.
+2. A change that changes nothing writes nothing (applying an applied label, removing one that is
+   not on, renaming to the same name, reordering a label already in place).
+3. ⚠⚠ An automatic application (`applyMailLabelAutomatically`, the seam a filter at collect will
+   call) writes only when there is **no row at all** for the pair. It never touches a user's row.
+
+**Operations**, each failure a typed `InvalidParameter`:
+
+| Operation | Refuses |
+|---|---|
+| `CreateMailLabel(labelId, kind, name, color, parentId?, notify)` | A bad id, kind, name or colour (`BAD_FORMAT`); a parent of another kind or that is gone, a label too deep, or a retry that changes kind or parent (`OUT_OF_RANGE`). A retry with the same kind and parent is a no-op |
+| `UpdateMailLabel(labelId, name, color, notify)` | Starred (`OUT_OF_RANGE`), a label that is gone (`GONE`) |
+| `DeleteMailLabel(labelId)` | Starred (`OUT_OF_RANGE`), a malformed id (`BAD_FORMAT`). Deletes the row and every membership row of the label, one tombstone each |
+| `ReorderMailLabel(labelId, beforeLabelId?)` | A label that is gone (`GONE`), a `before` that is not a sibling (`OUT_OF_RANGE`); `null` = last |
+| `ApplyMailLabel(messageId, labelId)` | A folder (`OUT_OF_RANGE`: a folder is moved into), a label or message that is gone (`GONE`) |
+| `RemoveMailLabel(messageId, labelId)` | A malformed id (`BAD_FORMAT`) |
+
+`starMailMessage` and `unstarMailMessage` are apply and remove with `STARRED`.
+`MoveMailMessage` accepts a user folder that exists.
+
+**Cascades.** `DeleteMailMessage` deletes the message's membership rows with one tombstone each.
+`DeleteMailLabel` does the same for the label's. ⚠ **Deleting a user folder writes nothing to the
+mail in it**: the `folder` of each message keeps the dangling id, and readers list it under
+Archive (`MailFolder.listedAs`). A system-shaped value this version does not know (`SPAM` from a
+newer version) is still shown by its own name; only a non-system-shaped id that is no longer a
+folder reads as Archive. That is why a `labelId` must never look like a system name.
+
+**Known limits.**
+
+- ⚠ **A write racing a delete brings a row back**, because sync takes a later block over a
+  tombstone as a recreate:
+  - Applying a label on one device while another deletes the label, or deletes the message,
+    leaves a membership row for something that is gone. Readers ignore an entry whose label is
+    gone (`TenshuMailRepository`) or whose message is gone; nothing sweeps it yet.
+  - Renaming or reordering a label on one device while another deletes it brings the label back,
+    without its memberships. Reordering can renumber the siblings, so this can revive a label the
+    user did not touch. The user can delete it again.
+  - Owed: a sweep that deletes and tombstones entries whose message or label is absent.
+- Mail in a deleted folder is listed as Archive, so "Move to Archive" skips it and the dangling id
+  stays stored. Moving it anywhere else rewrites it.
+- `sortKey` is fixed when the row is written, so a label on a draft keeps the draft's date at that
+  time. Today's label view sorts by the message rows, not by it.
+- No filters yet, so nothing calls the automatic seam outside tests.
 
 #### Wired into Control (2026-11-25)
 
@@ -469,9 +599,10 @@ Android and desktop, the iOS route-1 runtime, the hub (it boots the desktop modu
 runtime.
 
 - **Schema list:** `coreSchemaConfigurations()`; pinned in `PinnedServiceVersions`, in
-  `SchemaShapeBaseline` (16 types, none reshaped) and in the property-kind baseline (the three
-  relations).
-- **Each `PlatformProxyModule`** registers `MailMessageMerger`, calls `initMailService()`, and
+  `SchemaShapeBaseline` (26 mail lines with labels, none reshaped) and in the property-kind
+  baseline (the five relations).
+- **Each `PlatformProxyModule`** registers `MailMessageMerger`, `MailLabelEntryMerger` and
+  `MailLabelMerger`, calls `initMailService()`, and
   builds the components at dispatch (`mailProxyComponents`, `MailProxyWiring.kt`): the wall
   clock, the tombstone emitter, the A13 keypair supplier, the entitlement token the relay's
   writes carry, the proxy's `FileDatabase`, and the relay's share plane (`RestShareRelayClient` +
@@ -497,8 +628,28 @@ build setting `tenshu.mailUrl` (`RelayConfig.MAIL_URL`; on desktop also `TENSHU_
 operation works, sending queues, and `SyncMail` reports `not-configured`. There is no deploy
 module for `:mail-server` in `deploy/`.
 
-⚠⚠ **The version-1 shape is frozen by the first release that carries this.** From then on a change
-to a stored row is a `MailService` version bump and a `SchemaMigration` (House Rule 9).
+⚠⚠ **Until Mail's first release, `MailMessage` is reshaped in place at version 1, with no bump and
+no migration (decided 2026-12-07).** Released builds carry the version-1 shape (macOS 1.0.5 and
+1.0.6, Linux 1.0.5; the iOS pin names `tenshu/mail/service` at 1), but no released build writes a
+mail row: no mail server is deployed and the Mail app is in no release (§9). So no store anywhere
+holds a row worth keeping, as when version 1 was first reshaped. Regenerate the schema baselines
+with each reshape. ⚠⚠ The first release that ships the Mail app or a deployed mail server freezes
+the shape: from then on every change to a stored row is a version bump with a `SchemaMigration`
+(House Rule 9).
+
+The content-plane slice (*Toward parity* item 1) is the first such reshape: `MailMessage` gained
+`bodyFormat` (after `body`) and `MailAttachment` gained `kind` (after `position`).
+`SchemaShapeBaseline` and the property-kind baseline were regenerated; `PinnedServiceVersions` did
+not move.
+
+- ⚠⚠ **The hazard this leaves:** a released Control decodes mail rows positionally as the old
+  version 1, so a reshaped row written by a development build is misread or dropped there, and a
+  version-1 store a development build opens is read wrongly the other way. Today that takes a
+  development run of the Mail app on a realm a released build also syncs, which is accepted for
+  internal testing.
+- ⚠⚠ **Before any release that can write a mail row**, either bump `MailService` (so the
+  released peers are fenced by the schema gate instead of misreading), or make sure no released
+  client still carries the old version-1 shape. This is on top of the hazard below.
 
 Still owed:
 
@@ -637,7 +788,7 @@ are outcomes, reported in its `MailSyncResult` as counts and two wire-stable out
   key, so a recipient could have written any message it shows. That is deliberate (deniability),
   and means a message is not evidence to a third party.
 
-### 3.8 Attachments (first slice built, 2026-11-25)
+### 3.8 Attachments and off-row bodies (built 2026-11-25; on the content plane 2026-12-07)
 
 The last piece of M0's exit criterion ("two paired users exchange mail with attachments"): **built
 and tested** between two users with real cryptography over an in-memory mail server and share
@@ -647,18 +798,50 @@ design is **not** built — see *Owed* below.
 | What | Where | Lifetime |
 |------|-------|----------|
 | Attachment details | `MailAttachment` rows in each user's own realm (`Syncable(Eager)`), listed by `MailService.attachments` | Durable, with the message |
-| Attachment bytes, at rest | **On each device that has them**, in the proxy's file store under `/.mail/attachments/{blobId}` | With the message, on that device |
-| Attachment bytes, in transit | One **`/share`** record per attachment on the sync relay, created by the sender (`K_share` fresh, `shareId` random), read anonymously | 30 days (D10) |
+| Piece bytes, on a device | In the proxy's file store under `/.mail/attachments/{blobId}`, once the device has them | With the message, on that device |
+| Piece bytes, at rest | **On the content plane of the user's realm**: `MailAttachment.Bytes`, CEK-sealed chunks keyed by `blobId`, published by any device that holds them, pulled on demand by any other | Until the last row naming them is deleted, then the relay's grace period |
+| Piece bytes, in transit | One **`/share`** record per piece on the sync relay, created by the sender (`K_share` fresh, `shareId` random), read anonymously | 30 days (D10) |
+
+A **piece** is an attachment or a message's body piece (§3.6 *Toward parity* item 1): both are
+`MailAttachment` rows and travel the same way.
 
 ⚠⚠ **The share is the delivery log, never the durable copy** (`retention-quota-model.md` §2). A
 device that only kept a pointer to the sender's share would lose the attachment when the share
 expires, the sender revokes it, or the sender's account closes. So every device **fetches the
 bytes and keeps its own copy**; nothing is ever shown from the share.
 
-**The row.** `MailAttachment`: `attachmentId` (= `contentId|position`), `messageId`, `contentId`,
-`position`, `blobId`, `fileName`, `mimeType`, `sizeBytes`, `inlineCid`, the transit pointer
-(`shareId`, `shareKey`, `shareExpiresAtEpochMs`) and `unavailable`. A new row type: no
-`MailMessage` reshape.
+**The row.** `MailAttachment`: `attachmentId` (= `contentId|position`, or `contentId|body`),
+`messageId`, `contentId`, `position`, `kind` (`""` = attachment, `BODY`), `blobId`, `fileName`,
+`mimeType`, `sizeBytes`, `inlineCid`, the transit pointer (`shareId`, `shareKey`,
+`shareExpiresAtEpochMs`) and `unavailable`; plus the named slot `ContentRef` (= `blobId`), the
+content edge the relay keeps the bytes alive by. ⚠⚠ Every save sets it (`saveMailAttachmentRow`,
+the one writer): a bare composite declares no content, and the relay would free bytes a row still
+names.
+
+#### The content plane (2026-12-07)
+
+The durable copy of a piece is the realm's, not a device's:
+
+- **Publishing.** `publishMailContent` hands every piece of every message's **current** content
+  that this device holds whole, and has not published yet, to `ensureContentOnRelay` (rows
+  drained first, then the bytes). It runs after `AddMailAttachment` and at the start and end of
+  every `SyncMail`, with or without a mail server. So a draft's attachments reach the user's
+  other devices at once, its body at the next `SyncMail` (an autosave publishes nothing), and a
+  received message's bytes as soon as the collecting device has fetched them from the share.
+  ⚠ Idempotent across devices: content already resolvable is not uploaded again, only this row's
+  edge is declared. A local marker (`/.mail/published/{blobId}`) keeps a device from asking again.
+- **Pulling.** `GetMailAttachmentData` returns this device's copy, else resolves
+  `MailAttachment.Bytes` on demand from the content plane and keeps it. So a device added after
+  the 30-day window, a device offline past it, and a device opening a draft another device
+  attached to all get the bytes (`MailContentPlaneSystemTest`). `ensureUploaded` pulls the same
+  way, so the device that sends need not be the one that attached.
+- **Freeing.** Deleting a message for good, or sending it (superseded sets), tombstones the rows;
+  the relay frees a blob after the last row naming it is gone. One blob is named by every
+  content version of a draft that carries it, so it lives while any does.
+- **D12 stays:** recipients still fetch eagerly from the share in the run that collects the
+  mail, which is what re-homes the bytes into the recipient's realm before the share expires.
+  `unavailable` now means only that the transit copy is gone; a device of the user that already
+  has the bytes, or the content plane, still serves them.
 
 - ⚠⚠ **A message's attachments are the rows of its current `contentId`**, never "every row naming
   the message". Changing a draft's attachments (`AddMailAttachment`, `RemoveMailAttachment`) mints
@@ -690,17 +873,24 @@ message is posted: a message never goes out pointing at a share that is not ther
 attachment serves every recipient. A device that holds the rows and not the bytes leaves the
 delivery to the one that has them.
 
-⚠⚠ **Uploading and posting can fall to two different devices.** The bytes are on the device that
-attached them and nowhere else (*Owed*), and only a device with an account session can post
-(§3.7). So a device with no session still uploads the attachments it holds of every message still
+⚠⚠ **Uploading and posting can fall to two different devices.** Only a device with an account
+session can post (§3.7), and a device uploads to the share only bytes it holds or can pull from
+the content plane. So a device with no session still uploads the attachments it holds of every message still
 owed, in every run and past any entry it cannot post; the share pointers sync with the rows, and
 the device with the session posts. A device whose credential the server *refuses* uploads nothing
 further in that run.
 
-**The envelope is version 2**, with a v1 reader kept (§3.7): each attachment travels as
-`{share, key, name, mime, size, cid, expiresAt}` inside the sealed message. ⚠ A v1 envelope has
-no attachments whatever it carries. Every pointer is validated in `openMail`, to the same rules
-the row uses, so nothing the collector stores can make it throw.
+**The envelope is version 3**, with v1 and v2 readers kept (§3.7): each attachment travels as
+`{share, key, name, mime, size, cid, expiresAt}` inside the sealed message, and an off-row body as
+one more pointer, `bodyPart` (version 3), whose `body` is then the plain start of it. ⚠ A v1
+envelope has no attachments and a v2 one no body part, whatever they carry. Every pointer is
+validated in `openMail`, to the same rules the row uses, and a body part must be `text/plain` or
+`text/html`, at most `MailBodyFormat.MAX_BYTES`, with no `cid`, so nothing the collector stores
+can make it throw. ⚠ A sender writes version 3 **only for a message with a body part**, and
+version 2 otherwise, with no `bodyPart` key at all: a contact whose app predates body parts reads
+every message that has none, and keeps one that has (`Unsupported`) for an updated app. The
+received `contentId` hashes the body part in only when there is one, so the ids of mail without
+one are unchanged.
 
 **Collecting** writes the rows with the message, then fetches **in the same `SyncMail` run** (D12),
 up to 50 MiB a run. Each chunk is verified by its AEAD frame, and the total against the size the
@@ -733,13 +923,35 @@ credential, on purpose: a JWT would tell the relay which device opened which sha
 
 **Owed:**
 
-- ⚠⚠ **The bytes do not sync between a user's own devices.** The design's at-rest home is the
-  content plane of the user's realm (an `OnDemand` property, the `Workout.Streams` precedent);
-  what is built keeps the bytes in each device's own file store. Every device with the row
-  fetches from the share itself, so within the 30 days all of a user's devices get a copy — but a
-  device added later, or one offline past the window, never does, and a draft's attachments exist
-  only on the device that attached them.
-- **A delivery whose bytes are on no device stays owed for ever.** If the only device holding a
+- ⭐ *Fixed 2026-12-07:* the bytes sync between a user's own devices (*The content plane*, above).
+- ⚠⚠ **Delete-for-good reaches only the pieces the deleting device holds.** Piece rows another
+  device wrote that arrive after the delete (an attachment added, or a long body edited, on a
+  device that had not yet seen the delete) belong to no message, and nothing removes them:
+  `removeSupersededAttachmentRows` skips a piece whose message is absent, because absent also
+  means "not arrived yet". Their content edges then keep the bytes on the relay for good. Owed:
+  sweep pieces whose message is **tombstoned**, not merely absent.
+- ⚠ **The publish marker is local**: a device that published a blob does not publish it again,
+  even if the relay has since freed it (every row naming it deleted, then a row naming the same
+  blob written later). Rare, since a draft's rows are written again before the old ones go.
+- ⚠ **A long draft edited for a while costs one content version per autosave.** The composer
+  autosaves 1.5 s after typing stops, and each save that changes an off-row body writes a new
+  body file, a new body row and every attachment row again under a new `contentId` (synced to
+  every device), and the superseded rows stay until the draft is sent or deleted, when they all
+  become tombstones. Each `SyncMail` in between publishes the current body as a content-plane
+  blob, so superseded blobs accumulate on the relay too until then. ⚠⚠ Collecting them while the
+  draft is open is **not** safe as it stands: another device holding an older version can change
+  only the subject, keeping that version's `contentId`, and if its edit wins the merge the draft
+  names the collected version and loses its body and attachments everywhere. Owed: write an
+  off-row body only on an explicit save or on close, or keep the body's blob across edits of the
+  text alone, so each autosave stops minting a version.
+- ⚠ **Two devices sending one draft at once** can remove a body blob's only local copy:
+  `removeAttachmentRowsExcept` keeps the blobs of the rows this device holds, and a merged head
+  may name a version whose rows have not arrived yet. Rare; the same race predates body pieces
+  for attachments.
+- **The web runtime has no file store for mail** (`MailPlugin`, `attachments = null`): it cannot
+  save an HTML or long body (`NOT_READY`) and cannot pull bytes. Its writer is registered, so
+  that is a wiring change.
+- **A delivery whose bytes are on no device and not on the content plane stays owed for ever.** If the only device holding a
   sent message's attachments is lost before it uploads, the outbox entry is never given up.
 - **Bytes are only cleaned up on the device that sent or deleted.** The other devices get the
   tombstones and keep the files under `/.mail/attachments/`: `FileDatabase` cannot list a
@@ -765,8 +977,8 @@ in Control's catalogue.
 
 | Module | What it is |
 |---|---|
-| `:mail-shared-logic` | Compose-free. `MailRepository` over the mail service, the thread-grouping rule (`MailThreads`), and three view models. |
-| `:mail-shared-ui` | Compose. Folders, the conversations of one folder, the open conversation, and the composer. |
+| `:mail-shared-logic` | Compose-free. `MailRepository` over the mail service, the thread-grouping rule (`MailThreads`), the search rule (`MailSearch`), and four view models. |
+| `:mail-shared-ui` | Compose. Folders, the conversations of one folder, the search field and its results, the open conversation, and the composer. |
 | `:mail-desktop` | The window and the Koin graph. |
 
 ⚠⚠ **Desktop only, and in no release.** There is no `mail-android` or `mail-ios`; the modules have
@@ -790,15 +1002,46 @@ showed:
   whole conversation except what is in Drafts or Trash. That is what puts the user's own reply
   into the Inbox conversation it answers.
 - A row is unread only for an unread message **in that folder**.
-- ⚠ A row's actions, and an open conversation's, act on the thread's messages **in the folder
-  being viewed**. Archiving an Inbox conversation leaves the user's own replies in Sent.
-- A folder this version does not know is listed in the sidebar by its own name, never hidden.
+- ⚠⚠ **The conversation rule.** A row's actions, and an open conversation's, split in two:
+  - **Move, read and delete** act on the thread's messages **in the folder being viewed** (in a
+    label view, on the labelled ones). Archiving an Inbox conversation leaves the user's own
+    replies in Sent.
+  - **Label and star** act on **every message the row stands for**: in Inbox, Archive or a user
+    folder that takes in the user's own replies in Sent, never a draft or anything in Trash;
+    in Sent, Trash or a label view, what that row shows; in Drafts, the one draft. A conversation labelled from the Inbox is then whole in
+    the label view. "Label as…" starts from the labels every one of those messages carries, and
+    only the boxes the user changes act. Its *Also archive* switch is the move half, so it archives
+    only what is in the folder being viewed.
+  - Pinned by `MailLabelThreadsTest` and `MailLabelsAppTest`.
+- A system-shaped folder this version does not know (`SPAM` from a newer one) is listed in the
+  sidebar by its own name, never hidden. A user folder is listed by its `MailLabel` name, nested
+  under its parent; mail whose folder was deleted is listed under Archive (§3.6).
+
+#### Labels and Starred
+
+- The sidebar lists the system folders, **Starred**, the user folders (nested, each with an edit
+  button) and the labels, each section with a button to add one. The editor renames, recolours,
+  moves a label up or down, and deletes it after asking.
+- A **label view** (Starred is one) lists a thread when a message of it outside Trash carries the
+  label, and the row stands for those messages. Each row shows the folder its mail is in.
+- A row has a star toggle and its labels as chips. An open conversation has a star toggle,
+  "Label as…" and "Move to…" (every system folder that fits, and the user folders), and chips on
+  each message.
+- ⚠⚠ **A move takes what the folder can hold and leaves the rest** (`MailActions.allows`, the
+  service's `MailFolder.isAllowed`): a label view, Archive or a user folder holds received mail
+  and the user's own replies together, and moving such a set to Sent or Inbox moves only the
+  messages that folder allows. The repository stops at the first refusal, so a move of the whole
+  set would move part of it and then fail.
+- "Label as…" takes the boxes as they were when it opened: a sync that changes the labels while it
+  is open does not reset what the user ticked.
+- Deleting the label or folder being viewed returns to the Inbox.
 
 #### Reads and writes
 
 - The messages relation is read whole and narrowed in memory. A listing never projects `body`;
   the open conversation projects it for every message and keeps one thread. ⚠ Correct at the size
   a mailbox is today. A thread index is what replaces it.
+- Search (below) is the one other read that projects `body`, and only while a query stands.
 - A message's attachments are the rows of its current `contentId` (§3.8), read with both keys.
 - Names come from the contact service: the name the user gave the person, else the one the
   contact claimed, else a short form of the key.
@@ -819,6 +1062,97 @@ showed:
   exchange that delivers, and what is still owed shows on the message from the outbox rows.
 - A failure reaches the screen as an error copy key and, for a refused parameter, the service's
   reason code. The words are the app's.
+
+#### Search (built 2026-12-07)
+
+A field above the conversation list searches the whole mailbox as the user types. Results replace
+the folder's rows until the field is cleared or a folder is chosen.
+
+**What matches**, as Proton does: the name and address of the sender and of every To and Cc
+recipient, the subject, and the plain-text body (`MailSearch`, pinned by `MailSearchTest`). ⚠ Not
+a Bcc recipient: the listing's summary carries To and Cc only, so a message the user Bcc'd someone
+on is not found by that name.
+
+- The query is split on whitespace into at most eight terms, and a message matches when **every**
+  term occurs in it. Each term may be in a different field: `ana invoice` finds Ana's invoice.
+- A term is a substring, compared after folding: case and the diacritics of Latin-script
+  languages are ignored both ways, so `zoe` finds `Zoë`, `strasse` finds `Straße`, and decomposed
+  text (`e` + U+0301) folds like precomposed. ⚠ The fold is a table, not Unicode normalisation:
+  `commonMain` has no `Normalizer`. A precomposed character outside the table is compared as
+  written, while a combining mark is always dropped, so `ạ` typed precomposed does not find it
+  written decomposed.
+- A term never matches across the end of one field and the start of the next.
+- A name is the contact's name for a contact (the one the user gave, else the one it claimed),
+  else what the message said. ⚠ A contact with neither is shown as *Contact* and a short key, and
+  that label is not searched; nor is the key fingerprint.
+- The preview is searched as well as the body, so a row that carries no body still matches on its
+  first 200 characters.
+
+**What a result is.** A conversation row exactly as a folder lists it (§3.9, *What a folder
+shows*), labelled with that folder, and opened as that folder opens it:
+
+- a matching draft in Drafts is a result of its own and opens in the composer, as in Drafts;
+- every other thread with a match is **one** result, in the folder of its **newest match
+  outside Trash** (in Trash only when every match is there). A match in Sent opens in the
+  thread's Inbox, Archive or other folder row when it has one, because that row counts the
+  user's own messages and shows the whole conversation; the Sent row shows only what was sent.
+  Either way the row counts the match, so it is on screen when the result is opened.
+- ⚠ An older match in another folder (Trash, say) is in the conversation but not necessarily on
+  screen: the result is opened as its folder shows it.
+- Results are newest first, by the row's newest message, as a folder listing sorts.
+
+**How it runs** (`MailSearchViewModel`, pinned by `MailSearchViewModelTest` and two cases of
+`MailScreenTest`): the field is debounced by 250 ms, so a burst of keystrokes is one answer.
+While the field is not empty the view model holds **one** subscription to
+`MailRepository.searchable()`, which projects the summary fields plus `body` and nothing else
+large: refining a query reads no body again, and a message that arrives, moves or is deleted
+changes the results. With the field empty nothing is read. The matching runs off the UI thread.
+
+- A changed query keeps the last results on screen, under a progress bar, until its own answer
+  arrives; the state says which query they answer (`answeredQuery`), so they are never presented
+  as the new query's answer.
+- Clearing the field, or choosing a folder, empties the results at once; an answer that arrives
+  for a field already cleared is dropped. A cleared field retyped to the same query inside the
+  debounce window is a new search (the generation of `drive-content-search.md` §11.3).
+- A failed read emits nothing: a first query shows *Searching…*, a later one keeps the earlier
+  results under the progress bar, and the reachability banner says why.
+
+⚠⚠ **Device-local, and end-to-end safe.** The rows are the user's own, read from their own
+Control; the matching runs in the Mail process. No query and no result leaves the device, and no
+server is involved. Nothing is stored either: there is no index to keep in step or to withdraw.
+
+**Why an in-memory filter, not an index.** Drive's text search is an FTS5 index
+(`drive-content-search.md` §4, §10.3). It was not reused, for three reasons:
+
+- It is a store of its own: a database file under the inference store's custody, kept in step by
+  a pass, cleared on a realm reset, gated on consent. Mail would need its own copy of all of that
+  for text the device already holds in plaintext rows it can read.
+- Its key is a file's content id and a path; a mail message has neither, so `TextIndex` would need
+  a second key space.
+- Its tokenizer is `trigram`, under which diacritics are significant and a term shorter than
+  three characters is a full scan anyway (§10.3). Proton's search, which this matches, ignores
+  diacritics.
+
+The filter is linear in the mailbox, per answer: every row's fields are folded and tested, and
+every row's body crosses from Control to Mail. **Where it stops being acceptable:** measured on
+the desktop JVM in a 4-core cloud container (`MailSearch.results`, synthetic messages with a
+2 KiB body, best of three after warm-up), one answer takes about 25 ms for 1,000 messages, 210 ms
+for 10,000 and 1.05 s for 50,000: about 21 µs a message, almost all of it folding the body. It
+runs off the UI thread, but once per settled query and once per change to the mailbox while a
+query stands. The read of every body from Control into Mail, once per search, was not measured. ⚠⚠ So the bound to plan for is **about 10,000 messages, or about 20 MB of
+plain-text body**, whichever comes first. Past it, the fix is an index of its own in the Mail
+process, keyed by message id, built from the same `searchable()` read and with the same
+`MailSearch.fold`, so the matching rules above stay the contract. That and the thread index are
+one piece of work: both replace "read the whole relation".
+
+**Bodies off the row.** Search depends on `body` only as the plain-text body field on the head
+row, and treats `""` as no body. When HTML and long bodies move to the content plane (§3.6,
+*Toward parity*, item 1), the head keeps `preview` and a short plain-text body, which is what
+search reads. ⚠ Text that lives only off the row (the rest of a long body, an HTML-only part) is
+not searched. Searching it means reading `OnDemand` content, which a device may not hold: that is
+the index's job, above, not this filter's.
+
+No stored-row or wire shape changed: search reads fields the row already has.
 
 #### The live run (2026-11-26)
 
@@ -925,15 +1259,63 @@ What it showed that no test had:
 the first, to see its outbox entry leave the paired device. `TombstoneForALaterSessionsRowTest`
 covers the cause. ⚠ An entry stranded before the fix stays: its tombstone was already consumed.
 
+#### The bodies, labels and search run (2026-12-08)
+
+The first run's setup, Alice and Bob on one Mac, after long bodies, labels and search landed.
+
+What held, with nothing changed:
+
+- An 8.5 KB plain-text body with one attachment: Bob's conversation showed every line, the last
+  one included, and the saved attachment was byte-identical.
+- A label, a user folder, a star and "Label as…" from the open conversation; Starred and the
+  label view listed it with its chips. "Move to…" from the Inbox offered Archive, Trash and the
+  user folder (no Sent, for received mail), and the conversation kept its star and label there.
+- Search found the subject and a word near the start of the body. A word only in the body's
+  tail found nothing, as *Bodies off the row* above says it must.
+
+What it showed that no test had:
+
+- ⚠⚠ **A conversation opened from Starred or a label view closed at once.** The repository lists
+  the label entries as empty until Control answers (`quiet()` in `TenshuMailRepository.placing`), so the
+  conversation's first answer counted no message in the view, and `ConversationViewModel` took
+  that for *gone* and closed. An empty answer is *gone* now only after the conversation has
+  shown a message, and it reads as loading until then;
+  `a_conversation_opened_from_starred_outlives_a_first_answer_without_labels` feeds it such a
+  first answer. The in-process test world never showed it: there the two answers arrive together.
+
 #### Owed
 
 - The sync-activity capsule the other apps show. The suite sync banner and the storage banner are in.
-- A search, labels, snooze, and the reading of `category`: the row carries them, nothing shows them.
+- Snooze, and the reading of `category`: the row carries them, nothing shows them.
+- A search index, before a mailbox passes the bound in *Search*, above; a search of text that lives
+  only off the row; and Bcc recipients in what a search matches.
+- Filters, and with them the first caller of the automatic label seam; drag and drop into a folder
+  or onto a label; per-folder notification, which the `notify` switch stores and nothing reads.
 - An Android and an iOS shell, and with them an icon and a store listing.
 - A thread index, before a mailbox is large.
 - Opening an attachment in place; today it is saved to a file the user chooses.
+- ⚠ **HTML is shown as plain text, never rendered** (2026-12-07): the conversation shows the
+  row's start of an off-row body, then the whole body once read from this device or the content
+  plane, through `MailHtml.toPlainText`, which drops scripts, styles, images and link targets, so
+  nothing in it can load or run. Rendering HTML safely (sanitised, no remote content, with a
+  "load images" choice) is owed. ⚠⚠ `toPlainText` is **linear** in the body's length: the body is
+  a contact's, and a pattern that rescans the rest from every unclosed `<` or `<script>` froze the
+  conversation for minutes on a crafted body (`MailHtmlTest` pins both the speed and the reading).
+- ⚠⚠ **An HTML draft is not opened in the composer** (`ComposeDone.FORMATTED`): the composer edits
+  plain text, so its first autosave would write the text reading over the markup. Nothing in the
+  app writes an HTML draft yet; `saveMailDraft(htmlBody = …)` is the service's. Owed: an HTML
+  editor, or a choice to continue the draft as plain text.
+- ⚠⚠ **A draft whose whole body is not on this device yet is not opened** (`ComposeDone.BODY_NOT_HERE`;
+  the row's start of it would be saved back as the whole body). That is every long or HTML draft
+  written on another device until that device's next `SyncMail` publishes it. Owed: tell the user
+  why the composer closed, and publish a draft's body sooner.
+- ⚠ **An open conversation keeps the row's start until a row changes.** It reads the whole body
+  when the conversation's rows emit, and a body arriving on the content plane is not a row change,
+  so a message whose body was not published yet shows its start, unmarked, until something else
+  in the thread changes. Owed: read again when the content arrives, and mark a start as one.
 - More of the panes under test: `MailScreenTest` renders the mailbox, opening a conversation, leaving a
-  composer, and the themed surface. The attachment rows and the dialogs are not rendered by any test.
+  composer, and the themed surface, and `LabelDialogsTest` the "Label as…" dialog. The attachment
+  rows and the other dialogs are not rendered by any test.
 - A live run after any change to the exchange: both above were done once, by hand.
 - A composer that closes because its draft was sent or deleted elsewhere says nothing about why.
 - Signing a paired device in to the account from Mail; today the notice points at Control.
@@ -1088,13 +1470,19 @@ Owes counsel before M2 (the first internet-facing phase):
 
 | Phase | Scope | Exit criterion |
 |-------|-------|----------------|
-| **M0** | `:mail-server` (built, §3.5); the message model (built, §3.6); send and collect (built, §3.7); wiring into Control and an inbox UI on one platform (not built) | two paired users exchange mail with attachments; no edge exists |
+| **M0** | `:mail-server` (built, §3.5); the message model (built, §3.6); send and collect (built, §3.7); wiring into Control (built, §3.6); the Mail app on desktop (built, §3.9) | two paired users exchange mail with attachments; no edge exists. ✅ Met on the local stack, 2026-11-25 (§3.9) |
 | **M1** | `:mail-edge` inbound: MX, rspamd, seal-on-arrival, durable handoff; address registry | mail from Gmail and Outlook.com arrives on our domain; crash test shows no `250`-then-loss |
 | **M2** | Outbound via smarthost, paid entitlement, rate limits, separate stream, DMARC enforcing | inbox placement at Gmail, Outlook.com and Yahoo measured and acceptable; threat-model A47 landed |
-| **M3** | All platforms; device-local search; remote-content blocking; spam feedback from client | parity with M0–M2 everywhere |
+| **M3** | All platforms; device-local search (desktop built, §3.9 *Search*); remote-content blocking; spam feedback from client | parity with M0–M2 everywhere |
 | **M2b** | OpenPGP **receive**: per-address OpenPGP key, WKD publication, PGP/MIME + inline decryption and signature checks on the device (§12.2) | mail from Proton to a Tenshu address arrives encrypted without the sender doing anything; edge logs show ciphertext only |
 | **M4** | OpenPGP **send** (§12.3); custom domains; IMAP/SMTP bridge in Control | each is separable; order by demand. OpenPGP send exits on the §12.5 matrix passing in both directions |
 | **M5** | Own sending IPs (if volume justifies) | warm-up done, feedback programs enrolled |
+
+⚠⚠ **No release work until parity (decided 2026-12-07).** Mail stays internal: no Android or iOS
+shell, store listing, icon or entry in `scripts/lib/app-catalogue.sh` until it reaches roughly the
+feature set a Proton user expects, and until it has been tested internally for longer. The
+service itself is already in released builds (§3.6); this holds back the app and anything that
+lets a released build write a mail row.
 
 ### 9.1 Why this order: vertical slices, not backend first
 

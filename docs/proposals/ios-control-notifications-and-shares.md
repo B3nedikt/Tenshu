@@ -30,7 +30,7 @@ background process).
 ## 1. What is actually missing
 
 ⭐ **Less than the screen list suggests.** The *ambient* half of notifications already ships on iOS:
-`control-ios/Sources/HomeView.swift` renders the paged event feed through
+`ios/control-ios/Sources/HomeView.swift` renders the paged event feed through
 `ControlSurface.homeBound()` over the real `TenshuEventRepository`, flattening the shared two-level
 sealed `Event` into a Swift-side `ControlEventRow`. Home's "Recent Events" is live.
 

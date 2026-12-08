@@ -16,7 +16,7 @@ name: Relay image
 
 on:
   # Only a push/merge to master that actually touches the relay's BUILD CLOSURE.
-  # The fat jar bundles these modules (sync-relay-server/build.gradle.kts +
+  # The fat jar bundles these modules (servers/sync-relay-server/build.gradle.kts +
   # transitive project() deps: core-common → core → core-aidl; sync-service-common
   # → sync-service; identity-service-common → identity-service), so a change in any
   # of them changes the image. Changes to the Android/web/iOS UI, the drive/control
@@ -25,14 +25,14 @@ on:
   push:
     branches: [master]
     paths:
-      - "sync-relay-server/**"
-      - "core/**"
-      - "core-aidl/**"
-      - "core-common/**"
-      - "sync-service/**"
-      - "sync-service-common/**"
-      - "identity-service/**"
-      - "identity-service-common/**"
+      - "servers/sync-relay-server/**"
+      - "platform/core/**"
+      - "platform/core-aidl/**"
+      - "platform/core-common/**"
+      - "services/sync/sync-service/**"
+      - "services/sync/sync-service-common/**"
+      - "services/identity/identity-service/**"
+      - "services/identity/identity-service-common/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
@@ -123,7 +123,7 @@ jobs:
         with:
           # Build context is the REPO ROOT — the Gradle build is multi-module.
           context: .
-          file: sync-relay-server/Dockerfile
+          file: servers/sync-relay-server/Dockerfile
           # ⚠⚠ Both architectures, and the `prebuilt` target is what makes that free. Every current
           # deploy target is amd64 — the DigitalOcean droplets and Scaleway's DEV1/PRO2 line — so
           # arm64 here is insurance, not a requirement: it costs nothing because the artefact built

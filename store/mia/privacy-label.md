@@ -3,7 +3,7 @@
 ⚖️ **For counsel review before it is entered.** App Store Connect → App Privacy has no public API
 (`store-presence-and-support-pages.md` §2.3), so these answers are typed into the console by hand;
 this file is the reviewed source for that, and it sits beside
-`mia-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
+`ios/mia-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
 The two must agree (`docs/how-to/ios-testflight.md` §4).
 
 Derived from the code on 2026-10-17. "Collected" in Apple's sense: sent off the device and readable by

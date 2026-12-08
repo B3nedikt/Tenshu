@@ -10,8 +10,8 @@ ciphertext only; nothing here decrypts user data.
 
 | File | Purpose |
 |------|---------|
-| [`sync-relay-server/Dockerfile`](../../sync-relay-server/Dockerfile) | Multi-stage build: Gradle assembles the Ktor fat jar, a slim JRE runs it. |
-| [`sync-relay-server/fly.toml`](../../sync-relay-server/fly.toml) | Fly app config: port, env defaults, the volume mount. |
+| [`servers/sync-relay-server/Dockerfile`](../../servers/sync-relay-server/Dockerfile) | Multi-stage build: Gradle assembles the Ktor fat jar, a slim JRE runs it. |
+| [`servers/sync-relay-server/fly.toml`](../../servers/sync-relay-server/fly.toml) | Fly app config: port, env defaults, the volume mount. |
 | [`.dockerignore`](../../.dockerignore) | Prunes build outputs / `.git` / `node_modules` so the build context stays small. |
 
 The Docker build context is the **repo root** (the Gradle build is multi-module), so all
@@ -43,13 +43,13 @@ The defaults for prod live in `fly.toml` `[env]`; put any genuinely secret value
 # From the repo root.
 
 # 1. Create the app (writes/updates the app name in fly.toml). Skip if it exists.
-fly launch --no-deploy --copy-config --config sync-relay-server/fly.toml
+fly launch --no-deploy --copy-config --config servers/sync-relay-server/fly.toml
 
 # 2. Create the persistent volume for the SQLite db + blobs (same region as the app).
 fly volumes create relay_data --size 3 --region fra
 
 # 3. Deploy (build context = repo root).
-fly deploy --config sync-relay-server/fly.toml --dockerfile sync-relay-server/Dockerfile
+fly deploy --config servers/sync-relay-server/fly.toml --dockerfile servers/sync-relay-server/Dockerfile
 ```
 
 ## Scaling caveat (read before scaling out)
@@ -71,7 +71,7 @@ Fly app) or for local-relay dev:
   `-Dtenshu.relayUrl` (system property) at runtime — e.g.
   `TENSHU_RELAY_URL=https://<app>.fly.dev ./gradlew :control-desktop:run`.
 - **Android**: no runtime knob, so the value is baked at build time into `RelayConfig`
-  (see `control-shared-proxy/build.gradle.kts`). Set `tenshu.relayUrl=https://<app>.fly.dev`
+  (see `apps/control/control-shared-proxy/build.gradle.kts`). Set `tenshu.relayUrl=https://<app>.fly.dev`
   in the gitignored `local.properties` (or pass `-Ptenshu.relayUrl=…` / `TENSHU_RELAY_URL`
   at build) and rebuild.
 - **Share-link host**: the recipient viewer host (`ShareLinkUrl.DEFAULT_HOST`) is the

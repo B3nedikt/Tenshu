@@ -312,7 +312,7 @@ lives with the hub the way `HubManagementAgent` does.
   - *Deploy*: `--zigbee2mqtt` + `--mqtt-url` / `--mqtt-base-topic` (credentials via
     `TENSHU_MQTT_USERNAME`/`_PASSWORD` — **never argv**, `/proc` is world-readable), one
     `DeviceBridgeHost` per enabled bridge each with its own journal;
-    `hub/deploy/mosquitto-tenshu.conf` (⚠ **binds 127.0.0.1 only**, persistence off),
+    `servers/hub/deploy/mosquitto-tenshu.conf` (⚠ **binds 127.0.0.1 only**, persistence off),
     `zigbee2mqtt.service`, `zigbee2mqtt-configuration.yaml` (⚠ `permit_join: false`
     permanently; `network_key: GENERATE` → the data dir belongs on the LUKS volume);
     `hub-pi-deploy.md` §7 covers adapter choice (⚠ the **Pi 5 has no Zigbee radio**), both

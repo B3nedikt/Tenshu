@@ -5,8 +5,8 @@
 # which is:
 #
 #   docker compose -p tenshu-dev --project-directory /opt/tenshu/repo \
-#     -f sync-relay-server/docker-compose.yml \
-#     -f commerce-service/docker-compose.yml \
+#     -f servers/sync-relay-server/docker-compose.yml \
+#     -f servers/commerce-service/docker-compose.yml \
 #     -f deploy/scaleway-dev/stack/dev-overlay.yml \
 #     --env-file /opt/tenshu/dev.env up -d
 #
@@ -83,7 +83,7 @@ services:
     volumes:
       # ⚠⚠ Replaces the production single-site Caddyfile at the same container path. Written from
       # the repo root because that is the --project-directory; a `./Caddyfile` here would resolve
-      # to sync-relay-server/Caddyfile, which serves the relay hostname only.
+      # to servers/sync-relay-server/Caddyfile, which serves the relay hostname only.
       - ./deploy/scaleway-dev/stack/Caddyfile:/etc/caddy/Caddyfile:ro
     networks: [devnet]
 

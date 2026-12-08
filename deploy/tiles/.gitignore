@@ -20,7 +20,7 @@ override.tf.json
 # --- pipeline outputs (maps-region-delivery.md §9: do NOT check in .pmtiles) ---
 # The planet + per-region extracts are large binaries built out-of-band and published to
 # Spaces; they never belong in the tree (the ~1.3 MB bundled Firenze demo in
-# ui-map/src/androidMain/assets/ stays the only PMTiles binary in-tree).
+# ui/ui-map/src/androidMain/assets/ stays the only PMTiles binary in-tree).
 build/
 *.pmtiles
 catalog.json

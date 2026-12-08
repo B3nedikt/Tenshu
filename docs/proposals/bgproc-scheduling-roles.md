@@ -182,7 +182,7 @@ the drain/pull cycle for that tick instead of syncing.
    — the binding happens at the DI wiring layer.
 
 4. **Wiring:** construct the gate in the platform proxy module
-   (`control-shared/.../PlatformProxyModule`, desktop + android) and pass it to
+   (`apps/control/control-shared/.../PlatformProxyModule`, desktop + android) and pass it to
    `SyncScheduler` via `initSyncService` (new optional param threaded through
    `SyncProxyComponents`, default no-op so existing tests/JS are unaffected).
 

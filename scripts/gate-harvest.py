@@ -58,7 +58,8 @@ def find_result_dirs(root: pathlib.Path):
             continue
         if current.name == "test-results":
             module_dir = current.parent.parent
-            module = ":" + str(module_dir.relative_to(root)).replace(os.sep, ":")
+            # The folder's name IS the project name, also for `services/<svc>/<module>`.
+            module = ":" + module_dir.name
             for task in sorted(dirnames):
                 yield module, task, current / task
             dirnames[:] = []

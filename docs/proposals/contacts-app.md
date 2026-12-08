@@ -175,7 +175,7 @@ is required:
   `Syncable(Eager)` field: once set it persists and syncs to every device of the user. Nothing
   is lost today; there is simply no *path* to set it after the handshake window.
 - **The SAS is already session-independent.** `deriveContactSas`
-  (`core-common/.../util/ContactSas.kt`) derives from **both identity public keys only** —
+  (`platform/core-common/.../util/ContactSas.kt`) derives from **both identity public keys only** —
   not from the handshake's shared secret, unlike `derivePairingSas`. Its KDoc states the
   intent outright: *"session-independent, so the same code can be compared at handshake time
   and at any later re-verification (the Signal safety-number shape)."*
@@ -247,7 +247,7 @@ primitive, and the standing risk is Contacts inventing a parallel model Rei must
 
 **Resolved: a static list behind a small internal seam, invoked over the deep link Drive
 already registers** (`tenshu-invite:` + the `https://tenshu.app/i` App Link,
-`drive-android/src/main/AndroidManifest.xml`, from CI-4a). Justification: **n = 1** — exactly
+`apps/drive/drive-android/src/main/AndroidManifest.xml`, from CI-4a). Justification: **n = 1** — exactly
 one action, from one app; an extension point serving one caller is speculative generality. The
 row hides where no handler exists (the `HealthFilePicker` rule, §2.5 of the file-access doc).
 **The seam is the swap point** when Rei Q16 lands.
@@ -396,7 +396,9 @@ wiring, not new mechanism: `RemoveSharedRealmMember` already exists with `Kr` ro
   ([`drive-folder-upload.md`](drive-folder-upload.md),
   [`ios-proxy-architecture.md`](ios-proxy-architecture.md)) is Drive *consuming* a platform
   picker to import files — never Drive *being* a provider. This is a Drive/platform track, not
-  a Contacts one; it is a real end-user parity gap in its own right.
+  a Contacts one; it is a real end-user parity gap in its own right. (As of 2026-12-07 the
+  OS-dialog half is built on Android and desktop; the in-app picker D1 needs is not.
+  `cross-app-file-access.md` §9, §10.)
   **Fallback so Contacts is not blocked:** ship avatars from `PHOTO` import first, and add
   pick-from-Drive when the picker lands.
 - **iOS shell** — route-1 (`FirstPartyLocalRuntime`); Maps proved a new first-party app needs
@@ -1147,7 +1149,7 @@ to.
   platform variant, so the doc and the code disagree. **Settling that is a `:ui-core`
   question, not a Contacts one.**
 
-  *(**Settled** — see `ui-core/ui-agent.md` §8.0. The doc-vs-code contradiction resolved
+  *(**Settled** — see `ui/ui-core/ui-agent.md` §8.0. The doc-vs-code contradiction resolved
   against the doc, and harder than expected: the claim was not merely unimplemented but
   **unimplementable by that code**, since it opened the very `ui.window.Dialog` it said it
   avoided — the same primitive `AlertDialog` opens internally. `AppDialog` now wraps
@@ -1163,7 +1165,7 @@ to.
   n = 6 is the follow-up**, and it should land as one PR across all six call sites with each
   app's smoke gate.
 
-  *(**Done** — see `ui-core/ui-agent.md` §8.1. ⚠ Two corrections to the framing above, found
+  *(**Done** — see `ui/ui-core/ui-agent.md` §8.1. ⚠ Two corrections to the framing above, found
   once the sites were read side by side: it is **two** components, not one — four sites are
   icon-only, two are Material **extended** FABs with a visible label and the opposite
   accessibility rule — and only four of the six place the FAB by hand at all, the other two
@@ -1185,7 +1187,7 @@ which is how it was finally noticed. Fixed by deleting the override; the shell-l
 Control-unreachable `ErrorBanner` becomes the top element while it is up, so the column takes
 `windowInsetsPadding(statusBars)` for exactly that case. ⚠ Contacts-specific: Fit, Home and Mia
 pass the same override, but their screens have **no** inset-consuming chrome, so theirs is
-correct. Rule + failure mode now in `ui-core/ui-agent.md` §8. ⚠⚠ **No test can guard this** —
+correct. Rule + failure mode now in `ui/ui-core/ui-agent.md` §8. ⚠⚠ **No test can guard this** —
 window insets are zero on desktop.
 
 **Also available and still unused, recorded rather than adopted:** `PreviewBox` (only

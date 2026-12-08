@@ -52,7 +52,7 @@ and **already inside the byte ranges we fetch today**. Three consequences that s
 MapLibre renders `text-field` from **SDF glyph PBFs** fetched from the style's `glyphs` URL
 template. `offlineBasemapStyle()` (`OfflineBasemap.android.kt:235`) deliberately emits no `glyphs`
 key and no `symbol` layers, because *any* remote glyph URL is egress and breaks House Rule #1 —
-recorded as load-bearing in `ui-map/ui-map-agent.md`.
+recorded as load-bearing in `ui/ui-map/ui-map-agent.md`.
 
 That constraint is real but it is not a *ban on labels* — it is a ban on **fetching** them. Shipping
 the atlas in the APK satisfies both. Two mechanisms confirmed:

@@ -101,7 +101,7 @@ survives. Inbound blocks leave a metadata row, not a block row.
 The object store is **append-only in practice**. There is no refcount and no reachability sweep.
 
 1. The only removal path is `DatabaseImpl.deleteData(dataId)` →
-   `ObjectStore.removeObject(dataIdHash)` (`core-common/.../db/DatabaseImpl.kt`,
+   `ObjectStore.removeObject(dataIdHash)` (`platform/core-common/.../db/DatabaseImpl.kt`,
    `SqliteObjectStore.kt`). It requires an explicit `DataId` — a caller must already know the
    object exists and want it gone.
 2. `DatabaseImpl.removeFromArray(...)` — what runs when a pending block is successfully pushed —

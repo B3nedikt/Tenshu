@@ -18,7 +18,7 @@
 > - **No 7-day expiry and no three-app cap.** Those were free-team limits.
 
 Practical guide for taking the iOS surfaces from **simulator-only** (where the apps run
-today — `drive-ios/` fully unsigned; `control-ios/` **ad-hoc-signed on the sim** for a
+today — `ios/drive-ios/` fully unsigned; `ios/control-ios/` **ad-hoc-signed on the sim** for a
 per-app Keychain, see the RT-5 note below) to a **free-tier signed build that runs on a
 physical iPhone**. This is the cheapest rung of the signing
 ladder in [`../proposals/ios-control-handover.md`](../proposals/ios-control-handover.md)
@@ -50,7 +50,7 @@ free personal team, exactly as on macOS. Keychain Sharing
 (`keychain-access-groups`) is *not* gated — which is why the C3 handshake is fully
 testable for free.
 
-> **Simulator Keychain (RT-5, no account).** `control-ios/` now **ad-hoc-signs the simulator
+> **Simulator Keychain (RT-5, no account).** `ios/control-ios/` now **ad-hoc-signs the simulator
 > build** (`CODE_SIGN_IDENTITY = "-"`, `CODE_SIGN_ENTITLEMENTS = Control.entitlements` with a
 > per-app `application-identifier`) so the app gets a working **per-app** Keychain on the sim —
 > no Apple ID / Team ID, since ad-hoc signing is honoured by the simulator (a profile is only a
@@ -110,7 +110,7 @@ apps must share a Keychain group, so give them stable IDs:
 | Control | `app.tenshu.control.ios.smoke` | `app.tenshu.control.ios` |
 | Drive | `app.tenshu.drive.ios.smoke` | `app.tenshu.drive.ios` |
 
-In `control-ios/project.yml` (and the Drive mirror) set `PRODUCT_BUNDLE_IDENTIFIER`
+In `ios/control-ios/project.yml` (and the Drive mirror) set `PRODUCT_BUNDLE_IDENTIFIER`
 accordingly under the target's `settings.base`.
 
 ---
@@ -149,7 +149,7 @@ Keychain groups and, since 2026-10-02, the App Group (§6). They carry no
 only, because a free team cannot provision an App Group:
 
 ```xml
-<!-- control-ios/Control.device.entitlements -->
+<!-- ios/control-ios/Control.device.entitlements -->
 <key>keychain-access-groups</key>
 <array>
   <string>$(AppIdentifierPrefix)app.tenshu.control.ios</string>
@@ -180,7 +180,7 @@ compile-time fork.
 After editing, regenerate and the project picks up the signing config:
 
 ```bash
-cd control-ios && xcodegen generate
+cd ios/control-ios && xcodegen generate
 ```
 
 ---
@@ -199,8 +199,8 @@ Find the device's UDID (`xcrun xctrace list devices`), then build+install with t
 threaded through (mirrors the macOS `-Ptenshu.teamId` flow):
 
 ```bash
-(cd control-ios && TENSHU_TEAM_ID=752LWAZMKZ xcodegen generate)
-xcodebuild -project control-ios/ControlIos.xcodeproj -scheme ControlIos \
+(cd ios/control-ios && TENSHU_TEAM_ID=752LWAZMKZ xcodegen generate)
+xcodebuild -project ios/control-ios/ControlIos.xcodeproj -scheme ControlIos \
   -configuration Debug \
   -destination 'platform=iOS,id=<DEVICE-UDID>' \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
@@ -276,7 +276,7 @@ one container path. Minimal harness:
    markers are present and ordered — no interleave, no fork.
 
 > If a desktop 2-process run is more convenient than two phones, it exercises the **same**
-> `flock`-based actual (`core-common/.../db/FileAdvisoryLock.kt`) and is a valid proxy for
+> `flock`-based actual (`platform/core-common/.../db/FileAdvisoryLock.kt`) and is a valid proxy for
 > the cross-process semantics; the on-device run additionally confirms iOS sandbox
 > container reachability. Either satisfies the C4d "two-process check" gate.
 

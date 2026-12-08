@@ -160,7 +160,7 @@ Refused = gate.Refused
 
 PINNED = "requirements-label-eval.txt"
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
-DEFAULT_LABELS = os.path.join(REPO, "inference-service-proxy", "src", "jvmTest", "resources", "label-set-candidate-v1.tsv")
+DEFAULT_LABELS = os.path.join(REPO, "services", "inference", "inference-service-proxy", "src", "jvmTest", "resources", "label-set-candidate-v1.tsv")
 DEFAULT_MAPPING = os.path.join(HERE, "label-eval-coco-mapping.tsv")
 DEFAULT_CORPUS_MANIFEST = os.path.join(HERE, "label-eval-corpus.txt")
 MAPPING_MAGIC = "label-eval-mapping 1"

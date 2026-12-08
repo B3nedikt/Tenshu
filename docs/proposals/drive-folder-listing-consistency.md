@@ -4,7 +4,7 @@
 Compose Paging reactivity**, NOT the proxy — specifically **`cachedIn` dropping
 the refresh `load()` on new `PagingData` generations**. Two-part fix:
 (1) `TList.pagingSource` rebuilds a fresh `Pager` per debounced change via
-`flatMapLatest` (`core-paging/.../PagingUtil.kt`); (2) `FilesScreenViewModel`
+`flatMapLatest` (`platform/core-paging/.../PagingUtil.kt`); (2) `FilesScreenViewModel`
 drops `cachedIn` so those reactive reloads are not swallowed. Verified on-device
 for single, spaced, AND rapid creates (§4).
 
@@ -112,7 +112,7 @@ generations per create — the trailing `debounce` collapses that to one.
 
 ## 4. Fix (shipped) — two load-bearing parts
 
-**Part 1 — reactive reload** (`core-paging/.../PagingUtil.kt` `TList.pagingSource`):
+**Part 1 — reactive reload** (`platform/core-paging/.../PagingUtil.kt` `TList.pagingSource`):
 
 ```kotlin
 merge(

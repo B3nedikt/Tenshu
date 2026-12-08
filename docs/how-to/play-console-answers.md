@@ -147,8 +147,8 @@ Control over Binder; see each manifest's `<queries>` for `app.tenshu.control.and
 What it is: the hub. Creates the realm, holds keys, pairs devices, runs the end-to-end encrypted
 sync through `relay.tenshu.app`, and is the **only** app with network access besides Drive (§2) — every other app's network
 traffic (map tiles, calendar subscriptions, geocoding, model downloads) goes through Control. Signs in to `commerce.service.tenshu.app` (email + one-time code)
-and sells storage plans with **Play Billing** (`control-shared/src/androidMain/.../billing/PlayStoreBilling.kt`;
-the Play rail is the default, `control-shared/build.gradle.kts` `tenshu.android.billingRail`
+and sells storage plans with **Play Billing** (`apps/control/control-shared/src/androidMain/.../billing/PlayStoreBilling.kt`;
+the Play rail is the default, `apps/control/control-shared/build.gradle.kts` `tenshu.android.billingRail`
 defaults to `play`).
 
 Release permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `FOREGROUND_SERVICE`,
@@ -190,7 +190,7 @@ Release permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `FOREGROUND_S
 **News / Government / Financial / Health** — No / No / none / none.
 
 **Permission declarations owed**
-- [ ] **Foreground service — `dataSync`** (`control/src/main/AndroidManifest.xml`: `ProxyService`,
+- [ ] **Foreground service — `dataSync`** (`apps/control/control/src/main/AndroidManifest.xml`: `ProxyService`,
   promoted **only for user-started transfers** — an upload the user started in a client app (a folder
   upload, *Back up now*), an import the user started (Timeline's or Fit's Takeout import, a manual
   Fit import), a map-region or model download started from a screen — and
@@ -224,7 +224,7 @@ Release permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `FOREGROUND_S
   - Notification: *"Indexing photos — 1,240 of 8,500"* with a progress bar and a **Stop** action.
   - Video: Settings → Models → *Index now*, leave the app, show the notification counting, tap Stop.
 - [ ] `SCHEDULE_EXACT_ALARM`: no form (the gated one is `USE_EXACT_ALARM`, not declared). Used for
-  Home's routines (`control/src/main/AndroidManifest.xml` comment, RE-D5).
+  Home's routines (`apps/control/control/src/main/AndroidManifest.xml` comment, RE-D5).
 - [ ] `CAMERA`: no form; QR scanning for pairing only (ZXing, on-device).
 
 **Data safety** — §11.1 — email, user IDs, purchase history, device IDs; deletion URL `https://tenshu.app/account/delete` (D2, since 2026-10-23). CSV: `store/<app>/play/data-safety.csv` (§12).
@@ -266,7 +266,7 @@ job. **API 34–36 not verified** (no local image) — check one before relying 
 
 **Content rating** (§0.8 plus):
 - [ ] Users interact or exchange content: **Yes** — a share link lets anyone with the link view a
-  file, and Manage access shares with a contact (`drive-shared-ui/.../access/`). No chat.
+  file, and Manage access shares with a contact (`apps/drive/drive-shared-ui/.../access/`). No chat.
 - [ ] Shares current location with other users: **No.** (A shared photo keeps its own EXIF location,
   `ACCESS_MEDIA_LOCATION`; that is not the user's current location.) ⚖️
 - [ ] Digital purchases: **No** (plans are bought in Control).
@@ -303,7 +303,7 @@ job. **API 34–36 not verified** (no local image) — check one before relying 
 ## 3. Tenshu Maps — `app.tenshu.maps.android` (`:maps-android`)
 
 Release permissions: `ACCESS_NETWORK_STATE` only. `INTERNET`, `ACCESS_FINE_LOCATION` and
-`ACCESS_COARSE_LOCATION` are stripped (`tools:node="remove"`, `maps-android/src/main/AndroidManifest.xml`).
+`ACCESS_COARSE_LOCATION` are stripped (`tools:node="remove"`, `apps/maps/maps-android/src/main/AndroidManifest.xml`).
 Tiles are fetched by Control from `tiles.service.tenshu.app`.
 
 **App access** — restricted; instructions:
@@ -350,7 +350,7 @@ the user's own devices only); purchases **No**; internet **No**.
   `play-store-declarations.md` §1. Answers:
   - Feature: *Capture my timeline* — continuous recording of places visited and trips.
   - Why background: recording continues with the app closed, and must restart itself after the
-    system kills it (`timeline-android/.../MainActivity.kt` `maybeAskForBackgroundLocation` KDoc:
+    system kills it (`apps/timeline/timeline-android/.../MainActivity.kt` `maybeAskForBackgroundLocation` KDoc:
     a background-started FGS is refused the location type without it, measured on Android 16).
   - **Demo video** (≤ 30 s is enough; YouTube unlisted or Drive link) must show, in one take on a
     release build:
@@ -364,13 +364,13 @@ the user's own devices only); purchases **No**; internet **No**.
     location **"even when the app is closed or not in use"** and for what. Both dialogs now say it,
     in EN and DE: the rationale before the location prompt (`capture_permission_reason_location`)
     and the background dialog before "Allow all the time" (`capture_background_message`,
-    `timeline-android/src/main/res/values*/strings.xml`). ⚠ Keep that phrase in both if either text
+    `apps/timeline/timeline-android/src/main/res/values*/strings.xml`). ⚠ Keep that phrase in both if either text
     is reworded; the demo video must show it.
 - [ ] **Foreground service — `location`**. Copy: §3 there. Video: the same recording, showing the
   "Timeline is on" notification.
 - [ ] `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: Play has no Console form, but the policy allows it
   only for core functions broken by Doze; keep the §2 justification ready for review questions.
-  Asked from the app's own settings (`timeline-android/.../BatteryOptimization.kt`).
+  Asked from the app's own settings (`apps/timeline/timeline-android/.../BatteryOptimization.kt`).
 - [ ] `ACTIVITY_RECOGNITION`, `ACCESS_WIFI_STATE`: no form.
 
 **Data safety** — §11.4 — precise location (opt-in place-name lookup), collected and shared ⚖️. CSV: `store/<app>/play/data-safety.csv` (§12).
@@ -441,12 +441,12 @@ Release permissions: 16 × `android.permission.health.READ_*` (below), `ACCESS_F
 `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `…_CONNECTED_DEVICE`, `…_HEALTH`,
 `…_DATA_SYNC`, **`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`**, `ACCESS_NETWORK_STATE`. `INTERNET`
 stripped. **No `WRITE_*` health permission in release** — the eleven `health.WRITE_*` lines live in
-`fit-android/src/debug/AndroidManifest.xml` (the screenshot fixture seeder) only. No background
+`apps/fit/fit-android/src/debug/AndroidManifest.xml` (the screenshot fixture seeder) only. No background
 location.
 
-**Health Connect data types read** (`fit-android/src/main/AndroidManifest.xml`; each is requested in
-code via `HealthPermission.getReadPermission(...)`, `fit-android/.../AndroidHealthPermissionRequester.kt`
-and `fit-shared-data/src/androidMain/.../HealthConnectImporter.kt`):
+**Health Connect data types read** (`apps/fit/fit-android/src/main/AndroidManifest.xml`; each is requested in
+code via `HealthPermission.getReadPermission(...)`, `apps/fit/fit-android/.../AndroidHealthPermissionRequester.kt`
+and `apps/fit/fit-shared-data/src/androidMain/.../HealthConnectImporter.kt`):
 
 | Permission | Record type(s) | Feature |
 |---|---|---|
@@ -493,7 +493,7 @@ medical advice (the listing says so) — answer No to "medical or treatment info
 - [ ] Not a medical device; no regulatory clearance claimed.
 - ⚠ **Copy mismatch to fix first**: the onboarding hint `fit_onboarding_source_health_connect_hint`
   says *"Workouts, steps, sleep, vitals, **medical records**"*
-  (`fit-shared-ui/src/commonMain/composeResources/values/strings.xml`, and the German twin), but Fit
+  (`apps/fit/fit-shared-ui/src/commonMain/composeResources/values/strings.xml`, and the German twin), but Fit
   declares no `READ_MEDICAL_DATA_*` permission. A reviewer comparing the UI to the declaration sees
   a feature that does not exist (§13 D5).
 
@@ -589,7 +589,7 @@ other clients since §13 D3 (no dependency adds it today; the strip and
 `scripts/lib/check_client_no_internet.py` keep a future one from adding it silently).
 
 Voice: `SpeechRecognizer.createOnDeviceSpeechRecognizer` only, never the default recogniser
-(`mia-android/src/main/java/app/tenshu/mia/android/AndroidVoiceInput.kt`) — no audio leaves the
+(`apps/mia/mia-android/src/main/java/app/tenshu/mia/android/AndroidVoiceInput.kt`) — no audio leaves the
 phone. Mia registers a `VoiceInteractionService` so it can be chosen as the phone's assistant.
 
 **App access** — restricted; instructions:
@@ -642,9 +642,9 @@ All quotes are from Play's Data safety help page,
   definition's "third party" is "any organization other than the first party").
 - **Play Billing**: payment details Google collects need not be declared when the app never sees
   them. What *we* send (the purchase token and the plan, to commerce) is ours to declare.
-- **SDK telemetry: none leaves Control**. Two of Control's libraries log to Google through
-  `com.google.android.datatransport` (CCT backend, `firebaselogging.googleapis.com`), on every
-  billing rail unless stopped:
+- **SDK telemetry: none leaves Control**. In the Play build, two of Control's libraries log to
+  Google through `com.google.android.datatransport` (CCT backend,
+  `firebaselogging.googleapis.com`) unless stopped:
   - **MediaPipe Tasks** (`tasks-vision` 0.10.35, Photos face grouping): every `TaskRunner` builds a
     `TasksStatsProtoLogger` (`TasksStatsLoggerFactory`, no option to turn it off) that sends
     `COREML_ON_DEVICE_SOLUTIONS` events — session start/end, invocation counts and latencies,
@@ -658,9 +658,13 @@ All quotes are from Play's Data safety help page,
   is scheduled either); any queued by an older build are deleted on the next upload pass
   (`Uploader`: *"Unknown backend … deleting event batch"*). Both libraries keep working: the
   failure reaches only their fire-and-forget schedule callback. ⚠⚠
-  `checkNoTelemetryBackend<Variant>` (`control/build.gradle.kts`) fails every Control assemble,
+  `checkNoTelemetryBackend<Variant>` (`apps/control/control/build.gradle.kts`) fails every Control assemble,
   bundle and install if a `backend:` entry comes back — a dependency bump can rename the service.
   So: **no SDK data type to declare**. ⚖️ Revisit if a library starts uploading by another route.
+  A build for outside Play (direct APK, F-Droid; Stripe rail) is not what this form describes and
+  goes further: it packages neither `transport-runtime` nor `transport-backend-cct` and no firebase
+  module (`checkNoTelemetryLibrary<Variant>`; [`android-release.md`](android-release.md) *The
+  F-Droid recipe*).
   ⚖️ This covers datatransport. Google Play services call telemetry (`gms.common.internal.
   TelemetryLogging`, reported over IPC to Play services by every `GoogleApi` call) is a separate
   channel that the strip does not touch — and Control makes no such call: no code in the repo
@@ -669,7 +673,7 @@ All quotes are from Play's Data safety help page,
   `play-services-base/-location/-tasks` arrive only as Play Billing's declared dependencies, and
   Billing's own bytecode references no GMS API (it binds the Play Store's billing service itself).
   R8 confirms it for the release APK: `GoogleApi`, `TelemetryLogging` and all 122
-  `gms.location` classes are removed (`control/build/outputs/mapping/release/usage.txt`), so no
+  `gms.location` classes are removed (`apps/control/control/build/outputs/mapping/release/usage.txt`), so no
   GMS client can be built. Re-check `usage.txt` after adding any Google dependency.
 - **ML Kit** — no longer ships in Control or Drive (the QR scanner is ZXing, on-device).
 - **What we do not declare, and why** (⚖️ each, mirroring the iOS labels' open items,
@@ -677,7 +681,7 @@ All quotes are from Play's Data safety help page,
   - relay metadata (stored size, device count, sync times — threat model A6, T-T-07): part of
     providing the service, not a listed data type;
   - server access logs with IPs (Caddy, size-bounded) and the IP in the ToS-acceptance record
-    (`commerce-service/.../routing/AccountRouting.kt`, `CommerceDatabase.kt` `acceptance.ip`): Play
+    (`servers/commerce-service/.../routing/AccountRouting.kt`, `CommerceDatabase.kt` `acceptance.ip`): Play
     has no IP type; IP counts as Approximate location only when used to derive location, and we do
     not (⚖️ counsel);
   - which map area a tile request covers (Maps, through Control, `tiles.service.tenshu.app`): not
@@ -689,7 +693,7 @@ All quotes are from Play's Data safety help page,
 
 Collects: **Yes**. Encrypted in transit: **Yes** (HTTPS to relay and commerce).
 Account creation: **"Username and other authentication"** — email plus a one-time code
-(`commerce-service/.../routing/AccountRouting.kt`). Outside-app accounts: not asked — Play asks it only when the app creates no accounts (§12).
+(`servers/commerce-service/.../routing/AccountRouting.kt`). Outside-app accounts: not asked — Play asks it only when the app creates no accounts (§12).
 
 | Data type | Collected / shared | Optional? | Purposes | Source |
 |---|---|---|---|---|
@@ -942,7 +946,7 @@ REVIEW_SIGNIN_HMAC_KEY=<the Keychain commerce-review-signin-hmac-key value>
 then recreate the container with the box's exact command:
 
 ```bash
-cd /opt/tenshu/repo && docker compose -p commerce-service -f commerce-service/docker-compose.yml \
+cd /opt/tenshu/repo && docker compose -p commerce-service -f servers/commerce-service/docker-compose.yml \
   -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env up -d --no-deps --force-recreate commerce
 ```
 

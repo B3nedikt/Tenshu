@@ -21,7 +21,7 @@ interface App {
  * source: it is a Kotlin constant, so no TS module can stand in for "what the runtime reaches".
  */
 function kotlinTilesHost(): string {
-  const file = join(dirname(STORE_DIR), 'map-region-service-proxy/src/commonMain/kotlin/org/tenshu/mapregion/proxy/TilesManifestKey.kt')
+  const file = join(dirname(STORE_DIR), 'services/map-region/map-region-service-proxy/src/commonMain/kotlin/org/tenshu/mapregion/proxy/TilesManifestKey.kt')
   const match = /const val TILES_HOST_URL: String = "([^"]+)"/.exec(readFileSync(file, 'utf8'))
   if (!match) throw new Error('TILES_HOST_URL not found in TilesManifestKey.kt')
   return match[1]!

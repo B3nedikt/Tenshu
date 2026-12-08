@@ -30,7 +30,7 @@ are only validated by manual testing today. Same shape applies to recovery and t
 future "Device A does X, Device B observes Y after sync" flow.
 
 `RevokeDevicePropagationTest`
-(`sync-service-proxy/src/commonTest/.../RevokeDevicePropagationTest.kt`) is the
+(`services/sync/sync-service-proxy/src/commonTest/.../RevokeDevicePropagationTest.kt`) is the
 prior art: it hand-wires two `TestProxy` instances that share one `MockSyncRelay` and
 asserts that a revoke on A causes B to delete the entity. It's the right shape for
 two devices passing data, but it has two limitations: each test re-implements the
@@ -88,7 +88,7 @@ in PR descriptions we'll call them **SystemTests**.
 
 ## 3. Status quo — what exists today
 
-### 3.1 `TestProxy` (`core-test-utils/.../TestProxy.kt`)
+### 3.1 `TestProxy` (`platform/core-test-utils/.../TestProxy.kt`)
 
 Hand-assembles a full proxy DI graph **without Koin**. Wraps:
 
@@ -107,7 +107,7 @@ constructing two of them per test) is the seam this proposal formalises.
 The relay server already supports this pattern — it's how its own tests run. The
 relevant pieces:
 
-- **`fun Application.module(...)`** in `sync-relay-server/.../Application.kt:65`
+- **`fun Application.module(...)`** in `servers/sync-relay-server/.../Application.kt:65`
   (with a back-compat zero-arg overload at line 170) installs the full routing,
   CORS, JWT auth, status pages, and the GC sweep coroutine. It's a normal Ktor
   module function — no Netty assumption.
@@ -115,10 +115,10 @@ relevant pieces:
   in-process and gives you a `client: HttpClient` whose requests dispatch directly
   into the server's pipeline. No socket, no port, no Netty.
 - Existing relay tests use this verbatim — see
-  `sync-relay-server/src/test/.../SyncEndpointAuthTest.kt:36` (`testApplication { application(productionApp()); val response = client.post(...) }`).
+  `servers/sync-relay-server/src/test/.../SyncEndpointAuthTest.kt:36` (`testApplication { application(productionApp()); val response = client.post(...) }`).
 
 The proxy side is already shaped to plug in: **`RestSyncRelay`** at
-`sync-service-proxy/.../RestSyncRelay.kt:36-42` takes its `HttpClient` and `baseUrl`
+`services/sync/sync-service-proxy/.../RestSyncRelay.kt:36-42` takes its `HttpClient` and `baseUrl`
 as constructor params. In production those come from the platform module
 (Netty/CIO + the real relay URL). In a SystemTest we hand it the
 `testApplication`'s `client` and an empty/relative `baseUrl` — every other line of
@@ -129,7 +129,7 @@ This is a strictly higher-fidelity replacement for what was originally going to 
 `RecoveryRouting`, `JwtAuthenticator`, `SyncMailbox`, and `HlcTipStore` all run.
 A bug in any of them surfaces in the SystemTest, not in production.
 
-`MockSyncRelay` (`sync-service-proxy/.../MockSyncRelay.kt`) **is not retired**. It
+`MockSyncRelay` (`services/sync/sync-service-proxy/.../MockSyncRelay.kt`) **is not retired**. It
 remains the right tool for single-proxy unit tests where speed matters and relay
 fidelity doesn't — `InitiatePairingImplementationTest` and friends are correct to
 keep using it. SystemTests just don't.
@@ -146,7 +146,7 @@ That's a deliberate non-goal (§2).
 
 ### 3.4 Koin in production vs. tests
 
-Production wires this graph in `proxyModule` (`control-shared/.../di/ProxyModule.kt`):
+Production wires this graph in `proxyModule` (`apps/control/control-shared/.../di/ProxyModule.kt`):
 
 - `coreCommonModule` (the platform's DI base)
 - `coreSchemaConfigs` named list (the per-service `*CommonModule`/`*ClientModule`

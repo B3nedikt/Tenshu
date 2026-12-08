@@ -180,7 +180,7 @@ those at schema time.
 
 ## 4. Mechanism (a) — a delete that skips the nested list: **ruled out by test**
 
-`sync-service-proxy/…/FolderFilesDanglingMemberTest.kt`, over a proxy with the file service's
+`services/sync/sync-service-proxy/…/FolderFilesDanglingMemberTest.kt`, over a proxy with the file service's
 production observers installed (`initFileService()` — the reaper and the history policy; the
 maintainer comes with the context, §3), `FolderMerger` registered, and the production
 `WireIdResolver`:
@@ -253,7 +253,7 @@ back-to-back). It is also the shape of the iOS queue's four dangling blocks
 (`tech-debt.md`, `PendingBlockRestamper`), though that store is a different implementation.
 
 ⚠ What would trigger it on a desktop: **a second process open on the same store.** Control's
-packaged build autostarts as a LaunchAgent daemon and `control-desktop/Main.kt` records that
+packaged build autostarts as a LaunchAgent daemon and `apps/control/control-desktop/Main.kt` records that
 *"there is no single-instance guard yet"*; a dev `:run` — which is how one reads a store's
 `WARN` lines — opens the very same `~/.tenshu/app.tenshu.control.desktop/objects.db`. Two
 writers contend on every commit, and each one's `knownHashes` / row cache goes stale under the
@@ -518,7 +518,7 @@ Candidates, with what the maintainer's machine has said so far:
    nothing and why the path-string search above worked only through the `DataId` *child*
    rows. For blocks after seq 20 232 the relay target is the keyed id too. The personal realm's
    keys derive from the recovery phrase alone, so `WireIdsForPathsTool`
-   (`sync-service-proxy/src/jvmTest`) prints each path's wire id and the four sidecar row
+   (`services/sync/sync-service-proxy/src/jvmTest`) prints each path's wire id and the four sidecar row
    hashes offline; `scripts/store-relation-audit.py <copy> --has <hashes>` says which exist;
    `SELECT seq, hlc_physical, body_dropped FROM sync_block WHERE target_entity_id_hash =
    '<wireId>' ORDER BY seq` (and `delete_block`) on a relay snapshot gives the ordering. Not
@@ -546,18 +546,18 @@ Candidates, with what the maintainer's machine has said so far:
 
 ## 9. Files, and how they were verified
 
-- `core-common/src/jvmMain/…/db/SqliteObjectStore.kt` — busy timeout, retry, loud drop,
+- `platform/core-common/src/jvmMain/…/db/SqliteObjectStore.kt` — busy timeout, retry, loud drop,
   advisory lock.
-- `core-common/src/desktopTest/…/db/SqliteObjectStoreCommitFailureTest.kt` — eight tests: the
+- `platform/core-common/src/desktopTest/…/db/SqliteObjectStoreCommitFailureTest.kt` — eight tests: the
   three commit-failure behaviours, the trace beside the store carrying every retry and the drop,
   the barrier that arrives *after* the batch it waited on was dropped, two stores writing one
   file concurrently (the production trigger, §7.2 (1)), the advisory lock, and the
   crash-loses-a-suffix half of §6.1.
-- `sync-service-proxy/src/commonTest/…/FolderFilesDanglingMemberTest.kt` — eight tests: §4–§5,
+- `services/sync/sync-service-proxy/src/commonTest/…/FolderFilesDanglingMemberTest.kt` — eight tests: §4–§5,
   plus the writer-order half of §6.1 over real ingest, a local save and the maintainer.
-- `sync-service-proxy/src/jvmTest/…/WireIdsForPathsTool.kt` — the wire-id diagnostic for
+- `services/sync/sync-service-proxy/src/jvmTest/…/WireIdsForPathsTool.kt` — the wire-id diagnostic for
   §7.2 (3); inert without its environment variables.
-- `core/src/commonTest/…/entity/DataIdHashVectorsTest.kt` — the four hashes, pinned.
+- `platform/core/src/commonTest/…/entity/DataIdHashVectorsTest.kt` — the four hashes, pinned.
 - `scripts/store-relation-audit.py` — the whole-store enumeration, hash helpers (`--file-hash`,
   `--files-array-hash`, `--string-id`), a presence check (`--has`), self-tested against the
   same four vectors.

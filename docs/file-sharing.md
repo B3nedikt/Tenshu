@@ -280,7 +280,7 @@ The generated-link state offers **Share** *and* **Copy link**, both, on every
 platform that has a share-out at all. They are different intents — handing the
 link straight to a messenger vs. putting it on the clipboard for somewhere else
 — so neither is a fallback for the other. The seam is
-`drive-shared-ui/.../ui/common/ShareText.kt` (`ShareTextLauncher` +
+`apps/drive/drive-shared-ui/.../ui/common/ShareText.kt` (`ShareTextLauncher` +
 `ShareTargetKind`), shared with the Mode-B invite-link sheet; iOS reimplements
 it natively (`ShareLink`), as everywhere else in the Swift UI layer.
 
@@ -313,7 +313,7 @@ deliberately uses the plain clipboard — it copies the key-free path URL.
   inventory + revoke. Mirrors Drive's *My shares*, but viewed from the
   Data section so a user can audit "everything that left this realm" in
   one place. The same `FileService.shares` data; the same revoke op.
-  Lives in `control-shared/.../ui/screens/shares/SharesScreen.kt` +
+  Lives in `apps/control/control-shared/.../ui/screens/shares/SharesScreen.kt` +
   `SharesViewModel` (native); `web/control/.../shares/SharesPage.tsx`
   (web).
 

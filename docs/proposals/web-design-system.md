@@ -220,7 +220,7 @@ yet met, so the track is **paused after Phase 4** rather than pushed further spe
 ## 6. Related but out of scope: Drive nav consolidation
 
 Independent IA change (not design-system): native Drive has **Home / Files / Shared /
-Settings** ([`Destination.kt`](../../drive-shared-ui/src/commonMain/kotlin/app/tenshu/drive/ui/navigation/Destination.kt)),
+Settings** ([`Destination.kt`](../../apps/drive/drive-shared-ui/src/commonMain/kotlin/app/tenshu/drive/ui/navigation/Destination.kt)),
 folding contacts into the sharing/manage-access flow and *Shared with me* into a Shared
 sub-tab. Web diverged to 6 top-level tabs (added **People** + **Shared with me**).
 Recommendation: collapse web to match native — **Shared** becomes a segmented container

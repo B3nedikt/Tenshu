@@ -69,7 +69,7 @@ def locales(app):
 
 
 def listing_dir(app, locale):
-    return os.path.join(ROOT, APPS[app][0], "src", "main", "play", "listings", locale)
+    return os.path.join(ROOT, fdroid_metadata.module_path(app), "src", "main", "play", "listings", locale)
 
 
 def texts(app, locale):
@@ -109,7 +109,7 @@ def expected():
 def existing():
     found = set()
     for app in APPS:
-        base = os.path.join(ROOT, APPS[app][0], "src", "main", "play")
+        base = os.path.join(ROOT, fdroid_metadata.module_path(app), "src", "main", "play")
         for folder, _dirs, names in os.walk(base):
             # Not what Finder leaves behind: it is no listing file, and git never sees it.
             found.update(os.path.join(folder, name) for name in names if not name.startswith("."))

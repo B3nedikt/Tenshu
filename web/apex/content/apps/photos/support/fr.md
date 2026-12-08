@@ -154,7 +154,7 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
   {source: AGENTS.md | House Rule 1 : le relais ne voit que du texte chiffré}
 - **Photos n’a ni publicité ni outil d’analyse.**
   {source: store/photos/privacy-label.md | Étiquette de confidentialité de Photos : aucun suivi, aucun SDK de publicité ou d’analyse}
-  {source: photos-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Photos : aucun suivi, rien de collecté}
+  {source: ios/photos-ios/Resources/PrivacyInfo.xcprivacy | Manifeste de confidentialité iOS de Photos : aucun suivi, rien de collecté}
 - **Sans offre de stockage, vos photos restent sur cet appareil.** Vos photos ne partent vers les
   serveurs de Tenshu, chiffrées, qu’une fois la synchronisation activée.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, capacité de stockage : sans abonnement, aucun trafic vers le relais}
@@ -162,7 +162,7 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
 ::: ios
 - **Photos ne lit pas la photothèque de votre appareil.** Tenshu Drive sauvegarde les photos que
   vous choisissez, et Photos les affiche depuis votre photothèque chiffrée.
-  {source: photos-ios/project.yml | Pas de PhotoKit ni de justification d’accès à la photothèque}
+  {source: ios/photos-ios/project.yml | Pas de PhotoKit ni de justification d’accès à la photothèque}
   {source: store/photos/privacy-label.md | « Photos ne lit lui-même aucune photothèque »}
 - **Le regroupement par personne se fait sur votre iPhone, et seulement une fois activé.** Photos
   trouve et compare les visages sur l’appareil, avec Vision d’Apple et un modèle de visages qu’il
@@ -177,14 +177,14 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
   appareils via Tenshu Control, chiffrées. Si vous l’autorisez à voir vos photos et vidéos, Photos
   s’en sert uniquement pour lister les dossiers de ce téléphone dans **Back up a folder**, et ne
   sauvegarde que les dossiers que vous activez.
-  {source: photos-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée ; READ_MEDIA_IMAGES et READ_MEDIA_VIDEO pour lister les dossiers du téléphone}
-  {source: photos-shared-ui/src/commonMain/kotlin/app/tenshu/photos/ui/screens/settings/SettingsScreen.kt | Paramètres : sauvegarder un dossier, une sauvegarde partagée avec Drive}
+  {source: apps/photos/photos-android/src/main/AndroidManifest.xml | Manifeste Android : l’autorisation INTERNET est retirée ; READ_MEDIA_IMAGES et READ_MEDIA_VIDEO pour lister les dossiers du téléphone}
+  {source: apps/photos/photos-shared-ui/src/commonMain/kotlin/app/tenshu/photos/ui/screens/settings/SettingsScreen.kt | Paramètres : sauvegarder un dossier, une sauvegarde partagée avec Drive}
 - **Le regroupement par personne se fait sur votre téléphone, et seulement une fois que vous
   l’avez activé.** Tenshu Control trouve les visages sur le téléphone. La bibliothèque qu’il
   utilise pour cela, MediaPipe, n’envoie rien à Google ni à qui que ce soit. Les groupes sont
   conservés dans votre photothèque chiffrée, comme vos albums.
   {source: docs/proposals/inference-service.md | Service d’inférence : modèles sur l’appareil, consentement à deux interrupteurs, l’absence de réponse vaut non}
-  {source: control/src/main/AndroidManifest.xml | Manifeste Android de Control : le backend d’envoi de datatransport de Google est retiré}
+  {source: apps/control/control/src/main/AndroidManifest.xml | Manifeste Android de Control : le backend d’envoi de datatransport de Google est retiré}
 :::
 
 ## Problèmes courants {#problems}

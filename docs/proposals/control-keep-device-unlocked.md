@@ -347,7 +347,7 @@ the only other first-party app; there are now **nine**. Re-examined before start
 
 **What the toggle actually claims.** The shipped copy is *"Ask for your fingerprint, face, or device
 PIN to open Control. Your files keep syncing in the background either way."*
-(`control-shared/.../values/strings.xml`, `security_require_unlock_support`). It says *Control*, and it
+(`apps/control/control-shared/.../values/strings.xml`, `security_require_unlock_support`). It says *Control*, and it
 means Control. ⚠ So Control-only is **not a half-delivered promise** — a framing this doc's own §4.2
 scope note invited, and which is wrong. It is the whole of what the setting says.
 
@@ -417,7 +417,7 @@ preference transport, no cross-app work**.
 - **RA-1** — Compose `RecoveryPhraseScreen`. ⚠⚠ Gates the transition **concealed → disclosed**, so
   **Copy is gated too**: the icon is always present and copying discloses the phrase without ever
   rendering it. Re-conceals on `ON_STOP`.
-- **RA-2** — the SwiftUI twin (`control-ios/Sources/Reauth.swift`). ⚠ Copy needs no separate gate
+- **RA-2** — the SwiftUI twin (`ios/control-ios/Sources/Reauth.swift`). ⚠ Copy needs no separate gate
   there: the button only renders once revealed. Re-conceals on **`.inactive`, not `.background`** —
   iOS takes the app-switcher snapshot on the way out, so waiting for `.background` re-conceals
   *after* the picture is taken. ⚠⚠ **Onboarding is deliberately ungated** (`requireAuthToReveal`
@@ -487,7 +487,7 @@ way. Two things had misled the reasoning — the tray's *Open Control* works bec
 `isVisible` effect works because making a *hidden* window visible activates as a side effect.
 Neither applies to an already-visible window of a backgrounded app.
 
-The fix is `Desktop.requestForeground(true)` in `control-desktop/Main.kt`, keyed on
+The fix is `Desktop.requestForeground(true)` in `apps/control/control-desktop/Main.kt`, keyed on
 `AppLockController.locked` clearing — the JVM route to the same AppKit call the tray makes. Verified
 on-device. It lives in the entry point because the gate is in `:control-shared` and has no window.
 

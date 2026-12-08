@@ -191,8 +191,8 @@ Reading:
 
 | Piece | Where |
 |---|---|
-| Canonical encodings, tag, seal/open | `sync-service-common/.../EnvelopeAuth.kt`; vectors `EnvelopeAuthTest` (cross-checked against an independent Python implementation), JS parity `EnvelopeAuthJsTest` |
-| `DeleteBlock.authTag` | `sync-service/.../DeleteBlock.kt`; part of the v1 baseline (no step) |
+| Canonical encodings, tag, seal/open | `services/sync/sync-service-common/.../EnvelopeAuth.kt`; vectors `EnvelopeAuthTest` (cross-checked against an independent Python implementation), JS parity `EnvelopeAuthJsTest` |
+| `DeleteBlock.authTag` | `services/sync/sync-service/.../DeleteBlock.kt`; part of the v1 baseline (no step) |
 | Drain-time tag over the wire form | `TombstoneWireType.forWire(context, block, identityKey)` = `narrowed` then `tagTombstone`; key by `ownerId` in `SyncImplementationFactory` |
 | Bound emit | `SyncObserver` (`sealBatch`, `generateSyncBlock`, legacy manifest block), `PendingBlockRestamper` reseal (iOS `RelayBlockProbe` / `RelayFolderProbe` were deleted 2026-11-05) |
 | Verify-before-observe ingest | `SyncProcessor.processDeleteBlock` / `openBoundPayload`; `EnvelopeRejections` |

@@ -243,7 +243,7 @@ The amendment records:
 ## 5. As built — B4r
 
 Where the code lives: `ContentFreeing` (interface + in-memory twin `ContentFreedStore`,
-`sync-relay-server/.../mailbox/ContentFreeing.kt`), `SqliteContentFreedStore` (storage), migration 23 in
+`servers/sync-relay-server/.../mailbox/ContentFreeing.kt`), `SqliteContentFreedStore` (storage), migration 23 in
 `RelayDatabase`, `applyFreedRules` + `FreedRefusal` in `SyncRouting.kt`, the describe's transaction in
 `ContentRouting.kt`. Tests: `ContentFreedRoutingTest` (routes, both backends), `SqliteContentFreedStoreTest`
 (the free, the drain, nesting), and `PushEdgesRoutingTest`'s rewritten revive case.

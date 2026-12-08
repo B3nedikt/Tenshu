@@ -27,7 +27,7 @@ Two completely separate `AppTheme` composables exist:
 
 - `drive-shared/src/commonMain/kotlin/app/tenshu/drive/Theme.kt` — full Material 3 color scheme, 39
   role tokens across light + dark, no typography, no shapes.
-- `control-shared/src/commonMain/kotlin/app/tenshu/control/ui/theme/Theme.kt` — minimal 3-role
+- `apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/theme/Theme.kt` — minimal 3-role
   scheme (primary/secondary/tertiary) using the default Android Studio wizard palette (
   Purple40/Purple80 etc.), plus a `Typography` with only `bodyLarge` defined.
 
@@ -59,7 +59,7 @@ pattern. A desktop-specific constraint (`.widthIn(max = 800.dp)`) is hardcoded i
 
 - `drive-shared/ui/common/` — ~24 components (file items, bottom sheets, dialogs, FABs, search
   bars).
-- `control-shared/ui/common/` — 3 components (`QrCode`, `QrScanner`, `App`).
+- `apps/control/control-shared/ui/common/` — 3 components (`QrCode`, `QrScanner`, `App`).
 
 There is no cross-module sharing. If both apps ever need the same dialog, list row, or top app bar
 pattern — and they will — it has to be copy-pasted or re-implemented.
@@ -104,7 +104,7 @@ that consume `commonMain` composables. Concretely:
 |--------------------------------|--------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
 | Mixed token naming conventions | Drive uses `md_theme_light_primary` (M3 codegen style), Control uses `Purple40` (wizard default) | Adopt a single convention — semantic role names (`primary`, `onPrimary`, …) exposed via a typed `AppColors` object, not free-floating `val`s |
 | Theme composable name clash    | Both modules export `AppTheme` from different packages                                           | Unify into a single `TenshuTheme` (or similar) in a shared module                                                                            |
-| `Theme.kt` location varies     | Drive: `app.tenshu.drive.Theme.kt`; Control: `app.tenshu.control.ui.theme.Theme.kt`              | Move both into `ui-core/src/commonMain/kotlin/app/tenshu/ui/theme/`                                                                          |
+| `Theme.kt` location varies     | Drive: `app.tenshu.drive.Theme.kt`; Control: `app.tenshu.control.ui.theme.Theme.kt`              | Move both into `ui/ui-core/src/commonMain/kotlin/app/tenshu/ui/theme/`                                                                          |
 
 ### Token coverage
 
@@ -153,7 +153,7 @@ for Desktop/iOS.
 ### Proposed module layout
 
 ```
-ui-core/                          (new, KMP module — commonMain + android + desktop + iOS source sets)
+ui/ui-core/                          (new, KMP module — commonMain + android + desktop + iOS source sets)
   ui/theme/
     TenshuTheme.kt                single @Composable entry point
     Colors.kt                     typed AppColors (light + dark palettes)
@@ -191,7 +191,7 @@ but consumes `ui-core` primitives.
 2. **Introduce `AppSpacing` + `AppShapes`** and codemod the worst offender files (the ~12 with
    inline `.dp` literals). Don't try to boil the ocean — cover 80% of usages.
 3. **Unify `AppTheme` → `TenshuTheme`.** Delete `drive-shared/Theme.kt` and
-   `control-shared/ui/theme/Theme.kt`. Both `App.kt` composables call `TenshuTheme { … }`.
+   `apps/control/control-shared/ui/theme/Theme.kt`. Both `App.kt` composables call `TenshuTheme { … }`.
 4. **Extract shared components** (top app bar, bottom sheet wrapper, dialog wrapper, list item).
    Don't extract speculatively — only what's already duplicated or about to be duplicated.
 5. **Add `WindowSizeClass` + `AdaptiveScaffold`** — this is the piece that actually makes desktop

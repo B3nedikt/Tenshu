@@ -100,7 +100,7 @@ materialises every *row*.** Closing that gap is a generic engine win, not a Fit 
 ## 2. Prior art — this is the fourth member of an existing family
 
 `evaluateCallstack` already implements three peephole fusions, all with the same anatomy
-(`core-common/.../EvaluateCallstack.kt`):
+(`platform/core-common/.../EvaluateCallstack.kt`):
 
 | Fusion | Trigger | Fused execution |
 |---|---|---|

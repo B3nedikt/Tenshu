@@ -61,7 +61,7 @@ for run in $(seq 1 "$RUNS"); do
   ./gradlew "${TASKS[@]}" "${ARGS[@]}" > "$OUT/gradle-$run.log" 2>&1 \
     || die "run $run failed: $OUT/gradle-$run.log"
   for app in $APPS; do
-    dex="$(module_of "$app")/build/intermediates/dex/release/minifyReleaseWithR8"
+    dex="apps/$app/$(module_of "$app")/build/intermediates/dex/release/minifyReleaseWithR8"
     ls "$dex"/classes*.dex > /dev/null 2>&1 || die "$app: R8 wrote no dex under $dex"
     hash=$(cat "$dex"/classes*.dex | shasum -a 256 | cut -c1-16)
     echo "$app $hash" >> "$OUT/hashes.txt"

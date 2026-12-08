@@ -21,7 +21,7 @@ setting it in `deploy.env` changed nothing. Commerce refuses to start on a wildc
 
 To turn it on for a running box (`/opt/tenshu/repo` cannot `git pull`, so the compose file goes by hand):
 
-1. Copy master's `commerce-service/docker-compose.yml` to `/opt/tenshu/repo/commerce-service/` (back up the old one).
+1. Copy master's `servers/commerce-service/docker-compose.yml` to `/opt/tenshu/repo/servers/commerce-service/` (back up the old one).
 2. ⚠ Check which of the 19 newly forwarded keys `deploy.env` already sets. Each of those lines used to
    be ignored and now reaches the container:
 
@@ -40,7 +40,7 @@ To turn it on for a running box (`/opt/tenshu/repo` cannot `git pull`, so the co
    `-f` path, and a different one forks the stack. Run it once with `--dry-run` first:
 
    ```bash
-   cd /opt/tenshu/repo && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env up -d --force-recreate commerce
+   cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env up -d --force-recreate commerce
    ```
 5. Verify from anywhere. The preflight must answer with `access-control-allow-origin: https://tenshu.app`:
 

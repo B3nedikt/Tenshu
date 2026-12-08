@@ -142,7 +142,7 @@ jobs:
       - name: Collect
         run: |
           mkdir out
-          cp "$MODULE"/build/outputs/apk/release/*.apk "out/$APP-$VERSION_CODE-linux-NOT-A-RELEASE.apk"
+          cp "apps/$APP/$MODULE"/build/outputs/apk/release/*.apk "out/$APP-$VERSION_CODE-linux-NOT-A-RELEASE.apk"
           python3 -I scripts/android-apk-compare.py --list out/*.apk > "out/$APP-$VERSION_CODE-entries.txt"
           {
             echo "### $APP $VERSION_CODE at \`$(git -c safe.directory='*' rev-parse HEAD)\`"

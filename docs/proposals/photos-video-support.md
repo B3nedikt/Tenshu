@@ -101,14 +101,14 @@ turn.
 
 | Piece | Where | State |
 |---|---|---|
-| `FileCategory.Video`, `Photo.isVideo` | `File.kt`, `photos-shared-logic/.../Photo.kt` | ✅ derived on upload, carried in the feed model |
+| `FileCategory.Video`, `Photo.isVideo` | `File.kt`, `apps/photos/photos-shared-logic/.../Photo.kt` | ✅ derived on upload, carried in the feed model |
 | Play glyph on the tile | `PhotoTile.kt:131` | ✅ already drawn, bottom-end |
 | **`File.DurationMs`** | `File.kt:314`, set at `UploadFileImplementation.kt:295`, registered `FileServiceCommonModule.kt:688` | ✅ **stored, synced, and already read by Photos** (`TenshuPhotosRepository.kt:1046`) |
 | **Video poster frames — Android** | `AndroidGetPreviewImplementation.extractVideoPoster` | ✅ frame ~1 s in (nearest keyframe) via `MediaMetadataRetriever` over an in-memory `MediaDataSource`, then the image scale/encode path |
 | **Video poster frames — iOS** | `IosGetPreviewImplementation.extractVideoPoster` | ✅ `AVAssetImageGenerator`, the Android twin |
 | Video poster frames — JVM/desktop | `JvmGetPreviewImplementation.kt:138` | ⚠ **cannot generate** (no frame decoder); *serves* a poster synced from a phone |
 | Thumbnail-class ladder | `GetStoredThumbnail` `CLASS_LIST`/`LARGE`/`XLARGE`; `File.Thumbnail`/`ThumbnailLarge`/`ThumbnailXLarge` | ✅ the extension point; all `dynamicProperty(Syncable(OnDemand))` on the content plane since C7 |
-| Player seam + streaming | `drive-shared-ui/.../VideoPlayback.kt`, `VideoPreviewScreen`, `VideoPreviewViewModel`; S1–S7 (`FileChunkDecryptor`, `StreamingContentSession`, `OpenContentStream`/`ReadContentRange`, Android proxy fd + `StreamingVideoProvider`, iOS `AVAssetResourceLoaderDelegate`, macOS `AVPlayer` over FFM) | ✅ built — ⚠⚠ **all of it inside `drive-shared-*`** (§6) |
+| Player seam + streaming | `apps/drive/drive-shared-ui/.../VideoPlayback.kt`, `VideoPreviewScreen`, `VideoPreviewViewModel`; S1–S7 (`FileChunkDecryptor`, `StreamingContentSession`, `OpenContentStream`/`ReadContentRange`, Android proxy fd + `StreamingVideoProvider`, iOS `AVAssetResourceLoaderDelegate`, macOS `AVPlayer` over FFM) | ✅ built — ⚠⚠ **all of it inside `drive-shared-*`** (§6) |
 | Photos viewer video playback | `PhotoViewerScreen.kt:130` | ❌ its own KDoc: *"⚠ Still not here: video playback"* |
 
 ⚠ **A stale claim corrected.** `drive-content-preview.md` §5 says *"iOS poster generation
@@ -357,7 +357,7 @@ per-network or per-battery rule.
 
 The maintainer's instinct is right and needs one correction: `photos-shared-ui` does **not** depend
 on `drive-shared-ui`, and the player seam is not free-standing —
-`drive-shared-ui/.../common/VideoPlayback.kt` references `app.tenshu.drive.data.StreamingContentHandle`,
+`apps/drive/drive-shared-ui/.../common/VideoPlayback.kt` references `app.tenshu.drive.data.StreamingContentHandle`,
 which lives in `drive-shared-logic`, as does `FilesRepository.openStreamingContent`.
 
 Nothing in either is Drive-specific; they are per-platform player plumbing and a client-side handle
@@ -823,10 +823,10 @@ device pass has to do.
 
 | Piece | Where | Verified by |
 |---|---|---|
-| `MotionThumbnailRenderer` — the platform seam (D10) | `file-service-proxy/…/proxy/MotionThumbnailRenderer.kt` | `UploadMintsMotionThumbnailTest` (a fake through the real upload path) |
+| `MotionThumbnailRenderer` — the platform seam (D10) | `services/file/file-service-proxy/…/proxy/MotionThumbnailRenderer.kt` | `UploadMintsMotionThumbnailTest` (a fake through the real upload path) |
 | `MotionClipPlan`, `FrameDecimator` — window, bitrate, size, decimation | `…/proxy/motion/MotionClipPlan.kt` (commonMain, pure) | `MotionClipPlanTest` |
 | `YuvPlaneScaler`, `YuvFrame` — area-average scale + rotation, packed I420 | `…/proxy/motion/YuvPlaneScaler.kt` (commonMain, pure) | `YuvPlaneScalerTest` |
-| `AndroidMotionThumbnailRenderer` — extractor → decoder → scaler → encoder → muxer | `file-service-proxy/src/androidMain/…/AndroidMotionThumbnailRenderer.kt` | ⚠ **compiles; never executed** |
+| `AndroidMotionThumbnailRenderer` — extractor → decoder → scaler → encoder → muxer | `services/file/file-service-proxy/src/androidMain/…/AndroidMotionThumbnailRenderer.kt` | ⚠ **compiles; never executed** |
 | `InMemoryMediaDataSource` — lifted out of `AndroidGetPreviewImplementation`, shared with the poster path | `androidMain` | compiles |
 | Mint + emit in the upload core, `MAX_MOTION_THUMBNAIL_BYTES = 96 * 1024` | `UploadFileImplementation.renderMotionThumbnail`, `emitThumbnailClass(File.ThumbnailMotion …)` | `UploadMintsMotionThumbnailTest`, `MotionThumbnailClassTest` |
 | The poster offset is one rule | `MotionClipPlan.posterOffsetUs`, now called by `extractVideoPoster` | `MotionClipPlanTest` — D4 by construction, not by two copies of `min(1 s, d/2)` |
@@ -1055,15 +1055,15 @@ was built and tested on the JVM **in a container with no device**; §15.7 is the
 
 | Piece | Where | Verified by |
 |---|---|---|
-| `MotionRotation` — the rule, the single fetch slot, the miss handling | `photos-shared-logic/…/feed/MotionRotation.kt` (+ `MotionRotationRules`, `MotionClipStore`) | `MotionRotationTest` (16 cases) |
-| `MotionTurn` — path + bytes + serial | `photos-shared-logic/…/model/MotionTurn.kt` | the same |
+| `MotionRotation` — the rule, the single fetch slot, the miss handling | `apps/photos/photos-shared-logic/…/feed/MotionRotation.kt` (+ `MotionRotationRules`, `MotionClipStore`) | `MotionRotationTest` (16 cases) |
+| `MotionTurn` — path + bytes + serial | `apps/photos/photos-shared-logic/…/model/MotionTurn.kt` | the same |
 | `PhotosRepository.motionClip(path)` — the class's own read, outside the bulk pull | `PhotosRepository`, `TenshuPhotosRepository`, `MockPhotosRepository` | ⚠ the real read is unexecuted |
 | `PhotosFeedViewModel.motion` | the feed view model | `FeedSelectionTest` still green (constructor unchanged) |
-| `MotionTilePlayer` + `isMotionPlaybackSupported()` — the seam, D8's *other* composable | `photos-shared-ui/…/components/MotionTilePlayer.kt`, `.android.kt`, `.desktop.kt` | ⚠ **compiles; the Android and macOS actuals have never executed** |
+| `MotionTilePlayer` + `isMotionPlaybackSupported()` — the seam, D8's *other* composable | `apps/photos/photos-shared-ui/…/components/MotionTilePlayer.kt`, `.android.kt`, `.desktop.kt` | ⚠ **compiles; the Android and macOS actuals have never executed** |
 | `PhotoTile(motion = …, onMotionFinished = …)` — the keyed input | `PhotoTile.kt` | `PhotoTileMotionTest` |
 | `PhotosFeedScreen` reports the visible video paths; none while scrubbing; empty on leave | `PhotosFeedScreen.kt` | `PhotosFeedScreenTest.visibleVideoTilesAreReportedInDocumentOrder` |
 | The shell drives it: the switch, the platform gate, the lifecycle | `App.kt` | ⚠ compiles only |
-| `PhotosPreferences.PlayVideosInGrid` (`photos.grid.playVideos`, DEVICE, default on) + `GridMotionSettings` | `photos-shared-logic/…/settings/GridMotionSettings.kt` | `SettingsViewModelTest` |
+| `PhotosPreferences.PlayVideosInGrid` (`photos.grid.playVideos`, DEVICE, default on) + `GridMotionSettings` | `apps/photos/photos-shared-logic/…/settings/GridMotionSettings.kt` | `SettingsViewModelTest` |
 | The Settings row *"Play videos in the grid"* | `SettingsScreen.kt`, `SettingsViewModel.kt` | `SettingsViewModelTest` |
 
 ### 15.2 D18 — M5 did not need M2, and the earlier reading of D8 was wrong

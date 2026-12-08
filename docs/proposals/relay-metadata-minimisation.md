@@ -40,7 +40,7 @@ deleted row's schema id, in the clear, for every type. The maintainer asked for 
 *what does the relay learn from the metadata of what clients send it, and what can we close?*
 
 Marks: **[C]** = read in code at the cited `file:line`. **[I]** = inferred, with the reason given.
-Unless prefixed, relay paths are under `sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/`,
+Unless prefixed, relay paths are under `servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/`,
 and `DB:N` means `storage/RelayDatabase.kt` line N.
 
 Related, and load-bearing:
@@ -65,7 +65,7 @@ stand. Item 6 is history: CR-2 B3–B6 merged with all three D12 fixes in it.
 1. ✅ *(closed by CR-2 B3–B6, B3 wire spec §11.3)* ⚠⚠ **The worst leak found is not `targetEntityType`.** `POST /sync/fetch-entity-blocks` sends the
    relay the **plaintext `DataId`**: type plus key, which for a `File` is its path, and for a
    shared-realm entity is `"$realmId::"` plus the path. The client serialises it at
-   `sync-service-proxy/.../RestSyncRelay.kt:305`. The relay hashes it with the **local** FNV hash
+   `services/sync/sync-service-proxy/.../RestSyncRelay.kt:305`. The relay hashes it with the **local** FNV hash
    (`routing/SyncRouting.kt:469-473`), but blocks are stored under the EI-1 **keyed** wire id
    (`SyncObserver.kt:2793`; `WireEntityId.kt:75-78`). [I] So since EI-1 the route most likely
    matches nothing, **and** it has been disclosing the path of every on-demand open. That is F1.
@@ -82,7 +82,7 @@ stand. Item 6 is history: CR-2 B3–B6 merged with all three D12 fixes in it.
    device with a working JWT. EI-4 §5b already lists the four prerequisites and the fleet
    condition; Phase 2 is that list. §6 has the full trace.
 4. ⚠⚠ **Found in passing, and not a metadata issue: tombstones are unauthenticated.** `DeleteBlock`
-   has no signature or MAC field (`sync-service/.../DeleteBlock.kt:67-78`). `processDeleteBlock`
+   has no signature or MAC field (`services/sync/sync-service/.../DeleteBlock.kt:67-78`). `processDeleteBlock`
    applies one after HLC checks alone (`SyncProcessor.kt:213-260`). Meanwhile T-K-05 says
    *"Tombstones are signed"* and T-T-02 says *"Every block is signed"*. [I] A relay that knows any
    wire id can forge a delete for it, and it knows them all. This changes D4.
@@ -190,10 +190,10 @@ marked *undecided* in §5.
 
 ### 3.2 Ordered plane: blocks, the log and tips
 
-- **`SyncBlock` envelope** (`sync-service/.../SyncBlock.kt:72-81`): `blockId`, `ownerId`, `hlc`,
+- **`SyncBlock` envelope** (`services/sync/sync-service/.../SyncBlock.kt:72-81`): `blockId`, `ownerId`, `hlc`,
   `encryptedPayload`, `targetEntityIdHash?`. `propertyId` is inside the ciphertext (T-R-08).
   ⚠ The `hlc` composite carries `physicalTime`, `logicalCounter` **and `deviceId`**
-  (`core/.../HybridLogicalClock.kt:46-52`). So every stored block names its authoring device at
+  (`platform/core/.../HybridLogicalClock.kt:46-52`). So every stored block names its authoring device at
   rest, which the relay otherwise only sees transiently through the JWT `sub` (F9).
   [`sync-relay-api.md`](sync-relay-api.md) L124 lists `deviceId` and `signature` as envelope
   fields; in code, neither is a separate field.
@@ -314,7 +314,7 @@ marked *undecided* in §5.
   - The ref is `blob-sha256(ciphertext)`, never of the plaintext, with a fresh CEK and nonce per
     emit (`SyncObserver.kt:2418-2451, 2527-2530`). There is no cross-user dedup.
   - Size is stored as `content_blob.byte_len` (DB:169-176, v9 `:270`).
-  - Chunks are unpadded and cut on a 2 MiB stride (`core-common/.../WholeFileHash.kt:37`;
+  - Chunks are unpadded and cut on a 2 MiB stride (`platform/core-common/.../WholeFileHash.kt:37`;
     ciphertext = plaintext + 40 bytes). So the last chunk gives the file size mod 2 MiB, and the
     chunk count gives the rest (F10).
 - **`GET /sync/content/{ref}`**: ⚠ writes `last_referenced_at = now` on **read**
@@ -355,10 +355,10 @@ marked *undecided* in §5.
 ### 3.9 Entitlement, commerce, closure, ops
 
 - **`X-Entitlement`** claims are `sub`, `tier`, `quota`, `iat`, `exp` and `kid`
-  (`core-common/.../EntitlementToken.kt:28-39`). The relay checks `sub` against the JWT owner and
+  (`platform/core-common/.../EntitlementToken.kt:28-39`). The relay checks `sub` against the JWT owner and
   enforces the quota (`routing/EntitlementEnforcement.kt:101-171`).
   - Blinded tokens (no `sub`) are supported, but commerce mints `sub = ownerId`
-    (`commerce-service/.../TokenRouting.kt:48`).
+    (`servers/commerce-service/.../TokenRouting.kt:48`).
   - Nothing is persisted. ownerId is logged on 402/403.
   - The relay never receives a commerce account id (D5 of the billing plane holds).
 - **`POST /sync/account/closure`** (`routing/AccountClosureRouting.kt:42-73`): the token carries an
@@ -395,7 +395,7 @@ sweep (which ships off). It is not merged. Paths below are read with `git show
 **Protocol state.** `RELAY_PROTOCOL_VERSION = 4` and `RELAY_PROTOCOL_MIN_SUPPORTED_VERSION = 4`
 (`RelayProtocol.kt`, history item 4). This is a hard cutover with a relay reset (maintainer,
 2026-10-02). `POST /sync/push` now takes an `EdgedPush` and `POST /sync/push-tombstone` a
-`CascadedTombstonePush` (`sync-service/.../EdgedPush.kt`). A bare `SyncBlock` or `DeleteBlock` gets
+`CascadedTombstonePush` (`services/sync/sync-service/.../EdgedPush.kt`). A bare `SyncBlock` or `DeleteBlock` gets
 a 426 (`SyncRouting.kt:230-240, 448-461` [C@CR-2]; ⚠ a 400 since the 2026-10 reset). ⚠⚠ Every new body carries
 `relayProtocolVersion`, so **the 426 gate is per request on push, push-tombstone and reap**, not only
 at genesis. That falsifies a premise of EI-4 §5b and of this doc's v0.1 Phase 1 text (§7 corrects
@@ -431,7 +431,7 @@ in part):
 | **N1** | **`propertyId` in plaintext on every content-bearing push**, as the row's *complete* edge set, `PushedEdge.propertyId` (`EdgedPush.kt`). Stored as `content_edge(owner_id, holder_hash, property_id, content_id NULL=none, stamp)` (`RelayDatabase.kt:513-519`, migration 22). ⚠ "None" registers mean the relay learns **which content slots a row has**, even empty ones (e.g. how many thumbnail rungs), on every write | `SyncRouting.kt:262-279` | ⚠ **No.** The B3c amendment lists "a content-bearing property bound to a block and its write clock" but never says the property id is plaintext. ⚠⚠ That is the schema-vocabulary profiling T-R-08 closed for `SyncBlock` (*"this user has files-with-bytes, previews…"*, `threat-model.md:2397-2400`), reopened on the push path. On master the same plaintext arrives only on `/content/declare` |
 | **N2** | **The cascade list** on push-tombstone: every descendant's wire name, bound to the tombstone. ⚠ **Persisted as a grouping**: `removeHolders` writes the **same** `holder_watermark.stamp` (= the tombstone's HLC) for the target and every cascade holder (`SqliteContentEdgeStore.kt:55-90`), so subtree membership and size stay recoverable from the table after the request | `SyncRouting.kt:471-492` | partly. It states the request-time linkage ("these holders were one subtree, deleted together"), not that it persists as an equal-stamp group |
 | **N3** | **Per-device reaps** (`POST /sync/content/reap`, ≤1000 per request): the same subtree once per reaping device, at the folder tombstone's HLC. The relay can count how many devices reaped a subtree, and when | `ContentRouting.kt:752-790` | yes (B3c item 3) |
-| **N4** | **Stamps carry the authoring `deviceId`**: `HlcStamp.encode() = "physical:counter:deviceId"` (`core-common/.../HybridLogicalClockUtil.kt`) is stored in `content_edge.stamp` and `holder_watermark.stamp`. That is an index of F9 (which device wrote or deleted each content slot) | `SqliteContentEdgeStore.kt:31-44, 66-73` | partly ("no write clock reaches the relay that the block did not already expose"). True, but the deviceId component is not stated |
+| **N4** | **Stamps carry the authoring `deviceId`**: `HlcStamp.encode() = "physical:counter:deviceId"` (`platform/core-common/.../HybridLogicalClockUtil.kt`) is stored in `content_edge.stamp` and `holder_watermark.stamp`. That is an index of F9 (which device wrote or deleted each content slot) | `SqliteContentEdgeStore.kt:31-44, 66-73` | partly ("no write clock reaches the relay that the block did not already expose"). True, but the deviceId component is not stated |
 | **N5** | `regenerable` per edge: which properties are thumbnails. Validated, **not stored** | `EdgedPush.kt` `PushedEdge` | yes (B3c item 4) |
 | **N6** | `content_freed(freed_at)` and `content_unreferenced(since)`: the deletion and unreference time of each content, on the relay's own clock (migrations 23-24) | `RelayDatabase.kt:699-735` | yes (B4r / B5: "no new linkage") |
 | **N7** | `relayProtocolVersion` in every push body | — | negligible while MIN = CURRENT |
@@ -471,7 +471,7 @@ The table above is the audit as ranked on 2026-10-03. This one says what is stil
 | # | status on master | evidence |
 |---|---|---|
 | F1 | ✅ **closed** (CR-2 B3–B6) | body = wire id, shape-checked and compared verbatim (`routing/SyncRouting.kt:606-617`; client `RestSyncRelay.kt:365-369`); `FetchEntityBlocksByWireIdSystemTest`; T-R-08 amended (`threat-model.md:2751`); openapi known issue 2 ✅ |
-| F2 | ✅ **closed** (CR-2 B3–B6) | `TombstoneWireType` (`sync-service-proxy/.../TombstoneWireType.kt:32-39`) mapped at drain in `PushTombstoneImplementation.kt:38`; `TombstoneSentinelCollisionTest`; A6 amended (`threat-model.md:987`). Landed before the reset, so `delete_block` holds no concrete types |
+| F2 | ✅ **closed** (CR-2 B3–B6) | `TombstoneWireType` (`services/sync/sync-service-proxy/.../TombstoneWireType.kt:32-39`) mapped at drain in `PushTombstoneImplementation.kt:38`; `TombstoneSentinelCollisionTest`; A6 amended (`threat-model.md:987`). Landed before the reset, so `delete_block` holds no concrete types |
 | F3 | ✅ **closed** | name, MIME and exact size sealed under `K_share` as the only descriptor format (D13); the clear columns dropped; a one-time `VACUUM` purged them from freed pages, then the relay schema was re-cut to a fresh baseline for the 2026-10 reset. The sealed MIME is still the sharer's claim, so the web viewer previews an allowlist only and mints every other type as `application/octet-stream` (it had framed `text/html` same-origin — a stored XSS). Residuals: exact size from the chunks (F10, accepted); pre-F3 database backups expire on the 30-day lifecycle |
 | F4 | ✅ **closed** | Ktor logs the matched route template (call log, `StatusPages`, the engine's own failure line); Caddy filters the URI with per-route rules plus a generic ≥ 20-char backstop; `CaddyLogFilterTest` walks the real route tree against all three Caddyfiles. ✅ Verified with `caddy:2.11` on 2026-10-28: `caddy validate` passes on all three files, and 10 capability paths (incl. `//share/…`, `/%73hare/…`) left **0** ids in the access log. ⚠ Deploy: `caddy reload` on the box (plain `up -d caddy` is a no-op); recreate the relay container to drop old `json-file` lines (`server-logging.md`) |
 | F5 / N1 | ✅ **closed** (CR-2 B3–B6) | `hex(HMAC-SHA256(K_tag, holderWireName ‖ propertyId))`, a separate HKDF child and per holder (B3 wire spec §11.1); T-R-09 amended (`threat-model.md:2918-2925`). `regenerable` stays plaintext, by decision |
@@ -495,7 +495,7 @@ The table above is the audit as ranked on 2026-10-03. This one says what is stil
   `type` plus `keyValue = path`. For a shared-realm entity the key starts with `"$realmId::"`
   (`OnDemandResolutionImpl.kt:65-68`).
   - The relay computes `entityId.getDataIdHash().toString()`, a decimal 64-bit FNV
-    (`core/.../DataId.kt:422-443`), and selects `sync_block WHERE target_entity_id_hash = ?`
+    (`platform/core/.../DataId.kt:422-443`), and selects `sync_block WHERE target_entity_id_hash = ?`
     (`SqliteSyncMailbox.kt:94-105`).
   - New blocks are stamped `wireIds.of(targetEntityId)`, which is 32 hex chars of HMAC
     (`SyncObserver.kt:2793`; `WireEntityId.kt:75-78`).
@@ -614,7 +614,7 @@ The phase texts below are the design as written; read them as the record for 1, 
 
 A relay-protocol bump is **not** a storage-format bump (AGENTS.md HR 9). `RELAY_PROTOCOL_VERSION`
 moves only when a client at N and a relay at N+1 would misunderstand each other
-(`core-common/.../RelayProtocol.kt:25-40`). Additive routes never move it.
+(`platform/core-common/.../RelayProtocol.kt:25-40`). Additive routes never move it.
 
 ⚠⚠ **Where the `[min, current]` gate runs depends on which tree you are in:**
 - **On master** it runs only on `POST /sync/realm` (EI-4 §5b, around line 336), so it fences new

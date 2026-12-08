@@ -15,7 +15,7 @@ licence audit a human decided against.
 |----------|--------------|----------|
 | Android apps (10) | AboutLibraries per variant → `res/raw/aboutlibraries.json` | `:ui-core` `OpenSourceLicencesScreen` |
 | Desktop apps (10, Control included) | `exportLibraryDefinitionsJvm` → `jvmMain` resources `/aboutlibraries.json` | same |
-| iOS apps (10) | `:tenshu-sdk-ios-<app>:exportLibraryDefinitions` → bundle `kotlin-licences.json`; `ios-about/Resources/swift-licences.json` (libsodium, SKIE runtime); `ios-basemap/Resources/maplibre-licences.json` | `ios-about` `OpenSourceLicencesView` |
+| iOS apps (10) | `:tenshu-sdk-ios-<app>:exportLibraryDefinitions` → bundle `kotlin-licences.json`; `ios/ios-about/Resources/swift-licences.json` (libsodium, SKIE runtime); `ios/ios-basemap/Resources/maplibre-licences.json` | `ios-about` `OpenSourceLicencesView` |
 | Web apex | `web/apex/support-pages/thirdParty.ts` (node_modules walk, checked against the real bundle) + `sdkBundle.ts` (hand list of the Kotlin/JS SDK's contents) | `/legal/licenses/<lang>` |
 | Servers | not distributed → no notices | — |
 
@@ -114,7 +114,7 @@ BSD-2/BSD-3, ISC and the Bouncy Castle licence (MIT text) are permissive and not
 | `org.bytedeco:javacpp` | 1.5.14 | GPL-2.0+ / GPLv2+CPE **or Apache-2.0** | maps-android, timeline-android, fit-android | Dual-licensed; we elect Apache-2.0. The notice lists all three, as the POM does. |
 | `org.checkerframework:checker-compat-qual` | 2.5.3 | GPL-2.0 w/ CPE **or MIT** | control (Android) | Annotations only; dual-licensed, elect MIT. |
 | `com.garmin:fit` | 21.218.0 | **Garmin FIT Protocol License** (proprietary, free) | fit-desktop | Not open source; permits redistribution in apps under its terms. ⚖️ read before a store build. |
-| Google Play services (`base`, `basement`, `tasks`, `location`, `places-placereport`), Play Billing (`billing`, `billing-ktx` 9.1.0) | various | **Android SDK License** (proprietary) | control only | Standard for Play apps; not OSS, no text to ship — name + URL shown. Billing also pulls `datatransport` + `firebase-encoders*` (Apache-2.0, so permissive — but it is Google's telemetry transport; the privacy policy is where that belongs, not here). |
+| Google Play services (`base`, `basement`, `tasks`, `location`, `places-placereport`), Play Billing (`billing`, `billing-ktx` 9.1.0) | various | **Android SDK License** (proprietary) | control only | Standard for Play apps; not OSS, no text to ship — name + URL shown. Billing also pulls `datatransport` + `firebase-encoders*` (Apache-2.0, so permissive — but it is Google's telemetry transport; the privacy policy is where that belongs, not here). Play build only: a build for outside Play packages just `transport-api` (interfaces) of these. |
 | `lightningcss` (+ linux-x64-gnu) | — | **MPL-2.0** | nothing shipped — Tailwind build plugin only | Not in any served file (the web build fails if a bundled module is unlisted). No action. |
 
 The two dual-licensed rows above are allowed in the build's licence check for that library only (`ossLicenceDualElected` in the root `build.gradle.kts`, keyed by licence hash), so they no longer warn; the same GPL licence on any other library still does.
@@ -139,7 +139,7 @@ APK): no `mlkit` entry, `zxing:core` present.
 | Kotlin/JS SDK contents | see `web/apex/support-pages/sdkBundle.ts` | Apache-2.0 / MIT / BSD-3 | web |
 
 ⚠ Keep these in step on a bump: `scripts/build-libsodium-apple.sh`, the SKIE pin in
-`libs.versions.toml`, `ios-basemap/basemap.yml`'s MapLibre `from:`.
+`libs.versions.toml`, `ios/ios-basemap/basemap.yml`'s MapLibre `from:`.
 
 ## 5. Adding a dependency
 

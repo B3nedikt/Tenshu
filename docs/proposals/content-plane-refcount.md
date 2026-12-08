@@ -3718,7 +3718,7 @@ the pass should report what it dropped by property, which would also answer §9.
        - more importantly it guards the **wrong door**. That pin refuses `EvictFileBytes`, whereas an
          ordinary delete destroys the plaintext *itself*: `DeleteFileImplementation` calls
          `fileDatabase.deleteFile` on every leaf it walks
-         (`file-service-proxy/.../impl/DeleteFileImplementation.kt:190`) plus a top-level backstop
+         (`services/file/file-service-proxy/.../impl/DeleteFileImplementation.kt:190`) plus a top-level backstop
          (`:108`), and its own comment explains why — *"bytes, not entities, are what fills a device
          up"*. Those are direct calls inside the delete operation; no guard on the eviction path is
          anywhere near them.
@@ -3738,7 +3738,7 @@ the pass should report what it dropped by property, which would also answer §9.
        and neither is its failure.** An earlier revision of this entry said the behaviour was
        *untested* and that the claim *"rests on the 2026-07-16 paper spike"*. That was true when it
        was written and is no longer:
-       `system-test-utils/src/test/kotlin/org/tenshu/systemtest/ConcurrentMoveVsDeleteSystemTest.kt`
+       `tooling/system-test-utils/src/test/kotlin/org/tenshu/systemtest/ConcurrentMoveVsDeleteSystemTest.kt`
        — `theMoveWinsWhenTheMoveReachesTheRelayFirst` and
        `theMoveWinsWhenTheDeleteReachesTheRelayFirst` — runs the composition on two real devices
        against the real relay in **both** ingest orderings. It partitions them by shutting each

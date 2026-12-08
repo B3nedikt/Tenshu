@@ -311,7 +311,7 @@ Shipped as designed; the deltas worth knowing:
 - **Drive-by:** `-Dtenshu.schemaBaseline.regenerate=true` never reached the test JVM (nothing
   forwarded it past the Gradle daemon), so the regenerate command in `SchemaShapeBaselineEnforcementTest`'s
   own KDoc silently did nothing — it just re-reported "not pinned yet". Forwarded in
-  `system-test-utils/build.gradle.kts`.
+  `tooling/system-test-utils/build.gradle.kts`.
 
 ## 9c. As-built — P1b (2026-08-02)
 

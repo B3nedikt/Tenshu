@@ -1,11 +1,11 @@
 # Bringing the desktop suite to Linux: Ubuntu LTS first, a signed APT repository first
 
-**Status:** Draft v0.4, 2026-11-30. **The platform layer is built, and the ten apps of the suite are packaged as `.deb` (§13.7); Control and Drive install, upgrade and remove on the test VM (§13). Nothing is released.**
-Built: the peer gate, both halves (§3.1, §12), the key at rest (§3.2, §9), the tray (§3.4), start at
+**Status:** v0.5, 2026-12-07. **Tenshu 1.0.5 is published for Linux (2026-12-04): the ten apps and `tenshu-archive-keyring`, arm64 and amd64, in the signed APT repository at `https://releases.tenshu.app/apt` (§15.6).**
+Built: the Linux gate lane, L1 (§6), the peer gate, both halves (§3.1, §12), the key at rest (§3.2, §9), the tray (§3.4), start at
 login (§3.3, measured once in a packaged build) and the indexing probe (§11). Measured: developer-mode runs in §8 to §11, and a root-owned install of app
-images in §12, and the packages in §13 (arm64; built, installed and started without a desktop on x86-64, §13.3 and §14.3). Not built: the rest of L3 that §13 lists, the
-repository and the release script (L4). Every decision in §0 is still a recommendation awaiting the
-maintainer. Nothing publishes a Linux package today.
+images in §12, and the packages in §13 (arm64; built, installed and started without a desktop on x86-64, §13.3 and §14.3). L4 is built and has run once (§15).
+Not built: the rest of L3 that §13 lists, and L6's Snap and Flatpak. Every decision in §0 is still a
+recommendation awaiting the maintainer.
 
 **Scope:** what it takes for someone who is not the maintainer to install Tenshu Control and Tenshu
 Drive on a Linux desktop, pair them, keep them updated and have them stay safe. Then the other desktop
@@ -26,7 +26,8 @@ policy or document, with a link, read on 2026-11-22. *Not verified*: inference o
 Linux; each names what must be checked and the phase that checks it. *Measured*: observed in the VM that
 §8 describes. No packaged build has been run on Linux; the desktop sessions of §8 to §10 are
 developer-mode runs. The desktop and JVM test suites do run on Linux: `.github/workflows/android.yml`
-runs `./gradlew check` on `ubuntu-24.04`.
+runs `./gradlew check` on `ubuntu-24.04`, and `scripts/run-gate.sh --linux` runs them locally (§6, L1
+as built).
 
 ---
 
@@ -52,7 +53,7 @@ build: proving who is on the other end of the socket, keeping the master key at 
 and packaging. Then a channel.
 
 ⚠⚠ **A packaged Linux build was inert when this was written, not merely incomplete** (*Read*,
-`control-desktop/.../Main.kt`): the verifier was chosen by `onWindows`, so Linux fell into the macOS
+`apps/control/control-desktop/.../Main.kt`): the verifier was chosen by `onWindows`, so Linux fell into the macOS
 branch, `AttestedPeerCredentialVerifier` → `MacPeerAttestation`, which cannot attest anything on Linux.
 With the strict policy every app was refused. The client side had the same shape: `ControlServerCheck` in
 `:ui-core` checked the server with `MacPeerAttestation` off Windows, so every packaged app would also have
@@ -65,7 +66,7 @@ secrets, and says so.
 
 ---
 
-## 2. What already carries over (*Read*, not yet run on Linux)
+## 2. What already carries over (*Read*; the test suites and the native libraries *measured*, no app run on Linux yet)
 
 - **Transport.** `UnixSocketServer` and the JSON bridge are AF_UNIX. `SocketPathResolver` falls back to
   `~/.tenshu` off a signed macOS build, and `SocketDirectory` holds that directory at `700`.
@@ -77,9 +78,21 @@ secrets, and says so.
 - **Install route.** `rememberControlInstallRoute` answers `SameChannelAsThisApp` on Linux (ADR 0025),
   which is exactly right for an APT repository: "install Control the way you installed this app".
 - **Native libraries.** Compose is pulled as `compose.desktop.currentOs`, so a Linux build host gets the
-  Linux Skiko natives. ⚠ *Not verified*: that every other native dependency (`sqlite-jdbc`, ONNX Runtime
-  1.22.0, the codecs) loads on Ubuntu 24.04's glibc. L0 checks. (Answered for arm64 in §8 and §10.1;
-  there are no codecs to load, §10.2.)
+  Linux Skiko natives. *Measured* 2026-11-29 on Ubuntu 24.04.5 x86-64 (glibc 2.39, OpenJDK 25.0.5, a
+  cloud VM with no display), with the jars the build resolves, by a probe outside Gradle. The gate's
+  tests load all three as well (for ONNX Runtime, `OnnxSessionFactoryTest` builds real session options;
+  no test runs a model, the `*RealTest` suites need a model file):
+  - `sqlite-jdbc` 3.53.4.0 opens a database and answers a query (its x86-64 library needs glibc 2.3).
+  - ONNX Runtime 1.22.0 creates an environment with the CPU provider (needs glibc 2.27 and libstdc++
+    `GLIBCXX_3.4.22`).
+  - Skiko 0.150.1 (`skiko-awt-runtime-linux-x64`) loads and renders a raster surface with no display
+    (needs glibc 2.17). ⚠ It links `libGL.so.1`, `libX11.so.6` and `libfontconfig.so.1`, which a minimal
+    install does not have: the `.deb` must depend on them (L3).
+  - There are no others to load: MapLibre's native renderer resolves for macOS arm64 only, so Linux has
+    no live map, and HEIC decoding goes through a macOS helper with no Linux backend (*Read*).
+
+  arm64 is answered in §8 and §10.1; there are no codecs to load (§10.2). ⚠ Still *not verified*:
+  Ubuntu 26.04.
 - **Drive without OS integration.** The in-app browser, uploads and Synced Folders do not need a file
   manager extension.
 
@@ -133,7 +146,7 @@ refuse to let same-user code inject into our processes. Linux does not:
   connects. `TracerPid: 0` at connect time proves little.
 - The JVM Attach API (`/tmp/.java_pid<pid>`, a dynamically loaded agent) is a same-user route into a
   running genuine process that needs no ptrace and shows in neither check. **Packaged builds must pass
-  `-XX:+DisableAttachMechanism`** beside `PEER_GATE_JVM_ARGS` (`control-desktop/build.gradle.kts`).
+  `-XX:+DisableAttachMechanism`** beside `PEER_GATE_JVM_ARGS` (`apps/control/control-desktop/build.gradle.kts`).
 
 The honest framing is *the gate proves the peer is our root-installed binary, started without injection
 variables*. That stops a casual impostor, not determined same-user malware. The T-C-11 Windows paragraph
@@ -382,6 +395,8 @@ Linux has no counterpart to File Provider or the Cloud Files API. A FUSE mount s
 likely route and is a separate track like Windows §7, with its own threat-model entry, since it puts
 plaintext behind a mount point other processes can read. Not part of the first release. The design, phases
 F0 to F4, is [`desktop-linux-file-manager.md`](desktop-linux-file-manager.md).
+*As of 2026-12-07* F0 to F5 are built there (F5: the packaged run), off by default (F-D3); the heading's
+"later" is history.
 
 ---
 
@@ -507,6 +522,27 @@ with Flatpak installed. Flathub is revisited once the suite is stable and the po
 | **L5** | Resident polish: XDG autostart (§3.3), StatusNotifierItem tray (§3.4), notifications (§3.5). | Control survives logout and login, and the tray shows on Ubuntu GNOME and KDE. |
 | **L6** | The other desktop apps join the repository, then arm64, then Snap and Flatpak as separate assessments (§5.2, §5.3). | Each channel lands with its own gate arm and threat-model entry. |
 
+> **L1 as built (2026-11-29).** `scripts/run-gate.sh --linux` is the lane: every `desktopTest` and
+> `jvmTest` and the `test` of the pure-JVM modules, with the gate's own executed-task floor, failing-test
+> list and module-loss ledger (`docs/testing.md` §7a.0).
+> - *Measured* on Ubuntu 24.04.5 x86-64 (kernel 6.18 in a cloud microVM, glibc 2.39, JDK 17 and 25, as
+>   root, no display): **102 test tasks executed, 2113 test classes, 15,146 tests, 0 failed.** Nothing
+>   had to be fixed in product code. The 2026-11-13 run (`tech-debt.md`, "Every JVM test on Linux") had
+>   already found the Unix-socket refusal and the two test defects; this is the first run through Gradle
+>   itself, and the first on x86-64.
+> - ⚠⚠ **Green was hiding 56 tests that checked nothing.** The macOS-only and Windows-only tests began
+>   with `if (!mac) return` and reported *passed* on Linux. They now skip with `assumeTrue`, and the lane
+>   ends by naming every skipped test and why (67 on this host: those 56, six Windows-ACL and POSIX
+>   cases that already skipped properly, and five `@Ignore`d ones). No test was deleted and no assertion
+>   changed. A platform-only test written with an early `return` cannot appear in that list.
+> - **Sandbox, not Linux:** the two Android host-test tasks that use Robolectric fail in the cloud
+>   sandbox with HTTP 429 from Maven Central (`tech-debt.md`, same entry). They are not part of this lane.
+> - ⚠ The lane's commerce Postgres suites need `COMMERCE_TEST_DATABASE_URL` or Docker, like the full
+>   gate. Measured against the sandbox's own PostgreSQL 16.
+> - **Not verified here:** arm64, Ubuntu 26.04, a non-root user, and anything with a display. No test in
+>   the lane opens a window, so a green lane says nothing about §3.4–§3.6. The workflow for when CI
+>   returns is not written.
+
 ---
 
 ## 7. Open questions
@@ -552,7 +588,7 @@ VM, with Drive started by `:drive-desktop:run` on the same `TENSHU_DATA_DIR` and
   the one that lands in a world-writable `/tmp`, which is §4.1's hazard in a worse place.
 - **The file picker is the native GTK chooser** (AWT `FileDialog`), and it opened and returned a file.
   ⚠ *Read, not run*: **Folder upload** opens the same `FileDialog` and relies on
-  `apple.awt.fileDialogForDirectories` to pick a directory (`drive-desktop/.../Main.kt`), a property
+  `apple.awt.fileDialogForDirectories` to pick a directory (`apps/drive/drive-desktop/.../Main.kt`), a property
   only macOS honours. It probably cannot select a folder on Linux; L0 has to try it.
 - **The socket directory is tightened to `700`** at start, as §2 reads. Seen on the plain run, where no
   script had set the mode first: `[ipc] tightened socket directory ~/.tenshu from rwxrwxr-x to rwx------`.
@@ -1155,7 +1191,7 @@ Ubuntu 24.04.5 arm64, kernel 6.8.0-142, the VM of §8. The x86-64 run is at the 
   `jdk.security.auth` out of the runtime, and `dbus-java` authenticates to the bus through a class in
   it (`NoClassDefFoundError: com/sun/security/auth/module/UnixSystem`). Each feature logged that it
   could not load and carried on without. A developer-mode `run` never shows this. Fixed
-  (`modules("jdk.security.auth")` in `control-desktop/build.gradle.kts`), and with it the packaged
+  (`modules("jdk.security.auth")` in `apps/control/control-desktop/build.gradle.kts`), and with it the packaged
   Control reaches the keyring and shows its tray icon. ⚠ This is why §9 to §11 have to be read as
   measured in developer mode only, and why packaged runs belong in every later phase.
 
@@ -1782,10 +1818,11 @@ and the repository served by a local HTTP server. Nothing was published.
   repository unsigned on Linux; `scripts/linux-sign-release.sh` signs it on the Mac and refuses a
   signature by the primary. *Measured* in the VM with a throwaway key in that shape (the primary's
   secret removed, `sec#`): signed by the subkey, and `apt update` accepted it with the primary's
-  fingerprint in `Signed-By`. Runbook §1 has the commands that make the key. ⚠ The key does not exist yet.
-- ⚖️ **Still the maintainer's:** which apps a first release offers. The repository publishes whatever
-  `linux-package.sh` made: all ten.
-- **Publishing: built, not run.** `scripts/linux-direct-publish.sh` (runbook `docs/how-to/linux-release.md`)
+  fingerprint in `Signed-By`. Runbook §1 has the commands that make the key. The key exists since 2026-12-02: primary
+  `959E7123ED14766CB3AEB53AA1AA56B261F8D126`, signing subkey `8EB885DDF4794064489B584FAF92C8AA7C1C8A14`.
+  ⚠ The primary's offline backup is runbook §1, steps 4 to 6; until it is made, the Mac holds the only copy.
+- **Which apps a release offers:** whatever `linux-package.sh` made. 1.0.5 offers all ten.
+- **Publishing: built, and run for 1.0.5 (§15.6).** `scripts/linux-direct-publish.sh` (runbook `docs/how-to/linux-release.md`)
   uploads in the order of §15.1 with long caching on the packages and by-hash copies and a minute on the
   rest, deletes nothing, writes `store/linux-release.json` last, and has `--dry-run` and `--verify`.
   Its checks need no gpg: every file the signed Release covers is hashed against it, and the keyring's
@@ -1795,8 +1832,7 @@ and the repository served by a local HTTP server. Nothing was published.
   refuses. A package already in the bucket is kept only if the hash stored with it matches.
   `--verify` also checks that the served `InRelease` names the manifest's version and key. *Measured*:
   its tests (`scripts/test_linux_publish.py`, a real gpg key as the fingerprint fixture), and its dry run
-  on a repository `linux-release.sh` made in the VM with a throwaway key (24 uploads, in order). ⚠ The
-  upload itself has never run: no key, and the first upload is the maintainer's to approve. Deleting a
+  on a repository `linux-release.sh` made in the VM with a throwaway key (24 uploads, in order). Deleting a
   previous release after the grace period is not built.
 - ⚠ **Key rotation.** Once a Release names a key in `Signed-By`, apt accepts the next Release only from
   that key. Moving to a new key takes one transition Release that names both. A new **subkey** of
@@ -1805,14 +1841,16 @@ and the repository served by a local HTTP server. Nothing was published.
 - ⚠ **No expiry has a cost.** A subkey that leaks stays valid for a machine until a revocation reaches
   it, which the keyring package does with that machine's next upgrade (§15.4), not sooner.
 - **Both architectures in one release.** The script takes several package directories; one build host
-  makes one architecture, so a release is assembled from two hosts' output.
+  makes one architecture, so a release is assembled from two hosts' output. For 1.0.5: amd64 from the
+  public repository's `linux-packages.yml` workflow, arm64 from an arm64 Ubuntu 24.04 host.
 - `Valid-Until`, which stops a server from serving an old, validly signed `InRelease` for ever (new
   installs would get the old version), but needs a re-signing schedule.
 - Beyond the grace period older versions are not kept: a downgrade through apt is not possible.
 - The download page (§5.1) is built: `web/apex/support-pages/linuxDownload.ts`, one page per app and
   language at `/apps/<app>/download/linux/<lang>`, read at build time from a committed
-  `store/linux-release.json` (schema 1) that the publish step owes. Without it every page says "not
-  available yet"; a malformed one fails the apex build. ⚠ The page pastes the manifest's keyring and
+  `store/linux-release.json` (schema 1), which the publish step writes and which names 1.0.5 since
+  2026-12-04. Without it every page says "not available yet"; a malformed one fails the apex build.
+  ⚠ Read at build time: a new release reaches the pages only with the next apex deploy. ⚠ The page pastes the manifest's keyring and
   source URLs into a root shell, so the loader admits only `https://releases.tenshu.app/` and plain path
   characters. The app pages' platform switch has a Linux tab (2026-12-05): `platforms.ts platformOffer`
   reads the same manifest (`Releases`, threaded from the generator), so an app is "Install on Linux"
@@ -1885,3 +1923,16 @@ The whole chain once with the maintainer's key, nothing uploaded:
 
 ⚠ Served from the VM itself, not from the bucket: the upload, the caching and `--verify` have not run.
 ⚠ When this ran, the key's primary was still on the Mac and no backup existed (runbook §1, steps 4 to 6).
+
+### 15.6 Published: 1.0.5 (2026-12-04)
+
+The first release to the live repository, built from public `d768497f` (internal `38de38484`) and
+recorded in `store/linux-release.json`:
+
+| Step | Result |
+|---|---|
+| `linux-sign-release.sh` | Both signatures by the subkey `8EB885DD…`, verified against the committed key. |
+| `linux-direct-publish.sh`, then `--verify` | 24 objects read back from the public URLs, `InRelease` included. |
+| apt on Ubuntu 24.04 arm64, with the download page's key and source | `apt update` accepted the live repository and offered 1.0.5. |
+
+⚠ The live install was checked on arm64 only; amd64 was built by the workflow and verified by hash.

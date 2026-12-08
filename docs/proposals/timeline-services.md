@@ -308,13 +308,13 @@ expect interface HealthImporter {
   Connect is the target, no drop-in Fit-REST replacement.**
 - **iOS** → **HealthKit**, read in **native Swift** (not Kotlin cinterop). Our iOS apps are
   native SwiftUI shells over the exported Compose-free `*-shared-logic` seams
-  (`TenshuSdk.xcframework`/SKIE; see `drive-ios/` / `control-ios/`), so HealthKit — a native
+  (`TenshuSdk.xcframework`/SKIE; see `ios/drive-ios/` / `ios/control-ios/`), so HealthKit — a native
   Apple framework — is called from Swift, and a Swift `HealthKitImporter` implements the exported
   Kotlin `HealthImporter` (or builds `ImportedHealth` for the shared `HealthImportWriter`),
   mirroring Android's `HealthConnectImporter` on the Swift side of the SDK boundary. (`HKWorkout` /
   `HKWorkoutBuilder` reads; `HKWorkoutRouteQuery`; the direct `HKWorkout` init is deprecated iOS
   17+ → builder/`HKWorkoutActivity` segments.) Gated on exporting the Fit seam into the iOS
-  XCFramework + a `fit-ios/` shell — neither exists yet. cinterop would only apply if the read
+  XCFramework + a `ios/fit-ios/` shell — neither exists yet. cinterop would only apply if the read
   had to live in Kotlin `iosMain`, which the native-SwiftUI iOS decision rules out.
 - **Desktop/JVM** → **file import** (no live API): sniff FIT vs TCX vs GPX → **Garmin FIT
   Java SDK** (`com.garmin:fit`), **jpx** (GPX), a TCX parser. All normalise into the same
@@ -417,7 +417,7 @@ devices legitimately hold different moment sets mid-sync.
 **The refinement idea builds on machinery we already have.** Because a `Trip` is `Syncable`
 and its membership is a collection field, the *materialised* `Trip` is a natural fit for the
 existing **custom-merge** path — `ConflictStrategy.Merge` on the `Syncable` trait
-(`core/.../trait/Syncable.kt`) dispatching to a `SemanticMerger` keyed by `Trip.ID`
+(`platform/core/.../trait/Syncable.kt`) dispatching to a `SemanticMerger` keyed by `Trip.ID`
 (`:sync-service-common` `SemanticMerger` / `SemanticMergerRegistry`, the same seam
 `FolderMerger` uses, with `ExecutionContext.resolveListField` for the lazy membership). So:
 

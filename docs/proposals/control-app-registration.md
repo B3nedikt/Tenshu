@@ -1,6 +1,6 @@
 # Tenshu Control — App Registration & Removal
 
-**Status:** Schema + operations landed (Track A A0, 2026-05-31). Two product decisions
+**Status:** Schema + operations landed 2026-05-31. Two product decisions
 locked 2026-05-31 (silent first-run registration; per-device removal default). The
 `AppRegistration` / `AppGrant` schemas, the `AppService` surface, and the `RegisterApp` /
 `RemoveApp` / `SetAppGrant` operations now exist in `:core` (`org.tenshu.core.app`), with the
@@ -9,13 +9,15 @@ and the threat-model amendment (asset A17 + threat T-C-14). Module-home decision
 `:core` (§7). Verified `:core-common:desktopTest` (`AppServiceLocalTest` — register
 idempotency, `Removed` blocks re-register, removal purges grants, grant tri-state round-trip,
 compositeKey DataId) + `:control-desktop:compileKotlinJvm`. The `AppRegistry` data client
-(Track A A1) and the Apps list + detail + permission widget UI (A2 native / A3 web) **landed
-2026-05-31**. The per-binding handshake trigger that calls `RegisterApp` (Track A Phase A4,
-`appRegistrationTrigger`) shipped 2026-06-02, gated by a static `clientId → appId` allowlist
-(`AppIdentityResolver`) rather than the full code-signing check; `verified=false` until the Rei
-verifier lands.
+and the Apps list + detail + permission widget UI (native and web) **landed
+2026-05-31**. The per-binding handshake trigger that calls `RegisterApp`
+(`appRegistrationTrigger`) shipped 2026-06-02, gated by the `clientId → appId` allowlist
+(`AppIdentityResolver`). The `clientId` is attested by the platform: the Binder calling uid on
+Android, and on desktop the macOS code signature, the Windows MSIX package identity or the Linux
+install path (`desktop-ipc-client-identity.md`). `verified` is true for an attested peer, which
+today is every registered client.
 
-⚠⚠ **2026-08-14 found what shipping A4 left behind.**
+⚠⚠ **2026-08-14 found what shipping the trigger left behind.**
 The handshake trigger (`appRegistrationTrigger`, wired in `control-shared-proxy`) writes the rows,
 but **registration fires on an app's first announced session, which for a lazily-wired
 client means its first *use*, not its launch.** A desktop Mia that is installed, signed, resolved by

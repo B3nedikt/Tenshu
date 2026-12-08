@@ -26,7 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TEST_CLASS='app.tenshu.control.data.SecretServiceIntegrationTest'
-RESULTS='control-shared-proxy/build/test-results/desktopTest'
+RESULTS='apps/control/control-shared-proxy/build/test-results/desktopTest'
 XML="$RESULTS/TEST-$TEST_CLASS.xml"
 
 # Prints "tests skipped failed" for the class and names each skipped test; non-zero when nothing ran.

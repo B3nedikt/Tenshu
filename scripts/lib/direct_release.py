@@ -29,13 +29,13 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-FIRST_PARTY_SIGNING = "core-common/src/androidMain/kotlin/org/tenshu/core/common/transport/FirstPartySigning.kt"
+FIRST_PARTY_SIGNING = "platform/core-common/src/androidMain/kotlin/org/tenshu/core/common/transport/FirstPartySigning.kt"
 
 # What a build for users must have baked in. Each value is what the generator writes when nothing
 # overrides it (`:control-shared-proxy`, `:identity-service`, `:control-shared` build scripts).
-RELAY_CONFIG = "control-shared-proxy/build/generated/relayConfig/proxy/app/tenshu/control/proxy/RelayConfig.kt"
-ISSUER_CONFIG = "identity-service/build/generated/buildConfiguredIssuer/org/tenshu/identity/BuildConfiguredIssuer.kt"
-RAIL_CONFIG = "control-shared/build/generated/billingRailConfig/app/tenshu/control/ui/BillingRailConfig.kt"
+RELAY_CONFIG = "apps/control/control-shared-proxy/build/generated/relayConfig/proxy/app/tenshu/control/proxy/RelayConfig.kt"
+ISSUER_CONFIG = "services/identity/identity-service/build/generated/buildConfiguredIssuer/org/tenshu/identity/BuildConfiguredIssuer.kt"
+RAIL_CONFIG = "apps/control/control-shared/build/generated/billingRailConfig/app/tenshu/control/ui/BillingRailConfig.kt"
 EXPECTED = [
     (RELAY_CONFIG, r'RELAY_URL: String = "([^"]*)"', "https://relay.tenshu.app"),
     (RELAY_CONFIG, r'COMMERCE_URL: String = "([^"]*)"', "https://commerce.service.tenshu.app"),

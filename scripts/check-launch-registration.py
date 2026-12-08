@@ -26,6 +26,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+from module_dirs import module_dirs  # noqa: E402
+
+DIRS = module_dirs(str(ROOT))  # module name → folder, relative to ROOT
+# ⚠ Anti-vacuity: fewer apps than this means the modules were not found, not that they comply.
+MIN_APPS = 10
 
 # Apps that announce only on first use. Shrink this; never grow it.
 #
@@ -36,13 +42,13 @@ PENDING: set[str] = set()
 
 
 def announces_at_launch(app: str) -> bool:
-    for module in ROOT.glob(f"{app}-shared-ui/src/**/di/*ClientModule.kt"):
+    for module in (ROOT / DIRS[f"{app}-shared-ui"]).glob("src/**/di/*ClientModule.kt"):
         text = module.read_text(encoding="utf-8")
         for call in re.findall(r"wireSchemaAnnounce\((.*?)\n\s*\)", text, re.S):
             if "launchScope" in call:
                 return True
     # Mia's shape: the app root calls announce() itself.
-    for source in ROOT.glob(f"{app}-shared-logic/src/**/*.kt"):
+    for source in (ROOT / DIRS.get(f"{app}-shared-logic", f"{app}-shared-logic")).glob("src/**/*.kt"):
         if re.search(r"\.announce\(\)", source.read_text(encoding="utf-8")):
             return True
     return False
@@ -50,13 +56,13 @@ def announces_at_launch(app: str) -> bool:
 
 def main() -> int:
     apps = sorted(
-        p.name.removesuffix("-shared-ui")
-        for p in ROOT.glob("*-shared-ui")
-        if list(p.glob("src/**/di/*ClientModule.kt"))
+        name.removesuffix("-shared-ui")
+        for name, rel in DIRS.items()
+        if name.endswith("-shared-ui") and list((ROOT / rel).glob("src/**/di/*ClientModule.kt"))
     )
     wiring = [a for a in apps if any(
         "wireSchemaAnnounce" in m.read_text(encoding="utf-8")
-        for m in (ROOT / f"{a}-shared-ui").glob("src/**/di/*ClientModule.kt")
+        for m in (ROOT / DIRS[f"{a}-shared-ui"]).glob("src/**/di/*ClientModule.kt")
     )]
 
     compliant = {a for a in wiring if announces_at_launch(a)}
@@ -69,6 +75,10 @@ def main() -> int:
         print(f"  {app:<10} {state}")
 
     failed = False
+    if len(wiring) < MIN_APPS:
+        failed = True
+        print(f"\nFAIL: found {len(wiring)} apps wiring wireSchemaAnnounce, expected at least {MIN_APPS}; "
+              "the scan is not finding the app modules (scripts/lib/module_dirs.py).")
     if missing:
         failed = True
         print(
