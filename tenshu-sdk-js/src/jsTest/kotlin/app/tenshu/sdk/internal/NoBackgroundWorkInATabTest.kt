@@ -232,7 +232,7 @@ class NoBackgroundWorkInATabTest {
              * start. And it writes `supersededBy` with `WriteOrigin.DERIVED`
              * (`MomentReconciliationPass.reconcileRecent`), which **does not leave the device**:
              * `SyncObserver.onSaved` returns before emitting for DERIVED
-             * (`sync-service-proxy/.../SyncObserver.kt`), and `RealmSchemaEpochWriter` only runs on
+             * (`services/sync/sync-service-proxy/.../SyncObserver.kt`), and `RealmSchemaEpochWriter` only runs on
              * that emit path, so these rows raise no epoch either.
              */
             "MomentReconciliationPass" to "save-triggered, DERIVED rows only — never synced",

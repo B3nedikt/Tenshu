@@ -18,7 +18,7 @@ package_update: true
 package_upgrade: false
 
 write_files:
-  # Env consumed by commerce-service/docker-compose.yml + the Postgres override below.
+  # Env consumed by servers/commerce-service/docker-compose.yml + the Postgres override below.
   - path: /opt/tenshu/deploy.env
     permissions: "0600"
     content: |
@@ -54,7 +54,7 @@ write_files:
       REVIEW_SIGNIN_HMAC_KEY=${review_signin_hmac_key}
 
   # Compose override: the durable account store (A28). The committed
-  # commerce-service/docker-compose.yml deliberately omits Postgres ("explicit deploy choice");
+  # servers/commerce-service/docker-compose.yml deliberately omits Postgres ("explicit deploy choice");
   # this module bundles a postgres:16 sidecar with its data on the attached block volume so the
   # deploy is one-command + self-contained. Point DATABASE_URL at an external managed DB instead
   # (via the `database_url` var) and this sidecar just goes unused.
@@ -69,7 +69,7 @@ write_files:
         db:
           image: postgres:16
           restart: unless-stopped
-          # ⚠⚠ Spelled out here, NOT inherited. commerce-service/docker-compose.yml
+          # ⚠⚠ Spelled out here, NOT inherited. servers/commerce-service/docker-compose.yml
           # caps its own services with an `x-logging` anchor, but a YAML anchor does
           # NOT cross compose files - and `db` exists only in this override, so it
           # would keep Docker's unbounded json-file default. That default filled the
@@ -193,7 +193,7 @@ write_files:
       # --- bring the stack up: pull a prebuilt image, or build on-box ---
       # commerce_image_tag set => pull ghcr.io/b3nedikt/tenshu-commerce:<tag> (fast, amd64, no
       # RAM-hungry on-box build). Empty => build the fat jar here on first boot (needs the bigger box).
-      COMPOSE="docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env"
+      COMPOSE="docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env"
       if [ -n "${commerce_image_tag}" ]; then
         if [ -n "${ghcr_token}" ]; then
           echo "logging in to ghcr.io as ${ghcr_user}"

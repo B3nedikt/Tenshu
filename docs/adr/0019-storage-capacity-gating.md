@@ -265,8 +265,8 @@ sync-protocol surface" still holds). Recorded as a non-asset timing note in
 - `:drive-shared/.../domain/StorageGate.kt`, `ui/share/StorageGateDialog.kt`,
   `data/{StorageSetupLauncher,TenshuFilesRepository,FolderUpload,RepositoryResult}.kt`
   — Tier-1 gate, dialog, the launcher seam, the folder pre-flight.
-- `control-shared/.../ui/App.kt` (`resolveStartDestination`) +
-  `control/.../MainActivity.kt` + `drive-shared/.../AndroidStorageSetupLauncher.kt`
+- `apps/control/control-shared/.../ui/App.kt` (`resolveStartDestination`) +
+  `apps/control/control/.../MainActivity.kt` + `drive-shared/.../AndroidStorageSetupLauncher.kt`
   — the Services deep-link.
 - [`docs/proposals/tenshu-publisher.md`](../proposals/tenshu-publisher.md) — the
   entitlement / Publisher boundary the provision side reads; §10.1 honour-system,

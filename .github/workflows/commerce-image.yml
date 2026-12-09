@@ -11,18 +11,18 @@ name: Commerce image
 
 on:
   # Only a push to master that touches the commerce build closure. The fat jar bundles these
-  # modules (commerce-service/build.gradle.kts + transitive project() deps: core-common → core →
+  # modules (servers/commerce-service/build.gradle.kts + transitive project() deps: core-common → core →
   # core-aidl; identity-service → identity-service-common). UI/app/docs changes don't change the
   # jar and are skipped. Plus the shared Gradle build files, which affect every module.
   push:
     branches: [master]
     paths:
-      - "commerce-service/**"
-      - "core/**"
-      - "core-aidl/**"
-      - "core-common/**"
-      - "identity-service/**"
-      - "identity-service-common/**"
+      - "servers/commerce-service/**"
+      - "platform/core/**"
+      - "platform/core-aidl/**"
+      - "platform/core-common/**"
+      - "services/identity/identity-service/**"
+      - "services/identity/identity-service-common/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
@@ -111,7 +111,7 @@ jobs:
         with:
           # Build context is the REPO ROOT — the Gradle build is multi-module.
           context: .
-          file: commerce-service/Dockerfile
+          file: servers/commerce-service/Dockerfile
           # ⚠⚠ Both architectures, and the `prebuilt` target is what makes that free. Every current
           # deploy target is amd64 — the DigitalOcean droplets and Scaleway's DEV1/PRO2 line — so
           # arm64 here is insurance, not a requirement: it costs nothing because the artefact built

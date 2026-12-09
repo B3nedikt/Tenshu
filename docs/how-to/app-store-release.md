@@ -29,14 +29,14 @@ Control and Drive builds carry the App Review question).
 ⚠⚠ **Every other app needs Control installed on the same device, so App Review must be able to
 install Control from the App Store.** A reviewer of Drive cannot install a Control that is only in
 TestFlight, and the "Get Tenshu Control" screen of every other app says *not on the App Store yet*
-while `TENSHU_CONTROL_APP_STORE_ID` is empty (`ios-onboarding/onboarding.yml`, ADR 0022/0025: on iOS
+while `TENSHU_CONTROL_APP_STORE_ID` is empty (`ios/ios-onboarding/onboarding.yml`, ADR 0022/0025: on iOS
 a store link is offered exactly when the id is configured). So:
 
 1. Submit **Control** on its own. It needs no other app.
 2. When Control is approved, **release it** (an approved app held for manual release is not
    downloadable, so a reviewer still cannot install it).
 3. Set `TENSHU_CONTROL_APP_STORE_ID` to Control's Apple ID (App Store Connect → App Information →
-   *Apple ID*, a number) in `ios-onboarding/onboarding.yml`, in a PR, and archive and upload a new
+   *Apple ID*, a number) in `ios/ios-onboarding/onboarding.yml`, in a PR, and archive and upload a new
    build of each other app from that commit.
 4. Submit those builds. Drive first: Photos shows what Drive's backup put in the realm.
 
@@ -189,7 +189,7 @@ These are answered once for the developer account, not per app, but each blocks 
   profile or about screen, so its link sits at the end of the *Calendars* management screen, with
   the open-source licences row (`docs/oss-licences.md` §2).
   The language rule (German → `/de`, French → `/fr`, else `/en`) is written three times — Kotlin
-  `PrivacyPolicy` (`:core-common`), Swift `ios-release/Sources/PrivacyPolicy.swift` (compiled into
+  `PrivacyPolicy` (`:core-common`), Swift `ios/ios-release/Sources/PrivacyPolicy.swift` (compiled into
   every app by the `ReleaseApp` template), TypeScript `web/shared/legal.ts` — and
   `PrivacyPolicyParityTest` (`:ui-core`) pins the two copies to the Kotlin one.
 - **Background location, guideline 5.1.5 / 2.5.4** — Timeline asks for *Always*; the review notes
@@ -284,7 +284,7 @@ What the notes say, for every app (`store/<app>/review/notes.txt`): signing in i
 sign-in details in App Review Information are for trying sync — "Turn on sync" in Control, the user
 name as the email, the password where Control asks for the 6-digit code from the email (no email is
 sent to that address). Buying a storage plan needs that free sign-in first — but on iOS that clause
-is moot today: iOS Control sells no plan (`control-ios/Sources/ServicesView.swift`: "Deliberately NO
+is moot today: iOS Control sells no plan (`ios/control-ios/Sources/ServicesView.swift`: "Deliberately NO
 purchase affordances"), so the iOS notes say "a new account is free" and stop there.
 
 The options weighed before the decision, kept for the record: no demo account (any readable address

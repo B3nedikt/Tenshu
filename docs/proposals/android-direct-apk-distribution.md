@@ -27,8 +27,8 @@ the other Tenshu apps and buys storage through Stripe. Updating means downloadin
 
 | Area | State | Evidence |
 |---|---|---|
-| Google services in the apps | **Ready.** None: location is `LocationManager`, QR is ZXing, maps MapLibre; the only Play library (Billing) links on the `play` rail only | `control-shared/build.gradle.kts` rail switch; `AndroidLocationCaptureSource.kt` |
-| Billing | Stripe rail exists, **default is `play`**; a direct build must pass `-Ptenshu.android.billingRail=stripe` | `control-shared/build.gradle.kts:9-19` |
+| Google services in the apps | **Ready.** None: location is `LocationManager`, QR is ZXing, maps MapLibre; the only Play library (Billing) links on the `play` rail only | `apps/control/control-shared/build.gradle.kts` rail switch; `AndroidLocationCaptureSource.kt` |
+| Billing | Stripe rail exists, **default is `play`**; a direct build must pass `-Ptenshu.android.billingRail=stripe` | `apps/control/control-shared/build.gradle.kts:9-19` |
 | Signing | **Blocker.** Play App Signing gives each Play app its own Google-held key; the apps admit each other by certificate (`FirstPartySigning`), so a website copy and a Play copy refuse each other until the side-channel pin reaches the device. **Key created and pinned in source 2026-11-06**; it still has to ship in a Play release (D1) | `android-release.md` *The side-channel key* |
 | Release build | Item 1 adds `--direct` (APKs, checks, `SHA256SUMS`, `release.json`) | `scripts/android-release.sh`, `android-release.md` *Releasing outside Play* |
 | Size | Universal: Control 131 MB, all ten 313 MB. arm64-only (D2, built in item 1): ~35 MB / ~114 MB estimated; Home measured 6.1 → 3.0 MB | `android-release.md` *Universal or arm64-only* |

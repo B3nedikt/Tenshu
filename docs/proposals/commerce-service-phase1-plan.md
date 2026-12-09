@@ -23,7 +23,7 @@ boundary) that owns a real issuer keypair, holds an email whitelist, and exposes
 verify-on-merge accepts service-minted records unchanged.
 
 **Does NOT touch** (the built §10.1 convergence/gating path — must keep working):
-`identity-service/.../Entitlement.kt` schema, `EntitlementStorageInitialization.kt`,
+`services/identity/identity-service/.../Entitlement.kt` schema, `EntitlementStorageInitialization.kt`,
 `StorageSyncGate.kt`, the `storage-service*` modules, `PublisherClient`. Control still
 self-signs with `tenshu.dev` after this phase — swapping the on-device minter for the service
 is **Phase 2 (§10.3)**, a separate PR.
@@ -41,7 +41,7 @@ New module `:commerce-service`, pure `kotlin("jvm")` (it is a server, like `:syn
 include(":commerce-service")
 ```
 
-`commerce-service/build.gradle.kts` — mirror `sync-relay-server/build.gradle.kts`:
+`servers/commerce-service/build.gradle.kts` — mirror `servers/sync-relay-server/build.gradle.kts`:
 
 ```kotlin
 plugins {
@@ -157,7 +157,7 @@ durable account store arrives with payment (Phase 3).
 `module()` params with test defaults, exactly like the relay, so the ktor test-host can inject
 a fake whitelist / fixed-seed issuer.
 
-### 2.7 Additive edit — `identity-service/.../EntitlementSignature.kt`
+### 2.7 Additive edit — `services/identity/identity-service/.../EntitlementSignature.kt`
 
 Add alongside the dev key (do **not** replace it):
 
@@ -181,7 +181,7 @@ secret supplied to the service via `ISSUER_SEED`.)
 
 ## 3. Tests (House Rule #7 — run them, don't claim)
 
-`commerce-service/src/test/.../`:
+`servers/commerce-service/src/test/.../`:
 
 - **`EntitlementMinterTest`** — a minted record's `signature` verifies under
   `EntitlementSignature.publicKeyFor(ISSUER_ID)` via `Ed25519Backend.verify`; `validUntil ==

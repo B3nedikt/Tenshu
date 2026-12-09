@@ -319,7 +319,7 @@ def embed(export: str, tensor: bytes, rows: list, compute_units: str) -> tuple:
 
 DEFAULT_RECORDS = os.path.join(HERE, "preflight-probe-records")
 DEFAULT_KOTLIN = os.path.join(
-    HERE, "..", "..", "inference-service-proxy", "src", "commonMain", "kotlin", "org", "tenshu", "inference", "proxy"
+    HERE, "..", "..", "services", "inference", "inference-service-proxy", "src", "commonMain", "kotlin", "org", "tenshu", "inference", "proxy"
 )
 RECORD_PREFIX = "PreflightProbeRecord_"
 REGISTRY_NAME = "PreflightProbeRegistry.kt"

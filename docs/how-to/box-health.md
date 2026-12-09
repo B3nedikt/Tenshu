@@ -21,7 +21,7 @@ from happening silently again, in three layers:
    image, 4 GB only when the image is built on the box (an explicit value overrides both). The journal
    is capped at 200 MB, and container logs rotate (3 × 20 MB per container).
 2. **App logging.** `:commerce-service` had no logback configuration, so it logged at DEBUG — HikariCP's
-   pool statistics twice every 30 s. It is INFO now (`commerce-service/src/main/resources/logback.xml`).
+   pool statistics twice every 30 s. It is INFO now (`servers/commerce-service/src/main/resources/logback.xml`).
 3. **Monitoring, with [healthchecks.io](https://healthchecks.io) as a dead man's switch.** Each job pings
    a URL when it succeeds; the service alerts when a ping is **late**. ⚠⚠ That is the property that
    matters: it was chosen over sending our own e-mails, Scaleway Cockpit or a self-hosted monitor

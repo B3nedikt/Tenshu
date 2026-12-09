@@ -60,7 +60,7 @@ Shipped and reusable:
 - **The taxonomy and the editor** (M2): `Automation` = 1 trigger + 0..n conditions +
   1..n actions, `enabled`, `lastRunAt`; `Trigger.Schedule|Sun|Geofence|DeviceEvent|
   VoicePhrase`, `Condition.TimeWindow|Presence|DeviceIs`, `Action.DeviceCommand|Notify|
-  RunAutomation` (`home-shared-logic/.../AutomationModel.kt`), behind an
+  RunAutomation` (`apps/home/home-shared-logic/.../AutomationModel.kt`), behind an
   `AutomationsRepository` seam with a mock implementation — exactly the seam
   `DeviceSource`/`HubStatusSource` used to go live.
 - **The device plane**: `HomeDevice` / `DeviceState` / `DeviceCommand`, the

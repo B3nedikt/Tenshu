@@ -80,9 +80,9 @@ LISTINGS="no F-Droid listings"
 if [[ -f scripts/fdroid-listing.py ]]; then
   python3 scripts/fdroid-listing.py write > /dev/null || commit_failed "the listings could not be written"
   # Only what `write` makes: forcing a whole folder would also commit a .DS_Store lying in it.
-  git add --force -- ':(glob)*/src/main/play/listings/*/*.txt' \
+  git add --force -- ':(glob)apps/*/*/src/main/play/listings/*/*.txt' \
     || commit_failed "the listings could not be added"
-  LISTINGS="$(git ls-files -- ':(glob)*/src/main/play/listings/*/*.txt' | wc -l | tr -d ' ') listing files"
+  LISTINGS="$(git ls-files -- ':(glob)apps/*/*/src/main/play/listings/*/*.txt' | wc -l | tr -d ' ') listing files"
 fi
 git commit --quiet -m "F-Droid build: R8 $R8_VERSION
 

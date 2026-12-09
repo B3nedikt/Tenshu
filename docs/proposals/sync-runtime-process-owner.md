@@ -23,11 +23,11 @@ What follows is the record of how the track got there.
 **Tracks:** `drive-upload-progress.md` §13 (P7, built and off); `docs/tech-debt.md`, *"One sync
 runtime, one session per app: what is still done for one session only"*.
 
-Paths are shortened: `SPI` = `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProxyInitialization.kt`,
-`CR` = `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ClientRegistry.kt`,
-`PM` = `control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt`,
-`PPM(android|desktop|ios)` = `control-shared-proxy/src/<host>Main/kotlin/app/tenshu/control/di/PlatformProxyModule.kt`,
-`sync/` = `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/`. Line numbers are of
+Paths are shortened: `SPI` = `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncProxyInitialization.kt`,
+`CR` = `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ClientRegistry.kt`,
+`PM` = `apps/control/control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt`,
+`PPM(android|desktop|ios)` = `apps/control/control-shared-proxy/src/<host>Main/kotlin/app/tenshu/control/di/PlatformProxyModule.kt`,
+`sync/` = `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/`. Line numbers are of
 master on the date above. **Unverified** marks a claim made without reading the code.
 
 ## 0. Recommendation
@@ -79,7 +79,7 @@ This section describes Android before the system session was turned on there, wi
 changed marked on each bullet.
 
 - Session end: `ProxyService.onUnbind` unregisters exactly the Binder clients it served
-  (`control/src/main/java/app/tenshu/control/android/server/ProxyService.kt`, `onUnbind`). Before
+  (`apps/control/control/src/main/java/app/tenshu/control/android/server/ProxyService.kt`, `onUnbind`). Before
   P2b, `onDestroy` quiesced every session, Control's own in-process one included, and kept the
   registry open. Since P2b it ends the sessions the service served and leaves two running: the
   system session and Control's own in-process session (§13.3).
@@ -90,7 +90,7 @@ changed marked on each bullet.
 - What kept ticking a dead scheduler: before P2b every session overwrote
   `SyncSchedulerHolder.scheduler` with the shared scheduler. `SyncPushWorker` reads the holder
   and calls `drainNowStalled()`
-  (`sync-service-proxy/src/androidMain/kotlin/org/tenshu/sync/proxy/SyncPushWorker.kt`);
+  (`services/sync/sync-service-proxy/src/androidMain/kotlin/org/tenshu/sync/proxy/SyncPushWorker.kt`);
   `DrainSync` calls `drainNow()` (`sync/SyncImplementationFactory.kt:350`). Both entry points take
   the tick mutex and call `tickOnce()` with no check of the scheduler's scope
   (`sync/SyncScheduler.kt`; the body of `tickOnce` past its hooks was not read). Since P2b the
@@ -104,21 +104,21 @@ changed marked on each bullet.
 
 - Session end: **a socket disconnect does not end the session.** The connection handler cancels
   its own scope and forgets the connection, and never calls `unregisterClient`
-  (`core-common/src/desktopMain/kotlin/org/tenshu/core/common/transport/UnixSocketServer.kt:364-366`).
+  (`platform/core-common/src/desktopMain/kotlin/org/tenshu/core/common/transport/UnixSocketServer.kt:364-366`).
   The session is replaced when the same client id returns on a new channel, because the channel is
   the session identity (`UnixSocketServer.kt:290,327`, `CR:279-285`). A grep for
   `unregisterClient` callers outside `ClientRegistry` finds only `ProxyService`.
 - So on desktop the runtime dies when its building app **reconnects**, not when it leaves; if the
   builder is Control's own in-process session (identity `null`, `PM:713`) it lives until exit.
-- Exit is `shutdownAndJoin` (`control-desktop/src/jvmMain/kotlin/app/tenshu/control/Main.kt:509`).
+- Exit is `shutdownAndJoin` (`apps/control/control-desktop/src/jvmMain/kotlin/app/tenshu/control/Main.kt:509`).
 - Nothing ticks a dead scheduler: `DrainSync` is dispatched by the schedule drain loop, which runs
-  on the same dead scope (`SPI:870`). The Hub reuses this wiring (`hub/.../HubRuntime.kt:288`).
+  on the same dead scope (`SPI:870`). The Hub reuses this wiring (`servers/hub/.../HubRuntime.kt:288`).
 
 ### 1.4 iOS and JS
 
 - Control on iOS uses the same holder, with the strand pass off (`PPMios:643-648`). Route 1 gives
   each first-party app its own in-process proxy over the shared store, one session per process
-  (`PPMios:643-645`; `tenshu-sdk-ios-core/.../FirstPartyLocalRuntime.kt:427`). The graph is closed
+  (`PPMios:643-645`; `ios/tenshu-sdk-ios-core/.../FirstPartyLocalRuntime.kt:427`). The graph is closed
   and rebuilt at a fence, and the close cancels the root job
   (`FirstPartyLocalRuntime.kt:467-480`, `ProxyGraphJob.kt:27-33`). Since P2c Control's graph mints
   a system session and the route-1 apps' graphs do not (§14).
@@ -256,7 +256,7 @@ flip exposes.**
 ### 3.5 Holders that keep the last session's context (background item 5)
 
 - `ScheduledOpDispatcherHolder.install(this)` (`PPMandroid:1202`), `ManualIndexContextHolder`
-  (`PPMandroid:1203`, `control-shared-proxy/src/androidMain/kotlin/app/tenshu/control/indexing/ManualIndexWorker.kt:120-123`)
+  (`PPMandroid:1203`, `apps/control/control-shared-proxy/src/androidMain/kotlin/app/tenshu/control/indexing/ManualIndexWorker.kt:120-123`)
   and `SharedRealmEntitlements.bind(this)` (`PPMandroid:885`, `PPMdesktop:902`, `PPMios:685`).
 - Failure that exists today and that A must not keep: OS-woken work after the last app unbinds is
   deferred for ever (`sync/ScheduledOpDispatcherHolder.kt:57-62`), and `SharedRealmEntitlements`
@@ -295,7 +295,7 @@ flip exposes.**
 
 - `shutdown()` cancels and destroys it last (`CR:504-507`); `shutdownAndJoin()` only quiesces
   client sessions (`CR:534-540`). Desktop and the Hub exit through `shutdownAndJoin`
-  (`control-desktop/.../Main.kt:509`, `hub/.../HubRuntime.kt:208`), so the runtime's loops would
+  (`apps/control/control-desktop/.../Main.kt:509`, `servers/hub/.../HubRuntime.kt:208`), so the runtime's loops would
   run into a closing Koin graph, the failure `CR:397-402` describes.
 - Fix: quiesce the system session last in `shutdownAndJoin`. `ClientRegistryTest` pins "survives
   quiesce but not shutdown" (`ClientRegistryTest.kt:272`); whether it covers the join path is
@@ -548,7 +548,7 @@ Line numbers in this section are of the files as this phase left them.
 
 ### 10.1 The shape
 
-- `SessionInitParts` (`control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/di/SessionInitParts.kt`)
+- `SessionInitParts` (`apps/control/control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/di/SessionInitParts.kt`)
   has three inline blocks. `perContext { }` always runs. `perClient { }` runs unless the context is
   the system session (`clientId == ClientRegistry.SYSTEM_CLIENT_ID`). `perProcess { }` always runs
   in P1: a client session therefore runs all three exactly as before, and "once per process" is
@@ -593,7 +593,7 @@ block that keeps today's behaviour, which for an unsure call is `perContext` (ru
 | `initPlaceService(…)` | 1000 / 936 / 721 | C | `PlaceReconciler` plus `reconcileAll()` once per context, and four mergers. As the timeline row. |
 | `initContactService { … }` | 1006 / 946 / 731 | C | The superseded-photo recorder, an observer on contact saves. |
 | `initCalendarService(…)` | 1024 / 962 / 747 | C | `ReminderRearmObserver`: a calendar save or delete on this context re-plans reminders. Without it on the ingesting context a synced event arms no reminder. **Three jobs:** desktop's `planRemindersOnStart = true` plans once per context at start, and Android's `actionHandler` argument points the process's `CalendarReminderActionHolder` at this context (last session wins, a §3.5 holder missing from §3.5). Not split in P1: both are arguments of the calendar service's function. **Owed in P2** (§10.6). |
-| `initStorageService(sessionScope, …)` | 1029 / 975 / 750 | P | One collector of the storage provider's figures, writing `StorageCapacityHolder.figures` and the `StorageStatus` singleton row straight to the store. **§2 lists it as per client; by reading it is per process.** `StorageSyncGate.shouldSync` reads that holder and `null` blocks (`control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/data/StorageSyncGate.kt:60,75`), so a process whose only collectors belong to clients stops syncing the personal realm when no app is bound, which is the case the flip exists for. Safe once: provider, holder and row are all singletons. N of them are the "storage readers" of §1.5. |
+| `initStorageService(sessionScope, …)` | 1029 / 975 / 750 | P | One collector of the storage provider's figures, writing `StorageCapacityHolder.figures` and the `StorageStatus` singleton row straight to the store. **§2 lists it as per client; by reading it is per process.** `StorageSyncGate.shouldSync` reads that holder and `null` blocks (`apps/control/control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/data/StorageSyncGate.kt:60,75`), so a process whose only collectors belong to clients stops syncing the personal realm when no app is bound, which is the case the flip exists for. Safe once: provider, holder and row are all singletons. N of them are the "storage readers" of §1.5. |
 | `initEntitlementStorageReading(…)` | 1037 / 983 / 754 | C | Sets the trusted issuers, then an observer and a seed that derive the provider's figures from the stored entitlement and feed the record-credential fallback. An observer sees only saves made through its own context, so without it on the ingesting context an entitlement that syncs in moves no figure until restart; on a client's context the same for one an op saves there. |
 | `initEntitlementStorageWriting(…)` | 1053 / 999 / 770 | P | Three coroutines per call (mint on account change, mint when the owner resolves, the renewal loop) and the redeemed-grant collector. N calls mint N times: the "entitlement collectors" of §1.5. Once, from the system context, whose reader then sees the save. **§2 lists the unsplit call as per client.** |
 | `errorEventRecorder = loggingServiceProxyImplementationFactory(this, …)` | 1085 / 1027 / 791 | C | Fills this context's recorder slot and installs the logging maintainer. Without it an error thrown by an op that ran on this context (every scheduled op, on the system one) is recorded nowhere. |
@@ -625,7 +625,7 @@ block that keeps today's behaviour, which for an unsure call is `perContext` (ru
 
 - **Split:** `initEntitlementStorage` into `initEntitlementStorageReading` (per context) and
   `initEntitlementStorageWriting` (per process), in
-  `control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/data/EntitlementStorageInitialization.kt`.
+  `apps/control/control-shared-proxy/src/commonMain/kotlin/app/tenshu/control/data/EntitlementStorageInitialization.kt`.
   The old function stays as the two in sequence, for its tests.
 - **Not split, and why:** `initFileService` (returns the sweeper), `initTimelineService`,
   `initHealthService`, `initPlaceService` (a start pass each), `initCalendarService` (start plan,

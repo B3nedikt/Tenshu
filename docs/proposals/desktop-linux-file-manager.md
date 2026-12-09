@@ -1,13 +1,18 @@
 # Drive in the Linux file manager: a FUSE mount served by Control
 
-**Status:** v0.6, 2026-12-06 (v0.6: **F3 built**, as-built in §12: the mount is writable, through authenticated
+**Status:** v0.9, 2026-12-07 (v0.9: **F6 built** as `drive-shared-placements.md` PL2, as-built in its §12: a member's
+placements in the mount, read-only, removed by `rmdir` or the extension's *Remove from Tenshu Drive*, with a shared
+emblem for them and the owner's shared folders; T-C-21 (e); v0.8: **F5 done**, §14: F1 to F4 re-run on the packaged suite, as a user installs
+it; Control's package now depends on `fuse3` and libfuse; v0.7: **F4 built**, as-built in §13: the Nautilus extension over a same-user socket
+that answers words, never bytes; *Keep on this device* and *Free up space*, with pinning built behind them; *Open in
+Tenshu Drive*; the threat model's T-C-21 carries §7 (d); v0.6: **F3 built**, as-built in §12: the mount is writable, through authenticated
 staging, with the conflict rule, grouped deletes to `/Trash` and crash recovery; pinning is not built; the threat
 model's T-C-21 carries §7 (c) and staging under (b); v0.5: **F2 built**, as-built in §11: thumbnails written into the freedesktop cache
 while a folder opens, thumbnailers refused; v0.4: **F1 built**, as-built in §10: the read-only mount behind Control's
 Settings switch, the authenticated cache, invalidation, crash recovery; the threat model's T-C-21 carries §7 (a) and (b);
 v0.3: **F0 done**, findings in §9; v0.2: a review's findings: the authenticated cache, "last served at" for
 rename-over saves, grouped deletes, lazy hydration, thumbnails' plaintext and sizes, libfuse 3.17's soname).
-**F4 is design only**, and so is F3's pinning (§12.5).
+Dolphin (§8 Q5) and the xattr route to pinning (§13.5) are not built.
 
 **Scope:** how Tenshu Drive's realm shows up in Nautilus (GNOME Files) and the other Linux file managers, so
 that any program can open, save, rename and delete realm files the way Finder and File Explorer already can.
@@ -125,7 +130,7 @@ it (*External*).
 A directory in Control's private data (`DesktopAppPaths`, mode `0700`), holding each downloaded file by
 content identity, whole or in part, with an LRU budget (5 GiB, or a quarter of the free space where that is less,
 §8 Q3; Windows has none because the user frees space by hand). *Keep on this device* pins a file or folder out of
-eviction (F3). As built in F1: §10.2.
+eviction (built in F4, §13.2). As built in F1: §10.2.
 
 ⚠⚠ **The cache and the staging files are encrypted and authenticated** (AES-GCM per chunk, the chunk's index and
 the file's `contentId` or staging id as associated data), with a key wrapped by the A21 wrapping key Control
@@ -137,9 +142,9 @@ that fails is not uploaded, and Control reports it. The cost is a cipher on ever
 Downloaded chunks are also checked against the file's content hash before they are served, so a stand-in cannot
 reach the cache through the network path either.
 
-Without the Nautilus extension (F4), *Keep on this device* has no menu. Until then: Drive's own UI offers it on a
-file or folder, and an extended attribute on the mount (`user.tenshu.pinned=1`, settable with `setfattr`) does the
-same for people who script (*Not verified* that Nautilus shows nothing odd for an xattr-aware file system).
+*Keep on this device* is the Nautilus extension's menu item (F4, §13). The other routes this section once named, an
+item in Drive's own UI and an extended attribute on the mount (`user.tenshu.pinned=1`), are not built (§13.5); the
+extension's socket is the one way in, and a script can speak it (§13.1).
 
 ### 3.6 Writes
 
@@ -240,9 +245,11 @@ the CfAPI lesson (Windows §7.5) applies unchanged.
 
 ### 4.2 Packaging
 
-`tenshu-control` gains `Depends: fuse3` and the library: `libfuse3-3` on Ubuntu 24.04. ⚠ libfuse 3.17 changed
-the soname to `libfuse3.so.4` (package `libfuse3-4`) and versioned `fuse_session_new`, so 26.04 is likely to need
-`libfuse3-4 | libfuse3-3`, and the binding must load either soname and call the right symbol. ⚠ F0 measured only
+`tenshu-control` declares `Depends: fuse3, libfuse3-3 | libfuse3-4` (written in F5, §14.1: the mount loads libfuse
+at run time, so the packaging's `ldd` pass cannot find it). ⚠ libfuse 3.17 changed the soname to `libfuse3.so.4`
+(package `libfuse3-4`) and versioned `fuse_session_new`: the `libfuse3-4` alternative lets the package install on a
+3.17-only system, where the binding is still **unverified** (§10.6), and the switch is hidden if the library fails to
+load. ⚠ F0 measured only
 3.14 (`libfuse3.so.3`, §9.1); `LinuxFuse` tries `.so.3` then `.so.4` but calls the unversioned symbol, so 3.17 is
 **unverified** and F1's gate on 26.04.
 `fusermount3` is the setuid helper that lets a user mount. No change to D4's install layout: nothing new is setuid
@@ -344,7 +351,8 @@ Drive*. Written against `nautilus-python`, talking to Control. ⚠⚠ The §12 p
 a launcher under `/opt/tenshu`, and Nautilus is not one; `bridge.sock` serves no file methods on Linux (threat
 model, Linux peer gate sub-amendment). So F4 needs a **narrow** method set reachable from an unattested peer:
 status of a path and pin or unpin of a path, nothing that returns bytes or names outside the mount. That is a
-threat-model change of its own, made in F4. Dolphin needs a separate KIO plugin, later still.
+threat-model change of its own, made in F4. Dolphin needs a separate KIO plugin, later still. **As built: §13**; the
+narrow set is a socket of its own, not a method set on `bridge.sock`.
 
 ---
 
@@ -356,19 +364,21 @@ threat-model change of its own, made in F4. Dolphin needs a separate KIO plugin,
 | **F1** ✅ | Read path: the tree from the realm listing, ranged reads into the authenticated cache (§3.5), invalidation on change, start/stop/crash recovery, the switch, the bookmark. Threat-model amendment (§7 (a), (b)). | A realm browses in Nautilus; open downloads only what is read; a change on another device appears after refresh; `kill -9` of Control and a restart leave a working mount. **Met** (§10), on arm64 and libfuse 3.14; no bookmark (§5.2). |
 | **F2** ✅ | Thumbnails into the freedesktop cache (§5.3). | A folder of 200 online-only photos shows thumbnails and the cache holds no photo's bytes afterwards. **Met** (§11), with the stills local; a pull of stills from the relay was not measured (§11.4). |
 | **F3** ✅ | Write path (§3.6), Trash (§5.4), pinning by Drive's UI and xattr. Threat-model amendment (§7 (c)). | Create, edit (LibreOffice and gedit saves), rename, delete round-trip to another device; a concurrent edit makes a conflict copy. **Met** (§12) for everything but pinning (not built, §12.5), with the round-trip seen reaching the relay, not pulled on a second device (§12.4). |
-| **F4** | Nautilus extension (§5.6), with its gate arm and threat-model change. | Emblems and the two menu items, with a test that an unattested peer gets no bytes. |
+| **F4** ✅ | Nautilus extension (§5.6), with its gate arm and threat-model change; F3's pinning, behind *Keep on this device*. | Emblems and the two menu items, with a test that an unattested peer gets no bytes. **Met** (§13), in Nautilus 46 from a dev install; packaged in F5. |
+| **F5** ✅ | The packaged run: the suite's `.deb`s built from master (plus §14.1's fix), installed under `/opt/tenshu`, and F1 to F4's gates run against the installed apps, not Gradle's. | Every earlier gate passes on the installed suite, with an attested Drive receiving the open. **Met** (§14); found the missing libfuse dependency. |
+| **F6** | A member's placements (`drive-shared-placements.md` PL2, built, its §12): drawn read-only from the shared realm, removed by `rmdir` or *Remove from Tenshu Drive*, moved as the placement; shared emblems. Threat-model amendment (T-C-21 (e)). | That doc's PL2 gate. |
 
 F0 can run now. F1 onwards needs L3 (an installed, resident Control) and L5's autostart, because the mount needs
 Control running, as Windows X1 needed W2 and W3.
 
 ---
 
-## 7. Security posture (amended through F3)
+## 7. Security posture (amended through F4)
 
 A draft amendment to **T-C-21**, generalising it from *Windows Explorer integration* to *the desktop file-manager
 integrations*, with a Linux paragraph. Actors: AD3 (same-user process). Applies only while the switch is on.
 (a) and (b) are in [`threat-model.md`](../sync/threat-model.md) under T-C-21 as of F1 (the *Linux file manager
-sub-amendment*), and (c) and staging under (b) since F3 (§12).
+sub-amendment*), (c) and staging under (b) since F3 (§12), and (d) since F4 (§13).
 
 - **(a) Any same-user process can have Control decrypt any realm file**, by opening it under `~/Tenshu Drive`. As on
   Windows, this path does not pass the A14 gate; the kernel tells Control the opener (`fuse_req_ctx`), which
@@ -395,7 +405,16 @@ sub-amendment*), and (c) and staging under (b) since F3 (§12).
   trash realm files through the mount, and delete for good inside `/Trash`. The defences carry over: conflict
   copies instead of overwrites of another version, temp files never uploaded, deletes become moves.
 
-Residual while on: **Medium** for (a) and (c), **Low** for (b); none while off. No asset (A1 to A4, A9), relay
+- **(d) The extension's socket (F4).** Nautilus is not a launcher under `/opt/tenshu`, so the §5.6 extension cannot
+  pass the peer gate. It talks to a socket of its own, `drive-mount.sock` beside Control's others (mode `0600`, and a
+  peer whose `SO_PEERCRED` uid is not this user's is closed with nothing written). Any same-user process can speak it.
+  It answers **words, never bytes or names**: a residency word per path, the outcome of a keep, free or open, and
+  whether Drive is running; it takes only paths under the mount. What a caller can do with it is less than (a) and
+  (c) already allow: learn which files are local (it can list and read them anyway), have Control download a kept
+  folder whole (reading it does as much), drop cached copies (they are fetched again), or have Drive open a realm
+  file's preview, the one new effect, a steer of the user's screen bounded as T-C-22's.
+
+Residual while on: **Medium** for (a) and (c), **Low** for (b) and (d); none while off. No asset (A1 to A4, A9), relay
 surface or sync-protocol change; every byte comes through the same file-service path as every other read (House
 Rule #1).
 
@@ -413,8 +432,9 @@ Rule #1).
 - **Q3.** Cache budget: a fixed default (e.g. 10 GiB), a share of free space, or none (Windows: none, the user
   frees by hand). **Decided in F1:** 5 GiB, or a quarter of the free space where that is less, never under 64 MiB.
 - **Q4.** Whether shared realms (folder sharing, `drive-shared-realm-file-model.md`) appear under the mount, as
-  placements, or only the default file system's realm, as Windows shows. Windows' answer (only the default realm)
-  is the recommended start.
+  placements, or only the default file system's realm, as Windows shows. **Decided 2026-12-07:** as the member's
+  placements, read-only, after Drive's own Files view draws them; the design for every surface is
+  [`drive-shared-placements.md`](drive-shared-placements.md), and the mount is its phase PL2 (F6 here).
 - **Q5.** KDE. The mount works in Dolphin from F1; emblems there are a KIO overlay plugin, a separate phase not
   listed above.
 
@@ -733,3 +753,120 @@ Measured 2026-12-06 on the same VM (Ubuntu 24.04, libfuse 3.14, GLib 2.80, Libre
 
 - **Pinning** (keep on this device, by Drive's UI and `user.tenshu.pinned=1`): left for a later phase. The cache's LRU
   is the only residency today.
+
+---
+
+## 13. F4 as built
+
+The Nautilus extension (§5.6), and the pinning F3 left (§12.5) behind its *Keep on this device*.
+
+### 13.1 What was built
+
+- **A socket of its own** (`LinuxDriveExtensionSocket`): `drive-mount.sock` in Control's IPC directory, mode `0600`,
+  open while the mount is. A peer whose `SO_PEERCRED` uid is not this user's, or whose credentials cannot be read, is
+  closed with nothing written. It is not `bridge.sock` and runs no peer gate: Nautilus could not pass one (§5.6). A
+  request is NUL-ended fields and one more NUL; six verbs, `hello` (the mount point), `status`, `keep`, `free` (up to
+  1000 paths each), `drive` (is Drive connected to Control) and `open` (one path). Every answer is a word per path;
+  no bytes, no names, and a path outside the mount is answered `outside` (threat model T-C-21, Linux (d)).
+- **Residency words**, from the mount (`LinuxDriveMount.statusOf`): `online` (no byte here), `local` (every byte in
+  the cache), `keeping` (kept, not all here yet), `kept`, `syncing` (a write not in the realm yet), `none` (a folder
+  not kept, which shows no emblem).
+- **Pinning** (`LinuxDrivePins`): kept paths, a folder covering what is under it, held in staging as a sealed record
+  (`pins`, the staging key and its own associated data, so a same-user edit fails and keeps nothing). Pins follow
+  renames and are dropped by deletes made through the mount, and are deleted with the cache when the switch goes off.
+  The cache never evicts a kept file's chunks (`LinuxDriveCache.keep`), and a downloader in the mount fetches every
+  kept file whole: on keep and on every refresh while anything is kept. A file that fails waits 30 s, doubling to
+  30 min; a file written here and not uploaded yet fails until its upload gives it new content, which is tried at once.
+  A file freed mid-download stops there. *Free up space* drops the cached copies under a path,
+  unpins it, and is refused for a path kept by a folder above it (`kept-by-folder`), which would be fetched straight
+  back; a file open through the mount keeps its copy.
+- **The extension** (`packaging/linux/control/nautilus/tenshu-drive.py`, `nautilus-python` 4): emblems (a cloud for
+  online, an outlined check for local, a filled one for kept, the stock `emblem-synchronizing` while keeping or
+  syncing, re-asked every 2 s until settled); *Keep on This Device*, *Free Up Space* and *Open in Tenshu Drive* in the
+  context menu, each shown only where it would do something. The `.deb` installs it with three emblems in hicolor
+  and `Recommends: python3-nautilus` (Ubuntu does not install that by default).
+- **Open in Tenshu Drive**: the extension starts Drive from its `.desktop` file when `drive` answers `not-running`
+  (from the click, so the desktop lets it come to the front), then asks `open`. Control waits up to 20 s for Drive to
+  connect and pushes it an `OpenTargetRequest` for the file's `DataId`, the cross-app open's own message
+  (`control-cross-app-open.md`); Drive shows the preview and raises its window.
+- ⚠⚠ **A fix outside Linux**: `coreCommonModule`'s interactor provider replaced the push handler a desktop app wired
+  with `wireClientPushDispatch` by one that passes stream elements only, so every desktop app dropped every
+  cross-app open pushed to it, on macOS and Windows too. It now sets its handler only where none is wired
+  (`ClientPushDispatchSurvivesCoreModuleTest`).
+
+### 13.2 The gate
+
+- **Emblems** in Nautilus 46 (Ubuntu 24.04 arm64): online, local and kept files each showed theirs; a fresh file
+  written into a kept folder went from syncing to kept in 2 s.
+- **The menu**: *Keep on This Device* on an online file downloaded it and its emblem turned kept; on a folder, the
+  folder's files downloaded in about 1 s. *Free Up Space* turned them online again. Pins survived a Control restart.
+  Refusals over the socket: `kept-by-folder`, `outside`, an unknown verb.
+- **Open in Tenshu Drive** on a file whose Drive was running brought Drive to the front on that file's preview.
+- **An unattested peer gets no bytes**: `LinuxDriveExtensionSocketTest` connects a real socket whose peer check says
+  another user, and reads zero bytes before it is closed; the verb table answers one word per path and never a name.
+  On the VM, another OS user was refused at `connect` (`EACCES`, the file's mode), and with the file opened up to
+  `0666` by hand was closed with 0 bytes, logged as a peer that is not this user's.
+
+### 13.3 Pinning, in the cache
+
+Kept bytes are **not** counted against the cache budget (§8 Q3): keeping a folder larger than the budget downloads
+all of it, as on Windows, where kept is the user's own call. The budget evicts only what is not kept.
+
+### 13.4 Not verified in F4
+
+- ~~The packaged `.deb`~~ and ~~the attested Drive receiving the open~~: both run in F5 (§14).
+- **Many files at once**: each emblem is one round trip on Nautilus' thread; a folder of thousands was not timed.
+- **Dolphin** (§8 Q5): no emblems or menu; the mount itself works there.
+- **Busy peers**: the socket serves eight connections, with no idle timeout; a same-user process holding all eight
+  leaves Nautilus without emblems until it lets go. Nothing it gets beyond that.
+
+### 13.5 Not built
+
+- The **xattr** (`user.tenshu.pinned`) and a **Drive UI** item for keeping: the socket is the one route.
+- **Pins follow renames made through this mount only**; a file moved on another device loses its pin here. A file
+  just written here reads `online` once uploaded, as the bytes written are not in the cache.
+- ⚠ **A file kept by itself loses its pin to saves that delete it first**: vim's default renames the original to a
+  backup (the pin follows the backup), and a save that unlinks then creates drops it with the delete. GLib's
+  temp-then-rename (gedit, Nautilus) keeps it, and a file kept by a folder above it is unaffected.
+
+---
+
+## 14. F5: the packaged run
+
+F1 to F4 were verified with Control and Drive run from Gradle, which hides what packaging changes (a jlinked
+runtime, the image's native libraries, `/opt/tenshu` as the peer gate's identity, files the package installs). F5
+builds the suite's `.deb`s from master plus §14.1's fix with `scripts/linux-package.sh`, installs them under `/opt/tenshu` as a user
+would, and runs every earlier gate against the installed apps. Ubuntu 24.04 arm64, Nautilus 46, libfuse 3.14, the
+suite at 1.0.6, on the F-series test realm against the local stack.
+
+### 14.1 Found and fixed
+
+- ⚠ **Control's package did not depend on libfuse or `fusermount3`.** The mount loads `libfuse3.so.3` (or `.so.4`) at
+  run time through FFM, so the packaging's `ldd` pass never sees it, and §4.2's `Depends` was never written. The VM
+  passed only because Ubuntu's desktop has `fuse3` already (`gvfs-fuse` pulls it). `tenshu-control` now declares
+  `fuse3, libfuse3-3 | libfuse3-4`.
+
+### 14.2 The gate, on the installed suite
+
+- **Peer gate**: the installed Drive connected and was attested by its install path (`peer attested: drive`), so the
+  open below needed no harness patch. Control's socket came up at mode `0600` beside `bridge.sock`.
+- **F1**: the realm mounted (368 rows) under the installed Control and its jlinked runtime; a 60 MB file read whole,
+  twice, with one hash. `kill -9` of Control: the dead mount answered nothing, and the next start cleared it and
+  mounted again.
+- **F2**: five photos' thumbnails deleted (20 entries over the four sizes), and the folder listed after a restart:
+  all 20 written again from the stored stills, so the image's own Skia renders them.
+- **F3**: `mkdir`, a create, `gio save`, `cp`, `mv`, and an `rm` of a file never uploaded; the saved and moved files
+  uploaded, the removed one was dropped and never uploaded.
+- **F4**: the package's extension (`/usr/share/nautilus-python/extensions`) and emblems (hicolor) drew the cloud on
+  online files; its menu offered *Keep on This Device* and *Open in Tenshu Drive* (not *Free Up Space*, which has
+  nothing to free there); keep and free of a folder over the socket worked; *Open in Tenshu Drive* from the menu
+  brought the installed Drive to the front on the file's preview. `app.tenshu.drive.desktop`, which the extension
+  starts Drive from, resolves to `/opt/tenshu/drive/bin/TenshuDrive`.
+
+### 14.3 Not verified in F5
+
+- **A fresh install**: `python3-nautilus` and `fuse3` were already on the VM, so neither `Recommends` nor the new
+  `Depends` was seen pulling a package in. The fields are in the built package (`dpkg-deb -f`).
+- **Starting Drive from the menu**: the run used a test data root, which a Drive started from its `.desktop` file
+  does not get, so the launch path was checked only as far as the file resolving.
+- Still open from §10.6: x86-64 and libfuse 3.17.

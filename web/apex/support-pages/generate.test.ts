@@ -29,7 +29,6 @@ import { loadSupportChrome } from './loadChrome.ts'
 import { IMPRINT } from './imprint.ts'
 import { PRIVACY, PRIVACY_POLICY_DATE } from './privacy.ts'
 import { TERMS, TERMS_DATE } from './terms.ts'
-import { ROADMAP, ROADMAP_DATE } from './roadmap.ts'
 import { PRICING, START_HREF, planStorage } from './pricing.ts'
 import { APP_PAGES } from './appPages.ts'
 import { MICROSOFT_STORE, PLATFORMS as APP_PLATFORMS, PLATFORM_COPY, everyDeviceLine, platformOffer, type Releases } from './platforms.ts'
@@ -420,52 +419,8 @@ describe('support pages', () => {
     }
   })
 
-  // The public roadmap (roadmap.ts): a text page like the legal ones, with "Roadmap" current in
-  // the header. ⚠ It is a public promise surface: no dates, no "open source", no link into the
-  // private repository, and a translation drops no item.
-  it('builds the roadmap in every language, in the site chrome with Roadmap current, dated, in three stages', () => {
-    for (const lang of ['en', 'de', 'fr']) {
-      const file = site.files.find((f) => f.file === `roadmap/${lang}/index.html`)
-      expect(file, lang).toBeDefined()
-      const html = file!.content
-      expect(html).toContain(`<html lang="${lang}">`)
-      expect(html).toContain(`<title>${ROADMAP[lang]!.title} — Tenshu</title>`)
-      expect(html).toMatch(/<meta name="description" content="[^"]{40,}">/)
-      const shared = chrome({ lang, url: `/roadmap/${lang}`, supportHref: `/apps/support/${lang}`, languages: [], current: 'roadmap' })
-      expect(html, lang).toContain(shared.header)
-      expect(shared.header).toMatch(/<a href="\/roadmap" aria-current="page"/)
-      expect(html, lang).toContain(`<link rel="canonical" href="https://tenshu.app/roadmap/${lang}">`)
-      for (const l of ['en', 'de', 'fr']) {
-        expect(html, lang).toContain(`<link rel="alternate" hreflang="${l}" href="https://tenshu.app/roadmap/${l}">`)
-        expect(html, lang).toMatch(new RegExp(`<a [^>]*hreflang="${l}"[^>]*href="/roadmap/${l}"`, 'i'))
-      }
-      expect(html, lang).toContain('<link rel="alternate" hreflang="x-default" href="https://tenshu.app/roadmap">')
-      expect(html, lang).toContain(`<time datetime="${ROADMAP_DATE}">`)
-      // The three stages in order, and no table of contents for them.
-      expect([...html.matchAll(/<section id="([a-z]+)"/g)].map((m) => m[1]), lang).toEqual(['testing', 'next', 'later'])
-      expect(html, lang).not.toContain('<nav class="toc"')
-      // Only the theme and language scripts: the page reads the same with JavaScript off.
-      expect([...html.matchAll(/<script>/g)], lang).toHaveLength(3)
-      const article = html.slice(html.indexOf('<article'), html.indexOf('</article>'))
-      expect(article, lang).not.toMatch(/open.source|quelloffen|code source ouvert/i)
-      expect(article, lang).not.toContain('github.com')
-      // No dates in the items: the one date is the "last updated" <time>.
-      expect(article.replace(/<time [^>]*>[^<]*<\/time>/, ''), lang).not.toMatch(/\b20\d\d\b/)
-      expect(article, lang).toContain('mailto:hello@tenshu.app')
-    }
-    const neutral = site.files.find((f) => f.file === 'roadmap/index.html')!.content
-    expect(neutral).not.toContain('location.replace')
-    for (const l of ['en', 'de', 'fr']) expect(neutral, l).toContain(`<a href="/roadmap/${l}" hreflang="${l}" lang="${l}">`)
-  })
-
-  it('a roadmap translation keeps every stage, area and item; the translations are unreviewed', () => {
-    const shape = (lang: string) => ROADMAP[lang]!.stages.map((s) => [s.id, s.areas.map((a) => a.items.length)])
-    for (const lang of ['de', 'fr']) expect(shape(lang), lang).toEqual(shape('en'))
-    expect(Object.fromEntries(Object.entries(ROADMAP).map(([lang, p]) => [lang, p.reviewed]))).toEqual({ en: true, de: false, fr: false })
-  })
-
   // The public pricing page (pricing.ts): the one page that names a price. Its plans come from
-  // plans.ts, its answers from the Terms sections it links, and it carries the roadmap's rules:
+  // plans.ts, its answers from the Terms sections it links, and it is a public promise surface:
   // no "open source" while the repository is private, no link into it, no em dash.
   it('builds the pricing page in every language, in the site chrome with Pricing current, one card per plan', () => {
     for (const lang of ['en', 'de', 'fr']) {
@@ -760,7 +715,7 @@ describe('support pages', () => {
     expect(run('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)')).toBe('web')
   })
 
-  it('the availability table: iOS and unpublished Windows link nowhere, the web is limited and says how', () => {
+  it('the availability table: iOS and an unpublished Windows listing link nowhere, the web is limited and says how', () => {
     for (const set of APP_PAGES) {
       expect(platformOffer(set.app, 'ios', RELEASES), set.app).toMatchObject({ status: 'soon', href: null })
       expect(platformOffer(set.app, 'web', RELEASES).status, set.app).toBe('limited')
@@ -773,7 +728,7 @@ describe('support pages', () => {
         expect(line, `${set.app} ${lang}`).toContain('Windows')
       }
     }
-    expect(everyDeviceLine('drive', 'en', RELEASES)).toBe('On Mac, Android, Linux, and the web today. iPhone, iPad, and Windows coming soon.')
+    expect(everyDeviceLine('drive', 'en', RELEASES)).toBe('On Mac, Android, Windows, Linux, and the web today. iPhone and iPad coming soon.')
   })
 
   it('Linux follows the release manifest: its download page when the package is out, nowhere before', () => {
@@ -784,7 +739,7 @@ describe('support pages', () => {
       expect(platformOffer(set.app, 'linux', { linux: null }), set.app).toMatchObject({ status: 'soon', href: null })
     }
     expect(RELEASES.linux, 'the committed manifest').not.toBeNull()
-    expect(everyDeviceLine('drive', 'en', { linux: null })).toBe('On Mac, Android, and the web today. iPhone, iPad, Windows, and Linux coming soon.')
+    expect(everyDeviceLine('drive', 'en', { linux: null })).toBe('On Mac, Android, Windows, and the web today. iPhone, iPad, and Linux coming soon.')
     // apt brings Control with any app, so the Linux panel does not send the reader to install it first.
     const html = site.files.find((f) => f.file === 'apps/drive/en/linux/index.html')!.content
     const panel = html.slice(html.indexOf('data-platform-panel="linux"'), html.indexOf('</div>', html.indexOf('data-platform-panel="linux"')))

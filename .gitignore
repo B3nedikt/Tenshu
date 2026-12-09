@@ -71,4 +71,4 @@ web/.apps-dist/
 
 # F-Droid listings: generated, and committed on the `fdroid-release` branch only
 # (scripts/fdroid-release-branch.sh adds them by force).
-/*/src/main/play/
+/apps/*/*/src/main/play/

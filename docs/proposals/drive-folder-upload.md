@@ -101,7 +101,7 @@ The FAB offers "Upload folder". On Android it fires `OpenDocumentTree` and
 calls `filesRepository.uploadFolder(treeUri, path)` directly
 (`drive/.../MainActivity.kt:44-53`); the repository throws. On Desktop the
 folder picker resolves a path and `println`s "Not implemented yet"
-(`drive-desktop/.../Main.kt:78-91`). The feature is half-wired and dead at
+(`apps/drive/drive-desktop/.../Main.kt:78-91`). The feature is half-wired and dead at
 the repository.
 
 The naive mental model — "pass the folder URI to the proxy, let it walk and
@@ -120,7 +120,7 @@ Single-file upload works because the Drive process holds the SAF grant and
 spends it once, at open time:
 
 ```kotlin
-// core-common/src/androidMain/.../transport/BinderTaskTransport.kt:87
+// platform/core-common/src/androidMain/.../transport/BinderTaskTransport.kt:87
 override fun sendFile(uri: String) {
     val parsedUri = uri.toUri()
     context.contentResolver.openFileDescriptor(parsedUri, "r")?.use {
@@ -350,7 +350,7 @@ The ambient bar + dialog render in `ui/App.kt` over the existing
 - `drive/.../MainActivity.kt`: `openDocumentTreeLauncher.onResult` calls
   `addFileActionsViewModel.uploadFolder(uri.toString(), path)` instead of
   `filesRepository.uploadFolder(...)`.
-- `drive-desktop/.../Main.kt`: `onUploadFolder` replaces the `println` with
+- `apps/drive/drive-desktop/.../Main.kt`: `onUploadFolder` replaces the `println` with
   `scope.launch { addFileActionsViewModel.uploadFolder(fullPath, parentPath) }`,
   mirroring its own `onUploadFile`.
 
@@ -389,7 +389,7 @@ here; Phase 3 lands under that proposal's umbrella.
 `drive-shared/.../ui/common/addfileactions/AddFileActionsViewModel.kt`,
 `drive-shared/.../ui/App.kt`,
 `drive/.../android/MainActivity.kt`,
-`drive-desktop/.../Main.kt`.
+`apps/drive/drive-desktop/.../Main.kt`.
 **Files added:** `drive-shared/.../data/FolderUpload.kt` (the data types).
 **Tests added:** `AddFileActionsViewModelFolderUploadTest` (fake
 `FilesRepository`: progress sequence; Skip leaves a file out; Keep-both

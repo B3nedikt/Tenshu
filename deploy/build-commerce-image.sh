@@ -86,7 +86,7 @@ fi
 echo "==> Building the fat jar natively (arch-independent bytecode)…"
 ./gradlew --console=plain :commerce-service:buildFatJar
 
-JAR="commerce-service/build/libs/commerce-service-all.jar"
+JAR="servers/commerce-service/build/libs/commerce-service-all.jar"
 [[ -f "$JAR" ]] || { echo "expected $JAR to exist after buildFatJar" >&2; exit 1; }
 echo "    $(du -h "$JAR" | cut -f1)  $JAR"
 
@@ -94,7 +94,7 @@ echo "==> Assembling $PLATFORM image (COPY + metadata only — no emulation)…"
 docker buildx build \
   --platform "$PLATFORM" \
   --target prebuilt \
-  --file commerce-service/Dockerfile \
+  --file servers/commerce-service/Dockerfile \
   --tag "$IMAGE:$TAG" \
   --load \
   .
@@ -133,7 +133,7 @@ Image is on $SHIP_HOST but NOTHING is running it yet.
 
   ssh $SSH_TARGET "sed -i 's|^COMMERCE_IMAGE_TAG=.*|COMMERCE_IMAGE_TAG=$TAG|' /opt/tenshu/deploy.env \\
     && cd /opt/tenshu/repo \\
-    && docker compose -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml \\
+    && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml \\
          --env-file /opt/tenshu/deploy.env up -d --force-recreate commerce"
 
 Then mirror the tag into deploy/scaleway-commerce/terraform.tfvars (commerce_image_tag) — commerce

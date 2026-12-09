@@ -210,13 +210,13 @@ begin until it lands. D2/D3/D4 (§4) gate specific phases as noted.
     risk.** The public API (`seed`, `height`) is the seam — the deterministic layout is stable
     per `seed` (unit-tested via the internal `Lcg`), the contract the live map inherits.
   - **Ph7b — live MapLibre (shipped).** `MapSnippet` is a single-pin snippet over the shared
-    basemap engine. **That engine was extracted into [`:ui-map`](../../ui-map/ui-map-agent.md)**
+    basemap engine. **That engine was extracted into [`:ui-map`](../../ui/ui-map/ui-map-agent.md)**
     (`OfflineBasemap` + `BasemapChrome`) so Timeline/Photos reuse it — `MapSnippet` is now just
     `OfflineBasemap(seed) { BasemapChrome() }`. Inside `:ui-map`, `OfflineBasemap` is a platform
     **`expect`/`actual`**: **Android** renders a **live MapLibre Native
     basemap** (`org.maplibre.compose:maplibre-compose:0.13.0` → maplibre-android-sdk 13.0.2)
     over a **bundled offline PMTiles region** (a small Firenze extract, Protomaps v4 schema,
-    ODbL — `ui-map/src/androidMain/assets/tenshu_basemap.pmtiles`, ~1.3 MB, clipped to the
+    ODbL — `ui/ui-map/src/androidMain/assets/tenshu_basemap.pmtiles`, ~1.3 MB, clipped to the
     z12–14 zoom band the fixed-zoom snippet actually needs via `pmtiles extract`). **Desktop**
     keeps the Ph7a schematic `actual` — the lib's desktop target is ~15% complete (offline
     sources unsupported), so a live map there would be blank or would breach House Rule #1;

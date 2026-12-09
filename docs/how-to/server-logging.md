@@ -128,11 +128,11 @@ any path segment of 20 or more id characters (`[A-Za-z0-9_%-]`) with `{id}`. It 
 
 | Caddyfile | Logged as |
 |---|---|
-| `sync-relay-server/Caddyfile` | `/share/{shareId}` (and `/share/{shareId}/chunk/<n>`), `/sync/grant/{address}`, `/sync/epc/{sessionId}` (and `/sync/epc/{sessionId}/<direction>`), `/sync/content/{ref}`, `/sync/invite/{inviteId}` |
+| `servers/sync-relay-server/Caddyfile` | `/share/{shareId}` (and `/share/{shareId}/chunk/<n>`), `/sync/grant/{address}`, `/sync/epc/{sessionId}` (and `/sync/epc/{sessionId}/<direction>`), `/sync/content/{ref}`, `/sync/invite/{inviteId}` |
 | `web/apex/Caddyfile` | `/s/{shareId}` (the Mode-A share viewer), `/control/data/devices/{deviceId}` |
 | `deploy/scaleway-dev/stack/Caddyfile` | Both sets: one snippet serves every site on the dev box |
 
-The relay list is every route with a `{param}` path segment in `sync-relay-server/.../routing/*.kt`.
+The relay list is every route with a `{param}` path segment in `servers/sync-relay-server/.../routing/*.kt`.
 A chunk index and an EPC direction (`up`/`down`) stay as they are, because neither is a capability.
 
 - **The backstop** is what catches the spellings an anchored `^/share/` rule cannot see but Ktor
@@ -159,7 +159,7 @@ A chunk index and an EPC direction (`up`/`down`) stay as they are, because neith
   regex engine, not with Caddy.)
 
 **Deploying a filter change.** ⚠ The relay's Caddyfile is **bind-mounted** into the `caddy`
-container (`sync-relay-server/docker-compose.yml`). `deploy/redeploy.sh` does `git pull`, which
+container (`servers/sync-relay-server/docker-compose.yml`). `deploy/redeploy.sh` does `git pull`, which
 updates the file on disk, but then pulls only the relay image, and its `up -d` leaves an unchanged
 `caddy` container alone — so the running Caddy keeps the **old** filter. Apply it on the box with
 `$COMPOSE exec caddy caddy reload --config /etc/caddy/Caddyfile` (or `$COMPOSE up -d

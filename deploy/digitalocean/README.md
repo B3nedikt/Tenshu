@@ -35,5 +35,5 @@ Full walkthrough, the prebuilt-image alternative, and the DDoS/abuse notes:
 | `outputs.tf` | Public IP + relay URL. |
 
 The relay run definition (compose + Caddy) lives next to the module it serves:
-[`sync-relay-server/docker-compose.yml`](../../sync-relay-server/docker-compose.yml).
+[`servers/sync-relay-server/docker-compose.yml`](../../servers/sync-relay-server/docker-compose.yml).
 House Rule #1 is intact throughout - the relay stores ciphertext only.

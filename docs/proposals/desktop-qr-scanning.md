@@ -15,7 +15,7 @@ result" — and scoped for productionisation into `:ui-core` in §13.**
 Control's pairing wizard offers "Scan a QR code", but on desktop the `QrScanner`
 actual is a placeholder: *"Camera scanner not available on Desktop."* Users fall
 back to manual code entry. Android (CameraX + ZXing; ML Kit until 2026-10) and iOS (AVFoundation,
-`control-ios/Sources/QRKit.swift`) both have real scanners; desktop has none.
+`ios/control-ios/Sources/QRKit.swift`) both have real scanners; desktop has none.
 
 ## 2. Why it's stubbed, and what's reachable
 

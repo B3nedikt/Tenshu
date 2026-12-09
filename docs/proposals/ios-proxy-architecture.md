@@ -115,7 +115,7 @@ anyway). See [[project_ios_appgroup_fallback_free_signing]].
 **Background: push-wake was never built.** §3/O4 cite "relay wakes the proxy via push /
 `BGTaskScheduler`." As-built there is **no push/APNS code** anywhere; the background story is
 `BGAppRefreshTask` where **the first-party app itself is the syncer** over the shared replica
-(`drive-ios/.../BackgroundSync.swift`, `fit-ios/.../FitBackgroundRefresh.swift`), plus P3b
+(`ios/drive-ios/.../BackgroundSync.swift`, `ios/fit-ios/.../FitBackgroundRefresh.swift`), plus P3b
 background `URLSession` for bulk upload (O3 Option B — shipped, no longer "deferred"). Silent-push
 wake remains a legitimate *future* option (it would let a backgrounded first-party app be woken for
 timely sync), just an **unbuilt** one — do not cite it as the shipped mechanism.
@@ -397,7 +397,7 @@ ledger.
 
 ### 9.3 iOS app code-sharing boundary — share the SDK + view models + repos; UI is SwiftUI (2026-06-19)
 
-The 6a smoke harness (`drive-ios/`) reuses only the umbrella SDK. The real Drive iOS client needs a
+The 6a smoke harness (`ios/drive-ios/`) reuses only the umbrella SDK. The real Drive iOS client needs a
 decision one layer up: where the shared/native line falls between the exported `TenshuSdk.xcframework`
 and the on-screen UI. Decided after auditing what `:drive-shared` actually is today.
 
@@ -984,7 +984,7 @@ there (Compose-free `ViewModel` + `StateFlow`), and each carries its `*Repositor
    since Koin-Compose DI (`:{app}-shared-ui`) isn't on iOS. The live-EPC tier later calls
    `installRepository(...)` with a `{App}ProjectionRepository(client)` — no SwiftUI change (the Drive
    Tier-1/Tier-2 seam). A `{App}SurfaceTest` covers the factories on the `iosSimulatorArm64Test` gate.
-3. A `{app}-ios/` XcodeGen app (copy `control-ios/`; mock-only ⇒ no Keychain/camera/entitlements) +
+3. A `{app}-ios/` XcodeGen app (copy `ios/control-ios/`; mock-only ⇒ no Keychain/camera/entitlements) +
    a `generate{App}IosProject` Gradle task + a `.githooks` entry.
 4. Native SwiftUI screens binding VMs via `@StateObject` + SKIE `AsyncSequence`; sealed UI states via
    `onEnum(of:)`. No paging (these lists are plain `StateFlow<List<…>>`, so no `TenshuPagingPresenter`).
@@ -1064,9 +1064,9 @@ touching the relay or adding a `suspend`.
 
 - iOS K/N targets (`iosX64`, `iosArm64`, `iosSimulatorArm64`) are **declared** in shared modules
   (`:core`, `:core-common`, and the service `-common`/`-client` modules) and `src/iosMain` source
-  sets exist (e.g. `core-common/src/iosMain`). But **no `.framework`/`XCFramework` is produced** —
+  sets exist (e.g. `platform/core-common/src/iosMain`). But **no `.framework`/`XCFramework` is produced** —
   the build files say so explicitly: *"When an iOS app appears, expose a proper XCFramework"*
-  (`core/build.gradle.kts`).
+  (`platform/core/build.gradle.kts`).
 - **No iOS CI lane.** `.github/workflows/` has `android.yml`, `relay-image.yml`, `web.yml` only.
   So the declared targets compile-rot invisibly — this *is* the declared-targets hazard called out in
   `docs/tech-debt.md` ("declared-but-unbuilt platform rots invisibly").
@@ -1083,7 +1083,7 @@ CI work — no product code, low blast radius, high de-risking value.
    (or `:shared-ios`) module that depends on + exports the client-facing shared surface an iOS
    app needs (`:core-client` and the service `-client`/`-common` modules). Configure
    `XCFramework`/`binaries.framework` there. **Do not** add per-module frameworks — the
-   `core/build.gradle.kts` comment records that each module declaring its own `shared` framework
+   `platform/core/build.gradle.kts` comment records that each module declaring its own `shared` framework
    was "pure build-time cost"; one umbrella is the decided shape.
 2. **Add an iOS CI lane** `.github/workflows/ios.yml` on a `macos-*` runner that runs the iOS
    compile + test + `assembleXCFramework` tasks, and make it a required check. This is the
@@ -1497,7 +1497,7 @@ headless session). Decisions recorded per the "decisions land in docs" house rul
   which is fragile on a bleeding-edge Kotlin (2.3.21). A cinterop klib *we* generate depends only
   on the C library's headers + symbols (compiler-version-independent), so it is the robust choice.
   The throwing `CryptoBackendsModule.ios.kt` stubs are replaced by `Libsodium{Ed25519,X25519,Aead,
-  Kdf}Backend` (`core-common/src/iosMain`).
+  Kdf}Backend` (`platform/core-common/src/iosMain`).
 - **All four backends are byte-for-byte interoperable with the JVM (BouncyCastle) and JS (@noble)
   backends** — load-bearing because an iOS client and a desktop/Android proxy share the EPC and
   synced wire formats. Ed25519 (`crypto_sign_ed25519_*`, RFC 8032 detached), X25519
@@ -1536,7 +1536,7 @@ headless session). Decisions recorded per the "decisions land in docs" house rul
   `scripts/build-libsodium-apple.sh` cross-compiles a static `libsodium.a` + headers per
   Kotlin/Native Apple target (`iosSimulatorArm64` / `iosX64` / `iosArm64`) from the checksummed
   `libsodium-1.0.20.tar.gz` (sha256 `ebb65ef6…`), into the module build dir (gitignored — no binary
-  blobs in git). `core-common/build.gradle.kts` registers a `buildLibsodium<Target>` task that the
+  blobs in git). `platform/core-common/build.gradle.kts` registers a `buildLibsodium<Target>` task that the
   matching `cinteropLibsodium<Target>` depends on, with per-target `includeDirs` + `-libraryPath`.
   Reproducible on any macOS host with Xcode + `make` (no autotools — the release tarball ships
   `configure`). First cinterop establishes the repo's first cinterop precedent.
@@ -1568,11 +1568,11 @@ runs inside a *real app binary*, not just on the `iosSimulatorArm64Test` gate. D
 - **The iOS app is an Xcode project, not a Gradle module.** It is a pure consumer of
   `:tenshu-sdk-ios`; the KMP shared code is the only Gradle side. (The handover's "iOS app target in
   `settings.gradle.kts`" expectation does not apply to a pure-consumer Xcode app — `settings.gradle.kts`
-  is unchanged.) It lives in `drive-ios/` (SwiftUI, `@main DriveIosApp` + `CryptoSmoke` bridge/UI).
-- **Project generation = XcodeGen.** `drive-ios/project.yml` is the committed single source of truth;
+  is unchanged.) It lives in `ios/drive-ios/` (SwiftUI, `@main DriveIosApp` + `CryptoSmoke` bridge/UI).
+- **Project generation = XcodeGen.** `ios/drive-ios/project.yml` is the committed single source of truth;
   `DriveIos.xcodeproj` + `Info.plist` are generated and **gitignored**, mirroring the repo's
   "build from source, don't commit generated artifacts" convention (libsodium, the JS SDK bundle).
-  Regenerate with `(cd drive-ios && xcodegen generate)`. A pre-build script phase runs
+  Regenerate with `(cd ios/drive-ios && xcodegen generate)`. A pre-build script phase runs
   `:tenshu-sdk-ios:assembleTenshuSdkDebugXCFramework` so the linked static framework stays fresh.
 - **The smoke harness `CryptoSmoke` lives in the umbrella's `iosMain`** (`org.tenshu.sdk.ios`), not
   in `:core-common` — it is iOS-app foundation code, kept out of the shared crypto module. It
@@ -1843,7 +1843,7 @@ house rule:
 
 - **One umbrella, `:tenshu-sdk-ios`** (mirrors `:tenshu-sdk-js`), producing
   `TenshuSdk.xcframework` via `XCFramework("TenshuSdk")`. No per-module frameworks (the
-  `core/build.gradle.kts` comment's decided shape).
+  `platform/core/build.gradle.kts` comment's decided shape).
 - **What the umbrella exports = the client-facing shared surface**, and *only* that:
   `:core` + `:core-common` + `:core-client`, plus every service `-common` and `-client` module
   that declares iOS targets (identity / file / notification / ingest / preference / contact /

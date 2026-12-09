@@ -27,7 +27,7 @@ changes accompany it (the maintainer chose "design + pause").
 
 Every realm-coupled decision in the client reads from a single-valued `SyncManager`. Evidence:
 
-- **`sync-service-proxy/.../SyncManagerImpl.kt`** holds one `currentOwnerId`, one `derivedKeys`,
+- **`services/sync/sync-service-proxy/.../SyncManagerImpl.kt`** holds one `currentOwnerId`, one `derivedKeys`,
   one `currentMasterKeyPair`, one `hlcManager`, one `lastSyncTimestamp` (persisted under a single
   key). `initialize` / `initializeWithKeys` **overwrite** these — they are not a map.
 - **`SyncObserver`** (`generateSyncBlock`, `emitFileContent`) reads `syncManager.currentOwnerId` +
@@ -43,7 +43,7 @@ Every realm-coupled decision in the client reads from a single-valued `SyncManag
   `RestContentBlobStore` / `RestShareRelayClient` are each a single per-owner client. **All realm
   scoping is derived live from `syncManager.currentOwnerId` at request time** — which is the lever
   SR-M uses.
-- **`core-common/.../db/{DatabaseImpl,ObjectStore}.kt`** is one store keyed by `dataIdHash: Long`.
+- **`platform/core-common/.../db/{DatabaseImpl,ObjectStore}.kt`** is one store keyed by `dataIdHash: Long`.
   `DataId.getDataIdHash()` is `hash(type + key)` with **no realm component** — a `File` at path `/x`
   hashes identically in any realm.
 
@@ -276,8 +276,8 @@ SR-3b.4 (option B confirmed) splits into three sub-slices:
   failed, the realm was never created, and the host's shared-stream `pushBlock` was rejected. The stub
   crypto's curve-agnostic sign/verify hid it through every in-process test. **Fixed:** the bootstrapper
   now uses `generateDeviceSigningKeyPair()` for the realm master. Production Control `PlatformProxyModule`
-  DI (the `sharedRealmRelayFactory` + the op) is the only remaining piece, gated on the Track-C "create
-  shared folder" UI consumer (Android-unverifiable, no UI yet).
+  now wires `CreateSharedRealm` and the shared-realm registry, and Drive's share-folder flow
+  (`FilesRepository.shareFolder`) is the UI consumer.
 
 ### 3.2 SR-3c — shared-folder file model (design; maintainer-reviewed 2026-06-01)
 

@@ -176,7 +176,7 @@ resource "scaleway_instance_server" "dev" {
     # clone is the only source of the relay's and commerce's service definitions.
     precondition {
       condition     = var.git_repo_url != ""
-      error_message = "git_repo_url is empty. The box clones the repo even when pulling prebuilt images, because sync-relay-server/docker-compose.yml, commerce-service/docker-compose.yml and deploy/scaleway-dev/stack/ live there — an empty URL fails as `fatal: repository '' does not exist`."
+      error_message = "git_repo_url is empty. The box clones the repo even when pulling prebuilt images, because servers/sync-relay-server/docker-compose.yml, servers/commerce-service/docker-compose.yml and deploy/scaleway-dev/stack/ live there — an empty URL fails as `fatal: repository '' does not exist`."
     }
 
     precondition {

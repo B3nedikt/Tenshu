@@ -62,7 +62,7 @@ that opens the app when clicked — without iCloud's large profile card.
 
 - **An embedded app costs a cold load.** `web-embedded-app-loading.md` §1 measured ~180 ms of
   blank surface before Drive's UI appears in its iframe — per app, per load.
-- **What the desktop tray shows** (`control-desktop/macos/TrayAgent/main.swift`, `PopoverView`):
+- **What the desktop tray shows** (`apps/control/control-desktop/macos/TrayAgent/main.swift`, `PopoverView`):
   sync state + one line of detail, *Needs action* (pending requests), *Recent* notifications,
   the app list, Pause/Resume sync, Open Control.
 

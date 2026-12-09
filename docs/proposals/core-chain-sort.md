@@ -13,9 +13,9 @@ Author: Benedikt + Claude (post-HomeScreen recent-files discussion, 2026-05-21).
 - **`Comparable` is a trait, but only for composites; values are hardcoded.**
   The decisive finding: `ValueSchema` is not a `CompositeSchema`, and
   `DataSchema.hasTrait` only inspects traits on `CompositeSchema`
-  (`core/.../schema/DataSchema.kt`), so a trait attached to `TInteger.Schema` /
+  (`platform/core/.../schema/DataSchema.kt`), so a trait attached to `TInteger.Schema` /
   `TString.Schema` / `TBoolean.Schema` would be **invisible**. The split falls
-  along that line: `Comparable` (`core/.../trait/Comparable.kt`) marks
+  along that line: `Comparable` (`platform/core/.../trait/Comparable.kt`) marks
   *composite* schemas (where `hasTrait` works); the primitive value types are
   compared by a hardcoded `when` in `SortByImplementation` (where the trait can't
   reach). This is the §6.7/§6.8 seam resolved with a concrete blocker, not a
@@ -339,7 +339,7 @@ into the chain — separate cleanup, not blocking.
 
 ## 4. Test pinning
 
-`core-common/src/commonTest/.../ChainSortPinTest.kt`. Same shape as
+`platform/core-common/src/commonTest/.../ChainSortPinTest.kt`. Same shape as
 `ChainEntityTypingPinTest`:
 
 | Chain                                                   | Return                |

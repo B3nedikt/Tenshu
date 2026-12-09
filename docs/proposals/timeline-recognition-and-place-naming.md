@@ -689,7 +689,7 @@ fragmentation"; precisely, it prevents new fragmentation **per device**.
 (I5b/I6b) and left unregistered because "the timeline app is standalone-no-sync". **That premise
 expired** — Timeline moved onto Control's proxy and its moments/places/traces land in
 Control's durable, synced store. Production registers exactly `FolderMerger` + `DailyActivityMerger`
-(`control-shared-proxy/.../PlatformProxyModule.kt`, all three platforms) plus `RealmSchemaEpochMerger`
+(`apps/control/control-shared-proxy/.../PlatformProxyModule.kt`, all three platforms) plus `RealmSchemaEpochMerger`
 (inside `initSyncService`). So every timeline type is silently on last-writer-wins today, and the
 convergence those mergers were written to provide is not happening on any device. Anything we add
 here inherits that trap unless we fix the seam, not just add a line.
@@ -1649,7 +1649,7 @@ temporal evidence ⇒ don't merge" *outside* the ambiguous bucket, it is wrong.
 
 | Need | Now provided by |
 |---|---|
-| A bounded read reachable from a proxy observer | `ExecutionContext.readOrderedWindow(reference, orderByFieldId, limit, descending, keepFields)` — `core-common/.../OrderedWindowFusion.kt` |
+| A bounded read reachable from a proxy observer | `ExecutionContext.readOrderedWindow(reference, orderByFieldId, limit, descending, keepFields)` — `platform/core-common/.../OrderedWindowFusion.kt` |
 | The pattern for a bounded moment read + place-coords join | `MomentReconciliationPass` — `timeline-service-proxy` |
 | Network-tag corroboration (the §9.5 original gate) | F4 shipped: `PlaceNetworkFingerprint` rows now sync, so "do these two places share an access point" is answerable |
 
@@ -1659,11 +1659,11 @@ needs no moment read at all. Consider doing tags *first* and time only as the fa
 
 ### 12.4 Where the code lives
 
-- `place-service/.../PlaceClustering.kt` — the pure decision. `mayMerge` becomes three-valued.
-- `place-service-proxy/.../PlaceReconciler.kt` — the store access; already reads places, merges and
+- `services/place/place-service/.../PlaceClustering.kt` — the pure decision. `mayMerge` becomes three-valued.
+- `services/place/place-service-proxy/.../PlaceReconciler.kt` — the store access; already reads places, merges and
   fingerprints, so the tag join is nearly free there.
-- `timeline-service-proxy/.../MomentReconciliationPass.kt` — copy its shape for the moment read.
-- `place-service/.../PlaceGrid.kt`, `PlaceProximity.kt` — the existing predicates, unchanged.
+- `services/timeline/timeline-service-proxy/.../MomentReconciliationPass.kt` — copy its shape for the moment read.
+- `services/place/place-service/.../PlaceGrid.kt`, `PlaceProximity.kt` — the existing predicates, unchanged.
 
 ### 12.5 Suggested shape
 

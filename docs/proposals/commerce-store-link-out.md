@@ -251,7 +251,7 @@ once its Apple half does.
 - Not covered: the Postgres store's new methods have no test against a real database, like the rest
   of that store. Ledger rows for store revenue are P7.
 - **Logs:** the RTDN secret rides in the push URL's query. Caddy's access log drops query strings
-  (`commerce-service/Caddyfile`), and commerce logs request paths only. ⚠ The box's Caddyfile
+  (`servers/commerce-service/Caddyfile`), and commerce logs request paths only. ⚠ The box's Caddyfile
   is copied by hand, like its compose file.
 
 ### 0.8 P3 as built (2026-10-23)
@@ -263,7 +263,7 @@ once its Apple half does.
   on every build, because every build sells.
 - **`StoreBilling`** (`control-shared-logic`), bound only in a Play build (`androidBillingModule`).
   ⚠⚠ **The rail decides what is compiled, not only what is bound:** `PlayStoreBilling` and its Koin
-  module live in `control-shared/src/billingPlay`, and the Stripe rail compiles
+  module live in `apps/control/control-shared/src/billingPlay`, and the Stripe rail compiles
   `src/billingStripe`'s empty module instead, without the `play-billing-ktx` dependency. So a
   non-Play APK has no `com.android.vending.BILLING` permission, no billing `<queries>` and no proxy
   activity (checked on built APKs). `scripts/android-smoke.sh` compiles the Stripe rail too, so a

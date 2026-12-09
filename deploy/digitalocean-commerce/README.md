@@ -63,7 +63,7 @@ override — is in
 | `outputs.tf` | Public IP + issuer URL + how to grab the issuer pubkey. |
 
 The issuer run definition (compose + Caddy) lives next to the module it serves:
-[`commerce-service/docker-compose.yml`](../../commerce-service/docker-compose.yml).
+[`servers/commerce-service/docker-compose.yml`](../../servers/commerce-service/docker-compose.yml).
 This module adds a `postgres:16` sidecar at deploy time (the committed compose omits
 it deliberately); point `database_url` at a managed DB to use that instead.
 

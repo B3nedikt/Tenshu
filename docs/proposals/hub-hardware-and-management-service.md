@@ -289,7 +289,7 @@ dead last. Each step de-risks one role and most need no new hardware.
 >   `restartHub(mode)`/`runBackupNow()` author command rows. Ops stay non-suspend at the
 >   interface per ADR 0012.
 > - `RestartHub(mode="proxy")` = clean shutdown + `exitProcess(10)`; systemd re-spawns
->   (`Restart=always`, documented in `hub/deploy/tenshu-hub.service`). `mode="system"`
+>   (`Restart=always`, documented in `servers/hub/deploy/tenshu-hub.service`). `mode="system"`
 >   is v1-unimplemented → `unsupported` outcome. The `ExpansionModule` relation below
 >   stays stub-level (not built) — it lands with the hardware-detection slice.
 >
@@ -796,7 +796,7 @@ with none of the below.
   binding (default unchanged 30 s) so the hub can tune cadence and its system test can use
   the production hook fast. Pairing CLI = `HubPairingCli` (`OfferPairing` → ASCII QR via
   nayuki qrcodegen → 2 s `GetOfferStatus` poll; armed/approved/denied/timeout lines;
-  re-arms on timeout/deny). Deploy: `hub/deploy/tenshu-hub.service` +
+  re-arms on timeout/deny). Deploy: `servers/hub/deploy/tenshu-hub.service` +
   `docs/how-to/hub-pi-deploy.md` (Gradle `application` distTar). Tests:
   `HubRuntimeAssemblyTest` (DI constructs, starts/stops headless, device identity durable
   across re-assembly) + `HubPairingSystemTest` (in-process relay; hub CLI as offerer, a
@@ -990,7 +990,7 @@ Zigbee radio (zigbee2mqtt sidecar, §6 posture) is that doc's HD-2.
 
 **HD-2 landed the same day** (`tenshu-hub --zigbee2mqtt`): the sidecar posture of §6 is now
 real — mosquitto + zigbee2mqtt as two more systemd units beside `tenshu-hub`
-(`hub/deploy/`, `hub-pi-deploy.md` §7), with the hub as an MQTT **client on loopback**, so
+(`servers/hub/deploy/`, `hub-pi-deploy.md` §7), with the hub as an MQTT **client on loopback**, so
 §11's no-listener decision holds unchanged and House Rule #1 is untouched (the relay never
 sees any of it). Permit-join rides the same `DeviceCommand` channel as everything else,
 which is how it inherits the journal and the 2-minute window; the RF threat-model half is

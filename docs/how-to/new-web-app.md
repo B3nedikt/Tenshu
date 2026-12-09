@@ -93,7 +93,7 @@ apex (`mapRegion.*`). Never write a style, add a tile source or point at a font 
 
    In dev it serves `/glyphs/<fontstack>/<range>.pbf`. In a build it emits the same files into
    `dist/glyphs/`, plus the font's `OFL.txt`. The source is the native glyph set
-   (`ui-map/src/androidMain/assets/glyphs`), so there is no second copy to keep in step. Import it by
+   (`ui/ui-map/src/androidMain/assets/glyphs`), so there is no second copy to keep in step. Import it by
    file path, like the app-kit preset, because Node will not strip types under `node_modules`.
    ⚠ `glyphsBase` on `<TenshuMap>` and the plugin's `base` must agree. Both default to `/glyphs`.
 3. **Calls.** Add the `MapRegionMethod` names to the app's `ProxyMethod` table **and** its registry

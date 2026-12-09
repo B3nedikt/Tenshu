@@ -86,14 +86,20 @@ describe('Windows download pages', () => {
 
   // The app pages follow the Microsoft Store table (platforms.ts), never this parked direct download.
   it.each([['without a release file', undefined], ['with a release', release({ control: entry('control', 'a'), drive: entry('drive', 'b') })]])(
-    '%s: an app page whose Store listing is not published shows Windows as coming soon, never a link',
+    '%s: an app page links its live Store listing, and one not published shows Windows as coming soon, never a link',
     async (_name, file) => {
       const site = await withRelease(file, (dir) => buildSupportSite({ chrome, storeDir: dir }))
-      for (const app of ['control', 'drive', 'photos']) {
+      for (const [app, storeId] of [['control', '9N7HTCGVX8PV'], ['drive', '9NMC0PNRG2HH']] as const) {
         const panel = windowsPanel(fileOf(site.files, `apps/${app}/en/index.html`))
-        expect(panel, app).toContain('Coming soon to the Microsoft Store')
-        expect(panel, app).not.toContain('href=')
+        expect(panel, app).toContain(`href="https://apps.microsoft.com/detail/${storeId}"`)
+        expect(panel, app).not.toContain('Coming soon')
+        expect(panel, app).not.toContain('.msix')
       }
+      // Drive on Windows needs Control beside it, so its panel sends the reader to Control's page first.
+      expect(windowsPanel(fileOf(site.files, 'apps/drive/en/index.html'))).toContain('href="/apps/control/en/windows"')
+      const photos = windowsPanel(fileOf(site.files, 'apps/photos/en/index.html'))
+      expect(photos).toContain('Coming soon to the Microsoft Store')
+      expect(photos).not.toContain('href=')
     },
   )
 

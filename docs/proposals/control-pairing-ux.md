@@ -20,7 +20,7 @@ unchanged; we only move *where* the SAS comparison is presented. §6 records the
 ## 1. The problem
 
 The **Realm devices** screen
-(`control-shared/.../ui/screens/sync/SyncDashboardScreen.kt`) exposes two "add a
+(`apps/control/control-shared/.../ui/screens/sync/SyncDashboardScreen.kt`) exposes two "add a
 device" affordances that are actually the **two opposite roles of one pairing**,
 presented as if unrelated:
 
@@ -179,11 +179,11 @@ flagged this. The relevant facts (verified 2026-06-24):
 
 - Control's Android process is **bound-only by default** — it is a foreground service
   *only* while a Layer-2 task is in flight (`ForegroundTaskLiveness` /
-  `control/.../server/ProxyService.kt`). With Drive unbound and no task running, the
+  `apps/control/control/.../server/ProxyService.kt`). With Drive unbound and no task running, the
   process is **OS-reclaimable**.
 - The host pairing context — `SyncManagerImpl.activePairingContext`, the **ephemeral
   X25519 key + secret** used to compute the SAS and approve the joiner — is held
-  **in memory only** (`sync-service-proxy/.../SyncManagerImpl.kt`). It is *not*
+  **in memory only** (`services/sync/sync-service-proxy/.../SyncManagerImpl.kt`). It is *not*
   persisted (and shouldn't be — ephemeral keys persisting to disk would be their own
   problem). So if the process dies mid-pairing, the key is gone, the relay-queued
   joiner request becomes unanswerable, and the joiner times out. **This is pre-existing
@@ -394,7 +394,7 @@ of `control-central-notifications.md`).
 Phase 1 file-level handover (the canonical starting point):
 
 **New**
-- `control-shared/src/commonMain/kotlin/app/tenshu/control/sync/HostPairingMonitor.kt`
+- `apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/sync/HostPairingMonitor.kt`
   — process-lifetime Koin `single`. Mirror `TenshuPendingRequestsRepository`'s shape:
   a `SupervisorJob + Dispatchers.Default` scope, a `MutableStateFlow` for
   `activeRequest`, `pairingString`, `isPairing`, `connectionLost`. Hoist verbatim from
@@ -404,11 +404,11 @@ Phase 1 file-level handover (the canonical starting point):
   (148–160), and `maybeReregisterDevice` + `REREGISTER_BACKOFF_MS` (177–221, 299–302).
   Keep the existing comments — they encode hard-won behaviour (dialog-vs-pairing
   distinction, 401 re-register rationale).
-- `control-shared/.../ui/sync/HostPairingApprovalDialog.kt` — the global modal
+- `apps/control/control-shared/.../ui/sync/HostPairingApprovalDialog.kt` — the global modal
   (extract the approval-mode UI from `SyncDashboardScreen.kt:195–234`: device-name
   message + SAS 3-3 split + Approve / Deny). SAS-bearing; not dismissible to a passive
   card.
-- `control-shared/src/desktopTest/.../sync/HostPairingMonitorTest.kt` — pure unit test
+- `apps/control/control-shared/src/desktopTest/.../sync/HostPairingMonitorTest.kt` — pure unit test
   of the arrival/clear transitions (mirror `PendingRequestAlertsTest`), with a fake
   `SyncRepository`. House Rule #7: this is the verification, not a screenshot.
 
@@ -418,7 +418,7 @@ Phase 1 file-level handover (the canonical starting point):
   dialog-based, until Phase 2) "show QR" path and delegate `startPairing`/`stopPairing`.
   `refresh`/`revokeDevice`/`createRealm`/`approveDevice(deviceId)` (the device-list
   approve) stay.
-- `control-shared/.../di/ProxyModule.kt` — register `HostPairingMonitor` as a `single`
+- `apps/control/control-shared/.../di/ProxyModule.kt` — register `HostPairingMonitor` as a `single`
   (it's process-lifetime, like `PendingRequestsRepository`). Pass it to the VM.
 - `App.kt` — observe `monitor.activeRequest` and render `HostPairingApprovalDialog`
   above `KmpNavHost` (sibling of `PinnedRequests`, ~`App.kt:174–196`). On

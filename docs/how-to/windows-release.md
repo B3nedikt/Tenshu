@@ -67,7 +67,7 @@ leaves `build\windows-release\`:
 TenshuControl-<version>.msix   TenshuDrive-<version>.msix   TenshuBeta.cer   release.json   SHA256SUMS
 ```
 
-The version is the suite's `desktopMarketingVersion` (`control-desktop/build.gradle.kts`, lockstep with Drive),
+The version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`, lockstep with Drive),
 packed as `x.y.z.0`. Windows refuses to install a lower version over a higher one; every release that should reach
 users needs a bump of both apps.
 

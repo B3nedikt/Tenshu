@@ -155,7 +155,7 @@ if [[ $DO_ANDROID -eq 1 ]]; then
       echo "   --- $serial ---"
       for app in ${APPS}; do
         pkg="$(app_field "$app" androidPkg)"
-        dir="$(app_field "$app" androidModule | tr -d ':')"
+        dir="$(app_module_dir "$app" androidModule)"
         apk="$(ls -1 "${dir}/build/outputs/apk/debug/"*.apk 2>/dev/null | head -1)"
         if [[ -z "$apk" ]]; then fail "$app: no APK built (${dir}/build/outputs/apk/debug/)"; continue; fi
         if adb -s "$serial" install -r "$apk" >/dev/null 2>&1; then
@@ -213,7 +213,7 @@ if [[ $DO_DESKTOP -eq 1 ]]; then
     sleep 2
     for app in ${APPS}; do
       bundle="$(app_field "$app" desktopBundle)"
-      module="$(app_field "$app" desktopModule | tr -d ':')"
+      module="$(app_module_dir "$app" desktopModule)"
       src="${module}/build/compose/binaries/main/app/${bundle}"
       if [[ ! -d "$src" ]]; then fail "$app: no bundle at $src"; continue; fi
       rm -rf "/Applications/${bundle}"

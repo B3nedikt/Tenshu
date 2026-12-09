@@ -20,6 +20,8 @@ vi.mock('./lib/proxy', () => ({
   setDriveListing: (...args: unknown[]) => setDriveListing(...(args as [])),
   setDriveDetailsPane: (...args: unknown[]) => setDriveDetailsPane(...(args as [])),
   listFiles: (path: string) => listFiles(path),
+  // drive-shared-placements.md §4: no folders shared with you placed here.
+  memberPlacements: async () => [],
   createFolder: (path: string) => createFolder(path),
   uploadFile: (...args: unknown[]) => uploadFile(...args),
   details: (path: string) => details(path),

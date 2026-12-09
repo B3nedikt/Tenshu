@@ -8,9 +8,19 @@ architectural conventions — they are things that should be fixed or revisited 
 
 ## Platform / client wiring
 
+### ⚠ iOS Drive delete: detail screen never confirms (2026-12-02)
+
+Android and desktop confirm every delete (`DeleteConfirmDialog`), and iOS's row menu
+(`FilesView.swift`) has its own alert. `FileDetailView.swift`'s Delete, though, calls
+`FileActionsViewModel.onDeleteClicked()` with no alert, so a folder tree goes in one tap there. No
+Swift screen renders `backupDeleteWarning` either: deleting a Synced-Folders destination on iOS sets
+the flag, the detail screen leaves, and nothing is deleted. The fix is to add an alert to
+`FileDetailView`, render the backup warning on both iOS screens, and then verify with
+`scripts/ios-smoke.sh --build-only drive`.
+
 ### ⚠ No face task has run on a Control without Google's telemetry runtime (2026-12-04)
 
-A build for outside Play swaps `datatransport` for `control/src/noTelemetry`. The stand-ins match
+A build for outside Play swaps `datatransport` for `apps/control/control/src/noTelemetry`. The stand-ins match
 the one MediaPipe class that calls them, by bytecode, and Control starts; the detector half of
 `ReleaseStackWalkerInstrumentedTest` (model pushed, Stripe rail) has not been run. Owed before the
 first release cut after this change. `docs/how-to/android-release.md` *The F-Droid recipe*.
@@ -342,10 +352,10 @@ tri-state enabled read and the row/journal window). Line numbers are as of that 
 The web read model gets these right (`tenshu-sdk-js/.../Timeline.kt`); natively they are **not
 fixed**:
 - **Unmerge is a silent no-op.** `PlaceDetailViewModel.unmerge()`
-  (`timeline-shared-logic/.../ui/screens/place/PlaceDetailViewModel.kt:96-97`) calls
+  (`apps/timeline/timeline-shared-logic/.../ui/screens/place/PlaceDetailViewModel.kt:96-97`) calls
   `repository.unmergePlace(placeId)` with the screen's own place — the survivor, the only place
   whose detail shows a merge count. The survivor has no merge row; `unmergePlace`
-  (`timeline-shared-data/.../TimelineProjectionRepository.kt:925`) writes a blank `PlaceMerge` row
+  (`apps/timeline/timeline-shared-data/.../TimelineProjectionRepository.kt:925`) writes a blank `PlaceMerge` row
   for it anyway, which changes nothing and syncs. Unmerge needs a folded place's id, which the
   detail never exposes.
 - **A stale id overwrites an existing merge.** `mergePlaces` (`TimelineProjectionRepository.kt:893`,
@@ -460,13 +470,13 @@ prefix, calls `eraseAccount` then `SubscriptionCanceller`). **S.**
 
 ### The production commerce admin console is reachable only via `docker exec` (2026-10-24; trimmed 2026-10-30)
 
-⚠ `commerce-service/docker-compose.yml` must forward every key `CommerceConfig` reads (a dropped `WEB_APP_ORIGIN` made production refuse every browser call); `ComposeEnvPassthroughTest` in `:commerce-service` fails when a new `getenv(...)` has no compose line. Add the compose line in the same change as the read.
+⚠ `servers/commerce-service/docker-compose.yml` must forward every key `CommerceConfig` reads (a dropped `WEB_APP_ORIGIN` made production refuse every browser call); `ComposeEnvPassthroughTest` in `:commerce-service` fails when a new `getenv(...)` has no compose line. Add the compose line in the same change as the read.
 
 What is open: with `ADMIN_TOTP_SECRET` and `ADMIN_BIND_HOST`/`ADMIN_PORT` now forwarded, the production console can be turned on with two factors, but it binds `127.0.0.1` inside the container and its port is not published. So it is reachable only from inside the container (`docker exec`): the container runs no sshd, and a host tunnel would need `ADMIN_BIND_HOST=0.0.0.0` plus the container IP. The runbook section that describes a two-factor production console (`docs/how-to/deploy-commerce-digitalocean.md` §"The admin console needs two factors") does not say how to reach it. ⚠ The box's `deploy.env` already carries an `ADMIN_TOTP_SECRET` line from cloud-init that used to be ignored. It now reaches the container, and a value that is not valid base32 stops commerce from starting, so check it before the first redeploy with this compose.
 
 ### A full disk crashes an iOS app instead of failing the write (2026-10-23)
 
-On a full disk, the iOS apps crash with an uncaught `NSFileHandleOperationException` ("`-[NSConcreteFileHandle writeData:]`: No space left on device"), thrown from `IosFileDatabase.writeBytesRange` (`core-common/src/iosMain/.../proxy/IosFileDatabase.kt:179`, `writeData:`) under `FileDatabase.writeBytesRange` ← `FileContentManifestApplier.apply` (`sync-service-proxy`). The ObjC exception cannot be caught by Kotlin, so a sync pull aborts the process instead of failing the write. Seen in Photos during a landing-screenshot run with the host disk at 99%. Not fixed.
+On a full disk, the iOS apps crash with an uncaught `NSFileHandleOperationException` ("`-[NSConcreteFileHandle writeData:]`: No space left on device"), thrown from `IosFileDatabase.writeBytesRange` (`platform/core-common/src/iosMain/.../proxy/IosFileDatabase.kt:179`, `writeData:`) under `FileDatabase.writeBytesRange` ← `FileContentManifestApplier.apply` (`sync-service-proxy`). The ObjC exception cannot be caught by Kotlin, so a sync pull aborts the process instead of failing the write. Seen in Photos during a landing-screenshot run with the host disk at 99%. Not fixed.
 
 ### A sync-call reply has no out-of-band path, and an oversize one reads as "Control died" (2026-10-23)
 
@@ -898,7 +908,7 @@ the drain loop consulting it; when that lands, restore "on Wi-Fi" in the iOS cop
 ### Desktop Control's unlock and re-auth prompt is a separate system sheet from another process (2026-10-14)
 
 On macOS the soft app lock and the five Ph-reauth gates shell out to `applock-helper`
-(`control-desktop/macos/KeychainHelper/main.swift`), whose `LAContext` sheet belongs to *that*
+(`apps/control/control-desktop/macos/KeychainHelper/main.swift`), whose `LAContext` sheet belongs to *that*
 process, not to Control. Two symptoms followed (routes 1 and 2 below now cover the soft lock). **The sheet is a second dialog**, outside Control's
 window — users asked for it in-window. **It steals focus**: when the helper exits activation does
 not come back, so Control drops behind other windows and looks crashed; `DesktopAppLock.authenticate`
@@ -1194,9 +1204,9 @@ for any other row a shared realm might delete, and nothing reaches it today.
 
 ### A signal-only stream evaluates a full projection per change, where a row-hash diff would do (2026-09-15)
 
-**Files**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/StreamRegistry.kt`
-(`setDatabaseListener`'s `onUpdate`), `core-paging/.../PagingUtil.kt` (`pagingSource`'s
-`invalidation` hook), `drive-shared-logic/.../TenshuFilesRepository.kt` (`listingRow`).
+**Files**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/StreamRegistry.kt`
+(`setDatabaseListener`'s `onUpdate`), `platform/core-paging/.../PagingUtil.kt` (`pagingSource`'s
+`invalidation` hook), `apps/drive/drive-shared-logic/.../TenshuFilesRepository.kt` (`listingRow`).
 
 A change observer exists to answer one bit — *did anything a row renders change?* — and today it
 answers it by **evaluating the consumer's whole projection** over the whole collection and diffing
@@ -1223,7 +1233,7 @@ cases as the parity guard.
 
 ### Two identical observers in one session share a stream id — closing one kills the other (2026-09-15)
 
-**Files**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/request/LocalRequestChain.kt`
+**Files**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/request/LocalRequestChain.kt`
 and `TaskRequestChain.kt` (`createStreamId`), `StreamRegistry.setDatabaseListener` /
 `removeDatabaseListener`.
 
@@ -1256,7 +1266,7 @@ that two registrations of one chain survive the other's removal.
 
 ### ✅ `StreamRegistry`'s per-array bookkeeping is shared by streams that hold different locks (2026-10-07) — RESOLVED 2026-11-11
 
-**Files**: `core-common/.../proxy/StreamRegistry.kt` — `refToStreamListeners`, `refToStreamCount`,
+**Files**: `platform/core-common/.../proxy/StreamRegistry.kt` — `refToStreamListeners`, `refToStreamCount`,
 `refToListenerHandle`, `streamIdToNestedRefs`.
 
 **Resolved** (`core-client-resubscription.md` §4.9, R10): every map is under one registry lock, held
@@ -2099,7 +2109,7 @@ check belongs to a first-party app (threat model T-C-20, residual (b)).
   `SO_PEERCRED` (Linux) and
   `GetNamedPipeClientProcessId` (Windows); the implementation is `MacPeerAttestation` via
   `LOCAL_PEERTOKEN`. Elsewhere every peer resolves `Unattested`, so a packaged build would reject
-  everything and a dev run admits everything — `control-desktop/build.gradle.kts` sets
+  everything and a dev run admits everything — `apps/control/control-desktop/build.gradle.kts` sets
   `-Dtenshu.release=false` for `run`, so **the gate is meant to be fully open on every development
   machine** (but see "`:control-desktop:run` drops its own JVM flags"). Shipping is macOS-only today,
   so this is a doc-accuracy and dev-posture issue rather than a shipped hole.
@@ -2224,7 +2234,7 @@ sentence a user reads when deciding what an app may do — plus a `capabilityCla
 
 ### A failed child move leaves a partially-moved folder that cannot be retried (2026-09-16)
 
-**Files**: `file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/MoveFileImplementation.kt`
+**Files**: `services/file/file-service-proxy/src/commonMain/kotlin/org/tenshu/file/impl/MoveFileImplementation.kt`
 (`validateMove`'s duplicate-target guard, the folder branch's child cascade, the destination
 `saveData` and the `DataIdMigrator.migrate` that retires the source).
 
@@ -2357,7 +2367,7 @@ Owed: the launchd round-trip has no automated check — `install`/`uninstall` ar
 
 ### Desktop Control has no single-instance guard other than `ControlInstanceGuard` — never move it below the store or the sockets
 
-`ControlInstanceGuard` (`control-desktop/.../ControlInstanceGuard.kt`) runs first in `main()`, before
+`ControlInstanceGuard` (`apps/control/control-desktop/.../ControlInstanceGuard.kt`) runs first in `main()`, before
 the tray, Koin, the store and the sockets. It takes `control.instance.lock` (an exclusive
 `FileChannel.tryLock` at the data root, held for the life of the process) and probes `ipc.sock` for a
 pre-guard Control. A refused copy asks the running one to show its window over `bridge.sock` and
@@ -2386,7 +2396,7 @@ for a passphrase only where one exists (failing closed to asking when the status
   "Desktop has no platform biometric primitive today, so its impl returns `isAvailable=false`"; the
   method says the desktop impl shells out to the Swift keychain helper. One of the two is out of date.
 - **There is no *Lock now* on desktop or Android.** `SyncRepository.lock()`'s KDoc says it "Backs a
-  user-initiated *Lock now*", but the only caller is `control-ios/Sources/SettingsView.swift`. The
+  user-initiated *Lock now*", but the only caller is `ios/control-ios/Sources/SettingsView.swift`. The
   Compose UI has no lock affordance, so re-sealing a realm on demand is not possible on those
   platforms — which also makes the locked-realm code paths hard to exercise by hand.
 
@@ -2404,7 +2414,7 @@ dev run through `compose.desktop.application.jvmArgs` alone; their dead run-bloc
 `tenshu.release` never joins the packaged list. Found when Control's strict gate rejected the standalone
 Windows tray agent (`desktop-windows-port.md` §3.9) on a dev run. The history below is the mechanism.
 
-`control-desktop/build.gradle.kts` sets `-Dskiko.renderApi=METAL` and `-Dtenshu.release=false` only in
+`apps/control/control-desktop/build.gradle.kts` sets `-Dskiko.renderApi=METAL` and `-Dtenshu.release=false` only in
 a `tasks.withType<JavaExec> { if (name == "run" …) }` block, and they **never reach the JVM** that
 `./gradlew :control-desktop:run` starts (`ps -ww -o command=`). `PEER_GATE_JVM_ARGS` and
 `-Dtenshu.qr.impl` (given `-Ptenshu.qr.impl`) survive only because
@@ -2444,7 +2454,7 @@ for Timeline's controls, boot time for Fit's clock) — not re-audited.
 
 ### The iOS release build links a framework no test has run (2026-10-13)
 
-**Files**: `scripts/ios-build-sdk.sh`, `ios-release/release.yml` (`AppFramework`).
+**Files**: `scripts/ios-build-sdk.sh`, `ios/ios-release/release.yml` (`AppFramework`).
 
 `scripts/ios-archive.sh` links the **release** Kotlin framework, built for the first time on
 2026-10-13. Every gate in this repo — `iosTestCheck`, `ios-smoke.sh`, CI — builds and runs the
@@ -2465,7 +2475,7 @@ run of the simulator test suite against the release binary.
 
 ### Installing an older build over a newer store WIPES the whole store, silently (2026-09-27)
 
-**File**: `core-common/.../schema/migration/StoreSchemaMigrator.kt` (the `from > current` branch).
+**File**: `platform/core-common/.../schema/migration/StoreSchemaMigrator.kt` (the `from > current` branch).
 
 When any one service's recorded version is higher than the running build declares, the migrator
 prints *"store written by newer code; wiping"* and calls `wipeAndStampCurrent()`. Nothing is shown
@@ -2497,7 +2507,7 @@ in a wipe (unsynced content, device-local derived data) is exactly what the rela
 ### A locally rebuilt desktop bundle is ad-hoc signed, which silently kills the menu-bar tray (2026-08-01)
 
 **Files**: `gradle/desktop-app-signing.gradle.kts` (`signDesktopApp`, `packageDesktopApp`),
-`control-desktop/build.gradle.kts` (`packageControlApp`), `control-desktop/src/jvmMain/.../Main.kt`
+`apps/control/control-desktop/build.gradle.kts` (`packageControlApp`), `apps/control/control-desktop/src/jvmMain/.../Main.kt`
 (`ensureTrayRunning`).
 
 **Symptom**: an ad-hoc-signed bundle is refused by the desktop IPC peer-credential gate
@@ -2671,7 +2681,7 @@ only because this is broken, which makes it the highest-leverage fix here.
 
 ### Adding WorkManager to `:fit-android` breaks that app's resource link — cause unknown (2026-08-15)
 
-**Symptom**: one line — `implementation(libs.androidx.work.runtime)` in `fit-android/build.gradle.kts`
+**Symptom**: one line — `implementation(libs.androidx.work.runtime)` in `apps/fit/fit-android/build.gradle.kts`
 — and `:fit-android:processDebugResources` fails:
 
 ```
@@ -3297,8 +3307,8 @@ hang. ⚠ `FilesPagingIntegrationTest`'s `collectorScope` keeps its bare `cancel
 there turns a caught hang into a hung test.
 ### The hub's sync cadence override never reached its scheduler — `it` shadowed inside a Koin definition
 
-**File**: `hub/src/main/kotlin/app/tenshu/hub/HubRuntime.kt` (`assemble`), read by
-`control-shared-proxy/src/desktopMain/kotlin/app/tenshu/control/di/PlatformProxyModule.kt`
+**File**: `servers/hub/src/main/kotlin/app/tenshu/hub/HubRuntime.kt` (`assemble`), read by
+`apps/control/control-shared-proxy/src/desktopMain/kotlin/app/tenshu/control/di/PlatformProxyModule.kt`
 (`getOrNull<Long>(named("syncPollingIntervalMs")) ?: 30000`).
 
 ⚠⚠ **Inside a Koin definition lambda the implicit `it` is the definition's `ParametersHolder`, not
@@ -3314,7 +3324,7 @@ each scheduler was constructed with, before calling one flaky.
 
 ### Two 30-second budgets raced, so nine hub waits could only fail namelessly
 
-**Files**: `hub/src/main/kotlin/app/tenshu/hub/HubPairingCli.kt`; the `pairViaOfferFlow` helper in
+**Files**: `servers/hub/src/main/kotlin/app/tenshu/hub/HubPairingCli.kt`; the `pairViaOfferFlow` helper in
 the `:hub` system tests. **Tests**: `HubPairingCliTest`.
 
 The helper's waits are asymmetric to the CLI's: 10 s for the `Offer URI:` line names an arming stall,
@@ -3345,7 +3355,7 @@ mode is worthless if an earlier, un-named wait catches that mode first.
 
 ### A device's state report could erase the outcome of its own command
 
-**File**: `hub/src/main/kotlin/app/tenshu/hub/DeviceBridgeHost.kt` (`onBridgeState`,
+**File**: `servers/hub/src/main/kotlin/app/tenshu/hub/DeviceBridgeHost.kt` (`onBridgeState`,
 `handleCommand`, `publishState`).
 
 Two coroutines write the same `DeviceState` row: the bridge's state stream and the command executor.
@@ -3367,8 +3377,8 @@ covers it by construction; no test forces that bridge's ordering.
 
 ### A Mac idle probe that never returned wedged the process's shutdown
 
-**Files**: `macos-helpers/src/main/kotlin/app/tenshu/macos/MacPowerProbe.kt`,
-`BoundedNativeCall.kt`; consumer `inference-service-proxy/.../DesktopIndexingConditions.kt`.
+**Files**: `libs/macos-helpers/src/main/kotlin/app/tenshu/macos/MacPowerProbe.kt`,
+`BoundedNativeCall.kt`; consumer `services/inference/inference-service-proxy/.../DesktopIndexingConditions.kt`.
 
 On 2026-11-09 `HomeDeviceControlSystemTest.aStateReportRacingItsOwnCommandDoesNotEraseTheEchoedOutcome`
 sat 17 minutes in `runBlocking` at ~0% CPU, holding the gate lock. ⚠⚠ **Not the race it pins.** The
@@ -3403,7 +3413,7 @@ index passes inside `:hub:test`. Nothing in this class needs the indexer; a test
 
 ### A session that lost the mint race kept the whole sync runtime alive — `ClientRegistry.getSessionContext` minted twice
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ClientRegistry.kt`
+**File**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ClientRegistry.kt`
 (`getSessionContext` / `mintSession` / `systemContext`).
 
 ⚠⚠ The in-process client (`SessionAwareLocalTaskExecutor`) calls `getSessionContext` from whichever
@@ -3512,7 +3522,7 @@ enough.
 
 ### A source-scanning test that Gradle cannot see the inputs of
 
-**File**: `core-common/src/desktopTest/.../PhaseL2CancellationTest.kt`
+**File**: `platform/core-common/src/desktopTest/.../PhaseL2CancellationTest.kt`
 (`no_proxy_operation_implementation_detaches_onto_session_or_service_scope`).
 
 ⚠⚠ The test walks other modules' `src/commonMain` **as text**, and those files are not inputs of
@@ -3528,8 +3538,8 @@ any source-scanning test — `SchemaShapeBaselineEnforcementTest` is the one to 
 
 ### Fire-and-forget launches in proxy init — the collectors still die silently
 
-**Files**: `control-shared-proxy/.../di/ProxyModule.kt` (the backstop).
-**Regression test**: `core-common/.../SessionScopeExceptionContainmentTest.kt`.
+**Files**: `apps/control/control-shared-proxy/.../di/ProxyModule.kt` (the backstop).
+**Regression test**: `platform/core-common/.../SessionScopeExceptionContainmentTest.kt`.
 
 ⚠ The proxy's service scope carries a `CoroutineExceptionHandler`, and every session scope inherits it
 (`ClientRegistry.mintSession` builds `parent.coroutineContext + SupervisorJob(...)`), so an uncaught
@@ -3597,9 +3607,9 @@ global window would hide a sparsely-sampled metric behind a densely-sampled one.
 
 ### A queued Device tombstone can revoke a device that has since been re-admitted
 
-**Files**: `sync-relay-server/.../auth/DeviceRegistry.kt` (`revokeIfNotStale`),
-`sync-relay-server/.../routing/SyncRouting.kt` (`POST /sync/push-tombstone`),
-`sync-service-proxy/.../SyncScheduler.kt` (`drainPendingTombstones`).
+**Files**: `servers/sync-relay-server/.../auth/DeviceRegistry.kt` (`revokeIfNotStale`),
+`servers/sync-relay-server/.../routing/SyncRouting.kt` (`POST /sync/push-tombstone`),
+`services/sync/sync-service-proxy/.../SyncScheduler.kt` (`drainPendingTombstones`).
 
 A `Device`-targeted tombstone carrying `revokedDeviceId` deletes that device's relay registration, and
 a retirement authored while a device is offline, unfunded (`402`) or unregistered (`401`) stays queued
@@ -3625,7 +3635,7 @@ unlocked, since the repair signs with the master identity; a sealed device stays
 
 ### ⚠⚠ A packaged desktop app is refused its own App Group container until it asks for it natively
 
-**File**: `core-common/.../transport/AppGroupContainerClaim.kt`, `macos-helpers/src/main/swift/appgroup-claim.swift`,
+**File**: `platform/core-common/.../transport/AppGroupContainerClaim.kt`, `libs/macos-helpers/src/main/swift/appgroup-claim.swift`,
 `gradle/desktop-app-signing.gradle.kts` (`embedAppGroupClaim`).
 
 macOS protects `~/Library/Group Containers/<TEAM>.app.tenshu.shared`. A development-signed app with
@@ -3654,7 +3664,7 @@ helper logs `AppGroupContainerClaim: … is missing`.
 
 ### A signed desktop build and an unsigned dev run have different data roots (2026-10-04)
 
-**File**: `core-common/.../storage/DesktopAppPaths.kt`, `gradle/desktop-app-signing.gradle.kts`.
+**File**: `platform/core-common/.../storage/DesktopAppPaths.kt`, `gradle/desktop-app-signing.gradle.kts`.
 
 The root used to be a function of the launching environment (`TENSHU_TEAM_ID` exported or not), with
 no record of which one was used last. It is now a function of **how the bundle was signed**:
@@ -3783,10 +3793,10 @@ future-epoch blocks are accepted on purpose. T-K-02 is a **race** guard.
 
 ### The host↔joiner pairing flow has four silent stalls — observed end-to-end (2026-08-17)
 
-**Files**: `sync-service-proxy/.../impl/GetPendingPairingRequestsImplementation.kt`,
-`control-shared-logic/.../ui/screens/sync/PairingWizardViewModel.kt`,
-`control-shared/.../ui/screens/sync/PairingWizardScreen.kt`,
-`control-shared/.../lifecycle/DesktopControlSettings.kt`.
+**Files**: `services/sync/sync-service-proxy/.../impl/GetPendingPairingRequestsImplementation.kt`,
+`apps/control/control-shared-logic/.../ui/screens/sync/PairingWizardViewModel.kt`,
+`apps/control/control-shared/.../ui/screens/sync/PairingWizardScreen.kt`,
+`apps/control/control-shared/.../lifecycle/DesktopControlSettings.kt`.
 
 **Source**: a real desktop↔iPhone re-pairing attempt after a relay wipe, with the relay log and both
 clients observed simultaneously. None of these is caused by the relay-amnesia work of the same day;
@@ -3838,8 +3848,8 @@ make the *silence* visible, not to admit unverifiable peers.
 
 ### The pairing bring-up can fail its relay poll — one observation, NOT reproduced
 
-**File**: `system-test-utils/.../SharedRealmFileReadSystemTest.kt` (`pairHostAndJoiner`),
-`sync-service-proxy/.../impl/GetPendingPairingRequestsImplementation.kt`.
+**File**: `tooling/system-test-utils/.../SharedRealmFileReadSystemTest.kt` (`pairHostAndJoiner`),
+`services/sync/sync-service-proxy/.../impl/GetPendingPairingRequestsImplementation.kt`.
 
 ⚠ **An open lead, not a diagnosis.** Once, in 1 of 16 runs, `getPendingPairingRequests()` returned a
 `TResult.Failure` inside `pairHostAndJoiner`. The op returns Success-with-empty-list both for "no
@@ -3896,7 +3906,7 @@ framework still builds, Swift consumers just get the raw K/N-generated Obj-C int
 
 ### Drive-on-iOS XCUITests silently depend on simulator hygiene
 
-**Files**: `drive-ios/UITests/SharingClusterUITests.swift`, `drive-ios/Sources/RootView.swift`.
+**Files**: `ios/drive-ios/UITests/SharingClusterUITests.swift`, `ios/drive-ios/Sources/RootView.swift`.
 
 `RootView` routes on `DriveLocalRuntime.isProvisioned()` *before* the `#if DEV_HARNESS`
 dev-stub fallback. A simulator carrying leftover route-1 key material (from any earlier
@@ -3938,9 +3948,9 @@ script is opt-in — nothing in a gate runs it.
 ### `androidMain` Source Sets Are Never Compiled in CI
 
 **Files**: any `*/src/androidMain/...` — concretely the Android-only operation impls under
-`file-service-proxy/src/androidMain/.../proxy/file/` (`AndroidFileUploadImplementation`,
+`services/file/file-service-proxy/src/androidMain/.../proxy/file/` (`AndroidFileUploadImplementation`,
 `AndroidFileReplaceImplementation`, `AndroidGetPreviewImplementation`) and
-`sync-service-proxy/src/androidMain/.../SyncWorker.kt`.
+`services/sync/sync-service-proxy/src/androidMain/.../SyncWorker.kt`.
 
 `desktopTest` / `jvmTest` never compile a module's `androidMain` source set, so a change to a
 `commonMain` interface that every implementor must follow compiles clean and passes the JVM/desktop
@@ -4021,10 +4031,10 @@ The platform-lane traps that sit beside this one:
 
 ### Dev relay must run from the fat jar, not Gradle `:run`
 
-**File**: `sync-relay-server/build.gradle.kts` (the `ktor { fatJar { … } }` block)
+**File**: `servers/sync-relay-server/build.gradle.kts` (the `ktor { fatJar { … } }` block)
 
 Running the dev relay via `./gradlew :sync-relay-server:run` leaves it consuming the **project-dependency
-jars on disk** (`core-common/build/libs/core-common-desktop.jar`, etc.) rather than a self-contained
+jars on disk** (`platform/core-common/build/libs/core-common-desktop.jar`, etc.) rather than a self-contained
 artifact. If any shared module is **recompiled while the relay JVM is alive** — e.g. launching
 `:control-desktop:run`, or any Gradle invocation after a `git` checkout that touched `:core-common` —
 Gradle rewrites those jars underneath the running relay. The JVM's cached central-directory view of the
@@ -4039,7 +4049,7 @@ artifact, which is immune to later rebuilds:
 
 ```bash
 ./gradlew :sync-relay-server:buildFatJar
-DEV_MODE=true java -jar sync-relay-server/build/libs/sync-relay-server-all.jar   # JVM 21
+DEV_MODE=true java -jar servers/sync-relay-server/build/libs/sync-relay-server-all.jar   # JVM 21
 ```
 
 ⚠ `DEV_MODE=true` is required here: `RelayConfig.fromEnv` fails closed (unset = no `X-Dev-Owner`
@@ -4317,13 +4327,13 @@ revocation; the strip re-fires on the next A1-holder removal) and logs each per-
 *Silent data loss:*
 - **`control-shared` desktop `FolderWatcher` `updateSourceStatus`** — a status report can still
   vanish when the proxy is unavailable. Upload failures are now retried and reported.
-- `timeline-shared-data/TimelineProjectionRepository:~165 recordTrip` (accepting a trip
+- `apps/timeline/timeline-shared-data/TimelineProjectionRepository:~165 recordTrip` (accepting a trip
   suggestion), `MapsPlaceSeeder.recordPlace`, `PlaceLabelEnricher.recordPlace` (known residual —
   blank-only fill self-retries), `SyncedFolderController.registerSource`, the preference writers
   (`BackupPreferences` / `RecoveryAffordancePreferences` / `BackgroundIngestManager.setSourceEnabled`).
 
 *Security-relevant (an action the user believes took effect):*
-- **`control-shared-logic/TenshuAppRegistry.setAppGrant` (×2) + `removeApp`** — app-permission
+- **`apps/control/control-shared-logic/TenshuAppRegistry.setAppGrant` (×2) + `removeApp`** — app-permission
   grants/removals silently not persisted.
 - Share revocation: `ShareManager.revoke` carries a KDoc *deliberately* folding the result away
   (the reactive projection converges on success) — but on total failure the local flip never
@@ -4331,7 +4341,7 @@ revocation; the strip re-fires on the next A1-holder removal) and logs each per-
   `SyncDashboardViewModel.revokeDevice` / `approvePairingRequest` / `createRealm` likewise.
 
 *Correctness (partial operations):*
-- `contact-service-proxy/RedeemContactInviteImplementation.postResponse` (redeem ACK never
+- `services/contact/contact-service-proxy/RedeemContactInviteImplementation.postResponse` (redeem ACK never
   reaching the relay → counterpart never completes), grant/bootstrap relay calls
   (`MemberSelfBindObserver.admitMember`, `SharedRealmBootstrapper.createRealm`/`admit`,
   `SharedRealmGrantManager.admitDevice`/`dropGrant`, `PairingCompletion.ackPairingResponse`,
@@ -4356,7 +4366,7 @@ error-channel throwing `execute(): T` shape would retire the class entirely, at 
 
 ### The Bootstrap Problem & Meta-Recursion
 
-**File**: `core/src/commonMain/kotlin/org/tenshu/core/schema/Dsl.kt`
+**File**: `platform/core/src/commonMain/kotlin/org/tenshu/core/schema/Dsl.kt`
 
 The platform uses a self-describing type system where schemas are themselves `Composite` objects.
 This creates "bootstrap" circular dependencies: a schema needs to know its own field indices to
@@ -4378,7 +4388,7 @@ Current symptoms:
 
 ### Syncable Composites Can't Carry `typeVar` Value Fields
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/TenshuProtocolObjectDeserializer.kt`
+**File**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/TenshuProtocolObjectDeserializer.kt`
 (lines 56–129).
 
 `TenshuProtocolObjectDeserializer` classifies each field via
@@ -4412,7 +4422,7 @@ possible.
 
 ### Auto-Register Composite Request-Object Factories
 
-**Files**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt`;
+**Files**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt`;
 all Composite-returning Ros under `*-service-client/src/commonMain/kotlin/.../impl/` (e.g.
 `sync-service-client`'s `InitiatePairingRo`, `GetSyncStatusRo`, `RecoveryClaimRo`,
 `CreateRealmRo`).
@@ -4445,7 +4455,7 @@ footgun starts paying compounding tax).
 
 ### Index-Based DTO Fragility
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/impl/CompositeDto.kt`
+**File**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/impl/CompositeDto.kt`
 
 `CompositeDto` currently uses a `List<Data?>` and index-based lookups derived from `schema.values`.
 This is extremely sensitive to schema changes, inheritance order, and registration timing in the
@@ -4481,11 +4491,11 @@ The three operation implementations (`ListDropImplementation`, `ListTakeImplemen
 constructing `TListDto` directly. Remaining violations live in lower-level paths and
 are deferred:
 
-- `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SessionContext.kt`
+- `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SessionContext.kt`
   — stream payload wrapping inside `setDatabaseListener`. Uses `TListDto` to build
   `StreamElementValueDto` payloads; moving to the factory requires verifying that all
   stream-transport consumers tolerate non-DTO `TList` implementations.
-- `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/DatabaseImpl.kt`,
+- `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/db/DatabaseImpl.kt`,
   `TenshuProtocolObjectDeserializer.kt`, `SchemaRegistry.kt` — lower-level DB / parser
   / registry paths where direct DTO construction may be intentional (performance-
   sensitive, single-owner, outside the proxy/operation boundary). Audit before
@@ -4498,7 +4508,7 @@ preferred over direct DTO construction.
 
 ## Executor Abstraction: Hide `ArrayDatabaseReference` from Operation Implementations
 
-**Files**: `core-common/.../proxy/EvaluateCallstack.kt`, `SessionContext.kt` (`resolveList`),
+**Files**: `platform/core-common/.../proxy/EvaluateCallstack.kt`, `SessionContext.kt` (`resolveList`),
 `proxy/executor/OperationImplementation.kt`, `DatabaseReference.kt`, `ArrayDatabaseReference.kt`.
 
 ### Current state
@@ -4544,7 +4554,7 @@ trait is the extension point for any future op that genuinely needs reference ac
 
 ## Database Deserializer: Eager Deep Recursion + Projection-Blind Reads
 
-**File**: `core-common/.../proxy/db/TenshuProtocolObjectDeserializer.kt` (`deSerialize`,
+**File**: `platform/core-common/.../proxy/db/TenshuProtocolObjectDeserializer.kt` (`deSerialize`,
 `deserializeArray`), read entry `DatabaseImpl.getData` / `getArrayData`. Design and status:
 [`core-deserializer-projection-pushdown.md`](proposals/core-deserializer-projection-pushdown.md).
 
@@ -4576,9 +4586,9 @@ with its `dataId`.)
 
 ## Relation Lifecycle Policies Are Hand-Written and Entangled With Membership
 
-**Files**: `file-service-proxy/.../FileServiceProxyInitialization.kt`
+**Files**: `services/file/file-service-proxy/.../FileServiceProxyInitialization.kt`
 (`FileModificationRelationMaintainer.enforceRetention`, `cascadeDeleteHistory`),
-`sync-service-common/.../DataIdMigrator.kt` (a second cascade),
+`services/sync/sync-service-common/.../DataIdMigrator.kt` (a second cascade),
 `docs/proposals/core-error-channel.md` §4.4 (a second retention consumer, unbuilt).
 
 `FileModificationRelationMaintainer` carries three unrelated jobs in one observer: relation
@@ -4644,8 +4654,8 @@ unbuilt consumer, and it is genuinely derivable from the relation declaration.
 
 ## Singleton Status Rows Are Modelled as `TList` Relations
 
-**Files**: `sync-service/.../SchemaFenceStatus.kt` + `SyncHealthStatus.kt`,
-`storage-service/.../StorageStatus.kt` (declarations in each service's `Schema`).
+**Files**: `services/sync/sync-service/.../SchemaFenceStatus.kt` + `SyncHealthStatus.kt`,
+`services/storage/storage-service/.../StorageStatus.kt` (declarations in each service's `Schema`).
 
 `SchemaFenceStatus`, `SyncHealthStatus` and `StorageStatus` are each **exactly one row**, held in
 a `TList.typeOf(…)` service-data relation and deduped by a constant key — `SchemaFenceStatus`
@@ -4671,8 +4681,8 @@ relations, and because it quietly makes machinery look more used than it is.
 
 ## Relation Arrays Are Full-Row Rewrites — Every Membership Change Is O(n)
 
-**Files**: `core-common/.../proxy/db/DatabaseImpl.kt` (`addToArray`, `removeFromArray`,
-`getArrayMemberHashes`), `core-common/.../proxy/db/SqliteObjectStore.kt`
+**Files**: `platform/core-common/.../proxy/db/DatabaseImpl.kt` (`addToArray`, `removeFromArray`,
+`getArrayMemberHashes`), `platform/core-common/.../proxy/db/SqliteObjectStore.kt`
 (`LARGE_ROW_THRESHOLD_BYTES`).
 
 A relation array is stored as **one row** — `DbEntry(type = TList.ID, dataIdHash = <arrayHash>,
@@ -4723,9 +4733,9 @@ paged-listings entry above, which is the *read*-side half of this same represent
 
 ## `TMap` Is Registered and Wire-Supported, but Nothing Persists One — the Store Has No Handling for It
 
-**Files**: `core/.../collection/TMap.kt`, `core-common/.../impl/collection/TMapDto.kt`,
-`core-common/.../module/CoreCommonModule.kt` (the registration),
-`core-common/.../proxy/db/DbEntryMapper.kt` (the absence).
+**Files**: `platform/core/.../collection/TMap.kt`, `platform/core-common/.../impl/collection/TMapDto.kt`,
+`platform/core-common/.../module/CoreCommonModule.kt` (the registration),
+`platform/core-common/.../proxy/db/DbEntryMapper.kt` (the absence).
 
 `TMap<K : Data, V : Data> : Composite, Map<K, V>` is a first-class type: registered in
 `CoreCommonModule` with an `interfaceClass`, a `dataSchema` and a `dtoFactory`, understood by
@@ -4740,7 +4750,7 @@ empty, so an operation expecting `TList<TMap<K, V>>` can dispatch for incompatib
 ⇒ recursive-walker support, plus a runtime parameter-information gap.
 
 ⚠ **Schemas do declare maps.** `Entity.Schema` declares **both** `FIELDS`
-and `PROPERTIES` with the `map(...)` DSL (`core/.../entity/Entity.kt:78,83`). Those avoid map
+and `PROPERTIES` with the `map(...)` DSL (`platform/core/.../entity/Entity.kt:78,83`). Those avoid map
 persistence only because `DbEntryMapper.serialize` substitutes the wrapped **domain** schema when its
 input is an `Entity` — a special case, not an absence. Read the claim as *no ordinary persisted
 domain schema declares one*, or a reader will mistake an existing declaration for a new one.
@@ -4829,9 +4839,9 @@ first option, after the path works — never a substitute for it.
 
 **Files**:
 
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/OnDemandMaterialiser.kt`
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SelectImplementation.kt`
-* `file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/OnDemandMaterialiser.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SelectImplementation.kt`
+* `services/file/file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt`
 
 `SelectImplementation` writes a `PendingOnDemandProperty` placeholder for any
 `Syncable(OnDemand)` relation whose value can't be resolved locally.
@@ -4887,10 +4897,10 @@ the next time the OnDemand machinery is touched.
 
 **Files**:
 
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SelectImplementation.kt`
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/StreamRegistry.kt`
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/OnDemandMaterialiser.kt`
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ReferenceResolver.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SelectImplementation.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/StreamRegistry.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/OnDemandMaterialiser.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/ReferenceResolver.kt`
 
 A `dynamicProperty(...)` declared **without** a `Syncable` trait — i.e. a
 purely proxy-computed, device-local value (`fileSize`-style presence, a derived
@@ -5010,7 +5020,7 @@ converting raw exceptions into domain-specific protocol errors (e.g., `Insuffice
 
 ### Synchronous Callstack Evaluation and Cancellation
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/EvaluateCallstack.kt`
+**File**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/EvaluateCallstack.kt`
 
 `evaluateCallstack` is a synchronous loop. While it is called from within coroutines (via
 `LocalTaskExecutor`), it does not naturally hit coroutine suspension points. We rely on the
@@ -5027,7 +5037,7 @@ unregisters.
 
 ### `executeAsync` Exception Handling Ambiguity
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/LocalTaskExecutor.kt`
+**File**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/LocalTaskExecutor.kt`
 
 In `executeAsync`, the `asyncCall.await()` suspension point is technically outside the immediate
 `try-catch` block that wraps `evaluateCallstack`. While `ProxyGateway` provides a final safety net,
@@ -5044,7 +5054,7 @@ failures.
 
 ### Device Naming Conflict: User-Defined vs. Hardware/Platform Name
 
-**Files**: `identity-service/.../DeviceHardware.kt`, `sync-service-proxy/.../DeviceHardwarePublisher.kt`,
+**Files**: `services/identity/identity-service/.../DeviceHardware.kt`, `services/sync/sync-service-proxy/.../DeviceHardwarePublisher.kt`,
 `deviceDisplayLabel` (Kotlin) / `formatDeviceLabel` (web).
 
 `Device.name` is the user's label; each device publishes `DeviceHardware(deviceId, hardwareName)`
@@ -5061,10 +5071,10 @@ joiner's label alone, because its hardware row only exists after it has joined.
 
 ### `FileUploader` Side-Channel — Generalisation Opportunities
 
-**Files**: `core/src/commonMain/kotlin/org/tenshu/core/FileUploader.kt`,
-`core-common/src/commonMain/kotlin/org/tenshu/core/common/transport/TransportFileUploader.kt`,
-`file-service-client/src/commonMain/.../UploadSourceFileRo.kt`,
-`core-common/src/commonMain/kotlin/org/tenshu/core/common/transport/TaskTransport.kt`.
+**Files**: `platform/core/src/commonMain/kotlin/org/tenshu/core/FileUploader.kt`,
+`platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/transport/TransportFileUploader.kt`,
+`services/file/file-service-client/src/commonMain/.../UploadSourceFileRo.kt`,
+`platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/transport/TaskTransport.kt`.
 
 The `FileUploader` `TComponent` (April 2026) replaced the misplaced `TaskExecutor.sendFile` /
 `SendFileRequestChain` plumbing with a clean side-channel mirroring `StreamInteractorProvider`
@@ -5099,8 +5109,8 @@ The wrapper is correctly platform-agnostic; only the wire layer is missing.
 
 ### `File.CreatedAt` from the source file's timestamp
 
-**Files**: `file-service-proxy/.../impl/UploadFileImplementation.kt` (+ each platform's
-`FilesRepositoryPlatformDelegate`, `core/.../files/util/ContentProviderUtil.kt`).
+**Files**: `services/file/file-service-proxy/.../impl/UploadFileImplementation.kt` (+ each platform's
+`FilesRepositoryPlatformDelegate`, `platform/core/.../files/util/ContentProviderUtil.kt`).
 
 `File.CreatedAt` (and `File.ContentModifiedAt`, the date shown as "Modified") is seeded from the
 source's last-modified time, read **client-side** and passed via the optional `SOURCE_MODIFIED_AT`
@@ -5118,7 +5128,7 @@ generic `File.CreatedAt`. The proxy cannot see the source's date, so the read st
 
 ### `FileModification` Identity Uses Wall-Clock ms — Same-Millisecond Collision
 
-**File**: `file-service/src/commonMain/kotlin/org/tenshu/core/file/FileModification.kt`
+**File**: `services/file/file-service/src/commonMain/kotlin/org/tenshu/core/file/FileModification.kt`
 (`compositeKey(fileId, deviceId, timestamp) = "$fileId|$deviceId|$timestamp"`, the
 `FileModificationDataIdProvider` key).
 
@@ -5158,17 +5168,17 @@ grows a second re-keying consumer.
 ### Cross-Process Byte Payloads Use Content-Derived IDs (md5 / content-as-id)
 
 **Files**:
-`core-common/src/androidMain/kotlin/org/tenshu/core/common/client/InMemoryByteArrayDto.kt`
+`platform/core-common/src/androidMain/kotlin/org/tenshu/core/common/client/InMemoryByteArrayDto.kt`
 (`uniqueId = md5Hash(content)`),
-`core-common/src/androidMain/kotlin/org/tenshu/core/common/client/SharedMemoryByteArrayDto.kt`
+`platform/core-common/src/androidMain/kotlin/org/tenshu/core/common/client/SharedMemoryByteArrayDto.kt`
 (`uniqueId = rawValue as ByteArray` — content-as-id on the SharedMemory-passthrough path),
-`core-common/src/androidMain/kotlin/org/tenshu/core/common/proxy/AndroidClientConnection.kt`
+`platform/core-common/src/androidMain/kotlin/org/tenshu/core/common/proxy/AndroidClientConnection.kt`
 (`send` — the `InMemoryByteArray` / `SharedMemoryByteArrayDto` branch + `Token.ByteArrayToken(uniqueId)`),
-`core-common/src/androidMain/kotlin/org/tenshu/core/common/transport/BinderTaskTransport.kt`
+`platform/core-common/src/androidMain/kotlin/org/tenshu/core/common/transport/BinderTaskTransport.kt`
 (`receiveSharedMemory` / `receiveFile` → cache `put`),
-`core/src/androidMain/kotlin/org/tenshu/files/util/SharedMemoryCache.kt` +
+`platform/core/src/androidMain/kotlin/org/tenshu/files/util/SharedMemoryCache.kt` +
 `ParcelFileDescriptorCache.kt` (close-on-overwrite),
-`core-common/src/commonMain/kotlin/org/tenshu/core/common/util/BinaryCacheKey.kt` (the
+`platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/BinaryCacheKey.kt` (the
 crash mitigation), `drive-shared/src/commonMain/kotlin/app/tenshu/drive/data/FileMapper.kt`
 (the defensive miss backstop).
 
@@ -5212,11 +5222,11 @@ quick fix; correctly deferred — the present behaviour is safe, just not optima
 ### File Previews Are Regenerated From the Full File on Every Access (Phase 1 cache landed; Phase 2 GC + `ImageRepository` bounding open)
 
 **Files**:
-`file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt` (`File.Relation.Preview`
+`services/file/file-service/src/commonMain/kotlin/org/tenshu/core/file/File.kt` (`File.Relation.Preview`
 — a `dynamicPropertyRelation`),
-`file-service-proxy/src/jvmMain/kotlin/org/tenshu/file/proxy/jvm/JvmGetPreviewImplementation.kt`
+`services/file/file-service-proxy/src/jvmMain/kotlin/org/tenshu/file/proxy/jvm/JvmGetPreviewImplementation.kt`
 (+ the Android `GetPreview` impl, + `iosMain/.../ios/IosGetPreviewImplementation.kt`),
-`core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/PreviewCache.kt` +
+`platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/PreviewCache.kt` +
 `InMemoryPreviewCache.kt` + `androidMain/.../AndroidPreviewCache.kt` (the Phase 1 cache),
 `drive-shared/src/commonMain/kotlin/app/tenshu/drive/data/FileMapper.kt`,
 `drive-shared/src/commonMain/kotlin/app/tenshu/drive/data/ImageRepository.kt`.
@@ -5302,9 +5312,9 @@ keeps no row cache.
 
 ### `StreamDispatcher` / `StreamInteractorImpl` Should Be `internal` to `:core-common`
 
-**Files**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/StreamDispatcher.kt`,
-`core-common/src/commonMain/kotlin/org/tenshu/core/common/StreamInteractorImpl.kt`,
-`file-service-client/src/commonTest/kotlin/org/tenshu/core/common/FileServiceUnitTest.kt`
+**Files**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/StreamDispatcher.kt`,
+`platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/StreamInteractorImpl.kt`,
+`services/file/file-service-client/src/commonTest/kotlin/org/tenshu/core/common/FileServiceUnitTest.kt`
 (`flowOperation_CreatesCorrectFlow`).
 
 `StreamDispatcher` was moved from `:core` to `:core-common` (April 2026) as the
@@ -5329,7 +5339,7 @@ allocate-or-reuse logic that real flows depend on. After the refactor, mark both
 
 ### `Instant` — Value Type vs. Composite Design Question
 
-**Files**: `core/src/commonMain/kotlin/org/tenshu/core/time/Instant.kt`.
+**Files**: `platform/core/src/commonMain/kotlin/org/tenshu/core/time/Instant.kt`.
 
 `Instant` is a `TInteger`-extending value type with a `toEpochMilliseconds()` method on
 the interface. HLC, by contrast, is a `Composite` with explicit fields. The
@@ -5355,10 +5365,10 @@ not a service tier, until a sessionless emit path exists.
 
 ## Proxy Background Lifecycle: Loops, Database Updates & Stream Management Are Entangled
 
-**Files**: `sync-service-proxy/.../SyncProxyInitialization.kt`, `SyncScheduler.kt`,
-`ScheduleDrainLoop.kt`; `control-shared/.../data/ConstraintSyncGate.kt`, `di/ProxyModule.kt` +
-`PlatformProxyModule.kt`; `core-common/.../proxy/SessionContext.kt` (`sessionScope`,
-`runInitialization()`, `destroy()`), `ClientRegistry.kt`; `core-common/.../util/PagingUtil.kt`
+**Files**: `services/sync/sync-service-proxy/.../SyncProxyInitialization.kt`, `SyncScheduler.kt`,
+`ScheduleDrainLoop.kt`; `apps/control/control-shared/.../data/ConstraintSyncGate.kt`, `di/ProxyModule.kt` +
+`PlatformProxyModule.kt`; `platform/core-common/.../proxy/SessionContext.kt` (`sessionScope`,
+`runInitialization()`, `destroy()`), `ClientRegistry.kt`; `platform/core-common/.../util/PagingUtil.kt`
 (`TList.pagingSource`'s invalidation observer).
 
 **What holds** ([ADR 0014](adr/0014-proxy-session-lifecycle-teardown.md)): the background loops
@@ -5429,10 +5439,10 @@ See [`take-down-a-share-link.md`](how-to/take-down-a-share-link.md).
 ### An undescribed content is never freed on delete, and stays charged (2026-10-23)
 
 The describe that tells the relay a content's refs is best-effort and does not self-heal
-(`sync-service-proxy/.../SyncObserver.kt:2806-2807`, `:2829-2837`); only the backfill re-describes,
+(`services/sync/sync-service-proxy/.../SyncObserver.kt:2806-2807`, `:2829-2837`); only the backfill re-describes,
 and it latches once per `ContentBackfillMarker.BACKFILL_FORMAT` (`ContentBackfillMarker.kt:106`).
 When such a file is deleted, `free()` queues only `content_ref` rows
-(`sync-relay-server/.../storage/SqliteContentFreedStore.kt:43-56`), so it is marked freed with
+(`servers/sync-relay-server/.../storage/SqliteContentFreedStore.kt:43-56`), so it is marked freed with
 nothing queued and its blobs stay; `heldBytesIn` joins through `content_ref` (`:204-221`), so they
 stay charged as well. A leak, never a loss. Policy §4.4 discloses it.
 **Fix direction:** free by the content's derivable manifest when no description exists, or re-arm
@@ -5455,14 +5465,14 @@ The tombstone GC iterates tombstones (`MailboxStore.kt:183-205`) and drops bodie
 equals the tombstone's (`SqliteSyncMailbox.kt:342-355`). A folder delete emits one tombstone, so the
 change records of the files deleted through it, and the parent's listing blocks, are never dropped.
 `DeleteFileImplementation` also saves a synced `File`/`FolderDeletedNotification` carrying the deleted
-**path** (`file-service-proxy/.../DeleteFileImplementation.kt:106-122`), which nothing drops. E4
+**path** (`services/file/file-service-proxy/.../DeleteFileImplementation.kt:106-122`), which nothing drops. E4
 compaction would cover both and never runs. Policy §4.4 discloses it.
 **Fix direction:** carry the cascade's holder hashes into the tombstone GC (the push already sends
 them for edges, `SyncRouting.kt:477-496`), and give deletion notifications a retention.
 
 ### Deleting a file does not revoke its share links (2026-10-23)
 
-A share link stores its own ciphertext (`file-service-proxy/.../share/ShareLinkImplementation.kt:229`
+A share link stores its own ciphertext (`services/file/file-service-proxy/.../share/ShareLinkImplementation.kt:229`
 → `SqliteShareStore.putChunk`), and nothing on the delete path revokes it. The share store collects a
 share only 30 days after revoke or expiry (`SqliteShareStore.kt:109-157`), so a non-expiring link
 keeps a deleted file's content stored **and viewable** indefinitely. Policy §4.4 discloses it.
@@ -5481,9 +5491,9 @@ zeroes it.
 
 ### ⚠⚠ A `Folder.FILES` list row referenced a member row that does not exist — mechanism ESTABLISHED (two silently-dropped writer batches) and FIXED; the trigger is open (2026-09-13)
 
-**Files**: `core-common/src/jvmMain/…/db/SqliteObjectStore.kt` (`commitWithRetry`, `open`),
-`sync-service-proxy/src/commonTest/…/FolderFilesDanglingMemberTest.kt`,
-`core-common/src/desktopTest/…/SqliteObjectStoreCommitFailureTest.kt`, `scripts/store-relation-audit.py`,
+**Files**: `platform/core-common/src/jvmMain/…/db/SqliteObjectStore.kt` (`commitWithRetry`, `open`),
+`services/sync/sync-service-proxy/src/commonTest/…/FolderFilesDanglingMemberTest.kt`,
+`platform/core-common/src/desktopTest/…/SqliteObjectStoreCommitFailureTest.kt`, `scripts/store-relation-audit.py`,
 `scripts/DataIdHashSearch.java`. **Full write-up:**
 [`proposals/drive-folder-files-dangling-member.md`](proposals/drive-folder-files-dangling-member.md).
 
@@ -5500,7 +5510,7 @@ member before the list naming it (pinned both sides).
 ⚠ **The trigger is open**: the interleaving (fail, commit, fail within one page) points at a
 **competing writer taking short transactions** on the file — a lone WAL-mode process cannot `BUSY`
 itself, and a second in-process store is excluded by code. Routine candidates are a second Control
-process on the same store (`control-desktop/Main.kt`: *"no single-instance guard yet"*;
+process on the same store (`apps/control/control-desktop/Main.kt`: *"no single-instance guard yet"*;
 ⚠ `reinstall-all-apps.sh`'s `pkill -f /Applications/Tenshu` does not reach a dev-run Control) or a
 `sqlite3` shell mid-write. The original instance's writer is not recoverable (doc §7.2 (3)); next
 time, the `WARN` names the SQLite error and `fs_usage` on `objects.db` during a re-seed names every
@@ -5811,7 +5821,7 @@ detail and the stale row; the trigger is inferred.
 ### The iOS test suite is real, green, and run by nothing (2026-08-26)
 
 ⭐ **The cross-platform crypto vectors this project needs exist.**
-`core-common/src/iosTest/.../LibsodiumCryptoBackendsTest` pins the iOS backends against **JVM
+`platform/core-common/src/iosTest/.../LibsodiumCryptoBackendsTest` pins the iOS backends against **JVM
 vectors**: X25519 shared secret, Ed25519 derive/sign, Argon2id with the production salt, and
 `aead_decryptsJvmProducedBlob` — the iOS backend decrypting a blob a JVM produced.
 
@@ -5937,7 +5947,7 @@ lands in `runCatching` — the idiom reads as correct and its tests pass. On Kot
 as `DataSourceReadTest` crashing the iOS test binary at `optionalLong` → `TInteger#get`). Under route
 1 that code runs inside the iOS apps, so it crashes the app.
 
-**Use `Entity.optionalFieldValue<T>(ref)?.get()`** (`core/.../entity/OptionalFieldValue.kt`), which
+**Use `Entity.optionalFieldValue<T>(ref)?.get()`** (`platform/core/.../entity/OptionalFieldValue.kt`), which
 asks for a nullable `T` so the `?.` is a real check; keep a `runCatching` around it only for a
 *genuine* throw. ⚠ Nothing enforces this — the JVM gate is green either way and only `iosTestCheck`
 can see the crash — so a new call site of the old idiom on an optional field is a latent iOS crash.
@@ -5994,10 +6004,10 @@ distinguishes `entitlement_required` from `entitlement_invalid`; `RestSyncRelay`
 
 ### The scalar half of the merge two-shape read is hand-rolled in seven places, and the copies have drifted (2026-08-25)
 
-**Files**: `place-service-proxy/.../PlaceMerger.kt`, `PlaceMergeMerger.kt`, `PlaceRoleMerger.kt`,
-`PlaceNetworkFingerprintMerger.kt`, **`PlaceReconciler.kt`**; `calendar-service-proxy/.../CalendarMergers.kt`;
-`sync-service-proxy/.../RealmSchemaEpochMerger.kt`. The helper they should share would live next
-to `resolveListField` in `sync-service-common/.../SemanticMerger.kt`.
+**Files**: `services/place/place-service-proxy/.../PlaceMerger.kt`, `PlaceMergeMerger.kt`, `PlaceRoleMerger.kt`,
+`PlaceNetworkFingerprintMerger.kt`, **`PlaceReconciler.kt`**; `services/calendar/calendar-service-proxy/.../CalendarMergers.kt`;
+`services/sync/sync-service-proxy/.../RealmSchemaEpochMerger.kt`. The helper they should share would live next
+to `resolveListField` in `services/sync/sync-service-common/.../SemanticMerger.kt`.
 
 ⚠⚠ **`PlaceReconciler` is not a merger**, and it carries a verbatim copy of all three helpers
 (`string` / `int` / `timestamp`). The pattern has already escaped the merger family, which is the
@@ -6079,8 +6089,8 @@ proven by forced pairs:
   claims — production code that stops the scheduler and then wipes, resets or tears down a realm
   races an in-flight tick unless it waits there.
 
-Every hand-stepping fixture in `sync-service-proxy/src/commonTest` is on the flag;
-`git grep 'stopAndAwait()' -- sync-service-proxy/src/commonTest` matches only a comment.
+Every hand-stepping fixture in `services/sync/sync-service-proxy/src/commonTest` is on the flag;
+`git grep 'stopAndAwait()' -- services/sync/sync-service-proxy/src/commonTest` matches only a comment.
 ⚠ That claim was false until 2026-11-15: `SyncMetadataOperationTest` and
 `SyncDrainOrphanQuarantineTest` drained by hand with both loops started. Nothing enforces it. To
 check, list the `initSyncService(` calls in a file that also calls `drainPendingBlocks` or
@@ -6093,10 +6103,10 @@ from every fixture, and the rows are not marked fixed on that.
 
 ### ⚠ Two admission routes still register **unstamped**, so a stale tombstone can still revoke through them (2026-08-18)
 
-**Files**: `sync-service-proxy/.../impl/RecoveryClaimImplementation.kt`,
-`sync-service-proxy/.../SharedRealmDeviceAdmitter.kt` (`membership-grant`),
-`sync-relay-server/.../auth/DeviceRegistry.kt` (`revokeIfNotStale`),
-`sync-service-proxy/.../AdmissionStamps.kt`.
+**Files**: `services/sync/sync-service-proxy/.../impl/RecoveryClaimImplementation.kt`,
+`services/sync/sync-service-proxy/.../SharedRealmDeviceAdmitter.kt` (`membership-grant`),
+`servers/sync-relay-server/.../auth/DeviceRegistry.kt` (`revokeIfNotStale`),
+`services/sync/sync-service-proxy/.../AdmissionStamps.kt`.
 
 A queued `Device` tombstone that could not be pushed for hours used to revoke a device that had
 since been legitimately re-admitted — delivery order is not authorship order. The relay now records
@@ -6129,10 +6139,10 @@ regresses a stamp another route set.
 
 ### ⚠⚠ `PendingBlockRestamper` threw on a dangling queue member and **killed the whole tick** — sync silently dead on iOS route 1 (2026-08-13; ✅ no longer fatal, ⚠ cause still unconfirmed)
 
-**Files**: `sync-service-proxy/.../PendingBlockRestamper.kt` (`readQueue`),
-`sync-service-proxy/.../SyncScheduler.kt` (`tickOnce`, `runOneShot`),
-`sync-service-proxy/.../RetiredBlockSweeper.kt` (`queuedBlockHashes`),
-`core-common/.../db/DatabaseImpl.kt` (`getArrayData`, `removeDanglingArrayMembers`).
+**Files**: `services/sync/sync-service-proxy/.../PendingBlockRestamper.kt` (`readQueue`),
+`services/sync/sync-service-proxy/.../SyncScheduler.kt` (`tickOnce`, `runOneShot`),
+`services/sync/sync-service-proxy/.../RetiredBlockSweeper.kt` (`queuedBlockHashes`),
+`platform/core-common/.../db/DatabaseImpl.kt` (`getArrayData`, `removeDanglingArrayMembers`).
 
 **What happened.** A real iPhone logged 53 copies of `IllegalStateException: Entry not found` from
 `DatabaseImpl.getArrayData` under `PendingBlockRestamper` in ~20 s: a pending-block queue held a ref
@@ -6181,10 +6191,10 @@ not "a known test flake": the same message is a live sync outage on a device.
 
 ### `Device` rows have no regeneration path — a store wipe empties the realm roster **and breaks revocation** (2026-07-27)
 
-**Files**: `identity-service/.../Device.kt`, `identity-service-proxy/.../IdentityProxyInitialization.kt`
-(`DeviceRelationMaintainer`), `identity-service-proxy/.../executor/GetDevicesImplementation.kt`,
-`sync-service-proxy/.../impl/RevokeDeviceImplementation.kt`, `sync-service-proxy/.../SyncProxyInitialization.kt`
-(the realm-epoch provider), `core-common/src/jvmMain/.../db/SqliteObjectStore.kt` (the core-version wipe gate).
+**Files**: `services/identity/identity-service/.../Device.kt`, `services/identity/identity-service-proxy/.../IdentityProxyInitialization.kt`
+(`DeviceRelationMaintainer`), `services/identity/identity-service-proxy/.../executor/GetDevicesImplementation.kt`,
+`services/sync/sync-service-proxy/.../impl/RevokeDeviceImplementation.kt`, `services/sync/sync-service-proxy/.../SyncProxyInitialization.kt`
+(the realm-epoch provider), `platform/core-common/src/jvmMain/.../db/SqliteObjectStore.kt` (the core-version wipe gate).
 
 **Observed**: desktop Control's "Realm devices" list rendered empty. The desktop store held **zero**
 `tenshu/identity/device` rows — *not even its own* — while sync itself was demonstrably healthy (the
@@ -6462,7 +6472,7 @@ closes the acute data-loss hole; the rest is a **design pass**, not yet schedule
 
 ### BIP-39 Wordlist — English-Only
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39Wordlist.kt`
+**File**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/Bip39Wordlist.kt`
 
 The recovery-code wordlist is BIP-39 English. The standard defines additional language wordlists (
 Japanese, Korean, Spanish, Chinese (simplified/traditional), French, Italian, Czech, Portuguese),
@@ -6769,7 +6779,7 @@ the old id's history stays under the old id.
 ### Pairing Handshake State — In-Memory Only
 
 **File:** [
-`sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncManagerImpl.kt`](../sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncManagerImpl.kt)
+`services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncManagerImpl.kt`](../services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/SyncManagerImpl.kt)
 (`pendingHandshakes`).
 
 Device B's pairing flow stores the ephemeral keypair + host realm `ownerId` in a
@@ -6796,7 +6806,7 @@ process — Android Binder + service-bound Drive being the obvious case.
 ### `SecureStorageDelegate` — Split + Drop Deprecated `EncryptedSharedPreferences`
 
 **Source:** [`core-preference-service.md`](proposals/core-preference-service.md) §10.4.
-**Files:** `core-common/.../delegate/{SecureStorageDelegate,AndroidSecureStorageDelegate,
+**Files:** `platform/core-common/.../delegate/{SecureStorageDelegate,AndroidSecureStorageDelegate,
 InMemorySecureStorageDelegate}.kt`, `tenshu-sdk-js/.../IndexedDbSecureStorageDelegate.kt`,
 `SyncManagerImpl.kt` (call sites move).
 
@@ -6826,7 +6836,7 @@ Q: does `LocalStore` need a Flow surface? (a minimal `get/put/remove` may suffic
 ### Desktop `SecureStorageDelegate` — Persist Master-Key Secrets (Encrypted-at-Rest)
 
 **Source:** [`desktop-masterkeystore.md`](proposals/desktop-masterkeystore.md) §8 (pairing
-investigation, 2026-06-04). **Files:** `control-shared/src/desktopMain/.../data/
+investigation, 2026-06-04). **Files:** `apps/control/control-shared/src/desktopMain/.../data/
 {DesktopSecureStorageDelegate,DesktopMasterKeyStore}.kt`.
 
 Desktop used to run `InMemorySecureStorageDelegate` against a persistent store → fresh `DEVICE_ID` +
@@ -6848,7 +6858,7 @@ longer re-pairs after restart. Threat-model A21 + T-C-17. (Not the *shared-realm
 
 ### macOS Tray (`TrayAgent`) — Thin the Swift Surface to a Dumb Renderer
 
-**File:** `control-desktop/macos/TrayAgent/main.swift` (`TrayModel`).
+**File:** `apps/control/control-desktop/macos/TrayAgent/main.swift` (`TrayModel`).
 
 **Decision (2026-06-04):** the menu-bar tray *stays Swift* — it's the right tool at a clean
 process boundary. The native APIs it leans on (`NSStatusItem`, `NSPopover`/`NSPanel`,
@@ -7206,7 +7216,7 @@ compatible release to arrive well after TS 7 itself did.
 
 ### Synced Folders: a global pause makes every folder toggle silently do nothing (2026-09-25)
 
-**Files**: `drive-shared-ui/.../screens/settings/SyncedFoldersScreen.kt` (status row ~L290-320),
+**Files**: `apps/drive/drive-shared-ui/.../screens/settings/SyncedFoldersScreen.kt` (status row ~L290-320),
 `SyncedFolderController` (gate order: enabled → pausedByUser → storage → network → charging).
 
 **Observed on the maintainer's OnePlus:** WhatsApp Images switched on, off and on again, and never
@@ -7238,8 +7248,8 @@ screen test pinning that the two states render differently.
 
 ### Paged Listings — Sorted Chains + Signal-Only Streams Don't Fully Window-Fuse
 
-**Files**: `core-paging/.../PagingUtil.kt`, `core-common/.../proxy/db/DatabaseImpl.kt`
-(`getArrayData`), `core-common/.../proxy/StreamRegistry.kt` (`setDatabaseListener`).
+**Files**: `platform/core-paging/.../PagingUtil.kt`, `platform/core-common/.../proxy/db/DatabaseImpl.kt`
+(`getArrayData`), `platform/core-common/.../proxy/StreamRegistry.kt` (`setDatabaseListener`).
 
 The 2k-folder ANR was fixed (2026-07-03/04): the per-row `select` projection moved after the paging
 window; a `drop`/`take` prefix on a raw array fuses into `getArrayDataWindow` (page loads are
@@ -7270,8 +7280,8 @@ when 10k+ listings appear or the proxy shows deserialisation hotspots.
 
 ### Active Minutes never derived from Health Connect (Home ring reads 0) — age and file-import wiring outstanding
 
-**Files**: `fit-shared-data/src/androidMain/kotlin/app/tenshu/fit/data/HealthConnectImporter.kt`
-(`maxHeartRate`), `FileHealthImporter`, `fit-shared-data/.../ActiveMinutes.kt`.
+**Files**: `apps/fit/fit-shared-data/src/androidMain/kotlin/app/tenshu/fit/data/HealthConnectImporter.kt`
+(`maxHeartRate`), `FileHealthImporter`, `apps/fit/fit-shared-data/.../ActiveMinutes.kt`.
 
 Health Connect has no "active minutes" record, so `DailyAggregate.activeMinutes` comes from a
 per-field merge of a steps-based WHO-moderate proxy (`estimateActiveMinutes`) and
@@ -7284,8 +7294,8 @@ is an in-session default; wire a persisted profile's age into `HealthConnectImpo
 
 ### Content-plane blobs are never GC'd when their entity goes away — 3933 blobs vs 1167 rows
 
-**Files**: `health-service-proxy/src/commonMain/kotlin/org/tenshu/health/proxy/executor/RecordWorkoutImplementation.kt`
-(writes `/.health/streams/{workoutId}`), `health-service-proxy/.../WorkoutStreamsPropertyWriter.kt`,
+**Files**: `services/health/health-service-proxy/src/commonMain/kotlin/org/tenshu/health/proxy/executor/RecordWorkoutImplementation.kt`
+(writes `/.health/streams/{workoutId}`), `services/health/health-service-proxy/.../WorkoutStreamsPropertyWriter.kt`,
 plus whatever deletes `Workout` rows (`DeleteRealmData`, or a re-import that re-keys ids).
 
 Measured on a real device (2026-07-29): Control's `files/.health/streams/` held **3933 blob files**
@@ -7313,7 +7323,7 @@ are deleted, which a full-history re-import makes non-trivial.
 
 ### With the place-name opt-in off, transit stops lose the offline tile tier too (2026-10-17)
 
-**Files**: `timeline-shared-data/.../geocode/PlaceGeocodingEgress.kt`, the `NearestTransitStop` op
+**Files**: `apps/timeline/timeline-shared-data/.../geocode/PlaceGeocodingEgress.kt`, the `NearestTransitStop` op
 (`:map-region-service`). The egress gate refuses the whole `nearestTransitStop` call when
 the opt-in is off, so the proxy's tile tier, which involves no third party, is skipped along with
 the Photon fallback. Asking for "tiles only" needs a new `NearestTransitStop` parameter: a
@@ -7322,8 +7332,8 @@ the Photon fallback. Asking for "tiles only" needs a new `NearestTransitStop` pa
 
 ### iOS route-1 never shows the place-name toggle, so its transit legs carry no stop names (2026-10-17)
 
-**Files**: `tenshu-sdk-ios-timeline/.../TimelineSurface.kt` (`geocodingAvailable()`),
-`timeline-ios/Sources/SettingsView.swift`. `geocodingAvailable()` is true only with an installed
+**Files**: `ios/tenshu-sdk-ios-timeline/.../TimelineSurface.kt` (`geocodingAvailable()`),
+`ios/timeline-ios/Sources/SettingsView.swift`. `geocodingAvailable()` is true only with an installed
 enricher, which route-1 does not build, so the opt-in can never be turned on there and the egress
 gate refuses every stop lookup. Nothing private is lost (the names came only from Photon, which the
 gate now keeps closed without the opt-in), but iOS shows no transit stop names until the toggle is surfaced.
@@ -7331,7 +7341,7 @@ gate now keeps closed without the opt-in), but iOS shows no transit stop names u
 
 ### Visits captured before Control finishes onboarding — the place writes still discard their results
 
-**Files**: `timeline-shared-data/.../capture/CapturedVisitWriter.kt` + `CapturedVisitOutbox` +
+**Files**: `apps/timeline/timeline-shared-data/.../capture/CapturedVisitWriter.kt` + `CapturedVisitOutbox` +
 `VisitOutboxStore` (+ `AndroidVisitOutboxStore`), `TimelineImportWriter.kt`,
 `geocode/PlaceLabelEnricher.kt`, `TimelineProjectionRepository.renamePlace`.
 
@@ -7348,8 +7358,8 @@ to the visit path; folds into the `TResult`-discard audit (`RepositoryResult` fa
 
 ### Eager-synced `Place` rows never converged phone→desktop while `Moment` rows did
 
-**Files**: `place-service/.../Place.kt` (schema declares `Syncable(SyncStrategy.Eager)`),
-`timeline-shared-data/.../TimelineImportWriter.kt` (writes `Place` + `Moment` together),
+**Files**: `services/place/place-service/.../Place.kt` (schema declares `Syncable(SyncStrategy.Eager)`),
+`apps/timeline/timeline-shared-data/.../TimelineImportWriter.kt` (writes `Place` + `Moment` together),
 sync emission/apply path in `:sync-service-proxy`.
 
 **Observed** (2026-07-17, while investigating the phone's "Place not found" regression): the
@@ -7441,8 +7451,8 @@ detector is PT-2b, behind the COCO licence call. It covers cats and dogs, not do
 
 ### People on desktop: Windows/Linux have no face detector — MediaPipe has no JVM build (2026-09-25; macOS built 2026-11-18)
 
-**Files**: `control-shared-proxy/src/desktopMain/.../di/PlatformProxyModule.kt` (the macOS backend,
-bound when `MacFaces.runsHere`), `control-shared/src/desktopMain/.../ui/BuildFeatures.desktop.kt`
+**Files**: `apps/control/control-shared-proxy/src/desktopMain/.../di/PlatformProxyModule.kt` (the macOS backend,
+bound when `MacFaces.runsHere`), `apps/control/control-shared/src/desktopMain/.../ui/BuildFeatures.desktop.kt`
 (`faceClusteringRunsHere`: macOS only).
 
 People runs on Android (MediaPipe) and iOS (Vision, `ios-face-grouping.md`), not desktop. Android's
@@ -7458,7 +7468,7 @@ route has changed that for the Mac, so desktop now has two slices:
 
 **The Mac slice (Vision + AuraFace on ONNX Runtime). This is the cheaper route and it reuses iOS:**
 1. Vision is on macOS with the same `VNDetectFaceLandmarksRequest`. The JVM already drives Vision
-   through FFM (`macos-helpers/.../ffi/Vision.kt`, QR), and Control's desktop modules already depend
+   through FFM (`libs/macos-helpers/.../ffi/Vision.kt`, QR), and Control's desktop modules already depend
    on `:macos-helpers`. Add a face-landmarks request beside the barcode one, with a pinned `revision`.
 2. Reuse `VisionFaceLandmarks.landmarks` (`commonMain`, already JVM-tested) for the five points, then
    `alignFace` and the resample. Embed with AuraFace on the ONNX Runtime desktop already links.
@@ -7618,7 +7628,7 @@ names. The gate runs `jsTest` and drops `:m:jsTest`, while `check` reaches the b
 - `calendar-android`: `NotificationPermission` was a **false lead** on the app. Calendar never builds
   `AndroidNotificationPresenter`; only Control's DI does. The real defect was Control's, above.
   Declaring the permission in Calendar would have been the wrong process asking. ⇒
-  `calendar-android/lint.xml` ignores that one class's message, so a `notify()` written in Calendar
+  `apps/calendar/calendar-android/lint.xml` ignores that one class's message, so a `notify()` written in Calendar
   itself is still caught.
 - `mia-android`: `NewApi`. `createOnDeviceSpeechRecognizer` (API 31) is now behind the same API-33
   gate as `isAvailable`, inside `create()` itself. Below it the answer is no recogniser, never the
@@ -7666,6 +7676,22 @@ Unix-socket refusal above and two test defects, both fixed:
   fetching. ⇒ It now awaits the settled state, bounded by the test's own timeout.
 ⚠ Not covered by this method: Android unit tests (`testAndroidHostTest`), JS (Chrome), and lint.
 Also not reproduced: whatever depends on x86-64 specifically, since the containers are arm64.
+
+**The same suites through Gradle itself, on x86-64 (2026-11-29).** `scripts/run-gate.sh` on Ubuntu
+24.04.5 x86-64 (a cloud VM: kernel 6.18, glibc 2.39, as root, no display, JDK 17 and 25), from a clean
+checkout: 121 test tasks executed (the script printed 179: it counted header lines, and Gradle repeats
+a task's header when its output resumes; it counts tasks now), 2535 test classes, and **no desktop or
+JVM test red**, which closes the x86-64 gap above. The only reds were two Android host-test tasks, and they are the sandbox's, not
+Linux's: Robolectric downloads its `android-all-instrumented` jar from `repo1.maven.org` at run time with
+its own fetcher, and Maven Central answers 429 to the shared cloud egress IP
+(`:control-shared-proxy:testAndroidHostTest`, `:inference-service-proxy:testAndroidHostTest`; the
+Gradle mirror of `how-to/claude-web-environment.md` §4 does not reach that download, though the mirror
+does hold the jar). ⇒ The run is now repeatable as `scripts/run-gate.sh --linux`
+(`docs/testing.md` §7a.0).
+⚠⚠ **A green Linux run was hiding 56 tests that checked nothing.** The macOS-only and Windows-only
+tests began with `if (!mac) return`, so on Linux each reported *passed*. They now skip with
+`assumeTrue`, and the Linux lane lists every skipped test by name with its reason. A platform-only
+test written with an early `return` is invisible to that list.
 
 **`iOS` — wall-clock races on a 3-core macOS runner; a different test each run:**
 
@@ -7790,7 +7816,7 @@ can lose that child row, the whole tombstone drain aborts for the tick.
 
 ### ✅ The sweep cursor was read and written without the DatabaseLock (2026-11-15)
 
-**Files**: `sync-service-proxy/.../RetiredBlockSweeper.kt`, `RetiredBlockSweeperTest`
+**Files**: `services/sync/sync-service-proxy/.../RetiredBlockSweeper.kt`, `RetiredBlockSweeperTest`
 (`theSweepCursorIsReadAndWrittenUnderTheDatabaseLock`).
 
 Found while working the `RetiredBlockDisposalTest` / `MultiRealmPushDrainTest` `Entry not found` row.
@@ -7954,10 +7980,10 @@ triggers.
 
 ### Entitlement enforcement — a bearer token is final; issuer key rotation has one key slot (2026-07-26)
 
-**Files**: `storage-service-proxy/.../EntitlementStorageReader.kt` (`refreshFigures`),
-`storage-service-proxy/.../EntitlementRecordCredentialProvider.kt`,
-`sync-relay-server/.../routing/EntitlementEnforcement.kt`,
-`sync-relay-server/.../auth/RelayEntitlementVerifier.kt`.
+**Files**: `services/storage/storage-service-proxy/.../EntitlementStorageReader.kt` (`refreshFigures`),
+`services/storage/storage-service-proxy/.../EntitlementRecordCredentialProvider.kt`,
+`servers/sync-relay-server/.../routing/EntitlementEnforcement.kt`,
+`servers/sync-relay-server/.../auth/RelayEntitlementVerifier.kt`.
 
 ⚠⚠ **`refreshFigures` replaces the credential only on a non-null read**; the sole caller that may
 clear it is the explicit-delete observer (`refreshFigures(clearRecordOnMiss = true)`). Mirroring every
@@ -7984,7 +8010,7 @@ renewal path (T-CB-08) or omit it.
 
 ### Ingest LWW ignores newer local writes — an own echo can briefly revert a row (2026-11-11, open)
 
-**Files**: `sync-service-proxy/.../SyncProcessor.kt` (`resolveConflictAndSave`). `isNewer` compares an
+**Files**: `services/sync/sync-service-proxy/.../SyncProcessor.kt` (`resolveConflictAndSave`). `isNewer` compares an
 incoming block's HLC only with the row's `SyncMetadata`, which records the last *ingested* version. A
 local write leaves it alone. So when the relay echoes back an *older* write of this device, after a
 newer local write but before that write's own echo, the echo still counts as newer and overwrites
@@ -8012,7 +8038,7 @@ ticks that stamp synchronously, during the save. The outgoing block's HLC is tic
 
 ### Ingest moves the last-ingested mark backwards when the row is absent (2026-11-30, open)
 
-**Files**: `sync-service-proxy/.../SyncProcessor.kt` (`resolveConflictAndSave`). The save branch is
+**Files**: `services/sync/sync-service-proxy/.../SyncProcessor.kt` (`resolveConflictAndSave`). The save branch is
 taken when the block is newer than the mark **or the row is absent** (`existingData == null`), and
 it always writes `SyncMetadata` with the block's HLC. So a block older than the mark, arriving while
 the row is not stored (it was deleted locally, or never landed), is saved and moves the mark back to
@@ -8025,9 +8051,9 @@ own review against `SliceSnapshotProducer.applySlice`, which relies on a missing
 
 ### A tombstone deleted a row this device had just written — the "ghost file" data loss (2026-08-25)
 
-**Files**: `sync-service-proxy/.../SyncProcessor.kt` (`processDeleteBlock`, `resolveConflictAndSave`),
-`sync-service-proxy/.../TombstoneRegistry.kt` (`recordLocalWrite`, `localWriteHlc`),
-`sync-service-common/.../LocalWriteMetadata.kt`. The permanent statement of the rule is
+**Files**: `services/sync/sync-service-proxy/.../SyncProcessor.kt` (`processDeleteBlock`, `resolveConflictAndSave`),
+`services/sync/sync-service-proxy/.../TombstoneRegistry.kt` (`recordLocalWrite`, `localWriteHlc`),
+`services/sync/sync-service-common/.../LocalWriteMetadata.kt`. The permanent statement of the rule is
 `docs/sync/design.md` §2.6 *"Ingest-time guard"*; guards are in `SyncProcessorTombstoneTest`
 (`aTombstoneDoesNotDeleteALocallyRecreatedEntity`, `…LocalRecreateThatFollowedAnIngest`,
 `…LocallyEditedEntity`, `aTombstoneNewerThanTheLocalWriteStillDeletes`) and
@@ -8092,9 +8118,9 @@ compiling against 25's API while emitting JVM-17).
 
 ### The app graph's `single`s are cached in the Module, not the container (2026-08-23)
 
-**Files**: `control-shared-proxy/.../di/ProxyModule.kt` (`val proxyModule`),
-`control-shared-proxy/desktopMain/.../di/PlatformProxyModule.kt` (`val platformProxyModule`),
-`drive-shared-ui/desktopMain/.../di/PlatformClientModule.kt`, `drive-shared-ui/.../di/DomainModule.kt`
+**Files**: `apps/control/control-shared-proxy/.../di/ProxyModule.kt` (`val proxyModule`),
+`apps/control/control-shared-proxy/desktopMain/.../di/PlatformProxyModule.kt` (`val platformProxyModule`),
+`apps/drive/drive-shared-ui/desktopMain/.../di/PlatformClientModule.kt`, `apps/drive/drive-shared-ui/.../di/DomainModule.kt`
 
 Found while moving the Drive integration suite off `GlobalContext` (`AppIntegrationKoin`).
 Koin caches a `single`'s instance inside the **`Module` object**, not inside the `Koin`
@@ -8124,7 +8150,7 @@ before.
 
 ### `TestClient` Counterpart Not Yet Introduced
 
-**Files**: `core-test-utils/src/commonMain/kotlin/org/tenshu/core/common/TestProxy.kt`,
+**Files**: `platform/core-test-utils/src/commonMain/kotlin/org/tenshu/core/common/TestProxy.kt`,
 `drive-shared/src/desktopTest/.../integration/utils/AppIntegrationTestUtils.kt`
 (`InProcessTaskTransport`).
 
@@ -8178,7 +8204,7 @@ adding a comment explaining the assumption.
 
 ### Stream Listener Only Observes Initial Array, Not Nested References
 
-**File**: `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SessionContext.kt`
+**File**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SessionContext.kt`
 (`setDatabaseListener`)
 
 `setDatabaseListener` registers a single DB listener on the `ArrayDatabaseReference` passed at
@@ -8200,7 +8226,7 @@ to discover *all* reachable `ArrayDatabaseReference`s, and listeners are install
 
 ### ✅ RESOLVED 2026-11-14 — `ContactHandshakeSystemTest` `COMPLETED` vs `REDEEMED` was a real defect: an own echo walked a newer local write back
 
-**File**: `system-test-utils/src/test/kotlin/org/tenshu/systemtest/ContactHandshakeSystemTest.kt`.
+**File**: `tooling/system-test-utils/src/test/kotlin/org/tenshu/systemtest/ContactHandshakeSystemTest.kt`.
 Every other `:system-test-utils` victim is owned by § "The full gate is flaky under parallel load",
 which has a mechanism for each; this is the one still undiagnosed.
 
@@ -8280,8 +8306,8 @@ load-dependent flake on an idle machine is not evidence of anything.**
 
 **Files**:
 
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/OnDemandMaterialiser.kt`
-* `core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/OnDemandMaterialiser.kt`
+* `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt`
 * `drive-shared/src/commonMain/kotlin/app/tenshu/drive/data/TenshuFilesRepository.kt`
 
 `OnDemandMaterialiser.materialiseEntityPlaceholders(…)` constructs the
@@ -8392,7 +8418,7 @@ starts depending on richer payload shapes.
 
 ### `sync-service-proxy`'s 76 `println`s never reach a durable log
 
-**Files**: `sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/` — 76 call sites,
+**Files**: `services/sync/sync-service-proxy/src/commonMain/kotlin/org/tenshu/sync/proxy/` — 76 call sites,
 25 of them in `SyncScheduler.kt`.
 
 W9 (`drive-web-parity.md`) gave the web a durable diagnostic sink, and it works — but almost
@@ -8649,10 +8675,10 @@ the simulator only.
   - ⚠⚠ **No view model of `:control-shared-logic` has ever run on Kotlin/Native apart from that
     case**: the module has only `desktopTest`, so this class of fault is invisible there.
   - Nearest relatives, read and not run for this (no exact hit):
-    `photos-shared-logic/.../duplicates/DuplicatesViewModel.kt:362-386` (runs on shipped Photos
+    `apps/photos/photos-shared-logic/.../duplicates/DuplicatesViewModel.kt:362-386` (runs on shipped Photos
     iOS; its object branch is tested before `is Failed`; has commonTest coverage),
-    `fit-shared-data/.../AutoDetectBootstrap.kt:109-114`,
-    `calendar-service-proxy/.../SubscriptionRefresher.kt:62-89`.
+    `apps/fit/fit-shared-data/.../AutoDetectBootstrap.kt:109-114`,
+    `services/calendar/calendar-service-proxy/.../SubscriptionRefresher.kt:62-89`.
 
 ---
 

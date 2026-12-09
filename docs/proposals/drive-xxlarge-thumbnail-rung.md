@@ -680,7 +680,7 @@ blocks the rung:*
 
 ### 9.1 X-0 — one rung table (2026-09-17)
 
-**The table.** `ThumbnailClasses` (`file-service-proxy/.../proxy/ThumbnailClasses.kt`) holds every class
+**The table.** `ThumbnailClasses` (`services/file/file-service-proxy/.../proxy/ThumbnailClasses.kt`) holds every class
 as a `ThumbnailRung`: `Still(class, property, px, maxBytes, backfilled, stretches)` or
 `Motion(class, property, maxBytes, backfilled)`. `STILLS` is ordered smallest edge first; `ALL` is
 `STILLS + MOTION`. `canCarry(category, path, canRenderMotion)` is the category gate.
@@ -754,7 +754,7 @@ as a `ThumbnailRung`: `Still(class, property, px, maxBytes, backfilled, stretche
 
 ### 9.2 X-2a — the thumbnail cache has a ceiling (2026-09-17)
 
-**The decision.** `selectThumbnailEvictions` (`file-service-proxy/.../impl/ThumbnailCacheEviction.kt`),
+**The decision.** `selectThumbnailEvictions` (`services/file/file-service-proxy/.../impl/ThumbnailCacheEviction.kt`),
 the twin of Face B's `selectCacheEvictions` one plane over: coldest first, stop at the first blob that
 brings the total under, unknown recency last, ties by path. Two pressures, whichever demands more —
 the ceiling and Face B's shared free-disk floor.
@@ -1120,7 +1120,7 @@ and A6 that `xxlarge` has joined the wanted-class vocabulary.
 ⚠⚠ **`:hub` must be redeployed for v13, exactly as §9.4 said for v12** — `HubRuntime` registers
 `fileServiceCommonModule`, it is deployed by hand, and neither CI nor the smoke gate can see the
 skew: the gate's un-built canaries (Fit, Contacts) do not register the file service, and every app
-that does is reinstalled from the tree. ⚠ `hub/build.gradle.kts`'s own comment claims the hub only
+that does is reinstalled from the tree. ⚠ `servers/hub/build.gradle.kts`'s own comment claims the hub only
 uses standalone `:file-service-client` helpers; that is wrong and worth fixing when it is next
 touched.
 

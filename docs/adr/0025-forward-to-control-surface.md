@@ -379,7 +379,7 @@ writes the owner's profile.
 
 **8.5 Out of scope, deliberately.**
 - **(b), the locked realm** — decided against; see 8.1.
-- **iOS** (`ios-onboarding/`, `*-ios/`, ADR 0022) — a separate piece of work.
+- **iOS** (`ios/ios-onboarding/`, `*-ios/`, ADR 0022) — a separate piece of work.
 - **Web** — §Decision 5 holds: apex *is* Control in the browser.
 - **Leaving a realm with an app open** — noticed on the next reconnect, not live. A push signal
   would need a new reactive read, i.e. exactly the operation 8.2 avoids.

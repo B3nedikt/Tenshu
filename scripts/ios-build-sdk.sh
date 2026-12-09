@@ -39,7 +39,7 @@ case "${PLATFORM_NAME:-iphoneos}" in
 esac
 
 # The framework's open-source licence notices ride the same Gradle run: the `OssLicences` XcodeGen
-# template (`ios-about/about.yml`) copies the JSON into the app bundle (docs/oss-licences.md).
+# template (`ios/ios-about/about.yml`) copies the JSON into the app bundle (docs/oss-licences.md).
 licences="${module}:exportLibraryDefinitions"
 
 if [ "${TENSHU_SDK_VARIANT:-debug}" != "release" ]; then

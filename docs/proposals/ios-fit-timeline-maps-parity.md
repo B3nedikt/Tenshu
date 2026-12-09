@@ -72,7 +72,7 @@ closes `ios-first-party-route-1-migration.md` **P4**.
 
 ⚠⚠ **D6 was stale and is now corrected.** It said Maps' iOS shell is sequenced *after* its real
 `:place-service` because Maps is "also mock-backed on Android". That stopped being true when
-`maps-shared-ui/.../MapsModules.kt` bound `PlaceProjectionRepository` over the real `TenshuClient`
+`apps/maps/maps-shared-ui/.../MapsModules.kt` bound `PlaceProjectionRepository` over the real `TenshuClient`
 (`maps-app.md` Ph9); `mockPlaceRepositoryModule()` survives only as a one-line revert for the rich
 demo. What remains is a **thin-screens tradeoff, not a mock**: the store carries only
 `{placeId, latE7, lngE7, capturedAt, label}`, so every real place lands under *Yours* and the Saved /
@@ -137,8 +137,8 @@ comes from `:basemap-core` unchanged.
    needed, and none may be substituted.
 2. ⚠⚠ **Tiles and glyphs reach the bundle through the *app*, not through a Gradle task.**
    `:ui-map`'s `stageIosBasemapResources` only fed `:ui-map`'s own Compose resources, and iOS no
-   longer links `:ui-map` — so that route is gone. `fit-ios/project.yml` mirrors
-   `ui-map/src/androidMain/assets` into the target directly (a file reference for the archive, a
+   longer links `:ui-map` — so that route is gone. `ios/fit-ios/project.yml` mirrors
+   `ui/ui-map/src/androidMain/assets` into the target directly (a file reference for the archive, a
    `type: folder` reference for the atlas — a *group* would flatten the fontstack directories and
    `{fontstack}` would resolve to nothing). ⚠ **Mirrored, never duplicated in git**: `:ui-map`'s
    `*RealArchiveTest`s open that tree by relative path, so it stays the single source of truth.
@@ -174,7 +174,7 @@ comes from `:basemap-core` unchanged.
 and any interactive/full-screen map (the hero is deliberately gesture-free).
 
 **Consequence for P3 (Timeline's three heroes):** the view is reusable as-is, but it currently lives
-in `fit-ios/Sources`. Timeline's slice should move `TenshuMapView` / `BasemapStyle` / `BasemapAssets`
+in `ios/fit-ios/Sources`. Timeline's slice should move `TenshuMapView` / `BasemapStyle` / `BasemapAssets`
 to a location both shells compile (the Swift files are shell-owned; there is no shared Swift target
 today) rather than copy them, and it inherits the same three `project.yml` lines.
 
@@ -185,16 +185,16 @@ and the `stageIosBasemapResources` task) is a clean, self-contained follow-up.
 ### 3.1.2 P3 as built — the shared Swift target + Timeline's three heroes (2026-08-01)
 
 **P3 is done.** Timeline's moment, trip and place details each draw live MapLibre tiles, and the map
-layer P2b left in `fit-ios/Sources` now lives in a **`ios-basemap/`** directory both shells compile.
+layer P2b left in `ios/fit-ios/Sources` now lives in a **`ios/ios-basemap/`** directory both shells compile.
 
 #### The mechanism: shared sources + one XcodeGen `include`, not a local Swift package
 
 `TenshuMapView` / `BasemapStyle` / `BasemapAssets` (plus the new `BasemapHeroes`) moved to
-`ios-basemap/Sources`, and each shell picks them up with two lines:
+`ios/ios-basemap/Sources`, and each shell picks them up with two lines:
 
 ```yaml
 include:
-  - path: ../ios-basemap/basemap.yml
+  - path: ../ios/ios-basemap/basemap.yml
 targets:
   <App>:
     templates: [MapBearingApp]
@@ -256,7 +256,7 @@ a real framework target becomes worth its cost at four, or as soon as these file
 ### 3.2 ⚠⚠ iOS has no durable `FileDatabase` — B-2 — **CLOSED (P4-1, 2026-08-03)**
 
 `DefaultRegionStore` writes bundle bytes through `FileDatabase`, and iOS bound
-**`InMemoryFileDatabase`** (`control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt`).
+**`InMemoryFileDatabase`** (`apps/control/control-shared-proxy/src/iosMain/.../PlatformProxyModule.kt`).
 
 So a *downloaded* region on iOS lived in RAM and died with the process. The **streamed** read path
 (D10) is unaffected and is live (P1) — but **"keep this offline" could not honestly ship on
@@ -268,7 +268,7 @@ serving at least two apps — three, once Maps' region picker is counted (§3.3.
 
 #### 3.2.1 P4-1 as built — `IosFileDatabase` (2026-08-03)
 
-`core-common/src/iosMain/.../IosFileDatabase.kt`, bound in place of the in-memory one. Bytes land in
+`platform/core-common/src/iosMain/.../IosFileDatabase.kt`, bound in place of the in-memory one. Bytes land in
 a `files/` directory **beside the object store's `objects/`** under the same
 [`sharedReplicaDirectory`] root — App-Group container when the entitlement grants one, app-local
 Application Support otherwise — so the content plane inherits the C4e replica's location decision
@@ -372,7 +372,7 @@ provisioning and the app is permanently "not connected").
 
 **Findings:**
 
-1. ✅ **The two-line map include really did suffice.** `include: ../ios-basemap/basemap.yml` +
+1. ✅ **The two-line map include really did suffice.** `include: ../ios/ios-basemap/basemap.yml` +
    `templates: [MapBearingApp]` and nothing else — no extra package, no extra resource reference, no
    link flag. Consumer #3 validates the factoring claim P3 made in advance.
 2. ⚠⚠ **The region picker is a list, not a map, on *both* platforms** — so the open question about
@@ -425,7 +425,7 @@ already built.
 
 - ⚠⚠ **MapKit is never the renderer** — MapLibre over offline PMTiles is what every user gets, on
   every platform. Apple-served tiles would disclose a route's region to a third party on every
-  detail open (the A35 posture), which is why `timeline-ios/Sources/RouteSketch.swift:6-13` exists.
+  detail open (the A35 posture), which is why `ios/timeline-ios/Sources/RouteSketch.swift:6-13` exists.
   ⚠ **Narrowed from "ever" to "not by default" 2026-08-13:**
   [`ios-apple-maps-option.md`](ios-apple-maps-option.md) is **accepted** — a **user-elected,
   off-by-default, revocable** MapKit may render the three heroes on iOS, made live by D10 (our own
@@ -450,7 +450,7 @@ already built.
 | **P1** | Fit + Timeline SwiftUI parity; iOS region data path; `:ui-map` iOS renderer | — **DONE** |
 | **P2a** | `:basemap-core` extraction — the Compose-free half, exported through the existing umbrella | — **DONE** |
 | **P2b** | The SwiftUI map view over MapLibre's native iOS SDK + **one** consumer: Fit's workout route map | — **DONE** 2026-08-01 (§3.1.1). The first real tile drawn on iOS. |
-| **P3** | Timeline's three map heroes (moment route, trip route, place map) + the shared Swift map target | — **DONE** 2026-08-01 (§3.1.2). `ios-basemap/` + one XcodeGen `include`. |
+| **P3** | Timeline's three map heroes (moment route, trip route, place map) + the shared Swift map target | — **DONE** 2026-08-01 (§3.1.2). `ios/ios-basemap/` + one XcodeGen `include`. |
 | **P4-1** | Durable iOS `FileDatabase` — `IosFileDatabase` + binding | — **DONE** 2026-08-03 (§3.2.1). B-2 closed; threat-model A5 amended. |
 | **P4-2** | The consumers: keep-offline UI in Timeline, and un-caveat Maps' region copy | P4-1. ⚠ Needs a real download surviving a relaunch on the sim first — see §3.2.1. ⚠⚠ The re-written copy must say the region is held **per app**, not device-wide: without the App Group each route-1 app has its own store — [`ios-control-offline-maps.md`](ios-control-offline-maps.md) §2. |
 | **P5** | Maps on iOS — export + `MapsSurface` → `MapsLocalRuntime` → SwiftUI | — **DONE** 2026-08-01 (§3.3.1). B-3 closed; `ios-first-party-route-1-migration.md` P4 closed with it. |
@@ -470,7 +470,7 @@ suite proves the store, not the download → store → renderer chain).
 These are cheap but each needs a decision, not just code:
 
 - ⚠ **`FitRepository.historyAccess()` defaults to `Unsupported`** and no iOS repository overrides it
-  (`fit-shared-logic/.../FitRepository.kt:179`), so the full-history import row shipped in P1 can
+  (`apps/fit/fit-shared-logic/.../FitRepository.kt:179`), so the full-history import row shipped in P1 can
   never appear on iOS. Honest — HealthKit has no 30-day gate the way Health Connect does — but it
   means the affordance is currently dead code on the platform. Either give iOS a real
   `historyAccess`, or decide the row is Android-only and say so.
@@ -500,7 +500,7 @@ Two hazards specific to this area, both hit during P1:
 - ⚠ **Stale DerivedData fails at `CreateBuildDescription` with "There is no XCFramework found at
   \<path\>" even though the path exists.** Fix with a fresh `-derivedDataPath build/dd`, not by
   rebuilding the framework. And `xcodebuild` sitting at 0% CPU means Xcode.app holds the project.
-- ⚠ `timeline-ios/Info.plist` is **xcodegen-generated and gitignored** — plist keys go in
+- ⚠ `ios/timeline-ios/Info.plist` is **xcodegen-generated and gitignored** — plist keys go in
   `project.yml` `info.properties`, then regenerate. A new Swift file also needs a regen, or the
   project silently omits it.
 

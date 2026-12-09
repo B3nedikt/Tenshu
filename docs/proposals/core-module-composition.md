@@ -3,7 +3,7 @@
 **Status:** Fully landed (2026-05-13). Phases 1–4 + cycle detection (open Q §5.3);
 package-level reorg (§5.5) — `parser/` split into `parser/` (binary
 IO) + `module/` (composition).
-**Scope:** `:core-common`'s [`parser/`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/)
+**Scope:** `:core-common`'s [`parser/`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/)
 package — specifically `ModuleConfiguration`, `ModuleConfigurationImpl`, `ModuleDsl`, and
 `CoreParserConfiguration`. Plus the four `*ServiceCommonModule` / `*ServiceClientModule`
 call sites that use `include(...)`. **Prerequisite for**
@@ -29,23 +29,23 @@ property worth protecting, and the proposal is careful to preserve it.
 
 ### 1.1 `ModuleConfiguration` is a flat bag of maps
 
-[`ModuleConfigurationImpl`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/module/ModuleConfigurationImpl.kt)
+[`ModuleConfigurationImpl`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/module/ModuleConfigurationImpl.kt)
 is a collection of mutable maps — `schemaMapping`, `compositeFactories`, `valueFactories`,
 `constantFactories`, `requestObjectFactories`, `traitFactories`, `operations`,
 `serviceDataRelations`, `relations`, `referenceMapping`, `typeMapping`, `classToTypeMapping`.
 
-[`tModule { ... }`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/module/ModuleDsl.kt)
+[`tModule { ... }`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/module/ModuleDsl.kt)
 is the DSL that builds one. Inside the block, `composite(...)`, `value(...)`, `trait(...)`,
 `operation(...)`, `service(...)`, `serviceDataRelation(...)`, etc. populate the maps.
 
-[`SchemaRegistry`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt)
+[`SchemaRegistry`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt)
 holds a `MutableList<ModuleConfiguration>` (`configs`) and every lookup is
 `configs.asReversed().firstNotNullOfOrNull { ... }`. Last-registered wins on collision.
 
 ### 1.2 `include()` is eager-merge
 
 `ModuleConfigurationImpl.include(other)`
-([line 367](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/module/ModuleConfigurationImpl.kt#L367))
+([line 367](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/module/ModuleConfigurationImpl.kt#L367))
 performs `putAll` of every one of the included module's maps into the current one. After
 `fileServiceCommonModule.include(notificationServiceCommonModule)`, files's module *is* a
 single `ModuleConfiguration` whose maps contain the union of files's content and
@@ -77,7 +77,7 @@ but it's wasted memory and obscures provenance.
 
 ### 1.3 No deduplication on `registerConfig`
 
-[`SchemaRegistry.registerConfig`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt#L77)
+[`SchemaRegistry.registerConfig`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt#L77)
 is just `configs.add(config)`. Calling it twice with the same module appends twice. Lookup
 still works, but it's a smell — masks ordering bugs and inflates lookup cost.
 
@@ -86,7 +86,7 @@ still works, but it's a smell — masks ordering bugs and inflates lookup cost.
 The instance name is PascalCase + "ParserConfiguration":
 
 ```kotlin
-// core-common/.../parser/CoreParserConfiguration.kt:158
+// platform/core-common/.../parser/CoreParserConfiguration.kt:158
 val CoreParserConfiguration = tModule { /* ... */ }
 ```
 
@@ -101,7 +101,7 @@ val identityServiceClientModule = tModule { /* ... */ }
 
 The "Parser" prefix is historical — early on, `ModuleConfiguration` was conceived as
 "configure the binary parser/serializer for these schemas", and the package
-(`core-common/.../parser/`) reflects that. The scope has since grown well beyond parsing —
+(`platform/core-common/.../parser/`) reflects that. The scope has since grown well beyond parsing —
 it now carries operations, traits, relations, services. The name no longer matches.
 
 ---
@@ -230,7 +230,7 @@ re-imports all become safe.
 Rename the instance to match the service-module convention:
 
 ```kotlin
-// core-common/.../parser/CoreParserConfiguration.kt
+// platform/core-common/.../parser/CoreParserConfiguration.kt
 val coreCommonModule = tModule { /* ... */ }
 ```
 
@@ -330,7 +330,7 @@ behaviour change.
 - [`docs/proposals/web-sdk-bundle-splitting.md`](web-sdk-bundle-splitting.md) — the
   downstream consumer; Phase 1 of bundle-splitting builds on the cleaned-up module
   composition this proposal lands.
-- [`core-common/.../parser/`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/) — the
+- [`platform/core-common/.../parser/`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/) — the
   package this proposal touches.
-- [`core-common/.../proxy/SchemaRegistry.kt`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt) — registration + lookup.
-- [`core-common/.../proxy/DefaultSchemaRegistry.kt`](../../core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/DefaultSchemaRegistry.kt) — the bootstrap helper.
+- [`platform/core-common/.../proxy/SchemaRegistry.kt`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/SchemaRegistry.kt) — registration + lookup.
+- [`platform/core-common/.../proxy/DefaultSchemaRegistry.kt`](../../platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/proxy/DefaultSchemaRegistry.kt) — the bootstrap helper.

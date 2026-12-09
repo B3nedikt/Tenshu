@@ -1,8 +1,16 @@
 package app.tenshu.sdk.internal
 
 import org.tenshu.mail.AddMailAttachment
+import org.tenshu.mail.ApplyMailLabel
+import org.tenshu.mail.CreateMailLabel
+import org.tenshu.mail.DeleteMailLabel
+import org.tenshu.mail.RemoveMailLabel
+import org.tenshu.mail.ReorderMailLabel
+import org.tenshu.mail.UpdateMailLabel
 import org.tenshu.mail.DeleteMailMessage
 import org.tenshu.mail.GetMailAttachmentData
+import org.tenshu.mail.MailLabel
+import org.tenshu.mail.MailLabelEntry
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MoveMailMessage
 import org.tenshu.mail.RemoveMailAttachment
@@ -26,6 +34,12 @@ class MailPluginTest {
         SaveMailDraft.ID, MoveMailMessage.ID, SetMailMessageRead.ID, DeleteMailMessage.ID,
         SendMailMessage.ID, SyncMail.ID,
         AddMailAttachment.ID, RemoveMailAttachment.ID, GetMailAttachmentData.ID,
+        CreateMailLabel.ID,
+        UpdateMailLabel.ID,
+        DeleteMailLabel.ID,
+        ReorderMailLabel.ID,
+        ApplyMailLabel.ID,
+        RemoveMailLabel.ID,
     )
 
     @Test
@@ -40,8 +54,8 @@ class MailPluginTest {
      * syncs a message the user archived back into the inbox.
      */
     @Test
-    fun itContributesTheMessageMerger() {
-        assertEquals(listOf(MailMessage.ID), MailPlugin.mergers.map { it.typeId })
+    fun itContributesTheMessageAndLabelMergers() {
+        assertEquals(listOf(MailMessage.ID, MailLabelEntry.ID, MailLabel.ID), MailPlugin.mergers.map { it.typeId })
     }
 
     @Test

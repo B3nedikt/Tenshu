@@ -311,22 +311,22 @@ print(m.group(1) if m else "")' 2>/dev/null || true)"
 
 # ── Build ────────────────────────────────────────────────────────────────────
 # ⚠ Both apps always: Drive needs Control. -P flags outrank local.properties and the environment
-# (control-shared-proxy/build.gradle.kts `resolveProxyOrigin`), so a stray dev-lab line in
+# (apps/control/control-shared-proxy/build.gradle.kts `resolveProxyOrigin`), so a stray dev-lab line in
 # local.properties cannot change what --offline builds, and this run leaves no line behind.
-CONTROL_APK=control/build/outputs/apk/debug/control-debug.apk
-DRIVE_APK=drive-android/build/outputs/apk/debug/drive-android-debug.apk
-PHOTOS_APK=photos-android/build/outputs/apk/debug/photos-android-debug.apk
-FIT_APK=fit-android/build/outputs/apk/debug/fit-android-debug.apk
-CALENDAR_APK=calendar-android/build/outputs/apk/debug/calendar-android-debug.apk
-CONTACTS_APK=contacts-android/build/outputs/apk/debug/contacts-android-debug.apk
+CONTROL_APK=apps/control/control/build/outputs/apk/debug/control-debug.apk
+DRIVE_APK=apps/drive/drive-android/build/outputs/apk/debug/drive-android-debug.apk
+PHOTOS_APK=apps/photos/photos-android/build/outputs/apk/debug/photos-android-debug.apk
+FIT_APK=apps/fit/fit-android/build/outputs/apk/debug/fit-android-debug.apk
+CALENDAR_APK=apps/calendar/calendar-android/build/outputs/apk/debug/calendar-android-debug.apk
+CONTACTS_APK=apps/contacts/contacts-android/build/outputs/apk/debug/contacts-android-debug.apk
 # Fit, Calendar, Contacts, Timeline, Maps and Mia: each its own APK beside Control and Drive.
 SIDE_APPS=(fit calendar contacts timeline maps mia home)
-apk_of() { echo "$1-android/build/outputs/apk/debug/$1-android-debug.apk"; }
+apk_of() { echo "apps/$1/$1-android/build/outputs/apk/debug/$1-android-debug.apk"; }
 GRADLE_TASKS=(:control:assembleDebug :drive-android:assembleDebug)
 [ "$SET" = support ] || GRADLE_TASKS+=(:photos-android:assembleDebug)
 for a in "${SIDE_APPS[@]}"; do walks "$a" && GRADLE_TASKS+=(":$a-android:assembleDebug"); done
 # Home's devices come from a Tenshu Hub: the desktop one, with its simulated devices (§8.2).
-HUB_BIN=hub/build/install/tenshu-hub/bin/tenshu-hub
+HUB_BIN=servers/hub/build/install/tenshu-hub/bin/tenshu-hub
 ! walks home || GRADLE_TASKS+=(:hub:installDist)
 if [ "$SKIP_BUILD" = 0 ]; then
   props=()

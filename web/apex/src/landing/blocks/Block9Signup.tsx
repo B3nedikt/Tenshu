@@ -2,7 +2,7 @@
 // FAQ collapses by default per source doc + web-apex-landing.md §3.
 import { Trans, useTranslation } from 'react-i18next'
 import { LandingCta } from '../LandingCta'
-import { PRICING_HREF, ROADMAP_HREF } from '../marketingNav'
+import { PRICING_HREF } from '../marketingNav'
 import { Section } from './Section'
 
 // Data-driven FAQ (ADR 0016 / agent.md §19): array carries IDs +
@@ -128,9 +128,6 @@ function FaqAnswer({ id }: { readonly id: FaqId }) {
           ),
           github: (
             <a href="https://github.com/B3nedikt/Tenshu" className={inlineLinkClass} />
-          ),
-          roadmap: (
-            <a href={ROADMAP_HREF} className={inlineLinkClass} />
           ),
         }}
       />

@@ -119,9 +119,9 @@ class EndpointTest(unittest.TestCase):
     def test_the_paths_are_where_the_generators_write(self):
         """⚠ A moved generator would leave the check reading nothing: pin each path to its build script."""
         for rel, script, marker in [
-            (direct_release.RELAY_CONFIG, "control-shared-proxy/build.gradle.kts", "generated/relayConfig/proxy"),
-            (direct_release.ISSUER_CONFIG, "identity-service/build.gradle.kts", "generated/buildConfiguredIssuer"),
-            (direct_release.RAIL_CONFIG, "control-shared/build.gradle.kts", "generated/billingRailConfig"),
+            (direct_release.RELAY_CONFIG, "apps/control/control-shared-proxy/build.gradle.kts", "generated/relayConfig/proxy"),
+            (direct_release.ISSUER_CONFIG, "services/identity/identity-service/build.gradle.kts", "generated/buildConfiguredIssuer"),
+            (direct_release.RAIL_CONFIG, "apps/control/control-shared/build.gradle.kts", "generated/billingRailConfig"),
         ]:
             with open(os.path.join(ROOT, script)) as f:
                 text = f.read()

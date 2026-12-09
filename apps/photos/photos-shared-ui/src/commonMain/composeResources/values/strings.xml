@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ADR 0016: Photos' catalogue starts with the Control banner and walls (ADR 0025); the rest of
+         the app's strings follow in the i18n rollout. Bare apostrophes, never \' (docs/agent.md). -->
+    <string name="photos_control_wall_title">Set up Tenshu Control</string>
+    <string name="photos_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Photos keeps your library in Control — open it to start fresh or join your other devices, then come back.</string>
+    <string name="photos_control_open_action">Open Control</string>
+    <string name="photos_control_not_installed">Tenshu Control isn't installed on this device. Photos keeps your library through Control, so there's nothing to show until it's installed.</string>
+    <string name="photos_control_not_installed_unpublished">Tenshu Control isn't installed on this device, and it isn't in the store yet — your library stays empty until it is.</string>
+    <string name="photos_control_not_installed_other_channel">Tenshu Control isn't installed on this device. Install it the same way you installed Photos.</string>
+    <string name="photos_control_get_action">Get Control</string>
+    <string name="photos_update_action">Update</string>
+    <string name="photos_control_unreachable">Can't reach Tenshu Control — your photos can't load. Make sure Control is installed and running.</string>
+    <string name="photos_control_skew_update_control">Photos is newer than Tenshu Control on this device. Update Control to keep your photos syncing.</string>
+    <string name="photos_control_skew_update_app">Tenshu Control is newer than Photos on this device. Update Photos to keep your photos syncing.</string>
+    <string name="photos_control_skew_update_both">Photos and Tenshu Control disagree on a data version. Update both to keep your photos syncing.</string>
+    <string name="photos_control_fenced_update_control">This device is behind the rest of your realm and has stopped receiving photos. Update Tenshu Control to catch up.</string>
+    <string name="photos_control_fenced_update_app">This device is behind the rest of your realm and has stopped receiving photos. Update Photos to catch up.</string>
+    <string name="photos_control_fenced_update_both">This device is behind the rest of your realm and has stopped receiving photos. Update Photos and Tenshu Control to catch up.</string>
+    <string name="photos_control_fenced_update_unknown">This device is behind the rest of your realm and has stopped receiving photos. Update Tenshu on this device to catch up.</string>
+    <!-- The bar / rail (navigation/PhotosNavItems.kt). "Photos" is the app's own name and stays
+         untranslated, as on iOS. -->
+    <string name="photos_nav_photos">Photos</string>
+    <string name="photos_nav_collections">Collections</string>
+    <!-- The feed's density button (App.kt), naming the CURRENT grouping. ⚠ The same English as
+         FeedDensity.description, which the SwiftUI button reads. -->
+    <string name="photos_density_mosaic">Grouped by day, some photos larger. Change grouping.</string>
+    <string name="photos_density_day">Grouped by day. Change grouping.</string>
+    <string name="photos_density_month">Grouped by month. Change grouping.</string>
+    <string name="photos_density_year">Grouped by year. Change grouping.</string>
+    <!-- Dates (PhotoDates via rememberDateWords): the words, and the order they go in. ⚠ The
+         patterns are filled in by rememberDateWords, not by stringResource; keep the positions.
+         %1$d = day, %2$s = month name, %3$d = year. -->
+    <string name="photos_date_day">%1$d %2$s %3$d</string>
+    <string name="photos_date_month">%1$s %2$d</string>
+    <string name="photos_date_short">%1$d %2$s</string>
+    <string-array name="photos_months">
+        <item>January</item><item>February</item><item>March</item><item>April</item>
+        <item>May</item><item>June</item><item>July</item><item>August</item>
+        <item>September</item><item>October</item><item>November</item><item>December</item>
+    </string-array>
+    <string-array name="photos_months_short">
+        <item>Jan</item><item>Feb</item><item>Mar</item><item>Apr</item>
+        <item>May</item><item>Jun</item><item>Jul</item><item>Aug</item>
+        <item>Sep</item><item>Oct</item><item>Nov</item><item>Dec</item>
+    </string-array>
+    <!-- Monday first. -->
+    <string-array name="photos_weekdays_short">
+        <item>Mon</item><item>Tue</item><item>Wed</item><item>Thu</item><item>Fri</item><item>Sat</item><item>Sun</item>
+    </string-array>
+    <string name="photos_feed_search">Search</string>
+    <string name="photos_feed_settings">Settings</string>
+    <!-- The viewer, editor and Duplicates (Compose). Filter look names (Daybreak, Harbour, ...) are
+         product names and deliberately not here. Wording works for touch and pointer: no "tap". -->
+    <string name="photos_back">Back</string>
+    <string name="photos_cancel">Cancel</string>
+    <string name="photos_ok">OK</string>
+    <string name="photos_try_again">Try again</string>
+    <string name="photos_viewer_more">More</string>
+    <string name="photos_viewer_favourite_add">Add to favourites</string>
+    <string name="photos_viewer_favourite_remove">Remove from favourites</string>
+    <string name="photos_viewer_about">About</string>
+    <string name="photos_viewer_about_hide">Hide about</string>
+    <string name="photos_viewer_revert">Revert to original</string>
+    <string name="photos_viewer_edit">Edit</string>
+    <string name="photos_viewer_add_to">Add to</string>
+    <string name="photos_viewer_bin">Bin</string>
+    <string name="photos_viewer_not_downloaded">This photo hasn't been downloaded to this device yet.</string>
+    <string name="photos_viewer_albums">Albums</string>
+    <string name="photos_viewer_place">Place</string>
+    <string name="photos_viewer_details">Details</string>
+    <string name="photos_collections_view_all">View all</string>
+    <string name="photos_album_new">New album</string>
+    <string name="photos_album_name">Name</string>
+    <string name="photos_album_create">Create</string>
+    <string name="photos_album_add_to">Add to album</string>
+    <string name="photos_album_none_yet">You haven't made an album yet. Make one on the Collections tab.</string>
+    <string name="photos_album_create_failed_title">Couldn’t create the album</string>
+    <string name="photos_album_create_failed">Tenshu couldn’t save the album right now. Try again in a moment.</string>
+    <string name="photos_selection_clear">Clear selection</string>
+    <string name="photos_selection_trash">Move to trash</string>
+    <string name="photos_revert_title">Revert to original?</string>
+    <string name="photos_revert_body">Your edits to this photo will be removed. This can’t be undone.</string>
+    <string name="photos_revert_action">Revert</string>
+    <string name="photos_editor_newer_edit">This photo was edited in a newer version of Photos. You're editing the original; saving replaces that edit.</string>
+    <string name="photos_editor_unreadable">This photo can't be edited on this device.</string>
+    <string name="photos_editor_edit_unknown">Your edits to this photo couldn't be loaded, so it can't be edited right now. Try again in a moment.</string>
+    <string name="photos_editor_unavailable">This photo hasn't been downloaded to this device, so it can't be edited here yet.</string>
+    <string name="photos_editor_discard_title">Discard your edits?</string>
+    <string name="photos_editor_discard_body">Your changes to this photo haven’t been saved.</string>
+    <string name="photos_editor_discard">Discard</string>
+    <string name="photos_editor_keep_editing">Keep editing</string>
+    <string name="photos_editor_add_text">Add text</string>
+    <string name="photos_editor_edit_text">Edit text</string>
+    <string name="photos_editor_done">Done</string>
+    <string name="photos_editor_delete">Delete</string>
+    <string name="photos_editor_save_failed_title">Couldn’t save</string>
+    <string name="photos_editor_save_failed">Tenshu couldn’t save your edit. Your original is unchanged. Try again in a moment.</string>
+    <string name="photos_editor_close">Close editor</string>
+    <string name="photos_editor_save">Save</string>
+    <string name="photos_editor_more">More options</string>
+    <string name="photos_editor_save_copy">Save as copy</string>
+    <string name="photos_editor_rotate">Rotate</string>
+    <string name="photos_editor_mirror">Mirror</string>
+    <string name="photos_editor_reset">Reset</string>
+    <string name="photos_editor_straighten">Straighten</string>
+    <string name="photos_editor_vertical">Vertical</string>
+    <string name="photos_editor_horizontal">Horizontal</string>
+    <string name="photos_editor_perspective">Perspective</string>
+    <string name="photos_editor_intensity">Intensity</string>
+    <string name="photos_editor_original">Original</string>
+    <string name="photos_editor_hint_draw">Draw on the photo.</string>
+    <string name="photos_editor_hint_redact">Drag a box over what to hide. It’s blacked out in the saved copy.</string>
+    <string name="photos_editor_hint_text">Choose a spot to add text. Choose a label to edit it, or drag it to move it.</string>
+    <string name="photos_editor_undo">Undo</string>
+    <string name="photos_editor_redo">Redo</string>
+    <string name="photos_editor_tab_crop">Crop</string>
+    <string name="photos_editor_tab_adjust">Adjust</string>
+    <string name="photos_editor_tab_markup">Markup</string>
+    <string name="photos_editor_tab_filters">Filters</string>
+    <string name="photos_editor_adjust_brightness">Brightness</string>
+    <string name="photos_editor_adjust_contrast">Contrast</string>
+    <string name="photos_editor_adjust_tone">Tone</string>
+    <string name="photos_editor_adjust_white_point">White point</string>
+    <string name="photos_editor_adjust_highlights">Highlights</string>
+    <string name="photos_editor_adjust_shadows">Shadows</string>
+    <string name="photos_editor_adjust_black_point">Black point</string>
+    <string name="photos_editor_adjust_saturation">Saturation</string>
+    <string name="photos_editor_adjust_warmth">Warmth</string>
+    <string name="photos_editor_adjust_tint">Tint</string>
+    <string name="photos_editor_adjust_vignette">Vignette</string>
+    <string name="photos_editor_aspect_freeform">Freeform</string>
+    <string name="photos_editor_aspect_square">Square</string>
+    <string name="photos_editor_tool_pen">Pen</string>
+    <string name="photos_editor_tool_highlighter">Highlighter</string>
+    <string name="photos_editor_tool_redact">Redact</string>
+    <string name="photos_editor_tool_text">Text</string>
+    <string name="photos_editor_ink_red">Red</string>
+    <string name="photos_editor_ink_yellow">Yellow</string>
+    <string name="photos_editor_ink_green">Green</string>
+    <string name="photos_editor_ink_blue">Blue</string>
+    <string name="photos_editor_ink_white">White</string>
+    <string name="photos_editor_ink_black">Black</string>
+    <string name="photos_editor_width_thin">Thin</string>
+    <string name="photos_editor_width_medium">Medium</string>
+    <string name="photos_editor_width_thick">Thick</string>
+    <string name="photos_duplicates_title">Duplicates</string>
+    <string name="photos_duplicates_retry">Try Again</string>
+    <string name="photos_duplicates_exact_only">Only exact copies are listed. An edited or re-encoded photo is a different file and won't show up here.</string>
+    <string name="photos_duplicates_permanent">Delete permanently</string>
+    <string name="photos_duplicates_mode_permanent">Extra copies are removed from all your devices right away.</string>
+    <string name="photos_duplicates_mode_trash">Extra copies go to the trash, where you can still get them back.</string>
+    <string name="photos_duplicates_unreachable">Can't reach Tenshu Control.\nYour photos are safe. Control just isn't running.</string>
+    <string name="photos_duplicates_could_not_look">Couldn't look for duplicates.\nNothing was compared, so there may still be some.</string>
+    <string name="photos_duplicates_empty">No duplicates.\nWe compared %1$s. Edited or re-encoded copies aren't counted because they're different files.</string>
+    <string name="photos_duplicates_heading">%1$d identical copies. Choose the one to keep.</string>
+    <string name="photos_duplicates_heading_locked">%1$d identical copies. One couldn't be removed cleanly. Open Duplicates again later.</string>
+    <string name="photos_duplicates_confirm_title_trash">Move the other copies to the trash?</string>
+    <string name="photos_duplicates_confirm_title_permanent">Delete the other copies for good?</string>
+    <string name="photos_duplicates_keeping">Keeping %1$s.</string>
+    <string name="photos_duplicates_confirm_trash">Move to Trash</string>
+    <string name="photos_duplicates_confirm_permanent">Delete for Good</string>
+    <string name="photos_duplicates_waiting_title">Still Waiting for Tenshu Control</string>
+    <string name="photos_duplicates_waiting">Tenshu Control hasn't answered yet. The change may still be made. Open Duplicates again later to check.</string>
+    <string name="photos_duplicates_survivor_title">Couldn't Check the Copy to Keep</string>
+    <string name="photos_duplicates_survivor">Tenshu couldn't confirm that %1$s is still in your library, so nothing was removed. Make sure Tenshu Control is running, then look again.</string>
+    <string name="photos_duplicates_changed_title">These Copies Changed</string>
+    <string name="photos_duplicates_changed">The set isn't what it was when you chose. Nothing was removed. Look again, then pick the copy to keep.</string>
+    <string name="photos_duplicates_short_title_trash">Couldn't Move Every Copy to the Trash</string>
+    <string name="photos_duplicates_short_title_permanent">Couldn't Delete Every Copy</string>
+    <string name="photos_duplicates_short_advice">Make sure Tenshu Control is running, then open Duplicates again.</string>
+    <plurals name="photos_duplicates_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <plurals name="photos_duplicates_summary">
+        <item quantity="one">%1$d set of identical photos, out of %2$s.</item>
+        <item quantity="other">%1$d sets of identical photos, out of %2$s.</item>
+    </plurals>
+    <plurals name="photos_duplicates_consequence_trash">
+        <item quantity="one">%1$d other copy will move to the trash. You can restore it from there.</item>
+        <item quantity="other">%1$d other copies will move to the trash. You can restore them from there.</item>
+    </plurals>
+    <plurals name="photos_duplicates_consequence_permanent">
+        <item quantity="one">%1$d other copy will be removed from all your devices. This can't be undone.</item>
+        <item quantity="other">%1$d other copies will be removed from all your devices. This can't be undone.</item>
+    </plurals>
+    <plurals name="photos_duplicates_refused_trash">
+        <item quantity="one">%1$d copy of %2$d couldn't be moved to the trash.</item>
+        <item quantity="other">%1$d copies of %2$d couldn't be moved to the trash.</item>
+    </plurals>
+    <plurals name="photos_duplicates_refused_permanent">
+        <item quantity="one">%1$d copy of %2$d couldn't be deleted.</item>
+        <item quantity="other">%1$d copies of %2$d couldn't be deleted.</item>
+    </plurals>
+    <plurals name="photos_duplicates_unfileable">
+        <item quantity="one">%1$d copy can't go to the trash. Tenshu has no content record for it, so only "%2$s" can remove it.</item>
+        <item quantity="other">%1$d copies can't go to the trash. Tenshu has no content record for them, so only "%2$s" can remove them.</item>
+    </plurals>
+    <plurals name="photos_duplicates_unconfirmed">
+        <item quantity="one">Tenshu Control didn't answer for %1$d copy. It may still go. Open Duplicates again later to check.</item>
+        <item quantity="other">Tenshu Control didn't answer for %1$d copies. They may still go. Open Duplicates again later to check.</item>
+    </plurals>
+    <plurals name="photos_duplicates_not_tried">
+        <item quantity="one">%1$d copy wasn't tried, so as not to wait on it.</item>
+        <item quantity="other">%1$d copies weren't tried, so as not to wait on them.</item>
+    </plurals>
+    <!-- Collections section titles and search badges. -->
+    <string name="photos_section_people">People</string>
+    <string name="photos_section_people_and_pets">People &amp; pets</string>
+    <string name="photos_section_albums">Albums</string>
+    <string name="photos_section_places">Places</string>
+    <string name="photos_section_things">Things</string>
+    <string name="photos_section_years">Years</string>
+    <string name="photos_search_badge_semantic">looks like this</string>
+    <string name="photos_search_badge_tagged">tagged</string>
+    <string name="photos_search_badge_tagged_as">tagged "%1$s"</string>
+    <!-- Settings topics ST-2/ST-3 (control-settings-topics.md §12, §13): opening a model page, and the first-run offer. -->
+    <string name="photos_model_setup_open_in_control">Open in Control</string>
+    <string name="photos_model_setup_unreachable">Can't reach Tenshu Control right now.</string>
+    <string name="photos_model_setup_old_control">This version of Control can't open that page. Open Control and go to Settings → Models.</string>
+    <string name="photos_model_setup_not_in_front">Control didn't open, because Photos wasn't in front.</string>
+    <string name="photos_model_setup_other">Control didn't open. Open it and go to Settings → Models.</string>
+    <string name="photos_offer_title_search">Search photos by description</string>
+    <string name="photos_offer_title_pets">Group your photos by the cats and dogs in them</string>
+    <string name="photos_offer_body_about">A download of about %1$d MB. Looking through your photos uses battery, so it runs on this device while it's idle and charging.</string>
+    <string name="photos_offer_body_up_to">A download of up to %1$d MB. Looking through your photos uses battery, so it runs on this device while it's idle and charging.</string>
+    <string name="photos_offer_set_up">Set up in Control</string>
+    <string name="photos_offer_not_now">Not now</string>
+    <!-- SS-4c (suite-sync-status.md §14.2): the preview backfill's status line in Settings.
+         %1$s / %2$s are already-grouped numbers (photos_preview_backfill_group_separator). -->
+    <string name="photos_preview_backfill_title">Previews on this device</string>
+    <string name="photos_preview_backfill_progress">%1$s of %2$s</string>
+    <string name="photos_preview_backfill_all">All %1$s</string>
+    <string name="photos_preview_backfill_downloading">Downloading</string>
+    <string name="photos_preview_backfill_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="photos_preview_backfill_waiting_catch_up">Waiting for sync to catch up</string>
+    <string name="photos_preview_backfill_low_space">Paused — this device is low on space</string>
+    <string name="photos_preview_backfill_waiting_connection">Waiting for a connection</string>
+    <string name="photos_preview_backfill_paused">Paused — waits for Wi-Fi and enough battery</string>
+    <plurals name="photos_preview_backfill_unavailable">
+        <item quantity="one">%1$s has no preview</item>
+        <item quantity="other">%1$s have no preview</item>
+    </plurals>
+    <!-- The thousands separator for the counts above: 1,240. -->
+    <string name="photos_preview_backfill_group_separator">,</string>
+</resources>

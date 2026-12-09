@@ -177,7 +177,7 @@ phases as I wrote them — and it is wrong.
 
 ## 8. As-built — K-1
 
-`core-paging/.../KeysetPagingSource.kt`, ten tests in `KeysetPagingSourceTest`.
+`platform/core-paging/.../KeysetPagingSource.kt`, ten tests in `KeysetPagingSourceTest`.
 
 - **The key is `KeysetKey(cursor, skip)`**, the `(time, skip)` pair §6.3 arrived at, now a type
   rather than two parallel variables per call site.

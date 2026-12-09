@@ -32,6 +32,12 @@ export const queryKeys = defineQueryKeys({
   sharedBrowse: (realmId: string, parentFileId: string | null) =>
     ['shared-browse', realmId, parentFileId] as const,
   sharedRealms: () => ['shared-realms'] as const,
+  sharedThumbnail: (realmId: string, fileId: string, thumbnailClass: string) =>
+    ['shared-thumbnail', realmId, fileId, thumbnailClass] as const,
+  // A member's placements (drive-shared-placements.md §4.1): every one, then those one folder draws
+  // (keyed by the list it was worked out from, so a changed list is worked out again).
+  memberPlacements: () => ['member-placements'] as const,
+  placementsIn: (path: string, signature: string) => ['placements-in', path, signature] as const,
   realmMembers: (realmId: string) => ['realm-members', realmId] as const,
   pendingGrants: () => ['pending-grants'] as const,
   contacts: () => ['contacts'] as const,

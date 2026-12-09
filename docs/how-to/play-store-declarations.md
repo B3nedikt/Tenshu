@@ -194,13 +194,16 @@ opt-in geocoder lookups. The per-app answers and the uploadable CSVs live
 there.
 
 ⚠ **The form also covers what our third-party SDKs send — today nothing.** No app ships ML Kit
-any more (the QR scanner decodes with ZXing, on the device). ⚠⚠ **Control still packages Google's
-`com.google.android.datatransport` logging**, for two libraries: MediaPipe Tasks (face grouping,
-every rail) and the Play Billing Library (Play rail). Their events never leave the phone because
+any more (the QR scanner decodes with ZXing, on the device). ⚠⚠ **The Play build of Control still packages Google's
+`com.google.android.datatransport` logging**, for two libraries: MediaPipe Tasks (face grouping)
+and the Play Billing Library. Their events never leave the phone because
 Control's manifest strips the transport's only upload backend (`TransportBackendDiscovery`), and
 `checkNoTelemetryBackend<Variant>` fails the build if it comes back. Answer from
 [`play-console-answers.md`](play-console-answers.md) §11.0; if that check is ever removed, the
 SDK rows come back. (No event is even stored: with no backend, the scheduler rejects it.)
+A build for outside Play (direct APK, F-Droid; Stripe rail) packages neither the datatransport
+runtime nor its upload backend, and no firebase module
+([`android-release.md`](android-release.md) *The F-Droid recipe*).
 ⚖️ **That covers datatransport only.** Control also packages `play-services-base/-location/-tasks`,
 and any GMS API call reports call telemetry to Google Play services over IPC
 (`gms.common.internal.TelemetryLogging`) — a separate channel the strip does not touch. Control

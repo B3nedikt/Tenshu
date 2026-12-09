@@ -3,7 +3,7 @@
 ⚖️ **For counsel review before it is entered.** App Store Connect → App Privacy has no public API
 (`store-presence-and-support-pages.md` §2.3), so these answers are typed into the console by hand;
 this file is the reviewed source for that, and it sits beside
-`fit-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
+`ios/fit-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
 The two must agree (`docs/how-to/ios-testflight.md` §4).
 
 Derived from the code on 2026-10-17. "Collected" in Apple's sense: sent off the device and readable by
@@ -23,7 +23,7 @@ crash-reporting dependency in `fit-ios` or `tenshu-sdk-ios-fit`.
 
 | Apple data type | Answer | Source |
 |---|---|---|
-| Health & Fitness → Health, Fitness (HealthKit import, recorded workouts, heart rate from a strap, steps) | not collected: read from HealthKit / the sensors on the device and synced only end-to-end encrypted | `fit-shared-data/.../HealthKitImporter.kt`, `IosRecordingEngine.kt`; House Rule 1 |
+| Health & Fitness → Health, Fitness (HealthKit import, recorded workouts, heart rate from a strap, steps) | not collected: read from HealthKit / the sensors on the device and synced only end-to-end encrypted | `apps/fit/fit-shared-data/.../HealthKitImporter.kt`, `IosRecordingEngine.kt`; House Rule 1 |
 | Location → Precise Location (workout routes) | not collected: recorded only during a workout, synced end-to-end encrypted | `IosRecordingEngine.kt` |
 | Everything else | not collected | `allowed_sensitive_for` |
 

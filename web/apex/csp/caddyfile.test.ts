@@ -139,16 +139,10 @@ describe('the Caddyfile CSP header', () => {
   })
 })
 
-// `/roadmap` (support-pages/roadmap.ts) is the header's link on every page: without this redirect
+// `/pricing` (support-pages/pricing.ts) is the header's link on every page: without this redirect
 // Caddy would serve the build's static language list there instead of the reader's language.
 describe('the Caddyfile language redirects', () => {
-  it('sends /roadmap to /roadmap/<lang> through the legal pages\' Accept-Language map, uncached', () => {
-    expect(live).toMatch(/@roadmapNeutral path_regexp roadmap \^\/roadmap\/\?\$/)
-    expect(live).toContain('redir @roadmapNeutral /roadmap/{legal_lang} 302')
-    expect(live).toMatch(/header @roadmapNeutral \{\s*Vary Accept-Language\s*Cache-Control no-store\s*\}/)
-  })
-
-  it('sends /pricing to /pricing/<lang> the same way (support-pages/pricing.ts, the header\'s Pricing link)', () => {
+  it('sends /pricing to /pricing/<lang> through the legal pages\' Accept-Language map, uncached', () => {
     expect(live).toMatch(/@pricingNeutral path_regexp pricing \^\/pricing\/\?\$/)
     expect(live).toContain('redir @pricingNeutral /pricing/{legal_lang} 302')
     expect(live).toMatch(/header @pricingNeutral \{\s*Vary Accept-Language\s*Cache-Control no-store\s*\}/)

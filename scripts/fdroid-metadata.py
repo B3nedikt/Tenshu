@@ -51,16 +51,43 @@ APPS = {
 }
 
 
+# short name → {F-Droid anti-feature: the reason shown on the app's page}. Declared by us, so a
+# reviewer does not have to: docs/how-to/android-release.md "The F-Droid recipe".
+# TetheredNet: Android has no setting for the relay address, which is fixed at build time
+# (`tenshu.relayUrl` in apps/control/control-shared-proxy/build.gradle.kts). Only Control holds INTERNET.
+# ⚠ Keep each reason on one line of at most 68 characters: `fdroid rewritemeta` folds a longer one,
+# and fdroiddata's CI refuses a file that command would change.
+AUTHOR_NAME = "Tenshu"
+AUTHOR_EMAIL = "support@tenshu.app"
+RELAY_HOST = "relay.tenshu.app"
+ANTI_FEATURES = {
+    "control": {"TetheredNet": f"Syncs only through {RELAY_HOST}; its server is open source."},
+}
+
+
+def module_path(app):
+    """The app module's folder, relative to the repository root: the recipe's `subdir`."""
+    return f"apps/{app}/{APPS[app][0]}"
+
+
 def application_id(app):
     return f"app.tenshu.{app}.android"
 
 
 def recipe(app, commit, version_code, version_name, binaries):
     module, name, categories = APPS[app]
-    lines = ["Categories:"]
+    lines = []
+    if app in ANTI_FEATURES:
+        lines.append("AntiFeatures:")
+        for feature, reason in sorted(ANTI_FEATURES[app].items()):
+            lines += [f"  {feature}:", f"    en-US: {reason}"]
+    lines.append("Categories:")
     lines += [f"  - {c}" for c in sorted(categories)]
     lines += [
         "License: Apache-2.0",
+        # fdroiddata asks every new recipe for an author name and a way to reach the author.
+        f"AuthorName: {AUTHOR_NAME}",
+        f"AuthorEmail: {AUTHOR_EMAIL}",
         "WebSite: https://tenshu.app",
         f"SourceCode: {REPO}",
         f"IssueTracker: {REPO}/issues",
@@ -75,16 +102,20 @@ def recipe(app, commit, version_code, version_name, binaries):
         f"  - versionName: {version_name}",
         f"    versionCode: {version_code}",
         f"    commit: {commit}",
-        f"    subdir: {module}",
+        f"    subdir: {module_path(app)}",
         "    sudo:",
+        # F-Droid's build image is Debian trixie, which has no JDK 17 package; bookworm's is the one
+        # other recipes install. `--auto` then leaves the newest, 21, as the `java` Gradle starts on.
+        '      - echo "deb https://deb.debian.org/debian bookworm main" > /etc/apt/sources.list.d/bookworm.list',
         "      - apt-get update",
-        "      - apt-get install -y openjdk-17-jdk-headless openjdk-21-jdk-headless",
+        "      - apt-get install -y -t bookworm openjdk-17-jdk-headless",
+        "      - apt-get install -y openjdk-21-jdk-headless",
         "      - update-alternatives --auto java",
         "    gradle:",
         "      - yes",
         "    prebuild:",
-        "      - sed -i -e '/foojay/d' ../settings.gradle.kts",
-        "      - echo tenshu.releaseStoreFile=unused-fdroid-builds-unsigned >> ../local.properties",
+        "      - sed -i -e '/foojay/d' ../../../settings.gradle.kts",
+        "      - echo tenshu.releaseStoreFile=unused-fdroid-builds-unsigned >> ../../../local.properties",
         f"    ndk: {NDK_RELEASE}",
         "    gradleprops:",
         "      - tenshu.android.billingRail=stripe",

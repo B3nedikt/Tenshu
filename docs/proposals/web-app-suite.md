@@ -269,7 +269,7 @@ Two levels, and only the first is needed now:
    **iOS already hit this and settled it:** `ios-per-app-frameworks.md` **D4** + §6.2. Every
    app's in-process runtime keeps the *full* service graph, "no exceptions until per-service
    cursors exist". Each `:tenshu-sdk-ios-<app>` has a `DeclaredServiceVersionsTest` against one
-   committed list, `PinnedServiceVersions` (`tenshu-sdk-ios-core/src/serviceVersionPin`). The web
+   committed list, `PinnedServiceVersions` (`ios/tenshu-sdk-ios-core/src/serviceVersionPin`). The web
    follows the same rule:
    - **F7 (Wave 0): the web runtime declares the full pinned service set.** Today it declares
      about nine services and is missing calendar, health, home-device, hub-management, inference,

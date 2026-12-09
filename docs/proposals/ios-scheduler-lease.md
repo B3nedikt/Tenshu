@@ -924,7 +924,7 @@ token is taken and what ends it. *Read* cites the code that exists; the last col
 | Background `URLSession` relaunch (Drive) | `DriveIosApp.swift:299-307` stores the completion handler; `BackgroundUpload.swift:64-72` reports each transfer off the main thread; `:74-81` calls the handler | the session's delegate queue | in `handleEventsForBackgroundURLSession`, before `reattach()` | in `urlSessionDidFinishEvents`; then the stored completion handler |
 | A transfer completing while Drive is merely running in the background | `BackgroundUpload.swift:64-72` → `DriveLocalRuntime.onBackgroundUploadCompleted` (`DriveLocalRuntime.kt:333-335`) | the session's delegate queue | `onBackgroundUploadCompleted` wraps its body in `withProtection` | when the body returns |
 | Visit or significant-location relaunch (Timeline) | `IosLocationCapture.kt:139-161`; the runtime is rebuilt at launch so the event is received (`TimelineIosApp.swift:29`) | the location manager's thread, then coroutines | the capture handler wraps what it persists in `withProtection`; building the runtime at launch is on the main thread and goes through `protect()` | when the write returns |
-| Workout recording in the background (Fit) | continuous location, pedometer and a Bluetooth strap (`IosRecordingEngine.kt:200`, `:317-322`, `:362-384`; `fit-ios/project.yml:132-134`) | delegate callbacks, then coroutines | each store write wraps in `withProtection`. ⚠ Not a token held for the whole workout: an assertion expires after about 30 s, and iOS keeps the app running for the location session anyway | when the write returns |
+| Workout recording in the background (Fit) | continuous location, pedometer and a Bluetooth strap (`IosRecordingEngine.kt:200`, `:317-322`, `:362-384`; `ios/fit-ios/project.yml:132-134`) | delegate callbacks, then coroutines | each store write wraps in `withProtection`. ⚠ Not a token held for the whole workout: an assertion expires after about 30 s, and iOS keeps the app running for the location session anyway | when the write returns |
 | Notification action handled without opening the app (Drive's new-folder prompt) | `DriveIosApp.swift:290-292` | main | `withProtection` around the handler's work | when it returns; then the response's completion handler |
 | HealthKit background delivery | none: no `enableBackgroundDelivery` or `HKObserverQuery` in the code. Fit's import rides its refresh task | — | when built: `withProtection`, then HealthKit's completion handler | — |
 | Photo-library change observer | none: deferred (`DriveBackupSurface.kt:41`) | — | when built: `withProtection` | — |
@@ -1441,8 +1441,8 @@ Pieces and where they live:
 | `TenshuBackgroundWake`, `BackgroundQuiesce` | `:tenshu-sdk-ios` iosMain | what Swift calls; has `iosTest` |
 
 ⚠ **Why `FileRunLease` is not in `:core-common`.** The build has `:sync-service-proxy` →
-`:core-proxy` → `:core-common` (`sync-service-proxy/build.gradle.kts:47`,
-`core-proxy/build.gradle.kts:57`), and `:core-common` depends on `:core` alone (`:90`). A class in
+`:core-proxy` → `:core-common` (`services/sync/sync-service-proxy/build.gradle.kts:47`,
+`platform/core-proxy/build.gradle.kts:57`), and `:core-common` depends on `:core` alone (`:90`). A class in
 `:core-common` that implemented an interface from `:sync-service-proxy` would close a cycle. So
 the file primitive goes down, the interface and all logic stay up, and the adapter between them is
 too thin to need the test it cannot have.
@@ -1469,9 +1469,9 @@ It does two things: register the task handlers, and `BackgroundQuiesce.install()
 
 | App | Refresh identifier in S1 | Note |
 |---|---|---|
-| Drive | `app.tenshu.drive.refresh` | exists (`drive-ios/project.yml:117-118`) |
-| Control | `app.tenshu.control.refresh` | exists (`control-ios/project.yml:88-89`) |
-| Fit | `app.tenshu.fit.refresh` | exists (`fit-ios/project.yml:132-136`) |
+| Drive | `app.tenshu.drive.refresh` | exists (`ios/drive-ios/project.yml:117-118`) |
+| Control | `app.tenshu.control.refresh` | exists (`ios/control-ios/project.yml:88-89`) |
+| Fit | `app.tenshu.fit.refresh` | exists (`ios/fit-ios/project.yml:132-136`) |
 | Calendar, Contacts, Maps, Photos, Timeline | `app.tenshu.<app>.refresh` | new; each also needs `UIBackgroundModes: [fetch]` |
 | Home, Mia | none | neither has a route-1 runtime (no `*LocalRuntime`, no `installRealRuntime` in their sources) |
 

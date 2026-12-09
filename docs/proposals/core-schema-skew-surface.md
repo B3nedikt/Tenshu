@@ -41,7 +41,7 @@ detectors**, both of which already produce a named, directional, actionable verd
 Neither is rendered anywhere. Verified: no `.kt` or `.swift` outside `core-common`
 references `SessionAdmission` or `ServiceVersionMismatch` — the sole mention is a KDoc
 in `UnannouncedSessionError.kt`. No UI reads `SchemaFenceStatus`; the client-side
-accessor in `sync-service-client/.../SyncServiceExtensions.kt` has no consumer.
+accessor in `services/sync/sync-service-client/.../SyncServiceExtensions.kt` has no consumer.
 
 So **this track is not "detect skew". It is exclusively presentation.** That is good
 news for cost and bad news for our estimate of how well the system currently behaves —
@@ -427,7 +427,7 @@ mirror — route 1 has its own realm epoch and can fall behind peers like any ot
 ## 8.4 Correction — SK-2 rebuilt as `RuntimeIdentity` (2026-08-25)
 
 ⚠⚠ **§8.3's first objection was wrong, and the maintainer caught it.** It claimed *"the
-proxy does not know which binary it is"*, generalised from grepping `core-common/proxy`
+proxy does not know which binary it is"*, generalised from grepping `platform/core-common/proxy`
 and `sync-service-proxy`. In fact `loggingServiceProxyImplementationFactory` takes
 `appId` **and** `appVersion` from every host and has done all along — *"production passes
 platform-resolved values (BuildConfig …)"*. Threading the same into the sync proxy follows

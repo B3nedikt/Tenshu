@@ -297,7 +297,7 @@ already; leaving them alone is correct.
 
 ## 4. Static-typing pin test
 
-`core-common/src/commonTest/.../ChainEntityTypingPinTest.kt`. Compile-time assertions on
+`platform/core-common/src/commonTest/.../ChainEntityTypingPinTest.kt`. Compile-time assertions on
 the chain DSL's return shapes. Each `pin*` function declares the expected return type and
 assigns the chain expression to it; if any step's static type regresses, the test binary
 doesn't link.

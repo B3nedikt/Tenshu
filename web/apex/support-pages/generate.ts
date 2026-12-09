@@ -56,7 +56,6 @@ import { LANGUAGE_STORAGE_KEY, LANGUAGE_SWITCH_SCRIPT } from './languageSwitch.t
 import { IMPRINT, IMPRINT_LANGUAGES, imprintUrl, type LegalPage } from './imprint.ts'
 import { PRIVACY, PRIVACY_LANGUAGES, privacyUrl } from './privacy.ts'
 import { TERMS, TERMS_LANGUAGES, termsUrl } from './terms.ts'
-import { ROADMAP, ROADMAP_LANGUAGES, ROADMAP_NEUTRAL_URL, roadmapHtml, roadmapUrl } from './roadmap.ts'
 import { PRICING, PRICING_LANGUAGES, PRICING_NEUTRAL_URL, pricingHtml, pricingUrl } from './pricing.ts'
 import {
   ANDROID_APPS,
@@ -162,8 +161,8 @@ export type ChromeRenderer = (opts: {
   readonly supportHref: string
   /** The language pickers' links: this page in each of its languages; empty for none. */
   readonly languages: readonly { readonly lang: string; readonly name: string; readonly href: string; readonly current: boolean }[]
-  /** The header entry marked current: "Support" (the default), "Roadmap", "Pricing", or none (the legal pages). */
-  readonly current?: 'support' | 'roadmap' | 'pricing' | null
+  /** The header entry marked current: "Support" (the default), "Pricing", or none (the legal pages). */
+  readonly current?: 'support' | 'pricing' | null
 }) => {
   /** The landing page's root classes, for <body>. */
   readonly bodyClass: string
@@ -1079,7 +1078,6 @@ export async function buildSupportSite({
   files.push(...buildLegalPages(renderChrome, cssHref, 'imprint', IMPRINT, IMPRINT_LANGUAGES, imprintUrl))
   files.push(...buildLegalPages(renderChrome, cssHref, 'privacy', PRIVACY, PRIVACY_LANGUAGES, privacyUrl))
   files.push(...buildLegalPages(renderChrome, cssHref, 'terms', TERMS, TERMS_LANGUAGES, termsUrl))
-  files.push(...buildRoadmap(renderChrome, cssHref))
   files.push(...buildPricing(renderChrome, cssHref))
   files.push(...buildAndroidDownloads(renderChrome, cssHref, storeDir))
   files.push(...buildMacosDownloads(renderChrome, cssHref, storeDir))
@@ -1116,7 +1114,7 @@ export async function buildSupportSite({
 /** The legal pages' URL segments: `/legal/<slug>/<lang>`. */
 type LegalSlug = 'imprint' | 'privacy' | 'terms'
 
-/** A page written in TypeScript rather than Markdown: a legal page, or the roadmap (roadmap.ts). */
+/** A page written in TypeScript rather than Markdown: a legal page, or the pricing page (pricing.ts). */
 interface TextPage {
   readonly title: string
   readonly description: string
@@ -1128,7 +1126,7 @@ interface TextPage {
 
 /** Where a set of text pages lives, and how its header and article are marked. */
 interface TextPageSet {
-  /** The output directory, without a leading slash: `legal/terms`, `roadmap`. */
+  /** The output directory, without a leading slash: `legal/terms`, `pricing`. */
   readonly dir: string
   /** The language-neutral URL (`/legal/terms`): Caddy redirects it by language; x-default. */
   readonly neutralUrl: string
@@ -1137,7 +1135,7 @@ interface TextPageSet {
   /** The language-neutral list's <article> classes: always `prose`, it is a plain list. */
   readonly listClass: string
   /** The header entry marked current; none for the legal pages. */
-  readonly current: 'roadmap' | 'pricing' | null
+  readonly current: 'pricing' | null
 }
 
 /**
@@ -1158,22 +1156,7 @@ function buildLegalPages(
 }
 
 /**
- * The public roadmap, `/roadmap/<lang>` (roadmap.ts): a text page like the legal ones, with the
- * header's "Roadmap" entry marked current. Its body brings its own layout, so it is no `prose`.
- */
-function buildRoadmap(renderChrome: ChromeRenderer, cssHref: string): Output[] {
-  const pages: Record<string, TextPage> = Object.fromEntries(
-    ROADMAP_LANGUAGES.map((lang) => {
-      const page = ROADMAP[lang]!
-      return [lang, { title: page.title, description: page.description, html: roadmapHtml(page, lang) }]
-    }),
-  )
-  const set: TextPageSet = { dir: 'roadmap', neutralUrl: ROADMAP_NEUTRAL_URL, articleClass: 'roadmap', listClass: 'prose roadmap', current: 'roadmap' }
-  return buildTextPages(renderChrome, cssHref, set, pages, ROADMAP_LANGUAGES, roadmapUrl)
-}
-
-/**
- * The public pricing page, `/pricing/<lang>` (pricing.ts): a text page like the roadmap, with the
+ * The public pricing page, `/pricing/<lang>` (pricing.ts): a text page like the legal ones, with the
  * header's "Pricing" entry marked current. Its body brings its own layout, so it is no `prose`.
  */
 function buildPricing(renderChrome: ChromeRenderer, cssHref: string): Output[] {

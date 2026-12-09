@@ -19,15 +19,7 @@ export const SUPPORT_HREF = '/apps/support'
 export const VISION_HREF = '/vision'
 
 /**
- * The public roadmap (support-pages/roadmap.ts), a static page outside the SPA: Caddy 302s this
- * language-neutral URL to `/roadmap/<lang>` by Accept-Language, so it is a plain <a>, never a
- * router `Link` (the SPA's catch-all would send it back to `/`).
- */
-export const ROADMAP_HREF = '/roadmap'
-
-/**
- * The public pricing page (support-pages/pricing.ts), a static page outside the SPA like the
- * roadmap: Caddy 302s `/pricing` to `/pricing/<lang>`. The one page that names a price, so the
+ * The public pricing page (support-pages/pricing.ts), a static page outside the SPA: Caddy 302s `/pricing` to `/pricing/<lang>`. The one page that names a price, so the
  * landing page and the app pages link here instead of repeating one.
  */
 export const PRICING_HREF = '/pricing'
@@ -43,5 +35,5 @@ export interface MarketingNavProps {
   /** The "Support" entry's target; default SUPPORT_HREF. */
   readonly supportHref?: string
   /** The entry marked as the current page (`aria-current="page"` + the active style). */
-  readonly current?: 'support' | 'vision' | 'pricing' | 'roadmap'
+  readonly current?: 'support' | 'vision' | 'pricing'
 }

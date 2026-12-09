@@ -8,7 +8,7 @@ that problem was solved separately — see `core-schema-evolution.md`.
 
 This document captures known weaknesses in the Tenshu binary protocol (the
 wire format produced by `LinearSerializer` / `BinaryParser`, specified in
-`core-common/binary-protocol.md`) and proposes concrete remediations. It
+`platform/core-common/binary-protocol.md`) and proposes concrete remediations. It
 complements `tech-debt.md` but is kept separate because each item here
 implies a wire-format change — i.e. a coordinated producer/consumer
 migration, not a local code refactor.
@@ -16,16 +16,16 @@ migration, not a local code refactor.
 **Scope**: weaknesses in the *protocol design* itself. Inaccuracies in the
 spec doc (endianness, list-length units, composite field framing, etc.) are
 already tracked in review notes and should be fixed in-place in
-`core-common/binary-protocol.md` before any of the changes below are
+`platform/core-common/binary-protocol.md` before any of the changes below are
 considered.
 
 **Relevant files**:
 
-- `core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/LinearSerializer.kt`
-- `core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/BinaryParser.kt`
-- `core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/BinarySerializer.kt`
-- `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/LongUtil.kt`
-- `core-common/binary-protocol.md`
+- `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/LinearSerializer.kt`
+- `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/BinaryParser.kt`
+- `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/parser/BinarySerializer.kt`
+- `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/LongUtil.kt`
+- `platform/core-common/binary-protocol.md`
 
 ---
 
@@ -97,7 +97,7 @@ and fail loudly; new readers accept both.
 
 ## Null vs. Empty Ambiguity for Variable-Length Optionals
 
-> **Decided 2026-10-29: accepted permanently, not fixed** (`core-common/binary-protocol.md` §3.4;
+> **Decided 2026-10-29: accepted permanently, not fixed** (`platform/core-common/binary-protocol.md` §3.4;
 > authoring rule in `docs/schema-dsl.md`, "Optional fields"). ⚠ The *Problem* below is stale in one
 > respect: the parser now reads the marker as **null**, not as an empty value
 > (`OptionalNullEqualsEmptyContractTest`). The decision was taken before the production reset, the
@@ -145,7 +145,7 @@ schema-revision work above so the change can be gated by revision.
 
 ## Optional Fields Only Elidable When Trailing
 
-> **Decided 2026-10-29: accepted permanently** (`core-common/binary-protocol.md` §3.4). ⚠ Partly
+> **Decided 2026-10-29: accepted permanently** (`platform/core-common/binary-protocol.md` §3.4). ⚠ Partly
 > overtaken: every optional field carries the 8-byte marker and the parser reads it
 > wherever the field sits, so a *middle* optional is safe (`OptionalValueFieldRoundTripTest`). What
 > stays true is that the buffer-end elision only ever helps a top-level message. Appending an optional

@@ -12,7 +12,7 @@ what keeps that true.
     ./venv/bin/python scripts/inference/embed-label-set.py \
         --model  /path/to/text_model.onnx \
         --tokenizer /path/to/tokenizer.json \
-        --labels inference-service-proxy/src/jvmTest/resources/label-set-candidate-v1.tsv \
+        --labels services/inference/inference-service-proxy/src/jvmTest/resources/label-set-candidate-v1.tsv \
         --out    /tmp/label-vectors.tsv
 
 Output: `label<TAB>v1,v2,…<TAB>parent` per line — the third column is what lets the harness apply

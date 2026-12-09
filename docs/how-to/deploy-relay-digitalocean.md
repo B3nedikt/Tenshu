@@ -23,10 +23,10 @@ Fly" below). The relay code is identical either way — config still comes from
 | File | Purpose |
 |------|---------|
 | [`deploy/digitalocean/`](../../deploy/digitalocean/) | Terraform: droplet, volume, firewall, reserved IP, DNS, cloud-init. |
-| [`sync-relay-server/docker-compose.yml`](../../sync-relay-server/docker-compose.yml) | The run definition: relay container + Caddy (auto-HTTPS). |
-| [`sync-relay-server/Caddyfile`](../../sync-relay-server/Caddyfile) | Reverse proxy + automatic Let's Encrypt. Replaces Fly's `force_https`. |
-| [`sync-relay-server/Dockerfile`](../../sync-relay-server/Dockerfile) | Unchanged, provider-agnostic: Gradle assembles the fat jar, a slim JRE runs it. |
-| [`sync-relay-server/relay.env.example`](../../sync-relay-server/relay.env.example) | The handful of env knobs (TF fills these on the droplet). |
+| [`servers/sync-relay-server/docker-compose.yml`](../../servers/sync-relay-server/docker-compose.yml) | The run definition: relay container + Caddy (auto-HTTPS). |
+| [`servers/sync-relay-server/Caddyfile`](../../servers/sync-relay-server/Caddyfile) | Reverse proxy + automatic Let's Encrypt. Replaces Fly's `force_https`. |
+| [`servers/sync-relay-server/Dockerfile`](../../servers/sync-relay-server/Dockerfile) | Unchanged, provider-agnostic: Gradle assembles the fat jar, a slim JRE runs it. |
+| [`servers/sync-relay-server/relay.env.example`](../../servers/sync-relay-server/relay.env.example) | The handful of env knobs (TF fills these on the droplet). |
 
 ## How automated is it?
 
@@ -84,7 +84,7 @@ to install Docker, build the jar, and obtain a cert. Watch it:
 ```bash
 ssh root@<relay_ip> 'tail -f /var/log/tenshu-bootstrap.log'
 # or, once compose is up:
-ssh root@<relay_ip> 'docker compose -f /opt/tenshu/repo/sync-relay-server/docker-compose.yml logs -f'
+ssh root@<relay_ip> 'docker compose -f /opt/tenshu/repo/servers/sync-relay-server/docker-compose.yml logs -f'
 ```
 
 When healthy:
@@ -104,7 +104,7 @@ compose stack) requests a certificate for `RELAY_DOMAIN` over ACME HTTP-01 on fi
 terminates TLS, and auto-renews before expiry. No certbot, no cron, no manual cert files.
 The only input is `acme_email`. (To rehearse against the Let's Encrypt staging CA while
 sorting out DNS — its rate limits are far looser — uncomment the `acme_ca` line in
-[`sync-relay-server/Caddyfile`](../../sync-relay-server/Caddyfile).)
+[`servers/sync-relay-server/Caddyfile`](../../servers/sync-relay-server/Caddyfile).)
 
 **Domain / DNS: one manual step Terraform can't fully remove**, depending on where your DNS
 is hosted:
@@ -129,7 +129,7 @@ the droplet first boots, Caddy keeps retrying with backoff and succeeds on its o
 record propagates — no redeploy needed. Watch it land with:
 
 ```bash
-ssh root@<relay_ip> 'docker compose -f /opt/tenshu/repo/sync-relay-server/docker-compose.yml logs -f caddy'
+ssh root@<relay_ip> 'docker compose -f /opt/tenshu/repo/servers/sync-relay-server/docker-compose.yml logs -f caddy'
 ```
 
 A `certificate obtained successfully` line means HTTPS is live; repeated ACME challenge
@@ -280,7 +280,7 @@ whatever policy it was born with, and truncating its log file by hand does not c
 that. To adopt the cap, recreate:
 
 ```bash
-ssh root@<ip> 'cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml \
+ssh root@<ip> 'cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml \
   --env-file /opt/tenshu/deploy.env up -d --force-recreate'
 ```
 
@@ -305,7 +305,7 @@ Postgres + Spaces, or DOKS, not before.
 
 Building on-box is convenient but heavy — the multi-module Gradle build is
 RAM-hungry and the default 4GB droplet only survives it because cloud-init adds
-swap (and even then it's slow; see the heap caps in `sync-relay-server/Dockerfile`).
+swap (and even then it's slow; see the heap caps in `servers/sync-relay-server/Dockerfile`).
 The better path once you're past first-boot is to build the image **off the box**
 and have the droplet just pull it: deploys drop to seconds, and the runtime box no
 longer needs to be sized to build (a 1GB droplet idles the relay happily).

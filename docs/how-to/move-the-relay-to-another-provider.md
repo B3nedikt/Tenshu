@@ -110,7 +110,7 @@ it wholesale.
 
 ```bash
 # a. stop the SOURCE relay — Caddy may stay up so clients get a connection error, not a wrong answer
-ssh root@<prod> 'cd /opt/tenshu/repo && docker compose -f sync-relay-server/docker-compose.yml \
+ssh root@<prod> 'cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml \
   --env-file /opt/tenshu/deploy.env stop relay'
 
 # b. ⚠⚠ CHECKPOINT. Without this you copy an empty database and nothing tells you.

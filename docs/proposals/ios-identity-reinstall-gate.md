@@ -284,7 +284,7 @@ less necessary); `commerce-accounts-and-sessions.md` §9.4e (the other iOS surfa
   the two can never disagree: `"first_time"` is precisely "no identity to resume", so a genuinely
   fresh device writes the sentinel and falls through to onboarding, and only an identity this
   install has never seen routes to the gate.
-- **Fork** — `ReinstallGateView` (`control-ios/Sources/`), a new `Phase.reinstallGate` ahead of
+- **Fork** — `ReinstallGateView` (`ios/control-ios/Sources/`), a new `Phase.reinstallGate` ahead of
   `.locked`. Device-local and iOS-only, so it adds nothing to any shared `UiState` and owes no
   cross-platform build.
 - **Discard** — `ControlSurface.wipeDeviceState()` now also calls `purgeOutboundQueues()`.

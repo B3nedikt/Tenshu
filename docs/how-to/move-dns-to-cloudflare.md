@@ -29,7 +29,7 @@ hosting and tiles serving in one account**: whoever controls that account contro
 hardware key or TOTP before anything else.
 
 ⚠⚠ **Never flip a relay, apex or commerce record to Proxied.** It puts Cloudflare in the TLS path
-[`sync-relay-server/Caddyfile`](../../sync-relay-server/Caddyfile) keeps it out of, pushes Caddy's
+[`servers/sync-relay-server/Caddyfile`](../../servers/sync-relay-server/Caddyfile) keeps it out of, pushes Caddy's
 ACME validation through the proxy (its TLS-ALPN challenge cannot pass at all), caps request bodies at
 100 MB on Free and ends any origin response slower than 125 s.
 

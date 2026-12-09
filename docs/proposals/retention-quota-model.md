@@ -129,7 +129,7 @@ production since 2026-10-24 — see §3.1's as-built and P3 below).
 **The lapse signal (what drives the reclaim).** As-built, an entitlement *lapse* is
 "stop reissuing": `commerce-service` `CommerceStore.currentEntitlement` / `pickCurrentEntitlement`
 pick the highest-quota **valid** row and fall back to Free when a paid window ends; the token's
-`exp` **is** the revocation (`core-common/.../security/EntitlementToken.kt`, verified by
+`exp` **is** the revocation (`platform/core-common/.../security/EntitlementToken.kt`, verified by
 `RelayEntitlementVerifier`), and the client refreshes/backs-off via `EntitlementBackoff`. There
 is a **7-day offline grace** (`commerce-billing-plane.md` §4 / §9 Q5), today realized *only* as
 the token TTL + client backoff — there is **no relay-side grace-band or reclaim code**.
@@ -191,7 +191,7 @@ it erases every owner-scoped table, because tier 1's GC never runs for a realm n
 The trigger splits into **what authorises a reclaim** and **what delivers it**. This slice builds the
 first half; the second is P3b-2.
 
-**`AccountClosureClaims`** (`core-common/.../security/EntitlementToken.kt`) — a commerce-signed
+**`AccountClosureClaims`** (`platform/core-common/.../security/EntitlementToken.kt`) — a commerce-signed
 assertion *"owner O's account was closed at time C"*, verified against the **existing**
 `ENTITLEMENT_ISSUER_PUBKEY`. Deliberately the same alg-pinned EdDSA JWT as the entitlement token, in
 the same file: **no new trust anchor, no new secret, no new verifier posture**, and the relay keeps
@@ -464,7 +464,7 @@ over the edge registers the push maintains**:
 
 1. **The reference arrives with the write (G1).** A content-bearing push carries its
    `(holder, property, contentId | none)` edges, computed on the client by `contentEdgesOf`
-   (`core-common/.../content/ContentEdges.kt:199`) from the schema's `ContentReferencing.CONTENT_ID`
+   (`platform/core-common/.../content/ContentEdges.kt:199`) from the schema's `ContentReferencing.CONTENT_ID`
    declarations: `File.ContentId` (`FileServiceCommonModule.kt:837-841`) and `Workout`
    (`HealthServiceCommonModule.kt:131-135`). The relay commits the block and its edges in one
    transaction (`SyncRouting.kt:332-340`).
@@ -486,7 +486,7 @@ over the edge registers the push maintains**:
 
 **Flags and config.** `CONTENT_SWEEP_MODE = off | dry_run | armed` (`RelayConfig.kt:324-331`).
 `RelayConfig`'s default is `off`, but the deploy's compose file defaults it to **`armed`**
-(`sync-relay-server/docker-compose.yml:114`), and nothing under `deploy/` overrides it (B6 spec §7.4;
+(`servers/sync-relay-server/docker-compose.yml:114`), and nothing under `deploy/` overrides it (B6 spec §7.4;
 `git grep CONTENT_SWEEP_MODE -- deploy` finds only a README). `CONTENT_GRACE_MS` and
 `CONTENT_SWEEP_INTERVAL_MS` are forwarded empty, so the relay defaults apply (`docker-compose.yml:116-117`).
 
@@ -530,7 +530,7 @@ reference older than T meets `content_freed` and re-uploads or shows the loss (G
 
 **Overwrites and versions.** An overwrite mints a new content id (`file-content-addressing.md` §8.12)
 and the push moves the edge, so the old content enters T and is freed like a delete. Nothing retains
-old versions: `FileModification`'s `manifestId` (`file-service/.../FileModification.kt:180-182`, "for
+old versions: `FileModification`'s `manifestId` (`services/file/file-service/.../FileModification.kt:180-182`, "for
 future restore to version") is not a `ContentReferencing` slot, so it holds no edge, and no
 version-history or trash feature exists.
 
@@ -585,7 +585,7 @@ the mode `off` or absent, no line is logged and nothing is freed.
   stored **and viewable** indefinitely.
 - **Peers' local plaintext.** A peer that had downloaded the file keeps it on disk; the fix
   (`OrphanedBytesSweep`) is built and off (`ORPHANED_BYTES_SWEEP_ENABLED = false`,
-  `control-shared-proxy/src/desktopMain/.../PlatformProxyModule.kt:207`; `docs/tech-debt.md` *"A delete
+  `apps/control/control-shared-proxy/src/desktopMain/.../PlatformProxyModule.kt:207`; `docs/tech-debt.md` *"A delete
   frees the deleting device's disk and no one else's"*).
 
 **What would make the policy's caveats go away — each a deploy-time or product decision, not built
@@ -621,15 +621,15 @@ ever evicting content the user asked to keep offline.
 
 **What exists (the download half; evict half is the gap).** The offline-keeper already
 classifies paths and *downloads* pins, but never evicts:
-- Model: `file-service/.../file/sync/SyncPolicy.kt` — `SyncPolicy { KEEP_OFFLINE, ONLINE_ONLY }`,
+- Model: `services/file/file-service/.../file/sync/SyncPolicy.kt` — `SyncPolicy { KEEP_OFFLINE, ONLINE_ONLY }`,
   `PathSyncOverride(pathPrefix, policy)`, `SyncRuleSet.effectivePolicy(path)` (longest-prefix).
   Persisted as `FileSyncPreferences` device settings.
-- Keeper: `file-service-proxy/.../impl/OfflineKeeperImplementation.kt`
+- Keeper: `services/file/file-service-proxy/.../impl/OfflineKeeperImplementation.kt`
   (`selectKeepOfflineDownloads`) — download-only, its KDoc literally says *"Never evicts."*
 - Eviction primitive already exists: `EvictFileBytesImplementation` (`EvictFileBytes` op) drops
   on-disk bytes but keeps the `File` entity + `Syncable(OnDemand)` data, so a later open
   re-fetches (deliberately **not** a `DeleteFile` — must not converge to a tombstone). Plaintext
-  SPI: `core-common/.../proxy/FileDatabase.kt` (`writeRawByteArray`/`readBytes`/`fileSize`/…).
+  SPI: `platform/core-common/.../proxy/FileDatabase.kt` (`writeRawByteArray`/`readBytes`/`fileSize`/…).
 
 So the two halves this face needs are: (a) a **byte ceiling** + accounting, and (b) an **LRU
 policy** driving `EvictFileBytes` — the "evict half" `drive-offline-online.md` §4.4 already
@@ -762,7 +762,7 @@ view-model.
 **Goal:** the user knows their tier-2 fill level *before* they hit the wall, and understands
 a lapse before content is at risk.
 
-**The display exists; its `usedBytes` is fake.** `storage-service/.../StorageStatus.kt`
+**The display exists; its `usedBytes` is fake.** `services/storage/storage-service/.../StorageStatus.kt`
 (`{hasStorage, usedBytes, limitBytes}`, locally derived, single-row, **not** Syncable) is
 already rendered — Control Settings → Storage (`ServicesViewModel.syncedStorage`), and web
 read-only (`web-storage-status.md`). `EntitlementStorageProvider.entitlementToFigures` derives

@@ -15,5 +15,5 @@ output "droplet_id" {
 
 output "first_boot_hint" {
   description = "Reminder that the first boot builds the fat jar and obtains a cert; give it a few minutes."
-  value       = "First boot clones + builds the relay and provisions a TLS cert. Allow ~3-8 min, then check: curl -fsS https://${var.domain}/ (expect 'Tenshu Sync Relay is running!'). Watch progress: ssh root@${var.domain} 'tail -f /var/log/tenshu-bootstrap.log' or 'docker compose -f /opt/tenshu/repo/sync-relay-server/docker-compose.yml logs -f'"
+  value       = "First boot clones + builds the relay and provisions a TLS cert. Allow ~3-8 min, then check: curl -fsS https://${var.domain}/ (expect 'Tenshu Sync Relay is running!'). Watch progress: ssh root@${var.domain} 'tail -f /var/log/tenshu-bootstrap.log' or 'docker compose -f /opt/tenshu/repo/servers/sync-relay-server/docker-compose.yml logs -f'"
 }

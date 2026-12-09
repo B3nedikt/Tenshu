@@ -53,13 +53,13 @@ are on master. What remains is P0b on a device, then P3. The rows above it are t
 
 | v0.1 claim | Verified at |
 |---|---|
-| A tuned `INVALIDATION_COOLDOWN_MS = 400L` collapses reactive reload signals | `core-paging/.../PagingUtil.kt` |
+| A tuned `INVALIDATION_COOLDOWN_MS = 400L` collapses reactive reload signals | `platform/core-paging/.../PagingUtil.kt` |
 | `SyncObserver` answers the identical question with no timer: `if (origin == SYNC_INGEST \|\| origin == DERIVED) return` | `SyncObserver.onDataSaved` — ⚠ now **`SyncObserver.kt:450`**, not `:300` |
 | Lane/task identity collapses N saves from one task into one delta batch (TS-2/TS-3) | `ExecutionContext.saveData(data, origin, syncLaneId)`, `ExecutionContext.requestSyncLaneId`, `core-background-processing.md` §10 (TS-1…TS-5 implemented) |
 | `withBulkUploadTask` wraps a folder upload as one task (TS-5) | `TenshuFilesRepository.withBulkUploadTask("drive/folder-upload")` — and now **also** `SyncedFolderController` (`"drive/synced-folders"`), which is §0.2's problem |
 | `origin` reaches the array listener | `DatabaseImpl.fireArrayAdded(arrayHash, value, origin)` → `Database.ArrayListeners.onAdded(value, origin)`; pinned by `DatabaseArrayListenerTest` ("origin propagates to onAdded") |
-| `changes()` erases every element to `Unit` | `core/.../collection/list/Stream.kt` — returns `Flow<Unit>`, `emit(Unit)` per `StreamElement.Value`/`Removed` |
-| `WriteOrigin` has three members, `DERIVED` KDoc'd as quoted | `core-common/.../proxy/WriteOrigin.kt` — ⚠ it has **not** grown a fourth since; v0.1's "actively growing" is one data point, not a trend |
+| `changes()` erases every element to `Unit` | `platform/core/.../collection/list/Stream.kt` — returns `Flow<Unit>`, `emit(Unit)` per `StreamElement.Value`/`Removed` |
+| `WriteOrigin` has three members, `DERIVED` KDoc'd as quoted | `platform/core-common/.../proxy/WriteOrigin.kt` — ⚠ it has **not** grown a fourth since; v0.1's "actively growing" is one data point, not a trend |
 | The 403–425 ms near-zero-variance wait | `docs/tech-debt.md` § "`FilesPagingIntegrationTest` — a write during the subscribe window was lost" — entry intact |
 | The readiness tick's mid-scroll `IndexOutOfBoundsException`, and its fix | `debounceExceptFirst` KDoc still records it verbatim; both commits are in master |
 | All four named suites exist | `FilesPagingIntegrationTest`, `SortToggleIntegrationTest`, `FilesListingEfficiencyTest` in `:drive-shared-ui`; `TenshuPagingSourceTest` in `:core-paging` |
@@ -138,16 +138,16 @@ the design is corrected here, not patched.
 
 **What the origin actually means.** `WriteOrigin`'s own KDoc says it exists so an observer can
 "adjust behaviour based on the call site", motivated by `SyncObserver` needing to *skip outbound
-block generation* (`core-common/.../proxy/WriteOrigin.kt:3-14`, member at `:19-20`). `SYNC_INGEST` is
+block generation* (`platform/core-common/.../proxy/WriteOrigin.kt:3-14`, member at `:19-20`). `SYNC_INGEST` is
 a **do-not-re-broadcast** marker. "Do not re-broadcast this" and "this is my own echo, ignore it" are
 different questions, and the enum answers only the first.
 
 **The self-echo is real — that part of v0.1 stands.** Two independent records say so:
 `ExecutionContext.deleteData`'s KDoc — *"the relay echoes this device's own pushes back, so one is
-usually in flight"* (`core-common/.../proxy/ExecutionContext.kt:624`) — and
+usually in flight"* (`platform/core-common/.../proxy/ExecutionContext.kt:624`) — and
 `SyncProcessor.processDeleteBlock` — *"The device pulls its own pushed tombstone back from the relay
 and applies it here … That echo is not filtered, deliberately"*
-(`sync-service-proxy/.../SyncProcessor.kt:238-245`). What is wrong is the inference that observing
+(`services/sync/sync-service-proxy/.../SyncProcessor.kt:238-245`). What is wrong is the inference that observing
 `SYNC_INGEST` therefore *identifies* it.
 
 **`SYNC_INGEST` has at least three producers, meaning three different things.** Every one of them
@@ -156,7 +156,7 @@ reaches the reactive plane as the same value:
 | Producer | Cited at | What the save actually is |
 |---|---|---|
 | Accepted inbound block | `SyncProcessor.resolveConflictAndSave` — `saveData(…, SYNC_INGEST)` at `SyncProcessor.kt:710-713` (Merge) / `:717` (LWW), metadata at `:722-730`. Same origin on the two sibling paths: `attachPropertyAndSave` (`:620-628`) and `processDeleteBlock`'s `deleteData` (`:265`) | **Either** a peer's change **or** this device's own echo — the two are not separated here |
-| Joiner catch-up snapshot | `FileSliceSnapshotProducer.applySlice` writes `Folder`/`File` rows at `file-service-proxy/.../FileSliceSnapshotProducer.kt:147-150, 166`; `MomentSliceSnapshotProducer.kt:194`; mandated by contract at `core-common/.../proxy/SliceSnapshotProducer.kt:88-89` | Rows **materialising locally for the first time** — the loudest possible reason to invalidate a listing, and never an echo of anything |
+| Joiner catch-up snapshot | `FileSliceSnapshotProducer.applySlice` writes `Folder`/`File` rows at `services/file/file-service-proxy/.../FileSliceSnapshotProducer.kt:147-150, 166`; `MomentSliceSnapshotProducer.kt:194`; mandated by contract at `platform/core-common/.../proxy/SliceSnapshotProducer.kt:88-89` | Rows **materialising locally for the first time** — the loudest possible reason to invalidate a listing, and never an echo of anything |
 | Content arrival | `FileContentManifestApplier.kt:190-198` — `SyncMetadata` under `SYNC_INGEST` with `syncManager.hlcManager.tick()` | A **locally minted** HLC: this device's own id, on a write that is not an echo |
 
 The middle row is fatal to the filter on its own. A joiner rebuilding a folder it has none of writes
@@ -165,13 +165,13 @@ exactly the rows the Drive listing renders, under exactly the origin the proposa
 **Where the self/peer distinction does and does not exist.**
 
 - ✅ **At the block ingest site it is computable today.** `HybridLogicalClock` carries its author's
-  `deviceId` (`core/.../time/HybridLogicalClock.kt:40`, field at `:76`); `resolveConflictAndSave`
+  `deviceId` (`platform/core/.../time/HybridLogicalClock.kt:40`, field at `:76`); `resolveConflictAndSave`
   receives that `hlc` as a parameter (`SyncProcessor.kt:651-654`); and this device's own id is
   reachable at the same seam (`SyncProcessor.kt:174`,
   `ownDeviceId = { syncManager.currentRealmContext()?.deviceId ?: "" }`). ⭐ There is a **working
   precedent doing precisely this comparison off precisely this HLC**:
   `DeviceLastSeenRecorder.recordOrThrow` — `if (deviceId == ownDeviceId()) return`
-  (`sync-service-proxy/.../DeviceLastSeenRecorder.kt:63-67`).
+  (`services/sync/sync-service-proxy/.../DeviceLastSeenRecorder.kt:63-67`).
 - ⛔ **At the snapshot site it is structurally unavailable**, and not by oversight. The
   slice path writes **no `SyncMetadata` and carries no HLC at all**, deliberately — that absence is
   what lets a later real block win (`SliceSnapshotProducer.kt:91-95`, echoed at
@@ -179,9 +179,9 @@ exactly the rows the Drive listing renders, under exactly the origin the proposa
   rule it is there to serve.
 - ⛔ **At the seam §4 actually filters, none of it is visible.** The entire channel from writer to
   reactive observer is `ExecutionContext.saveData(data, origin, syncLaneId)`
-  (`core-common/.../proxy/ExecutionContext.kt:610-614`) → `DataObserver.onDataSaved(data, origin,
-  syncLaneId)` (`core-common/.../proxy/DataObserver.kt:41`) → `DatabaseImpl.fireArrayAdded(arrayHash,
-  value, origin)` (`core-common/.../proxy/db/DatabaseImpl.kt:64-66`), and `WriteOrigin` is a
+  (`platform/core-common/.../proxy/ExecutionContext.kt:610-614`) → `DataObserver.onDataSaved(data, origin,
+  syncLaneId)` (`platform/core-common/.../proxy/DataObserver.kt:41`) → `DatabaseImpl.fireArrayAdded(arrayHash,
+  value, origin)` (`platform/core-common/.../proxy/db/DatabaseImpl.kt:64-66`), and `WriteOrigin` is a
   three-member enum with **no author field** (`WriteOrigin.kt:15-42`). `StreamRegistry` then drops
   even the origin (`StreamRegistry.kt:486-487`, §0.3).
 
@@ -193,7 +193,7 @@ the moment the entity's observer fanout runs the metadata row still holds the **
 ⚠ **This conflation is already live in shipped code, which is the strongest argument that it is a
 real seam and not a pedantic one.** `IngestedDeleteRecorder`'s KDoc reads the origin as "a delete
 arrives **from another device**" and gates on `origin != WriteOrigin.SYNC_INGEST`
-(`file-service-proxy/.../IngestedDeleteRecorder.kt:22, 40`) — while `SyncProcessor.kt:238-245` says
+(`services/file/file-service-proxy/.../IngestedDeleteRecorder.kt:22, 40`) — while `SyncProcessor.kt:238-245` says
 the same origin also covers this device's own echoed tombstone. Whether that observer over-records an
 orphaned-bytes candidate on a self-echo is a separate question this document does **not** answer; it
 is named here only as evidence that "SYNC_INGEST means a peer" is already being assumed downstream.
@@ -258,7 +258,7 @@ recovery rather than for one edit.
 `LocalWriteMetadata`'s KDoc is titled *"Why this exists: `SyncMetadata` is not 'the entity's last
 write'"* and states that `SyncMetadata` *"is written by the **ingest** paths only, so it records the
 last write that arrived over the wire"*
-(`sync-service-common/.../LocalWriteMetadata.kt:20-26`). A local write therefore has **no**
+(`services/sync/sync-service-common/.../LocalWriteMetadata.kt:20-26`). A local write therefore has **no**
 `SyncMetadata` until its own echo is accepted and writes one (`SyncProcessor.kt:722-730`) — so at the
 instant the echo arrives, the test "do I already have this?" reads *false* for precisely the case it
 must call *true*. ⚠ This is not a hypothetical reading: getting it backwards was the measured "ghost
@@ -310,7 +310,7 @@ to P1.2's, and it is why §6.6 is no longer a rule to pick but a structure to bu
 
 ## 1. The claim
 
-`core-paging/.../PagingUtil.kt` collapses reactive reload signals with a **trailing 400 ms debounce,
+`platform/core-paging/.../PagingUtil.kt` collapses reactive reload signals with a **trailing 400 ms debounce,
 plus a 3 s ceiling** (the ceiling is new since v0.1 — §0.2):
 
 ```kotlin
@@ -473,7 +473,7 @@ is left is a diagnosis and a list of what would have to be built first.
   the remote edit it most needs to show.
 
   ⚠ The self/peer distinction *is* computable at the block ingest site — `hlc.deviceId`
-  (`core/.../time/HybridLogicalClock.kt:40`) against this device's own
+  (`platform/core/.../time/HybridLogicalClock.kt:40`) against this device's own
   (`SyncProcessor.kt:174`), the comparison `DeviceLastSeenRecorder.kt:63-67` already performs off the
   same HLC — but it is **not present at the seam this filter sits at**, and it is **structurally
   absent** on the snapshot path, which carries no HLC by contract (`SliceSnapshotProducer.kt:91-95`).
@@ -543,7 +543,7 @@ v0.1 described:
    hold a listing empty for the whole of a rehydration. The predicate needs a second part — *"and this
    exact write is already materialised"* — which **nothing today provides**, and `SyncMetadata`
    structurally cannot, because it is written by the ingest paths only
-   (`sync-service-common/.../LocalWriteMetadata.kt:20-26`). See §0.7 F1 for why `LocalWriteMetadata`
+   (`services/sync/sync-service-common/.../LocalWriteMetadata.kt:20-26`). See §0.7 F1 for why `LocalWriteMetadata`
    is not it either. ⚠ The rest of this step stands and is still owed once the predicate exists:
    whether the carrier is a fourth `WriteOrigin` member or a separate field is a real decision with a
    real blast radius — `SYNC_INGEST` is read by `SyncObserver.kt:450`, `MemberSelfBindObserver.kt:57`,
@@ -673,7 +673,7 @@ no origin filter addresses.
   — where §2.1's 403–425 ms corroboration lives. ⚠ The § "The full gate is flaky under parallel load"
   entry v0.1 cited is now marked **closed** and kept as the record.
 - ⚠⚠ [`sync-device-catch-up.md`](sync-device-catch-up.md) §5.7.2 (C8) and its port
-  `core-common/.../proxy/SliceSnapshotProducer.kt` — **new to this revision, and the reason §4 is
+  `platform/core-common/.../proxy/SliceSnapshotProducer.kt` — **new to this revision, and the reason §4 is
   blocked rather than narrowed.** The joiner-snapshot contract *requires* `WriteOrigin.SYNC_INGEST`
   on rows that are a device's first sight of them (`SliceSnapshotProducer.kt:88-89`) and *forbids*
   the `SyncMetadata` that would carry an author (`:91-95`). Any future proposal that wants to branch
@@ -704,7 +704,7 @@ state beyond the row itself.
 
 The reactive refresh for an existing member does **not** come from an array-membership change. It
 comes from `RelationMaintainer.onDataSaved`'s steady-state branch
-(`core-common/.../relation/RelationMaintainer.kt`, `1 -> executionContext.database.notifyArrayMemberUpdated(…)`),
+(`platform/core-common/.../relation/RelationMaintainer.kt`, `1 -> executionContext.database.notifyArrayMemberUpdated(…)`),
 which fires `onAdded` on **every re-save of a member, including a byte-identical one** — by design,
 because "a re-save IS a change to what the relation resolves to". `StreamRegistry.triggerUpdate`
 then re-evaluates the stream. A self-echo that writes back exactly the bytes already stored takes

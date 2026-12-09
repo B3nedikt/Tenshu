@@ -35,7 +35,7 @@ jobs:
       #
       # 25 is `FFM_JDK` in control-desktop / drive-desktop / macos-helpers, and the two desktop
       # modules resolve a launcher for it EAGERLY at configuration time
-      # (`javaToolchains.launcherFor { … }.get()` — control-desktop/build.gradle.kts:176) so
+      # (`javaToolchains.launcherFor { … }.get()` — apps/control/control-desktop/build.gradle.kts:176) so
       # jpackage embeds a 25 runtime rather than the daemon's. This build sets no
       # configure-on-demand, so EVERY invocation configures those projects — `check` included.
       #

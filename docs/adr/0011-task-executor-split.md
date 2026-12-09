@@ -193,11 +193,11 @@ Re-open when one of these is true:
   this work sits underneath. The trait layer (`IoOperation`,
   `BackgroundOperation`, `StreamOperation`) is the declarative side; this
   ADR is the runtime contract side.
-- `core-common/.../request/TaskExecutor.kt` — both interfaces, and
+- `platform/core-common/.../request/TaskExecutor.kt` — both interfaces, and
   `SynchronousViolationException` (declared in the same file, not its own).
-- `core-common/.../proxy/LocalTaskExecutor.kt` — proxy-side dual implementation.
-- `core-common/.../transport/RemoteBinaryTaskExecutor.kt` — client-side dual
+- `platform/core-common/.../proxy/LocalTaskExecutor.kt` — proxy-side dual implementation.
+- `platform/core-common/.../transport/RemoteBinaryTaskExecutor.kt` — client-side dual
   implementation with `PureOperationRunner` short-circuit.
-- `core/.../PureOperationRunner.kt` (interface) and
-  `core-common/.../PureOperationRunnerImplementation.kt` — the client-side
+- `platform/core/.../PureOperationRunner.kt` (interface) and
+  `platform/core-common/.../PureOperationRunnerImplementation.kt` — the client-side
   pure-chain runner.

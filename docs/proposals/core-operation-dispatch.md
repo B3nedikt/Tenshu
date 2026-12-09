@@ -12,7 +12,7 @@ Author: Benedikt + Claude.
 
 ## 1. What dispatch is today: single dispatch on the op-id string
 
-- `ImplementationFactory` (`core-common/.../proxy/executor/ImplementationFactory.kt`)
+- `ImplementationFactory` (`platform/core-common/.../proxy/executor/ImplementationFactory.kt`)
   is a flat `when (id) → OperationImplementation`. The factory type is
   `fun interface OperationImplementationFactory { operator fun invoke(operationId: String): … }`
   — the id is the *only* input; the caller/receiver cannot participate in routing.

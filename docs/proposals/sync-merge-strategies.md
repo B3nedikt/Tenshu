@@ -264,11 +264,11 @@ schema, where any consumer can read it.
 
 ### Phase 1 — Trait + DSL infrastructure
 
-- New file `core/.../trait/MergeStrategy.kt` with the three traits (abstract +
+- New file `platform/core/.../trait/MergeStrategy.kt` with the three traits (abstract +
   PerField + Semantic).
-- New file `core/.../mergeStrategy/FieldMergeStrategy.kt` with the union of six
+- New file `platform/core/.../mergeStrategy/FieldMergeStrategy.kt` with the union of six
   built-in strategies.
-- New file `core/.../mergeStrategy/MergeStrategyDsl.kt` with `fieldLevelMerge`,
+- New file `platform/core/.../mergeStrategy/MergeStrategyDsl.kt` with `fieldLevelMerge`,
   `traitFor`, `using`, and the strategy-constructor helpers.
 - DTOs and serialisation in `:core-common/.../impl/mergeStrategy/`.
 - Register in module configurations via the existing trait DSL.

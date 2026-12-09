@@ -70,8 +70,13 @@ const DRIVE_METHODS: ProxyMethodAllowlist = [
   'sharedFile.sharedWithMe',
   'sharedFile.browse',
   'sharedFile.readFile',
+  'sharedFile.readThumbnail',
   'sharedFile.shareFolder',
   'sharedFile.sharedFolders',
+  // A member's own placement of a share in their Files (drive-shared-placements.md §4.5).
+  'sharedFile.memberPlacements',
+  'sharedFile.place',
+  'sharedFile.removePlacement',
 ]
 
 const PROD_ORIGIN = 'https://drive.tenshu.app'

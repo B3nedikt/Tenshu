@@ -23,6 +23,7 @@
 #   scripts/run-gate.sh            # one gate run + both compile lanes
 #   scripts/run-gate.sh 3          # three test runs (the lanes still run once — they are compiles)
 #   scripts/run-gate.sh --quick    # only what this branch's change can break (below)
+#   scripts/run-gate.sh --linux    # the Linux desktop lane (below); Linux hosts only
 #
 # `--quick` runs the same lines — tests, JS tests, both compile lanes — but only for the modules
 # the change touches and every module that depends on them (`scripts/lib/affected_modules.py`,
@@ -30,6 +31,14 @@
 # change that). It is the per-round check. ⚠⚠ The full gate is still what a merge of shared code
 # and every public sync owe: the quick one follows the code graph only, and it falls back to the
 # full gate by itself when a build file, the gate itself, or a file outside every module changes.
+#
+# `--linux` is the Linux desktop lane (docs/proposals/desktop-linux-port.md, L1): every `desktopTest`
+# and `jvmTest`, and the `test` of the pure-JVM modules, on a Linux host. It answers one question,
+# "does the desktop suite hold on Linux", so it leaves out what answers another: the Android unit and
+# host tests, the JS test line and both compile lanes. Like every other mode it refuses to report
+# green unless enough test tasks really executed. ⚠⚠ It then names every test that was SKIPPED and
+# why: a test that only holds on macOS or Windows passes vacuously unless it says it did not run, and
+# a lane that hides those would be reporting a smaller suite as the whole one.
 #
 # Env:
 #   TENSHU_GATE_SKIP_LANES=1       # tests only. Prints what it did NOT verify; never silent.
@@ -54,8 +63,19 @@ set -uo pipefail
 tenshu_gate_lock "$0" "$@"
 
 QUICK=""
-if [ "${1:-}" = "--quick" ]; then QUICK=1; shift; fi
+LINUX_LANE=""
+case "${1:-}" in
+  --quick) QUICK=1; shift ;;
+  --linux) LINUX_LANE=1; shift ;;
+esac
 RUNS="${1:-1}"
+# ⚠⚠ One flag, then an optional count. A second flag would land in RUNS, `seq 1 --quick` prints an
+# error and yields nothing, the loop runs zero times and the script exits 0 having run no test.
+case "$RUNS" in
+  '' | *[!0-9]* | 0)
+    echo "  RED  usage: scripts/run-gate.sh [--quick | --linux] [RUNS]   (got: $*)"
+    exit 1 ;;
+esac
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
@@ -97,8 +117,31 @@ if [ -n "$QUICK" ]; then
   esac
 fi
 
-# A full gate runs ~97 test tasks. Anything far below that means Gradle skipped the suite.
+# A full gate runs ~120 test tasks (121 measured 2026-11-29). Anything far below that means Gradle
+# skipped the suite.
 MIN_TEST_TASKS=50
+
+# Passed to the test line as they are: `-x <task>` exclusions.
+TEST_EXCLUDES=""
+# The module-loss ledger (below). Each mode that runs a different set of modules keeps its own, or
+# the smaller set would read as modules lost and then become the next full run's baseline.
+LEDGER="build/gate-modules.txt"
+
+if [ -n "$LINUX_LANE" ]; then
+  if [ "$(uname -s)" != "Linux" ]; then
+    echo "  RED  --linux is the Linux desktop lane and this host is $(uname -s). Run the plain gate here."
+    exit 1
+  fi
+  echo "=== Linux desktop lane: $(uname -srm) ==="
+  # `test` reaches the pure-JVM modules (the relay, commerce, the helpers) and, through the Android
+  # apps' lifecycle task, their unit tests. Those belong to the Android lane: they need Robolectric's
+  # runtime jars, fetched from Maven Central at run time.
+  TEST_TASKS="desktopTest jvmTest test"
+  TEST_EXCLUDES="-x testDebugUnitTest"
+  # Measured 2026-11-29 on Ubuntu 24.04 x86-64: 102 (39 desktopTest, 54 jvmTest, 9 test).
+  MIN_TEST_TASKS=80
+  LEDGER="build/gate-modules-linux.txt"
+fi
 
 OVERALL=0
 
@@ -116,7 +159,7 @@ OVERALL=0
 # banner) — a compile is deterministic, a test is not.
 #
 # ⚠ Ordering within an iteration is load-bearing: it runs AFTER the module-loss ledger has been
-# parsed and written, so its JUnit XML never lands in the `*/build/test-results/*` glob that ledger
+# parsed and written, so its JUnit XML never lands in the module test-results that ledger
 # is built from. The next iteration's `find -prune -exec rm -rf` then clears it before the following
 # parse, so no iteration ever sees the previous one's JS results.
 #
@@ -180,15 +223,18 @@ run_js_tests() {
   fi
 }
 
-# ── Test-harness hygiene: two static checks, ~1 s together ───────────────────────────────────────
+# ── Test-harness hygiene: three static checks, ~1 s together ─────────────────────────────────────
 #
 # Each removes a whole class of flake by refusing the shape that produces it, rather than waiting for
 # a red to name one instance (docs/testing-flakes.md): a test that gains a wall-clock bound or a
-# real-time sleep (category C), and a test that leaves the global Koin running or stops another
-# class's (category B). They run before the Gradle line so a red here costs a second, not a gate.
+# real-time sleep (category C), a test that leaves the global Koin running or stops another
+# class's, and an iOS test class that assembles a route-1 runtime without `TestGraphs.stopAll()`
+# last in its `@AfterTest` (both category B). They run before the Gradle line so a red here costs
+# a second, not a gate.
 echo "=== test-harness hygiene ==="
 python3 scripts/check-test-wallclock.py || OVERALL=1
 python3 scripts/check-test-koin.py || OVERALL=1
+python3 scripts/check-test-graphs.py || OVERALL=1
 
 # ── Commerce's Postgres suites need a database ───────────────────────────────────────────────────
 #
@@ -234,12 +280,15 @@ for i in $(seq 1 "$RUNS"); do
     : > "$LOG"
   else
     # shellcheck disable=SC2086  # word-split on purpose: a list of task names
-    ./gradlew $TEST_TASKS --continue > "$LOG" 2>&1
+    ./gradlew $TEST_TASKS $TEST_EXCLUDES --continue > "$LOG" 2>&1
     STATUS=$?
   fi
 
-  EXECUTED=$(grep -cE "^> Task :[a-zA-Z0-9_-]+:(desktopTest|jvmTest|testDebugUnitTest|testAndroidHostTest|test)$" "$LOG")
-  SKIPPED=$(grep -cE "^> Task :[a-zA-Z0-9_-]+:(desktopTest|jvmTest|testDebugUnitTest|testAndroidHostTest|test) UP-TO-DATE$" "$LOG")
+  # ⚠ `sort -u`, not a line count: Gradle prints a task's header again each time its output resumes
+  # after another task's, so one chatty test task is several lines. Counted by line, the 121 tasks of
+  # a full run read as 179, and a handful of noisy tasks could carry a truncated run over the floor.
+  EXECUTED=$(grep -E "^> Task :[a-zA-Z0-9_-]+:(desktopTest|jvmTest|testDebugUnitTest|testAndroidHostTest|test)$" "$LOG" | sort -u | wc -l | tr -d ' ')
+  SKIPPED=$(grep -E "^> Task :[a-zA-Z0-9_-]+:(desktopTest|jvmTest|testDebugUnitTest|testAndroidHostTest|test) UP-TO-DATE$" "$LOG" | sort -u | wc -l | tr -d ' ')
   echo "  test tasks: executed=$EXECUTED up-to-date=$SKIPPED   (log: $LOG)"
 
   # ⚠⚠ An `else`, NOT a `continue`. The JS line below has to be reachable on EVERY iteration:
@@ -278,11 +327,14 @@ for i in $(seq 1 "$RUNS"); do
     OVERALL=1
   else
 
-  TENSHU_GATE_QUICK="$QUICK" python3 - "$LOG" <<'PY'
+  TENSHU_GATE_QUICK="$QUICK" TENSHU_GATE_LEDGER="$LEDGER" TENSHU_GATE_LINUX_LANE="$LINUX_LANE" python3 - "$LOG" <<'PY'
 import glob, sys, xml.etree.ElementTree as ET
 
+sys.path.insert(0, "scripts/lib")
+from module_dirs import test_result_files  # modules sit at the root AND in group folders
+
 rows, classes = [], 0
-for path in glob.glob("*/build/test-results/*/TEST-*.xml"):
+for module, path in test_result_files():
     classes += 1
     try:
         root = ET.parse(path).getroot()
@@ -290,7 +342,6 @@ for path in glob.glob("*/build/test-results/*/TEST-*.xml"):
         continue
     if int(root.get("failures") or 0) + int(root.get("errors") or 0) == 0:
         continue
-    module = path.split("/")[0]
     for case in root.findall("testcase"):
         failure = case.find("failure")
         if failure is None:
@@ -316,7 +367,7 @@ failed_tasks = re.findall(
 log_text = open(sys.argv[1], errors="replace").read()
 for module, task in sorted(set(failed_tasks)):
     has_failing_case = False
-    for path in glob.glob(f"{module}/build/test-results/{task}/TEST-*.xml"):
+    for _, path in test_result_files(task=task, module=module):
         try:
             root = ET.parse(path).getroot()
         except Exception:
@@ -353,14 +404,17 @@ if rows:
 # Escape hatch for a legitimate removal: TENSHU_GATE_ACCEPT_MODULE_LOSS=1
 import os, pathlib
 
-seen = sorted({q.split("/")[0] for q in glob.glob("*/build/test-results/*/TEST-*.xml")})
-ledger = pathlib.Path("build/gate-modules.txt")
+seen = sorted({module for module, _ in test_result_files()})
+ledger = pathlib.Path(os.environ.get("TENSHU_GATE_LEDGER") or "build/gate-modules.txt")
 previous = sorted(ledger.read_text().split()) if ledger.exists() else []
 
 # ⚠ Not in `--quick`: it runs a subset by design, so every module outside it would read as lost —
 # and writing its smaller set would make the next full run's comparison meaningless.
 quick = bool(os.environ.get("TENSHU_GATE_QUICK"))
 lost = [] if quick else [m for m in previous if m not in seen]
+# The exit waits until after the Linux lane's skip list, so a run that loses a module still names
+# what it skipped.
+lost_exit = 0
 if lost and not os.environ.get("TENSHU_GATE_ACCEPT_MODULE_LOSS"):
     print("  !! %d module(s) produced test results last run and NONE now:" % len(lost))
     for m in lost:
@@ -369,14 +423,41 @@ if lost and not os.environ.get("TENSHU_GATE_ACCEPT_MODULE_LOSS"):
     print("     certifies LESS than the last one, however green it looks. Check it compiles:")
     print("       ./gradlew :<module>:compileTestKotlinJvm   (or :compileTestKotlinDesktop)")
     print("     Removed on purpose? TENSHU_GATE_ACCEPT_MODULE_LOSS=1 scripts/run-gate.sh")
-    sys.exit(3)
+    lost_exit = 3
 
-if not quick:
+if not quick and not lost_exit:
     ledger.parent.mkdir(parents=True, exist_ok=True)
     ledger.write_text("\n".join(seen) + "\n")
 
-if not rows:
+if not rows and not lost_exit:
     print("  all green")
+
+# ── The Linux lane: every test that did not run, by name ─────────────────────────────────────
+#
+# ⚠⚠ A test that only holds on macOS or Windows is written to skip elsewhere, and a skip is not a
+# pass. This lane exists to say what holds on Linux, so it lists what it could not say it for.
+# A test that returns early instead of skipping is NOT here: it reports as passed, having checked
+# nothing. Platform-only tests therefore use `assumeTrue`, which is what puts them in this list.
+if os.environ.get("TENSHU_GATE_LINUX_LANE"):
+    skipped = []
+    for module, path in test_result_files():
+        try:
+            root = ET.parse(path).getroot()
+        except Exception:
+            continue
+        for case in root.findall("testcase"):
+            skip = case.find("skipped")
+            if skip is None:
+                continue
+            reason = (skip.get("message") or "no reason given").split("\n")[0]
+            reason = reason.replace("org.junit.AssumptionViolatedException: ", "")
+            name = re.sub(r"\[[a-zA-Z]+\]$", "", case.get("name") or "?")
+            skipped.append((module, (case.get("classname") or "?").split(".")[-1], name, reason[:110]))
+    print(f"  skipped by name: {len(skipped)} test(s) did NOT run on this host")
+    for module, cls, name, reason in sorted(set(skipped)):
+        print(f"    SKIP {module} :: {cls}.{name} ({reason})")
+
+sys.exit(lost_exit)
 PY
   GATE_STATUS=$?
   [ "$GATE_STATUS" -eq 3 ] && OVERALL=1
@@ -387,7 +468,7 @@ PY
   # Reached on every iteration, including one whose JVM pass fell short — see the floor above.
   # Gated by the same switch as the compile lanes, so TENSHU_GATE_SKIP_LANES keeps meaning exactly
   # what its message below claims it means.
-  if [ -z "${TENSHU_GATE_SKIP_LANES:-}" ]; then
+  if [ -z "${TENSHU_GATE_SKIP_LANES:-}" ] && [ -z "$LINUX_LANE" ]; then
     echo "  === JS test line (run $i/$RUNS) ==="
     run_js_tests
   fi
@@ -432,7 +513,13 @@ run_lane() {
   fi
 }
 
-if [ -n "${TENSHU_GATE_SKIP_LANES:-}" ]; then
+if [ -n "$LINUX_LANE" ]; then
+  echo "=== Linux desktop lane: what this run did NOT verify ==="
+  echo "  ⚠⚠ No Android (unit or host tests), no Kotlin/JS, no Kotlin/Native, no Swift: run the plain"
+  echo "     gate for the first two, and a Mac for the rest. Nothing that needs a window, a tray, a"
+  echo "     login session or a packaged build: no test here opens one. And none of the tests listed"
+  echo "     as SKIP above."
+elif [ -n "${TENSHU_GATE_SKIP_LANES:-}" ]; then
   echo "=== compile lanes: SKIPPED (TENSHU_GATE_SKIP_LANES) ==="
   echo "  ⚠⚠ This run verifies NO Kotlin/JS and NO Kotlin/Native, and runs NO JS tests. Do not cite"
   echo "     it for a change to any commonMain that a JS or iOS target compiles."

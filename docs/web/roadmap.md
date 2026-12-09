@@ -288,7 +288,7 @@ Android, JS, eventually iOS.
   compliance of the two audited libraries.
 - ✅ 4.4h `DefaultSyncCryptoManager.deriveKeys` now Argon2id-stretches
   the *decoded BIP-39 entropy* (not the mnemonic string — see
-  `core-common/.../util/Bip39.kt` and threat-model T-RC-02) with
+  `platform/core-common/.../util/Bip39.kt` and threat-model T-RC-02) with
   production parameters m=64 MiB / t=3 / p=1, then HKDF-domain-
   separates the 32-byte output into the shared-identity + shared-
   volume halves with distinct info tags. Replaces the slice A

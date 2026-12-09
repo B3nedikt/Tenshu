@@ -159,7 +159,7 @@ detection (dwell at a place) and **trip** material (movement between visits) →
   visit-detection stack; raw high-rate GPS is avoided.
 - **Execution:** reuse the existing background substrate. Continuous location needs a
   **foreground service** (Android's `location` FGS type) — the direct precedent is Drive's
-  `SyncedFolderForegroundService` / `FolderUploadForegroundService` (`drive-android/.../backup`,
+  `SyncedFolderForegroundService` / `FolderUploadForegroundService` (`apps/drive/drive-android/.../backup`,
   `.../upload`) with their launchers; a `TimelineCaptureForegroundService` mirrors them.
   Periodic *flush* of buffered fixes → detection → writer runs as a `HeadlessSafe`
   `BackgroundOperation` scheduled via `ScheduleService` / `SyncWorker` (WorkManager), the same

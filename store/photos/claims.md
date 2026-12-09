@@ -33,20 +33,20 @@ the listing too (House Rule 2) — it is a public promise.
 
 ## Feature claims (reviewed by hand, not by the checker)
 
-Checked against the iOS code on 2026-10-17 (`photos-ios/Sources`, `tenshu-sdk-ios-photos`).
+Checked against the iOS code on 2026-10-17 (`ios/photos-ios/Sources`, `tenshu-sdk-ios-photos`).
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | route 1: `photos-ios/project.yml`; the connect-to-Control wall in `photos-ios/Sources/PhotosIosApp.swift` |
-| Photos does not read the photo library; Drive backs up | no `NSPhotoLibraryUsageDescription`, no PhotoKit (`photos-ios/project.yml`); `photos-ios/README.md`; `docs/proposals/photos-ios.md` PIO-D5 |
-| Mosaic, day, month, year; scrubber | `photos-ios/Sources/LibraryScreen.swift`, `FeedScrubberView.swift` |
+| Needs Tenshu Control on the same device | route 1: `ios/photos-ios/project.yml`; the connect-to-Control wall in `ios/photos-ios/Sources/PhotosIosApp.swift` |
+| Photos does not read the photo library; Drive backs up | no `NSPhotoLibraryUsageDescription`, no PhotoKit (`ios/photos-ios/project.yml`); `ios/photos-ios/README.md`; `docs/proposals/photos-ios.md` PIO-D5 |
+| Mosaic, day, month, year; scrubber | `ios/photos-ios/Sources/LibraryScreen.swift`, `FeedScrubberView.swift` |
 | Full screen, zoom, swipe; date, details, albums | `PhotoViewerScreen.swift`, `ZoomableImage.swift`, `AboutSheetView.swift` |
 | Favorites; albums create, rename, delete, add | `PhotoViewerScreen.swift`, `CollectionsScreen.swift`, `CollectionGrids.swift`, `FeedSelection.swift` |
 | Exact duplicates, keep one, rest to trash | `DuplicatesScreen.swift` (exact only) |
 | Trash: restore, delete for good | `TrashScreen.swift` |
 | Search by file name | `SearchScreen.swift`; `PhotoSearchViewModel.kt` |
-| Search by description, on the device (iOS 26 or later, enough memory; after a model download and a switch in Settings → Models) | `photos-ios/project.yml` (`TENSHU_PHOTOS_ON_DEVICE_AI = YES`); `AiStaticGates.kt`; `docs/how-to/pio7-phone-session.md` *Shown 2026-11-26* |
-| iOS 16, iPhone and iPad | `photos-ios/project.yml` (`deploymentTarget` 16.0, device family 1,2) |
+| Search by description, on the device (iOS 26 or later, enough memory; after a model download and a switch in Settings → Models) | `ios/photos-ios/project.yml` (`TENSHU_PHOTOS_ON_DEVICE_AI = YES`); `AiStaticGates.kt`; `docs/how-to/pio7-phone-session.md` *Shown 2026-11-26* |
+| iOS 16, iPhone and iPad | `ios/photos-ios/project.yml` (`deploymentTarget` 16.0, device family 1,2) |
 
 **Left out on purpose — the iOS app does not do it today:** backing up or importing from inside
 Photos (Drive does), video playback in the viewer (stills and short muted grid clips only; PIO-6),

@@ -36,7 +36,7 @@ did by watching the state it already observes.
 | Control's `EXTRA_DEEPLINK` on Android | Three fixed pages, strings copied between modules | Replaced (ST-6): only Control's own notifications use it now |
 | `tenshu-control://` on iOS | ⚠ **Opens Control only.** `control-ios` has no `onOpenURL`, so `services` and `setup` land on the same screen | Not relied on |
 | Control pages: `OfflineMaps`, `Models`, `ModelFeature(capabilityId)` | Shipped in Compose Control | Destinations |
-| iOS model management | ⚠ In **Photos** (`photos-ios/Sources/ModelsScreen.swift`), not Control | iOS destination |
+| iOS model management | ⚠ In **Photos** (`ios/photos-ios/Sources/ModelsScreen.swift`), not Control | iOS destination |
 | iOS map regions | ⚠ Per-app management, led by Maps' picker. Control on iOS has no map surface | iOS destination |
 
 ## 4. Decisions

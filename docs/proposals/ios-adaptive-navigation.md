@@ -2,7 +2,7 @@
 
 **Status:** v1.0 — **SHIPPED 2026-08-12** (as built: §2.1 spike, §2.2 implementation). This is **N6** of
 [`ui-adaptive-navigation.md`](ui-adaptive-navigation.md), broken out because it shares no code with
-N1–N5 and gates differently. N1–N5 fixed the *Compose* shell (`ui-core/AdaptiveNavScaffold`);
+N1–N5 and gates differently. N1–N5 fixed the *Compose* shell (`ui/ui-core/AdaptiveNavScaffold`);
 nothing in them reaches iOS, whose chrome is SwiftUI in `*-ios/Sources`.
 
 The one-line version: **`TARGETED_DEVICE_FAMILY = "1,2"` in every generated project** — all nine iOS
@@ -22,7 +22,7 @@ Each of these was checked, not assumed. They are the facts the plan below turns 
 | G3 | Every app is **iPad-capable today**: `TARGETED_DEVICE_FAMILY = 1,2`, unset in every `project.yml` so it takes Xcode's universal default. | `xcodebuild -showBuildSettings` on the generated `DriveIos.xcodeproj` |
 | G4 | Deployment floor is **iOS 16.0** in all nine `project.yml`s (Calendar's carries a comment pinning it there for `UICalendarView`). | `grep -A2 deploymentTarget */project.yml` |
 | G5 | Toolchain here is **Xcode 26.6 / iOS SDK 26.5**; newest simulator runtime **26.5**. There is **no iOS 27 SDK and no 27 runtime on this machine.** | `xcodebuild -version`, `xcrun simctl list runtimes` |
-| G6 | `SUPPORTED_PLATFORMS = iphoneos iphonesimulator` — there is **no Mac target**. `drive-desktop/macos/FileProviderExtension` is an appex, not an app shell; macOS Control/Drive is Compose Desktop. | `xcodebuild -showBuildSettings` |
+| G6 | `SUPPORTED_PLATFORMS = iphoneos iphonesimulator` — there is **no Mac target**. `apps/drive/drive-desktop/macos/FileProviderExtension` is an appex, not an app shell; macOS Control/Drive is Compose Desktop. | `xcodebuild -showBuildSettings` |
 | G7 | ⚠ **NO LONGER TRUE — historical.** At the time of this sweep `calendar` was absent from `scripts/ios-smoke.sh`'s `spec_for` and from the `--build-only` list, so calendar-ios was in no gate at all. **The calendar compile-gate fix closed this on master while this track was building** (§2.2.1); D6 is withdrawn and this branch does not touch the script. | read `scripts/ios-smoke.sh:50-83` |
 | G8 | iPad simulators are available here (iPad Pro 11"/13" M4, Air, mini, 10th gen). N6 is *visually verifiable on this machine*. | `xcrun simctl list devices` |
 | G9 | **The iOS build of `master` (e63876a3) is green.** The XCFramework assembles and Drive compiles. This is the baseline N6-1's diff is read against — and it is not a formality: `master` was silently unable to build *any* iOS app for a stretch in 2026-08, because the XCFramework never assembled and no gate ran. | `ios-smoke.sh --build-only drive` → `PASS drive (compiles)`, exit 0 |
@@ -99,10 +99,10 @@ of one (§2.1 F2).** D1 still holds as the *container* decision. What it does no
 "sidebar by default at regular width" is a requirement; if it is, D1 needs a second half, and that
 belongs in N6-1 rather than after six apps have adopted.
 
-### D2 — One shared shell in `ios-shell/`, on the `ios-onboarding` pattern
+### D2 — One shared shell in `ios/ios-shell/`, on the `ios-onboarding` pattern
 
 Seven apps, one behaviour. Copy the convention the repo already has for exactly this
-(`ios-onboarding/onboarding.yml`, ADR 0022): a top-level `ios-shell/` directory holding `Sources/`
+(`ios/ios-onboarding/onboarding.yml`, ADR 0022): a top-level `ios/ios-shell/` directory holding `Sources/`
 plus a `shell.yml` XcodeGen `targetTemplates` fragment each app `include`s and lists in `templates:`.
 
 ⚠ **Compiled into each app target, not vended as a local Swift package.** `onboarding.yml` documents
@@ -114,7 +114,7 @@ cost is one `include` line per app.
 The surface is deliberately small — a destination list and a shell that renders it:
 
 ```swift
-// ios-shell/Sources/AppShell.swift  (sketch, not final)
+// ios/ios-shell/Sources/AppShell.swift  (sketch, not final)
 struct AppDestination: Identifiable {
     let id: String
     let title: String
@@ -178,7 +178,7 @@ this work, not the state of the repo.
 | Phase | Scope | Gate |
 |---|---|---|
 | **N6-0** ✅ | **Spike, no production code.** On an iPad Pro 11" sim at 26.5 *and* 18.5: screenshot Drive as it is today (the defect, pinned), then try `.tabViewStyle(.sidebarAdaptable)` against the existing `.tabItem` shells. Answer: does it compose with `.tabItem`, or is a `Tab(…)` migration required? What does the sidebar look like at each runtime? **Run 2026-08-12 — findings in §2.1; all spike code reverted.** | screenshots + a written answer |
-| **N6-1** ✅ | `ios-shell/` + `shell.yml`; **Drive only**. `PairedAppView` onto `AdaptiveAppShell` (2 destinations, and its router is already hoisted — the cheapest correct first consumer). | `ios-smoke.sh --build-only drive` + iPhone & iPad screenshots |
+| **N6-1** ✅ | `ios/ios-shell/` + `shell.yml`; **Drive only**. `PairedAppView` onto `AdaptiveAppShell` (2 destinations, and its router is already hoisted — the cheapest correct first consumer). | `ios-smoke.sh --build-only drive` + iPhone & iPad screenshots |
 | **N6-2** ✅ | The remaining six — Control, Fit, Calendar, Home, Mia, Contacts. Per app: hoist selection state (D3), then adopt. Fit is the interesting one (5 destinations + a cross-tab jump); Contacts carries a badge. | `ios-smoke.sh --build-only` (all) + one iPad screenshot per app |
 | **N6-3** ✅ | ~~`scripts/ios-smoke.sh`: add `calendar` (D6)~~ — **already done by the calendar compile-gate fix**, see §2.2.1; this branch touches the script not at all. Doc amendments — this doc's as-built, `ui-adaptive-navigation.md`'s N6 row, and §0.1's ⭐ divergence recorded where someone will find it. | `ios-smoke.sh --build-only` (all nine) |
 | **N6-4** | *Optional, separate, not scheduled.* Drive's Files as a real `NavigationSplitView` — folder tree in the leading column, listing in the middle, preview in the detail. The one surface where the container N6 was named after is genuinely right. Owes its own decisions (what is a "folder tree" over a paged listing?) and should not ride this track. | its own |
@@ -200,7 +200,7 @@ reverted; nothing from it is in the tree.**
   (`project.yml:95`). Launching the latter fails with an opaque `FBSOpenApplicationServiceErrorDomain
   code=4` that names nothing.
 - `simctl` cannot inject taps and `osascript` is denied assistive access on this machine, so
-  **XCUITest is the only way to drive a control** in a spike. `drive-ios/UITests` already exists.
+  **XCUITest is the only way to drive a control** in a spike. `ios/drive-ios/UITests` already exists.
 
 **F1 — `.sidebarAdaptable` composes with the legacy `.tabItem` API. No `Tab(…)` migration.**
 Build green, and the sidebar renders with the right labels and SF Symbols on **both** runtimes. This
@@ -356,7 +356,7 @@ phone app"**, and shipping N6 alone will not close the complaint that opened thi
 
 ## 2.2 As built — N6-1 + N6-2 + N6-3 (2026-08-12)
 
-**`ios-shell/`** — `AdaptiveAppShell` + `AppDestination` + `ShellPlacement`, plus `shell.yml`, on the
+**`ios/ios-shell/`** — `AdaptiveAppShell` + `AppDestination` + `ShellPlacement`, plus `shell.yml`, on the
 `ios-onboarding` pattern (compiled into each target; §D2). Seven consumers: Drive, Control, Fit,
 Calendar, Home, Mia, Contacts. Timeline and Maps deliberately excluded (D4).
 
@@ -447,7 +447,7 @@ So the evidence is two-layer:
   this machine can do it. Boot `iPad Pro 11-inch (M4)`, install, launch, `xcrun simctl io … screenshot`,
   in both orientations. ⚠ Check **Split View at ⅓ width** too: that is compact horizontal size class
   on an iPad, so it must fall back to the tab bar — and it is the case a rotation-only check misses.
-- ⚠⚠ **`drive-ios/UITests` has 5 pre-existing failures on iPhone, and they are NOT N6's** — measured
+- ⚠⚠ **`ios/drive-ios/UITests` has 5 pre-existing failures on iPhone, and they are NOT N6's** — measured
   by running the full suite with and without the N6 `PairedAppView`: **identical** results, 8 passed /
   5 failed / 4 skipped both ways. Three are `UploadConflictUITests` ("the picker did not dismiss after
   selecting a photo" — the system PHPicker); two are the `SharingClusterUITests` rename pair.
@@ -460,7 +460,7 @@ So the evidence is two-layer:
   bisect and is how a flaky test frames an innocent change. **One sample per arm cannot distinguish a
   regression from flakiness.** What settled it was running the *whole suite* both ways and comparing
   the failure sets.
-- **`drive-ios/UITests`** — `SharingClusterUITests.openSharedTab()` taps `app.buttons["Shared"]`.
+- **`ios/drive-ios/UITests`** — `SharingClusterUITests.openSharedTab()` taps `app.buttons["Shared"]`.
   ⚠⚠ **Corrected by §2.1 F11:** under sidebar placement that element is a `Cell`, not a `Button`, so
   the query does *not* survive the change — it survives only because these tests run on iPhone, where
   placement never changes. Do not move them to an iPad destination without making the query
@@ -473,7 +473,7 @@ No Kotlin test is relevant: N6 changes no Kotlin. See §4.
 
 ## 4. Blast radius — what this track does and does not touch
 
-**Touches:** `*-ios/Sources/*.swift` (seven apps), a new `ios-shell/`, seven `project.yml`s (one
+**Touches:** `*-ios/Sources/*.swift` (seven apps), a new `ios/ios-shell/`, seven `project.yml`s (one
 `include` + one `templates` entry each), this doc + `ui-adaptive-navigation.md`. ⚠ **Not**
 `scripts/ios-smoke.sh` — D6 was withdrawn once the calendar compile-gate fix landed the same change (§2.2.1).
 
@@ -506,7 +506,7 @@ Two consequences worth stating because they are easy to get wrong in both direct
   1. ⭐ **It is not a trade.** Availability-gating loses *nobody*: iOS 16/17 keeps today's tab bar,
      18+ gets the sidebar. Raising the floor was never required to get the feature — it only deletes
      a branch. The framing "lose users for a UI change" describes a choice nobody has to make.
-  2. **The branch is cheap by construction.** D2 puts the shell in one shared `ios-shell/` file, so
+  2. **The branch is cheap by construction.** D2 puts the shell in one shared `ios/ios-shell/` file, so
      the `if #available(iOS 18, *)` exists **once**, not once per app. Paying one branch in one file
      for the pre-18 tail is not a close call. ⚠ This is only true *because* of D2 — the answer would
      be genuinely arguable if seven apps each carried their own copy.
@@ -534,7 +534,7 @@ Two consequences worth stating because they are easy to get wrong in both direct
 - **Q-E (new, from N6-2) — `AdaptiveShellUITests` is in no automated gate.** `ios-smoke.sh` compiles;
   it does not run tests, and its device table has no iPad. So the only check that can see this
   feature is a command a human must remember. Options: a `--ui-test` mode on `ios-smoke.sh` against a
-  named iPad simulator, or leaving it as a documented pre-merge step for PRs touching `ios-shell/`.
+  named iPad simulator, or leaving it as a documented pre-merge step for PRs touching `ios/ios-shell/`.
   ⚠ Whichever is chosen, note that CI has been dark since 2026-06-30, so "add it to CI" is not
   currently an answer.
 - **Q-F (new, from N6-2) — the sidebar is sparse.** Files' landscape sidebar carries `Locations` and

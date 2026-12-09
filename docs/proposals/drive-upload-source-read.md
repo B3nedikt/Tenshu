@@ -33,7 +33,7 @@ catch in app code. It stops the abort and should not be mistaken for the design.
   `ParcelFileDescriptorCache` (Android), a `phasset://` or `file://` source (iOS), a filesystem path
   (desktop). ⚠ That is what per-platform `OperationImplementation` is for, so there is no
   `IosFileUpload` and no `MacFileUpload`.
-- **D2 — Follow the `GetPreview` precedent exactly.** Schema in `file-service/commonMain`;
+- **D2 — Follow the `GetPreview` precedent exactly.** Schema in `services/file/file-service/commonMain`;
   each platform overlays its implementation through its own factory
   (`iosFileServiceProxyImplementationFactory` is consulted *before* the common one, and already
   exists for `GetPreview`). No new mechanism is invented here.
@@ -93,7 +93,7 @@ rather than returning null and letting the id fall through to the common factory
 surface as a generic "no implementation" three layers from the cause.
 
 ⚠ **iOS needs no registration of its own.** Ph1b briefly added a `platformSchemaConfigs` binding
-in `control-shared-proxy/iosMain`, back when registration was per-platform; once §5 Q2 closed and
+in `apps/control/control-shared-proxy/iosMain`, back when registration was per-platform; once §5 Q2 closed and
 the ops moved into `fileServiceCommonModule`, that binding became redundant and was removed. iOS
 supplies an *implementation*, not a registration.
 

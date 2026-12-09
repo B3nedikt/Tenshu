@@ -7,7 +7,7 @@
 //     before one exists.
 //   - ⚠ Windows goes through the Microsoft Store (desktop-windows-port.md D7). An app turns available
 //     by setting `published: true` on its MICROSOFT_STORE row AFTER its listing is live. Control and
-//     Drive go first; the others follow in one go once the review process has proven itself.
+//     Drive are live (2026-12-06); the others follow in one go once the review process has proven itself.
 //   - ⚠ Linux follows the committed `store/linux-release.json` ([Releases], read at build time): an app
 //     is available there exactly when the release lists its package, and the button opens its download
 //     page (linuxDownload.ts), which gives the APT commands. No Control note: the package depends on
@@ -48,8 +48,8 @@ export interface PlatformOffer {
  * Center reserves the name. ⚠ `published` is what makes a page link it.
  */
 export const MICROSOFT_STORE: Record<PlatformApp, { readonly storeId: string | null; readonly published: boolean }> = {
-  control: { storeId: '9N7HTCGVX8PV', published: false },
-  drive: { storeId: '9NMC0PNRG2HH', published: false },
+  control: { storeId: '9N7HTCGVX8PV', published: true },
+  drive: { storeId: '9NMC0PNRG2HH', published: true },
   photos: { storeId: null, published: false },
   calendar: { storeId: null, published: false },
   contacts: { storeId: null, published: false },

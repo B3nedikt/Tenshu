@@ -38,14 +38,14 @@ obligations apply here too), [`ios-first-party-route-1-migration.md`](ios-first-
 
 What is missing is small in lines and large in consequence:
 
-1. **The DI graph lives in the Compose module.** `photos-shared-ui/.../di/PhotosModules.kt` +
+1. **The DI graph lives in the Compose module.** `apps/photos/photos-shared-ui/.../di/PhotosModules.kt` +
    `PhotosClientModule.kt` hold the reachability wiring, the VM factories and the launch-time
    thumbnail-rung declaration (W-1). iOS cannot reach them. ⚠ *Corrected in PIO-0:* the schema
    list (§18.4 of `photos-app.md`) is **not** owed on iOS — route 1 runs the whole proxy graph
    in-process, so every schema is registered by construction. What iOS needed was the rung
    declaration, which is now shared (§8.1).
 2. **The zone functions live in the Compose module too.** `PhotosFeedViewModel` takes
-   `sectionStartOf` / `yearOf` by injection; the real ones are in `photos-shared-ui/.../DayLabels.kt`.
+   `sectionStartOf` / `yearOf` by injection; the real ones are in `apps/photos/photos-shared-ui/.../DayLabels.kt`.
    A Swift shell that fell back to the defaults would put photographs taken on New Year's Eve
    under the wrong year — silently.
 3. **The iOS paging bridge drops placeholders.** `TenshuPagingPresenter.snapshot` is `items`
@@ -192,7 +192,7 @@ simulator). `📱` = needs the iPhone. Every 🖥/📱 step is a **handoff PR** 
 | Phase | What | Where | Gate |
 |---|---|---|---|
 | **PIO-0** | Kotlin prep, no Swift: zone functions (`PhotoDates`) and the W-1 rung declaration out of `:photos-shared-ui` into `:photos-shared-logic`; `NotConnectedPhotosRepository`; `TenshuPagingPresenter.window`; `scripts/check-objc-clashes.py` + two `@ObjCName`s. **BUILT** — §8.1. | ☁ | JVM gate. `commonMain`-only change to `:photos-shared-ui`, so HR #8 is not triggered |
-| **PIO-1** | The shell: `photos-ios/` (project.yml, entitlements, icons, README), `PhotosLocalRuntime` + `PhotosSurface`, umbrella export, `ios-smoke.sh` / `app-catalogue.sh` / `regenerate-xcode-projects.sh` / root `generatePhotosIosProject`. Screens: the wall, Library grid (Day density, plain grid), a read-only viewer pager. **WRITTEN** — §8.2; nothing of it has compiled. | ☁ writes, 🖥 compiles | **Handoff H1** (§8.3) — first compile, simulator, first iPhone launch |
+| **PIO-1** | The shell: `ios/photos-ios/` (project.yml, entitlements, icons, README), `PhotosLocalRuntime` + `PhotosSurface`, umbrella export, `ios-smoke.sh` / `app-catalogue.sh` / `regenerate-xcode-projects.sh` / root `generatePhotosIosProject`. Screens: the wall, Library grid (Day density, plain grid), a read-only viewer pager. **WRITTEN** — §8.2; nothing of it has compiled. | ☁ writes, 🖥 compiles | **Handoff H1** (§8.3) — first compile, simulator, first iPhone launch |
 | **PIO-2** | Library parity: mosaic, Day/Month/Year densities + pinch, sticky headers, scrubber with year pills + date bubble, multi-select (trash / add to album, partial failures), motion tiles (`AVPlayerLayer`). | ☁ + 🖥 | Batched into **H2** |
 | **PIO-3** | Viewer parity: zoom (`UIScrollView`-backed), drag to dismiss, chrome toggle, favourite / add to album / trash, About sheet (details, EXIF, place, albums), size-driven hero rung. | ☁ + 🖥 | **H2** — plus a 📱 feel pass on a 20 000-photo library |
 | **PIO-4** | Collections (all sections, album CRUD, album detail, Favourites), Trash, Duplicates, Search tab. AI-R lights up here with no extra work. | ☁ + 🖥 | **H3** |
@@ -266,11 +266,11 @@ Photos at minimum on the phone; Drive too for PIO-5. §7 Q4.
 
 | Change | Where | Why |
 |---|---|---|
-| `PhotoDates` — every zone function (section start, year, header / viewer / About labels) | `photos-shared-logic/.../time/PhotoDates.kt` (was `photos-shared-ui/.../DayLabels.kt`, deleted) | §1.2. ⚠ Adds `kotlinx-datetime` to `:photos-shared-logic` — the `:calendar-shared-logic` precedent. Each function has an `internal` zone-taking twin, so the New Year cases are tested in Tokyo and New York |
-| `photosWantedThumbnailClasses` + `declarePhotosWantedThumbnailClasses` | `photos-shared-logic/.../data/PhotosWantedThumbnails.kt` | The W-1 declaration was a lambda in the Compose client module. iOS passes `motionPlaybackSupported = false` until PIO-2's tile player exists — declaring `MOTION` before anything can draw it makes every device mint clips for nobody |
-| `NotConnectedPhotosRepository` | `photos-shared-logic/.../data/` | §1.5. Typed reads answer `Unreachable`, the feed fails with `FeedReadException(unreachable = true)`, writes are refused. ⚠ `controlUnreachableReason` stays `null` — absence is the shell's question, never inferred |
+| `PhotoDates` — every zone function (section start, year, header / viewer / About labels) | `apps/photos/photos-shared-logic/.../time/PhotoDates.kt` (was `apps/photos/photos-shared-ui/.../DayLabels.kt`, deleted) | §1.2. ⚠ Adds `kotlinx-datetime` to `:photos-shared-logic` — the `:calendar-shared-logic` precedent. Each function has an `internal` zone-taking twin, so the New Year cases are tested in Tokyo and New York |
+| `photosWantedThumbnailClasses` + `declarePhotosWantedThumbnailClasses` | `apps/photos/photos-shared-logic/.../data/PhotosWantedThumbnails.kt` | The W-1 declaration was a lambda in the Compose client module. iOS passes `motionPlaybackSupported = false` until PIO-2's tile player exists — declaring `MOTION` before anything can draw it makes every device mint clips for nobody |
+| `NotConnectedPhotosRepository` | `apps/photos/photos-shared-logic/.../data/` | §1.5. Typed reads answer `Unreachable`, the feed fails with `FeedReadException(unreachable = true)`, writes are refused. ⚠ `controlUnreachableReason` stays `null` — absence is the shell's question, never inferred |
 | `TenshuPagingPresenter.window` + `PagedWindow` | `core-paging` | §1.3. `snapshot` unchanged, so Drive is untouched |
-| `PhotosFeedBinding` + `FeedStatus` | `photos-shared-logic/.../feed/PhotosFeedBinding.kt` | View model + presenter + `FeedLayout` + a four-way status, for a shell with no `collectAsLazyPagingItems()`. ⚠⚠ Paging's `LoadState` is not on the umbrella's surface, so the *loading ≠ empty ≠ unreachable ≠ failed* rule is decided here, not re-derived in Swift |
+| `PhotosFeedBinding` + `FeedStatus` | `apps/photos/photos-shared-logic/.../feed/PhotosFeedBinding.kt` | View model + presenter + `FeedLayout` + a four-way status, for a shell with no `collectAsLazyPagingItems()`. ⚠⚠ Paging's `LoadState` is not on the umbrella's surface, so the *loading ≠ empty ≠ unreachable ≠ failed* rule is decided here, not re-derived in Swift |
 | `scripts/check-objc-clashes.py` | `scripts/` | D12 without a Mac. Found `Photo` (would have renamed **timeline-ios's** `Photo` to `Photo_`) and `SettingsViewModel` (vs Control). ⚠ The umbrella already carries 15 older clashes (Fit/Timeline `DistanceForm`, Fit/Mia `OnboardingViewModel`, …) that shipped with `_` names; a bare run lists them and exits 0 |
 | `@ObjCName("PhotosPhoto")`, `@ObjCName("PhotosSettingsViewModel")` | `photos-shared-logic` | The newcomer takes the prefix (PIO-D6). ⚠ Swift therefore spells Photos' photograph `PhotosPhoto` |
 
@@ -278,7 +278,7 @@ Photos at minimum on the phone; Drive too for PIO-5. §7 Q4.
 
 ### 8.2 PIO-1 — the shell, as written (2026-09-23)
 
-- `photos-ios/` — `project.yml` (from `calendar-ios`, templates Shell + Onboarding + Storage, no
+- `ios/photos-ios/` — `project.yml` (from `calendar-ios`, templates Shell + Onboarding + Storage, no
   Basemap, no PhotoKit usage string yet), entitlements (sim + device), icons, README, and five
   Swift files (`PhotosIosApp`, `LibraryScreen`, `PhotoTileView`, `PhotoViewerScreen`, `PhotosTheme`).
 - `tenshu-sdk-ios`: `PhotosLocalRuntime` (no new service wiring; one reachability engine and one
@@ -427,7 +427,7 @@ drag). So parity is that button, and pinch stays out of PIO-2 (⚠ the §5 row s
 | `FeedLayout.labelAt` | `:photos-shared-logic` (was private in `PhotosFeedScreen.kt`) | The sticky header's text; Compose's overlay and scrubber use the same function |
 | `PhotosFeedBinding.setViewport` / `scrollRequests` / `cancelReanchor` / `labelAt` | `:photos-shared-logic` | The re-anchor, decided in Kotlin where the JVM tests it: a density or width change carries the TOP photograph's library position across (Compose's `DensityAnchor`), retrying as the rebuilt stream's pages land |
 | Density button, sticky overlay | `LibraryScreen.swift` | ⚠ Cycles Day → Month → Year: `Mosaic` is skipped until slice 2 draws `FeedLine.Feature` |
-| ⭐ The grid is a `UICollectionView` (`FeedGridView.swift`), one item per `FeedLayout` line, delegate-sized, cells drawn with `UIHostingConfiguration` | `photos-ios/Sources/` | The re-anchor and the sticky header need the EXACT top line while pages re-cut the lines; SwiftUI's `LazyVStack` could not give it (findings 2–4, 12 below). Layout attributes are exact, `scrollToItem` lands exactly, and one code path serves iOS 16 and 17 |
+| ⭐ The grid is a `UICollectionView` (`FeedGridView.swift`), one item per `FeedLayout` line, delegate-sized, cells drawn with `UIHostingConfiguration` | `ios/photos-ios/Sources/` | The re-anchor and the sticky header need the EXACT top line while pages re-cut the lines; SwiftUI's `LazyVStack` could not give it (findings 2–4, 12 below). Layout attributes are exact, `scrollToItem` lands exactly, and one code path serves iOS 16 and 17 |
 | `-photosDemo <line>`, numbered fixture tiles, `[photos-probe] top=#N` | `PhotosIos-Dev` only | `simctl` cannot scroll or tap; the demo scrolls, then presses the button twice, and each tile carries its index so a screenshot names the photograph on top |
 
 **What the simulator found (four defects, all fixed before commit):**
@@ -641,7 +641,7 @@ seeks through the whole library, with the year pills and the date bubble while i
 | Change | Where | Why |
 |---|---|---|
 | ⭐ `scrubberPills(marks, track, thumb, pill, thumbFraction)` → `[ScrubberPill(year, top)]` | `FeedYearIndex.kt` (`:photos-shared-logic`), 4 tests | Which pills survive (thinned, the one under the thumb hidden) and where they sit. ⚠⚠ Compose's `FeedScrubber` now draws the same function: two copies of that arithmetic drift into a pill naming a year the thumb is not at |
-| `FeedScrubberView` + `ScrubberState` | `photos-ios/Sources/` | The thumb rests at `FeedLayout.progressAt` of the top line, a drag seeks to `lineAtProgress` — both in PHOTOGRAPHS, the pills' unit — and the bubble is `labelAt` of the line the grid SHOWS, not the one the finger aimed at (`FeedScrubber.dateAt`) |
+| `FeedScrubberView` + `ScrubberState` | `ios/photos-ios/Sources/` | The thumb rests at `FeedLayout.progressAt` of the top line, a drag seeks to `lineAtProgress` — both in PHOTOGRAPHS, the pills' unit — and the bubble is `labelAt` of the line the grid SHOWS, not the one the finger aimed at (`FeedScrubber.dateAt`) |
 | `ScrubberState` and `PreviewGate` are their own objects | same | ⚠ Written at scroll rate; published through `LibraryModel` they would rebuild the screen and the grid representable every frame, and the gate would re-render every tile |
 | Previews pause while held; a cached tile still shows | `PhotoTileView` (`PreviewGate`) | Compose's `previewsEnabled = !scrubbing`. The task is keyed on the pause, so letting go loads what the scrub skipped |
 | Grabbing the thumb cancels a waiting re-anchor | `FeedGridView.userTookTheList` | ⚠ The seek is `scrollToItem`, which no UIKit drag callback hears — the same hole Compose closes in `onScrubbingChange` |
@@ -897,10 +897,10 @@ Compose's gesture priority (PH-15 / D4), on iOS: *while zoomed in, the drag belo
 | Change | Where | Why |
 |---|---|---|
 | ⭐ `ViewerGestures` — `MAX_ZOOM` 5, `DISMISS_FRACTION` 0.18, `DISMISS_TRAVEL` 0.5, `DISMISS_SHRINK` 0.25; `clampZoom`, `dismissScale`, `dismisses` | `:photos-shared-logic`, `ViewerGesturesTest` (4) | Compose held these as private constants; two copies of "how far is far enough to close" drift into two apps that close at different distances. Compose's viewer now reads them (its `ViewerZoomGestureTest`, 7, green on them) |
-| `ZoomableImage` — a `UIScrollView` per page | `photos-ios/Sources/ZoomableImage.swift` | Native pinch and pan, `maximumZoomScale` from `ViewerGestures`. ⚠⚠ The pager rule falls out of UIKit's nesting: magnified, the view always bounces horizontally and keeps the drag; at fit-scale it has nothing to scroll and lets a sideways drag through to the pager |
+| `ZoomableImage` — a `UIScrollView` per page | `ios/photos-ios/Sources/ZoomableImage.swift` | Native pinch and pan, `maximumZoomScale` from `ViewerGestures`. ⚠⚠ The pager rule falls out of UIKit's nesting: magnified, the view always bounces horizontally and keeps the drag; at fit-scale it has nothing to scroll and lets a sideways drag through to the pager |
 | A pan recogniser that begins only at FIT-SCALE and only for a mostly DOWNWARD drag | same | Decided once when the gesture begins — Compose latches its owner the same way (an owner that changes under the finger is what D4 exists against). The photograph follows the finger and shrinks by `dismissScale`; on release `dismisses` closes, else it springs back |
 | No double-tap zoom | — | Parity: Compose has none, and a double-tap would delay the single tap that toggles the chrome |
-| ⭐ `PhotosIosUITests` + the `PhotosIos-UITests` scheme | `photos-ios/UITests/`, `project.yml` | `simctl` can neither pinch nor drag; XCUITest can. Drive's precedent (`DriveIos-UITests`): the DEV_HARNESS app on `-photosFixture`, screenshots `.deleteOnSuccess` |
+| ⭐ `PhotosIosUITests` + the `PhotosIos-UITests` scheme | `ios/photos-ios/UITests/`, `project.yml` | `simctl` can neither pinch nor drag; XCUITest can. Drive's precedent (`DriveIos-UITests`): the DEV_HARNESS app on `-photosFixture`, screenshots `.deleteOnSuccess` |
 
 **Verified — `ViewerGestureUITests`, 7 of 7 (the last four from Codex, below), real gestures on the iPhone 16 Pro simulator; each checked
 by mutation:**
@@ -948,7 +948,7 @@ is exactly that clamp; y 0.484 kept). The offset-derived version fails it (x 0.4
 **⚠ Not verified:** a real finger on a device (the H2 pass) — XCUITest synthesises touches through the
 same recognisers, but not the feel; the upward drag into About is slice 3.
 
-Run: `xcodebuild test -project photos-ios/PhotosIos.xcodeproj -scheme PhotosIos-UITests -destination
+Run: `xcodebuild test -project ios/photos-ios/PhotosIos.xcodeproj -scheme PhotosIos-UITests -destination
 'id=<simulator>'` (≈ 45 s for the three once built).
 
 ### 8.14 PIO-3 slice 3 — the About sheet (2026-09-30)
@@ -960,7 +960,7 @@ place, the details and the camera settings.
 |---|---|---|
 | ⭐ `AboutSheetContent.of(state, formatCapturedAt)` — title, file name, album lines, place, `AboutRow`s, and `AboutSettings` (`Reading` / `Silent` / `NotOnDevice` / `Rows`) | `:photos-shared-logic`, `AboutSheetContentTest` (6) | ⚠⚠ Which rows exist, what they are called, how an album line reads ("1 item") and what the settings section says all lived INSIDE Compose's `AboutSheet`; the iOS sheet would have held a second copy. Compose now draws from it — `AboutSheetTest` (10), `PhotoViewerExifRowsTest` (5) and `PhotoViewerInfoSheetTest` (5) green unchanged, so the move changed nothing on Android |
 | `PhotosSurface.aboutSheet(state)` | `:tenshu-sdk-ios` | Builds it with `PhotoDates::capturedAt` — the formatter Compose passes — so the two apps title one photograph the same way |
-| `AboutSheetView`, a sheet with medium and large detents | `photos-ios/Sources/AboutSheetView.swift` | Driven by the view model's `infoOpen`, never around it: opening is what reads the details, the albums and — only for an open sheet — the file's EXIF |
+| `AboutSheetView`, a sheet with medium and large detents | `ios/photos-ios/Sources/AboutSheetView.swift` | Driven by the view model's `infoOpen`, never around it: opening is what reads the details, the albums and — only for an open sheet — the file's EXIF |
 | Opened by **About** in the menu, and by an upward drag at fit-scale | `PhotoViewerScreen`, `ZoomableImage` | Compose's "upward scrolls into About" (§11). The page's vertical recogniser now takes both directions — down dismisses, up past 60 pt opens About — still only at fit-scale, so magnified the drag stays the pan's |
 | Menu enabled for any photograph; Add to Album and Trash still behind the content-id gate | `PhotoViewerScreen` | About needs no content id; slice 1's empty-menu rule no longer applies |
 
@@ -1520,7 +1520,7 @@ Findings 1 and 3 were checked against the previous view model with a throwaway t
 | `PhotosRepository.searchByNameRead` / `searchByLabelRead` — `null` = could not look (defaulting to the plain reads); `NotConnectedPhotosRepository` answers `null` | `PhotosRepository`, both implementations | Finding 2 — §36's `…Read` shape. ⚠ `by delegate` forwards an interface's DEFAULT methods to the delegate too, so a double that overrides only `searchByName` is never reached (the existing counting double was fixed for that) |
 | ⭐ `TenshuPhotosRepository.citablePhotoAt` — `null` for a path with no live `File` row OR under `/Trash`; `citableLabelMatches` — sentinel, trash paths (before the cap), one row per file | same | ⚠⚠ **P0g's Photos half, for search.** A label row and a vector outlive their file; the joins already dropped a dead path (a path lookup), but a trashed photograph HAS a live row at `/Trash/…`, and D14's move hook (P0f-b) will key typed names there — this filter must already be in place when it does (`RealRepositoryReadTest.aSearchHitMayOnlyCite…`, real stack). ⚠ Not done here: the **Things** read (`allLabelsRead`) is still unfiltered — P0g's other Photos reader; and `photosLike`'s own filter rides P0f-b's wiring |
 | Compose `PhotoSearchScreen` draws the layout: notes with *Try Again*, the could-not-look body with its button, the badge; `onReturn` re-reads on a return from the viewer | `:photos-shared-ui`, `PhotoSearchScreenTest` (14) | Android behaves differently where it was wrong, and only there |
-| ⭐ `AdaptiveAppShell(…, search:)` — optional; with it, the iOS 18 `Tab` builder and `SwiftUI.Tab(role: .search)` on 18+, an ordinary last tab on 16–17 | `ios-shell/Sources/AdaptiveAppShell.swift` | ⚠⚠ **Additive**: a `TabView` takes `Tab`s or `tabItem` views, never both, so an app with no search destination keeps N6's `tabItem` body verbatim (the branch is fixed for the life of the process — no container swap, paths survive). Only Photos passes one. `SwiftUI.Tab` qualified, because the file compiles into every app target |
+| ⭐ `AdaptiveAppShell(…, search:)` — optional; with it, the iOS 18 `Tab` builder and `SwiftUI.Tab(role: .search)` on 18+, an ordinary last tab on 16–17 | `ios/ios-shell/Sources/AdaptiveAppShell.swift` | ⚠⚠ **Additive**: a `TabView` takes `Tab`s or `tabItem` views, never both, so an app with no search destination keeps N6's `tabItem` body verbatim (the branch is fixed for the life of the process — no container swap, paths survive). Only Photos passes one. `SwiftUI.Tab` qualified, because the file compiles into every app target |
 | `SearchScreen` — `.searchable` (OS placement on 26, pinned in the nav bar below), the notes, the could-not-look retry, `PhotoGrid` with the badge as a caption and the cap footer; a result opens the viewer over the RESULTS (`FixedViewerSource`); a trash there, and every return, re-reads | `SearchScreen.swift`, `CollectionGrids.swift`, `PhotosIosApp.swift` | Swift renders (PIO-D2). ⚠ The bar's text is owned in Swift and pushed down — bound to the Kotlin state it would drop characters typed between two emissions. ⚠ No `ContentUnavailableView` (PIO-D11) |
 | Fixture: names (`IMG_10042` → #42, `1004` → #40–#49), synced tags (#10–#12 "dog", #20 "beach"), `-photosSearchFails` (the first name search could not look), `-photosSlowSearch` ("1004" answers 6 s late), `-photosStartTab search` | `PhotosScreenshotFixture`, `PhotosTabs` | The tags also give the Collections tab a Things row — the AI-R read, with no model |
 

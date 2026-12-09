@@ -52,8 +52,8 @@ done
 ARCH="$(dpkg --print-architecture)"
 # ⚠ Control's, whichever apps are built: every package depends on exactly this version of
 # tenshu-control, so an app built alone at another version would be a package that cannot install.
-SUITE_VERSION="$(sed -n 's/^val desktopMarketingVersion = "\(.*\)"$/\1/p' control-desktop/build.gradle.kts)"
-[ -n "$SUITE_VERSION" ] || { echo "✗ no desktopMarketingVersion in control-desktop/build.gradle.kts" >&2; exit 1; }
+SUITE_VERSION="$(sed -n 's/^val desktopMarketingVersion = "\(.*\)"$/\1/p' apps/control/control-desktop/build.gradle.kts)"
+[ -n "$SUITE_VERSION" ] || { echo "✗ no desktopMarketingVersion in apps/control/control-desktop/build.gradle.kts" >&2; exit 1; }
 OUT="dist/linux"
 STAGE="$OUT/stage"
 MAINTAINER="Tenshu <support@tenshu.app>"
@@ -137,6 +137,7 @@ mkdir -p "$STAGE"
 
 for app in "${APPS[@]}"; do
     IFS='|' read -r dir module image id summary <<<"$app"
+    module="apps/$dir/$module"
     src="$module/build/compose/binaries/main/app/$image"
     [ -x "$src/bin/$image" ] || { echo "✗ no app image at $src (run without --skip-build)" >&2; exit 1; }
 
@@ -194,6 +195,15 @@ for size in (16, 24, 32, 48, 64, 128, 256, 512):
     icon.resize((size, size), Image.LANCZOS).save(os.path.join(out, name + ".png"))
 PY
 
+    # Drive in Nautilus (desktop-linux-file-manager.md §5.6, F4): the extension and its emblems ship with Control,
+    # whose socket they talk to. They do nothing until the user turns on "Show Drive in the file manager".
+    if [ "$dir" = control ]; then
+        install -D -m 644 packaging/linux/control/nautilus/tenshu-drive.py \
+            "$root/usr/share/nautilus-python/extensions/tenshu-drive.py"
+        install -d "$root/usr/share/icons/hicolor/scalable/emblems"
+        install -m 644 packaging/linux/control/nautilus/emblems/*.svg "$root/usr/share/icons/hicolor/scalable/emblems/"
+    fi
+
 done
 
 # ── 2. One runtime and one copy of what every app carries, in Control's package (§14). ──
@@ -230,9 +240,15 @@ for app in "${APPS[@]}"; do
         [ -n "$depends" ] || { echo "✗ $pkg would declare no dependencies" >&2; exit 1; }
         # Through Control, every machine with any Tenshu app has the keyring package (§15.4).
         depends="$KEYRING_PACKAGE (= $version), $depends"
+        # ⚠ The file-manager mount loads libfuse at run time (FFM, by soname), so depends_of's ldd never sees it,
+        # and mounts through the setuid fusermount3 (desktop-linux-file-manager.md §4.2). `.so.4` is libfuse 3.17's.
+        depends="$depends, fuse3, libfuse3-3 | libfuse3-4"
     else
         depends="tenshu-control (= $version)${depends:+, $depends}"
     fi
+    # Without nautilus-python the extension is a file nothing loads, and the mount still works: a recommendation.
+    recommends=""
+    [ "$dir" = control ] && recommends="Recommends: python3-nautilus"
     size_kb="$(du -sk "$root" --exclude=DEBIAN | cut -f1)"
     cat > "$root/DEBIAN/control" <<CONTROL
 Package: $pkg
@@ -240,7 +256,8 @@ Version: $version
 Architecture: $ARCH
 Maintainer: $MAINTAINER
 Installed-Size: $size_kb
-Depends: $depends
+Depends: $depends${recommends:+
+$recommends}
 Section: utils
 Priority: optional
 Homepage: https://tenshu.app

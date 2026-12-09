@@ -1,7 +1,7 @@
 // Phone-only nav collapse (web-apex-landing.md §5). On narrow screens
 // the header is just the brand on the left and this "…" button on the
 // right; tapping it drops down the smart CTA (the primary action, so it
-// sits at the top) and the Vision, Pricing, Roadmap, Docs and Support links below. Hidden at `md`
+// sits at the top) and the Vision, Pricing, Docs and Support links below. Hidden at `md`
 // and up, where the header lays the links out in the centre and the CTA
 // on the right.
 //
@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LandingCta } from './LandingCta'
-import { DOCS_HREF, PRICING_HREF, ROADMAP_HREF, SUPPORT_HREF, VISION_HREF, type MarketingNavProps } from './marketingNav'
+import { DOCS_HREF, PRICING_HREF, SUPPORT_HREF, VISION_HREF, type MarketingNavProps } from './marketingNav'
 
 const ITEM = 'rounded-md px-3 py-2 text-sm font-medium transition-colors hover:bg-surface-2 hover:text-text'
 
@@ -74,13 +74,6 @@ export function MarketingMobileMenu({ supportHref = SUPPORT_HREF, current }: Mar
           className={`${ITEM} ${current === 'pricing' ? 'bg-surface-2 text-text' : 'text-text-2'}`}
         >
           {t('header.pricing')}
-        </a>
-        <a
-          href={ROADMAP_HREF}
-          aria-current={current === 'roadmap' ? 'page' : undefined}
-          className={`${ITEM} ${current === 'roadmap' ? 'bg-surface-2 text-text' : 'text-text-2'}`}
-        >
-          {t('header.roadmap')}
         </a>
         <a href={DOCS_HREF} className={`${ITEM} text-text-2`}>
           {t('header.docs')}

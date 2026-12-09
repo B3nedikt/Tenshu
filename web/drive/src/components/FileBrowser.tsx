@@ -13,7 +13,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ContextMenu, Menu, MenuItem, type MenuEntry } from '@tenshu/web-tokens/ui'
 import type { File as FsEntry } from '@tenshu/sdk/files'
-import { deleteEntry, listFiles, move, rename } from '../lib/proxy'
+import type { SharedFolderItem } from '@tenshu/sdk/sharedFiles'
+import {
+  deleteEntry,
+  listFiles,
+  memberPlacements,
+  move,
+  placeSharedFolder,
+  removeSharedFolder,
+  rename,
+  sharedFolders,
+} from '../lib/proxy'
+import { placementFailureKey } from '../lib/placementRefusal'
+import { normalisePath, personalEntryAt, placementPath, placementsShownIn, ROOT } from '../lib/placements'
 import { basename, dotSegmentMessage, formatBytes, formatDate, hasDotSegment, isFolder, joinPath, parentDir } from '../lib/paths'
 import { defaultDescending, type ListingPrefs, type SortKey } from '../lib/listingPrefs'
 import { useListingPrefs } from '../lib/deviceSettings'
@@ -28,6 +40,7 @@ import { ManageAccessView } from './ManageAccessView'
 import { FileThumbnail } from './FileThumbnail'
 import { FileViewer } from './FileViewer'
 import { OfflineDot } from './OfflineDot'
+import { SharedFolderBrowser } from './SharedFolderBrowser'
 
 type PendingAction =
   | { type: 'rename'; entry: FsEntry }
@@ -45,6 +58,9 @@ const EDGE_SPEED = 24
 // Where a press is never empty space: any control, and anything in a menu or dialog (portalled, but
 // React still bubbles their events here — the DOM containment check catches those first).
 const NOT_EMPTY = 'a, button, input, select, textarea, label, [role="menu"], [role="dialog"]'
+// How often the folders shared with you are read again while the folder is open. ⚠ Nothing pushes a
+// change: a placement made, renamed or moved on another device shows up on this re-read (or on focus).
+const PLACEMENT_RECHECK_MS = 30_000
 
 interface Marquee {
   readonly pointerId: number
@@ -136,12 +152,56 @@ export function FileBrowser({
   // MB-4: the realm being managed right after a folder share completes.
   // The folder whose Share screen is open (it takes over the browser).
   const [managing, setManaging] = useState<{ path: string; name: string } | null>(null)
+  // A folder shared with you, put here (drive-shared-placements.md §4): the one open (it takes over
+  // the browser, read-only), and the one being renamed or moved.
+  // ⚠ Each remembers the folder it was opened in and lapses when the user goes elsewhere (Back, the
+  // sidebar, a search result): this component is not remounted per folder, so a bare state would
+  // keep the share on screen over the folder the URL now names.
+  const [browsingShareIn, setBrowsingShareIn] = useState<{ path: string; item: SharedFolderItem } | null>(null)
+  const browsingShare = browsingShareIn?.path === path ? browsingShareIn.item : null
+  const setBrowsingShare = (item: SharedFolderItem | null) =>
+    setBrowsingShareIn(item ? { path, item } : null)
+  type PlacementAction = { type: 'rename' | 'move'; placement: SharedFolderItem }
+  const [placementActionIn, setPlacementActionIn] = useState<{ path: string; action: PlacementAction } | null>(null)
+  const placementAction = placementActionIn?.path === path ? placementActionIn.action : null
+  const setPlacementAction = (action: PlacementAction | null) =>
+    setPlacementActionIn(action ? { path, action } : null)
   const queryClient = useQueryClient()
 
   const { data, isPending, error, isError } = useQuery({
     queryKey: queryKeys.files(path),
     queryFn: () => listFiles(path),
   })
+
+  // The folders shared with you that this folder draws, ABOVE the listing and never inside it: the
+  // listing's selection, keys, marquee and empty state are about personal entries only. ⚠ A failed
+  // read draws none (it never turns into "nothing placed" anywhere else).
+  const allPlacements = useQuery({
+    queryKey: queryKeys.memberPlacements(),
+    queryFn: () => memberPlacements(),
+    refetchInterval: PLACEMENT_RECHECK_MS,
+  })
+  const placementSignature = (allPlacements.data ?? [])
+    .map((p) => `${p.sharedRealmId}\u0000${p.parentPath}\u0000${p.name}`)
+    .join('\u0001')
+  const shownPlacements = useQuery({
+    queryKey: queryKeys.placementsIn(path, placementSignature),
+    queryFn: () => placementsShownIn(path, allPlacements.data ?? []),
+    enabled: allPlacements.data !== undefined,
+    // At the top level this also asks whether each placement's folder still exists (§4.8).
+    refetchInterval: PLACEMENT_RECHECK_MS,
+  })
+  const placements = shownPlacements.data ?? []
+  // The folders this account shares, by path: each draws the owner's badge (§4.8, §16). A failed read
+  // draws none, and the next one restores them.
+  const owned = useQuery({
+    queryKey: queryKeys.sharedFolders(),
+    queryFn: () => sharedFolders(),
+    refetchInterval: PLACEMENT_RECHECK_MS,
+  })
+  const ownerShared: ReadonlySet<string> = new Set(
+    (owned.data ?? []).map((f) => normalisePath(placementPath(f.parentPath, f.name))),
+  )
 
   const entries = data ? sortEntries(data, prefs) : []
   const files = entries.filter((entry) => !isFolder(entry))
@@ -582,6 +642,85 @@ export function FileBrowser({
     endMarquee()
   }
 
+  // ── folders shared with you, placed here (drive-shared-placements.md §4.4/§4.5) ───────────────────
+  // Renaming or moving one rewrites only this user's placement, never the shared folder; removing it
+  // keeps the share in *Shared with me*. ⚠ A folder drawn at the top level because its own folder is
+  // gone (§4.8) is renamed AT the top level: its recorded folder would refuse it.
+  function placementsChanged() {
+    queryClient.invalidateQueries({ queryKey: queryKeys.memberPlacements() })
+    queryClient.invalidateQueries({ queryKey: queryKeys.sharedRealms() })
+  }
+
+  function drawnParent(placement: SharedFolderItem): string {
+    return normalisePath(path) === ROOT ? ROOT : placement.parentPath
+  }
+
+  // Resolves null on success, else the message to show.
+  async function placeAt(placement: SharedFolderItem, parent: string, name: string): Promise<string | null> {
+    if (name.includes('/') || name.includes('\\')) return t('placements.nameHasSeparator')
+    if (name === '.' || name === '..') return dotSegmentMessage()
+    // A personal entry and a placement never share a path (§4.8): moving that folder would drag the
+    // placement along. ⚠ A path that cannot be read is not free.
+    const target = placementPath(parent, name)
+    const entry = await personalEntryAt(target)
+    if (entry === null) return t('placements.failed')
+    if (entry) return t('placements.nameTaken')
+    try {
+      const others = await queryClient.fetchQuery({ queryKey: queryKeys.memberPlacements(), queryFn: () => memberPlacements() })
+      const clash = others.some(
+        (o) => o.sharedRealmId !== placement.sharedRealmId && placementPath(o.parentPath, o.name) === target,
+      )
+      if (clash) return t('placements.nameTaken')
+      const result = await placeSharedFolder(placement.sharedRealmId, parent, name)
+      if (!result.ok) return t(placementFailureKey(result))
+    } catch {
+      return t('placements.failed')
+    } finally {
+      placementsChanged()
+    }
+    return null
+  }
+
+  async function onRenamePlacement(placement: SharedFolderItem, newName: string): Promise<string | null> {
+    if (newName === placement.name) return null
+    return placeAt(placement, drawnParent(placement), newName)
+  }
+
+  async function onMovePlacement(placement: SharedFolderItem, destFolder: string): Promise<string | null> {
+    return placeAt(placement, destFolder, placement.name)
+  }
+
+  async function onRemovePlacement(placement: SharedFolderItem) {
+    try {
+      const result = await removeSharedFolder(placement.sharedRealmId)
+      if (!result.ok) setNotice(t(placementFailureKey(result)))
+    } catch {
+      setNotice(t('placements.failed'))
+    }
+    placementsChanged()
+  }
+
+  function placementMenu(placement: SharedFolderItem): MenuEntry[] {
+    return [
+      { label: t('common.open'), onSelect: () => setBrowsingShare(placement) },
+      { label: t('common.move'), groupStart: true, onSelect: () => setPlacementAction({ type: 'move', placement }) },
+      { label: t('common.rename'), onSelect: () => setPlacementAction({ type: 'rename', placement }) },
+      { label: t('placements.remove'), groupStart: true, onSelect: () => void onRemovePlacement(placement) },
+    ]
+  }
+
+  // A folder shared with you opens read-only, in the shared-folder browser.
+  if (browsingShare) {
+    return (
+      <SharedFolderBrowser
+        realmId={browsingShare.sharedRealmId}
+        realmName={browsingShare.name}
+        backLabel={path === ROOT ? t('nav.files') : basename(path)}
+        onBack={() => setBrowsingShare(null)}
+      />
+    )
+  }
+
   // Managing a freshly-shared folder takes over the browser.
   if (managing) {
     return (
@@ -675,6 +814,19 @@ export function FileBrowser({
         </div>
       )}
 
+      {placements.length > 0 && (
+        <ul aria-label={t('placements.listLabel')} className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+          {placements.map((placement) => (
+            <PlacementRow
+              key={placement.sharedRealmId}
+              placement={placement}
+              onOpen={() => setBrowsingShare(placement)}
+              menu={placementMenu(placement)}
+            />
+          ))}
+        </ul>
+      )}
+
       {/* The listing area: the list and the space below it, where a press starts a marquee. */}
       <div
         ref={areaRef}
@@ -699,13 +851,21 @@ export function FileBrowser({
         }}
         className="relative min-h-32 grow"
       >
-        <div className="overflow-hidden rounded-xl border border-line">
+        <div
+          className={
+            !isPending && !isError && entries.length === 0 && placements.length > 0
+              ? ''
+              : 'overflow-hidden rounded-xl border border-line'
+          }
+        >
           {isPending ? (
             <Message>{t('common.loading')}</Message>
           ) : isError ? (
             <Message tone="error">{String(error)}</Message>
           ) : entries.length === 0 ? (
-            <Message>{t('browser.empty')}</Message>
+            // A folder that draws folders shared with you above is not empty to look at: no text,
+            // as native (its listing's empty content is overridden when placement rows show).
+            placements.length > 0 ? null : <Message>{t('browser.empty')}</Message>
           ) : (
             <ul
               ref={listRef}
@@ -727,6 +887,7 @@ export function FileBrowser({
                 <FileRow
                   key={entry.path}
                   entry={entry}
+                  shared={ownerShared.has(normalisePath(entry.path))}
                   stacked={prefs.layout === 'grid'}
                   selected={selected.has(entry.path)}
                   selecting={selected.size > 0}
@@ -784,6 +945,24 @@ export function FileBrowser({
           sourcePaths={mover.sources}
           onMove={(dest) => onMoveTo(mover.sources, dest)}
           onClose={() => setMover(null)}
+        />
+      )}
+
+      {placementAction?.type === 'rename' && (
+        <PromptDialog
+          title={t('browser.renameTitle')}
+          label={t('browser.renameLabel')}
+          initialValue={placementAction.placement.name}
+          submitLabel={t('common.rename')}
+          onSubmit={(name) => onRenamePlacement(placementAction.placement, name)}
+          onClose={() => setPlacementAction(null)}
+        />
+      )}
+      {placementAction?.type === 'move' && (
+        <MovePicker
+          sourcePaths={[placementPath(drawnParent(placementAction.placement), placementAction.placement.name)]}
+          onMove={(dest) => onMovePlacement(placementAction.placement, dest)}
+          onClose={() => setPlacementAction(null)}
         />
       )}
 
@@ -861,6 +1040,7 @@ function FileRow({
   onToggle,
   menu,
   stacked = false,
+  shared = false,
 }: {
   entry: FsEntry
   selected: boolean
@@ -873,6 +1053,8 @@ function FileRow({
   menu: readonly MenuEntry[]
   // Grid tile: the size and date go UNDER the name (beside it, a 13rem tile leaves the name no room).
   stacked?: boolean
+  // A folder this account shares: the owner's badge on its glyph (drive-shared-placements.md §16).
+  shared?: boolean
 }) {
   const { t } = useTranslation()
   const folder = isFolder(entry)
@@ -912,7 +1094,15 @@ function FileRow({
           {/* The icon and the name are the row's grab (a press there never bands); the rest of the
               button — the blank stretch, the size and date — may start a marquee. */}
           <span data-row-grab="" className="flex shrink-0 items-center gap-3">
-            {folder ? <FolderGlyph /> : <FileThumbnail path={entry.path} name={name} />}
+            {folder ? (
+              <span className="relative flex items-center" data-owner-shared={shared || undefined}>
+                <FolderGlyph />
+                {shared && <SharedGlyph />}
+                {shared && <span className="sr-only">{t('placements.ownerBadge')}</span>}
+              </span>
+            ) : (
+              <FileThumbnail path={entry.path} name={name} />
+            )}
           </span>
           <OfflineDot path={entry.path} isFolder={folder} />
           <span className={`flex min-w-0 flex-1 ${stacked ? 'flex-col' : ''}`}>
@@ -942,6 +1132,72 @@ function FileRow({
         </Menu>
       </li>
     </ContextMenu>
+  )
+}
+
+// A folder shared with you, placed in this folder: drawn as a folder with a shared marker, read-only
+// inside (§4.4). A click opens it; its menu holds what changes only this user's placement.
+function PlacementRow({
+  placement,
+  onOpen,
+  menu,
+}: {
+  placement: SharedFolderItem
+  onOpen: () => void
+  menu: readonly MenuEntry[]
+}) {
+  const { t } = useTranslation()
+  return (
+    <ContextMenu items={menu}>
+      <li data-placement={placement.sharedRealmId} className="group flex items-center gap-1 bg-surface pr-2 hover:bg-surface-2">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-3 pl-10 text-left select-none"
+        >
+          <span className="relative flex shrink-0 items-center">
+            <FolderGlyph />
+            <SharedGlyph />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm text-text">{placement.name}</span>
+          <span className="shrink-0 text-xs text-text-3">{t('placements.badge')}</span>
+        </button>
+        <Menu
+          trigger={
+            <button
+              type="button"
+              aria-label={t('browser.actionsFor', { name: placement.name })}
+              className="rounded p-1.5 text-text-3 hover:bg-surface-3 hover:text-text-2"
+            >
+              <DotsGlyph />
+            </button>
+          }
+        >
+          {menu.map((item) => (
+            <MenuItem key={item.label} danger={item.danger} onSelect={item.onSelect}>
+              {item.label}
+            </MenuItem>
+          ))}
+        </Menu>
+      </li>
+    </ContextMenu>
+  )
+}
+
+// The shared marker on a placed folder: two heads, at the folder's lower right.
+function SharedGlyph() {
+  return (
+    <svg
+      className="absolute -right-1 -bottom-1 size-3 rounded-full bg-surface text-primary"
+      viewBox="0 0 12 12"
+      fill="currentColor"
+      aria-hidden
+    >
+      <circle cx="4" cy="4" r="2" />
+      <circle cx="8.5" cy="4.5" r="1.6" />
+      <path d="M0.5 10.5c0-2 1.6-3.5 3.5-3.5s3.5 1.5 3.5 3.5Z" />
+      <path d="M8 10.5c0-1.3-.4-2.4-1.1-3.1.5-.3 1-.4 1.6-.4 1.6 0 3 1.3 3 3.5Z" />
+    </svg>
   )
 }
 

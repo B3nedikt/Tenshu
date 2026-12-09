@@ -28,7 +28,7 @@ Equal passes. It is relative: it says Core ML costs search no more than the quan
 and desktop already ship, and nothing about how good fp32 retrieval is.
 
 ⚠⚠ **The export directory is verified before anything is loaded.** `export-manifest.json` must be
-there and must name the bytes on disk, as `inference-harness-ios/run-in3m.sh`'s `verify_export`
+there and must name the bytes on disk, as `ios/inference-harness-ios/run-in3m.sh`'s `verify_export`
 requires: the export removes the manifest first and writes it last, so two tar names without one
 can be a mismatched old/new pair. `--source` must also be the checkpoint the manifest recorded, or
 the reference would be other weights.
@@ -864,7 +864,7 @@ def pushed_pixels(directory: str, corpus: dict, pixels_digest: str) -> str:
 
 
 IOS_DECODER_SOURCE = os.path.join(
-    HERE, "..", "..", "inference-service-proxy", "src", "iosMain", "kotlin", "org", "tenshu", "inference", "proxy", "coreml", "IosImageDecoder.kt"
+    HERE, "..", "..", "services", "inference", "inference-service-proxy", "src", "iosMain", "kotlin", "org", "tenshu", "inference", "proxy", "coreml", "IosImageDecoder.kt"
 )
 
 

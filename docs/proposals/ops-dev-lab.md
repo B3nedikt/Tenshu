@@ -97,7 +97,7 @@ production modules, not a new pattern.
 |---|---|---|
 | IaC | Terraform, `scaleway/scaleway`, `deploy/scaleway-dev/` | sibling of the five production Scaleway modules, and inherits their hard-won traps (§10.3) |
 | Host OS | Ubuntu, **x86_64** | matches the production relay box. A dev plane on a different architecture cannot catch an architecture-specific bug in either direction |
-| Runtime | Docker Compose + Caddy | identical to production, and literally the **same files**: the box runs `sync-relay-server/docker-compose.yml` + `commerce-service/docker-compose.yml` + a dev overlay. ⚠ The "three composes would fight over :443" worry was wrong — relay's and commerce's Caddy services share the name `caddy` and MERGE (§10.5) |
+| Runtime | Docker Compose + Caddy | identical to production, and literally the **same files**: the box runs `servers/sync-relay-server/docker-compose.yml` + `servers/commerce-service/docker-compose.yml` + a dev overlay. ⚠ The "three composes would fight over :443" worry was wrong — relay's and commerce's Caddy services share the name `caddy` and MERGE (§10.5) |
 | DNS | **Cloudflare, records added once by hand** | production's DNS host, free, one dashboard for both zones. ⚠ `manage_dns` (which writes to *Scaleway* DNS) stays **off** — on, with the zone elsewhere, it is a clean apply that resolves nowhere |
 | Android | **redroid** containers | still the only Android that runs without nested virtualisation, which Scaleway does not expose either (§1) |
 | Viewing / driving | **ws-scrcpy-web** (or **GADS**/**Sonic** if you want a farm UI) | browser tab shows the screen live; agent drives the same device over `adb` |
@@ -152,7 +152,7 @@ supported, but a moving part across kernel upgrades.
 worry about an amd64 host is that the APKs carry `arm64-v8a` native libraries and would need
 redroid's ARM translation layer. They do not: there is **no NDK, no `externalNativeBuild`, no
 `jniLibs` and not one tracked `.so`** anywhere in the build, and Android crypto is BouncyCastle —
-pure JVM. libsodium enters only through a **cinterop for Apple targets** (`core-common/build.gradle.kts`).
+pure JVM. libsodium enters only through a **cinterop for Apple targets** (`platform/core-common/build.gradle.kts`).
 So the APKs are architecture-independent and install on an x86_64 Android image unchanged.
 
 **Why this fits Tenshu unusually well:** one redroid container is one Android *device*, so
@@ -504,8 +504,8 @@ unioned, and identical port bindings de-duplicated rather than repeated. The box
 
 ```
 docker compose -p tenshu-dev --project-directory /opt/tenshu/repo \
-  -f sync-relay-server/docker-compose.yml \
-  -f commerce-service/docker-compose.yml \
+  -f servers/sync-relay-server/docker-compose.yml \
+  -f servers/commerce-service/docker-compose.yml \
   -f deploy/scaleway-dev/stack/dev-overlay.yml --env-file /opt/tenshu/dev.env
 ```
 
@@ -535,7 +535,7 @@ there is nothing in it to drift.
    would genuinely collide. Its body is three lines, so nothing is lost.
 
 ⚠⚠ And one trap that the fork was hiding: **`STRIPE_MODE`, `WEB_APP_ORIGIN` and `PUBLIC_BASE_URL`
-are real `CommerceConfig` keys that `commerce-service/docker-compose.yml` did not declare** (it does
+are real `CommerceConfig` keys that `servers/commerce-service/docker-compose.yml` did not declare** (it does
 since 2026-10-30, see below). An
 `--env-file` feeds compose-file *substitution*; a container only ever receives what an
 `environment:` block names. Spelled in `dev.env` alone they reached nothing — which is the same
@@ -637,7 +637,7 @@ exists.
 node, and a mesh solves a problem that does not exist yet. It also brings a dependency worth being
 deliberate about: the Tailscale *client* is BSD-3, but the **coordination server is proprietary**,
 and it is the component that decides which nodes may join. That is a fine trade for a dev plane and
-a poor one anywhere near production — the same reasoning `sync-relay-server/Caddyfile` applies to
+a poor one anywhere near production — the same reasoning `servers/sync-relay-server/Caddyfile` applies to
 putting a CDN in the TLS path. ⚠ Certificates need no coordination server at all.
 
 ⚠⚠ **Certificates do not reach a cloud session — measured 2026-10-12, not assumed.** §10.8 was

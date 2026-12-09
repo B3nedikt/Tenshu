@@ -139,7 +139,7 @@ decorator over `FitRepository` has the same trap.
 ### 8.2 iOS deliberately did NOT move
 
 §6 asked for the decision; the decision is **SwiftUI History keeps the list read**. `HistoryUiState.days`
-is still produced and `fit-ios/HistoryView.swift` is untouched, because Drive-iOS's paging has the
+is still produced and `ios/fit-ios/HistoryView.swift` is untouched, because Drive-iOS's paging has the
 live `presenter.get(index)` defect (`project_ios_paging_never_appends`) — moving Fit-iOS onto
 `Flow<PagingData<…>>` today would trade a 300-row window for a **20**-row one. The type still enters
 the framework surface (the umbrella already exports `:core-paging`), it is simply not consumed yet.
@@ -211,7 +211,7 @@ the top and the week roll-up counts up from 0. Two separate causes wear one symp
    its saved index into a list ten rows long and clamps. Drive has this identically
    (`FilesScreenViewModel.pagedFiles`); a folder that fits on one page just never shows it.
 
-`HistoryNavRoundTripTest` (`fit-shared-ui/src/desktopTest`) drives the reported flow through the
+`HistoryNavRoundTripTest` (`apps/fit/fit-shared-ui/src/desktopTest`) drives the reported flow through the
 real scaffold + nav-host pairing and pins both — the first as a fix (revert the scaffold and it
 fails `expected:<1> but was:<2>`), the second as today's honest behaviour.
 

@@ -54,13 +54,13 @@ through **two channels**:
   `*Implementation.kt` files under `commonMain` (~25%).
 - **Thrown** as `Exception` / `IllegalStateException`: 35 of 61
   (~57%). The `params.require(KEY)` helper at
-  `core-common/.../OperationImplementation.kt:19–22` is `kotlin.error(...)`
+  `platform/core-common/.../OperationImplementation.kt:19–22` is `kotlin.error(...)`
   internally — every "missing parameter" path is a throw. `kotlin.require` /
   `kotlin.check` / explicit `throw` add the rest.
 
 The throws are caught at **two boundaries** (we have a duplicate
 catch-all today — see §1.1.1). The outer one is `ProxyGateway.call`
-(`core-common/.../ProxyGateway.kt:155–167`):
+(`platform/core-common/.../ProxyGateway.kt:155–167`):
 
 ```kotlin
 } catch (e: Exception) {
@@ -106,7 +106,7 @@ Two things on the existing code worth pinning down before §2:
 
 - **`LocalTaskExecutor` has its own `e.message` catch-all** that
   predates ProxyGateway's, at
-  `core-common/.../LocalTaskExecutor.kt:27–37` and again at
+  `platform/core-common/.../LocalTaskExecutor.kt:27–37` and again at
   `:65–75`. Both branches do the same `GenericError.create(message =
   e.message ?: "Unknown error")` flatten. An exception that escapes
   an `OperationImplementation` body is caught here *first*, repackaged
@@ -117,7 +117,7 @@ Two things on the existing code worth pinning down before §2:
 
 - **Structural param validation already exists at the
   construction boundary.** `OperationDto.init`
-  (`core-common/.../impl/OperationDto.kt:15–39`) runs whenever the
+  (`platform/core-common/.../impl/OperationDto.kt:15–39`) runs whenever the
   parser deserialises an inbound Operation off the wire OR a
   client-side RO builds one, and asserts (i) every `params` key
   corresponds to a declared schema field id, and (ii) each value's
@@ -461,7 +461,7 @@ cancelled — never thrown locally.
   the resulting `ClassCastException` is correctly caught as
   `InternalError` (programmer-error path).
 - **Structural dispatcher check.** `OperationDto.init`
-  (`core-common/.../impl/OperationDto.kt:15–39`) keeps its
+  (`platform/core-common/.../impl/OperationDto.kt:15–39`) keeps its
   unknown-param + wrong-type checks but switches the
   `kotlin.require(...)` throws to
   `throw TenshuException(UnknownParameter.create(...))` /
@@ -882,9 +882,9 @@ smallest blast radius.
   PII-by-construction posture.
 - `docs/milestones.md` § "App Console & Tenshu Store" — Phase 5
   consumer.
-- `core-common/.../ProxyGateway.kt:139–167` — the catch site
+- `platform/core-common/.../ProxyGateway.kt:139–167` — the catch site
   this proposal rewrites.
-- `core-common/.../OperationImplementation.kt:19–22` — the
+- `platform/core-common/.../OperationImplementation.kt:19–22` — the
   `require` helper this proposal retypes.
 - `core/Error.kt` + `core/GenericError.kt` — the existing
   taxonomy this proposal extends.

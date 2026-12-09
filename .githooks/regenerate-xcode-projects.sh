@@ -39,7 +39,7 @@ export TENSHU_TEAM_ID="${TENSHU_TEAM_ID:-}"
 # without being added, which is exactly the failure this script exists to prevent (a branch switch
 # leaves its project listing files that no longer exist, and the build fails somewhere else).
 # `inference-harness-ios` is the IN-3m-iOS measurement harness: a project like the others, never shipped.
-apps=(control-ios drive-ios timeline-ios fit-ios home-ios mia-ios maps-ios contacts-ios calendar-ios photos-ios inference-harness-ios)
+apps=(ios/control-ios ios/drive-ios ios/timeline-ios ios/fit-ios ios/home-ios ios/mia-ios ios/maps-ios ios/contacts-ios ios/calendar-ios ios/photos-ios ios/inference-harness-ios)
 
 # Change-detection: with a valid old..new range, skip when no iOS app dir changed. The
 # all-zero SHA is git's "no previous commit" sentinel (e.g. initial checkout) → don't skip.

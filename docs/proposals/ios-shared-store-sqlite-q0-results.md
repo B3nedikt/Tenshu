@@ -16,10 +16,10 @@ device-measured value yet. ⚠ The harness, `spike-ios-store/`: the module was *
 
 | | |
 |---|---|
-| SQLite | **3.53.4** (`3053004`), source id `2026-07-24 19:02:57 bf7c7f30…59bcc`, the unmodified amalgamation, vendored at `core-common/src/nativeInterop/sqlite/` with its download URL and hashes (`VENDORED.md`, `SHA256SUMS`) |
+| SQLite | **3.53.4** (`3053004`), source id `2026-07-24 19:02:57 bf7c7f30…59bcc`, the unmodified amalgamation, vendored at `platform/core-common/src/nativeInterop/sqlite/` with its download URL and hashes (`VENDORED.md`, `SHA256SUMS`) |
 | Build | `scripts/build-sqlite-apple.sh`, Xcode 27.0 clang, `-O2`, for `iosArm64` and `iosSimulatorArm64`; Gradle tasks `:core-common:buildSqlite<Target>`. 1.47 MB per archive (androidx's is 2.33 MB) |
 | Compile options | the design's §2.1.2 list. Checked against the androidx 2.7.1 archive's option strings: the only differences are the ones intended (no FTS3/4/5, R-tree, `STAT4`, math functions, `NORMALIZE`, `COLUMN_METADATA`; the progress callback kept; extension loading omitted) **and one the design did not list: androidx builds with `SQLITE_SECURE_DELETE`, this build does not** (§4) |
-| Declarations | project cinterop `core-common/src/nativeInterop/cinterop/tenshusqlite.def` over the vendored `sqlite3.h` |
+| Declarations | project cinterop `platform/core-common/src/nativeInterop/cinterop/tenshusqlite.def` over the vendored `sqlite3.h` |
 | Driver | `SqliteConnection`, `SqliteStatement`, `SqliteLibrary` in `:core-common`'s `iosSqliteMain` (D1 option (b), which compiles) |
 | androidx on iOS | none. The bench module dropped `sqlite-bundled`; no other iOS module had it |
 | Bench app | `spike-ios-store/`, bundle `app.tenshu.storebench.ios`, no App Group, no entitlements, its own container; `BENCH_PLAN=gatezero spike-ios-store/run-bench.sh device 3` |

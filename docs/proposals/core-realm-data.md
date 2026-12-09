@@ -47,7 +47,7 @@ factory, **not** registered in any module. A type opts in by placing `RealmData.
 in its `traits` list; enumeration walks the schema traits (`realmDataTypeIds()`). The only thing
 the trait asserts beyond membership is the creation-timestamp **data contract** (`CREATED_AT`),
 which is structural (the sort *key*), not presentation. **`File`'s presentation for the
-control-shared registry (Phase B4):** `displayName = "File"`, `pluralDisplayName = "Files"`,
+control-shared registry (Phase 4):** `displayName = "File"`, `pluralDisplayName = "Files"`,
 icon `description`, order `100` — recorded here so the values aren't lost; they live in the
 consumer, not the schema.
 

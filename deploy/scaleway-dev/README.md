@@ -35,7 +35,7 @@ wrong state file.
 | `main.tf` | Plan-time guards, volume, IP, security group, instance, three A records. |
 | `cloud-init.yaml.tftpl` | First boot: Docker, volume mount, clone, stack up. |
 | `outputs.tf` | URLs, ssh, the mailpit tunnel, and `verify_hint`. |
-| `stack/dev-overlay.yml` | ⚠⚠ An **overlay** over `sync-relay-server/` + `commerce-service/`'s own composes, not a stack — it adds Postgres, mailpit, apex and the three-site Caddyfile and nothing else. Alone it starts a Caddy with nothing behind it. |
+| `stack/dev-overlay.yml` | ⚠⚠ An **overlay** over `servers/sync-relay-server/` + `servers/commerce-service/`'s own composes, not a stack — it adds Postgres, mailpit, apex and the three-site Caddyfile and nothing else. Alone it starts a Caddy with nothing behind it. |
 | `stack/Caddyfile` | TLS for the three hostnames. |
 
 ## The Scaleway traps

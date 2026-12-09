@@ -5,7 +5,7 @@ in the design project at `claude.ai/design` and dropped here whenever the brand
 ships a new version.
 
 When this folder changes, propagate the changes into the codebase. Don't edit
-the generated values in `web/` or `ui-core/` directly — they will be regenerated
+the generated values in `web/` or `ui/ui-core/` directly — they will be regenerated
 the next round and your edits will be lost.
 
 ## What's here
@@ -62,16 +62,16 @@ The web token layer is **shared**, not per-app: it lives in the
 
 ### KMP (`:ui-core`)
 
-1. **Palettes** → `ui-core/src/commonMain/.../theme/Palettes.kt`. Generate two
+1. **Palettes** → `ui/ui-core/src/commonMain/.../theme/Palettes.kt`. Generate two
    `ColorScheme` (Amethyst, Slate), each with light + dark, from
    `tokens/palettes.ts`. Compose `Color(0x...)` literals; comment each role.
-2. **Type scale** → `ui-core/.../theme/Typography.kt`. `TextStyle` per role,
+2. **Type scale** → `ui/ui-core/.../theme/Typography.kt`. `TextStyle` per role,
    reading sizes / weights from `tokens/type.ts`. Family resolution per
    platform follows `tokens/type.ts` `fallback` map (San Francisco on Apple,
    Roboto Flex on Android; web doesn't apply).
-3. **Radii / spacing / motion** → `ui-core/.../theme/Tokens.kt` as `dp` / `Dp`
+3. **Radii / spacing / motion** → `ui/ui-core/.../theme/Tokens.kt` as `dp` / `Dp`
    values + `Easing`/`AnimationSpec`.
-4. **Marks** → `ui-core/.../components/marks/` (copy `Outline.kt`, `Solid.kt`
+4. **Marks** → `ui/ui-core/.../components/marks/` (copy `Outline.kt`, `Solid.kt`
    verbatim; both use Compose primitives only).
 
 ### Favicons / OG / system artefacts

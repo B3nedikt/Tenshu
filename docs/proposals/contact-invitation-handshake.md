@@ -624,11 +624,11 @@ below follow the `org.tenshu.*` conventions of the pairing work.
 
 | Path | Contents |
 |---|---|
-| `core-common/.../util/ContactSas.kt` | `deriveContactSas(pubA, pubB): String` — lexicographic-sort ikm, `tenshu/contact/sas/v1`, 6-digit derivation reusing `PairingSas`'s `be32 >> 12 % 1_000_000` logic (§5.3). |
-| `core-common/.../util/InviteSecret.kt` | Mint the §3 triple; encode/decode both link forms (`https://tenshu.app/i#v1.` base64url + `tenshu-invite:v1?i=&k=&p=` base32). Reuse `PairingSecret`'s base32 + SHA-256-hex helpers. |
+| `platform/core-common/.../util/ContactSas.kt` | `deriveContactSas(pubA, pubB): String` — lexicographic-sort ikm, `tenshu/contact/sas/v1`, 6-digit derivation reusing `PairingSas`'s `be32 >> 12 % 1_000_000` logic (§5.3). |
+| `platform/core-common/.../util/InviteSecret.kt` | Mint the §3 triple; encode/decode both link forms (`https://tenshu.app/i#v1.` base64url + `tenshu-invite:v1?i=&k=&p=` base32). Reuse `PairingSecret`'s base32 + SHA-256-hex helpers. |
 | `SyncCryptoManager` (`:core-common`) | Add `sealToIdentity` / `unsealFromIdentity` per §5.1 — generalise `wrapKeyForIdentity` with parameterised `info` + extra AAD; **existing `tenshu/key-wrap/v1` call sites untouched**; match the existing blob layout (nonce placement) rather than the §5.1 sketch. |
-| `contact-service/.../Person.kt`, `TenshuIdentity.kt`, `ContactInvite.kt` | Schemas per contact doc §4.1/§4.2 + §7.1 here, with `DataIdProvider`s (`PERSON_ID` / `FINGERPRINT` / `INVITE_ID`), all `Syncable(Eager)`. House Rule #6: no instance-level caching. |
-| `contact-service-common/.../ContactServiceCommonModule.kt` | Schema/module registration, mirroring `PreferenceServiceCommonModule`. |
+| `services/contact/contact-service/.../Person.kt`, `TenshuIdentity.kt`, `ContactInvite.kt` | Schemas per contact doc §4.1/§4.2 + §7.1 here, with `DataIdProvider`s (`PERSON_ID` / `FINGERPRINT` / `INVITE_ID`), all `Syncable(Eager)`. House Rule #6: no instance-level caching. |
+| `services/contact/contact-service-common/.../ContactServiceCommonModule.kt` | Schema/module registration, mirroring `PreferenceServiceCommonModule`. |
 
 **CI-2 — new (`:sync-relay-server`):**
 
@@ -641,12 +641,12 @@ below follow the `org.tenshu.*` conventions of the pairing work.
 
 | Path | Contents |
 |---|---|
-| `contact-service/.../{CreateContactInvite,RevokeContactInvite,RedeemContactInvite,AwaitInviteAck,CompleteContactHandshake}.kt` | Op schemas (§7.3). Non-suspend interfaces, `IoOperation` + `TaskInteractor` (House Rule #3 / ADR 0012). **None carry `HeadlessSafe`** (I9). |
-| `contact-service-client/.../*Ro.kt` + `ContactServiceClientModule.kt` | Typed client extensions, mirror `:preference-service-client`. |
-| `contact-service-common/.../InviteRelayClient.kt` | Client interface for the §6 endpoints (request/response DTOs, base64 JSON envelopes per relay conventions). |
-| `contact-service-proxy/.../RestInviteRelayClient.kt` | Ktor impl; reuse the existing `jwtTokenProvider` seam from `PlatformProxyModule` (personal-realm `ownerId`) for the authed routes. ⚠ This is the one wiring decision to sanity-check in DI review — do **not** widen `SyncRelay` itself. |
-| `contact-service-proxy/.../impl/*Implementation.kt` | The five ops per §4. `Complete…` enforces the `SHA-256(inviteSecret) == secretHash` check, the burn-on-bad-secret → `COMPROMISED` path, and creates `Person` + `TenshuIdentity` (verification per §5.3 flow: `QR_SAS` → `VERIFIED`, else `UNVERIFIED`). |
-| `contact-service-proxy/.../PendingRedemptionStore.kt` | `SecureStorageDelegate`-backed (§7.2); cleared on every terminal state; **never synced**. |
+| `services/contact/contact-service/.../{CreateContactInvite,RevokeContactInvite,RedeemContactInvite,AwaitInviteAck,CompleteContactHandshake}.kt` | Op schemas (§7.3). Non-suspend interfaces, `IoOperation` + `TaskInteractor` (House Rule #3 / ADR 0012). **None carry `HeadlessSafe`** (I9). |
+| `services/contact/contact-service-client/.../*Ro.kt` + `ContactServiceClientModule.kt` | Typed client extensions, mirror `:preference-service-client`. |
+| `services/contact/contact-service-common/.../InviteRelayClient.kt` | Client interface for the §6 endpoints (request/response DTOs, base64 JSON envelopes per relay conventions). |
+| `services/contact/contact-service-proxy/.../RestInviteRelayClient.kt` | Ktor impl; reuse the existing `jwtTokenProvider` seam from `PlatformProxyModule` (personal-realm `ownerId`) for the authed routes. ⚠ This is the one wiring decision to sanity-check in DI review — do **not** widen `SyncRelay` itself. |
+| `services/contact/contact-service-proxy/.../impl/*Implementation.kt` | The five ops per §4. `Complete…` enforces the `SHA-256(inviteSecret) == secretHash` check, the burn-on-bad-secret → `COMPROMISED` path, and creates `Person` + `TenshuIdentity` (verification per §5.3 flow: `QR_SAS` → `VERIFIED`, else `UNVERIFIED`). |
+| `services/contact/contact-service-proxy/.../PendingRedemptionStore.kt` | `SecureStorageDelegate`-backed (§7.2); cleared on every terminal state; **never synced**. |
 | `docs/sync/threat-model.md` | Apply §9 verbatim: §5 A24/A25, §7 surface #11, new §8.13 T-CI-01–09. Update the doc's header amendment list. |
 
 **Modified (CI-3):** the proxy sync cycle gains a "pending invites?" check that polls

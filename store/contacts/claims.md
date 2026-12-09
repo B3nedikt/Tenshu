@@ -26,11 +26,11 @@ is a public promise.
 - source: docs/sync/threat-model.md — A24/A25, §8.13
 
 > You connect with someone only when you both accept an invitation.
-- source: docs/proposals/contact-invitation-handshake.md — the handshake needs both sides; the inviter confirms in Control (control-ios/Sources/NotificationCenterView.swift)
+- source: docs/proposals/contact-invitation-handshake.md — the handshake needs both sides; the inviter confirms in Control (ios/control-ios/Sources/NotificationCenterView.swift)
 - source: docs/sync/threat-model.md — A25: K_link never reaches the relay
 
 > Contacts does not read the address book on your device.
-- source: contacts-ios/project.yml — no Contacts framework, no contacts usage description
+- source: ios/contacts-ios/project.yml — no Contacts framework, no contacts usage description
 - source: store/contacts/privacy-label.md — "Contacts does not read the system address book"
 
 > Without a storage plan, your contacts stay on this device.
@@ -38,19 +38,19 @@ is a public promise.
 
 ## Feature claims (reviewed by hand, not by the checker)
 
-Checked against the iOS code on 2026-10-17 (`contacts-ios/Sources` and the shared modules). Paths are
-under the repo root; a bare file name is in `contacts-ios/Sources/`.
+Checked against the iOS code on 2026-10-17 (`ios/contacts-ios/Sources` and the shared modules). Paths are
+under the repo root; a bare file name is in `ios/contacts-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | `contacts-ios/Sources/ContactsIosApp.swift` (the Set Up Tenshu Control gate) |
-| Shows contacts added on other devices and people who accepted; cannot add or edit on iOS | no add/edit/delete in `contacts-ios/Sources`; the accepted-invitation row in `ContactsListView.swift` |
-| Search by name, phone, email, organization | `ContactsListView.swift` (`.searchable`); `contacts-shared-logic/.../model/Contact.kt` |
+| Needs Tenshu Control on the same device | `ios/contacts-ios/Sources/ContactsIosApp.swift` (the Set Up Tenshu Control gate) |
+| Shows contacts added on other devices and people who accepted; cannot add or edit on iOS | no add/edit/delete in `ios/contacts-ios/Sources`; the accepted-invitation row in `ContactsListView.swift` |
+| Search by name, phone, email, organization | `ContactsListView.swift` (`.searchable`); `apps/contacts/contacts-shared-logic/.../model/Contact.kt` |
 | Phones, emails, organization, notes | `ContactDetailView.swift` (read-only) |
 | Verify with a six-digit code; key-changed warning | `ContactDetailView.swift` (Verify / Un-verify); `ContactsListView.swift` ("Key changed") |
 | Duplicates: choose, merge | `ContactsDuplicatesView.swift` (never automatic) |
 | Set your display name | `ContactsProfileView.swift` |
-| iOS 16, iPhone and iPad | `contacts-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
+| iOS 16, iPhone and iPad | `ios/contacts-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
 
 **Left out on purpose — the iOS app does not do it today:** adding, editing or deleting a contact (no UI on iOS; the list's empty state says contacts arrive from the user's
 other Tenshu devices); creating or accepting an invitation, an invitation link or QR code, and showing your
@@ -60,8 +60,8 @@ reading the system address book.
 ## Google Play only (store/contacts/play/) — Android can import from the address book
 
 > Contacts reads your address book only when you choose to import from it, and it never writes to it.
-- source: contacts-android/src/main/AndroidManifest.xml — READ_CONTACTS only (for the whole-address-book import), no WRITE_CONTACTS, no sync adapter
-- source: contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt — the system contact picker and vCard reads, started from the import sheet
+- source: apps/contacts/contacts-android/src/main/AndroidManifest.xml — READ_CONTACTS only (for the whole-address-book import), no WRITE_CONTACTS, no sync adapter
+- source: apps/contacts/contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt — the system contact picker and vCard reads, started from the import sheet
 
 ## Deutsch (de-DE)
 
@@ -95,13 +95,13 @@ Whether the German says the same thing is review's job. The wording follows the 
 
 > Du verbindest dich mit jemandem nur, wenn ihr beide eine Einladung annehmt.
 - translates: "You connect with someone only when you both accept an invitation."
-- source: docs/proposals/contact-invitation-handshake.md — the handshake needs both sides; the inviter confirms in Control (control-ios/Sources/NotificationCenterView.swift)
+- source: docs/proposals/contact-invitation-handshake.md — the handshake needs both sides; the inviter confirms in Control (ios/control-ios/Sources/NotificationCenterView.swift)
 - source: docs/sync/threat-model.md — A25: K_link never reaches the relay
 
 > Contacts liest dein Adressbuch nur, wenn du einen Import daraus startest, und schreibt nie hinein.
 - translates: "Contacts reads your address book only when you choose to import from it, and it never writes to it."
-- source: contacts-android/src/main/AndroidManifest.xml — READ_CONTACTS only (for the whole-address-book import), no WRITE_CONTACTS, no sync adapter
-- source: contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt — the system contact picker and vCard reads, started from the import sheet
+- source: apps/contacts/contacts-android/src/main/AndroidManifest.xml — READ_CONTACTS only (for the whole-address-book import), no WRITE_CONTACTS, no sync adapter
+- source: apps/contacts/contacts-shared-ui/src/androidMain/kotlin/app/tenshu/contacts/ui/screens/importing/ContactImporter.android.kt — the system contact picker and vCard reads, started from the import sheet
 
 > Ohne Speicherplan bleiben deine Kontakte auf diesem Gerät.
 - translates: "Without a storage plan, your contacts stay on this device."
@@ -111,5 +111,5 @@ Whether the German says the same thing is review's job. The wording follows the 
 
 > Contacts liest das Adressbuch auf deinem Gerät nicht.
 - translates: "Contacts does not read the address book on your device."
-- source: contacts-ios/project.yml — no Contacts framework, no contacts usage description
+- source: ios/contacts-ios/project.yml — no Contacts framework, no contacts usage description
 - source: store/contacts/privacy-label.md — "Contacts does not read the system address book"

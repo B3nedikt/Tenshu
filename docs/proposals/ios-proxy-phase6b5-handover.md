@@ -9,7 +9,7 @@
 
 ## Context in one paragraph
 
-The EPC stack is a finished, fully-tested library and `drive-ios/` is a real iOS app target — but
+The EPC stack is a finished, fully-tested library and `ios/drive-ios/` is a real iOS app target — but
 it is still only a **crypto smoke harness** (`SmokeView`/`SmokeReport`/`DriveIosApp`), not the Drive
 client. 6b.5 turns it into the first **real Drive-on-iOS client**: a pure EPC client paired to the
 user's awake desktop/Android **Control**, which does all the durable work. Per the §9.3 code-sharing
@@ -83,7 +83,7 @@ track and is sequenced *before* the Apple-gated 6c/6d.
   Appendix ("Phase 6b.5 — as-built (Slice 1…)"). ⚠ **Slice-3 carry-over:** umbrella still declares
   `iosX64`; exporting the paging surface forces dropping iosX64 umbrella-wide (recommended) or
   keeping paging off the framework.
-- **`drive-ios/`** is an XcodeGen project (`project.yml` committed; `.xcodeproj`/`Info.plist`
+- **`ios/drive-ios/`** is an XcodeGen project (`project.yml` committed; `.xcodeproj`/`Info.plist`
   generated + gitignored), a pure consumer of `TenshuSdk.xcframework`. Sources today:
   `Sources/DriveIosApp.swift`, `Sources/SmokeView.swift`, `Sources/SmokeReport.swift`. Simulator-
   verified (`RESULT: ALL PASSED`).
@@ -179,7 +179,7 @@ track and is sequenced *before* the Apple-gated 6c/6d.
 ## Kickoff prompt (paste into Claude Code)
 
 > I'm picking up **Phase 6b.5** of `docs/proposals/ios-proxy-architecture.md` — the Drive-on-iOS
-> client build-out (turn `drive-ios/` from a crypto smoke harness into a real EPC client with the
+> client build-out (turn `ios/drive-ios/` from a crypto smoke harness into a real EPC client with the
 > first SwiftUI screens, paired to a desktop Control). **Read first:**
 > `docs/proposals/ios-proxy-phase6b5-handover.md` (this note), `ios-proxy-architecture.md` §§9.3/9.4/9.5
 > (the SKIE / `PagingDataPresenter` / O3-foreground-only / software-attestor decisions),

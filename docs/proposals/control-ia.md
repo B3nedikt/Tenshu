@@ -273,7 +273,7 @@ work. The recipient-side viewer is Drive's surface (`web/apex` `/s/:shareId`), d
 management view.
 
 **Implemented.** *Compose (Android/desktop):* `ShareManager`
-(`control-shared-logic/.../data/ShareManager.kt`) projects the realm-wide `FileService.shares`
+(`apps/control/control-shared-logic/.../data/ShareManager.kt`) projects the realm-wide `FileService.shares`
 collection (newest-first, revoked rows kept) + `revoke`; `SharesScreen` / `SharesViewModel`
 render the inventory with per-row revoke-confirm + a Revoked badge + empty state, reached from a
 Data-screen *Shares* row (`Destination.Shares`). *Web:* the authenticated `Shares` SDK surface

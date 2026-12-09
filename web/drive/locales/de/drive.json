@@ -285,7 +285,7 @@
     "sharedWithYou": "{name} hat einen Ordner für dich freigegeben",
     "joining": "Beitritt läuft…",
     "accept": "Annehmen",
-    "joined": "Du bist dem Ordner beigetreten, den {name} freigegeben hat. Seine Dateien erscheinen hier in einem künftigen Update.",
+    "joined": "Du bist dem Ordner beigetreten, den {name} freigegeben hat. Öffne ihn in der Liste oben oder füge ihn zu „Meine Dateien“ hinzu.",
     "members": "Mitglieder",
     "justYou": "Vorerst nur du."
   },
@@ -352,5 +352,26 @@
     "codeNotShown": "Für diese Einladung gibt es noch keinen Code zum Bestätigen. Versuche es gleich noch einmal.",
     "acceptFailed": "Die Verbindung konnte nicht abgeschlossen werden. Versuche es erneut.",
     "declineFailed": "Ablehnen fehlgeschlagen. Versuche es erneut."
+  },
+  "placements": {
+    "add": "Zu „Meine Dateien“ hinzufügen",
+    "adding": "Wird hinzugefügt…",
+    "show": "In „Meine Dateien“ zeigen",
+    "remove": "Aus „Meine Dateien“ entfernen",
+    "offerTitle": "{name} zu „Meine Dateien“ hinzufügen?",
+    "offerTitleUnnamed": "Diesen freigegebenen Ordner zu „Meine Dateien“ hinzufügen?",
+    "offerBody": "Er erscheint schreibgeschützt in „Meine Dateien“ auf allen deinen Geräten. Du kannst ihn auch später unter „Für mich freigegeben“ hinzufügen.",
+    "offerAdd": "Hinzufügen",
+    "notNow": "Nicht jetzt",
+    "failed": "„Meine Dateien“ konnte nicht geändert werden.",
+    "badge": "Für dich freigegeben",
+    "listLabel": "Für dich freigegebene Ordner",
+    "nameHasSeparator": "Ein Name darf kein „/“ enthalten.",
+    "nameTaken": "Hier gibt es bereits ein Element mit diesem Namen.",
+    "refusedTrash": "Ein freigegebener Ordner kann nicht in den Papierkorb. Um ihn aus „Meine Dateien“ zu nehmen, wähle „Aus „Meine Dateien“ entfernen“.",
+    "refusedInsideShare": "Ein freigegebener Ordner kann nicht in einem anderen freigegebenen Ordner liegen.",
+    "refusedParentGone": "Dieser Ordner ist nicht mehr da.",
+    "refusedEnded": "Du hast keinen Zugriff mehr auf diesen freigegebenen Ordner.",
+    "ownerBadge": "Freigegeben"
   }
 }

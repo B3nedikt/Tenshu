@@ -303,7 +303,7 @@ is the one non-presentation change v1 needs, and it also de-risks the 6e app-rec
      pending.
    **Phase 3b as-built — desktop tray (2026-06-23).** The macOS counterpart to 3a,
    over Control's existing **native Swift tray agent + JSON bridge** (the
-   tray/daemon split; `control-desktop/macos/TrayAgent`), not a Compose/AWT tray.
+   tray/daemon split; `apps/control/control-desktop/macos/TrayAgent`), not a Compose/AWT tray.
 
    - **Daemon side (one bridge method).** `registerPendingRequestMethods(koin)`
      (`control-shared` desktopMain, wired in `Main.kt`) exposes `pendingRequests` →

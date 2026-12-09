@@ -1,3 +1,7 @@
+Demo video of Tenshu Control 1.0.1 (build 202611250921), installed from TestFlight and running on a physical iPhone: https://youtube.com/shorts/O32AY-aeEsg
+
+The video shows the Home, Data and Apps tabs with their content, Settings, and both permission requests the app makes: the camera (to scan a pairing code from another device) and Face ID (to unlock the app). The Apps tab lists the Tenshu apps registered in the user's realm. In the video they come from a Mac in the same realm: Tenshu Drive and Tenshu Photos appear on the iPhone as they are opened on that Mac.
+
 Tenshu Control is the companion app of the Tenshu apps (Tenshu Drive and others). It creates the user's realm, holds the keys and pairs devices. It needs no account and no sign-in to use on one device.
 
 To review: open Control, tap "Start fresh on this device", then "Continue". Control shows a 24-word recovery phrase; tap "I've saved it". Home, Settings and the device list are then available.

@@ -94,7 +94,7 @@ address**:
   the intent layer exists to avoid.
 
 **Chosen: the row's own identity.** What the rejected idea was reaching for already exists as a
-first-class platform type — `DataId` (`core/.../entity/DataId.kt`), a **wire composite carrying a
+first-class platform type — `DataId` (`platform/core/.../entity/DataId.kt`), a **wire composite carrying a
 `type`**, which is how every stored row in Tenshu is already named. That gives:
 
 - **the closed set the enum wanted**, sourced from the schema registry rather than a hand-maintained
@@ -662,14 +662,14 @@ are the shape, these are the commits.
 
 | Where | What |
 |-------|------|
-| `core/.../app/OpenTarget.kt` | the op on `AppService` (§2b) |
-| `core/.../app/OpenOutcome.kt`, `OpenTargetRequest.kt` | the two composites |
-| `core/.../app/OpenTargetUnavailable.kt` | the typed error, `parent = TError.Schema` |
-| `core-common/.../common/module/CoreCommonModule.kt` | ⚠⚠ register **all four** — see the traps |
-| `core-common/.../app/proxy/OpenTargetImplementation.kt` | resolve → check → deliver; sits beside `RegisterAppImplementation`, which is why `AppService` is the receiver |
-| `core-common/.../app/proxy/HandlerTable.kt` | the compiled-in type → `appId` map (CO-D2) |
-| `calendar-service-common/.../recurrence/OccurrenceId.kt` | the occurrence type constant + the `DataId` builder, next to `formatRecurrenceId` for the reason its KDoc already gives |
-| `system-test-utils/.../schema-shape-baseline.txt` | regenerate — four new types, nothing reshaped, **no version bump** (§12.7's call for `PhotosNear`) |
+| `platform/core/.../app/OpenTarget.kt` | the op on `AppService` (§2b) |
+| `platform/core/.../app/OpenOutcome.kt`, `OpenTargetRequest.kt` | the two composites |
+| `platform/core/.../app/OpenTargetUnavailable.kt` | the typed error, `parent = TError.Schema` |
+| `platform/core-common/.../common/module/CoreCommonModule.kt` | ⚠⚠ register **all four** — see the traps |
+| `platform/core-common/.../app/proxy/OpenTargetImplementation.kt` | resolve → check → deliver; sits beside `RegisterAppImplementation`, which is why `AppService` is the receiver |
+| `platform/core-common/.../app/proxy/HandlerTable.kt` | the compiled-in type → `appId` map (CO-D2) |
+| `services/calendar/calendar-service-common/.../recurrence/OccurrenceId.kt` | the occurrence type constant + the `DataId` builder, next to `formatRecurrenceId` for the reason its KDoc already gives |
+| `tooling/system-test-utils/.../schema-shape-baseline.txt` | regenerate — four new types, nothing reshaped, **no version bump** (§12.7's call for `PhotosNear`) |
 
 **Proves:** the op resolves a type to an app, refuses with the right reason when there is no handler
 or the app is not registered on this device, and round-trips a `CompositeEntityDataId` over the wire.
@@ -704,9 +704,9 @@ in memory, dying with the process — not the durable pending-target CO-D8 rejec
 
 | Where | What |
 |-------|------|
-| `core-common/.../app/proxy/` | the launcher seam — `expect`/`actual`, Android first |
-| `core-common/src/androidMain/.../AppLauncher.android.kt` | explicit `Intent` to the resolved package |
-| `control/src/main/AndroidManifest.xml` | ⚠⚠ `<queries>` for the target packages — Android 11+ package visibility, the trap `mia-android` shipped with once |
+| `platform/core-common/.../app/proxy/` | the launcher seam — `expect`/`actual`, Android first |
+| `platform/core-common/src/androidMain/.../AppLauncher.android.kt` | explicit `Intent` to the resolved package |
+| `apps/control/control/src/main/AndroidManifest.xml` | ⚠⚠ `<queries>` for the target packages — Android 11+ package visibility, the trap `mia-android` shipped with once |
 | `calendar-android` + `calendar-shared-ui` | receive an `OpenTargetRequest` and navigate to the event/occurrence |
 
 **Proves:** a running Calendar navigates; a cold Calendar launches and then navigates.
@@ -721,11 +721,11 @@ second bump the expensive part, not the field.
 
 | Where | What |
 |-------|------|
-| `mia-service/.../MiaHit.kt` | `target: DataId` replaces `kind` + `reference`; **`MiaService` → v4** with its `SchemaMigration` step |
-| `mia-service-proxy/.../AskMiaImplementation.kt` | every `hitsOf` branch builds a real `DataId` |
-| `mia-shared-logic/.../TenshuConversationRepository.kt` | `Hit` carries the id it has been dropping since MQ-1 (`:122`) |
-| `mia-shared-ui/.../chat/ChatScreen.kt` | rows become `clickable`; `glyphFor` switches on the **type** (§15.4's six glyphs, re-keyed) |
-| `mia-shared-logic/.../ChatViewModel` | call `openTarget`; map the four `OpenTargetUnavailable` reasons to four sentences (CO-D9) |
+| `services/mia/mia-service/.../MiaHit.kt` | `target: DataId` replaces `kind` + `reference`; **`MiaService` → v4** with its `SchemaMigration` step |
+| `services/mia/mia-service-proxy/.../AskMiaImplementation.kt` | every `hitsOf` branch builds a real `DataId` |
+| `apps/mia/mia-shared-logic/.../TenshuConversationRepository.kt` | `Hit` carries the id it has been dropping since MQ-1 (`:122`) |
+| `apps/mia/mia-shared-ui/.../chat/ChatScreen.kt` | rows become `clickable`; `glyphFor` switches on the **type** (§15.4's six glyphs, re-keyed) |
+| `apps/mia/mia-shared-logic/.../ChatViewModel` | call `openTarget`; map the four `OpenTargetUnavailable` reasons to four sentences (CO-D9) |
 
 **Proves:** the first tap-through in the platform. ⚠ **Device-verified before the PR**, which is this
 track's standard since §14 — and the accessibility tree is the check that means something:
@@ -1360,7 +1360,7 @@ Everything below works; only the final tap is not automated here.
 
 ```bash
 # 1. build + install (DEV_HARNESS gives you the receipt)
-cd drive-ios && xcodegen generate
+cd ios/drive-ios && xcodegen generate
 xcodebuild -project DriveIos.xcodeproj -scheme DriveIos-Dev -configuration DebugHarness \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath ../build/ios-sim/H ENABLE_DEBUG_DYLIB=NO build

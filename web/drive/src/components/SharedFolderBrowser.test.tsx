@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const browseSharedFolder = vi.fn()
 const readSharedFile = vi.fn()
+const readSharedThumbnail = vi.fn()
 vi.mock('../lib/proxy', () => ({
+  readSharedThumbnail: (realmId: string, fileId: string, thumbnailClass: string) =>
+    readSharedThumbnail(realmId, fileId, thumbnailClass),
   browseSharedFolder: (realmId: string, parentFileId: string) =>
     browseSharedFolder(realmId, parentFileId),
   readSharedFile: (realmId: string, fileId: string) => readSharedFile(realmId, fileId),
@@ -15,7 +18,7 @@ const { SharedFolderBrowser } = await import('./SharedFolderBrowser')
 
 function renderBrowser() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <SharedFolderBrowser realmId="realm-1" realmName="Holiday Photos" onBack={() => {}} />
     </QueryClientProvider>,
@@ -25,9 +28,29 @@ function renderBrowser() {
 afterEach(() => {
   browseSharedFolder.mockReset()
   readSharedFile.mockReset()
+  readSharedThumbnail.mockReset()
+  vi.unstubAllGlobals()
 })
 
 describe('SharedFolderBrowser', () => {
+  // drive-shared-placements.md §11.4: a row draws the owner's stored thumbnail, never the file.
+  it("draws a file row's smallest listed thumbnail, and asks nothing for a row listing none", async () => {
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:t'), revokeObjectURL: vi.fn() })
+    readSharedThumbnail.mockResolvedValue({ ok: true, bytes: new Int8Array([1, 2, 3]) })
+    browseSharedFolder.mockResolvedValueOnce([
+      { fileId: 'f1', name: 'beach.jpg', isFolder: false, thumbnails: ['large', 'xlarge'] },
+      { fileId: 'f2', name: 'note.txt', isFolder: false, thumbnails: [] },
+      { fileId: 'f3', name: 'old.jpg', isFolder: false },
+    ])
+    const { container } = renderBrowser()
+
+    await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
+    expect(container.querySelectorAll('img')).toHaveLength(1)
+    expect(readSharedThumbnail).toHaveBeenCalledTimes(1)
+    expect(readSharedThumbnail).toHaveBeenCalledWith('realm-1', 'f1', 'large')
+    expect(readSharedFile).not.toHaveBeenCalled()
+  })
+
   it('lists the realm root entries', async () => {
     browseSharedFolder.mockResolvedValueOnce([
       { fileId: 'f1', name: 'sub', isFolder: true },
@@ -39,6 +62,21 @@ describe('SharedFolderBrowser', () => {
     expect(screen.getByText('note.txt')).toBeInTheDocument()
     // Root browse uses '' (SharedFile.ROOT_PARENT).
     expect(browseSharedFolder).toHaveBeenCalledWith('realm-1', '')
+  })
+
+  it("shows a file's size and date from its row, and nothing for a row without them", async () => {
+    browseSharedFolder.mockResolvedValueOnce([
+      { fileId: 'f1', name: 'report.pdf', isFolder: false, size: 2048, modified: Date.UTC(2026, 2, 3) },
+      { fileId: 'f2', name: 'old.txt', isFolder: false, size: null, modified: null },
+      { fileId: 'f3', name: 'sub', isFolder: true, size: null, modified: null },
+    ])
+    renderBrowser()
+
+    const sized = (await screen.findByText('report.pdf')).closest('button')!
+    expect(within(sized).getByText(/2(\.0)?\s?KB/)).toBeInTheDocument()
+    expect(within(sized).getByText(/2026/)).toBeInTheDocument()
+    const bare = screen.getByText('old.txt').closest('button')!
+    expect(within(bare).queryByText(/KB|2026/)).not.toBeInTheDocument()
   })
 
   it('drills into a folder', async () => {

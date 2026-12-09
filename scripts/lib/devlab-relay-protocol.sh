@@ -22,7 +22,7 @@
 devlab_relay_protocol_ok() {
   local root="$1" relay="$2" version answer code
   version="$(sed -n 's/^const val RELAY_PROTOCOL_VERSION: Int = \([0-9][0-9]*\).*/\1/p' \
-    "$root/core-common/src/commonMain/kotlin/org/tenshu/core/common/RelayProtocol.kt")"
+    "$root/platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/RelayProtocol.kt")"
   [ -n "$version" ] || { echo "devlab-relay-protocol: could not read RELAY_PROTOCOL_VERSION" >&2; return 1; }
   answer="$(curl -s --max-time 15 -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' \
     -d "{\"ownerId\":\"protocol-probe\",\"masterPublicKey\":\"-\",\"firstDevicePublicKey\":\"-\",\"firstDeviceId\":\"protocol-probe\",\"masterSelfSignature\":\"-\",\"relayProtocolVersion\":\"$version\"}" \

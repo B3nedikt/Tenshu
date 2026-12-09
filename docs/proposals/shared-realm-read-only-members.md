@@ -6,7 +6,10 @@ the sharer **turns on per member**. Enforced in **two independent places**: the 
 viewer's writes, and clients refuse any block not authored by a device entitled to write. Open
 decisions are in §8. Decided 2026-11-10: D6 with Q1 (b), D7 (a), D8 (no real shares, so no
 legacy handling), Q4 (one mechanism, §4.3), Q3 ("edited by", D9), D10 (no device identity
-crosses a share). Open: Q6, a folder-wide activity feed.
+crosses a share). Open: Q6, a folder-wide activity feed. **§10 (folded in 2026-12-07)** is the
+selected design for content-plane manifests, T-R-09 residual 1 (*MA*): readers check a manifest's
+bytes against a hash in the authored `SharedFile` row, so manifests need no signature. Its three
+decisions were accepted 2026-12-07, and it amends D6 with a removal bound (`removedAtHlc`).
 
 Related: [`shared-realm-membership-grant.md`](shared-realm-membership-grant.md) (GR; its §1
 lists write tiers as a v1 non-goal, which this proposal lifts),
@@ -35,7 +38,7 @@ model T-GR-08, maintainer decision 2026-11-10).
 - **One symmetric key, no author.** A shared realm's blocks are sealed under keys derived from
   Kr (`DefaultSyncCryptoManager.deriveSharedRealmKeys`). Every member holds Kr. A `SyncBlock`
   carries `blockId, ownerId, hlc, encryptedPayload, targetEntityIdHash` and no author field
-  (`sync-service/.../SyncBlock.kt`). A `DeleteBlock` carries an HMAC under a Kr-derived key
+  (`services/sync/sync-service/.../SyncBlock.kt`). A `DeleteBlock` carries an HMAC under a Kr-derived key
   (`EnvelopeAuth.verifyTombstone`). Any member can therefore mint a block every peer accepts.
 - ⚠ **The threat model overstated this.** A12 said member writes were "signed under each
   member's own A1" and so attributable. They are not: the only signatures on the write path are
@@ -45,7 +48,7 @@ model T-GR-08, maintainer decision 2026-11-10).
   (`MembershipRegistry.isMemberDevice`, added for T-GR-08). It does not know any role.
 - **The capability has no role.** `MembershipCapability.message` signs
   `tenshu-member-cap-v2 ‖ realmId ‖ memberAuthorityPub ‖ epoch ‖ issuedAt`
-  (`sync-service-common/.../MembershipGrant.kt`).
+  (`services/sync/sync-service-common/.../MembershipGrant.kt`).
 - **`Member.role`** (`OWNER` / `MEMBER`) is a realm-resident display record that any member can
   write. It can never be the enforcement source.
 - **A joiner writes into the realm on accept.** `SharedRealmGrantManager.accept` saves the
@@ -165,6 +168,12 @@ It never retries: a refused write that re-enqueues is the 401-storm shape in `te
   it. A downgraded editor can therefore backdate only up to what the owner had seen.
   ⚠ Accepted residual: an edit the editor made offline just before the downgrade, which the
   owner had not yet received, can be dropped.
+- **A removal gets the same bound** (decided 2026-12-07, §10.3.4). D4's "not revoked" had none, so a
+  device verifying later (a joiner catching up, a reinstall) would refuse every row a since-removed
+  editor ever wrote. The revocation record carries an A1-signed **`removedAtHlc`**, and a writer
+  credential authorises a block only if every clock it merges at is at or below its bound
+  (`downgradedAtHlc`, `removedAtHlc`, or none while it stands). Both bounds are minted as
+  `min(owner's realm HLC, owner's wall clock)` so an editor cannot inflate them (§10.3.7, I3/I4).
 
 ### D7. The acceptance signal moves out of the realm (decided 2026-11-10, option (a))
 
@@ -273,6 +282,9 @@ by a device name or a device id that links to their personal realm.
   ⚠ Putting the author on the envelope instead was the first draft's choice. It would have
   reshaped `SyncBlock` / `DeleteBlock` for **every** realm, a House Rule 9 migration for personal
   data, to expose a field nothing on the relay reads.
+- **`removedAtHlc`** (D6, §10.3.4) joins `MembershipRevocation` under a new domain tag. The relay
+  rebuilds and verifies that record from the `/revoke` body, so it changes the route's body and auth
+  message: it is in the same protocol **2 → 3** scope as capability v3.
 - **`member_admission.role`**: a new column, no backfill (D8: no rows to carry). It is still a
   relay schema change, so it needs the relay's own table-version step.
 
@@ -320,7 +332,7 @@ shipping independently.
 | Editor corrupts content | possible, relay-attributable only | unchanged | still possible, **peer-attributable** |
 | Owner device compromised | full compromise | unchanged (accepted) | unchanged (accepted) |
 | Viewer evicts devices (T-GR-08) | stopgap guard | viewer can't push tombstones at all | — |
-| Key holder + relay forge a content-plane manifest (T-R-09) | possible | **still possible** | **still possible** (see below) |
+| Key holder + relay forge a content-plane manifest (T-R-09) | possible | **still possible** | still possible until MA-2 (§10), then refused |
 
 Amendments, landing with the code (House Rule 2):
 
@@ -329,24 +341,27 @@ Amendments, landing with the code (House Rule 2):
 - A new entry for the authored-block check, and its residual: an editor's pre-downgrade blocks,
   pending §8 Q1.
 
-⚠⚠ **Open gap: authored blocks do not cover content-plane manifests.** A manifest is a content blob,
-not a `SyncBlock`, and is authenticated only by the realm key. Readers now refuse a manifest whose
+⚠⚠ **Authored blocks alone do not cover content-plane manifests.** A manifest is a content blob,
+not a `SyncBlock`, and is authenticated only by the realm key. Readers refuse a manifest whose
 `fileId` differs from the id they asked for (T-R-09, 2026-11-22), which stops a relay with no keys
 swapping two files. It does not stop a **viewer, or a removed member holding a retired key**, working
-with the relay to forge a manifest with the right `fileId`, so "Can view" is not yet a guarantee about
-file **bytes** against a hostile relay, even after RO-3. Closing it needs an author signature on the
-manifest, verified against the writer credentials, and is a wire change (§7).
+with the relay to forge a manifest with the right `fileId`. **§10 closes it**: the authored
+`SharedFile` row carries the content's hash and size, and readers check the bytes against them. It
+protects nothing before RO-3 enforces.
 
 ## 6. Phases
 
 | Phase | What ships | Enforcement |
 |---|---|---|
 | **RO-0** | Sign-off on D6–D8 and Q1–Q4 | — |
-| **RO-1** | ~~D10 owner per-realm device keys + realm-local ids~~ and ~~D7 mailbox acceptance~~ (both built ahead, with device-access revocation); capability v3 with role; `member_admission.role`; D3 relay refusals; D5 local refusal + terminal 403; Drive "Can view" default / "Can edit" toggle; relay protocol **2 → 3** | relay |
+| **RO-1** | ~~D10 owner per-realm device keys + realm-local ids~~ and ~~D7 mailbox acceptance~~ (both built ahead, with device-access revocation); capability v3 with role; `member_admission.role`; D3 relay refusals; D5 local refusal + terminal 403; Drive "Can view" default / "Can edit" toggle; D6's `removedAtHlc` (§10.3.4); relay protocol **2 → 3** | relay |
 | **RO-2** | Authored blocks emitted by every writer; `WriterCredential` publication; client verification in **count-only** mode (`EnvelopeRejections.AUTHOR`, nothing dropped) | relay (clients measure) |
 | **RO-3** | Clients **drop** unauthored or unauthorised shared-realm blocks; relay protocol min raised so every supported client emits | relay + clients |
 | **RO-4** | Role change UI (D6); D9 "edited by" on file rows and in Activity (needs RO-2's verified authors) | relay + clients |
 | *RO-5 (optional)* | Folder-wide activity feed (Q6) | — |
+
+The manifest work rides on these phases: MA-1 ships in the same release as RO-2, and MA-2 enforces
+after RO-3 (§10.8).
 
 RO-1 alone delivers the user-visible feature with relay trust. RO-2 then RO-3 add the guarantee
 that survives a hostile relay. The count-only phase exists so a missed emit path shows up as a
@@ -360,8 +375,8 @@ Each must be refused for viewers (D5) and signed for editors (D4) before RO-3 en
 - [ ] Drive file create / rename / move / delete inside a shared folder
 - [ ] content `PUT` / `declare` / `reap` from a member (`SharedRealmContentBlobStoreFactory`)
 - [ ] ⚠⚠ content-plane **manifests** (`emitFileContent`, `shareContentToRealm`): not `SyncBlock`s, so
-      RO-2/RO-3 as designed do not sign or verify them. Readers must verify an author before RO-3 can
-      claim a viewer cannot change file bytes (§5, T-R-09)
+      RO-2/RO-3 do not sign or verify them. Readers must check them against the authored row (§10)
+      before RO-3 can claim a viewer cannot change file bytes (§5, T-R-09)
 - [ ] derived data minted on a member device for shared files: thumbnails
       (`drive-synced-thumbnails.md`), previews, inference labels. A viewer's device must keep
       these local, never push them into the realm.
@@ -395,3 +410,407 @@ Each must be refused for viewers (D5) and signed for editors (D4) before RO-3 en
 - Personal realms.
 - The relay's realm-agnostic data plane: the role check is a gate on who may write, not a
   separate endpoint family.
+
+## 10. Content-manifest anchoring (MA): file bytes against a hostile relay
+
+**Design only, nothing built** (2026-11-22; folded in here 2026-12-07, decisions in §10.11 accepted
+the same day). Closes, once built with RO-3, residual 1 of the 2026-11-22 manifest-substitution
+amendment to threat model **T-R-09**. It depends on D4, D6 and §4.3 and is only meaningful beside
+them, which is why it lives in this doc. Background:
+[`sync-envelope-authentication.md`](sync-envelope-authentication.md) §3.2 and §3.5,
+[`file-content-addressing.md`](file-content-addressing.md) §3.4.
+
+### 10.0 Summary and recommendation
+
+A reader now refuses a manifest whose `fileId` differs from the content it asked for. A holder of the
+shared realm key, working with the relay, can still seal a manifest with the **right** `fileId` that
+lists chunks of their choosing.
+
+**Recommendation: do not sign manifests. Treat a manifest as an untrusted locator, and check it against
+a content anchor in the authored row.** The anchor is `(contentId, contentHash, contentSize)`. A
+`SharedFile` already carries the id. It gains the other two, and RO-2/RO-3 sign the row they sit in.
+
+| Question | Answer | Section |
+|---|---|---|
+| What is signed, by which credential? | The `SharedFile` row, by D4's `AuthoredPayload`, with the writer's per-realm device key. No new signature, key or credential. | §10.3.1 |
+| How does a non-author re-wrap on share? | It does not need the author. It re-wraps the CEK as today, computes per-chunk digests in memory, and signs its own `SharedFile` row, whose anchor comes from the personal `File` row. | §10.3.3 |
+| How is a manifest from before a downgrade or removal judged? | It is not judged by time at all. Any manifest whose bytes fold to the row's hash is valid, whoever sealed it. The **row** is judged by time, with D6's bound. | §10.3.4 |
+| Does binding `wholeFileHash` to a row close the gap without a signature? | For a file read to its end, yes, once RO-3 enforces. Not for a seek or a prefix, which members' video and text previews use. So shared manifests also carry per-chunk digests that fold to the row's hash, still with no new signature. | §10.3.6, §10.4 |
+| Migration? | `SharedFile` reshapes (file service 3 → 4, §10.7), and new shared manifests use a new subtype. Stored personal manifests never change. MA needs no relay change of its own; the removal bound it asks of RO-1 travels in RO-1's protocol 2 → 3. | §10.6, §10.7 |
+
+⚠⚠ **This adds no protection before RO-3.** Until clients drop unauthored blocks, the same key holder
+can rewrite the row as well as the manifest. T-R-09 residual 1 stays **High** until MA-2 ships.
+
+⚠⚠ **D6 needed one change for this to work (§10.3.4), now made there.** D4 refuses a block from a revoked credential, with
+no time bound for a *removal*. Read literally, every file a removed editor ever wrote disappears on the
+next device that verifies it. A removal needs the same HLC bound a downgrade already has.
+
+⚠⚠ **An anchor is only as good as the ingest path that stores it.** The design rests on the four ingest
+rules in §10.3.7. I1 and I2 are built (threat model T-GR-09). I3 and I4 are owed before MA-2 claims anything.
+
+### 10.1 The gap
+
+An honest relay now refuses every write from a member device (T-GR-10), so each attack below needs the
+relay's cooperation.
+
+| Attacker | Today (after the `fileId` check) | After MA-2 + RO-3 |
+|---|---|---|
+| Relay alone, no keys | Can swap, withhold or corrupt. A swap is refused. | Unchanged: refused or unavailable |
+| Viewer + relay | **Forges any shared file's bytes** | Refused: no authored row vouches for them |
+| Removed viewer holding a retired key + relay | **Forges**: the retired keyring has no time rule on manifests | Refused, same reason |
+| Downgraded or removed editor + relay | **Forges** | Must backdate a *row* inside D6's window (residual R1, §10.9) |
+| Current editor | Can change content (T-GR-06) | Still can, now attributable |
+| Owner device compromised | Full compromise | Unchanged, accepted (T-GR-08) |
+
+Personal realms are out of scope. Every key holder is one of the user's own devices, rows there are not
+authored, and the personal realm never rotates keys (threat model, "CORRECTED 2026-08-21"), so a revoked
+device is contained only by losing relay access. An anchor would not change what such a device can forge.
+
+### 10.2 Code facts that shaped the design
+
+Re-read on master at `53418f24f` (2026-11-23). Two later changes are folded into the rows below
+(2026-12-07): PL1b's `SharedFile.Size`/`ModifiedAt` slots and new `SharedFile` writers, and CS-3a's
+synced extracted text.
+
+| Fact | Consequence |
+|---|---|
+| `File.ContentHash` is the same `IncrementalSha256` chain as the manifest's `wholeFileHash`, stamped once at upload (`UploadFileImplementation`) | A personal row already commits to its bytes |
+| `SharedFile` has `contentId` but no hash or size, and `FileBytesPropertyWriter.resolveContentHash` answers only for a `File` | The shared-realm gap is two missing fields |
+| New bytes always mint a new `contentId`; an unchanged overwrite keeps it | `contentId → hash` never legitimately changes |
+| A re-emit (`ContentRepair`, a revive) mints a **fresh CEK and new chunk refs** under the same id, with no row write | A row cannot commit to ciphertext, only to plaintext |
+| `shareContentToRealm` rewrites `wrappedCek` and `propertyId`, and works with no plaintext on the device | An author's signature over the manifest could not survive a share |
+| D10: no device identity crosses a share | Nor may a personal device's signature be carried into a realm |
+| `SharedFile.Data` is the only content-bearing property written into a shared realm (`Member` and `MembershipRecord` carry no content; a shared file has no thumbnail rungs). Still true after CS-3a: synced extracted text is a slot on the personal `File` only, and `FileBytesPropertyWriterTest.aTextSlotOnASharedFile_hasNoAddress` pins it | One anchor covers every shared-realm manifest. ⚠ **Standing rule:** a second content-bearing slot on `SharedFile` (shared text, shared rungs) needs its own anchor in the row, or it reopens T-R-09 for its bytes |
+| `SharedFile` is written by `ShareFolderIntoRealm`, by `ShareReconciler` (which also rewrites an older row once to add PL1b's slots), and re-saved whole by `SharedRealmFiles`' rebuilds and `RealmRewrapPass`'s key-rotation re-save, some of which read a bare composite. The same pass writes a key-scoped copy of each manifest (`KeyScopedManifests.ensureCopy`), a third manifest writer beside the emit and the share | Every one of those writers must carry `contentHash`/`contentSize` across, the trap PL1b already hit for its own slots (`drive-shared-placements.md` §4.3). A re-save that drops them turns the file unreadable at MA-2 |
+| PL1b gave `SharedFile` a `Size` **slot** (`tenshu/file/sharedFile/size`) for listings, at file service v3 | It is display data, not the anchor. It does ride in the same signed block (a member reads it after a real relay sync, `SharedFolderMemberContentSystemTest`), but a bare-composite re-save can drop a slot, and the anchor must not be droppable (§10.3.1). MA-1 keeps `contentSize` as a field; whether the slot can then be derived from it is MA-1's call |
+| `StreamingContentSession` folds the hash only for a reader going in order, and compares it with the **manifest's own** hash; the chunk key also comes from the manifest | A forged manifest passes its own stream check |
+| Members stream shared files (`SharedFileViewModel`): video through a seeking player, and text as a 128 KiB prefix | Neither reaches the last chunk, so a whole-file hash cannot protect them |
+| `ReadSharedFile` returns whatever is at `/.shared/<realm>/<fileId>` after the resolve, **even if the manifest was refused** | A refusal can silently serve older bytes (§10.3.2) |
+| `describe` replaces a content's whole ref set; the backfill is personal-only and `shareContentToRealm` describes nothing | A forged ref list has no route to `describe` in a shared realm today (§10.4) |
+| `SyncObserver.resolveContent` and `shareContentToRealm` parse manifests with a bare `BinaryParser`, skipping `PayloadUpcaster` | Reshaping `FileContentManifestPayload` in place would break those paths on stored manifests (§10.6) |
+
+### 10.3 Design
+
+#### 10.3.1 What is signed, and by which credential
+
+```
+SharedFile (file service v4) gains two optional trailing fields:
+  contentHash : string   // IncrementalSha256 chain of the plaintext, lower-case hex
+  contentSize : int      // plaintext length in bytes
+```
+
+Both are absent on a folder and on a row from before MA-1. They are **fields**, not value properties
+(named slots). Either kind travels in the same entity block, under the same D4 signature and LWW save,
+so that is not the reason (corrected 2026-12-07). The reason is the re-save path: several `SharedFile`
+writers read the row as a bare composite and save it whole (§10.2), and a bare read drops slots, the trap
+PL1b's own slots hit. A positional field cannot be dropped that way, so `contentId`, hash and size cannot
+come apart.
+
+The signature is exactly D4's, unchanged:
+
+```
+authorSignature = Ed25519(device realm key,
+    LP("tenshu/sync/authored-block/v1") ‖ syncBlockCanonical ‖ SHA-256(innerPayloadBytes))
+```
+
+The row is inside `innerPayloadBytes`, so the signature covers the anchor together with the block's owner,
+HLC, target and author. It does not by itself tie the row's own key to the realm it arrived in: rule I1
+(§10.3.7) does that. The verifying key is the writer credential of §4.3. **The manifest stays a plain AEAD
+under the realm identity key and carries no signature.**
+
+#### 10.3.2 The reader rule
+
+Applies to every read of shared-realm content. `resolveContentAnchor` is one read of one row, replacing
+the separate `resolveContentId` and `resolveContentHash` calls so the pair cannot straddle a write.
+
+```
+anchor = resolveContentAnchor(entityId, propertyId)     // refuse if null or incomplete
+manifest.fileId        == anchor.contentId              // the existing ifManifestOf
+manifest.propertyId    == propertyId
+manifest.wholeFileHash == anchor.contentHash
+manifest.totalSize     == anchor.contentSize
+manifest.chunkCount    == max(1, ceil(anchor.contentSize / chunk stride))
+then reassemble as today; promote only if the fold of the BYTES == anchor.contentHash
+```
+
+- The comparisons are not the security check, because a forger can copy the row's hash into a manifest.
+  **The fold over the decrypted bytes is the check.** The comparisons only stop a wrong manifest before
+  any chunk is fetched.
+- **A forged manifest must not exhaust the device.** `getChunk` reads a whole body, and `apply` checks the
+  size only after its loop. The read caps each ciphertext at the chunk stride plus AEAD overhead, and
+  aborts as soon as the plaintext passes `contentSize`.
+- `propertyId` is compared because `apply` chooses its output path from the manifest's own value, and
+  only the stream path checks it today.
+- **`apply` takes the anchor and derives its path from it**, rather than re-reading the row after the
+  check. Otherwise a row write between the two reads promotes bytes verified for one content onto
+  another's path.
+- **A refusal follows the T-R-09 rule.** The file is unavailable, nothing is written, and it is not read
+  as a missing manifest: no `ContentRepair`, no re-upload, no delete. It counts in `EnvelopeRejections`
+  under a new kind, `MANIFEST_ANCHOR`.
+- ⚠⚠ **A refusal must not serve older bytes.** `ReadSharedFile` reads a path keyed by `fileId` alone, so
+  after a refused update it returns the previous version as if current. The local path becomes keyed by
+  `(fileId, contentId)` in both `FileBytesPropertyWriter.resolveExternalPath` and `ReadSharedFile`, which
+  spell it separately today. A file at that path has then passed the gate for that content, by
+  construction.
+
+#### 10.3.3 Sharing when the sharer is not the original author
+
+The sharer is often not the uploader. It may be another of the user's devices, and it may never have
+held the plaintext. Nothing here needs the original author:
+
+1. **Pre-flight.** `requireContentAddressed` also requires the personal row's `ContentHash` and `Size`.
+2. **Row.** Each leaf `SharedFile` copies its anchor from the personal `File` row, never from the manifest.
+3. **Re-wrap.** `shareContentToRealm` takes the expected anchor and compares the personal manifest's hash
+   and size with it **before copying any chunk**. On a mismatch it returns `false`. It then copies chunks
+   and re-wraps the CEK as today. While copying, it decrypts each chunk **in memory** to compute its digest
+   (§10.3.6), folds the digests in order, and writes no manifest unless they reach the anchor's hash. Copies
+   can still overlap, because a digest depends only on its own chunk, and no plaintext reaches disk.
+4. **Signature.** The `SharedFile` row is signed by the sharer's per-realm key, like any write. What it
+   asserts is "this realm's file is this content", which is what the sharer knows. No personal device
+   identity enters the realm (D10).
+5. **Failure is reported.** `ShareFolderIntoRealm` discards `shareContentToRealm`'s result today, so a
+   failed copy leaves a row members can never open. The op must surface it.
+
+A viewer never reaches this path (D5), and the relay refuses its content writes (D3).
+
+#### 10.3.4 Downgrades, removals and retired keys
+
+A manifest has no HLC and does not need one, because its validity no longer depends on who sealed it:
+
+| Manifest | Row | Verdict |
+|---|---|---|
+| Sealed under a retired key, bytes fold to the row's hash | Valid | **Accepted.** This is every file written before a rotation |
+| Sealed by a removed member, bytes fold to the row's hash | Valid | **Accepted, harmless.** They re-published the same bytes |
+| Sealed by anyone, bytes do not fold | Valid | **Refused** |
+| Anything | Refused by RO-3 at ingest | Never reaches the store |
+
+So the retired keyring stays on manifests with no time rule, and that stops being a hole: opening a
+manifest no longer confers any trust.
+
+**The row is what gets judged by time**, under two rules that must both pass:
+
+- **D-c** (`sync-envelope-authentication.md` §3.5): a block under a retired key needs
+  `hlc.physicalTime < retiredAt + 5 min`.
+- **The credential's bound** (D6): an editor-signed block is accepted only at or below the bound.
+
+⚠⚠ **Required amendment to RO.** D6 gives a downgrade a bound (`downgradedAtHlc`). A **removal** has none:
+`MembershipRevocation` signs a wall-clock `revokedAt` and no HLC, and D4 requires the credential to be
+"not revoked". Taken literally, a new member catching up, or a reinstalled device, would refuse every row
+a since-removed editor wrote, and those files would vanish. The fix is one rule for both:
+
+```
+a writer credential authorises a block iff EVERY clock it merges at is <= bound
+  bound = downgradedAtHlc  for a downgrade
+        = removedAtHlc     for a removal (new, A1-signed)
+        = none             while the credential stands
+  minted as min(the owner's realm HLC, the owner's wall clock)
+```
+
+`removedAtHlc` joins the revocation record under a new domain tag in RO-1, beside capability v3, and an
+owner device's delegation needs the same bound. D8's "no real shares" means nothing has to be carried.
+Rules I3 and I4 (§10.3.7) explain the "every clock" and the `min`.
+
+#### 10.3.5 Re-emit and repair
+
+An anchor names plaintext, so a re-emit under a new CEK and new chunks stays valid with no row write.
+
+`resolveContentHash` must now answer for a `SharedFile`, and a shared-realm emit must set
+`verifyWhileStreaming` and write the per-chunk digests, so a device holding wrong bytes publishes nothing
+instead of publishing a manifest every reader refuses. The re-wrap after a key rotation is built
+(`RealmRewrapPass` with `KeyScopedManifests.ensureCopy`, `shared-realm-lifecycle.md` SL-3). Its KDoc
+already names this residual. It leaves the anchor valid, but the key-scoped copy must carry
+`chunkDigests` across, and the reader rule (§10.3.2) must cover a manifest read at the key-scoped ref
+as well as the plain one.
+
+⚠ `ContentRepair` lists `SharedFile.DATA_PROPERTY_ID` but finds its path through `File.Field.PATH`, which
+a `SharedFile` does not have, so a shared file is not actually repaired today. MA neither depends on that
+nor fixes it. Whoever makes it work inherits the two requirements above.
+
+#### 10.3.6 Streams
+
+A member's player seeks and a text preview stops early, so neither can wait for a whole-file fold. The
+existing hash chain already commits to per-chunk digests, so a shared manifest carries them:
+
+```
+d_i = sha256(plaintext chunk i)
+H_0 = 32 zero bytes;   H_i = sha256(H_{i-1} ‖ d_i);   H_n must equal anchor.contentHash
+```
+
+- **At open:** the list has exactly `chunkCount` digests and folds to the row's hash, with no bytes
+  fetched, and `totalSize` equals the row's `contentSize`.
+- **On every chunk:** `sha256(plaintext) == d_i` before any byte of it is returned. A seek to chunk K needs
+  only `d_K`.
+- **No digests, no stream.** A shared-realm stream over a manifest without a valid list refuses to open,
+  on both the content-addressed and legacy branches. The session's in-order gate stays as a second check.
+
+The cost is 32 bytes per 2 MiB chunk and one SHA-256 per chunk read. The wire type is in §10.6.
+
+#### 10.3.7 The ingest rules this design rests on
+
+The anchor is trusted because it is in a row that passed ingest, so ingest must hold these. Each has or
+gets a guard test that goes red when the rule is removed.
+
+- **I1. A realm writes only inside itself (built, T-GR-09).** A shared-realm processor applies a row only
+  if its `DataId` key carries that realm's `"$realmId::"` prefix, and a `SharedFile`'s `realmId` field must
+  equal it. A valid signature in realm X says nothing about realm Y, or about the personal realm.
+- **I2. Shared-file bytes arrive only through a manifest (built, T-GR-09).** A shared-realm processor
+  applies no property blocks. That path has neither a fold nor an LWW comparison, so it would make §10.3.2's
+  gate optional.
+- **I3. Every clock is judged (owed).** The credential bound applies to every clock a block merges at, as D-c
+  already does for retired keys: a `DeltaBatchPayload` applies each delta at its own inner HLC. Refusing
+  batches in shared realms is equally acceptable, since their emitter is personal-only.
+- **I4. A bound cannot be inflated (owed).** An HLC is author-chosen and `HLCManager.update` follows the largest
+  it has seen. An editor who gets a far-future block to the owner just before a downgrade would otherwise
+  raise the owner's clock, and so the bound. So the bound is minted as
+  `min(realm HLC, owner's wall clock)`, and a shared-realm block further ahead than the ten minutes of
+  `sync-envelope-authentication.md` D-b is refused before `observe`.
+
+### 10.4 What the row hash closes, and what it does not
+
+| Path | Row hash alone | Status |
+|---|---|---|
+| Whole-file read (`resolveContentManifest` → `apply`, `ReadSharedFile`) | **Closed**, given RO-3 | MA-2 |
+| Stream read to its end (a saved copy, an image, a PDF) | **Closed** once the in-order gate compares with the row's hash | MA-2 |
+| Stream with a seek or a prefix (video, text preview) | **Not closed**: it never reaches the fold | Per-chunk digests (§10.3.6), MA-2 |
+| Legacy entity-block manifest (a leaf with empty `contentId`) | No anchor | Refused at MA-2. No current writer mints one |
+| Property block carrying file bytes | It never meets the gate | Closed by rule I2 |
+| Chunk-ref readers (`contentChunkRefs`, `resolveContent`) | **Not closed**: a list cannot be checked without fetching the bytes | Availability only (below) |
+
+⚠ **The chunk-ref readers stay unauthenticated.** A forged list can make `resolveContent` answer
+RESOLVABLE, and a `describe` from it would replace the content's real refs, leaving those chunks
+reclaimable. Today no path does this for a shared realm (§10.2), and a colluding relay can delete those
+bytes directly anyway. **Standing rule: a shared-realm device may `describe` only refs it emitted itself,
+or refs from a manifest whose bytes it has folded to the anchor.** Whoever adds shared-content description
+inherits this rule.
+
+### 10.5 Alternatives considered
+
+**A. An author signature on every manifest (the framing T-R-09 first suggested). Rejected.**
+
+- It needs its own time rule. A manifest has no HLC, so one must be added, and a former editor can
+  backdate it just as they can a block.
+- ⚠ **It is strictly weaker than a signed row.** A former editor could sign a backdated manifest for any
+  content and hand it to the relay with **nothing in the ordered log**: no row, no LWW contest, no
+  attribution visible to peers. An anchored forgery must be a row every peer receives.
+- Every re-emit and share would need a fresh signature from a current writer, adding a signing step to
+  paths that today write no row.
+- A signature cannot survive the share's re-wrap (§10.2), so it would only ever prove "the last writer to
+  touch this", which the row already says.
+- Its one real advantage is authenticating the chunk-ref list without fetching bytes. §10.4 shows nothing
+  needs that today.
+
+**B. Row commits to the ciphertext (a root over chunk hashes). Rejected.** Every repair changes the
+ciphertext, so every repair would become a row write by a current writer. That breaks `ContentRepair`'s
+no-entity-write design.
+
+**C. Bind the manifest with AEAD associated data.** Stops a keyless relay, which `ifManifestOf` already
+does. Does nothing against a key holder.
+
+**D. Both a signature and an anchor.** The signature would add nothing the anchor does not already give.
+
+### 10.6 The digest-carrying manifest type
+
+- ⚠⚠ **Add a new payload type, do not reshape the old one.** A subtype with
+  `parent = FileContentManifestPayload.Schema` and one extra `chunkDigests` byte array keeps every
+  `as? FileContentManifestPayload` working and leaves stored manifests untouched. An in-place reshape would
+  misparse them on the two `BinaryParser` paths that skip the upcaster (§10.2).
+- Only shared-realm emits and shares write it. Personal manifests stay as they are, so a personal upload
+  keeps its one hash pass, and each share pays one AEAD open and SHA-256 per chunk instead (§10.3.3).
+- A client too old to parse the subtype reads it as unreadable, so a stale re-emit could replace it with a
+  plain manifest. That is safe: whole-file reads still verify, and streams refuse to open.
+
+### 10.7 Migration
+
+**Stored manifests: none are reshaped.** Personal manifests keep their shape and keys for good. A shared
+manifest from before MA still verifies for a whole-file read, but cannot back a stream until it is
+republished with digests (below).
+
+**`SharedFile` (House Rule 9).** Two new fields are a positional reshape of a service-owned type:
+
+- Bump `service(FileService.ID, version = 4)` (it is at 3 since PL1b) and register
+  `schemaMigration(FileService.ID, fromVersion = 3)` taking v3 rows to v4 with both fields absent.
+  Regenerate both baselines and the iOS/web `PinnedServiceVersions`.
+- Do **not** bump `TENSHU_STORAGE_FORMAT_VERSION`: that constant is `:core`'s alone.
+- ⚠ A service bump fences stale clients on every realm once a device writes at the new version, not only
+  on shares. **Ship MA-1 in the same release as RO-2**, so users cross one fence rather than two.
+
+**Relay: nothing for the anchor, one item for RO-1.** The anchor lives inside the ciphertext, and MA moves
+no route, envelope or ref format. House Rule 1 holds. ⚠ `removedAtHlc` is different: the relay rebuilds and
+verifies `MembershipRevocation` from the `/revoke` body, so a new signed field changes that route's body
+and auth message. It belongs in RO-1's `RELAY_PROTOCOL_VERSION` 2 → 3 scope and must be listed in §4.1.
+
+**Existing shared rows.** D8 records that no real shares exist, and tells us to re-check before relying
+on it. **MA-0 reads the production `member_admission` and `member_revocation` counts.**
+
+- If zero: nothing to do. An unanchored leaf is simply refused at MA-2.
+- If not: an owner device backfills, looking up the personal `File` by `contentId`, re-saving the
+  `SharedFile` with that row's hash and size, and republishing its manifest with digests through §10.3.3. A
+  leaf whose personal source is gone stays refused until the owner re-shares it. ⚠ **Never stamp a hash read from the realm's current manifest**: that would launder
+  a forgery into an authored row.
+
+### 10.8 Phases
+
+| Phase | Ships | Enforcement | Depends on |
+|---|---|---|---|
+| **MA-0** | ~~Decisions in §10.11~~ (decided 2026-12-07) and ~~the §10.3.4 amendment into D6~~ (made); `member_admission` count check still owed | — | — |
+| *MA-P (built)* | Ingest rules I1 and I2 with guard tests (T-GR-09). I3 and I4 land with the credential bound in RO-2/RO-3 | Clients | — |
+| **MA-1** | `SharedFile` at file service v4 and its migration; the digest-carrying manifest; share and re-emit stamp, check and write both; reader runs §10.3.2 and §10.3.6 **count-only** (`MANIFEST_ANCHOR`, nothing dropped) | None | RO-1 (`removedAtHlc`); same release as RO-2 |
+| **MA-2** | Reader **refuses**; streams verify each chunk; local path keyed by content; ciphertext cap; T-R-09 and §5 amended | Clients | RO-3 with I3 and I4; `MANIFEST_ANCHOR` and `AUTHOR` both zero on the maintainer's devices |
+| **MA-3** | Device verification across Android, desktop and iOS with a real two-account share, including a seek in a shared video | — | MA-2 |
+
+⚠ A row merged during RO-2's count-only window was never dropped, so it stays in the local store after
+RO-3. The zero-counter entry condition on MA-2 is what makes that safe. If real shares exist by then,
+MA-2 must re-verify stored rows instead of relying on the counter.
+
+### 10.9 Threat-model impact
+
+The binding amendment lands with MA-2 (House Rule 2). Until then T-R-09 carries only a pointer here.
+
+Residuals after MA-2 + RO-3, all four ingest rules holding:
+
+- **R1. A former editor can backdate a row within D6's bound, with the relay's help.** Such a row can
+  win LWW over a file last written before that bound, and its anchor would then vouch for bytes of their
+  choosing. This is the block residual D6 already accepted, and it now visibly covers file **bytes**. It
+  needs a credential that once could write, and it is an authored row, so it is attributable to that
+  member. **Medium.**
+- **R2. A relay can withhold or roll back.** It can hide the newest row, so a reader sees older authored
+  content, or withhold a manifest so the file is unavailable (T-T-04). Availability was never claimed.
+  **Low.**
+- **R3. Chunk-ref lists are unauthenticated** (§10.4). No shared-realm path acts on them today. **Low**,
+  conditional on the standing rule.
+- **Viewer + relay, and removed viewer + relay: closed.** T-R-09 residual 1 falls from **High** to the R1
+  case alone.
+
+Nothing new reaches the relay. The hash and size are inside the row's ciphertext, and members who can read
+the row can read the file.
+
+### 10.10 Tests the implementation owes
+
+Each guard must be proven by removing it and watching the test go red (House Rule 7):
+
+- A viewer's key and a fake relay forge a manifest with the right `fileId` and the row's hash: the bytes
+  are refused, nothing lands at the path, and no repair or re-upload starts.
+- The same forgery under a **retired** key, with a time well after the removal.
+- A legitimate manifest under a retired key still opens. A re-emit with a fresh CEK still opens.
+- A refused update does **not** return the previous version's bytes from `ReadSharedFile`.
+- A share from a device that holds no plaintext produces a row and manifest a joiner can read.
+- A share whose personal manifest disagrees with the personal row copies no chunk and reports failure.
+- A removed editor's row below `removedAtHlc` still ingests on a fresh device; one above it is dropped.
+- A forged chunk is refused on a **seek** straight to it and in a **prefix** read, with no earlier chunk read.
+- A digest list that does not fold to the row's hash, or a manifest with none, refuses to open a stream on
+  both branches. A legitimate shared video still seeks.
+- I1 and I2 are pinned by `SharedRealmIngestBoundaryTest`.
+- I3: a batch dated below the bound carrying a delta above it applies nothing above the bound.
+- I4: a far-future block seen by the owner before a downgrade does not raise the minted bound.
+- A forged manifest naming an oversized blob aborts without holding it, and a row write during `apply`
+  cannot promote verified bytes onto another content's path.
+
+### 10.11 Decisions (all three accepted by the maintainer, 2026-12-07)
+
+1. **Accept R1?** **Decided: yes.**, consistent with D6 Q1 (b). Closing it needs a signed checkpoint of
+   realm state at each removal, which is a much larger design.
+2. **Add `removedAtHlc` to the revocation record in RO-1?** **Decided: yes.** Without it D4 either
+   erases a removed editor's history or leaves their signing key unbounded.
+3. **Refuse a shared stream over a manifest without digests?** **Decided: yes.** Only a share made before
+   MA-1 can have one, and the backfill republishes it. An unverified stream would be the one path where
+   "Can view" is not a guarantee about bytes.

@@ -2,7 +2,7 @@
 #
 # ⚠⚠ Every record here is DNS-only (proxied = false), and that is a constraint, not a default.
 # Relay, apex and commerce terminate TLS in their own Caddy; proxying one would put Cloudflare in that
-# TLS path (sync-relay-server/Caddyfile records that as a separate, explicit decision), push Caddy's
+# TLS path (servers/sync-relay-server/Caddyfile records that as a separate, explicit decision), push Caddy's
 # ACME validation through Cloudflare's proxy, cap request bodies at 100 MB on Free and end any origin
 # response slower than 125 s. Tiles is the only proxied hostname in the zone, and it is not declared
 # here: the R2 custom domain in deploy/cloudflare-tiles owns it.

@@ -139,6 +139,19 @@ class Scan(unittest.TestCase):
         self.assertIn("doc.md:2: forbidden string (personal)", joined)
         self.assertEqual(review, ["t/Test.kt:1: coords"])
 
+    def test_a_path_rule_matching_no_file_is_fatal(self):
+        rules = {**RULES, "gitleaks_allow_paths": [r"vendor/sqlite3\.c$"]}
+        everything = ["a/site.css", "docs/trace.md", "landmarks/x.kt", "vendor/sqlite3.c"]
+        self.assertEqual(pe.unmatched_path_rules(everything, rules), [])
+        # The same rules after `docs/` and `vendor/` moved: each stale rule is named.
+        moved = ["a/site.css", "guide/trace.md", "landmarks/x.kt", "third_party/sqlite3.c"]
+        found = "\n".join(pe.unmatched_path_rules(moved, rules))
+        self.assertIn("coarsen_coords[0].paths: 'docs/trace.md'", found)
+        self.assertIn("gitleaks_allow_paths", found)
+        self.assertEqual(len(pe.unmatched_path_rules(moved, rules)), 2)
+        # forbidden_paths matching nothing is the normal state, not a finding.
+        self.assertNotIn("tfvars", found)
+
 
 def git(cwd, *args):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()

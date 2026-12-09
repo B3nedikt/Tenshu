@@ -325,7 +325,8 @@ in, an editor could overwrite the owner-written row by last-writer-wins.
   - The member's `OutboundAcceptance` is **kept** and marked `needsAccount`; it is retried on every poll
     and leaves only on a successful drop.
   - `GetPendingAcceptances` (identity) lists the outbox, so Drive's *Shared with me* says "Create a free
-    account to join this folder", with *Open Control* where accounts are made. The notice clears by
+    account so the owner sees that you joined", with *Open Control* where accounts are made. A `401` to a
+    device whose personal realm never reached the relay marks it too (`drive-shared-placements.md` §17.5). The notice clears by
     itself once the acceptance goes through.
   - Never silent, never dropped, never "Invited" for good:
     `GrantSharedRealmSystemTest.anAcceptanceRefusedForWantOfAnAccount_staysQueued_andGoesThroughOnceThereIsOne`

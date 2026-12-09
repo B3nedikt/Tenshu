@@ -7,8 +7,8 @@ listing's (store/home/play/). ⚠ A threat-model amendment that weakens one of t
 listing too (House Rule 2).
 
 > Home has no internet access of its own: it reaches your Hub and your other devices only through Tenshu Control.
-- source: home-android/src/main/AndroidManifest.xml — INTERNET `tools:node="remove"`; `<queries>` names Control
-- source: home-shared-ui/src/androidMain/kotlin/app/tenshu/home/di/HomePlatformClientModule.kt — every read and command goes over Binder to Control
+- source: apps/home/home-android/src/main/AndroidManifest.xml — INTERNET `tools:node="remove"`; `<queries>` names Control
+- source: apps/home/home-shared-ui/src/androidMain/kotlin/app/tenshu/home/di/HomePlatformClientModule.kt — every read and command goes over Binder to Control
 
 > Your devices, automations and their activity are encrypted on your device before they are uploaded.
 - source: docs/sync/threat-model.md — invariant I1 (confidentiality): realm data is sealed on the device
@@ -30,8 +30,8 @@ Whether the German says the same thing is review's job.
 
 > Home hat keinen eigenen Internetzugang: Es erreicht deinen Hub und deine anderen Geräte nur über Tenshu Control.
 - translates: "Home has no internet access of its own: it reaches your Hub and your other devices only through Tenshu Control."
-- source: home-android/src/main/AndroidManifest.xml — INTERNET `tools:node="remove"`; `<queries>` names Control
-- source: home-shared-ui/src/androidMain/kotlin/app/tenshu/home/di/HomePlatformClientModule.kt — every read and command goes over Binder to Control
+- source: apps/home/home-android/src/main/AndroidManifest.xml — INTERNET `tools:node="remove"`; `<queries>` names Control
+- source: apps/home/home-shared-ui/src/androidMain/kotlin/app/tenshu/home/di/HomePlatformClientModule.kt — every read and command goes over Binder to Control
 
 > Deine Geräte, Automationen und ihre Aktivität werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden.
 - translates: "Your devices, automations and their activity are encrypted on your device before they are uploaded."

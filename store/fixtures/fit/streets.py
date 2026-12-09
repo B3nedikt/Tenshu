@@ -1,6 +1,6 @@
 """The street network of the basemap every Tenshu app bundles, for routing fixture workouts.
 
-The iOS apps draw only the bundled extract (`ui-map/src/androidMain/assets/tenshu_basemap.pmtiles`,
+The iOS apps draw only the bundled extract (`ui/ui-map/src/androidMain/assets/tenshu_basemap.pmtiles`,
 central Florence) unless a region is downloaded, so a fixture route outside it would sit on a blank
 map. Reading the roads out of that same archive keeps every route on streets the map actually draws.
 
@@ -12,7 +12,7 @@ import gzip
 import math
 import struct
 
-ARCHIVE = "ui-map/src/androidMain/assets/tenshu_basemap.pmtiles"
+ARCHIVE = "ui/ui-map/src/androidMain/assets/tenshu_basemap.pmtiles"
 
 
 # ── protobuf ─────────────────────────────────────────────────────────────────

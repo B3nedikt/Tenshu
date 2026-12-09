@@ -149,10 +149,10 @@ still holds when the mint path lands on web (House Rule #2).
 ## 9. Implementation Notes for Claude Code (start here next session)
 
 1. **Read first:** this doc, then
-   `storage-service-proxy/.../{StorageProvider,StorageProxyInitialization,StorageCapacityHolder}.kt`,
-   `control-shared/.../data/EntitlementStorageProvider.kt` + `EntitlementStorageInitialization.kt`,
-   `control-shared/.../di/ProxyModule.kt` (the storage block, ~lines 78–101 + 252–260) and
-   `control-shared/.../di/PlatformProxyModule.kt` (`platformProxyInitialization`, the
+   `services/storage/storage-service-proxy/.../{StorageProvider,StorageProxyInitialization,StorageCapacityHolder}.kt`,
+   `apps/control/control-shared/.../data/EntitlementStorageProvider.kt` + `EntitlementStorageInitialization.kt`,
+   `apps/control/control-shared/.../di/ProxyModule.kt` (the storage block, ~lines 78–101 + 252–260) and
+   `apps/control/control-shared/.../di/PlatformProxyModule.kt` (`platformProxyInitialization`, the
    `initStorageService` / `initEntitlementStorage` calls), and
    `tenshu-sdk-js/.../internal/{JsRuntime,JsRuntimePlugin,FirstPartyPlugins}.kt`.
 2. **Start with Bucket 1** in an isolated worktree. The plugin compiles green once schema +

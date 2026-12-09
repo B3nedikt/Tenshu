@@ -32,8 +32,8 @@ custody, sealing, House Rule #1 — is recorded there rather than left to be inf
 The four sites that used to read "never" — `ios-fit-timeline-maps-parity.md` §4 / §8 D1,
 `maps-app.md` §3, `timeline-movement-capture.md` §7 (M5's iOS sibling) and `docs/README.md` — were restated on
 acceptance (2026-08-13). ⚠ Four **code** comments still say MapKit is not an option
-(`ios-basemap/Sources/TenshuMapView.swift`, `maps-ios/Sources/MapsMapHero.swift`,
-`timeline-ios/Sources/TimelineMapHero.swift`, `timeline-ios/Sources/RouteSketch.swift`) — correct
+(`ios/ios-basemap/Sources/TenshuMapView.swift`, `ios/maps-ios/Sources/MapsMapHero.swift`,
+`ios/timeline-ios/Sources/TimelineMapHero.swift`, `ios/timeline-ios/Sources/RouteSketch.swift`) — correct
 for the default path they annotate, and AM-1 restates them where it lands beside them.
 
 Companions: [`maps-region-delivery.md`](maps-region-delivery.md) (the tile plane this would sit
@@ -103,7 +103,7 @@ than the sentence "No MapKit. Ever." implies, and the sentence has not been revi
 
 ### 2.2 Today, no region means no geographic map at all
 
-`ios-basemap/Sources/BasemapHeroes.swift:47-55` gates the map on **both** halves holding: a route of
+`ios/ios-basemap/Sources/BasemapHeroes.swift:47-55` gates the map on **both** halves holding: a route of
 ≥ 2 points **and** `:basemap-core` resolving an archive. Otherwise the caller's schematic fallback
 runs — `RouteSketch.swift`, a normalized sketch on a blank ground. That is a deliberate, correct
 degradation (better than a blank rectangle), but the user-visible consequence is:
@@ -246,13 +246,13 @@ The iOS map surface is unusually small and already funnels through one module:
 
 | File | Lines | Role |
 |---|---|---|
-| `ios-basemap/Sources/TenshuMapView.swift` | 121 | the `UIViewRepresentable` over MapLibre |
-| `ios-basemap/Sources/BasemapHeroes.swift` | 148 | `TenshuRouteMap` + the point hero; the **election point** |
-| `ios-basemap/Sources/BasemapStyle.swift` | 75 | style-JSON assembly (route line, palette, region path) |
-| `ios-basemap/Sources/BasemapAssets.swift` | 71 | bundled demo archive + attribution chip |
-| `timeline-ios/Sources/TimelineMapHero.swift` | 84 | consumer |
-| `maps-ios/Sources/MapsMapHero.swift` | 47 | consumer |
-| `fit-ios/Sources/WorkoutRouteMapView.swift` | 40 | consumer |
+| `ios/ios-basemap/Sources/TenshuMapView.swift` | 121 | the `UIViewRepresentable` over MapLibre |
+| `ios/ios-basemap/Sources/BasemapHeroes.swift` | 148 | `TenshuRouteMap` + the point hero; the **election point** |
+| `ios/ios-basemap/Sources/BasemapStyle.swift` | 75 | style-JSON assembly (route line, palette, region path) |
+| `ios/ios-basemap/Sources/BasemapAssets.swift` | 71 | bundled demo archive + attribution chip |
+| `ios/timeline-ios/Sources/TimelineMapHero.swift` | 84 | consumer |
+| `ios/maps-ios/Sources/MapsMapHero.swift` | 47 | consumer |
+| `ios/fit-ios/Sources/WorkoutRouteMapView.swift` | 40 | consumer |
 
 `TenshuRouteMap`'s signature — `route: [BasemapCoord]`, `colorHex`, `regionBundlePath`,
 `interactive`, `fallback` — is renderer-agnostic already, except for `regionBundlePath`. **The
@@ -264,7 +264,7 @@ Four things do not port and are the real implementation content:
 1. ⚠ **There is no style JSON in MapKit.** `BasemapStyle.route(...)` builds a MapLibre style
    document; MapKit wants `MKPolyline` + `MKPolylineRenderer` (or SwiftUI `MapPolyline`) and an
    annotation for the point hero. The route-drawing logic is re-expressed, not shared.
-2. ⚠ **Deployment target is iOS 16.0** (`timeline-ios/project.yml:21`, `maps-ios/project.yml:17`).
+2. ⚠ **Deployment target is iOS 16.0** (`ios/timeline-ios/project.yml:21`, `ios/maps-ios/project.yml:17`).
    SwiftUI's `Map` with `MapPolyline`/`MapCameraPosition` is iOS 17+. So either raise the floor —
    a product decision with its own blast radius — or use `MKMapView` behind a
    `UIViewRepresentable`, which is what `TenshuMapView` already is. **Recommend `MKMapView`**: same
@@ -280,7 +280,7 @@ Four things do not port and are the real implementation content:
 
 The reflexive answer is *"Compose Desktop is JVM, so no MapKit."* The repo says otherwise, twice:
 
-1. **⭐ We already drive AppKit from the JVM, in-process.** `macos-helpers/.../ffi/ObjC.kt` is a
+1. **⭐ We already drive AppKit from the JVM, in-process.** `libs/macos-helpers/.../ffi/ObjC.kt` is a
    working Objective-C runtime bridge over `java.lang.foreign` — per-signature `objc_msgSend`
    binding (never variadic — the KDoc explains the arm64 AAPCS trap), `reinterpret` for returned
    pointers, and **runtime class synthesis with FFM upcall stubs** for delegates
@@ -344,7 +344,7 @@ moved.
 
 | Phase | Work | Size |
 |---|---|---|
-| **AM-1** | ✅ **DONE 2026-08-13.** `MapRendererControl` + the `BasemapRenderer` it resolves to — Swift, per-app `UserDefaults`, **off by default**, in `ios-basemap/Sources`. No consumer, no toggle, no MapKit: the gate exists before anything can egress through it | **XS** |
+| **AM-1** | ✅ **DONE 2026-08-13.** `MapRendererControl` + the `BasemapRenderer` it resolves to — Swift, per-app `UserDefaults`, **off by default**, in `ios/ios-basemap/Sources`. No consumer, no toggle, no MapKit: the gate exists before anything can egress through it | **XS** |
 | **AM-2** | `MapKitRouteMap` + `MapKitPointMap` (`MKMapView` behind `UIViewRepresentable` — §6.2), attribution suppression (§6.4), the switch inside `BasemapHeroes`, the shared `MapRendererSection` toggle in all three shells, **and the A35 amendment (§7)** — this is the phase that creates the egress | **M** |
 | **AM-3** | ✅ **DONE 2026-08-13.** Camera-framing + dark-mode parity, both engines × all three heroes — and it found **two real defects that compiled clean** (§8.2) | **S** |
 | **AM-4** | ⚠ **BUILT + INERT 2026-08-13 (§8.3).** The fallback affordance: the schematic sketch gains *"use Apple Maps here"* when no archive resolves. It renders correctly and **cannot currently be reached in a shipped build** — the trigger is not what §2.2 assumed | **S** |
@@ -442,7 +442,7 @@ not a basemap."* That was the trigger AM-4 was designed against.
 **What the code does:** `BasemapStyle.tileUrl` returns nil — the only route to the schematic
 fallback — when `resolveBasemapSource` answers `.schematic`, and it answers that **only when no
 bundled demo archive exists**. Every map-bearing shell mirrors `tenshu_basemap.pmtiles` in through
-`ios-basemap/basemap.yml`, so `bundledDemoAvailable` is **always true** and the fallback is
+`ios/ios-basemap/basemap.yml`, so `bundledDemoAvailable` is **always true** and the fallback is
 unreachable. ⚠ A `regionBundlePath` whose file is missing does not help either: `BasemapStyle`'s own
 KDoc records that it falls *through* to the demo rather than blanking.
 
@@ -482,7 +482,7 @@ at another app to fix this one would cost them a 200 MB download and not work.
 §6.5 said the desktop answer is *pull the pixels, draw them ourselves*, and that is what shipped.
 No JAWT, no `CALayer` attach, no `MKMapView` in a Skia window — and, per **AM-5a**, no entitlement.
 
-**The shape, which is a copy of one this repo already runs.** `macos-helpers/src/main/swift/map-snapshot-helper.swift`
+**The shape, which is a copy of one this repo already runs.** `libs/macos-helpers/src/main/swift/map-snapshot-helper.swift`
 is a swiftc-built binary that reads one JSON request on stdin and writes one PNG on stdout, wired
 into the build exactly as its sibling `image-decode-helper` is, and found at runtime by the same
 `HelperBinary` (signed bundle copy first, extracted jar resource for dev runs). `MacMapSnapshotter`
@@ -577,7 +577,7 @@ tiles. That is the whole change; everything else follows from where it sits.
 **⭐ The bbox is read, not declared.** `basemapBoundsFromPmtilesHeader` parses the four signed int32s
 at bytes 102–117 of the PMTiles v3 header, so the demo extract states its own coverage and a re-cut
 extract cannot silently invalidate a constant. `DemoArchiveBoundsTest` (`jvmTest`) opens the **real**
-archive at `../ui-map/src/androidMain/assets/tenshu_basemap.pmtiles` — the single-source-of-truth
+archive at `ui/ui-map/src/androidMain/assets/tenshu_basemap.pmtiles` — the single-source-of-truth
 tree, per `:ui-map`'s own real-archive tests — and asserts both that a bbox exists (a missing one
 would make this whole phase inert) and that Ponte Vecchio resolves to `BundledDemo` while Belém
 resolves to `Schematic`. ⚠ That test is the phase's real gate: the rule is trivial, the *input* is
@@ -659,7 +659,7 @@ when the signature carries a provisioning profile from a team whose App ID enabl
 without one, **AMFI kills the process at launch**: a crash on start, not a degraded map.
 
 ⭐ **This repo has already paid that toll once**, which is why the risk is concrete rather than
-theoretical. `control-desktop/build.gradle.kts:407-413`: the keychain helper needs
+theoretical. `apps/control/control-desktop/build.gradle.kts:407-413`: the keychain helper needs
 `data-protection-keychain`, *"restricted, else AMFI kills it"* — so it could not be a plain `swiftc`
 binary. It is built by `xcodebuild` as a **separate signed .app carrying its own embedded profile**,
 embedded whole into Control.app and never re-signed (`--deep` would strip the entitlement), and on a

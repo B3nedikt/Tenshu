@@ -41,7 +41,7 @@ class Committed(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for app, (module, _name, _categories) in fdroid_listing.APPS.items():
                 shutil.copytree(os.path.join(ROOT, "store", app, "play"), os.path.join(tmp, "store", app, "play"))
-                os.makedirs(os.path.join(tmp, module, "src", "main"))
+                os.makedirs(os.path.join(tmp, fdroid_listing.fdroid_metadata.module_path(app), "src", "main"))
             quiet = io.StringIO()
             try:
                 fdroid_listing.ROOT = tmp
@@ -49,7 +49,7 @@ class Committed(unittest.TestCase):
                     self.assertEqual(fdroid_listing.check(), 1)
                     self.assertEqual(fdroid_listing.write(), 0)
                     self.assertEqual(fdroid_listing.check(), 0)
-                    stray = os.path.join(tmp, "home-android", "src", "main", "play", "listings", "fr-FR",
+                    stray = os.path.join(tmp, "apps", "home", "home-android", "src", "main", "play", "listings", "fr-FR",
                                          "title.txt")
                     os.makedirs(os.path.dirname(stray))
                     open(stray, "w").close()
@@ -70,12 +70,12 @@ class Committed(unittest.TestCase):
         self.assertEqual(len(fdroid_listing.APPS), 10)
         for app, (module, _name, _categories) in fdroid_listing.APPS.items():
             # `<subdir>/src/*/play` is the glob; the recipe's subdir is the module.
-            self.assertTrue(os.path.isdir(os.path.join(ROOT, module, "src", "main")), module)
+            self.assertTrue(os.path.isdir(os.path.join(ROOT, fdroid_listing.fdroid_metadata.module_path(app), "src", "main")), module)
             locales = fdroid_listing.locales(app)
             self.assertIn("en-US", locales)
             for locale in locales:
                 for name in ("title.txt", "short-description.txt", "full-description.txt"):
-                    path = os.path.join(ROOT, module, "src", "main", "play", "listings", locale, name)
+                    path = os.path.join(ROOT, fdroid_listing.fdroid_metadata.module_path(app), "src", "main", "play", "listings", locale, name)
                     self.assertIn(path, files)
 
     def test_no_listing_names_google_play_and_all_but_control_name_fdroid(self):

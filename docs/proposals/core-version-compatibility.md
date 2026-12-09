@@ -126,7 +126,7 @@ one beside it.
 
 ⚠ *Why force-stop did not help* is **inferred, not measured**: Timeline restarts itself by design
 (a `START_STICKY` capture service, a 15-minute WorkManager watchdog, a `MY_PACKAGE_REPLACED` +
-`BOOT_COMPLETED` receiver — `timeline-android/…/AndroidManifest.xml:93-98`), and Control rebinds
+`BOOT_COMPLETED` receiver — `apps/timeline/timeline-android/…/AndroidManifest.xml:93-98`), and Control rebinds
 each client's `ClientCallbackService` with `BIND_AUTO_CREATE` on binder death
 (`AndroidClientConnection.kt:56-65, 89-105`). But the storm's probe loop exists only once the UI
 graph resolves (`PhotosModules.kt:57-65`), so a pure background restart should not reach 19/s —
@@ -135,7 +135,7 @@ graph resolves (`PhotosModules.kt:57-65`), so a pure background restart should n
 ### 1.3 The realm fence fired over a composite nobody syncs (M + C)
 
 Simultaneously, Drive rendered `sync_banner_needs_update_text` — *"Update needed — your other
-devices are using a newer version of Tenshu…"* (`drive-shared-ui/…/strings.xml:262`) — and
+devices are using a newer version of Tenshu…"* (`apps/drive/drive-shared-ui/…/strings.xml:262`) — and
 `tenshu/sync/schema/fenceStatus` named **`tenshu/sync/service`**. Cause: the recovery-phrase fix bumped `SyncService`
 6 → 7 (`SyncService.kt`, `SyncServiceCommonModule.kt`) to add **one error composite**,
 `RecoveryPhraseUnreadableError`, with an empty step — *"nothing reshaped, nothing persisted"*. A
@@ -178,7 +178,7 @@ from the same place, which is why tightening or loosening one number cannot fix 
 ### 1.6 A build one service slot behind wiped the whole store — and the fence closed the way back (M + C)
 
 Setup: the maintainer's iPhone, Drive on route 1. ⚠⚠ **No App Group is granted on the free personal
-team** (`drive-ios/Drive.device.entitlements` omits it deliberately), so `sharedReplicaDirectory`
+team** (`ios/drive-ios/Drive.device.entitlements` omits it deliberately), so `sharedReplicaDirectory`
 falls back to the app's own sandbox and **each iOS app holds its own replica** — none of case F's
 preconditions were present. The store had been written by a master build (`8ab9d118`) carrying
 that bump, i.e. `tenshu/sync/service = 7`. Installed over it: a sorted-folder-paging branch build, which carries core
@@ -724,7 +724,7 @@ announce (`SchemaAnnouncer.kt:96`), so a storm is also a logcat flood.
   - **Client process start.** An app update restarts the app. Covers *"the user updated this app"*.
   - **The user's explicit "Check again"** on the surface (§6).
   - **A slow safety net** for a missed edge: `RejectionBackoff`'s shape
-    (`sync-service-proxy/…/RejectionBackoff.kt:34`, 2 s × 2ⁿ) with a cap in minutes, not seconds.
+    (`services/sync/sync-service-proxy/…/RejectionBackoff.kt:34`, 2 s × 2ⁿ) with a cap in minutes, not seconds.
     It already carries `reset()` for *"the situation may have changed"*; lifting it to
     `:core-common` is the one dependency move this needs.
   - ⚠ **Not** on *"an ordinary call was attempted"* — that is today's trigger and the storm's.
@@ -870,8 +870,8 @@ Play link for Control. Per platform:
 
 Two prerequisites, both outside UI code:
 
-- ⚠⚠ **No build is updatable yet.** `versionCode = 1` in both `control/build.gradle.kts:46` and
-  `drive-android/build.gradle.kts:46`, and iOS `CFBundleVersion` is a static `1`
+- ⚠⚠ **No build is updatable yet.** `versionCode = 1` in both `apps/control/control/build.gradle.kts:46` and
+  `apps/drive/drive-android/build.gradle.kts:46`, and iOS `CFBundleVersion` is a static `1`
   (`ios-drive-parity.md`): a store cannot deliver an update over the same code, and nothing can tell
   two installed builds apart. Every store route below is inert until versions move per build.
 - The **URL-opening seam now exists** — `LocalUriHandler` in `ControlBannerPosture.kt:63-68` for
@@ -980,6 +980,9 @@ Each phase ships alone. ⚠ **VC-0 and VC-7 are not model-dependent** and should
 - **D1 — The model.** O3 (classify steps, derive every gate) plus O6 (use-checked vocabulary for
   additions a client sends) — recommended — or O1 (declare lockstep), O2 (core floor only), O4 (three
   numbers), O5 (capability negotiation)?
+  ⚠ **Decided 2026-12-08, differently:** a declared `apiVersion` beside the data version, which
+  replaces VC-2. See [`core-schema-fence-relaxation.md`](core-schema-fence-relaxation.md) §3.7
+  for what that supersedes here and what stays (VC-0, and VC-4 onward).
 - **D2 — Defaults.** Unclassified steps keep today's per-gate behaviour (recommended, VC-1) or are
   treated conservatively as `Reshape`? And for `genericData`: bound the six slots so the
   reachability walk is exact (recommended, §4.2), or leave them unbounded and accept

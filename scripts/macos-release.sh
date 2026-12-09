@@ -178,7 +178,7 @@ fi
 # A fresh distributable for every app: the signing task edits the bundle in place, and a bundle
 # left by a development or MAS build must not be what gets notarized.
 for app in $APPS; do
-  rm -rf "$(app_field "$app" desktopModule | tr -d ':')/build/compose/binaries/main/app"
+  rm -rf "$(app_module_dir "$app" desktopModule)/build/compose/binaries/main/app"
 done
 say "building ${#gradle_tasks[@]} app(s)"
 ./gradlew "${gradle_tasks[@]}" \
@@ -321,7 +321,7 @@ notarize() {  # $1 label, $2 file to submit
   say "$label: notarized (submission $id)"
 }
 
-bundle_of() { echo "$REPO/$(app_field "$1" desktopModule | tr -d ':')/build/compose/binaries/main/app/$(app_field "$1" desktopBundle)"; }
+bundle_of() { echo "$REPO/$(app_module_dir "$1" desktopModule)/build/compose/binaries/main/app/$(app_field "$1" desktopBundle)"; }
 
 # Phase 1: check every bundle before anything is sent to Apple.
 VERSIONS=""

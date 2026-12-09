@@ -29,7 +29,7 @@ making decisions, **check the relevant doc first** — most questions are alread
   report; when you need the state of a track, the doc itself is the source of truth.
 
 Module-specific conventions live in `*-agent.md` files inside each module (e.g.
-`core/core-agent.md`, `ui-core/ui-agent.md`). Read those when working in the corresponding
+`platform/core/core-agent.md`, `ui/ui-core/ui-agent.md`). Read those when working in the corresponding
 module.
 
 ---
@@ -225,7 +225,7 @@ These have load-bearing reasons. If you intend to break one, flag it in the PR d
    JS; the UI is not.
 6. **`LazyComposite` is stateless; `SchemaRegistry` owns per-context caching.** New
    `LazyDataCreator` implementations MUST NOT cache materialised state on the instance.
-   Materialisation goes through `SchemaRegistry.getOrCreate(...)`. See `core/core-agent.md` §10.
+   Materialisation goes through `SchemaRegistry.getOrCreate(...)`. See `platform/core/core-agent.md` §10.
 7. **Tests over screenshots, screenshots over markdown for verification.** Don't claim a
    refactor works without running the affected tests. The `:core-test-utils` and per-module
    `*-test-utils` modules give you fixtures.
@@ -259,7 +259,7 @@ These have load-bearing reasons. If you intend to break one, flag it in the PR d
    no step wipes every store — `ServiceMigrationChainsReachTheirVersionTest` catches it.
    **Clients** still move across a bump in lockstep.
    ⚠ **A `TENSHU_STORAGE_FORMAT_VERSION` bump no longer implies a relay redeploy** (E2e): the
-   relay's 426 gate reads `RELAY_PROTOCOL_VERSION` (`core-common/.../RelayProtocol.kt`) — its
+   relay's 426 gate reads `RELAY_PROTOCOL_VERSION` (`platform/core-common/.../RelayProtocol.kt`) — its
    *own* wire contract — and never looks at the payload version, because it stores ciphertext
    (HR #1). Coordinate a redeploy only when you bump `RELAY_PROTOCOL_VERSION`: envelope
    reshape, route semantics, auth, or blob-ref format. That gate accepts a `[min, current]`
@@ -334,24 +334,22 @@ Drive/
     policy/
     tracks/
 
-  # Platform core (KMP)
-  core/, core-common/, core-client/, core-proxy/, core-paging/, core-aidl/, core-test-utils/
+  platform/  # KMP core: core, core-{common,client,proxy,paging,aidl,test-utils}
 
-  # Feature services — 21, each split [name] / -common / -client / -proxy / -test-utils.
+  # Feature services — 21, in services/<svc>/: [name]/-common/-client/-proxy/-test-utils.
   # Table: README.md#feature-services   Only four have a *-agent.md (docs/agent.md §1).
 
-  # Servers (JVM/Ktor)
-  sync-relay-server/, commerce-service/, mail-server/, hub/ # + deploy/ for their images & Terraform
+  servers/  # JVM/Ktor: sync-relay-server, commerce-service, mail-server, hub; deploy/ has images + Terraform
 
-  # Shared UI primitives (Compose Multiplatform)
-  ui-core/, ui-map/, basemap-core/, vector-tile/
+  libs/  # non-UI libraries (app-*, diagnostics, *-helpers, …)
+  ui/  # shared Compose UI: ui-core, ui-map, basemap-core, vector-tile, …
+  tooling/  # model-/tiles-signer, system-/viewmodel-test-utils
 
-  # Apps — ten. Each is [app]-shared-logic (Compose-free VM/repo, iOS-capable) + -shared-ui
-  # (Compose) + thin -android / -desktop shells; iOS = XcodeGen projects, each over its own tenshu-sdk-ios-<app>.
-  drive-*, maps-*, timeline-*, calendar-*, contacts-*, fit-*, photos-*, home-*, mia-*
-  control/, control-shared{,-logic,-proxy}/, control-desktop/     # Control predates the split
+  # Apps — ten, in apps/<app>/: [app]-shared-logic (Compose-free VM/repo, iOS-capable) + -shared-ui
+  # (Compose) + thin -android / -desktop shells; iOS = ios/<app>-ios/ XcodeGen projects, each
+  # over its own ios/tenshu-sdk-ios-<app>. Control predates the split: control/, control-shared{,-logic,-proxy}/.
 
-  # Web — TypeScript + React over the KMP→JS SDK (House Rule 5), NOT Compose Web
+  # Web — TS + React over the KMP→JS SDK (House Rule 5), NOT Compose Web
   web/apex/, web/drive/, tenshu-sdk-js/
 ```
 

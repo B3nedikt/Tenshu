@@ -23,34 +23,34 @@ is a public promise.
 
 > When you subscribe to a calendar, your device downloads it directly from its publisher, and the publisher sees your IP address.
 - source: docs/sync/threat-model.md — the calendar-subscription egress: the fetch is direct, so the publisher sees the IP
-- source: calendar-ios/Sources/CalendarsScreen.swift — the Subscribe sheet says so before the user subscribes
+- source: ios/calendar-ios/Sources/CalendarsScreen.swift — the Subscribe sheet says so before the user subscribes
 
 > Each of your devices downloads it for itself.
 - source: docs/sync/threat-model.md — "The subscription row syncs; the fetch does not": one IP per device
 
 > Calendar does not read the other calendars on your device.
-- source: calendar-ios/project.yml — no EventKit, no calendar usage description
+- source: ios/calendar-ios/project.yml — no EventKit, no calendar usage description
 - source: store/calendar/privacy-label.md — "Calendar does not read the system calendar (no EventKit)"
-- source: calendar-android/src/main/AndroidManifest.xml — Android: no READ_CALENDAR / WRITE_CALENDAR, no calendar provider
+- source: apps/calendar/calendar-android/src/main/AndroidManifest.xml — Android: no READ_CALENDAR / WRITE_CALENDAR, no calendar provider
 
 > Without a storage plan, your events stay on this device.
 - source: docs/adr/0019-storage-capacity-gating.md — no subscription ⇒ zero relay traffic
 
 ## Feature claims (reviewed by hand, not by the checker)
 
-Checked against the iOS code on 2026-10-17 (`calendar-ios/Sources` and the shared modules). Paths are
-under the repo root; a bare file name is in `calendar-ios/Sources/`.
+Checked against the iOS code on 2026-10-17 (`ios/calendar-ios/Sources` and the shared modules). Paths are
+under the repo root; a bare file name is in `ios/calendar-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | `calendar-ios/Sources/CalendarIosApp.swift` (the Set Up Tenshu Control gate) |
+| Needs Tenshu Control on the same device | `ios/calendar-ios/Sources/CalendarIosApp.swift` (the Set Up Tenshu Control gate) |
 | Month and agenda | `CalendarMonthScreen.swift`, `CalendarAgendaView.swift` |
 | Add, change, delete; all-day, location, notes, repeat; one or all occurrences | `EventEditorScreen.swift` |
-| Reminders when closed; hide title on lock screen | `app-notify/src/iosMain/.../IosNotificationPresenter.kt` (scheduled local notifications); `CalendarsScreen.swift` (Hide details on the lock screen); `RemindersPermissionSection.swift` |
+| Reminders when closed; hide title on lock screen | `libs/app-notify/src/iosMain/.../IosNotificationPresenter.kt` (scheduled local notifications); `CalendarsScreen.swift` (Hide details on the lock screen); `RemindersPermissionSection.swift` |
 | Several calendars, colours, show/hide per device | `CalendarsScreen.swift` |
-| Subscribe by web address; updates on its own; pause | `CalendarsScreen.swift` (Subscribe, Pause/Resume, Refresh now); `calendar-service-proxy/.../SubscriptionRefreshSchedule.kt`. ⚠ The iOS scheduler runs in-process, so the listing says "updates on its own", not a cadence |
+| Subscribe by web address; updates on its own; pause | `CalendarsScreen.swift` (Subscribe, Pause/Resume, Refresh now); `services/calendar/calendar-service-proxy/.../SubscriptionRefreshSchedule.kt`. ⚠ The iOS scheduler runs in-process, so the listing says "updates on its own", not a cadence |
 | .ics import and export | `CalendarInteropSheet.swift` |
-| iOS 16, iPhone and iPad | `calendar-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
+| iOS 16, iPhone and iPad | `ios/calendar-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
 
 **Left out on purpose — the iOS app does not do it today:** week and day views (deliberately not built on iOS — `CalendarIosApp.swift`); a task / to-do list (reminders
 are event alerts); reading or writing the system calendar (no EventKit); Snooze/Dismiss actions on a reminder;
@@ -84,7 +84,7 @@ Whether the German says the same thing is review's job. The wording follows the 
 > Wenn du einen Kalender abonnierst, lädt dein Gerät ihn direkt von seinem Herausgeber, und der Herausgeber sieht deine IP-Adresse.
 - translates: "When you subscribe to a calendar, your device downloads it directly from its publisher, and the publisher sees your IP address."
 - source: docs/sync/threat-model.md — the calendar-subscription egress: the fetch is direct, so the publisher sees the IP
-- source: calendar-ios/Sources/CalendarsScreen.swift — the Subscribe sheet says so before the user subscribes
+- source: ios/calendar-ios/Sources/CalendarsScreen.swift — the Subscribe sheet says so before the user subscribes
 
 > Jedes deiner Geräte lädt ihn selbst.
 - translates: "Each of your devices downloads it for itself."
@@ -92,9 +92,9 @@ Whether the German says the same thing is review's job. The wording follows the 
 
 > Calendar liest die anderen Kalender auf deinem Gerät nicht.
 - translates: "Calendar does not read the other calendars on your device."
-- source: calendar-ios/project.yml — no EventKit, no calendar usage description
+- source: ios/calendar-ios/project.yml — no EventKit, no calendar usage description
 - source: store/calendar/privacy-label.md — "Calendar does not read the system calendar (no EventKit)"
-- source: calendar-android/src/main/AndroidManifest.xml — Android: no READ_CALENDAR / WRITE_CALENDAR, no calendar provider
+- source: apps/calendar/calendar-android/src/main/AndroidManifest.xml — Android: no READ_CALENDAR / WRITE_CALENDAR, no calendar provider
 
 > Ohne Speicherplan bleiben deine Termine auf diesem Gerät.
 - translates: "Without a storage plan, your events stay on this device."

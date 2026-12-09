@@ -206,6 +206,25 @@ def scan(dest, paths, rules):
     return fatal, review
 
 
+def unmatched_path_rules(paths, rules):
+    """Every path rule that names no exported file, as fatal findings.
+
+    ⚠⚠ A path rule that stops matching fails silently and in either direction: a moved file loses
+    its `rewrite_refs.skip` (the export starts rewriting third-party text) or its `coarsen_coords`
+    (coordinates go out at full precision). Moving a folder is enough, so an unmatched rule is a
+    refusal, never a note. `forbidden_paths`/`allowed_paths` are exempt: matching nothing is their
+    normal state."""
+    globs = [("rewrite_refs.skip", g) for g in rules.get("rewrite_refs", {}).get("skip", [])]
+    for key in ("replace", "coarsen_coords"):
+        globs += [(f"{key}[{i}].paths", g) for i, r in enumerate(rules.get(key, [])) for g in r.get("paths", [])]
+    globs += [(f"review[{i}].allow", g) for i, r in enumerate(rules.get("review", [])) for g in r.get("allow", [])]
+    found = [f"{key}: {g!r} matches no exported file (moved or deleted? fix the rule)"
+             for key, g in globs if not any(fnmatch.fnmatchcase(p, g) for p in paths)]
+    found += [f"gitleaks_allow_paths: {rx!r} matches no exported file (moved or deleted? fix the rule)"
+              for rx in rules.get("gitleaks_allow_paths", []) if not any(re.search(rx, p) for p in paths)]
+    return found
+
+
 def re2_literal(text):
     """`text` as a Go (RE2) regex matching exactly it. Python's re.escape also escapes spaces,
     which RE2 rejects."""
@@ -520,6 +539,7 @@ def main(argv=None):
         os.mkdir(dest)
         paths = build(ref_sha, dest, rules)
         fatal, review = scan(dest, paths, rules)
+        fatal += unmatched_path_rules(paths, rules)
         if not a.no_gitleaks:
             fatal += gitleaks(dest, rules, scratch)
         missing = [p for p in rules.get("require_files", []) if not os.path.exists(os.path.join(dest, p))]

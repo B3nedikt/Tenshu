@@ -3,7 +3,7 @@
 ⚖️ **For counsel review before it is entered.** App Store Connect → App Privacy has no public API
 (`store-presence-and-support-pages.md` §2.3), so these answers are typed into the console by hand;
 this file is the reviewed source for that, and it sits beside
-`photos-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
+`ios/photos-ios/Resources/PrivacyInfo.xcprivacy` so a change to one shows up in review next to the other.
 The two must agree (`docs/how-to/ios-testflight.md` §4).
 
 Derived from the code on 2026-10-17; re-checked against the shipping build settings and the privacy
@@ -25,10 +25,10 @@ crash-reporting dependency in `photos-ios` or `tenshu-sdk-ios-photos`.
 
 | Apple data type | Answer | Source |
 |---|---|---|
-| User Content → Photos or Videos | not collected: Photos shows what Drive's backup put in the realm, which leaves a device only encrypted. Photos itself reads no photo library (no PhotoKit; no `NSPhotoLibraryUsageDescription`) | `photos-ios/project.yml`; House Rule 1 |
-| Search History | not collected: search matches file names, and tags another device wrote and sync delivered, in the local replica; the query never leaves the device | `photos-ios/Sources/SearchScreen.swift`; `PhotoSearchViewModel.kt` |
-| Sensitive Info / Other User Content (on-device labels, embeddings, faces) | not collected: on-device AI is on in the shipping build since 2026-11-27 (`TENSHU_PHOTOS_ON_DEVICE_AI = YES`), on iOS 26 or later with enough memory, and only after the user downloads the model and switches the feature on in Photos' Settings → Models. Search by description, pets and faces are indexed on the device (Core ML, Apple Vision for faces); the vectors and face templates stay in Photos' own container on that device, and nothing about them leaves it. Face grouping is on since 2026-11-29 (`TENSHU_PHOTOS_FACES = YES`), off until the user turns it on. ⚠ A **name** the user gives a person is realm data (threat model A40): it syncs end-to-end encrypted like an album name, so under the E2EE reading above it is not collected either | `photos-ios/project.yml`; `inference-service.md`; `ios-on-device-inference.md` |
-| Diagnostics | not collected: `:diagnostics` is device-local | `diagnostics/.../LogItem.kt` |
+| User Content → Photos or Videos | not collected: Photos shows what Drive's backup put in the realm, which leaves a device only encrypted. Photos itself reads no photo library (no PhotoKit; no `NSPhotoLibraryUsageDescription`) | `ios/photos-ios/project.yml`; House Rule 1 |
+| Search History | not collected: search matches file names, and tags another device wrote and sync delivered, in the local replica; the query never leaves the device | `ios/photos-ios/Sources/SearchScreen.swift`; `PhotoSearchViewModel.kt` |
+| Sensitive Info / Other User Content (on-device labels, embeddings, faces) | not collected: on-device AI is on in the shipping build since 2026-11-27 (`TENSHU_PHOTOS_ON_DEVICE_AI = YES`), on iOS 26 or later with enough memory, and only after the user downloads the model and switches the feature on in Photos' Settings → Models. Search by description, pets and faces are indexed on the device (Core ML, Apple Vision for faces); the vectors and face templates stay in Photos' own container on that device, and nothing about them leaves it. Face grouping is on since 2026-11-29 (`TENSHU_PHOTOS_FACES = YES`), off until the user turns it on. ⚠ A **name** the user gives a person is realm data (threat model A40): it syncs end-to-end encrypted like an album name, so under the E2EE reading above it is not collected either | `ios/photos-ios/project.yml`; `inference-service.md`; `ios-on-device-inference.md` |
+| Diagnostics | not collected: `:diagnostics` is device-local | `libs/diagnostics/.../LogItem.kt` |
 | Everything else | not collected | `scripts/ios-archive.sh` `allowed_sensitive_for` (AVFoundation only) |
 
 The shipping build downloads a model only when the user asks for one under Settings → Models (on

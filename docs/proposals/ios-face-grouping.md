@@ -1,6 +1,6 @@
 # Face grouping on iOS — People in Photos (PIO-8, IN-6 F5)
 
-**⭐ Flipped 2026-11-29: `TENSHU_PHOTOS_FACES` is `YES`** in `photos-ios/project.yml`
+**⭐ Flipped 2026-11-29: `TENSHU_PHOTOS_FACES` is `YES`** in `ios/photos-ios/project.yml`
 (`PhotosBuildFlagsDeclaredTest.facesAreDeclaredAndOn`), after the F8 device pass on the iPhone 17e
 ([§17.7](#177-f8-as-run-2026-11-28--29)), with waivers recorded there. The status below is the
 pre-flip history.
@@ -78,9 +78,9 @@ Read with:
   and two artifacts with the roles `faceDetector` and `faceEmbedder`
   (`deploy/models/models.json:19-30`) [C].
 - `FaceModel.RUNTIME = "onnx+mediapipe"`, with the rule *"a platform contributes this only when it
-  can execute BOTH"* (`inference-service-proxy/.../onnx/FaceModel.kt:42-47`) [C].
+  can execute BOTH"* (`services/inference/inference-service-proxy/.../onnx/FaceModel.kt:42-47`) [C].
 - Android contributes `SUPPORTED_RUNTIMES + FaceModel.RUNTIME`
-  (`control-shared-proxy/src/androidMain/.../PlatformProxyModule.kt:656`) [C]. Desktop contributes
+  (`apps/control/control-shared-proxy/src/androidMain/.../PlatformProxyModule.kt:656`) [C]. Desktop contributes
   `SUPPORTED_RUNTIMES` alone, so desktop is offered no face entry [D: `ios-on-device-inference.md` §12.3].
 - The pinned pair is `FaceModel.PinnedAuraFace`: ArcFace 112×112 template, SigLIP's normalisation
   profile, 512 dimensions, and the norm gate `minFaceNorm = null` (off)
@@ -90,7 +90,7 @@ Read with:
 
 ### 1.2 The pipeline
 
-`MediaPipeFaceBackend` lives in `inference-service-proxy/src/androidMain/.../onnx/MediaPipeFaceBackend.kt` [C]:
+`MediaPipeFaceBackend` lives in `services/inference/inference-service-proxy/src/androidMain/.../onnx/MediaPipeFaceBackend.kt` [C]:
 
 - **Decode.** Bounded and EXIF-upright, at most 2048 px on the long edge (`:426-450`, `MAX_DECODE_EDGE`
   `:514`). An `orientation` argument overrides EXIF, because a preview has none (`:115-119`) [C].
@@ -128,7 +128,7 @@ Read with:
 - **Where.** In the proxy, at read time: `faceGroups` clusters on each call. It is wired once in the
   common graph,
   `single { FaceGroupingComponents(store = get(), clustering = FaceClustering.Measured, livePaths = get()) }`
-  (`control-shared-proxy/src/commonMain/.../ProxyModule.kt:304`) [C]. So on iOS it is already in
+  (`apps/control/control-shared-proxy/src/commonMain/.../ProxyModule.kt:304`) [C]. So on iOS it is already in
   Photos' graph.
 - **What crosses IPC.** Paths, an ephemeral group id, boxes and face counts. **Never a vector**
   (threat model A40) [D].
@@ -151,7 +151,7 @@ template, cluster and box is device-local [C for the label write; D for the cons
 ### 1.5 How consent gates it
 
 - `FACE_CLUSTERING` carries `offerableInOnboarding = false`
-  (`inference-service/.../InferenceCapability.kt:57`) [C]. It is a Settings-only switch, off by
+  (`services/inference/inference-service/.../InferenceCapability.kt:57`) [C]. It is a Settings-only switch, off by
   default, and needs realm ∧ device (IN-D3) [D].
 - **The index pass** re-reads face consent **per file**. An explicit withdrawal clears the store,
   while an absent row skips the file and deletes nothing (`MediaIndexer.kt:507-524`) [C]. The pass
@@ -163,22 +163,22 @@ template, cluster and box is device-local [C for the label write; D for the cons
   4. then templates from another model are cleared, never served (`:116-121`) [C].
 - `nameFaceGroup` refuses without consent (`NameFaceGroupImplementation.kt:66`) [C].
 - In Control's Models list, `OfferedConsents` includes `FACE_CLUSTERING`
-  (`control-shared-logic/.../ModelsRepository.kt:287-288`). It is shown only where
+  (`apps/control/control-shared-logic/.../ModelsRepository.kt:287-288`). It is shown only where
   `faceClusteringRunsHere`, a **build fact**: Android true, desktop false
-  (`control-shared/.../ModelsScreen.kt:435-447`, `BuildFeatures.android.kt:14`,
+  (`apps/control/control-shared/.../ModelsScreen.kt:435-447`, `BuildFeatures.android.kt:14`,
   `BuildFeatures.desktop.kt:9`) [C].
 
 ### 1.6 How the People UI reads it
 
 - The Compose-free `:photos-shared-logic` joins `faceGroups` with face-capability labels in
   `peopleFrom`. A named person is keyed by **the name**, never by a cluster
-  (`photos-shared-logic/.../model/People.kt:60-100`) [C].
+  (`apps/photos/photos-shared-logic/.../model/People.kt:60-100`) [C].
 - Naming runs through `CollectionsViewModel.nameGroup` → `repository.nameFaceGroup`, chunked by
   budget (`CollectionsViewModel.kt:1123-1150`, `TenshuPhotosRepository.kt:1479-1495`) [C].
 - The cover crop is `FaceCover(path, region)`, the largest face (`model/FaceGroup.kt:49-56`) [C].
 - `CollectionsLayout.of(state, groupingRunsHere)` decides whether People may explain an empty state
   (`CollectionsLayout.kt:133-149`) [C]. On Android `faceGroupingRunsHere = true`
-  (`photos-shared-ui/src/androidMain/.../BuildFeatures.android.kt:3`) [C].
+  (`apps/photos/photos-shared-ui/src/androidMain/.../BuildFeatures.android.kt:3`) [C].
 
 ---
 
@@ -189,15 +189,15 @@ template, cluster and box is device-local [C for the label write; D for the cons
 | Piece | On iOS today | Evidence |
 |---|---|---|
 | `clusterFaces`, `FaceClustering.Measured`, `alignFace`, `FaceCrop` | `commonMain`, compiled into the umbrella | [C] files above |
-| The template store | **Photos' own**, in its private, backup-excluded container, behind the custody wrapper; every other route-1 graph binds `UnownedFaceTemplateStore` | `control-shared-proxy/src/iosMain/.../OwnedInferenceStores.kt:78-80,169-172`; `PlatformProxyModule.kt` iosMain `:588` [C] |
+| The template store | **Photos' own**, in its private, backup-excluded container, behind the custody wrapper; every other route-1 graph binds `UnownedFaceTemplateStore` | `apps/control/control-shared-proxy/src/iosMain/.../OwnedInferenceStores.kt:78-80,169-172`; `PlatformProxyModule.kt` iosMain `:588` [C] |
 | Realm-stamp clears of templates (owner id), deprovision clear, erase-at-rest | built with PIO-7 PR-3 | `OwnedInferenceStores.kt:90-92,357` [C] |
 | The index pass's face half | wired from the common `ProxyModule`, so Photos' foreground pass already carries it; it finds no backend | `ProxyModule.kt:399-408`; `MediaIndexer.kt:422` [C] |
 | `faceGroups` behind the same store gate as `photosLike` | wired | `PlatformProxyModule.kt` iosMain `:1132-1138` [C] |
 | `nameFaceGroup` → synced `MediaLabel` | shared op | [C] |
 | People model, naming VM, layout rules | `:photos-shared-logic` (iOS-capable) | [C] §1.6 |
-| People cards from names synced off another device | shown on iOS today, cover centred, no crop | `photos-ios/Sources/CollectionsScreen.swift:454-460`; `photos-ios.md` §8 [C] |
+| People cards from names synced off another device | shown on iOS today, cover centred, no crop | `ios/photos-ios/Sources/CollectionsScreen.swift:454-460`; `photos-ios.md` §8 [C] |
 | Catalog role for an embedder-only platform | `FACE_EMBEDDER` is its own role, and the KDoc anticipates Apple: *"on Apple the detector comes free from Vision and only FACE_EMBEDDER is ours"* | `catalog/ModelCatalogData.kt:36-52` [C] |
-| Core ML session, compile cache, `.cpuAndNeuralEngine`, image decoder, the readiness/preflight machinery, the download journal | built for SigLIP | `inference-service-proxy/src/iosMain/.../coreml/*` [C]; `ios-on-device-inference.md` §9–§14 [D] |
+| Core ML session, compile cache, `.cpuAndNeuralEngine`, image decoder, the readiness/preflight machinery, the download journal | built for SigLIP | `services/inference/inference-service-proxy/src/iosMain/.../coreml/*` [C]; `ios-on-device-inference.md` §9–§14 [D] |
 
 ### 2.2 What is missing
 
@@ -232,7 +232,7 @@ template, cluster and box is device-local [C for the label write; D for the cons
    on iOS, and a precondition for PIO-8"* [D]. ⚠⚠ **This is a hard dependency, not a nicety.** Templates
    are path-keyed, so after a same-owner reset a path can name someone else's photo.
    ⭐ **Nothing has to be built in the store for this.** The SQLite shared store already keeps and
-   reads `meta.epoch` (`core-common/.../SharedReplicaStore.kt:28,59`, `ReplicaSchema.kt:56`) [C]. The
+   reads `meta.epoch` (`platform/core-common/.../SharedReplicaStore.kt:28,59`, `ReplicaSchema.kt:56`) [C]. The
    owed work is to **plumb the existing `meta.epoch` into `currentRealm`** in `OwnedInferenceStores`,
    so that `storeEpoch` stops being `null`.
 9. **An A40 amendment for route 1.** A40 says *"no vector crosses IPC, so an app process renders
@@ -319,7 +319,7 @@ The reasoning, against §7a's three grounds for MediaPipe everywhere:
    F2d is not scheduled [D: `tech-debt.md` "People on desktop"].
    ⚠ *Re-checked 2026-11-18:* true for Windows and Linux only. On macOS, route (b) itself carries
    over: macOS has the same Vision API, this doc's measurements already ran on the Mac, and the JVM
-   reaches Vision through FFM (`macos-helpers/.../ffi/Vision.kt`). `tech-debt.md` *"People on
+   reaches Vision through FFM (`libs/macos-helpers/.../ffi/Vision.kt`). `tech-debt.md` *"People on
    desktop"* has the Mac slice.
 2. *"iOS needs an inference runtime for the embedder regardless; once there, MediaPipe is 2.7 MB on
    top."* ⚠⚠ **This ground was written before D1 (2026-10-04) and no longer holds.** The runtime iOS
@@ -1355,7 +1355,7 @@ survive as they were.
 
 ## 15. ⭐ As built: F5, the binding, the flag and A40 (2026-11-10)
 
-**Bound, and off.** Both flags are `NO` in `photos-ios/project.yml`; no shipped build binds anything new.
+**Bound, and off.** Both flags are `NO` in `ios/photos-ios/project.yml`; no shipped build binds anything new.
 No stored or wire shape changed (the face fingerprint is device-local JSON beside SigLIP's), so no HR 9
 bump; `SchemaShapeBaselineEnforcementTest` is green with no regeneration.
 
@@ -1363,7 +1363,7 @@ bump; `SchemaShapeBaselineEnforcementTest` is green with no regeneration.
 
 | Piece | Where |
 |---|---|
-| The flag (FD10): `TENSHU_PHOTOS_FACES` → Info.plist `TenshuPhotosFaces`, only the exact `YES` | `photos-ios/project.yml`; `PhotosLocalRuntime.FACES_INFO_KEY`, `facesBuildFlag`; `OnDeviceAiInputs.facesBuildFlag` (default off) |
+| The flag (FD10): `TENSHU_PHOTOS_FACES` → Info.plist `TenshuPhotosFaces`, only the exact `YES` | `ios/photos-ios/project.yml`; `PhotosLocalRuntime.FACES_INFO_KEY`, `facesBuildFlag`; `OnDeviceAiInputs.facesBuildFlag` (default off) |
 | The decision: face flag **and** the AI flag **and** both static gates, once at assembly | `PhotosOnDeviceAi.facesAdmitted`; `PhotosLocalRuntime.assemble` (`Assembly.faces`); `photosOnDeviceAiModule(root, faces)` — the module itself is only included for an admitted phone |
 | The binding: `inferenceBackends = [CoreMlInferenceBackend, VisionCoreMlFaceBackend]`; `supportedModelRuntimes = {coreml, coreml+vision}` | `PhotosOnDeviceAi.kt` |
 | The face readiness, `named(FACE_READINESS)`, `ReadinessSlot.FACES` | `coreMlFaceReadiness(…)` (iosMain): facts `coreMlFaceModelFacts`, key `iosFacePreflightKey`, `storesUsable` = realm custody ∧ face custody |
@@ -1437,7 +1437,7 @@ nothing; teardown retires the face readiness. `FaceTemplateCustodyTest` (commonT
 
 ## 16. ⭐ As built: F6, the face model's prepare, probe and Models row, and the face switch (2026-11-10)
 
-**Built, and off.** Both flags stay `NO` in `photos-ios/project.yml`; nothing new is reached by a shipped
+**Built, and off.** Both flags stay `NO` in `ios/photos-ios/project.yml`; nothing new is reached by a shipped
 build. No stored or wire shape changed (the face preparer's markers are the compiled cache's own, the
 verdict is the face slot's device-local file), so no HR 9 bump. ✅ The face entry is in the live catalog
 (published 2026-11-10, §12.5), so a build with both flags forced on offers its download; shipped builds
@@ -1455,7 +1455,7 @@ graph runs with none (`noCatalogThen`), so nothing in them changed with the publ
 | The Models list: a `JoinedModelSource` over the face slot (its readiness, preparer, probe; the catalog entry by id **and** runtime `coreml+vision`), beside SigLIP's, under one `CombinedModelSource` | `PhotosOnDeviceAi.faceSource`; `CombinedModelSource` (`:control-shared-proxy` commonMain) |
 | The switch's withdrawal, wired: a no that lands lets the embedder go and calls `faceGroups`, whose withdrawal-first deletion runs now rather than at the next People or pass | `JoinedModelSource.facesWithdrawn` ← `OnDeviceModelsRepository.withdrawn` |
 | The copy (below), one feature row per switch, a question on a device's switch, per-model removal and *unsuitable* sentences, and *Index now* only where a switch that is on has its **own** model usable | `PhotosModelsCopy`, `photosModelsScreen` (`features`), `photosFeatureScreen` (`Device.question`); `ModelsUiState.serves` |
-| SwiftUI: a row per feature; a device's question presented from the state, the switch unmoved until *Turn off* | `photos-ios/Sources/ModelsScreen.swift` |
+| SwiftUI: a row per feature; a device's question presented from the state, the switch unmoved until *Turn off* | `ios/photos-ios/Sources/ModelsScreen.swift` |
 | The fixture's two face states, `facesAbsent` and `facesOn` | `PhotosModelsFixture` |
 
 **The copy.** ⚠⚠ Android's words wherever Android has them (`:control-shared`'s `consentHeadline`,
@@ -1591,7 +1591,7 @@ switch never written asks nothing, writes nothing on open, turns on realm first.
 
 ## 17. ⭐ As built: F7, People in SwiftUI (2026-11-10)
 
-**Built, and off.** Both flags stay `NO` in `photos-ios/project.yml`; a shipped build binds no face
+**Built, and off.** Both flags stay `NO` in `ios/photos-ios/project.yml`; a shipped build binds no face
 backend, so `groupingRunsHere` answers `false` exactly where the Swift literal did, and People draws
 what it drew before F7: cards only for names synced from another device, round and centred as before,
 no line, and a person's page the plain grid — ⚠⚠ no header, no naming (it could never save: the face

@@ -50,8 +50,8 @@ role_env() { case "$1" in apex) echo /opt/tenshu/apex.env;; *) echo /opt/tenshu/
 role_mount() { case "$1" in relay) echo /mnt/relay_data;; commerce) echo /mnt/commerce_data;; apex) echo "";; esac; }
 role_compose() {
   case "$1" in
-    relay)    echo "-p sync-relay-server -f sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env" ;;
-    commerce) echo "-p commerce-service -f commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env" ;;
+    relay)    echo "-p sync-relay-server -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env" ;;
+    commerce) echo "-p commerce-service -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env" ;;
     apex)     echo "-p apex -f web/apex/docker-compose.yml --env-file /opt/tenshu/apex.env" ;;
   esac
 }

@@ -1,6 +1,6 @@
 # Regenerating the iOS Xcode projects
 
-`control-ios/ControlIos.xcodeproj` and `drive-ios/DriveIos.xcodeproj` are **generated** from
+`ios/control-ios/ControlIos.xcodeproj` and `ios/drive-ios/DriveIos.xcodeproj` are **generated** from
 each app's tracked `project.yml` with [XcodeGen](https://github.com/yonatankoren/xcodegen) and
 are **gitignored** — they are never committed. Only `project.yml` and the `Sources/` tree are
 source of truth.
@@ -30,7 +30,7 @@ brew install xcodegen          # once
 ./gradlew generateDriveIosProject      # just Drive
 ```
 
-(or `cd control-ios && xcodegen generate` directly).
+(or `cd ios/control-ios && xcodegen generate` directly).
 
 ## Automatic regeneration (git hooks)
 

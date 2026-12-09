@@ -105,7 +105,7 @@ role-aware scanner on the existing device picks the branch from the QR's role to
 The join flow's relay mailboxes are **keyed by `ownerId`**: Device B posts its `PairingRequest` into
 `ownerId`'s mailbox (`POST /sync/pairing/request`), and Device A polls its own `ownerId` mailbox
 (`GET /sync/pairing/requests`) — see
-[`SyncRouting.kt:337`](../../sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/routing/SyncRouting.kt#L337).
+[`SyncRouting.kt:337`](../../servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/routing/SyncRouting.kt#L337).
 
 In the offer flow the new device **has no `ownerId`**, so it can neither post into nor poll an
 `ownerId`-keyed mailbox. The offer flow therefore needs a **rendezvous keyed by the pairing-secret
@@ -213,7 +213,7 @@ GET  /sync/pairing/offer-response?hash=<pairingSecretHash>
 ⚠ **Superseded by the length-prefixed signed messages (`admission-revocation-names-the-capability.md` §7d, 2026-10-28).** The `hostSignature` is no longer a bare concatenation. It
 covers `LP("tenshu-offer-response-v1") ‖ LP(status) ‖ LP(pairingSecretHash) ‖ LP(publicKeyA) ‖
 LP(payload, empty when absent)` with `LP(x) = u32be(|x|) ‖ x` (`offerResponseMessage`,
-`sync-service-common/.../SignedMessageEncoding.kt`). The approved response's delegation is the
+`services/sync/sync-service-common/.../SignedMessageEncoding.kt`). The approved response's delegation is the
 tagged `pairingDelegationMessage` too. The block above is the original design.
 
 The `ownerId` in the POST body is used only to select the realm's `KnownDevicesStore` for signature
@@ -314,7 +314,7 @@ New client ops on the existing device, parallel to the join-flow host approval p
 
 **Role-aware scanner (the integration point).** The existing device already has a camera scanner
 in the pairing wizard's *Scan* tab
-([`PairingWizardScreen.kt`](../../control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardScreen.kt)).
+([`PairingWizardScreen.kt`](../../apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardScreen.kt)).
 Today it always means "I am a new device joining." The offer flow makes the scanner branch on the
 QR's role host:
 
@@ -325,7 +325,7 @@ QR's role host:
 
 This keeps one scanner and one mental model ("point the camera at the other device's code"); the
 role host disambiguates intent. iOS mirrors this in
-[`PairingView.swift`](../../control-ios/Sources/PairingView.swift).
+[`PairingView.swift`](../../ios/control-ios/Sources/PairingView.swift).
 
 ### 5.3 UI parity outcomes
 
@@ -429,28 +429,28 @@ Canonical handoff. If anything here contradicts §1–§7, §1–§7 wins.
 
 | Path | Contents |
 |------|----------|
-| `core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingUri.kt` | Generate/parse `tenshu://join?o=&d=&k=&s=` and `tenshu://offer?k=&s=&n=` + role-host dispatch. Rejects the retired `tenshu://pair?…` host with the "regenerate" error (§3.2), unknown hosts with "update your app". Shares base32 helpers with the existing URI code. |
-| `sync-service/src/commonMain/kotlin/org/tenshu/sync/OfferPairing.kt` | Offerer op: ephemeral keys + secret + QR + start poll. |
-| `sync-service/src/commonMain/kotlin/org/tenshu/sync/RespondToPairingOffer.kt` | Responder op: parse scanned offer URI, derive shared secret + SAS. |
-| `sync-service/src/commonMain/kotlin/org/tenshu/sync/ApprovePairingOffer.kt` / `DenyPairingOffer.kt` | Responder approve/deny → signed offer-response POST. |
-| `sync-service/src/commonMain/kotlin/org/tenshu/sync/PairingOfferResponse.kt` | Composite schema for the offer-response body (`status`, `publicKeyA`, `payload?`, `hostSignature`). Mirror DTO in `:sync-service-common`. |
-| `sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/PairingOfferStore.kt` | Secret-keyed store; TTL eviction (sibling to the mailbox / `ConsumedPairingSecretsStore`). |
+| `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/util/PairingUri.kt` | Generate/parse `tenshu://join?o=&d=&k=&s=` and `tenshu://offer?k=&s=&n=` + role-host dispatch. Rejects the retired `tenshu://pair?…` host with the "regenerate" error (§3.2), unknown hosts with "update your app". Shares base32 helpers with the existing URI code. |
+| `services/sync/sync-service/src/commonMain/kotlin/org/tenshu/sync/OfferPairing.kt` | Offerer op: ephemeral keys + secret + QR + start poll. |
+| `services/sync/sync-service/src/commonMain/kotlin/org/tenshu/sync/RespondToPairingOffer.kt` | Responder op: parse scanned offer URI, derive shared secret + SAS. |
+| `services/sync/sync-service/src/commonMain/kotlin/org/tenshu/sync/ApprovePairingOffer.kt` / `DenyPairingOffer.kt` | Responder approve/deny → signed offer-response POST. |
+| `services/sync/sync-service/src/commonMain/kotlin/org/tenshu/sync/PairingOfferResponse.kt` | Composite schema for the offer-response body (`status`, `publicKeyA`, `payload?`, `hostSignature`). Mirror DTO in `:sync-service-common`. |
+| `servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/PairingOfferStore.kt` | Secret-keyed store; TTL eviction (sibling to the mailbox / `ConsumedPairingSecretsStore`). |
 
 ### Modified files (indicative)
 
 | Path | Change |
 |------|--------|
-| [`sync-relay-server/.../routing/SyncRouting.kt`](../../sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/routing/SyncRouting.kt) (`route("/pairing")`, ~L337) | Add `POST /sync/pairing/offer-response` (verify sig, reject consumed → 409, store) + `GET /sync/pairing/offer-response?hash=`. |
-| `sync-relay-server/.../auth/MasterDelegationVerifier.kt` | Extend canonical-message construction to cover the offer-response bytes (`status \|\| hash \|\| PubA \|\| payload`). |
-| `sync-service-proxy/.../SyncManagerImpl.kt` | **P1 flag day:** `getPairingString()` (~L447) emits canonical `tenshu://join?o=&d=&k=&s=` instead of the legacy `tenshu://pair?v=1&d=<bech32>&ownerId=&deviceId=` form. Plus offerer poll loop + responder approve/deny wiring; zero `privB`/`privA` on teardown. |
-| Legacy `tenshu://pair` parsers — [`tenshu-sdk-js/.../internal/PairingUri.kt`](../../tenshu-sdk-js/src/jsMain/kotlin/app/tenshu/sdk/internal/PairingUri.kt), [`web/apex/src/lib/pairingUri.ts`](../../web/apex/src/lib/pairingUri.ts), `system-test-utils/.../PairingUri.kt`, the `PairingWizardViewModel` scan path | **P1 flag day:** flip to the shared canonical parse (or delete in favour of the `:core-common` helper where reachable); no legacy acceptance remains. `web/sdk/src/onboarding.ts` contract comments update alongside. |
+| [`servers/sync-relay-server/.../routing/SyncRouting.kt`](../../servers/sync-relay-server/src/main/kotlin/org/tenshu/sync/relay/routing/SyncRouting.kt) (`route("/pairing")`, ~L337) | Add `POST /sync/pairing/offer-response` (verify sig, reject consumed → 409, store) + `GET /sync/pairing/offer-response?hash=`. |
+| `servers/sync-relay-server/.../auth/MasterDelegationVerifier.kt` | Extend canonical-message construction to cover the offer-response bytes (`status \|\| hash \|\| PubA \|\| payload`). |
+| `services/sync/sync-service-proxy/.../SyncManagerImpl.kt` | **P1 flag day:** `getPairingString()` (~L447) emits canonical `tenshu://join?o=&d=&k=&s=` instead of the legacy `tenshu://pair?v=1&d=<bech32>&ownerId=&deviceId=` form. Plus offerer poll loop + responder approve/deny wiring; zero `privB`/`privA` on teardown. |
+| Legacy `tenshu://pair` parsers — [`tenshu-sdk-js/.../internal/PairingUri.kt`](../../tenshu-sdk-js/src/jsMain/kotlin/app/tenshu/sdk/internal/PairingUri.kt), [`web/apex/src/lib/pairingUri.ts`](../../web/apex/src/lib/pairingUri.ts), `tooling/system-test-utils/.../PairingUri.kt`, the `PairingWizardViewModel` scan path | **P1 flag day:** flip to the shared canonical parse (or delete in favour of the `:core-common` helper where reachable); no legacy acceptance remains. `web/sdk/src/onboarding.ts` contract comments update alongside. |
 | iOS sample/fake pairing strings — `tenshu-sdk-ios/.../ControlSurface.kt`, `FakeControlRepositories.kt` | **P1 flag day:** sample `pairingString` fixtures move to the canonical `tenshu://join?…` form so `onQrScanned` round-trips keep passing. |
 | [`tenshu-sdk-js/.../sdk/Pairing.kt`](../../tenshu-sdk-js/src/jsMain/kotlin/app/tenshu/sdk/Pairing.kt) | Add `Pairing.offer()` → `OfferPairingSession { observe, cancel }`. |
 | `web/sdk/src/onboarding.ts` + `@tenshu/sdk` types | `OfferPairingSession` / `OfferPairingStatus` TS contract. |
 | [`web/apex/src/onboarding/screens/PairingScreens.tsx`](../../web/apex/src/onboarding/screens/PairingScreens.tsx) | Add "Show QR" (offerer) tab beside scan/paste. |
 | `web/apex/src/onboarding/widgets/` (new `QrDisplay.tsx`) | `qrcode`-based render component; also used by [`PairNewDeviceDialog.tsx`](../../web/apex/src/control/devices/PairNewDeviceDialog.tsx). |
-| [`control-shared/.../sync/PairingWizardScreen.kt`](../../control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardScreen.kt) + `PairingWizardViewModel.kt` | Role-aware scanner dispatch (legacy/`join`→joiner, `offer`→responder); responder approval screen. |
-| [`control-ios/Sources/PairingView.swift`](../../control-ios/Sources/PairingView.swift) | Mirror the role-aware scanner + responder screens natively. |
+| [`apps/control/control-shared/.../sync/PairingWizardScreen.kt`](../../apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardScreen.kt) + `PairingWizardViewModel.kt` | Role-aware scanner dispatch (legacy/`join`→joiner, `offer`→responder); responder approval screen. |
+| [`ios/control-ios/Sources/PairingView.swift`](../../ios/control-ios/Sources/PairingView.swift) | Mirror the role-aware scanner + responder screens natively. |
 | [`docs/sync/threat-model.md`](../sync/threat-model.md) | Add T-P1..T-P3 (with P2). |
 | [`docs/tech-debt.md`](../tech-debt.md) §"Inverted-Direction Pairing for Web" | Point at this proposal (done in this change); retire on P6. |
 

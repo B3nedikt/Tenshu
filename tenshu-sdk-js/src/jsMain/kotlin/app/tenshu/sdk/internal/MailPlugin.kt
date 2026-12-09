@@ -4,6 +4,8 @@ import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.mail.client.mailServiceClientModule
 import org.tenshu.mail.common.mailServiceCommonModule
+import org.tenshu.mail.proxy.MailLabelEntryMerger
+import org.tenshu.mail.proxy.MailLabelMerger
 import org.tenshu.mail.proxy.MailMessageMerger
 import org.tenshu.mail.proxy.MailProxyComponents
 import org.tenshu.mail.proxy.initMailService
@@ -39,7 +41,7 @@ internal object MailPlugin : JsRuntimePlugin {
     override val schemaConfigs =
         listOf(mailServiceCommonModule, mailServiceClientModule)
 
-    override val mergers = listOf(MailMessageMerger())
+    override val mergers = listOf(MailMessageMerger(), MailLabelEntryMerger(), MailLabelMerger())
 
     override fun operationFactory(ctx: RuntimeContext) =
         OperationImplementationFactory { id ->

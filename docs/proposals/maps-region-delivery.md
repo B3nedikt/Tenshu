@@ -758,7 +758,7 @@ endpoint is exposed to denial-of-wallet — D1 / §7 phase 4.)
    was a false alarm: the snippet camera sat on a **Lisbon** mock place, outside the **Firenze**
    extract, so MapLibre correctly culled to empty. **No pipeline change needed** — `pmtiles extract`
    stays. The only fix is demo self-consistency (bundle a Lisbon extract, or move the `MapsMockData`
-   bbox onto Firenze). See [`ui-map/ui-map-agent.md`](../../ui-map/ui-map-agent.md) "Gotcha — blank
+   bbox onto Firenze). See [`ui/ui-map/ui-map-agent.md`](../../ui/ui-map/ui-map-agent.md) "Gotcha — blank
    basemap = camera outside tile extent".
    **Follow-ups:** streamed-default remote-range fd (spike MapLibre fd/`content://` support
    first); Timeline `RouteBasemap` region-client wiring; viewport→region-by-coverage once real coords
@@ -871,7 +871,7 @@ endpoint is exposed to denial-of-wallet — D1 / §7 phase 4.)
      it reads are a **small, computable set**. So build a **sparse full-size `.pmtiles`** populated with only
      the ranges MapLibre reads (header + directory + metadata + covering tiles), leaving the rest as **holes**
      (unwritten → zero, culled to the viewport so never read). A real `file://` → MapLibre renders it.
-     **Proven on-device (screenshot):** a Kotlin PMTiles-v3 directory reader (`ui-map/.../PmtilesDirectory.kt`
+     **Proven on-device (screenshot):** a Kotlin PMTiles-v3 directory reader (`ui/ui-map/.../PmtilesDirectory.kt`
      — header + columnar-varint dir + Hilbert `zxyToTileId` + `coveringRanges`, unit-tested incl. the real
      Firenze id `(14,8704,5972)=317221125`) computed the covering ranges; a sparse file **79% populated (21%
      holes)** over the 1.3 MB demo rendered the full snippet, no `Mbgl` error. For a real GB region a static
@@ -1485,7 +1485,7 @@ browser reads the bucket.
 
 **What the browser can do: verify, with the native code.** `RegionCatalogVerifier` is `commonMain`
 (`:map-region-service-proxy`), and the JS runtime already has an Ed25519 backend
-(`NobleEd25519Backend`, `core-common/src/jsMain`, the one `ShareViewer` uses). W-MAP wires exactly that:
+(`NobleEd25519Backend`, `platform/core-common/src/jsMain`, the one `ShareViewer` uses). W-MAP wires exactly that:
 the catalog is fetched through the transport seam, verified against the **same pinned key** Control pins
 (moved to `:map-region-service-proxy` so it is spelled once), parsed, and filtered to tile schema ≤ v4 —
 the native `HttpRegionCatalogSource` path with only the byte fetch swapped.
@@ -1632,7 +1632,7 @@ other status throws. T-MR-03 carries the web paragraph. Verified with curl: the 
 
 Repo-specific pointers so an implementing session starts from the right seams instead of
 rediscovering them. Read first: this doc; `maps-app.md` §3 + §6 Ph7b as-built;
-[`ui-map/ui-map-agent.md`](../../ui-map/ui-map-agent.md); `commerce-billing-plane.md` §4;
+[`ui/ui-map/ui-map-agent.md`](../../ui/ui-map/ui-map-agent.md); `commerce-billing-plane.md` §4;
 `drive-streaming-preview.md` §3.5. House rules that bite here: **#2** (threat-model
 amendment in the same PR for phases 2/3/5), **#3** (`RegionService` ops are non-suspend —
 `IoOperation` + `TaskInteractor`, ADR 0012), **#4** (catalog/region types that cross the
@@ -1644,7 +1644,7 @@ in `scripts/` — follow the `deploy/digitalocean-*` Terraform + `redeploy-*.sh`
 the bucket/CDN). Tools: Planetiler (JVM) for the planet build, the `go-pmtiles` CLI for
 `extract`/`show`/`verify` — the exact workflow that produced the Ph7b Firenze extract
 (`ui-map-agent.md`). Region definitions are a checked-in JSON/GeoJSON file; **do not check
-in `.pmtiles` outputs** (the ~1.3 MB bundled demo in `ui-map/src/androidMain/assets/` stays
+in `.pmtiles` outputs** (the ~1.3 MB bundled demo in `ui/ui-map/src/androidMain/assets/` stays
 the only binary in-tree). Manifest signing: reuse the in-tree Ed25519 primitives
 (`org.tenshu.core.common.security.Ed25519Backend`) via a small JVM signer tool so the
 client-side verifier is code that already exists — don't introduce a second signature

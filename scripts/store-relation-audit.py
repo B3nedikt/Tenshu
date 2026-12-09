@@ -56,7 +56,7 @@ FILE_TYPE = "tenshu/file"
 FOLDER_TYPE = "tenshu/file/folder"
 FOLDER_FILES_FIELD = "tenshu/file/folder/files"
 
-# ---- DataId hashing (core/src/commonMain/kotlin/org/tenshu/core/entity/DataId.kt) -------------
+# ---- DataId hashing (platform/core/src/commonMain/kotlin/org/tenshu/core/entity/DataId.kt) -------------
 
 
 def _feed(h, s):
@@ -118,7 +118,7 @@ def self_test():
     return ok
 
 
-# ---- DbEntryCodec (core-common/.../db/DbEntryCodec.kt) — big-endian, length-prefixed ----------
+# ---- DbEntryCodec (platform/core-common/.../db/DbEntryCodec.kt) — big-endian, length-prefixed ----------
 
 TAG_STRING, TAG_LONG, TAG_BYTES, TAG_BOOL, TAG_NULL, TAG_GENERIC = 1, 2, 3, 4, 5, 6
 

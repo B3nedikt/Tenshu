@@ -65,7 +65,7 @@ Deferredness becomes **schema metadata with per-select overrides**.
 ### 3.1 Declaration — property default
 
 `Property` handles carry a `deferredByDefault` flag, authored in the property
-DSL (`core/src/commonMain/kotlin/org/tenshu/core/relation/Property.kt`):
+DSL (`platform/core/src/commonMain/kotlin/org/tenshu/core/relation/Property.kt`):
 
 ```kotlin
 // Static value property — eager by default (unchanged):
@@ -207,11 +207,11 @@ File-level map for Phase 1–3 (the canonical handoff section):
 
 | Change | Files |
 |---|---|
-| `deferred` param + handle flag | `core/.../relation/Property.kt` (`valueProperty`, `dynamicProperty`, `Property.Value/Dynamic`), `core/.../schema/*` (RelationSchema carrier) |
-| `eager()`/`deferred()` wrappers + Selector resolution field | `core/.../collection/list/Select.kt` (`Selector`, select DSL builder) |
-| Marker + skip-on-deferred | `core-common/.../proxy/PendingOnDemandProperty.kt`, `SelectImplementation.kt` (DynamicPropertySelector + PropertySelector arms), `OnDemandMaterialiser.kt`, `MaybeGetImplementation.kt` |
-| Per-stream resolution queue + row patches | `core-common/.../proxy/StreamRegistry.kt` (`setDatabaseListener` / `removeDatabaseListener`) |
-| `File.Preview` migration | `file-service/.../File.kt` property registration; both `GetPreview` impls unchanged |
+| `deferred` param + handle flag | `platform/core/.../relation/Property.kt` (`valueProperty`, `dynamicProperty`, `Property.Value/Dynamic`), `platform/core/.../schema/*` (RelationSchema carrier) |
+| `eager()`/`deferred()` wrappers + Selector resolution field | `platform/core/.../collection/list/Select.kt` (`Selector`, select DSL builder) |
+| Marker + skip-on-deferred | `platform/core-common/.../proxy/PendingOnDemandProperty.kt`, `SelectImplementation.kt` (DynamicPropertySelector + PropertySelector arms), `OnDemandMaterialiser.kt`, `MaybeGetImplementation.kt` |
+| Per-stream resolution queue + row patches | `platform/core-common/.../proxy/StreamRegistry.kt` (`setDatabaseListener` / `removeDatabaseListener`) |
+| `File.Preview` migration | `services/file/file-service/.../File.kt` property registration; both `GetPreview` impls unchanged |
 | Tests | `:core-common` select/get/stream unit tests; `:drive-shared-ui` `FilesPagingIntegrationTest` (metadata-only contract already pinned) |
 
 Perf context that motivated this (2026-07-03 device logs): select at

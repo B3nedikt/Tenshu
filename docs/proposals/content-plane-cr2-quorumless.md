@@ -1656,7 +1656,7 @@ The steps as they were planned, strictly in order:
      backfilled at this format`, and the desktop ran its fresh walk once the wiring fix shipped.
 
    On the maintainer's realm a pass is about 8,100 sequential manifest `GET`s, roughly 10–15 minutes.
-2. **Copy `sync-relay-server/docker-compose.yml` to `/opt/tenshu/repo` on the relay box.** It cannot
+2. **Copy `servers/sync-relay-server/docker-compose.yml` to `/opt/tenshu/repo` on the relay box.** It cannot
    `git pull`, and B0's compose change is what forwards `RELAY_OPERATOR_TOKEN`.
 3. **Two plans a day apart** (`docs/how-to/relay-content-reclaim.md`): the undescribed remainder must
    have stopped shrinking.

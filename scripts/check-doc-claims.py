@@ -39,6 +39,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "lib"))
+from module_dirs import MODULE_GLOBS  # noqa: E402
+
 MARKER = re.compile(r"(⚠+|⭐+|⚖️)")
 LINK = re.compile(r"\((docs/[\w./-]+\.md)\)")
 
@@ -123,7 +126,7 @@ def main():
     # everywhere else a claim could legitimately have moved to
     elsewhere = "\n".join(
         p.read_text(encoding="utf-8", errors="ignore")
-        for p in list((root / "docs").rglob("*.md")) + list(root.glob("*/*-agent.md"))
+        for p in list((root / "docs").rglob("*.md")) + [a for g in MODULE_GLOBS for a in root.glob(f"{g}/*-agent.md")]
     )
 
     orphan, offsite, ok, nolink = [], [], 0, 0
